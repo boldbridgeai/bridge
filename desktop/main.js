@@ -1461,6 +1461,9 @@ const toolProgress = toolProgressDesk.create({
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
   },
 })
+// A tool's form as a window left it, kept at once as that window closes (and each window's before
+// the app quits: before-quit), not a moment after its last change (toolprogress.js keepForms).
+app.on('browser-window-created', (_e, w) => w.on('close', () => { toolProgressDesk.keepForms([w]) }))
 
 // Files from one of your devices landed in Bridge AI Inbox (server/transfers.js): said once for each
 // batch, quietly; a click shows the file in Finder, where it landed (inboxnote.js).
@@ -2169,11 +2172,12 @@ app.on('before-quit', (e) => {
   if (quitTold || relaunching || systemGoing || updateInProgress()) return
   quitTold = true
   e.preventDefault()
-  // (Not said, the server down or slow: a mark in the data folder it takes as it starts.)
-  fetch(`${URL_BASE}/api/remote/app-quit`, { method: 'POST', signal: AbortSignal.timeout(800) })
+  // (Not said, the server down or slow: a mark in the data folder it takes as it starts.) In the
+  // same moment, each window's tool forms kept as they were left (toolprogress.js keepForms).
+  const said = fetch(`${URL_BASE}/api/remote/app-quit`, { method: 'POST', signal: AbortSignal.timeout(800) })
     .then((r) => { if (!r.ok) throw new Error(String(r.status)) })
     .catch(() => { try { fs.writeFileSync(path.join(DATA, 'remote-quit.json'), JSON.stringify({ at: new Date().toISOString() })) } catch { /* not this time */ } })
-    .finally(() => app.quit())
+  Promise.all([said, toolProgressDesk.keepForms(BrowserWindow.getAllWindows())]).finally(() => app.quit())
 })
 // The graphics process went away (Chromium starts it again): written down, to offer a report.
 app.on('child-process-gone', (_e, d) => { if (!quitting) crashes.note(crashes.fromChildGone(d), { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {}) })

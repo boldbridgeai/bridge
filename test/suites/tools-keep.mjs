@@ -12,7 +12,8 @@
 //   phone too), with what it made; a quick one, none.
 //   The Dock and the notification on the computer (desktop/toolprogress.js, Electron stood in for):
 //   the progress bar and the badge's percent as it moves, gone after; one notification with what it
-//   made, none while a window is in front, none for a job you stopped.
+//   made, none while a window is in front, none for a job you stopped. Each window's tool forms
+//   kept at once as the app quits or a window closes (keepForms), waited for up to a moment.
 //   Tools They Can Run: each tool's switch for AI apps and Terminal, on unless a tool touches files
 //   besides making new ones (appsMay); turned off, refused through MCP (listed as off) and through
 //   Terminal, and by the API for those doors whatever the command says; turned on only at the
@@ -223,6 +224,28 @@ try {
     const act = new Proxy({}, { get: () => () => {} })
     const menu = mb.template({ allDay: true, word: 'menu bar', needs: { count: 0, asks: [], more: 0, other: 0, review: 0 }, calls: { calendar: null, next: [] }, jobs: [job({ fraction: 0.64 })], awake: true }, act).map((i) => i.label || '—')
     ok(menu.slice(0, 5).join(' | ') === 'Compress PDF · Deck.pdf: 64% | Stop | Keeping this computer awake until it\'s done | Open Tools | —', 'the menu bar: the job, how far, Stop, and Tools, at the top', menu)
+  })
+
+  await part('a tool\'s form kept as the desktop app closes', async () => {
+    const tp = require(path.join(ROOT, 'desktop', 'toolprogress.js'))
+    ok(typeof tp.keepForms === 'function', 'the desktop app has a way to keep each window\'s tool forms at once')
+    // Stand-in windows: each page's script run against its own made-up window.
+    const asked = []
+    const W = (page, o = {}) => ({ isDestroyed: () => !!o.destroyed, webContents: { executeJavaScript: async (js) => { asked.push(o.name); if (o.gone) throw new Error('Render frame was disposed'); return new Function('window', `return (${js})`)(page) } } })
+    let kept = 0
+    const working = { bridgeKeepWork: () => new Promise((r) => setTimeout(() => { kept++; r() }, 80)) }
+    let t0 = Date.now()
+    await tp.keepForms([W(working, { name: 'main' }), W({}, { name: 'other page' }), W(working, { name: 'closed', destroyed: true }), W(working, { name: 'gone', gone: true })], { ms: 2000 })
+    ok(kept === 1 && Date.now() - t0 < 1500 && asked.join() === 'main,other page,gone', 'each open window\'s page asked to keep its forms, and waited for until it has (a page with none, or gone, doesn\'t hold it up; a closed window isn\'t asked)', { kept, asked, ms: Date.now() - t0 })
+    t0 = Date.now()
+    await tp.keepForms([W({ bridgeKeepWork: () => new Promise(() => {}) })], { ms: 300 })
+    ok(Date.now() - t0 >= 280 && Date.now() - t0 < 1500, 'a page that never answers: waited for no longer than its time', Date.now() - t0)
+    // The app: before it quits, it waits for that (as it does to tell the server it's going), and
+    // each window's close asks its page at once.
+    const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    const quit = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf("app.on('child-process-gone'"))
+    ok(/keepForms\(BrowserWindow\.getAllWindows\(\)/.test(quit) && quit.indexOf('keepForms') < quit.indexOf('app.quit()'), 'the desktop app: before it quits, each window\'s forms kept first', quit.slice(0, 600))
+    ok(/app\.on\('browser-window-created', \(_e, w\) => w\.on\('close', \(\) => \{ toolProgressDesk\.keepForms\(\[w\]\) \}\)\)/.test(main), 'and as any of its windows closes, that window\'s')
   })
 
   await part('Tools They Can Run', async () => {

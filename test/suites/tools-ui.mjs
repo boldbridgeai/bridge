@@ -18,6 +18,8 @@
 //   Tools' switch in Settings › You, turned off and on: no row, no tools in ⌘K, the page says how to turn
 //   it on. On a phone, 390 px wide: its Tools tab, nothing wider than the screen, each icon a target
 //   big enough, a tool's form from a tile with a file from the phone.
+//   Every count of tools the same (src/tools.js offered, no server too): Home's Tools tile, small
+//   and bigger, Home's Tools view, and the Tools page's All and each category.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startModel, checks, until, sleep, browser, page, shot as shotNow, TEST, tapPlace } from '../lib/harness.mjs'
@@ -25,6 +27,27 @@ import { textPdf, ballPng, wordDoc } from '../lib/toolfiles.mjs'
 
 const { ok, skip, done } = checks('tools-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+
+// ---------- what every count of tools counts (no server) ----------
+{
+  const { offered, TOOLS, ASKS, GROUPS } = await import('../../src/tools.js')
+  ok(typeof offered === 'function', 'one list of what the Tools page offers here (src/tools.js offered)')
+  const cat = { tools: TOOLS.filter((x) => !x.within), asks: ASKS, groups: GROUPS }
+  if (typeof offered === 'function') {
+    const all = offered(cat)
+    ok(all.length === cat.tools.length + ASKS.length && ['screenshot', 'transcribe', 'text-capture'].every((id) => all.some((r) => r.x.id === id)) && all.filter((r) => r.kind === 'ask').length === ASKS.length && all.findIndex((r) => r.kind === 'ask') === cat.tools.length,
+      'what the Tools page offers here, which every count of tools counts: each tool the computer has (Screenshot Studio and Transcribe, which open places of their own, too), then the jobs Chief of Staff does', all.length)
+    const afar = offered(cat, { here: false })
+    ok(afar.length === all.length - 1 && !afar.some((r) => r.x.id === 'text-capture'), 'away from the computer: not what needs someone at it (Capture Text)', afar.length)
+    const scan = { id: 'scan', group: 'pdf', name: 'Scan Paper' }
+    const mine = [scan, TOOLS.find((x) => x.id === 'pdf-merge')]
+    const phone = offered(cat, { mine, here: false })
+    ok(phone.length === afar.length + 1 && phone[0].where === 'phone' && phone.filter((r) => r.x.id === 'pdf-merge').length === 1 && phone.find((r) => r.x.id === 'pdf-merge').where === 'phone', 'on a phone: its own tools first, and the computer\'s same tool not counted again', phone.length)
+    const none = offered(null, { mine, away: TOOLS.filter((x) => ['pdf-merge', 'transcribe'].includes(x.id)) })
+    ok(none.map((r) => `${r.kind}:${r.x.id}`).join() === 'tool:scan,tool:pdf-merge,away:transcribe', 'with no computer: the phone\'s own, then what needs a computer', none.map((r) => r.x.id))
+    ok(offered({ ...cat, tools: [...cat.tools, { id: 'odd', group: 'nowhere' }] }).length === all.length && offered(null).length === 0, 'one in no group the page shows isn\'t counted; nothing in yet, nothing counted')
+  }
+}
 const kit = await startKit('tools-ui', {
   env: ({ bin }) => {
     const h = path.join(bin, 'bridgetools')
@@ -574,6 +597,51 @@ try {
     } finally {
       await kit.api('/providers/openai', { values: { OPENAI_API_KEY: '', OPENAI_BASE_URL: '' } }, 'PUT').catch(() => {})
       model.stop()
+    }
+  })
+
+  // Every count of tools is the same count: Home's Tools tile (one cell, and bigger with its
+  // groups), Home's Tools view, and the Tools page's All and each category.
+  await part('every count of tools agrees', async () => {
+    await kit.api('/settings', { home: { on: true } }, 'PATCH')
+    try {
+      for (const mode of ['light', 'dark']) {
+        const x = await page(b, kit.url, { mode, theme: 'sky' })
+        const home = async (size) => {
+          await kit.api('/home-layout', { for: 'computer', tiles: ['tools', 'now', 'start'], size: { tools: size } })
+          await x.p.reload()
+          await x.p.locator('.rail-nav .rail-home').click({ timeout: 20000 })
+          await x.p.waitForSelector('.ht-grid [data-tile="tools"]', { timeout: 20000 })
+        }
+        await x.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+        await x.p.locator('.rail-nav-btn', { hasText: 'Tools' }).click()
+        await x.p.waitForSelector('.tl-page .tl-tile', { timeout: 15000 })
+        const counts = Object.fromEntries(await x.p.locator('.tl-cats .tl-cat').evaluateAll((l) => l.map((e) => [e.dataset.cat, Number(e.querySelector('.tl-cat-n')?.textContent)])))
+        const tiles = await x.p.locator('.tl-tile').count()
+        ok(counts.all === tiles && tiles > 50, `(${mode}) the Tools page: All counts every tile on it, Chief of Staff's jobs too`, { counts, tiles })
+        // Home's Tools tile, one cell: the same number.
+        await home([1, 1])
+        const line = await until(async () => { const s = await x.p.locator('[data-tile="tools"] .ht-line').innerText().catch(() => ''); return /\d/.test(s) && s }, 10000)
+        ok(line === `${counts.all} tools · drop a file here`, `(${mode}) Home's Tools tile says as many tools as the Tools page's All`, { line, all: counts.all })
+        if (mode === 'light') await shot(x.p, `${tag}tools-count-home-small`)
+        // Bigger, with its groups: each as many as the page's.
+        await home([2, 2])
+        const chips = await until(async () => { const l = await x.p.locator('[data-tile="tools"] .htl-chip').allInnerTexts(); return l.length === 3 && l.every((s) => / · \d+$/.test(s)) && l }, 10000)
+        const nums = (chips || []).map((s) => Number(s.split(' · ').pop()))
+        ok(nums.join() === ['pdf', 'pictures', 'text'].map((g) => counts[g]).join(), `(${mode}) the bigger Tools tile: PDF, Pictures and Text, each as many as the page's`, { chips, counts })
+        await shot(x.p, `${tag}tools-count-home-${mode}`)
+        // Home's Tools view: every group, each as many as the page's.
+        await x.p.click('.hm-cats [role="tab"][data-cat="tools"]')
+        await x.p.waitForSelector('.hm-cat-view .hm-tcat .hm-tcat-n', { timeout: 10000 })
+        const view = Object.fromEntries(await x.p.locator('.hm-cat-view .hm-tcat').evaluateAll((l) => l.map((e) => [e.dataset.toolGroup, Number(e.querySelector('.hm-tcat-n')?.textContent.match(/\d+/)?.[0])])))
+        const groups = Object.keys(counts).filter((g) => g !== 'all')
+        ok(Object.keys(view).join() === groups.join() && groups.every((g) => view[g] === counts[g]), `(${mode}) Home's Tools view: the page's groups, each as many`, { view, counts })
+        await shot(x.p, `${tag}tools-count-home-view-${mode}`)
+        ok(!x.errors.length, `(${mode}) no page errors`, x.errors)
+        await x.ctx.close()
+      }
+    } finally {
+      await kit.api('/settings', { home: { on: false } }, 'PATCH').catch(() => {})
     }
   })
 } catch (e) {

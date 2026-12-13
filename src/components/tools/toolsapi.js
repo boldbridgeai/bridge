@@ -2,14 +2,15 @@
 // this computer has it, the files picked in Studio or an agent's Files (for ⌘K), the ways a tool is
 // opened (ToolHost.jsx shows its form, ToolDialog.jsx, or the tools that fit some files), a run, the
 // jobs, and a job handed to Chief of Staff.
-import { useEffect, useState } from 'react'
-import { api, apiOn, apiUrl, cloudOnly, usePoll, refetch, viaRelay } from '../../api.js'
+import { useEffect, useMemo, useState } from 'react'
+import { api, apiOn, apiUrl, cloudOnly, usePoll, refetch, viaRelay, onThisComputer } from '../../api.js'
 import { useFeature } from '../../trials.js'
 import { t } from '../../i18n/index.js'
-import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf } from '../../tools.js'
+import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf, offered, secret } from '../../tools.js'
+import { usePhoneTools } from '../../phonetools/catalog.js'
 import { asked } from '../../counts.js'
 
-export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf }
+export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf, offered }
 
 // ---------- The catalog ----------
 // What this computer offers (null until it's in, or while Tools is off): { tools, asks, groups,
@@ -21,6 +22,13 @@ export function useTools() {
   const { data } = usePoll(on ? '/tools' : null, 10 * 60 * 1000)
   useEffect(() => { if (on && data) known = data; if (!on) known = null }, [on, data])
   return on ? data : null
+}
+// What the Tools page offers where you are (src/tools.js offered), which every count of tools counts,
+// Home's as the page's: on a phone, its own tools too. null until it's all in.
+export function useOffered() {
+  const cat = useTools()
+  const mine = usePhoneTools(viaRelay)
+  return useMemo(() => (!cat || (viaRelay && !mine) ? null : offered(cat, { mine: mine?.tools, here: onThisComputer() })), [cat, mine])
 }
 // The group's name here (This Mac, This PC, This Computer).
 export const groupName = (cat, id) => { const g = GROUPS.find((x) => x.id === id); return g ? t(groupLabel(g, cat?.platform)) : id }
@@ -183,20 +191,43 @@ export function useKept() {
 }
 // One tool's, as it was left (null: nothing kept, or Keep Your Work is off).
 export const keptFor = (id, machine = null) => apiOn(machine, '/tools/work').then((d) => (d?.on === false ? null : d?.items?.find((w) => w.tool === id) || null), () => null)
-// A form's work, kept a moment after it changes (a file of this device's own, or one sent from it,
-// isn't: only where a file is on the computer is kept, never a file's contents).
-const saving = new Map() // tool -> timer
+// A form's work, kept a moment after it changes, and at once as it closes (keepNow), so what was
+// picked just before isn't lost. A file of this device's own, or one sent from it, isn't kept: only
+// where a file is on the computer, never a file's contents. A password isn't even sent (secret).
+const saving = new Map() // tool -> { timer, send }
+// (At once, as the page goes, a request that outlives it: one small enough, as browsers allow.)
+const OUTLIVES = 60_000
 export function keepWork(id, { files = [], opts = {}, typed = {} }, machine = null) {
-  clearTimeout(saving.get(id))
-  saving.set(id, setTimeout(() => {
+  clearTimeout(saving.get(id)?.timer)
+  const tool = TOOLS.find((x) => x.id === id)
+  const unsecret = (list, values) => Object.fromEntries(Object.entries(values).filter(([k]) => !secret((list || []).find((o) => o.id === k) || { id: k })))
+  const body = {
+    files: files.filter((f) => !f.blob && !f.upload).map((f) => ({ root: f.root, path: f.path, file: f.file, name: f.name, size: f.size, machine: f.machine || null })),
+    opts: unsecret(tool?.opts, opts),
+    typed: unsecret(tool?.fields, typed),
+  }
+  const send = (now = false) => {
     saving.delete(id)
-    const list = files.filter((f) => !f.blob && !f.upload).map((f) => ({ root: f.root, path: f.path, file: f.file, name: f.name, size: f.size, machine: f.machine || null }))
-    apiOn(machine, `/tools/work/${encodeURIComponent(id)}`, { method: 'PUT', body: { files: list, opts, typed } }).then(() => refetch('/tools/work'), () => {})
-  }, 600))
+    const keepalive = now === true && JSON.stringify(body).length < OUTLIVES
+    return apiOn(machine, `/tools/work/${encodeURIComponent(id)}`, { method: 'PUT', body, ...(keepalive ? { keepalive } : {}) }).then(() => refetch('/tools/work'), () => {})
+  }
+  saving.set(id, { timer: setTimeout(send, 600), send })
+}
+// What's waiting to be kept, sent now: one tool's (its form closing), or every form's (the window
+// going); resolves once the computer has it.
+export const keepNow = (id = null) => Promise.all([...saving].filter(([k]) => id == null || k === id).map(([, s]) => { clearTimeout(s.timer); return s.send(true) }))
+// The window going: a tab or the desktop app's window closed (beforeunload, then pagehide), the
+// phone's app sent to the background (hidden: it may never come back). The desktop app asks too,
+// before it quits or as a window closes (desktop/toolprogress.js keepForms).
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => { keepNow() })
+  window.addEventListener('pagehide', () => { keepNow() })
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepNow() })
+  window.bridgeKeepWork = () => keepNow().then(() => true)
 }
 // One tool's kept work let go (Start Afresh), or all of it (Clear).
 export async function clearKept(id = null, machine = null) {
-  if (id) clearTimeout(saving.get(id))
+  if (id) { clearTimeout(saving.get(id)?.timer); saving.delete(id) }
   await apiOn(machine, id ? `/tools/work/${encodeURIComponent(id)}` : '/tools/work', { method: 'DELETE' })
   refetch('/tools/work')
 }
