@@ -13,6 +13,9 @@
 //     tap away; never an empty chat with no word of why;
 //   Send while it works: held by Bridge AI and sent once its turn is over, nothing typed into it
 //     meanwhile, the turn not stopped;
+//   Stop while it works: the keys that stop that one (Esc; Esc twice for Copilot CLI, OpenCode, Amp
+//     and Crush; Ctrl+C for Cursor Agent, Droid, Aider and Goose, and not once it's idle), and its
+//     turn stopped;
 //   Send now while it works: never Esc, never the turn stopped; an agent that takes a message while
 //     it works (caps.typeAhead, as its docs say) has it typed in then, any other has it first in line
 //     the moment it's free;
@@ -21,6 +24,12 @@
 //   @screen: typed in the message box, Screen is the menu's first row for every agent: Claude Code's
 //     and Codex's what it needs (Remote Screen and Preview, Turn On), any other's why it can't have it,
 //     never only files whose names match "screen";
+//   its model, from the message box's menu: switched in place (Claude Code, Aider), by a restart in
+//     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent), or with its own
+//     command in its terminal (/model, OpenCode's /models: the menu sends it and opens the Terminal
+//     tab); one with none of those (Goose, Muse Code, your own) has the menu say Bridge AI can't
+//     change it; and the effort it starts at, for those that take one (Claude Code, Codex, Antigravity
+//     CLI): Codex's as its model_reasoning_effort, for that session;
 //   termchat.js's reading of a screen: replies between your messages, the box and hints left out.
 // In the browser named by BRIDGE_TEST_BROWSER (Chat and @screen); the rest through the API.
 import fs from 'node:fs'
@@ -58,6 +67,14 @@ const ALL = [
 ]
 const enc = encodeURIComponent
 const short = (k) => k.replace(/^custom-/, '')
+// How each one's model changes from the message box's menu (server/models.js modeOf, pickerOf): in
+// place, by a restart in the same conversation, or with its own command in its terminal; the rest
+// (Goose, Muse Code, your own) can't, which the menu says.
+// What Stop sends each while it works (agents.js stop): Esc, unless its docs say otherwise.
+const STOP = { copilot: 'esc esc', opencode: 'esc esc', amp: 'esc esc', crush: 'esc esc', cursor: 'ctrl+c', droid: 'ctrl+c', aider: 'ctrl+c', goose: 'ctrl+c' }
+const MODEL = { claude: 'switch', aider: 'switch', codex: 'restart', gemini: 'restart', agy: 'restart', cursor: 'restart',
+  copilot: 'its /model', qwen: 'its /model', amp: 'its /model', kiro: 'its /model', crush: 'its /model', droid: 'its /model',
+  kimi: 'its /model', auggie: 'its /model', vibe: 'its /model', grok: 'its /model', opencode: 'its /models' }
 
 const kit = await startKit('agent-parity', {
   config: { moreModels: true, customAgents: [{ kind: OWN.kind, name: OWN.name, command: OWN.command, firstMessage: OWN.firstMessage }] },
@@ -107,7 +124,7 @@ async function through(a) {
   const r = {}
   a.dir = path.join(kit.home, 'work', n)
   fs.mkdirSync(a.dir, { recursive: true })
-  const opening = a.kind === 'claude' ? 'busy 1 1 6 1 6 1 1' : `Start ${n}`
+  const opening = a.kind === 'claude' ? 'busy 1 1 6 1 6 8 8 8' : `Start ${n}`
   const out = await kit.api('/agents/launch', { kind: a.kind, cwd: a.dir, label: n, newSpace: n, prompt: opening }).catch((e) => ({ error: e.message }))
   if (!out.paneId) { ok(false, `${n}: starts`, out); return r }
   a.paneId = out.paneId
@@ -123,6 +140,10 @@ async function through(a) {
   await free(a)
   // Chat: from its own log, or from its terminal (looked at after the reply, while it's on screen).
   const c = await until(async () => { const t = await chat(a); return has(t.messages, 'user', new RegExp(`^${hello}$`)) && t.messages.some((m) => m.role === 'assistant') && t }, 20000, 500) || await chat(a)
+  // Its model: switched from the message box (in place, or restarted on it), else its own list in its
+  // terminal, else said it can't be (models.js).
+  const mv = await kit.api(`/agents/${enc(a.paneId)}/model`).catch((e) => ({ error: e.message }))
+  r.model = { mode: mv.mode || null, picker: mv.picker || null }
   r.chat = { terminal: !!c.terminal, user: has(c.messages, 'user', new RegExp(`^${hello}$`)), reply: (c.messages || []).filter((m) => m.role === 'assistant').map((m) => m.text).slice(-2), opening: has(c.messages, 'user', new RegExp(`^${opening}$`)),
     context: (c.messages || []).filter((m) => m.role === 'user' && /^(<|# AGENTS\.md)/.test(m.text || '')).map((m) => m.text.slice(0, 60)), problem: c.problem || null }
   // Send while it works: held, then sent once its turn is over.
@@ -152,6 +173,25 @@ async function through(a) {
       && (a.ahead ? !s3.queued && !!inNow : !!s3.queued && s3.position === 1 && !typedWorking(a, now)),
   }
   await free(a)
+  // Stop while it works: its own keys (Esc; Esc twice for some, Ctrl+C for others), and the turn
+  // stopped well before it would have ended; and a Ctrl+C one isn't sent it once it's idle (Goose's
+  // ends its session at an empty prompt).
+  const evBefore = eventsOf(a).length
+  await send(a, 'busy 6')
+  const workedStop = !!(await working(a))
+  const st = await kit.api(`/agents/${enc(a.paneId)}/stop`, {}).catch((e) => ({ error: e.message }))
+  const at = Date.now()
+  const stopped = await until(async () => ['idle', 'done'].includes((await agentOf(a.paneId))?.status), 4500, 150)
+  const took = Date.now() - at
+  await free(a)
+  const idle = STOP[a.kind] === 'ctrl+c' ? await kit.api(`/agents/${enc(a.paneId)}/stop`, {}).catch((e) => ({ error: e.message })) : null
+  await sleep(400)
+  r.stop = {
+    answer: st, took, idle, events: eventsOf(a).slice(evBefore),
+    ok: workedStop && st.ok === true && JSON.stringify(st.keys) === JSON.stringify(STOP[a.kind] === 'esc esc' ? ['esc', 'esc'] : STOP[a.kind] === 'ctrl+c' ? ['ctrl+c'] : ['esc']) && !!stopped && took < 4500
+      && (a.kind === 'claude' || a.kind === 'codex' || eventsOf(a).slice(evBefore).some((e) => e.ev === 'cancelled'))
+      && (!idle || (idle.idle === true && !eventsOf(a).some((e) => e.ev === 'quit') && !!(await agentOf(a.paneId)))),
+  }
   return r
 }
 
@@ -161,6 +201,16 @@ try {
   const cat = await kit.api('/agents/catalog')
   for (const a of ALL) ok(cat.some((x) => x.kind === a.kind && x.installed), `${a.kind}: found as ${a.bin}`, cat.find((x) => x.kind === a.kind))
   ok(cat.every((x) => !!x.caps?.typeAhead === !!ALL.find((a) => a.kind === x.kind)?.ahead || !ALL.some((a) => a.kind === x.kind)), 'which take a message while they work (typeAhead) is as each one\'s docs say', cat.map((x) => [x.kind, !!x.caps?.typeAhead]))
+  // How hard it thinks, for that session: Claude Code's --effort, Antigravity CLI's, and Codex's own
+  // (its model_reasoning_effort, on its command line), the effort chip there for each of them.
+  ok(JSON.stringify(cat.filter((x) => x.effort).map((x) => x.kind).sort()) === JSON.stringify(['agy', 'claude', 'codex']), 'the agents that take an effort: Claude Code, Codex and Antigravity CLI', cat.filter((x) => x.effort).map((x) => x.kind))
+  {
+    const dir = path.join(kit.home, 'work', 'codex-effort')
+    fs.mkdirSync(dir, { recursive: true })
+    const e = await kit.api('/agents/launch', { kind: 'codex', cwd: dir, label: 'codex-effort', newSpace: 'codex-effort', prompt: 'Start codex-effort', effort: 'xhigh' }).catch((x) => ({ error: x.message }))
+    const args = await until(() => lines('codex-started.log').find((x) => x.includes('Start codex-effort')), 15000, 200)
+    ok(!!e.paneId && !!args && args.includes('-c') && args[args.indexOf('-c') + 1] === 'model_reasoning_effort="xhigh"' && (await agentOf(e.paneId))?.effort === 'xhigh', 'Codex started at an effort: given as its model_reasoning_effort for that session, and the agent says which', { args, effort: (await agentOf(e.paneId))?.effort })
+  }
 
   // ---------- each one, all at once ----------
   const results = await Promise.all(ALL.map((a) => through(a).catch((e) => ({ crashed: e.stack }))))
@@ -175,8 +225,12 @@ try {
     else ok(r.chat.terminal && r.chat.user && r.chat.reply.some((x) => x === `Done: hello ${short(a.kind)}`), `${n}: Chat made from its terminal, your message and its reply as the terminal showed it (no box, hints or marks)`, r.chat)
     if (!a.log) ok(r.chat.opening, `${n}: and its first message`, r.chat)
     ok(r.worked && r.queued, `${n}: Send while it works is held and sent once its turn is over, the turn not stopped`, r.queuedWhy)
+    ok(r.stop?.ok, `${n}: Stop sends ${STOP[a.kind] === 'esc esc' ? 'Esc twice (one only cancels a step)' : STOP[a.kind] === 'ctrl+c' ? 'Ctrl+C (Esc doesn\'t stop it), and nothing once it\'s idle' : 'Esc'}, and the turn stops`, r.stop)
     ok(r.sendNow.ok, a.ahead ? `${n}: Send now types it in at once, as it takes messages while it works, with no Esc and nothing stopped` : `${n}: Send now holds it first in line and sends it once it's free, with no Esc and nothing stopped`, r.sendNow)
-    matrix.push(`${n.padEnd(15)} delivery ${r.delivered ? 'ok' : 'NO'} · chat ${a.log ? 'own log' : 'terminal'} ${(a.log ? !r.chat.terminal && r.chat.reply.length : r.chat.reply.length) ? 'ok' : 'NO'} · queue ${r.queued ? 'ok' : 'NO'} · send now ${a.ahead ? 'typed in' : 'first in line'} ${r.sendNow.ok ? 'ok' : 'NO'}`)
+    const model = r.model.mode === 'switch' || r.model.mode === 'restart' ? r.model.mode : r.model.picker ? `its ${r.model.picker}` : 'said it can\'t'
+    const want = MODEL[a.kind] || 'said it can\'t'
+    ok(model === want, `${n}: its model ${want === 'switch' ? 'switched in place' : want === 'restart' ? 'switched by restarting it in the same conversation' : want === 'said it can\'t' ? 'can\'t be changed from Bridge AI, and the menu says so' : `chosen in its own ${want.slice(4)}, which the menu sends it and opens its terminal for`}`, r.model)
+    matrix.push(`${n.padEnd(15)} delivery ${r.delivered ? 'ok' : 'NO'} · chat ${a.log ? 'own log' : 'terminal'} ${(a.log ? !r.chat.terminal && r.chat.reply.length : r.chat.reply.length) ? 'ok' : 'NO'} · queue ${r.queued ? 'ok' : 'NO'} · send now ${a.ahead ? 'typed in' : 'first in line'} ${r.sendNow.ok ? 'ok' : 'NO'} · stop ${STOP[a.kind] || 'esc'} ${r.stop?.ok ? 'ok' : 'NO'} · model ${model}`)
   })
   console.log(`\n${matrix.join('\n')}\n`)
 
@@ -246,6 +300,26 @@ try {
     }
     await box.fill('')
     await p.keyboard.press('Escape')
+    // The model menu: its models, its own list a click away, or why it can't be changed here.
+    const chip = p.locator('.model-chip').first()
+    await chip.click()
+    const pop = p.locator('.model-pop')
+    const menu = await until(async () => { const tx = await pop.innerText().catch(() => ''); return tx && tx }, 5000, 100) || ''
+    const wantModel = MODEL[a.kind] || 'said it can\'t'
+    const shows = wantModel === 'switch' || wantModel === 'restart' ? /Other…/.test(menu)
+      : wantModel === 'said it can\'t' ? /picks its own model\. Bridge AI can't change it from here\./.test(menu) && !(await pop.locator('.mc-picker').count())
+      : (await pop.locator('.mc-picker').innerText().catch(() => '')).includes(`Choose in its ${wantModel.slice(4)}`) && /switches its model with its own list, in its Terminal tab/.test(menu)
+    ok(shows, `${n}: its model menu ${wantModel === 'switch' || wantModel === 'restart' ? 'lists its models' : wantModel === 'said it can\'t' ? 'says Bridge AI can\'t change its model' : 'offers its own model list, in its terminal'}`, menu)
+    if (a.kind === 'copilot') {
+      await shot(p, `${tag}agent-parity-model-picker`)
+      await pop.locator('.mc-picker').click()
+      const typed = await until(() => gotBy(a).some((x) => x.text === '/model'), 10000, 150)
+      ok(!!typed && !!(await until(async () => (await viewNow()) === 'Terminal', 5000, 100)), 'Copilot CLI: Choose in its /model sends it /model, once, and opens its Terminal tab', { got: gotBy(a).slice(-2), view: await viewNow() })
+      await showView(p, a.paneId, 'chat')
+    } else if (a.kind === 'goose') {
+      await shot(p, `${tag}agent-parity-model-cant`)
+      await p.keyboard.press('Escape')
+    } else await p.keyboard.press('Escape')
   }
   ok(!errors.length, 'no page errors', errors)
   await ctx.close()

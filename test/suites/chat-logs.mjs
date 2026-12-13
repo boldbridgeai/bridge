@@ -10,6 +10,10 @@
 //   a Codex thread rewound (a new log going on from part of the old one), rolled back, or packed away
 //     (.jsonl.zst); Gemini CLI's $patch, Qwen Code's entries in parts, Copilot CLI's events kept twice
 //     after a rotation: read in this process;
+//   a new conversation begun in the same terminal (Codex's /new, Claude Code's /clear, each a new log
+//     of its own): Chat follows it there, and server.log says so; a log found that stops having what's
+//     sent (Codex writing it somewhere Bridge AI doesn't read), 3 s on: said, as below, never a chat
+//     that stops with nothing said;
 //   no log found BRIDGE_TEST_LOG_LATE (3 s here) after a message went in: Chat says Codex's replies
 //     aren't showing here, with Open Terminal, your message and what its terminal showed after it,
 //     and server.log says why once, with Codex's version; typed in its terminal instead (nothing sent
@@ -31,7 +35,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.rmSync(base, { recursive: true, force: true })
   process.env.BRIDGE_HOME = path.join(base, 'data')
   process.env.CODEX_HOME = path.join(base, 'codex')
-  const { transcript, preview, opening } = await import('../../server/transcripts.js')
+  const { transcript, preview, opening, discoverSession } = await import('../../server/transcripts.js')
   const { OTHER } = await import('../../server/otherlogs.js')
   const day = path.join(process.env.CODEX_HOME, 'sessions', '2026', '12', '01')
   fs.mkdirSync(day, { recursive: true })
@@ -65,6 +69,20 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.writeFileSync(packed, zlib.zstdCompressSync(Buffer.from(meta(P) + say('user', 'an old question') + say('assistant', 'an old answer'))))
   const pk = transcript({ kind: 'codex', sessionId: P, cwd })
   ok(pk.supported && JSON.stringify(texts(pk)) === JSON.stringify(['user: an old question', 'assistant: an old answer']) && preview({ kind: 'codex', sessionId: P, cwd })?.text === 'an old answer', 'Codex packed a conversation away (.jsonl.zst): its Chat and its tile read it unpacked', { pk: texts(pk), preview: preview({ kind: 'codex', sessionId: P, cwd }) })
+
+  // Written by Codex's shared background server on its own date, a day on from this computer's (one
+  // started by another program in another time zone): found there too.
+  {
+    const ahead = new Date(Date.now() + 864e5)
+    const two = (x) => String(x).padStart(2, '0')
+    const dir = path.join(process.env.CODEX_HOME, 'sessions', String(ahead.getFullYear()), two(ahead.getMonth() + 1), two(ahead.getDate()))
+    fs.mkdirSync(dir, { recursive: true })
+    const A = crypto.randomUUID()
+    const since = Date.now() - 2000
+    fs.writeFileSync(path.join(dir, `rollout-${ahead.getFullYear()}-${two(ahead.getMonth() + 1)}-${two(ahead.getDate())}T01-00-00-${A}.jsonl`), ln('session_meta', { session_id: A, id: A, timestamp: new Date().toISOString(), cwd, cli_version: '0.174.0', source: 'vscode', thread_source: 'user', originator: 'codex-tui', base_instructions: { text: 'x'.repeat(12000) }, history_mode: 'paginated' }) + say('user', 'filed under tomorrow') + say('assistant', 'found anyway'))
+    const got = discoverSession('codex', cwd, since)
+    ok(got === A && JSON.stringify(texts(transcript({ kind: 'codex', sessionId: A, cwd }))) === JSON.stringify(['user: filed under tomorrow', 'assistant: found anyway']), 'Codex\'s background server filed today\'s log under tomorrow\'s date (its own time zone): found, and read', { got, A })
+  }
 
   // Its turns written some way this version doesn't know: said, not an empty chat.
   const O = crypto.randomUUID()
@@ -100,6 +118,7 @@ const kit = await startKit('chat-logs', { env: { BRIDGE_TEST_LOG_LATE: '3000' } 
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
+kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const codexHome = path.join(kit.home, '.codex')
 fs.mkdirSync(codexHome, { recursive: true })
 fs.writeFileSync(path.join(codexHome, 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
@@ -159,6 +178,49 @@ try {
   ok(!!own && found === own, 'its conversation found once the message made its log: its own, not another made meanwhile', { own, found, decoys })
   const c1 = await until(async () => { const t = await chat(a.paneId); return texts(t).includes('assistant: Done: hello codex') && t }, 15000, 300) || await chat(a.paneId)
   ok(JSON.stringify(texts(c1)) === JSON.stringify(['user: hello codex', 'assistant: Done: hello codex']) && !c1.terminal && !c1.problem, 'its Chat from its log: your message and its reply, without the context Codex puts in as your words', texts(c1))
+
+  // ---------- a new conversation in the same terminal: followed there ----------
+  // (Codex's /new, or a thread picked in its /resume: a new thread, a new log, the old one as it was.
+  // Its Chat stopped at the old one's last message, with nothing said, and so did its tile.)
+  const fresh = await launch('fresh-chat')
+  await send(fresh.paneId, 'first in the old chat')
+  const was = await until(async () => { const y = await agentOf(fresh.paneId); return texts(await chat(fresh.paneId)).includes('assistant: Done: first in the old chat') && y?.sessionId }, 20000, 300)
+  await send(fresh.paneId, '/new')
+  await sleep(600)
+  await send(fresh.paneId, 'after the new chat')
+  const newer = await until(() => gotLog().filter((x) => x.text === 'after the new chat').at(-1)?.session, 15000, 200)
+  const followed = await until(async () => { const t = await chat(fresh.paneId); return texts(t).includes('assistant: Done: after the new chat') && t }, 20000, 300) || await chat(fresh.paneId)
+  const nowOn = (await agentOf(fresh.paneId))?.sessionId
+  ok(!!was && !!newer && newer !== was && nowOn === newer && JSON.stringify(texts(followed)) === JSON.stringify(['user: after the new chat', 'assistant: Done: after the new chat']) && !followed.problem && !followed.terminal,
+    'Codex began a new conversation in its terminal (/new): Chat follows it there, with what was sent after, and the agent goes on with it', { was, newer, nowOn, chat: texts(followed), problem: followed.problem })
+  ok(kit.log().split('\n').some((l) => l.startsWith('chat: Codex 0.174.0') && l.includes(fresh.paneId) && l.includes('goes on in another conversation\'s log now')), 'and server.log says so, with Codex\'s version', kit.log().split('\n').filter((l) => l.startsWith('chat:')))
+
+  // ---------- its log stops having what's sent: said, never a chat that stops ----------
+  const stops = await launch('log-stops')
+  await send(stops.paneId, 'still in its log')
+  await until(async () => texts(await chat(stops.paneId)).includes('assistant: Done: still in its log'), 20000, 300)
+  flag('codex-log-stops', true)
+  await send(stops.paneId, 'not in its log')
+  const behind = await until(async () => { const t = await chat(stops.paneId); return t.problem && t }, 20000, 300) || await chat(stops.paneId)
+  ok(behind.problem?.reason === 'stale' && behind.problem.version === '0.174.0' && behind.terminal && texts(behind).includes('user: not in its log') && texts(behind).includes('assistant: Done: not in its log'),
+    'its log found, but without what was sent 3 s on: Chat says so (with Codex\'s version), your messages and what its terminal showed', { problem: behind.problem, chat: texts(behind) })
+  for (let i = 0; i < 3; i++) await chat(stops.paneId)
+  const staleLines = kit.log().split('\n').filter((l) => l.startsWith('chat: Codex') && l.includes(stops.paneId))
+  ok(staleLines.length === 1 && /^chat: Codex 0\.174\.0 \(.+\) shows replies from its terminal: the message that went in \d+ s ago isn't in the log found for it \(.+rollout-.+\.jsonl\), nor in another log of its folder$/.test(staleLines[0]), 'server.log says why once, with Codex\'s version and the log it has', staleLines)
+  flag('codex-log-stops', false)
+
+  // Claude Code's /clear, a new session with a new id: followed the same way.
+  const cdir = path.join(kit.home, 'work', 'claude-clear')
+  fs.mkdirSync(cdir, { recursive: true })
+  const cl = await kit.api('/agents/launch', { kind: 'claude', cwd: cdir, label: 'claude-clear', newSpace: 'claude-clear', prompt: 'busy 1' })
+  const first = await until(async () => { const y = await agentOf(cl.paneId); return ['idle', 'done'].includes(y?.status) && texts(await chat(cl.paneId)).includes('assistant: Done with turn 1.') && y.sessionId }, 20000, 300)
+  await sleep(3300)
+  await send(cl.paneId, '/clear')
+  await sleep(800)
+  await send(cl.paneId, 'after the clear')
+  const clChat = await until(async () => { const t = await chat(cl.paneId); return texts(t).includes('user: after the clear') && texts(t).some((x) => /^assistant: Done with turn/.test(x)) && t }, 20000, 300) || await chat(cl.paneId)
+  const clNow = (await agentOf(cl.paneId))?.sessionId
+  ok(!!first && !!clNow && clNow !== first && !texts(clChat).includes('user: busy 1') && !clChat.problem, 'Claude Code began a new session (/clear): Chat follows it there, and the agent goes on with it', { first, clNow, chat: texts(clChat), problem: clChat.problem })
 
   // ---------- 0.160's log still read ----------
   flag('codex-old-format', true)
@@ -226,6 +288,15 @@ try {
     const unread = await until(async () => /Bridge AI can't read the log this version of Codex writes \(0\.174\.0\)\./.test(await p.locator('.chat-term-note.problem').innerText().catch(() => '')), 15000, 200)
     ok(!!unread, `${mode}: a log it can't read: said so, with its version`, { chat: await p.locator('.chat').innerText().catch((e) => e.message), api: await chat(odd.paneId) })
     if (mode === 'dark') await shot(p, `${tag}chat-logs-unreadable-dark`)
+    // Its log found, without what was sent: said, with the messages and what its terminal showed.
+    await open(stops.paneId)
+    const staleSaid = await until(async () => /What you sent lately isn't in the log Bridge AI found for Codex, so it may be writing this conversation somewhere else\./.test(await p.locator('.chat-term-note.problem').innerText().catch(() => '')) && (await p.locator('.chat .msg.assistant .term-reply').allInnerTexts()).some((x) => x.trim() === 'Done: not in its log'), 15000, 200)
+    ok(!!staleSaid, `${mode}: a log found without what was sent: said so, over your messages and what its terminal showed`, await p.locator('.chat').innerText().catch(() => ''))
+    await shot(p, `${tag}chat-logs-stale-${mode}`)
+    // Followed to its new conversation: that one, no note.
+    await open(fresh.paneId)
+    const newShown = await until(async () => (await p.locator('.chat .msg.user .msg-text').allInnerTexts()).some((x) => x.trim() === 'after the new chat') && !(await p.locator('.chat-term-note').count()), 15000, 200)
+    ok(!!newShown, `${mode}: one followed to its new conversation shows that one, with no note`, await p.locator('.chat').innerText().catch(() => ''))
     ok(!errors.length, `${mode}: no page errors`, errors)
     await ctx.close()
   }
@@ -243,6 +314,14 @@ try {
     await shot(v.p, `${tag}chat-logs-fallback-phone`)
     await note.locator('button', { hasText: 'Open Terminal' }).tap()
     ok(!!(await until(async () => (await v.p.evaluate(() => document.querySelector('.console [role="tab"][aria-selected="true"]')?.getAttribute('title') || '')) === 'Terminal', 5000, 100)), 'and Open Terminal there switches to its terminal')
+    // And one whose log stopped having what's sent.
+    await v.p.evaluate((paneId) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [paneId]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })) }, stops.paneId)
+    const staleNote = v.p.locator('.chat-term-note.problem')
+    // (A phone shows the note's first words, as it does the others'.)
+    const staleSeen = await until(async () => /Codex's replies aren't showing here/.test(await staleNote.innerText().catch(() => '')) && (await v.p.locator('.chat .msg.assistant .term-reply').allInnerTexts()).some((x) => x.trim() === 'Done: not in its log'), 15000, 200)
+    const sb = await staleNote.boundingBox()
+    ok(!!staleSeen && (await chat(stops.paneId)).problem?.reason === 'stale' && !!sb && sb.x >= 0 && sb.x + sb.width <= 390 + 1, 'on a phone: a log found without what was sent is said too, over what its terminal showed, and the note fits', { box: sb, chat: await v.p.locator('.chat').innerText().catch(() => '') })
+    await shot(v.p, `${tag}chat-logs-stale-phone`)
     ok(!v.errors.length, 'no page errors on the phone', v.errors)
     await v.ctx.close()
   }

@@ -34,6 +34,9 @@
 //                                           stops a turn, and what was queued goes back in the box.
 //                                           Each message it takes goes in ~/claude-got.log
 //                                           ({ session, text, how: 'turn' or 'mid' }), as it got it.
+//                                           /clear begins a new session, as Claude Code's does (its
+//                                           SessionStart's source "clear"): a new id, its log a new
+//                                           file beside the old, which stays as it was.
 //                                           With blink, each repaint clears the screen and draws it
 //                                           again 400 ms later, as a terminal on Windows (ConPTY) can
 //                                           hand one over in pieces. With history <n> (last), n
@@ -210,6 +213,7 @@ const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1
 const message = args.find((a, i) => !a.startsWith('--') && !WITH_VALUE.has(args[i - 1])) || ''
 const resumed = opt('--resume')
 const id = opt('--session-id') || resumed
+const startedAs = id // (busy's, until a /clear begins another)
 const screenOnly = message === 'screen only'
 if (message.startsWith('title ')) process.stdout.write(`\x1b]0;✳ ${message.slice(6)}\x07`)
 if (message === 'shell title') process.stdout.write('\x1b]0;Administrator: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\x07')
@@ -377,9 +381,10 @@ function busy() {
   const HISTORY = Number(m[4]) || 0
   const TURNS = (m[1] || '6').trim().split(/\s+/).map((x) => (x === 'hold' ? Infinity : Number(x) * 1000))
   const BG = m[2] ? Number(m[2]) * 1000 : 0
+  let id = startedAs
   const subDir = path.join(project, id, 'subagents')
   fs.mkdirSync(subDir, { recursive: true })
-  const log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
+  let log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
   const now = () => new Date().toISOString()
   let prev = null
   // A conversation entry, linked to the one before as Claude Code links them; raw: one that isn't.
@@ -477,6 +482,14 @@ function busy() {
     const text = box.trim()
     box = ''
     if (!text) return
+    if (text === '/clear' && !working) {
+      fs.closeSync(log)
+      id = require('node:crypto').randomUUID()
+      log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
+      prev = null
+      said = 'Cleared.'
+      return
+    }
     if (working) { queued.push(text); w({ type: 'queue-operation', operation: 'enqueue', content: text }, true) } else begin(text, 'turn')
   }
 

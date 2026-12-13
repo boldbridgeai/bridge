@@ -55,12 +55,17 @@ function claudeFile(sessionId, cwd) {
 // and unpacked again when the conversation is opened.
 export const codexRoot = () => path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'sessions')
 const codexDay = (root, d) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+// The day folders a log begun lately is in: today's and yesterday's, and tomorrow's. Since 0.160 the
+// log is written by Codex's shared background server (its daemon, app-server-daemon), on that
+// server's own local date: one started by another program in another time zone (TZ) files today's
+// logs under a day this computer hasn't come to yet.
+const codexDays = (root = codexRoot()) => [0, 1, -1].map((n) => codexDay(root, new Date(Date.now() - n * 864e5)))
 const ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/
 function codexFile(sessionId, depth = 0) {
   const p = codexById(sessionId)
   if (!p || depth > 8) return p
   let next = null
-  for (const dir of new Set([path.dirname(p), ...[0, 1].map((n) => codexDay(codexRoot(), new Date(Date.now() - n * 864e5)))])) {
+  for (const dir of new Set([path.dirname(p), ...codexDays()])) {
     let names = []
     try { names = fs.readdirSync(dir) } catch { continue }
     for (const n of names) {
@@ -1166,8 +1171,8 @@ export function usedPaths({ kind, sessionId, cwd }) {
 
 // The session an agent started after `since` in `cwd`, for agents that name their own session.
 // taken: the sessions other agents have already (one whose log can't say its folder: Antigravity CLI's).
-// Codex: a log in today's or yesterday's folder whose session_meta (codexMeta) says it began after
-// `since`, in `cwd`, and is a conversation of yours. Not by when the file was made: Codex makes it
+// Codex: a log in the day folders it can be in (codexDays) whose session_meta (codexMeta) says it
+// began after `since`, in `cwd`, and is a conversation of yours. Not by when the file was made: Codex makes it
 // only once the first message goes in (deferred, rollout/src/recorder.rs), and writes older logs
 // anew when it moves them to its newer format (thread-store rollout_migration, on its start) or
 // unpacks one; nor by its first 8 KB, which no longer hold the whole line (its base instructions are
@@ -1182,7 +1187,7 @@ export function discoverSession(kind, cwd, since, taken = new Set()) {
   const here = realDir(cwd)
   const seen = { root, logs: 0, older: 0, elsewhere: 0, notYours: 0, unreadable: 0, taken: 0 }
   const found = []
-  for (const dir of new Set([0, 1].map((n) => codexDay(root, new Date(Date.now() - n * 864e5))))) {
+  for (const dir of new Set(codexDays(root))) {
     let names = []
     try { names = fs.readdirSync(dir) } catch { continue }
     for (const n of names) {
@@ -1214,6 +1219,60 @@ export function discoverSession(kind, cwd, since, taken = new Set()) {
 // "memory_consolidation", or a feature's own, such as "tui_side_chat"). Older logs say neither.
 const codexYours = (m) => !m.parent_thread_id && (m.thread_source == null || m.thread_source === 'user')
   && m.source !== 'exec' && m.source !== 'mcp' && !(m.source && typeof m.source === 'object' && (m.source.subagent || m.source.internal))
+// Where a conversation went on, once the log Bridge AI has for it holds nothing of the message last
+// sent to it a while after (index.js chatOf): Codex began a new thread in that terminal (/new, a
+// thread picked in its /resume or its agent command centre), Claude Code a new session (/clear), or
+// it was tied to another's log by a version from before. The log of its kind, in its folder, written
+// since that message went in (at, ms) and not another agent's (taken), whose messages from you have
+// that one (text) at or after `at`: its conversation's id, or null. Never one without the message, so
+// a conversation that isn't this agent's is never taken for it.
+const opener = (text) => String(text || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^Attached:/i.test(l)).join(' ').replace(/\s+/g, ' ').toLowerCase().slice(0, 48)
+export function followSession(kind, { sessionId, cwd, at, text, taken = new Set() }) {
+  if (kind !== 'codex' && kind !== 'claude') return null
+  const want = opener(text)
+  const since = Number(at) - 5000
+  const hasIt = (file, read) => {
+    let msgs = []
+    try { msgs = read(parseLines(tailLines(file, 1024 * 1024))) } catch { return false }
+    return msgs.some((m) => m.role === 'user' && (Date.parse(m.ts || '') || 0) >= since && (!want || opener(m.text).startsWith(want.slice(0, 40)) || want.startsWith(opener(m.text).slice(0, 40))))
+  }
+  const found = []
+  if (kind === 'codex') {
+    const here = realDir(cwd)
+    const now = locate(kind, sessionId, cwd)
+    for (const dir of new Set(codexDays())) {
+      let names = []
+      try { names = fs.readdirSync(dir) } catch { continue }
+      for (const n of names) {
+        const f = path.join(dir, n)
+        if (!n.endsWith('.jsonl') || f === now) continue
+        let st
+        try { st = fs.statSync(f) } catch { continue }
+        if (st.mtimeMs < since) continue
+        const m = codexMeta(f)
+        const id = typeof m?.id === 'string' && m.id ? m.id : ROLLOUT_ID.exec(n)?.[1]
+        if (!m || !id || (m.cwd && realDir(m.cwd) !== here) || !codexYours(m) || taken.has(id)) continue
+        if (hasIt(f, codexMessages)) found.push({ id, at: st.mtimeMs })
+      }
+    }
+  } else {
+    const now = locate(kind, sessionId, cwd)
+    const dir = now ? path.dirname(now) : path.join(HOME, '.claude', 'projects', String(cwd || '').replace(/[^a-zA-Z0-9]/g, '-'))
+    let names = []
+    try { names = fs.readdirSync(dir) } catch { return null }
+    for (const n of names) {
+      const id = n.endsWith('.jsonl') ? n.slice(0, -6) : null
+      const f = path.join(dir, n)
+      if (!id || id === sessionId || taken.has(id) || !/^[\w-]{8,64}$/.test(id)) continue
+      let st
+      try { st = fs.statSync(f) } catch { continue }
+      if (st.mtimeMs < since) continue
+      if (hasIt(f, (es) => claudeMessages(es.filter((e) => !e.isSidechain)))) found.push({ id, at: st.mtimeMs })
+    }
+  }
+  return found.sort((x, y) => y.at - x.at)[0]?.id || null
+}
+
 // Why no conversation was found for an agent in `cwd`, as the last look saw it, in a few words for
 // server.log: where it looked and what it passed over. null for one it doesn't look for itself.
 export function whyNoSession(kind, cwd) {

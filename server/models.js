@@ -14,6 +14,7 @@ import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
 import { promptSafe } from './promptsafe.js'
 import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
+import { BUILTINS } from './commands.js'
 
 const FILE = dataFile('models.json')
 let picked = {} // `${kind}:${sessionId}` or `pane:${paneId}` -> { model, at }
@@ -71,6 +72,14 @@ export function modeOf(kind) {
   if (a.model && a.resume && !a.continues) return 'restart'
   if (a.model) return 'fixed'
   return null
+}
+
+// For one Bridge AI can't switch from here (fixed, or no model setting): its own command that opens
+// its model list in its terminal (Copilot CLI's /model, OpenCode's /models), for the menu to offer
+// instead (commands.js lists each one's); null for one with none, which the menu says can't change.
+export function pickerOf(kind) {
+  const c = (BUILTINS[kind] || []).find((x) => (x.name === 'model' || x.name === 'models') && x.mode === 'terminal')
+  return c ? `/${c.name}` : null
 }
 
 // eslint-disable-next-line no-control-regex
@@ -174,6 +183,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       ...(auto?.first && { auto: { first: auto.first, local: auto.local } }),
       ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).map(([k, v]) => [k, v.id])) }),
       ...(a.modelFallback && { modelFallback: a.modelFallback }),
+      ...(mode !== 'switch' && mode !== 'restart' && { picker: pickerOf(a.kind) }),
       canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel.dflt),
       canResume: !!a.sessionId,
       switching: s && { model: s.model, state: s.state, said: s.said || null, at: new Date(s.at).toISOString() },
