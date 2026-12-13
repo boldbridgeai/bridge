@@ -1460,10 +1460,30 @@ const toolProgress = toolProgressDesk.create({
   open: () => {
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
   },
+  // (What a Quick Action made, from the app's own server: shown in Finder, where it was picked.)
+  reveal: (p) => { if (typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)) shell.showItemInFolder(p) },
 })
 // A tool's form as a window left it, kept at once as that window closes (and each window's before
 // the app quits: before-quit), not a moment after its last change (toolprogress.js keepForms).
 app.on('browser-window-created', (_e, w) => w.on('close', () => { toolProgressDesk.keepForms([w]) }))
+// A Quick Action in Finder (server/quickactions.js, event: finder): the tool's form in the main window
+// with the files picked there (Add Password…), or why it couldn't start, said in a notification
+// (a click opens Tools). What it ran says itself as it ends (toolProgress).
+const finderNotes = new Set()
+function onFinder(x) {
+  if (typeof x?.tool === 'string' && Array.isArray(x.files)) {
+    const files = x.files.filter((f) => typeof f?.file === 'string' && path.isAbsolute(f.file)).map((f) => ({ file: f.file, name: path.basename(f.file) }))
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: ${JSON.stringify({ id: x.tool, files, door: 'finder' })} }))`, true).catch(() => {})
+    return
+  }
+  if (!x?.said || !Notification.isSupported()) return
+  let n
+  try { n = new Notification({ title: String(x.said.title || APP_NAME).slice(0, 120), body: String(x.said.body || '').slice(0, 240) }) } catch { return }
+  n.on('click', () => { finderNotes.delete(n); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) })
+  n.on('close', () => finderNotes.delete(n))
+  finderNotes.add(n)
+  n.show()
+}
 
 // Files from one of your devices landed in Bridge AI Inbox (server/transfers.js): said once for each
 // batch, quietly; a click shows the file in Finder, where it landed (inboxnote.js).
@@ -1561,7 +1581,8 @@ async function watchFleet() {
           const toolsSaid = /^event: tools$/m.test(block)
           const passed = /^event: passed$/m.test(block)
           const inboxSaid = /^event: inbox$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !/^event: fix-ask$/m.test(block)) continue
+          const finderSaid = /^event: finder$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !finderSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
@@ -1573,6 +1594,8 @@ async function watchFleet() {
           if (passed) { try { notifyPassed(JSON.parse(data)) } catch { /* partial frame */ } continue }
           // Files from one of your devices landed in Bridge AI Inbox (server/transfers.js).
           if (inboxSaid) { try { inboxNote.say(JSON.parse(data)) } catch { /* partial frame */ } continue }
+          // A Quick Action in Finder: its form, or why it couldn't start (onFinder).
+          if (finderSaid) { try { onFinder(JSON.parse(data)) } catch { /* partial frame */ } continue }
           // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
           if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }

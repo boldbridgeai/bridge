@@ -217,6 +217,21 @@ try {
     front = false
     p.update({ running: [], ended: [job({ id: 'j3', state: 'stopped', ended: new Date().toISOString() }), job({ id: 'j4', state: 'done', at: new Date(Date.now() - 2000).toISOString(), ended: new Date().toISOString() })] })
     ok(shown.length === 1, 'none while a Bridge AI window is in front, none for one you stopped, none for a quick one', shown.length)
+    // A Quick Action's (from Finder, door finder): said however quick, a window in front or not, one
+    // that ended as the app opened for it too; a click shows what it made in Finder.
+    const revealed = []
+    const fsays = []
+    class FN extends N { show() { fsays.push(this) } }
+    const fp = tp.create({ app: {}, BrowserWindow: { getAllWindows: () => [W] }, Notification: FN, platform: 'darwin', focused: () => true, open: () => opened++, reveal: (x) => revealed.push(x) })
+    const quick = (o) => job({ door: 'finder', state: 'done', at: new Date(Date.now() - 900).toISOString(), ended: new Date(Date.now() - 400).toISOString(), outputs: [{ name: 'Deck (compressed).pdf', where: '~/Downloads', full: '/Volumes/Work/Downloads/Deck (compressed).pdf' }], ...o })
+    fp.update({ running: [], ended: [quick({ id: 'f-old', ended: new Date(Date.now() - 10 * 60000).toISOString() }), quick({ id: 'f-now' })] })
+    ok(fsays.length === 1 && fsays[0].o.title === 'Compress PDF finished' && fsays[0].o.body === 'Deck (compressed).pdf, in ~/Downloads', 'from Finder: the one that ended as the app opened for it said (one from long before isn\'t), a window in front and quick as it was', fsays.map((n) => n.o))
+    fsays[0].h.click()
+    ok(revealed[0] === '/Volumes/Work/Downloads/Deck (compressed).pdf', 'clicking it shows what it made in Finder', revealed)
+    fp.update({ running: [], ended: [quick({ id: 'f-now' }), quick({ id: 'f-bad', state: 'failed', outputs: [], error: { why: 'Merge PDFs needs at least 2 files.', fix: 'Add another.' } })] })
+    const was = opened
+    fsays.at(-1).h.click()
+    ok(fsays.length === 2 && fsays[1].o.title === 'Compress PDF couldn\'t finish' && /needs at least 2 files\. Add another\./.test(fsays[1].o.body) && opened === was + 1, 'one that couldn\'t: why, and a click opens Tools', fsays.map((n) => n.o))
     const win = tp.create({ app: {}, BrowserWindow: { getAllWindows: () => [W] }, platform: 'win32' })
     win.update({ running: [job()], ended: [] })
     ok(win.badge() === '' && bars.at(-1) === 0.25, 'Windows and Linux: the taskbar\'s bar, no badge text (theirs takes a number)', win.badge())

@@ -133,6 +133,7 @@ import { provenDevice, ITSELF } from './relayproof.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
 import * as macApp from './macapp.js'
+import * as quick from './quickactions.js'
 import * as spaceRecs from './tools/space.js'
 import * as pqLocal from './tools/pqlocal.js'
 import * as keptWork from './tools/kept.js'
@@ -4763,13 +4764,43 @@ app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
 // screen's switches are (personOf: this computer's own window, or a phone paired with it): never a
 // program with the key, an agent or a browser tab.
 macApp.configure({ data: DATA, helper: () => (tools.hasHelper() ? tools.helperBin() : null), app: () => macApp.appOf() })
-app.get('/api/mac', wrap(() => macApp.status()))
+let quickError = null
+// (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
+const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null })
+app.get('/api/mac', wrap(() => macStatus()))
+// Quick Actions in Finder (quickactions.js): the tools Finder offers, under Quick Actions, put in your
+// Services folder only once a person turns them on (as above), made again as Bridge AI starts, and
+// taken away as they're turned off (by anyone: that only takes away). The notes they leave, taken as
+// they land, run as door finder (tools/index.js).
+quick.configure({
+  data: DATA, app: () => macApp.appOf(), port: () => cfg.port || 7420, tellApp, toolsOn: () => featureOn('tools'),
+  on: () => cfg.mac?.quickActions === true,
+  offered: async () => (await tools.catalog()).tools.filter((t) => !t.link && t.files !== 'none' && !t.note?.blocked).map((t) => t.id),
+  run: (job, o) => tools.run(job, o),
+  counted: (name) => counts.add(name),
+})
+const quickSet = async (on) => {
+  quickError = null
+  try { if (on) await quick.install(); else await quick.uninstall() } catch (e) { quickError = e.code === 'EACCES' || e.code === 'EPERM' ? 'Bridge AI couldn\'t write in your Services folder (Library › Services in your home folder).' : e.message }
+}
+if (IS_MAC) {
+  quick.watch()
+  if (cfg.mac?.quickActions === true) quickSet(true)
+}
+app.post('/api/mac/quick', wrap(async (req) => {
+  const on = req.body?.on === true
+  if ((on || req.body?.again === true) && !personOf(req)) throw Object.assign(new Error(`Bridge AI's Quick Actions are added to Finder from its own window on ${relay.thisName()}, or a phone paired with it.`), { status: 403, code: 'person' })
+  if (!IS_MAC) throw Object.assign(new Error('Quick Actions are a Mac\'s, in Finder.'), { status: 400 })
+  if (on !== (cfg.mac?.quickActions === true)) { afterChange(settings.patch({ mac: { quickActions: on } })); counts.add(on ? 'mac.quick.on' : 'mac.quick.off') }
+  await quickSet(on)
+  return macStatus()
+}))
 app.post('/api/mac/pdf', wrap(async (req) => {
   if (!personOf(req)) throw Object.assign(new Error(`Which app opens your PDFs is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
   const on = req.body?.on === true
   const r = await macApp.setPdf(on)
   if (r.pdf?.on === on) counts.add(on ? 'mac.pdf.on' : 'mac.pdf.off')
-  return r
+  return macStatus()
 }))
 // A PDF opened from Finder (Open With) or dropped on the Dock icon (desktop/main.js): where it is
 // among Studio's places, for Studio to open it. At this computer only, as the app's own window

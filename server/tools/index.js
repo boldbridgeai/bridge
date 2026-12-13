@@ -63,7 +63,8 @@ const RUN = {
   'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed, 'space-recs': space.recommend,
   'pq-check': (c) => security.pqCheck(c, { keep: (r) => machine.keep('pq-check', r), person: c.person }),
 }
-export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli']
+// (finder: a Quick Action in Finder's right-click menu, quickactions.js: you, at this computer.)
+export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli', 'finder']
 // The doors other AI apps come in by: only the tools you let them run (appMay).
 export const APP_DOORS = new Set(['mcp', 'cli'])
 // The options that let a run fetch from the web (docpdf.js): never from another app (APP_DOORS).
