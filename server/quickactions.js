@@ -318,9 +318,13 @@ const note = (x) => { try { fs.writeFileSync(lastFile(), JSON.stringify({ at: ne
 // A note read: the tool and the files (absolute paths, at most 200), or null for one that isn't a
 // note of a Quick Action's (a link, too big, not ours to read).
 async function read(file) {
-  const st = await fsp.lstat(file).catch(() => null)
-  if (!st?.isFile() || st.size > 512 * 1024 || (typeof process.getuid === 'function' && st.uid !== process.getuid())) { await fsp.rm(file, { force: true }).catch(() => {}); return null }
-  const raw = await fsp.readFile(file).catch(() => null)
+  // (Opened without following a link, and looked at as opened, so it's the very file looked at.)
+  const h = await fsp.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)).catch(() => null)
+  let raw = null
+  try {
+    const st = h && await h.stat()
+    if (st?.isFile() && st.size <= 512 * 1024 && (typeof process.getuid !== 'function' || st.uid === process.getuid())) raw = await h.readFile()
+  } catch { raw = null } finally { await h?.close().catch(() => {}) }
   await fsp.rm(file, { force: true }).catch(() => {})
   if (!raw) return null
   const [tool, ...rest] = raw.toString('utf8').split('\0').filter(Boolean)
