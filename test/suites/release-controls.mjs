@@ -184,4 +184,57 @@ if (sub === 'edit') { r.body = fs.readFileSync(rest[rest.indexOf('--notes-file')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+// ---------- The pre-push hook, as the Model Catalog Sync's force push meets it ----------
+// models-catalog.yml checks out main alone, one commit deep, and force-pushes its branch, whose head
+// on GitHub (yesterday's refresh) was never fetched: the hook still checks what's pushed, rather
+// than failing on a head it hasn't got (every night from 10 Dec).
+if (IS_WIN) skip('the pre-push hook on a shallow clone', 'git runs hooks with sh, which Windows has only in Git Bash')
+else {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-prepush-'))
+  const origin = path.join(dir, 'origin.git')
+  const full = path.join(dir, 'full')
+  const shallow = path.join(dir, 'shallow')
+  const gitConfig = path.join(dir, 'gitconfig')
+  fs.writeFileSync(gitConfig, '[user]\n\tname = github-actions[bot]\n\temail = 41898282+github-actions[bot]@users.noreply.github.com\n[init]\n\tdefaultBranch = main\n')
+  const env = { ...process.env, HOME: dir, BRIDGE_HOME: path.join(dir, 'data'), GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1' }
+  const git = (cwd, ...a) => { const x = spawnSync('git', a, { cwd, env, encoding: 'utf8' }); return { status: x.status, out: `${x.stdout}${x.stderr}` } }
+  spawnSync('git', ['init', '-q', '--bare', origin], { env })
+  git(dir, 'init', '-q', full)
+  for (const f of ['.githooks/pre-push', 'scripts/check-private.js', 'shared/private.js']) {
+    fs.mkdirSync(path.dirname(path.join(full, f)), { recursive: true })
+    fs.copyFileSync(path.join(ROOT, f), path.join(full, f))
+  }
+  fs.writeFileSync(path.join(full, 'models.json'), '{"day":1}\n')
+  git(full, 'add', '-A')
+  git(full, 'commit', '-qm', 'The app')
+  git(full, 'remote', 'add', 'origin', origin)
+  git(full, 'push', '-q', 'origin', 'HEAD:main')
+  // Yesterday's refresh, on its branch.
+  git(full, 'checkout', '-qb', 'chore/sync-model-catalog')
+  fs.writeFileSync(path.join(full, 'models.json'), '{"day":2}\n')
+  git(full, 'commit', '-qam', 'Refresh model catalog')
+  git(full, 'push', '-q', 'origin', 'chore/sync-model-catalog')
+  git(full, 'checkout', '-q', 'main')
+  fs.writeFileSync(path.join(full, 'README.md'), 'main moved on\n')
+  git(full, 'add', '-A')
+  git(full, 'commit', '-qm', 'Main moves on')
+  git(full, 'push', '-q', 'origin', 'main')
+  // Today's, as the workflow makes it: main alone, one commit deep, the hooks on.
+  git(dir, 'clone', '-q', '--depth', '1', '--single-branch', '--branch', 'main', `file://${origin}`, shallow)
+  git(shallow, 'config', 'core.hooksPath', '.githooks')
+  git(shallow, 'checkout', '-qB', 'chore/sync-model-catalog')
+  fs.writeFileSync(path.join(shallow, 'models.json'), '{"day":3}\n')
+  git(shallow, 'commit', '-qam', 'Refresh model catalog')
+  const pushed = git(shallow, 'push', '--force', 'origin', 'chore/sync-model-catalog')
+  const there = git(origin, 'show', 'chore/sync-model-catalog:models.json').out.trim()
+  ok(pushed.status === 0 && there === '{"day":3}', 'a shallow clone force-pushes over a branch head it never fetched: the hook checks what it pushes and lets it go', pushed.out)
+  // And what it pushes is still checked: a settings file of someone's own is refused.
+  fs.writeFileSync(path.join(shallow, 'config.json'), '{"name":"Someone"}\n')
+  git(shallow, 'add', 'config.json')
+  git(shallow, 'commit', '-qm', 'Refresh model catalog')
+  const refused = git(shallow, 'push', '--force', 'origin', 'chore/sync-model-catalog')
+  ok(refused.status !== 0 && /config\.json/.test(refused.out) && git(origin, 'show', 'chore/sync-model-catalog:models.json').out.trim() === '{"day":3}' && git(origin, 'show', 'chore/sync-model-catalog:config.json').status !== 0, 'and a commit with something personal in it is still refused, nothing pushed', refused.out)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
 process.exit(done().fail ? 1 : 0)

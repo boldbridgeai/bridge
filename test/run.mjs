@@ -132,7 +132,7 @@ const SUITES = [
   { name: 'ship', build: null, covers: [/^scripts\/(ship|nightly|release)\.js$/, /^\.github\/workflows\/release\.yml$/] },
   { name: 'test-scope', build: null, covers: [/^\.github\/workflows\/(test|release|nightly)\.yml$/, /^scripts\/nightly\.js$/, /^test\/run\.mjs$/] },
   // Releases started and moved on from GitHub itself (the admin view's buttons only start these).
-  { name: 'release-controls', build: null, covers: [/^\.github\/workflows\/(rollout|release-start|release|docker|fresh-install|test)\.yml$/, /^scripts\/(release|rollout)\.js$/, /^shared\/rollout\.js$/] },
+  { name: 'release-controls', build: null, covers: [/^\.github\/workflows\/(rollout|release-start|release|docker|fresh-install|test|models-catalog)\.yml$/, /^scripts\/(release|rollout|check-private)\.js$/, /^shared\/(rollout|private)\.js$/, /^\.githooks\/pre-push$/] },
   { name: 'nightly', build: 'dist', browser: true, covers: [/^scripts\/nightly\.js$/, /^shared\/(version|autoupdate)\.js$/, /^server\/updates\.js$/, /^src\/components\/settings\/About\.jsx$/, /^counts\/worker\.js$/, /^\.github\/workflows\/(nightly|release)\.yml$/, /^test\/fixtures\/nightly-(commits|pulls)\.json$/] },
   // With the update card in the top bar (UpdateChip.jsx), made from each channel's notes.
   { name: 'update-channel', build: 'dist', browser: true, covers: [/^server\/(updates|earlyaccess|settings)\.js$/, /^src\/components\/settings\/(About|search)\.jsx?$/, /^src\/earlyLink\.js$/, /^scripts\/(cli|nightly|release)\.js$/, /^shared\/(version|rollout)\.js$/, /^CHANGELOG\.md$/, /^package\.json$/, /^src\/components\/(UpdateChip|TopNotes)\.jsx$/, /^src\/components\/status\.css$/, /^src\/styles\.css$/, /^src\/i18n\/[\w-]+\.json$/, /^test\/fixtures\/nightly-commits\.json$/] },
