@@ -19,6 +19,11 @@
 //   start said (too few files, turned off, Tools off, not ours); notes that aren't a Quick Action's
 //   (a link, a stranger's tool) let go; a note left while Bridge AI was closed taken as it starts;
 //   taken out of Finder as they're turned off; the last one used.
+//   The Tools key and the menu bar only (desktop/macmode.js, Electron stood in for: no key is ever
+//   taken from this computer, no Dock icon hidden): off to start; a key picked only by a person, one
+//   of the few offered; registered, and Bridge AI at Tools when pressed; one another app holds, said;
+//   changed and turned off, let go; no Dock icon only while the menu bar has Bridge AI; what came of
+//   them told to the server once (again to a server that restarted), and shown in Settings.
 //   In the window (light and dark): On This Mac's switch, what opens your PDFs now, turned on and
 //   off; in a browser tab, why not; the desktop app's PDF from Finder opening in Studio, several
 //   files getting the tools; a phone through the relay: the same switch, as this computer's,
@@ -32,6 +37,7 @@ import { textPdf } from '../lib/toolfiles.mjs'
 import { appOf } from '../../server/macapp.js'
 import { QUICK, script as quickScript } from '../../server/quickactions.js'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 
 const { ok, skip, done } = checks('mac-native')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -280,6 +286,66 @@ try {
   }
   feedAc.abort()
 
+  // ---------- The Tools key and the menu bar only ----------
+  await part('the Tools key and the menu bar only, in the app', async () => {
+    const { create, TOOLS_KEYS } = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'macmode.js'))
+    const server = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')
+    ok(server.includes(`const TOOLS_KEYS = ${JSON.stringify(TOOLS_KEYS).replace(/","/g, "', '").replace(/^\["/, "['").replace(/"\]$/, "']")}`), 'the server offers the keys the app takes', TOOLS_KEYS)
+    const held = new Set(['Shift+Alt+Command+T'])
+    const keys = new Map()
+    const did = []
+    const gs = { register: (k, f) => { did.push(['register', k]); if (held.has(k)) return false; keys.set(k, f); return true }, unregister: (k) => { did.push(['unregister', k]); keys.delete(k) } }
+    const dock = { hidden: false, hide() { this.hidden = true }, show() { this.hidden = false } }
+    const told = []
+    let tools = 0
+    const m = create({ app: { dock }, globalShortcut: gs, platform: 'darwin', openTools: () => tools++, report: (x) => told.push(x) })
+    m.apply({ menuBar: true, mac: { toolsKey: null, dockHidden: false, heard: true } })
+    ok(!did.length && !dock.hidden && told.length === 1 && told[0].toolsKey === null, 'off to start: no key taken, the Dock icon there', { did, told })
+    m.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: false, heard: true } })
+    keys.get('Control+Alt+T')?.()
+    ok(keys.has('Control+Alt+T') && tools === 1 && told.at(-1).toolsKeyOk === true, 'a key picked: taken, and pressed, Bridge AI at Tools; told', { told })
+    m.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: false, heard: true } })
+    ok(told.length === 2 && did.filter((d) => d[0] === 'register').length === 1, 'the same again: nothing taken twice, nothing told twice', { did, told })
+    m.apply({ menuBar: true, mac: { toolsKey: 'Shift+Alt+Command+T', dockHidden: false, heard: true } })
+    ok(!keys.has('Control+Alt+T') && !keys.has('Shift+Alt+Command+T') && told.at(-1).toolsKey === 'Shift+Alt+Command+T' && told.at(-1).toolsKeyOk === false, 'changed to one another app holds: the old one let go, and said it couldn\'t be taken', told.at(-1))
+    m.apply({ menuBar: true, mac: { toolsKey: 'Command+Q', dockHidden: false, heard: true } })
+    ok(!did.some((d) => d[1] === 'Command+Q') && told.at(-1).toolsKey === null, 'a key that isn\'t one offered: never taken', told.at(-1))
+    m.apply({ menuBar: true, mac: { toolsKey: null, dockHidden: true, heard: true } })
+    ok(dock.hidden && m.hidden() && told.at(-1).dockHidden === true, 'the menu bar only: no Dock icon', told.at(-1))
+    m.apply({ menuBar: false, mac: { toolsKey: null, dockHidden: true, heard: true } })
+    ok(!dock.hidden && told.at(-1).dockHidden === false, 'the menu bar turned off: the Dock icon back, so there\'s always a way in', told.at(-1))
+    const n = told.length
+    m.apply({ menuBar: false, mac: { toolsKey: null, dockHidden: true, heard: false } })
+    ok(told.length === n + 1, 'a server that hasn\'t heard (it restarted): told again', told.length - n)
+    const pc = create({ app: { dock }, globalShortcut: gs, platform: 'win32', report: (x) => told.push(x) })
+    const before = did.length
+    pc.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: true } })
+    ok(did.length === before && told.length === n + 1, 'not a Mac: nothing taken, nothing told')
+  })
+
+  if (IS_MAC) {
+    await part('the Tools key and the menu bar only, on the server', async () => {
+      const st = await kit.api('/mac')
+      ok(st.app && st.app.toolsKey === null && !st.app.dockHidden && st.app.keys.length === 3 && st.app.said === null, 'off to start, the keys offered, nothing heard from the app yet', st.app)
+      const key = await raw('/mac/keys', { toolsKey: 'Control+Alt+T' })
+      const odd = await kit.app('/mac/keys', { toolsKey: 'Command+Q' }).then(() => null, (e) => e.message)
+      ok(key.status === 403 && key.code === 'person' && /That key isn't one Bridge AI offers/.test(odd || ''), 'a key picked only by a person, and only one offered', { key, odd })
+      const on = await kit.app('/mac/keys', { toolsKey: 'Control+Alt+T' })
+      const calls = await kit.api('/calls')
+      ok(on.app.toolsKey === 'Control+Alt+T' && calls.mac?.toolsKey === 'Control+Alt+T' && calls.mac.heard === false, 'picked: the app takes it from what it asks every few seconds', calls.mac)
+      const far = await raw('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false }, { 'x-bridge-relay': '1' })
+      await kit.api('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false, dockHidden: false })
+      const said = await kit.api('/mac')
+      ok(far.status === 403 && said.app.said?.toolsKeyOk === false && (await kit.api('/calls')).mac.heard === true, 'what the app made of it: from the app at this computer only, shown in Settings', { far, said: said.app.said })
+      const dockKey = await raw('/mac/dock', { hidden: true })
+      const dockOn = await kit.app('/mac/dock', { hidden: true })
+      ok(dockKey.status === 403 && dockOn.app.dockHidden && (await kit.api('/calls')).mac.dockHidden === true, 'the menu bar only: turned on by a person, and the app told', dockOn.app)
+      const off = await raw('/mac/dock', { hidden: false })
+      const keyOff = await raw('/mac/keys', { toolsKey: null })
+      ok(off.status === 200 && !off.app.dockHidden && keyOff.status === 200 && keyOff.app.toolsKey === null, 'turned off by anyone: that only gives back', { off: off.app, keyOff: keyOff.app })
+    })
+  }
+
   // ---------- In the window, a browser tab and a phone ----------
   const { b, which } = await browser()
   const tag = which === 'webkit' ? 'webkit-' : ''
@@ -333,6 +399,24 @@ try {
           await shot(p, `${tag}mac-native-quick-${mode}`)
           await q.locator('button', { hasText: 'Add Them Again' }).click()
           ok(!!(await until(async () => !/isn't in Finder any more/.test(await q.innerText()) && fs.existsSync(bundle('Merge PDFs')), 8000)), 'Add Them Again: back in Finder')
+          // The Tools Key and the Menu Bar Only.
+          const tk = p.locator('.st-mac[data-setting="tools-key"]')
+          await kit.api('/mac/app', { toolsKey: null, dockHidden: false })
+          await tk.scrollIntoViewIfNeeded()
+          await tk.locator('button[role="radio"]', { hasText: '⌃⌥T' }).first().click()
+          ok(!!(await until(async () => (await kit.api('/settings')).user.desktop?.toolsKey === 'Control+Alt+T' && /Bridge AI's app takes ⌃⌥T as it opens\./.test(await tk.innerText()), 8000)), 'Tools Key: ⌃⌥T picked, and that the app takes it', await tk.innerText())
+          await kit.api('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false })
+          await p.keyboard.press('Escape')
+          await openYou(p)
+          await tk.scrollIntoViewIfNeeded()
+          ok(/Another app has ⌃⌥T already: pick another\./.test(await tk.innerText()), 'one another app holds: said, to pick another', await tk.innerText())
+          const mbo = p.locator('.st-mac[data-setting="menu-bar-only"]')
+          await mbo.locator('input').click()
+          ok(!!(await until(async () => (await kit.api('/calls')).mac?.dockHidden === true && await mbo.locator('input').isChecked(), 8000)), 'Menu Bar Only: on, and the app told')
+          await shot(p, `${tag}mac-native-keys-${mode}`)
+          await mbo.locator('input').click()
+          await tk.locator('button[role="radio"]', { hasText: 'Off' }).click()
+          await until(async () => !(await kit.api('/calls')).mac?.dockHidden && !(await kit.api('/calls')).mac?.toolsKey, 8000)
           // A Quick Action that asks first (Add Password…): its form, with the file from Finder in it.
           await p.keyboard.press('Escape')
           await textPdf(D('Locked up.pdf'), [['To lock']])
@@ -396,6 +480,7 @@ try {
         await sw.waitFor({ timeout: 10000 })
         await mac(fr).scrollIntoViewIfNeeded()
         ok(/On This Mac/.test(await mac(fr).innerText()) && /opens your PDFs/.test(await mac(fr).innerText()) && /Quick Actions in Finder/.test(await quickOf(fr).innerText()) && /In Finder: Compress PDF/.test(await quickOf(fr).innerText()), 'the phone shows this computer\'s switches: what opens its PDFs, and its Quick Actions in Finder', [await mac(fr).innerText(), await quickOf(fr).innerText()])
+        ok(await fr.locator('.st-mac[data-setting="tools-key"] button[role="radio"]').count() === 4 && await fr.locator('.st-mac[data-setting="menu-bar-only"] input').count() === 1, 'and the Tools Key and the Menu Bar Only, as this computer\'s')
         if (mode === 'light') {
           await sw.click()
           ok(await until(() => viewerNow().app === BRIDGE, 8000), 'turned on from the phone (a phone of yours is you): Bridge AI opens the computer\'s PDFs')
@@ -408,6 +493,9 @@ try {
         await fr.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => {})))).catch(() => {})
         await sleep(200)
         await shotNow(ph, `${tag}mac-native-phone-${mode}`)
+        await fr.locator('.st-mac[data-setting="menu-bar-only"]').scrollIntoViewIfNeeded()
+        await sleep(200)
+        await shotNow(ph, `${tag}mac-native-phone-keys-${mode}`)
         ok(!errs.length, `no page errors on the phone (${mode})`, errs)
         await ctx.close()
       })

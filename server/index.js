@@ -3959,6 +3959,9 @@ app.get('/api/calls', wrap(() => {
     // as the app last read it (meetprep.js upcoming), and how that stands (calendar.js state). None
     // elsewhere, where there's no calendar to read.
     menuBar: cfg.desktop?.menuBar !== false,
+    // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
+    // set; heard: whether the app has said what came of them since this server started.
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -4765,8 +4768,13 @@ app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
 // program with the key, an agent or a browser tab.
 macApp.configure({ data: DATA, helper: () => (tools.hasHelper() ? tools.helperBin() : null), app: () => macApp.appOf() })
 let quickError = null
+// The Tools key and the menu bar only (desktop/macmode.js, whose TOOLS_KEYS these are): as set, and
+// what the app said came of them (macSaid: the key another app holds, said; null until it says).
+const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
+let macSaid = null
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
-const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null })
+const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
 // Quick Actions in Finder (quickactions.js): the tools Finder offers, under Quick Actions, put in your
 // Services folder only once a person turns them on (as above), made again as Bridge AI starts, and
@@ -4794,6 +4802,33 @@ app.post('/api/mac/quick', wrap(async (req) => {
   if (on !== (cfg.mac?.quickActions === true)) { afterChange(settings.patch({ mac: { quickActions: on } })); counts.add(on ? 'mac.quick.on' : 'mac.quick.off') }
   await quickSet(on)
   return macStatus()
+}))
+// The Tools key (one of TOOLS_KEYS, or none) and the menu bar only: picked by a person (as above),
+// put back to off by anyone; the app takes them from /api/calls at once (tellCalls in afterChange).
+const macAsk = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' }) }
+app.post('/api/mac/keys', wrap(async (req) => {
+  if (!IS_MAC) throw Object.assign(new Error('The Tools key is a Mac\'s.'), { status: 400 })
+  const key = req.body?.toolsKey == null ? null : String(req.body.toolsKey)
+  if (key !== null && !TOOLS_KEYS.includes(key)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
+  if (key) macAsk(req, 'The Tools key is picked')
+  afterChange(settings.patch({ desktop: { toolsKey: key } }))
+  if (key) counts.add('mac.toolsKey.on')
+  return macStatus()
+}))
+app.post('/api/mac/dock', wrap(async (req) => {
+  if (!IS_MAC) throw Object.assign(new Error('The menu bar only is a Mac\'s.'), { status: 400 })
+  const hidden = req.body?.hidden === true
+  if (hidden) macAsk(req, 'The Dock icon is hidden')
+  afterChange(settings.patch({ desktop: { dockHidden: hidden ? true : null } }))
+  if (hidden) counts.add('mac.dock.hidden')
+  return macStatus()
+}))
+// What the app made of them (desktop/macmode.js report): from the app at this computer only.
+app.post('/api/mac/app', wrap((req) => {
+  onComputer(req)
+  const b = req.body || {}
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
   if (!personOf(req)) throw Object.assign(new Error(`Which app opens your PDFs is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
