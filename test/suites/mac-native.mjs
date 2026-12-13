@@ -343,15 +343,21 @@ try {
       const n1 = (await jobsOf()).length
       ok(!!(await until(async () => (await jobsOf()).length > n1, 8000)), 'a pipe left as a note: passed over, the next one still taken')
       fs.rmSync(path.join(inbox, '5-pipe.ask'), { force: true })
-      note('7-stuck.ask', 'pdf-compress', [D('Report.pdf')])
-      spawnSync('/usr/bin/chflags', ['uchg', path.join(inbox, '7-stuck.ask')])
-      const n2 = (await jobsOf()).length
+      // (Made immutable as soon as it's written; one Bridge AI took first is tried again, and what it
+      // ran counted before the look.)
+      let stuck = null
+      for (let i = 0; i < 5 && !stuck; i++) {
+        const f = path.join(inbox, `7-stuck-${i}.ask`)
+        note(path.basename(f), 'pdf-compress', [D('Report.pdf')])
+        if (spawnSync('/usr/bin/chflags', ['uchg', f]).status === 0) stuck = f
+      }
       await sleep(1500)
+      const n2 = (await jobsOf()).length
       fs.writeFileSync(path.join(inbox, 'nudge'), '')
-      await sleep(1200)
-      ok((await jobsOf()).length === n2, 'a note that can\'t be taken away first (immutable): never run, so never run twice', (await jobsOf()).length - n2)
-      spawnSync('/usr/bin/chflags', ['nouchg', path.join(inbox, '7-stuck.ask')])
-      fs.rmSync(path.join(inbox, '7-stuck.ask'), { force: true })
+      await sleep(1500)
+      ok(!!stuck && fs.existsSync(stuck) && (await jobsOf()).length === n2, 'a note that can\'t be taken away first (immutable): never run, so never run twice', (await jobsOf()).length - n2)
+      if (stuck) spawnSync('/usr/bin/chflags', ['nouchg', stuck])
+      if (stuck) fs.rmSync(stuck, { force: true })
       fs.rmSync(path.join(inbox, 'nudge'), { force: true })
       // A form waits unseen in the app, behind a notification that brings it forward.
       const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
