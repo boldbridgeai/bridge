@@ -183,7 +183,7 @@ function Live({ d, c, channels, wanted }) {
   useEffect(() => { if (!at && pick) setAt(pick.id) }, [pick?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const ch = (channels || []).find((x) => x.id === at) || pick
   const where = ch ? (c.platform === 'teams' ? ch.name : `#${ch.name}`) : null
-  const ask = c.shared ? `@${c.name} ${d.name}: …` : `@${c.name} …`
+  const ask = c.shared ? `@${c.name} ${d.name}: ${t('your question')}` : `@${c.name} ${t('your question')}`
   const hello = async () => {
     setBusy(true)
     setError(null)

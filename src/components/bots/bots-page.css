@@ -123,6 +123,8 @@
 
 /* ---------- Connecting where it answers, then live (ConnectFlow.jsx) ---------- */
 .cf { gap: 10px; }
+/* (A link that's a primary button, to the platform's own page: a button's look, not a link's.) */
+.cf a.btn.primary, .cf a.btn.primary:visited { color: var(--on-accent); text-decoration: none; }
 .cf-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .cf-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .cf-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; min-width: 0; }
@@ -168,6 +170,7 @@
 .bp.phone .bc-card { padding: 10px; }
 .bp.phone .bc-line-head { grid-template-columns: minmax(0, 1fr) auto; }
 .bp.phone .bc-line-head .bc-value { grid-column: 1 / -1; grid-row: 2; }
+.bp.phone .bc-line.open .bc-line-head .bc-value { display: none; }
 .bp.phone .cf-invite code { font-size: 14px; }
 .bp.phone .bp-said { white-space: normal; }
 .bt-phone .bt-dot { margin: 0 auto; }
