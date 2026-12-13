@@ -153,6 +153,35 @@ try {
     await fl.ctx.close()
   }
 
+  // A menu on a small phone (375 px) in each language: the selected meetings' ⋯, whose longest item
+  // in Japanese ("Send action items to Chief of Staff", no spaces to wrap at) was wider than the
+  // phone and ran off its edge. It stays on the screen, each item whole.
+  for (const t of ['Kickoff', 'Design review']) await kit.api('/meetings', { title: t, call: false })
+  for (const l of LANGS) {
+    const sm = await page(b, kit.url, { mode: 'dark', phone: true, store: { 'cc-lang': l } })
+    await sm.p.setViewportSize({ width: 375, height: 812 })
+    const fit = await (async () => {
+      await sm.p.locator('.tabbar [role="tab"][data-tab="meetings"]').click({ timeout: 15000 })
+      await sm.p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
+      if (await sm.p.locator('.aic-back .aic-yes').isVisible().catch(() => false)) await sm.p.locator('.aic-back .aic-yes').click()
+      await sm.p.locator('.mt-home-more').click()
+      await sm.p.locator('.menu .menu-item').first().click()
+      await sm.p.locator('.mt-home .mt-row .mt-row-open').first().click()
+      await sm.p.locator('.mt-home .mt-bulk .mt-bulk-more').click()
+      await sm.p.locator('.ctx-menu.mt-bulk-menu').waitFor({ timeout: 5000 })
+      return until(() => sm.p.evaluate(() => {
+        const m = document.querySelector('.ctx-menu.mt-bulk-menu')
+        if (!m || getComputedStyle(m).opacity !== '1') return null
+        const r = m.getBoundingClientRect()
+        const cut = [...m.querySelectorAll('button')].filter((x) => { const s = x.querySelector('span'); return x.getBoundingClientRect().right > r.right + 1 || (s && s.scrollWidth > s.clientWidth + 1) }).map((x) => x.innerText.trim())
+        return { left: Math.round(r.left), right: Math.round(r.right), width: innerWidth, cut }
+      }), 5000, 100)
+    })().catch((e) => ({ crashed: e.message.split('\n')[0] }))
+    ok(!!fit && fit.left >= 0 && fit.right <= fit.width && !fit.cut?.length, `${l}: on a 375 px phone, the selected meetings' ⋯ menu stays on the screen, each item whole`, fit)
+    if (l === 'ja') await shot(sm.p, `${tag}i18n-ja-phone-menu`)
+    await sm.ctx.close()
+  }
+
   // Match this computer: the browser's language, here French.
   const fr = await page(b, kit.url, { locale: 'fr-FR', store: { 'cc-lang': 'auto' } })
   await fr.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
