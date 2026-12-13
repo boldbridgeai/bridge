@@ -15,7 +15,8 @@
 //                landed); Alt+Enter a new line; Backspace; Esc stops a turn ("Request cancelled"),
 //                as most do; Copilot CLI, OpenCode, Amp and Crush stop it only on a second Esc within
 //                2 s ('esc2'), Cursor Agent, Droid, Aider and Goose only on Ctrl+C ('ctrlc'), and
-//                Goose's Ctrl+C on an empty line, not working, ends it (agents.js stop)
+//                Goose's Ctrl+C on an empty line, not working, ends it (agents.js stop); Amp's
+//                Ctrl+S and Crush's Ctrl+L open its model list (pickModel)
 //   while it works  what's sent waits in its own queue and goes when the turn ends ('queue': Gemini
 //                CLI, Antigravity CLI ("▸ … (alt+m to send immediately)"), Kimi Code), or is taken
 //                in at its next step ('steer': Qwen Code, Copilot CLI, OpenCode, Amp, Crush, Kiro
@@ -38,7 +39,7 @@
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
 // 'turn' | 'queued' | 'mid' }), tui-events.log ({ kind, ev: 'cancelled' | 'interrupted' |
-// 'answered' | 'quit', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
+// 'answered' | 'quit' | 'models', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
 // it was working then).
 const fs = require('node:fs')
 const os = require('node:os')
@@ -276,6 +277,8 @@ function key(k) {
     return
   }
   if (k === '\x03') { if (working) cancel('cancelled'); else if (KIND === 'goose' && !box) { note('tui-events.log', { ev: 'quit', text: '' }); process.exit(0) } else box = ''; return }
+  // Its model list, where that's a key (Amp's Ctrl+S, Crush's Ctrl+L: agents.js pickModel).
+  if ((KIND === 'amp' && k === '\x13') || (KIND === 'crush' && k === '\x0c')) { note('tui-events.log', { ev: 'models', text: '' }); said.push('', 'Pick a model:', '  1. Default'); return }
   if (k.length === 1 && k >= ' ') box += k
 }
 function take(chunk) {

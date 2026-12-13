@@ -26,6 +26,9 @@
 //               own, where Esc alone doesn't: Esc twice (Copilot CLI, OpenCode, Crush, Amp: one Esc
 //               only cancels a step, or clears what's queued), or Ctrl+C (Cursor Agent, Droid, Aider,
 //               Goose, which have no Esc for it). Without it, Esc does
+//   pickModel   the keys that open its own model list, for one whose list is a key rather than a
+//               command (Amp's Ctrl+S, Crush's Ctrl+L): { keys, label }. The model menu offers it, or
+//               its /model command (commands.js), where Bridge AI can't switch its model itself
 //   asks        screen text that means it waits on you (a permission it asks for), where its own
 //               differs from the rest and would otherwise read as working (its busy text on it too);
 //               looked for in its last 4 lines, where it asks
@@ -378,8 +381,9 @@ export const AGENTS = [
   // Esc twice within 5 s stops a turn (its docs, cli/keybinds): stop.
   { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // Amp: Enter while it works steers it after its current step; Esc twice stops it
-  // (ampcode.com/docs/cli/keybindings): typeAhead, stop.
-  { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], login: ['login'], caps: { commands: true, typeAhead: true } },
+  // (ampcode.com/docs/cli/keybindings): typeAhead, stop. Its model selector is Ctrl+S, not a command
+  // (ampcode.com/docs/model-selector): pickModel.
+  { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+s'], label: 'Ctrl+S' }, login: ['login'], caps: { commands: true, typeAhead: true } },
   // Qwen Code drops an Enter within 500 ms of a paste on Windows and on Node.js before 20
   // (packages/cli/src/ui/components/InputPrompt.tsx, its paste workaround). Enter while it works
   // takes the message in at its next tool's end (docs/users/reference/keyboard-shortcuts.md): typeAhead.
@@ -396,8 +400,9 @@ export const AGENTS = [
   // Crush makes a long paste (over 10 lines) an attachment in the background, and an Enter before
   // it's there sends nothing (internal/ui/model/ui.go, handlePasteMsg). What's sent while it works is
   // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
-  // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop.
-  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop. Its
+  // model list is Ctrl+L (internal/ui/model/keys.go): pickModel.
+  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.

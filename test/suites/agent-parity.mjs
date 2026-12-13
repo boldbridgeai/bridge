@@ -25,9 +25,9 @@
 //     and Codex's what it needs (Remote Screen and Preview, Turn On), any other's why it can't have it,
 //     never only files whose names match "screen";
 //   its model, from the message box's menu: switched in place (Claude Code, Aider), by a restart in
-//     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent), or with its own
-//     command in its terminal (/model, OpenCode's /models: the menu sends it and opens the Terminal
-//     tab); one with none of those (Goose, Muse Code, your own) has the menu say Bridge AI can't
+//     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent), or with its own list
+//     in its terminal (/model, OpenCode's /models, Amp's Ctrl+S, Crush's Ctrl+L: the menu sends it
+//     and opens the Terminal tab); one with none of those (Goose, Muse Code, your own) has the menu say Bridge AI can't
 //     change it; and the effort it starts at, for those that take one (Claude Code, Codex, Antigravity
 //     CLI): Codex's as its model_reasoning_effort, for that session;
 //   termchat.js's reading of a screen: replies between your messages, the box and hints left out.
@@ -68,12 +68,13 @@ const ALL = [
 const enc = encodeURIComponent
 const short = (k) => k.replace(/^custom-/, '')
 // How each one's model changes from the message box's menu (server/models.js modeOf, pickerOf): in
-// place, by a restart in the same conversation, or with its own command in its terminal; the rest
+// place, by a restart in the same conversation, or with its own list in its terminal (its command,
+// or the key that opens it: Amp's Ctrl+S, Crush's Ctrl+L); the rest
 // (Goose, Muse Code, your own) can't, which the menu says.
 // What Stop sends each while it works (agents.js stop): Esc, unless its docs say otherwise.
 const STOP = { copilot: 'esc esc', opencode: 'esc esc', amp: 'esc esc', crush: 'esc esc', cursor: 'ctrl+c', droid: 'ctrl+c', aider: 'ctrl+c', goose: 'ctrl+c' }
 const MODEL = { claude: 'switch', aider: 'switch', codex: 'restart', gemini: 'restart', agy: 'restart', cursor: 'restart',
-  copilot: 'its /model', qwen: 'its /model', amp: 'its /model', kiro: 'its /model', crush: 'its /model', droid: 'its /model',
+  copilot: 'its /model', qwen: 'its /model', amp: 'its Ctrl+S', kiro: 'its /model', crush: 'its Ctrl+L', droid: 'its /model',
   kimi: 'its /model', auggie: 'its /model', vibe: 'its /model', grok: 'its /model', opencode: 'its /models' }
 
 const kit = await startKit('agent-parity', {
@@ -227,7 +228,7 @@ try {
     ok(r.worked && r.queued, `${n}: Send while it works is held and sent once its turn is over, the turn not stopped`, r.queuedWhy)
     ok(r.stop?.ok, `${n}: Stop sends ${STOP[a.kind] === 'esc esc' ? 'Esc twice (one only cancels a step)' : STOP[a.kind] === 'ctrl+c' ? 'Ctrl+C (Esc doesn\'t stop it), and nothing once it\'s idle' : 'Esc'}, and the turn stops`, r.stop)
     ok(r.sendNow.ok, a.ahead ? `${n}: Send now types it in at once, as it takes messages while it works, with no Esc and nothing stopped` : `${n}: Send now holds it first in line and sends it once it's free, with no Esc and nothing stopped`, r.sendNow)
-    const model = r.model.mode === 'switch' || r.model.mode === 'restart' ? r.model.mode : r.model.picker ? `its ${r.model.picker}` : 'said it can\'t'
+    const model = r.model.mode === 'switch' || r.model.mode === 'restart' ? r.model.mode : r.model.picker ? `its ${r.model.picker.command || r.model.picker.label}` : 'said it can\'t'
     const want = MODEL[a.kind] || 'said it can\'t'
     ok(model === want, `${n}: its model ${want === 'switch' ? 'switched in place' : want === 'restart' ? 'switched by restarting it in the same conversation' : want === 'said it can\'t' ? 'can\'t be changed from Bridge AI, and the menu says so' : `chosen in its own ${want.slice(4)}, which the menu sends it and opens its terminal for`}`, r.model)
     matrix.push(`${n.padEnd(15)} delivery ${r.delivered ? 'ok' : 'NO'} · chat ${a.log ? 'own log' : 'terminal'} ${(a.log ? !r.chat.terminal && r.chat.reply.length : r.chat.reply.length) ? 'ok' : 'NO'} · queue ${r.queued ? 'ok' : 'NO'} · send now ${a.ahead ? 'typed in' : 'first in line'} ${r.sendNow.ok ? 'ok' : 'NO'} · stop ${STOP[a.kind] || 'esc'} ${r.stop?.ok ? 'ok' : 'NO'} · model ${model}`)
@@ -308,13 +309,18 @@ try {
     const wantModel = MODEL[a.kind] || 'said it can\'t'
     const shows = wantModel === 'switch' || wantModel === 'restart' ? /Other…/.test(menu)
       : wantModel === 'said it can\'t' ? /picks its own model\. Bridge AI can't change it from here\./.test(menu) && !(await pop.locator('.mc-picker').count())
-      : (await pop.locator('.mc-picker').innerText().catch(() => '')).includes(`Choose in its ${wantModel.slice(4)}`) && /switches its model with its own list, in its Terminal tab/.test(menu)
+      : (await pop.locator('.mc-picker').innerText().catch(() => '')).includes(wantModel.startsWith('its /') ? `Choose in its ${wantModel.slice(4)}` : `Choose in its model list (${wantModel.slice(4)})`) && /switches its model with its own list, in its Terminal tab/.test(menu)
     ok(shows, `${n}: its model menu ${wantModel === 'switch' || wantModel === 'restart' ? 'lists its models' : wantModel === 'said it can\'t' ? 'says Bridge AI can\'t change its model' : 'offers its own model list, in its terminal'}`, menu)
     if (a.kind === 'copilot') {
       await shot(p, `${tag}agent-parity-model-picker`)
       await pop.locator('.mc-picker').click()
       const typed = await until(() => gotBy(a).some((x) => x.text === '/model'), 10000, 150)
       ok(!!typed && !!(await until(async () => (await viewNow()) === 'Terminal', 5000, 100)), 'Copilot CLI: Choose in its /model sends it /model, once, and opens its Terminal tab', { got: gotBy(a).slice(-2), view: await viewNow() })
+      await showView(p, a.paneId, 'chat')
+    } else if (a.kind === 'amp') {
+      await pop.locator('.mc-picker').click()
+      const opened = await until(() => eventsOf(a).some((e) => e.ev === 'models'), 10000, 150)
+      ok(!!opened && !gotBy(a).some((x) => /^\/model/.test(x.text)) && !!(await until(async () => (await viewNow()) === 'Terminal', 5000, 100)), 'Amp: Choose in its model list presses Ctrl+S, its model selector (no /model sent as a message), and opens its Terminal tab', { events: eventsOf(a), view: await viewNow() })
       await showView(p, a.paneId, 'chat')
     } else if (a.kind === 'goose') {
       await shot(p, `${tag}agent-parity-model-cant`)

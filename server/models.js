@@ -74,12 +74,15 @@ export function modeOf(kind) {
   return null
 }
 
-// For one Bridge AI can't switch from here (fixed, or no model setting): its own command that opens
-// its model list in its terminal (Copilot CLI's /model, OpenCode's /models), for the menu to offer
-// instead (commands.js lists each one's); null for one with none, which the menu says can't change.
+// For one Bridge AI can't switch from here (fixed, or no model setting): what opens its own model
+// list in its terminal, for the menu to offer instead: its keys (Amp's Ctrl+S: agents.js pickModel,
+// { keys, label }), or its command (Copilot CLI's /model, OpenCode's /models, as commands.js lists
+// each one's: { command }); null for one with neither, which the menu says can't change.
 export function pickerOf(kind) {
+  const k = adapter(kind).pickModel
+  if (k?.keys?.length) return { keys: k.keys, label: k.label || k.keys.join(' ') }
   const c = (BUILTINS[kind] || []).find((x) => (x.name === 'model' || x.name === 'models') && x.mode === 'terminal')
-  return c ? `/${c.name}` : null
+  return c ? { command: `/${c.name}` } : null
 }
 
 // eslint-disable-next-line no-control-regex

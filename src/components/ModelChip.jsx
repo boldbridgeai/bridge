@@ -78,8 +78,9 @@ const told = new Set() // restarts already reported on this page: `${paneId} ${a
 // onSent: the switch command went into the agent's input box (which it clears first).
 // account: { label, current, list, onContinue } when it's worth showing (several accounts, or it's
 // on one that isn't your usual login); list: the accounts to continue on, with their usage.
-// onPicker(command): send the agent its own model command (Copilot CLI's /model) and show its
-// Terminal tab, for one Bridge AI can't switch itself (server/models.js pickerOf).
+// onPicker(picker): open the agent's own model list, { command } (Copilot CLI's /model, sent) or
+// { keys } (Amp's Ctrl+S, pressed), and show its Terminal tab, for one Bridge AI can't switch itself
+// (server/models.js pickerOf).
 export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null }) {
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
@@ -277,9 +278,10 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
       {!switches && <>
         {data.mode !== 'fixed' && <div className="acct-sec" aria-hidden="true">{t('{agent} model', { agent: data.label })}</div>}
         {data.picker && onPicker ? <>
-          <button type="button" data-item role="menuitem" className="acct-item plain mc-picker" onClick={onPicker} title={t('Send {command} to {agent} and open its Terminal tab', { command: data.picker, agent: data.label })}>
+          <button type="button" data-item role="menuitem" className="acct-item plain mc-picker" onClick={onPicker}
+            title={data.picker.command ? t('Send {command} to {agent} and open its Terminal tab', { command: data.picker.command, agent: data.label }) : t('Press {keys} in {agent} and open its Terminal tab', { keys: data.picker.label, agent: data.label })}>
             <span className="acct-check"><Icon name="terminal" size={13} /></span>
-            <span className="acct-main"><span className="acct-name">{t('Choose in its {command}', { command: data.picker })}</span></span>
+            <span className="acct-main"><span className="acct-name">{data.picker.command ? t('Choose in its {command}', { command: data.picker.command }) : t('Choose in its model list ({keys})', { keys: data.picker.label })}</span></span>
           </button>
           <p className="model-note muted">{t('{agent} switches its model with its own list, in its Terminal tab. Bridge AI can\'t switch it from here.', { agent: data.label })}</p>
         </> : <p className="model-note muted mc-cant">{t('{agent} picks its own model. Bridge AI can\'t change it from here.', { agent: data.label })}</p>}
