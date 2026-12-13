@@ -279,10 +279,12 @@ try {
         await fresh.api('/setup', { name: 'Tester' })
         fs.mkdirSync(path.join(fresh.home, 'Downloads'), { recursive: true })
         fs.writeFileSync(path.join(fresh.home, 'Downloads', 'Old.dmg'), Buffer.alloc(5000, 1))
-        const j = await fresh.api('/tools/run', { tool: 'space-recs', opts: { downloads: true }, wait: 20000 })
+        // (Recommendations is off for AI apps, and anyone but a person is held to that: refused outright.)
+        const j = await fresh.api('/tools/run', { tool: 'space-recs', opts: { downloads: true }, wait: 20000 }).then((x) => x, (e) => ({ refused: e.message }))
         const fc = fresh.cookie
-        const k = await rawFetch(`${fresh.url}/api/tools/run`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `${fc.name}=${fc.value}` }, body: JSON.stringify({ tool: 'space-recs', opts: { downloads: true }, wait: 20000 }) }).then((r) => r.json())
-        ok(j.state === 'done' && j.data.skipped.some((x) => x.id === 'downloads') && !j.data.items.some((x) => x.kind === 'disk-images') && k.data?.skipped?.some((x) => x.id === 'downloads'), 'Look in Downloads asked by a program (Chief of Staff) or a browser tab: not looked in, macOS not asked', [j.data?.skipped, k.data?.skipped])
+        const k = await rawFetch(`${fresh.url}/api/tools/run`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `${fc.name}=${fc.value}` }, body: JSON.stringify({ tool: 'space-recs', opts: { downloads: true }, wait: 20000 }) }).then(async (r) => ({ status: r.status, ...(await r.json()) }))
+        const looked = (x) => x?.data?.items?.some((i) => i.kind === 'disk-images')
+        ok(/Recommendations is turned off for AI apps and Terminal/.test(j.refused || '') && k.status === 403 && k.code === 'toolOff' && !looked(j) && !looked(k), 'Look in Downloads asked by a program (Chief of Staff) or a browser tab: refused (Recommendations is off for them), not looked in, macOS not asked', [j, k])
       } finally { fresh.stop() }
     }
   })

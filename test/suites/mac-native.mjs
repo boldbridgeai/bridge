@@ -18,7 +18,13 @@
 //   in the app (the app's own feed); Bridge AI opened when its server doesn't answer; what can't
 //   start said (too few files, turned off, Tools off, not ours); notes that aren't a Quick Action's
 //   (a link, a stranger's tool) let go; a note left while Bridge AI was closed taken as it starts;
-//   taken out of Finder as they're turned off; the last one used.
+//   taken out of Finder as they're turned off; the last one used. Only a note with this install's
+//   key (in the Quick Actions, made anew as they're made) is taken; a merge of files from more than
+//   one folder opens its form instead of running; a note that's a pipe or can't be taken away first
+//   (an immutable file) is never run, nor stalls the rest; more than 10 a minute, said and let go;
+//   a form waits unseen behind a notification. Turned on only by a person through Settings' own
+//   routes too (PATCH, the file), and a tool off for AI apps runs only for a person, whatever door
+//   the asker names.
 //   In the window (light and dark): On This Mac's switch, what opens your PDFs now, turned on and
 //   off; in a browser tab, why not; the desktop app's PDF from Finder opening in Studio, several
 //   files getting the tools; a phone through the relay: the same switch, as this computer's,
@@ -90,6 +96,10 @@ const kit = await startKit('mac-native', {
     return { BRIDGE_TOOLS_HELPER: helperFor(bin), BRIDGE_TEST_VIEWER: VIEWER, BRIDGE_TEST_APP: BRIDGE, BRIDGE_COMPUTER_NAME: 'Studio Mac', BRIDGE_TEST_VIEWER_REFUSE: REFUSE, BRIDGE_TEST_VIEWER_SLOW: SLOW, BRIDGE_TEST_VIEWER_IGNORE: IGNORE, BRIDGE_SERVICES_DIR: SERVICES, BRIDGE_PBS: PBS }
   },
 })
+const rawM = async (method, p, body, headers = {}) => {
+  const r = await fetch(`${kit.url}/api${p}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, ...(await r.json().catch(() => ({}))) }
+}
 const raw = async (p, body, headers = {}) => {
   const r = await fetch(`${kit.url}/api${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined })
   return { status: r.status, ...(await r.json().catch(() => ({}))) }
@@ -250,6 +260,9 @@ try {
   fs.writeFileSync(path.join(fakeBin, 'open'), `#!/bin/sh\necho "$@" >> "${OPENED}"\n`, { mode: 0o755 })
   const pick = (text, files) => spawnSync('/bin/zsh', ['-c', text, 'zsh', ...files], { encoding: 'utf8', timeout: 15000, env: { PATH: `${fakeBin}:/usr/bin:/bin`, HOME: kit.home } })
   const jobsOf = async () => [...(await kit.api('/tools/jobs')).running, ...(await kit.api('/tools/jobs')).ended]
+  // A note as a Quick Action leaves it: this install's key, the tool, the files.
+  const keyNow = () => { try { return fs.readFileSync(path.join(kit.data, 'finder-key'), 'utf8').trim() } catch { return '' } }
+  const note = (name, tool, files, key = keyNow()) => fs.writeFileSync(path.join(kit.data, 'finder', name), `${[key, tool, ...files].join('\0')}\0`)
   if (IS_MAC) {
     await part('Quick Actions in Finder: added and run', async () => {
       const st = await kit.api('/mac')
@@ -300,23 +313,73 @@ try {
       finderSaid.length = 0
       const inbox = path.join(kit.data, 'finder')
       fs.symlinkSync(D('Report.pdf'), path.join(inbox, '0-link.ask'))
-      fs.writeFileSync(path.join(inbox, '1-stranger.ask'), `rm-everything\0${D('Report.pdf')}\0`)
-      fs.writeFileSync(path.join(inbox, '2-relative.ask'), 'pdf-compress\0Report.pdf\0')
+      note('1-stranger.ask', 'rm-everything', [D('Report.pdf')])
+      note('2-relative.ask', 'pdf-compress', ['Report.pdf'])
       const n0 = (await jobsOf()).length
       await sleep(1500)
       ok(!fs.readdirSync(inbox).length && (await jobsOf()).length === n0 && finderSaid.some((x) => /isn't one of Bridge AI's Quick Actions/.test(x.said?.body || '')) && finderSaid.some((x) => /Finder gave it no files/.test(x.said?.body || '')), 'a link, a tool that isn\'t one, a path that isn\'t a whole one: let go, nothing run, said', finderSaid)
+      // This install's key, in every Quick Action, and needed in a note.
+      ok(keyNow().length >= 32 && scriptOf('Compress PDF').includes(keyNow()) && fs.statSync(path.join(kit.data, 'finder-key')).mode % 0o1000 === 0o600, 'each Quick Action carries this install\'s key (kept readable by you alone)', keyNow().length)
+      finderSaid.length = 0
+      note('3-nokey.ask', 'pdf-compress', [D('Report.pdf')], 'not-the-key')
+      await sleep(1200)
+      ok((await jobsOf()).length === n0 && !fs.readdirSync(inbox).length, 'a note without this install\'s key: never run', finderSaid)
+      // Merge PDFs on files from two folders: its form, never run by itself.
+      fs.mkdirSync(D('Elsewhere'), { recursive: true })
+      await textPdf(D('Elsewhere', 'Tax Return.pdf'), [['Private']])
+      finderSaid.length = 0
+      note('4-merge.ask', 'pdf-merge', [D('Report.pdf'), D('Elsewhere', 'Tax Return.pdf')])
+      const mf = await until(() => finderSaid.find((x) => x.tool || x.said), 8000)
+      ok(mf?.tool === 'pdf-merge' && mf.files.length === 2 && !(await jobsOf()).some((x) => x.tool === 'pdf-merge' && x.door === 'finder'), 'Merge PDFs on files from two folders: its form, to look at first, not run by itself', mf)
+      // A pipe left as a note doesn't stall the rest; one that can't be taken away first never runs.
+      spawnSync('/usr/bin/mkfifo', [path.join(inbox, '5-pipe.ask')])
+      note('6-after.ask', 'pdf-compress', [D('Report.pdf')])
+      const n1 = (await jobsOf()).length
+      ok(!!(await until(async () => (await jobsOf()).length > n1, 8000)), 'a pipe left as a note: passed over, the next one still taken')
+      fs.rmSync(path.join(inbox, '5-pipe.ask'), { force: true })
+      note('7-stuck.ask', 'pdf-compress', [D('Report.pdf')])
+      spawnSync('/usr/bin/chflags', ['uchg', path.join(inbox, '7-stuck.ask')])
+      const n2 = (await jobsOf()).length
+      await sleep(1500)
+      fs.writeFileSync(path.join(inbox, 'nudge'), '')
+      await sleep(1200)
+      ok((await jobsOf()).length === n2, 'a note that can\'t be taken away first (immutable): never run, so never run twice', (await jobsOf()).length - n2)
+      spawnSync('/usr/bin/chflags', ['nouchg', path.join(inbox, '7-stuck.ask')])
+      fs.rmSync(path.join(inbox, '7-stuck.ask'), { force: true })
+      fs.rmSync(path.join(inbox, 'nudge'), { force: true })
+      // A form waits unseen in the app, behind a notification that brings it forward.
+      const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+      const fn = main.slice(main.indexOf('function onFinder('), main.indexOf('function onFinder(') + 2500)
+      ok(/CustomEvent\('bridge-tool'[^\n]*`, false\)/.test(fn) && /new Notification\(/.test(fn.slice(0, fn.indexOf('if (!x?.said'))), 'a form from Finder waits unseen in the app, with a notification to bring it forward (nothing takes the screen)', fn.slice(0, 600))
+    })
+
+    await part('Quick Actions: only a person turns them on, by any route; doors aren\'t taken at their word', async () => {
+      const patch = await rawM('PATCH', '/settings', { mac: { quickActions: false } })
+      const on = await rawM('PATCH', '/settings', { mac: { quickActions: true } })
+      const file = JSON.parse(fs.readFileSync(path.join(kit.data, 'config.json'), 'utf8'))
+      const put = await rawM('PUT', '/settings/raw', { text: JSON.stringify({ ...file, mac: { quickActions: true } }) })
+      ok(patch.status === 200 && on.status === 403 && on.code === 'person' && put.status === 403 && put.code === 'person' && (await kit.api('/settings')).user.mac?.quickActions !== true, 'turned on with the key through Settings\' own routes (PATCH, the whole file): refused, said where it\'s done; turned off: fine', { on, put })
+      const byWin = await kit.app('/settings', { mac: { quickActions: true } }, 'PATCH')
+      ok(byWin.settings?.user?.mac?.quickActions === true && !!(await until(() => fs.existsSync(bundle('Compress PDF')), 8000)), 'turned on in the app\'s own window through Settings: on, and in Finder at once')
+      // A tool off for AI apps (Recommendations, which lists your apps and files): run only for a person,
+      // whatever door the asker names.
+      const asPage = await rawM('POST', '/tools/run', { tool: 'space-recs', inputs: [], door: 'page' })
+      const asFinder = await rawM('POST', '/tools/run', { tool: 'space-recs', inputs: [], door: 'finder' })
+      const asWindow = await kit.app('/tools/run', { tool: 'space-recs', inputs: [], door: 'page', wait: 100 }).then((x) => x, (e) => ({ refused: e.message }))
+      ok(asPage.status === 403 && asPage.code === 'toolOff' && asFinder.status === 403 && !!asWindow.id, 'a tool off for AI apps: refused for the key, whatever door it names (page, finder); run for the app\'s window', { asPage, asFinder, asWindow })
     })
 
     await part('Quick Actions: turned off, and while Bridge AI was closed', async () => {
       // A note left while Bridge AI was closed: taken as it starts.
-      await kit.restart(async () => { fs.writeFileSync(path.join(kit.data, 'finder', '9-left.ask'), `pdf-compress\0${D('Report.pdf')}\0`) })
+      const keyBefore = keyNow()
+      await kit.restart(async () => { note('9-left.ask', 'pdf-compress', [D('Report.pdf')], keyBefore) })
       ok(!!(await until(async () => (await jobsOf()).find((x) => x.door === 'finder' && x.tool === 'pdf-compress'), 15000)) && !fs.existsSync(path.join(kit.data, 'finder', '9-left.ask')), 'a note left while Bridge AI was closed: taken as it starts')
-      ok(fs.existsSync(bundle('Compress PDF')), 'made again as Bridge AI starts')
+      ok(fs.existsSync(bundle('Compress PDF')) && keyNow() !== keyBefore && scriptOf('Compress PDF').includes(keyNow()), 'made again as Bridge AI starts, with a new key')
       // Tools off: said.
       await kit.api('/settings', { tools: { on: false } }, 'PATCH')
       finderSaid.length = 0
       const ac2 = new AbortController()
-      fetch(`${kit.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '9.9.9' }, signal: ac2.signal }).then(async (r) => { const dec = new TextDecoder(); for await (const c of r.body) { const m = /event: finder\ndata: (.*)\n/.exec(dec.decode(c)); if (m) finderSaid.push(JSON.parse(m[1])) } }).catch(() => {})
+      fetch(`${kit.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '9.9.9' }, signal: ac2.signal }).then(async (r) => { const dec = new TextDecoder(); for await (const c of r.body) for (const m of dec.decode(c).matchAll(/event: finder\ndata: (.*)\n/g)) finderSaid.push(JSON.parse(m[1])) }).catch(() => {})
       await sleep(300)
       pick(scriptOf('Compress PDF'), [D('Report.pdf')])
       ok(!!(await until(() => finderSaid.find((x) => /Tools are turned off/.test(x.said?.body || '')), 8000)), 'Tools turned off: said', finderSaid)
@@ -324,8 +387,17 @@ try {
       // Turned off (by anyone: it only takes away): gone from Finder; one picked after, said.
       const off = await raw('/mac/quick', { on: false })
       ok(off.status === 200 && !off.quick.on && !QUICK.some((q) => fs.existsSync(bundle(q.name.replace(/…$/, '')))), 'turned off: taken out of Finder', off)
-      fs.writeFileSync(path.join(kit.data, 'finder', '9-late.ask'), `pdf-compress\0${D('Report.pdf')}\0`)
+      note('9-late.ask', 'pdf-compress', [D('Report.pdf')])
       ok(!!(await until(() => finderSaid.find((x) => /Quick Actions are turned off/.test(x.said?.body || '')), 8000)), 'one picked after: said they\'re off', finderSaid)
+      // More than 10 in a minute: the rest let go, and said once.
+      await kit.app('/mac/quick', { on: true })
+      finderSaid.length = 0
+      const n3 = (await jobsOf()).filter((x) => x.door === 'finder').length
+      for (let i = 10; i < 24; i++) note(`${i}-flood.ask`, 'pdf-compress', [D('Report.pdf')])
+      await sleep(4000)
+      const ran = (await jobsOf()).filter((x) => x.door === 'finder').length - n3
+      ok(ran <= 10 && ran >= 5 && finderSaid.filter((x) => /Too many Quick Actions at once/.test(x.said?.body || '')).length === 1 && !fs.readdirSync(path.join(kit.data, 'finder')).filter((f) => f.endsWith('.ask')).length, 'more than 10 in a minute: the rest let go, said once', { ran, said: finderSaid })
+      await kit.app('/mac/quick', { on: false })
       ac2.abort()
     })
   }

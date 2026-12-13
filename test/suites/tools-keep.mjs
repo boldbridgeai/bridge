@@ -45,6 +45,7 @@ setInterval(() => {}, 1000)
 `
 let pushed = null
 const kit = await startKit('tools-keep', {
+  window: true,
   env: ({ bin, home }) => {
     const h = path.join(bin, 'bridgetools')
     fs.writeFileSync(h, `#!/bin/sh\nsleep "$(cat "${path.join(bin, 'slow-s')}" 2>/dev/null || echo 0)"\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
@@ -302,8 +303,11 @@ try {
     ok(mr.isError && /Rotate Pages is turned off for AI apps: the user can turn it on in Bridge AI, Settings › Agents & Models › MCP Servers › Bridge AI as an MCP Server › Tools They Can Run\./.test(mr.text) && !fs.existsSync(path.join(kit.home, 'Projects', 'Plan (rotated).pdf')), 'MCP: one turned off is refused, saying where to turn it on, and nothing made', mr.text)
     const api = await raw('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'cli' })
     ok(api.status === 403 && api.j.code === 'toolOff' && /turned off for AI apps and Terminal/.test(api.j.error), 'the API refuses it for Terminal\'s door too, whatever the command says', api)
-    const mine = await raw('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'page', wait: 20000 })
-    ok(mine.status === 200 && mine.j.state === 'done', 'in Bridge AI itself it runs as ever (the switch is for AI apps and Terminal)', mine.j.state)
+    // (The door is the asker's word: with the key, whatever door it names, it's held to the switch.)
+    const said = await raw('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'page', wait: 20000 })
+    ok(said.status === 403 && said.j.code === 'toolOff' && !fs.existsSync(path.join(kit.home, 'Projects', 'Plan (rotated).pdf')), 'the key naming Bridge AI\'s own door (page): held to the switch all the same, nothing made', said)
+    const mine = await kit.app('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'page', wait: 20000 })
+    ok(mine.state === 'done', 'in Bridge AI itself (its own window) it runs as ever (the switch is for AI apps and Terminal)', mine.state)
   })
 
   await part('bridge-ai tool', async () => {

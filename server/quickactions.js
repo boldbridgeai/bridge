@@ -5,13 +5,21 @@
 // them off. Only the ones this computer can run (a tool that isn't offered here has none), each shown
 // only for the files it takes (Finder asks it: PDFs, pictures).
 //
-// Picked in Finder, one leaves a note in Bridge AI's data folder (finder/, the tool and the files,
-// NUL apart), and opens Bridge AI when its server doesn't answer. Bridge AI takes each note as it
-// comes (and any left while it was closed, as it starts): the tool runs on the files at once, door
-// finder, its new file beside them and a notification saying so or why not (desktop/toolprogress.js);
-// one that asks something first (Add Password…, with its …) opens its form in Bridge AI with the
-// files in it. What couldn't start (the files a tool doesn't take, Quick Actions turned off) is said
-// in a notification too (tellApp: finder). The note is read once, then gone.
+// Picked in Finder, one leaves a note in Bridge AI's data folder (finder/: this install's key, the
+// tool and the files, NUL apart), and opens Bridge AI when its server doesn't answer. Bridge AI takes
+// each note as it comes (and any left while it was closed, as it starts): the tool runs on the files
+// at once, door finder, its new file beside them and a notification saying so or why not
+// (desktop/toolprogress.js); one that asks something first (Add Password…, with its …), and a merge
+// of files from more than one folder, waits as its form in Bridge AI, with a notification that brings
+// it forward. What couldn't start (the files a tool doesn't take, Quick Actions turned off) is said
+// in a notification too (tellApp: finder).
+//
+// A note is a request from whatever wrote it, not from a person: it runs only the tools listed here,
+// never one only a person starts, and only with this install's key (finder-key in the data folder,
+// readable by you alone, made anew each time the Quick Actions are made, and in each of them). It's
+// taken away before it's read (one that can't be, an immutable file, is never run, so never run
+// twice), read only if it's a file of its own (not a link or a pipe), and at most 10 are taken a
+// minute (of those with the key): the rest are let go, said once.
 //
 // Nothing here needs a permission: writing to your own Services folder asks nothing of macOS, and a
 // Quick Action only passes the paths Finder gave it. macOS may ask once about the folder the files
@@ -31,6 +39,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { TOOLS } from '../src/tools.js'
 
 const IS_MAC = process.platform === 'darwin'
 // [tool, its name in Finder, the kinds of file it's shown for, Automator's word for them, asks first]
@@ -47,6 +56,7 @@ export const QUICK = [
   ['images-to-pdf', 'Pictures to PDF', ['public.image'], 'image'],
 ].map(([tool, name, types, kind, asks = false]) => ({ tool, name, types, kind, asks }))
 const MOST_FILES = 200
+const MOST_A_MINUTE = 10
 const ID = 'dev.bridge-ai.quick-action.'
 
 let deps = { data: null, app: () => null, port: () => 7420, offered: async () => [], run: null, tellApp: () => {}, on: () => false, toolsOn: () => true, counted: () => {} }
@@ -54,6 +64,15 @@ export function configure(d) { deps = { ...deps, ...d } }
 export const servicesDir = () => process.env.BRIDGE_SERVICES_DIR || path.join(os.homedir(), 'Library', 'Services')
 export const inbox = () => path.join(deps.data, 'finder')
 const lastFile = () => path.join(deps.data, 'finder-last.json')
+const keyFile = () => path.join(deps.data, 'finder-key')
+export const keyNow = () => { try { return fs.readFileSync(keyFile(), 'utf8').trim() } catch { return '' } }
+// A new key, as the Quick Actions are made: 32 random bytes, readable by you alone.
+function newKey() {
+  const k = crypto.randomBytes(32).toString('hex')
+  fs.writeFileSync(keyFile(), k, { mode: 0o600 })
+  fs.chmodSync(keyFile(), 0o600)
+  return k
+}
 const bundleOf = (q) => path.join(servicesDir(), `Bridge AI – ${q.name.replace(/…$/, '')}.workflow`)
 
 // ---------- The Quick Actions ----------
@@ -62,7 +81,7 @@ const sh = (s) => `'${String(s).replace(/'/g, "'\\''")}'`
 const plist = (body) => `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${body}\n</plist>\n`
 // What runs in Finder: the note, then Bridge AI opened (in the background) if its server doesn't
 // answer. A plain sentence on stderr and exit 1 is what Finder shows when it can't.
-export function script(q, { data = deps.data, app = deps.app?.(), port = deps.port?.() } = {}) {
+export function script(q, { data = deps.data, app = deps.app?.(), port = deps.port?.(), key = keyNow() } = {}) {
   const dir = path.join(data, 'finder')
   return [
     '# Bridge AI: ' + q.name.replace(/…$/, '') + ', on the files picked in Finder. Bridge AI made this (Settings › You ›',
@@ -70,7 +89,7 @@ export function script(q, { data = deps.data, app = deps.app?.(), port = deps.po
     `inbox=${sh(dir)}`,
     `[ -d "$inbox" ] || { echo "Bridge AI isn't set up on this Mac any more: remove its Quick Actions in Finder › Quick Actions › Customize." >&2; exit 1; }`,
     'note="$inbox/$(date +%s)-$$-$RANDOM"',
-    `print -rN -- ${sh(q.tool)} "$@" > "$note.part" && mv -f "$note.part" "$note.ask" || { rm -f "$note.part"; echo "Bridge AI couldn't be asked: its data folder can't be written." >&2; exit 1; }`,
+    `print -rN -- ${sh(key)} ${sh(q.tool)} "$@" > "$note.part" && mv -f "$note.part" "$note.ask" || { rm -f "$note.part"; echo "Bridge AI couldn't be asked: its data folder can't be written." >&2; exit 1; }`,
     ...(app ? [`/usr/bin/curl -fsS -m 2 -o /dev/null http://127.0.0.1:${Number(port) || 7420}/api/health 2>/dev/null || open -g -a ${sh(app)} || { echo "Bridge AI couldn't be opened. Open it, and it does what you picked." >&2; exit 1; }`] : []),
     'exit 0',
   ].join('\n')
@@ -289,13 +308,14 @@ export async function install() {
   if (!IS_MAC) throw Object.assign(new Error('Quick Actions are a Mac\'s, in Finder.'), { status: 400 })
   const offered = new Set(await deps.offered())
   fs.mkdirSync(inbox(), { recursive: true })
+  const key = newKey()
   const dir = servicesDir()
   await fsp.mkdir(dir, { recursive: true })
   for (const q of QUICK) {
     const b = bundleOf(q)
     if (there(b) && !ours(b)) continue
     if (!offered.has(q.tool)) { if (there(b)) await fsp.rm(b, { recursive: true, force: true }); continue }
-    const { info, doc } = bundleFiles(q)
+    const { info, doc } = bundleFiles(q, { key })
     const tmp = `${b}.part`
     await fsp.rm(tmp, { recursive: true, force: true })
     await fsp.mkdir(path.join(tmp, 'Contents', 'Resources'), { recursive: true })
@@ -315,26 +335,53 @@ export async function uninstall() {
 // ---------- The notes Finder leaves ----------
 const last = () => { try { return JSON.parse(fs.readFileSync(lastFile(), 'utf8')) } catch { return null } }
 const note = (x) => { try { fs.writeFileSync(lastFile(), JSON.stringify({ at: new Date().toISOString(), ...x })) } catch { /* a read-only data folder */ } }
-// A note read: the tool and the files (absolute paths, at most 200), or null for one that isn't a
-// note of a Quick Action's (a link, too big, not ours to read).
+// A note claimed and read: the key it carries, the tool and the files (absolute paths, at most 200),
+// or null for one that isn't a Quick Action's (a link, a pipe, not yours). Taken away (renamed out of
+// the way) before it's read: one that can't be, never run, so never run twice.
 async function read(file) {
-  // (Opened without following a link, and looked at as opened, so it's the very file looked at.)
-  const h = await fsp.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)).catch(() => null)
+  const taken = `${file}.taken`
+  try { await fsp.rename(file, taken) } catch { return null }
   let raw = null
+  const h = await fsp.open(taken, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0)).catch(() => null)
   try {
     const st = h && await h.stat()
-    if (st?.isFile() && st.size <= 512 * 1024 && (typeof process.getuid !== 'function' || st.uid === process.getuid())) raw = await h.readFile()
+    if (st?.isFile() && (typeof process.getuid !== 'function' || st.uid === process.getuid())) {
+      const n = Math.min(st.size, 512 * 1024)
+      const buf = Buffer.alloc(n)
+      const { bytesRead } = await h.read(buf, 0, n, 0)
+      raw = buf.subarray(0, bytesRead)
+    }
   } catch { raw = null } finally { await h?.close().catch(() => {}) }
-  await fsp.rm(file, { force: true }).catch(() => {})
+  await fsp.rm(taken, { force: true }).catch(() => {})
   if (!raw) return null
-  const [tool, ...rest] = raw.toString('utf8').split('\0').filter(Boolean)
+  const [key, tool, ...rest] = raw.toString('utf8').split('\0').filter(Boolean)
   const files = [...new Set(rest.filter((p) => p && path.isAbsolute(p)))].slice(0, MOST_FILES)
-  return tool ? { tool, files } : null
+  return tool ? { key, tool, files } : null
+}
+const sameKey = (a, b) => !!a && !!b && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+// At most 10 notes taken a minute (more: let go, said once in that minute).
+const taken = []
+let saidMany = 0
+const tooMany = () => {
+  const now = Date.now()
+  while (taken.length && now - taken[0] > 60_000) taken.shift()
+  if (taken.length >= MOST_A_MINUTE) return true
+  taken.push(now)
+  return false
 }
 // What a Quick Action asked for: its tool on the files, or its form with them.
 async function take(file) {
   const n = await read(file)
   if (!n) return
+  if (!sameKey(n.key, keyNow())) {
+    console.log('Quick Actions: a note without this install\'s key was let go, not run.')
+    note({ tool: null, name: 'A Quick Action', files: n.files.length, error: 'It was from before Bridge AI last set them up, so it didn\'t run. Pick it again.' })
+    return
+  }
+  if (tooMany()) {
+    if (Date.now() - saidMany > 60_000) { saidMany = Date.now(); deps.tellApp('finder', { said: { title: 'Bridge AI\'s Quick Actions', body: 'Too many Quick Actions at once: Bridge AI let the rest go. Pick them again in a minute.' } }) }
+    return
+  }
   const q = QUICK.find((x) => x.tool === n.tool)
   const name = q?.name.replace(/…$/, '') || 'That Quick Action'
   const say = (body) => { deps.tellApp('finder', { said: { title: `${name} couldn't start`, body } }); note({ tool: n.tool, name, files: n.files.length, error: body }) }
@@ -344,8 +391,10 @@ async function take(file) {
   if (!n.files.length) return say('Finder gave it no files.')
   if (!(await deps.offered()).includes(q.tool)) return say(`${name} can't run on this computer.`)
   deps.counted('mac.quick.used')
-  if (q.asks) {
-    deps.tellApp('finder', { tool: q.tool, files: n.files.map((f) => ({ file: f, name: path.basename(f) })) })
+  // (Files made into one from more than one folder: its form, to look at first, never by itself.)
+  const join = TOOLS.find((t) => t.id === q.tool)?.files === 'join' && new Set(n.files.map((f) => path.dirname(f))).size > 1
+  if (q.asks || join) {
+    deps.tellApp('finder', { tool: q.tool, name, files: n.files.map((f) => ({ file: f, name: path.basename(f) })) })
     return note({ tool: q.tool, name, files: n.files.length, form: true })
   }
   try {
