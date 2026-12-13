@@ -426,10 +426,10 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             </div>
           )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}
+          {/* Bots, always here as Meetings is (unless turned off in Settings › Bots): its row, opening
+              its Connections, Bots and Sessions, + for a new one, and your bots listed under it. */}
+          <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>
         </div>
-        {/* Bots, always here as Meetings is (unless turned off in Settings › Bots): its row, opening its
-            Connections, Bots and Sessions, + for a new one, and your bots listed under it. */}
-        <Quiet name="Bots"><RailBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-head rail-spaces-head">
           <button type="button" className="rail-sec" onClick={() => setSpacesOpen(!spacesOpen)} {...fold(spacesOpen, t('Spaces'))}>
             <Icon name="chevron" size={10} className={`caret ${spacesOpen ? 'rot90' : ''}`} />

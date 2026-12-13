@@ -14,7 +14,7 @@
 .bt-count { flex: none; margin-left: auto; min-width: 16px; padding: 0 5px; border-radius: 999px; font: 700 10px/16px var(--font); text-align: center; color: #fff; background: var(--needs-fill); }
 
 /* ---------- The sidebar: Bots, with what waits for you, + New bot, and your bots under it ---------- */
-.rail-bots { padding-top: 0; }
+.rail-bots { display: grid; gap: 1px; }
 .rail-bots .mc-needs { margin-left: auto; }
 .rail-bot-list { display: grid; }
 .rb-row .bt-dot { margin: 0 1px; }

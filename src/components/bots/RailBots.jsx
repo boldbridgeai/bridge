@@ -23,7 +23,7 @@ export default function RailBots({ selected, onOpen }) {
   const home = sel.startsWith(BOTS_VIEW) || sel.startsWith(SESSION_VIEW)
   const bots = list || []
   return (
-    <div className="rail-nav rail-bots" data-setting="rail-bots">
+    <div className="rail-bots" data-setting="rail-bots">
       <div className="rail-nav-row">
         <button type="button" className={`rail-nav-btn ${home ? 'on' : ''}`} onClick={() => onOpen(botsView(firstTab(list)))} title={t('Your bots, their connections and every conversation they\'re having')}>
           <NavIcon icon="bot" color="purple" /> {t('Bots')}
