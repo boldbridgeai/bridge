@@ -78,7 +78,10 @@ const told = new Set() // restarts already reported on this page: `${paneId} ${a
 // onSent: the switch command went into the agent's input box (which it clears first).
 // account: { label, current, list, onContinue } when it's worth showing (several accounts, or it's
 // on one that isn't your usual login); list: the accounts to continue on, with their usage.
-export default function ModelChip({ agent, onNote, onSent, account = null }) {
+// onPicker(picker): open the agent's own model list, { command } (Copilot CLI's /model, sent) or
+// { keys } (Amp's Ctrl+S, pressed), and show its Terminal tab, for one Bridge AI can't switch itself
+// (server/models.js pickerOf).
+export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null }) {
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
   // Quick while a switch is under way (just over usePoll's 1.5 s sharing, so each one asks); else
@@ -180,16 +183,16 @@ export default function ModelChip({ agent, onNote, onSent, account = null }) {
       </button>
       {open && (panel
         ? <HandoffPanel agent={agent} view={ho.view} target={panel.target} initialModel={panel.model || ''} anchor={wrap} onBack={() => setPanel(null)} onClose={close} onNote={onNote} />
-        : <ModelMenu data={data} agent={agent} anchor={wrap} onPick={pick} onClose={close}
+        : <ModelMenu data={data} agent={agent} anchor={wrap} onPick={pick} onClose={close} onPicker={data.picker && onPicker ? () => { close(); onPicker(data.picker) } : null}
           account={account?.list.length > 1 ? account : null} onAccount={(a) => { close(); account.onContinue(a) }}
-          handoff={<HandoffSection view={ho.view} error={ho.error} onPick={(target, model = '') => setPanel({ target, model })} separate={!!data.mode || account?.list.length > 1} />} />)}
+          handoff={<HandoffSection view={ho.view} error={ho.error} onPick={(target, model = '') => setPanel({ target, model })} separate />} />)}
     </span>
   )
 }
 
 // The menu, in the style of the account switcher: Default first, the agent's models, Other…; then
 // its accounts, to continue the conversation on another.
-function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAccount, handoff = null }) {
+function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAccount, handoff = null, onPicker = null }) {
   const ref = useRef(null)
   const [other, setOther] = useState(null) // the typed name while "Other…" is open
   const restart = data.mode === 'restart'
@@ -271,6 +274,18 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
         <div className="acct-sec" aria-hidden="true">{t('{agent} model', { agent: data.label })}</div>
         <p className="model-note muted">{data.current ? t('On {name}. {agent} picks its model when it starts.', { name: modelLabel(data.current, data.labels), agent: data.label }) : t('{agent} picks its model when it starts.', { agent: data.label })}</p>
       </>}
+      {/* One Bridge AI can't switch itself: its own model list, in its terminal; or why not. */}
+      {!switches && <>
+        {data.mode !== 'fixed' && <div className="acct-sec" aria-hidden="true">{t('{agent} model', { agent: data.label })}</div>}
+        {data.picker && onPicker ? <>
+          <button type="button" data-item role="menuitem" className="acct-item plain mc-picker" onClick={onPicker}
+            title={data.picker.command ? t('Send {command} to {agent} and open its Terminal tab', { command: data.picker.command, agent: data.label }) : t('Press {keys} in {agent} and open its Terminal tab', { keys: data.picker.label, agent: data.label })}>
+            <span className="acct-check"><Icon name="terminal" size={13} /></span>
+            <span className="acct-main"><span className="acct-name">{data.picker.command ? t('Choose in its {command}', { command: data.picker.command }) : t('Choose in its model list ({keys})', { keys: data.picker.label })}</span></span>
+          </button>
+          <p className="model-note muted">{t('{agent} switches its model with its own list, in its Terminal tab. Bridge AI can\'t switch it from here.', { agent: data.label })}</p>
+        </> : <p className="model-note muted mc-cant">{t('{agent} picks its own model. Bridge AI can\'t change it from here.', { agent: data.label })}</p>}
+      </>}
       {switches && <>
       <div className="acct-sec" aria-hidden="true">{data.kind === 'chat' ? t('Which model answers') : t('{agent} model', { agent: data.label })}</div>
       {blocked && <p className="model-note">{blocked}</p>}
@@ -315,13 +330,16 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
         : data.kind === 'aider' ? t('Sent as /model, like typing it in the terminal.') : t('Sent as its switch command, like typing it in the terminal.')}</p>
       </>}
       {effort && <>
-        {(switches || data.mode === 'fixed') && <div className="acct-sep" role="separator" />}
+        <div className="acct-sep" role="separator" />
         <div className="acct-sec" aria-hidden="true">{t('{agent} effort', { agent: data.label })}</div>
         <p className="model-note mc-effort">{t('{effort} effort, set when it started.', { effort: t(EFFORT_LABEL[effort]) })}</p>
-        <p className="model-note muted">{t('To change it while it runs, use /effort in its Terminal tab: press s there to keep it to this session.')}</p>
+        {/* (Each its own way: Claude Code's /effort, Codex's /model, which picks the effort with the model.) */}
+        <p className="model-note muted">{agent.kind === 'claude' ? t('To change it while it runs, use /effort in its Terminal tab: press s there to keep it to this session.')
+          : agent.kind === 'codex' ? t('To change it while it runs, use /model in its Terminal tab: it picks the effort with the model.')
+          : t('To change it while it runs, use /effort in its Terminal tab.')}</p>
       </>}
       {account && <>
-        {(switches || data.mode === 'fixed' || effort) && <div className="acct-sep" role="separator" />}
+        <div className="acct-sep" role="separator" />
         <div className="acct-sec" aria-hidden="true">{t('{agent} account', { agent: data.label })}</div>
         {/* Stopped at its limit, it's done for now, though its screen can still show it working. */}
         {agent.status === 'working' && !account.atLimit && <p className="model-note">{t("It's working. Another account can pick it up once it's done (or press Stop).")}</p>}

@@ -518,7 +518,9 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const termLead = problem ? t('{name}\'s replies aren\'t showing here: open Terminal to see them.', { name: kindName })
     : agent.caps?.chat ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation.', { name: kindName }) : t('Replies show in the terminal.')
   const termWhy = problem
-    ? `${problem.reason === 'unreadable' ? t('Bridge AI can\'t read the log this version of {name} writes{version}.', { name: kindName, version: problem.version ? ` (${problem.version})` : '' }) : t('Bridge AI hasn\'t found {name}\'s log of this conversation.', { name: kindName })} ${fromScreen ? t('Below is what its terminal shows last.') : t('This chat has your messages and what its terminal showed after each.')}`
+    ? `${problem.reason === 'unreadable' ? t('Bridge AI can\'t read the log this version of {name} writes{version}.', { name: kindName, version: problem.version ? ` (${problem.version})` : '' })
+      : problem.reason === 'stale' ? t('What you sent lately isn\'t in the log Bridge AI found for {name}, so it may be writing this conversation somewhere else.', { name: kindName })
+      : t('Bridge AI hasn\'t found {name}\'s log of this conversation.', { name: kindName })} ${fromScreen ? t('Below is what its terminal shows last.') : t('This chat has your messages and what its terminal showed after each.')}`
     : agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
   const termSays = `${termLead} ${termWhy}`
   const termNote = termMade && (
@@ -940,7 +942,12 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const heldCount = queued.length + going.filter((x) => (x.way !== 'prompt' || x.answer?.queued) && !queued.some((q) => q.cid === x.cid || q.id === x.answer?.id) && !delivered.some((d) => d.id === x.answer?.id)).length
   const stop = async () => {
     if (steer) { await steer.stop(); return }
-    try { await api(`/agents/${pid}/keys`, { method: 'POST', body: { keys: ['esc'] } }); setFlash(t('Sent Esc to interrupt')) } catch (e) { setFlash(e.message) }
+    // (Each agent's own keys for it, server/agents.js stop: Esc, Esc twice, or Ctrl+C.)
+    try {
+      const r = await api(`/agents/${pid}/stop`, { method: 'POST' })
+      const keys = (r.keys || []).map((k) => (k === 'esc' ? 'Esc' : k === 'ctrl+c' ? 'Ctrl+C' : k)).join(' ')
+      setFlash(r.idle ? t('It isn\'t working on anything now, so nothing was sent.') : keys === 'Esc' ? t('Sent Esc to interrupt') : t('Sent {keys} to stop it', { keys }))
+    } catch (e) { setFlash(e.message) }
   }
 
   const sendKeys = async (keys) => {
@@ -1135,7 +1142,11 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               commandsUrl={agent.caps?.commands ? `/agents/${encodeURIComponent(agent.paneId)}/commands` : null}
               filesUrl={`/agents/${encodeURIComponent(agent.paneId)}/mentions`}
               historyUrl={agent.caps?.chat ? `/agents/${encodeURIComponent(agent.paneId)}/transcript` : null}
-              tools={<ModelChip agent={agent} account={account} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} />}
+              tools={<ModelChip agent={agent} account={account} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
+                // (Its own model list: its command sent as a message is, or its keys pressed.)
+                if (pk.keys) { try { await api(`/agents/${pid}/keys`, { method: 'POST', body: { keys: pk.keys } }) } catch (e) { setFlash(e.message); return } } else if ((await send(pk.command)) === false) return
+                setView('terminal'); setTermFocus(Date.now())
+              }} />}
               onInteractive={() => { setView('terminal'); setTermFocus(Date.now()) }} phone={variant === 'mobile'} />
           </div>
               </>

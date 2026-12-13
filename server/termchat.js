@@ -9,8 +9,8 @@
 // terminal has scrolled on. Where none can be found (the agent redrew its screen without your
 // message on it), there's no reply and Chat says the replies show in the terminal. Every message
 // says it's from the terminal (terminal: true), and none is ever made up.
-//   noteSent(paneId, text)      a message that went into the agent (promptsafe.js typeIn, the
-//                               first message at launch)
+//   noteSent(paneId, text, { opening })  a message that went into the agent (promptsafe.js
+//                               typeIn, or its first message at launch: opening)
 //   transcript(agent, read, { screen })  { supported, terminal, messages } for Chat; read(paneId,
 //                               lines): the terminal's last lines (runtime read, ANSI). screen: with
 //                               nothing sent through Bridge AI (all typed in its terminal), what its
@@ -19,6 +19,7 @@
 //   preview(paneId)             its last message, as kept, for board tiles
 //   matches(paneId, messages)   whether a log found for it has what Bridge AI sent it
 //   lastSent(paneId)            when the last message went in (ms), 0 for none
+//   lastNoted(paneId)           the last message that went in, { text, at (ms), opening }, null for none
 // Kept in cache/termchat.json, the latest PER_PANE messages of the latest PANES agents.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -163,7 +164,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     timer = setTimeout(() => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(all)) } catch { /* next time */ } }, 500)
     timer.unref?.()
   }
-  function noteSent(paneId, text) {
+  function noteSent(paneId, text, { opening = false } = {}) {
     const said = String(text || '').trim()
     if (!paneId || !said) return
     const k = paneKey(paneId)
@@ -171,7 +172,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     // (The same message noted twice, as it went in and as its route saw it go: once.)
     const last = list.at(-1)
     if (last && last.text === said && Date.now() - Date.parse(last.at) < 5000) return
-    list.push({ id: crypto.randomBytes(4).toString('hex'), text: said.slice(0, 20000), at: new Date().toISOString() })
+    list.push({ id: crypto.randomBytes(4).toString('hex'), text: said.slice(0, 20000), at: new Date().toISOString(), ...(opening && { opening: true }) })
     all[k] = list.slice(-PER_PANE)
     // The oldest agents' go first.
     const keys = Object.keys(all)
@@ -231,5 +232,6 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     return sent.some((t) => theirs.has(startOf(t.text)))
   }
   const lastSent = (paneId) => Date.parse((all[paneKey(paneId)] || []).at(-1)?.at || '') || 0
-  return { noteSent, transcript, preview, matches, lastSent }
+  const lastNoted = (paneId) => { const t = (all[paneKey(paneId)] || []).at(-1); return t ? { text: t.text, at: Date.parse(t.at) || 0, opening: !!t.opening } : null }
+  return { noteSent, transcript, preview, matches, lastSent, lastNoted }
 }

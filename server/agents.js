@@ -22,6 +22,13 @@
 //               the newest transcript file after launch (see transcripts.js)
 //   busy        screen text that means it's working (checked on the last lines; busyLines: only
 //               that many, for one whose working line is right over its box)
+//   stop        the keys that stop a turn while it works (Stop in the message box), each sent on its
+//               own, where Esc alone doesn't: Esc twice (Copilot CLI, OpenCode, Crush, Amp: one Esc
+//               only cancels a step, or clears what's queued), or Ctrl+C (Cursor Agent, Droid, Aider,
+//               Goose, which have no Esc for it). Without it, Esc does
+//   pickModel   the keys that open its own model list, for one whose list is a key rather than a
+//               command (Amp's Ctrl+S, Crush's Ctrl+L): { keys, label }. The model menu offers it, or
+//               its /model command (commands.js), where Bridge AI can't switch its model itself
 //   asks        screen text that means it waits on you (a permission it asks for), where its own
 //               differs from the rest and would otherwise read as working (its busy text on it too);
 //               looked for in its last 4 lines, where it asks
@@ -323,6 +330,12 @@ export const AGENTS = [
     // read: its read-only sandbox, never asking (what it runs can read anywhere, but write nothing
     // and reach no network), so it isn't confined to its folder, and needs no other folders named.
     access: (lvl) => (lvl === 'edits' ? ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'] : lvl === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : lvl === 'read' ? ['--sandbox', 'read-only', '--ask-for-approval', 'never'] : []),
+    // How hard it thinks, for that session only: its model_reasoning_effort, set on its command line
+    // (-c), never in its config.toml. Its levels have the same names as Bridge AI's, low to max
+    // (codex-rs/protocol/src/openai_models.rs ReasoningEffort, 0.174); /model changes it as it runs.
+    // (A -c setting has it run in its own process rather than through its shared background server,
+    // as --no-daemon does: codex-rs/tui/src/daemon_startup.rs. Its log is written the same way.)
+    effort: (lvl) => ['-c', `model_reasoning_effort="${lvl}"`],
     fork: (id) => ['fork', id],
     busy: ESC_INTERRUPT,
     caps: { chat: true, commands: true, typeAhead: true, fork: true, rewind: true },
@@ -354,18 +367,23 @@ export const AGENTS = [
   // said (changelog 1.1.14), so Enter waits 300 ms.
   { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /Run this command\?|↑\/↓ Navigate · tab Amend|(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: (lvl) => (lvl === 'edits' ? ['--mode', 'accept-edits'] : lvl === 'full' ? ['--dangerously-skip-permissions'] : []), login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true }, submit: { bracketed: true, enterAfter: 300 } },
   { kind: 'grok', label: 'Grok', model: (m) => ['--model', m], models: GROK_MODELS, install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: { commands: true } },
-  { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true } },
+  // Cursor Agent: Ctrl+C stops a turn (its prompt's "ctrl+c to stop"); Esc never does: stop.
+  { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, stop: ['ctrl+c'], sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true } },
   // Copilot CLI takes a message sent while it works as steering, at its next step, without stopping
   // (docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/steer-agents): typeAhead.
-  { kind: 'copilot', label: 'GitHub Copilot CLI', install: { unix: 'curl -fsSL https://gh.io/copilot-install | bash', win: 'winget install GitHub.Copilot', npm: '@github/copilot', brew: 'copilot-cli' }, bin: ['copilot'], start: () => [], busy: ESC_INTERRUPT, sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true, typeAhead: true } },
+  // One Esc cancels its current step, two stop the turn (docs.github.com/en/copilot/reference/copilot-cli-
+  // reference/cli-command-reference): stop.
+  { kind: 'copilot', label: 'GitHub Copilot CLI', install: { unix: 'curl -fsSL https://gh.io/copilot-install | bash', win: 'winget install GitHub.Copilot', npm: '@github/copilot', brew: 'copilot-cli' }, bin: ['copilot'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true, typeAhead: true } },
   // OpenCode puts a paste in its box only after looking whether it's a file's path, and an Enter
   // before then sends nothing (packages/tui/src/component/prompt/index.tsx, pasteInputText). A
   // message sent while it works goes in before its next call to the model (its session inbox,
   // packages/schema/src/session-inbox.ts): typeAhead.
-  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  // Esc twice within 5 s stops a turn (its docs, cli/keybinds): stop.
+  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // Amp: Enter while it works steers it after its current step; Esc twice stops it
-  // (ampcode.com/docs/cli/keybindings): typeAhead.
-  { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: { commands: true, typeAhead: true } },
+  // (ampcode.com/docs/cli/keybindings): typeAhead, stop. Its model selector is Ctrl+S, not a command
+  // (ampcode.com/docs/model-selector): pickModel.
+  { kind: 'amp', label: 'Amp', install: { npm: '@sourcegraph/amp' }, bin: ['amp'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+s'], label: 'Ctrl+S' }, login: ['login'], caps: { commands: true, typeAhead: true } },
   // Qwen Code drops an Enter within 500 ms of a paste on Windows and on Node.js before 20
   // (packages/cli/src/ui/components/InputPrompt.tsx, its paste workaround). Enter while it works
   // takes the message in at its next tool's end (docs/users/reference/keyboard-shortcuts.md): typeAhead.
@@ -373,13 +391,18 @@ export const AGENTS = [
   // Aider's /model switches its main model in place (aider.chat/docs/usage/commands.html). It asks
   // for bracketed paste only while its prompt waits, and a line break typed bare sends what's before
   // it (prompt_toolkit reads LF as Enter): so always bracketed, which prompt_toolkit reads either way.
-  { kind: 'aider', label: 'Aider', model: (m) => ['--model', m], models: [], switchModel: { command: (m) => `/model ${m}` }, install: { unix: 'python3 -m pip install aider-install && aider-install', win: 'py -m pip install aider-install; aider-install' }, bin: ['aider'], start: () => [], busyFromOutput: true, caps: { commands: true }, submit: { bracketed: true } },
-  { kind: 'goose', label: 'Goose', install: { unix: 'curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash' }, bin: ['goose'], start: () => ['session'], busy: ESC_INTERRUPT, login: ['configure'], caps: { commands: true } },
+  // Ctrl+C stops its reply (aider/coders/base_coder.py); Esc isn't bound: stop.
+  { kind: 'aider', label: 'Aider', model: (m) => ['--model', m], models: [], switchModel: { command: (m) => `/model ${m}` }, install: { unix: 'python3 -m pip install aider-install && aider-install', win: 'py -m pip install aider-install; aider-install' }, bin: ['aider'], start: () => [], busyFromOutput: true, stop: ['ctrl+c'], caps: { commands: true }, submit: { bracketed: true } },
+  // Ctrl+C stops a reply (goose-cli session/mod.rs), and on an empty line ends the session, so it's
+  // sent only while it works (index.js, Stop).
+  { kind: 'goose', label: 'Goose', install: { unix: 'curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash' }, bin: ['goose'], start: () => ['session'], busy: ESC_INTERRUPT, stop: ['ctrl+c'], login: ['configure'], caps: { commands: true } },
   { kind: 'muse', label: 'Muse Code (Meta)', install: { unix: 'curl -fsSL https://dev.meta.ai/install.sh | bash' }, bin: ['muse'], start: () => [], busy: ESC_INTERRUPT, caps: {} },
   // Crush makes a long paste (over 10 lines) an attachment in the background, and an Enter before
   // it's there sends nothing (internal/ui/model/ui.go, handlePasteMsg). What's sent while it works is
   // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
-  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop. Its
+  // model list is Ctrl+L (internal/ui/model/keys.go): pickModel.
+  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.
@@ -404,7 +427,9 @@ export const AGENTS = [
   // Factory's Droid: droid "…" starts its screen with that first (docs.factory.com/droid-cli/cli-reference).
   // It signs in inside its screen (/login). Its --resume takes the last session anywhere, so a restart
   // starts it fresh.
-  { kind: 'droid', label: 'Droid', install: { unix: 'curl -fsSL https://app.factory.ai/cli | sh', win: 'powershell -ExecutionPolicy ByPass -c "irm https://app.factory.ai/cli/windows | iex"', npm: 'droid', brew: '--cask droid' }, bin: ['droid'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, busy: ESC_INTERRUPT, caps: { commands: true } },
+  // Droid: Ctrl+C stops it; Esc closes panes and, pressed again, rewinds (docs.factory.com/droid-cli/
+  // cli-reference): stop.
+  { kind: 'droid', label: 'Droid', install: { unix: 'curl -fsSL https://app.factory.ai/cli | sh', win: 'powershell -ExecutionPolicy ByPass -c "irm https://app.factory.ai/cli/windows | iex"', npm: 'droid', brew: '--cask droid' }, bin: ['droid'], start: ({ prompt }) => (prompt ? [prompt] : []), promptArg: true, busy: ESC_INTERRUPT, stop: ['ctrl+c'], caps: { commands: true } },
   // Mistral Vibe: vibe "…" opens its chat with that first; --continue, the last session in this
   // folder; --model (docs.mistral.ai/vibe/code/cli/work-with-cli; installers: github.com/mistralai/mistral-vibe).
   // On Windows it's installed with uv, which has to be there first.

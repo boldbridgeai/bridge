@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, followSession, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -562,7 +562,7 @@ const launchAgent = async (o) => {
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
       // up. One held for Conductor's setup is noted as it goes in, after it.)
-      if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt)
+      if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt, { opening: true })
       if (cd?.found && out) {
         out.conductor = { files: cd.config.files, port: Number(cd.vars.CONDUCTOR_PORT), needsOk: !!cd.needsOk, problems: cd.config.problems.length, setup: hold ? 'running' : null }
         if (hold) conductorSetup(out.paneId, cd.folder, { prompt: o.prompt })
@@ -839,8 +839,15 @@ const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n),
 async function chatOf(a, ...more) {
   if (a.kind === 'chat') return withTidy(transcript(a, ...more), a)
   if (!readsLog(a.kind)) return fromTerminal(a)
-  const t = transcript(a, ...more)
+  let t = transcript(a, ...more)
   const own = ownLog(a.kind)
+  // (Claude Code's or Codex's log found, but without the message last sent to it: followed to where
+  // its conversation went on, else said, rather than a chat that stops with nothing said.)
+  if (own && t.supported && !t.why && behind(a, t)) {
+    const id = await follow(a)
+    if (id) { a = { ...a, sessionId: id }; t = transcript(a, ...more) }
+    if (behind(a, t)) t = { ...t, why: 'stale' }
+  }
   if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))))) return withTidy(t, a)
   const problem = await chatProblem(a, t)
   // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
@@ -848,13 +855,46 @@ async function chatOf(a, ...more) {
   const tc = await fromTerminal(a, { screen: !!problem })
   return problem ? { ...tc, problem } : tc
 }
-// Why an agent's Chat isn't from its log, once it should be: its log there but unreadable, or none
-// found LOG_LATE after a message went in (from Bridge AI or typed in its terminal). Said in
-// server.log once for each conversation and reason, with its CLI's version and what was looked at.
+// The message Bridge AI last sent an agent whose own log it reads isn't in the log it has for it,
+// LOG_LATE after it went in, with the agent not working (one it takes in at its next step, as Codex
+// and Claude Code do a message sent while they work, is in the log only once it's taken), and the
+// log not written to since: its conversation goes on somewhere else. Not for a command to it (/new,
+// /model, !ls), which isn't a message of yours in its log, nor for its first message, given as it
+// started (a log not found for that one is said as before: chatProblem's no-log).
+function behind(a, t) {
+  const last = termChat.lastNoted(a.paneId)
+  if (!last?.at || last.opening || Date.now() - last.at < LOG_LATE || a.status === 'working' || a.status === 'blocked') return false
+  if (/^[/!]/.test(last.text.trim())) return false
+  if ((t.messages || []).some((m) => m.role === 'user' && (Date.parse(m.ts || '') || 0) >= last.at - 5000)) return false
+  try { return fs.statSync(locate(a.kind, a.sessionId, a.cwd)).mtimeMs < last.at } catch { return false }
+}
+// Where it went on (transcripts.js followSession): the log in its folder with that message in it, not
+// another agent's, looked for at most every 5 s for each agent. Found, the agent goes on with it
+// (runtime setSession: Chat, its tile, a restart's resume), and server.log says so once.
+const followed = new Map() // pane -> when it was last looked for
+async function follow(a) {
+  if (Date.now() - (followed.get(a.paneId) || 0) < 5000) return null
+  followed.set(a.paneId, Date.now())
+  if (followed.size > 500) followed.delete(followed.keys().next().value)
+  const last = termChat.lastNoted(a.paneId)
+  const taken = new Set(((await rt.fleet().catch(() => null))?.agents || []).filter((x) => x.paneId !== a.paneId && x.kind === a.kind && x.sessionId).map((x) => x.sessionId))
+  let id = null
+  try { id = followSession(a.kind, { sessionId: a.sessionId, cwd: a.cwd, at: last.at, text: last.text, taken }) } catch { /* looked for again in 5 s */ }
+  if (!id || id === a.sessionId || !rt.setSession) return null
+  await rt.setSession(a.paneId, id)
+  const version = await versionOf(a.kind).catch(() => null)
+  console.log(`chat: ${adapter(a.kind).label}${version ? ` ${version}` : ''} (${a.paneId}) goes on in another conversation's log now: what was sent ${Math.round((Date.now() - last.at) / 1000)} s ago wasn't in the one it had`)
+  pushFleet()
+  return id
+}
+// Why an agent's Chat isn't from its log, once it should be: its log there but unreadable, none
+// found LOG_LATE after a message went in (from Bridge AI or typed in its terminal), or one found
+// without what was sent to it (behind). Said in server.log once for each conversation and reason,
+// with its CLI's version and what was looked at.
 const problemsSaid = new Set()
 async function chatProblem(a, t) {
   const sent = Math.max(termChat.lastSent(a.paneId), rt.submittedAt?.(a.paneId) || 0)
-  const reason = t.why === 'unreadable' ? 'unreadable' : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
+  const reason = t.why === 'unreadable' ? 'unreadable' : t.why === 'stale' ? 'stale' : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
   if (!reason) return null
   const version = await versionOf(a.kind).catch(() => null)
   const key = `${a.paneId}|${a.sessionId || ''}|${reason}`
@@ -864,6 +904,7 @@ async function chatProblem(a, t) {
     const label = `${adapter(a.kind).label}${version ? ` ${version}` : ''}`
     const ago = `${Math.round((Date.now() - sent) / 1000)} s after a message went in`
     const why = reason === 'unreadable' ? `its log ${t.problem ? `couldn't be read (${t.problem})` : 'has no message Bridge AI can read'}`
+      : reason === 'stale' ? `the message that went in ${Math.round((Date.now() - sent) / 1000)} s ago isn't in the log found for it (${String(locate(a.kind, a.sessionId, a.cwd) || '').replace(os.homedir(), '~')}), nor in another log of its folder`
       : t.supported ? `the log found for it has none of what was sent ${ago}` : t.why === 'not-found' ? `no log found for its conversation ${ago}`
         : `no conversation found ${ago} (${whyNoSession(a.kind, a.cwd) || 'none of its logs began in its folder after it started'})`
     console.log(`chat: ${label} (${a.paneId}) shows replies from its terminal: ${why}`)
@@ -1915,6 +1956,24 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   touched(req.params.pane)
   answeredFrom(req, req.params.pane)
   return { ok: true }
+}))
+
+// Stop, from the message box: the keys that stop a turn for that agent (agents.js stop: Esc for
+// most, Esc twice or Ctrl+C for some), each on its own a moment apart, so two Escs aren't read as one
+// Alt+Esc. Ctrl+C only while it works or waits on you: at an idle prompt it ends some of them
+// (Goose's session), so a turn just over is left as it is.
+app.post('/api/agents/:pane/stop', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const keys = adapter(a.kind).stop || ['esc']
+  if (keys.includes('ctrl+c') && a.status !== 'working' && a.status !== 'blocked') return { ok: false, idle: true, keys }
+  await inputHold(req, a.paneId, { keys })
+  for (const [i, k] of keys.entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 150))
+    await rt.keys(a.paneId, [k])
+  }
+  touched(a.paneId, a)
+  answeredFrom(req, a.paneId)
+  return { ok: true, keys }
 }))
 
 app.post('/api/chief/launch', wrap(() => startChief()))
