@@ -560,7 +560,8 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .mt-reduce-all { display: grid; gap: 6px; margin-top: 8px; }
 .mt-reduce-all > b { font-weight: 550; font-size: 13px; }
 .mt-reduce-all > p { margin: 0; }
-.mt-reduce-all .mt-reduce-to { width: auto; height: 30px; padding: 0 8px; }
+/* (Its right padding keeps the words clear of the chevron select.st-input draws there.) */
+.mt-reduce-all .mt-reduce-to { width: auto; height: 30px; padding: 0 32px 0 8px; }
 .mt-reduce-done { color: var(--ink-2); }
 .path-chip.mt-video-reduce { color: var(--accent); }
 .path-chip.mt-video-reduce.on { font-variant-numeric: tabular-nums; }

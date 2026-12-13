@@ -33,6 +33,16 @@ import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneF
 const { ok, done } = checks('meeting-video-reduce')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const LIVE = ['waiting', 'reducing', 'checking']
+// Reduce all's "Bigger than" pick: each of its words clear of its chevron (select.st-input draws it
+// 13 px wide, 10 px in from its right edge, in its padding), not under it.
+const pickClear = (box) => box.locator('select.mt-reduce-to').evaluate((s) => {
+  const c = getComputedStyle(s)
+  const g = document.createElement('canvas').getContext('2d')
+  g.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`
+  const room = s.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)
+  const widest = Math.max(...[...s.options].map((o) => g.measureText(o.text).width))
+  return { ok: parseFloat(c.paddingRight) >= 10 + 13 + 4 && widest <= room + 1, padRight: c.paddingRight, room, widest }
+})
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const refused = (p) => p.then(() => null, (e) => e)
@@ -521,6 +531,8 @@ try {
     const words = await box.innerText()
     // (Planning couldn't be made smaller above, so it's left out: two at least.)
     ok(all.over >= 2 && new RegExp(`${all.count} videos of the screen take [\\d.]+ (MB|GB) on this computer\\. ${all.over} are bigger than Small makes them: about \\d+ MB instead of [\\d.]+ (MB|GB)\\.`).test(words), 'Settings › Reduce all videos: how many videos, how big, and about how big those above Small would be', words)
+    const pick = await pickClear(box)
+    ok(pick.ok, 'its Bigger than pick: Small and Medium each clear of the pick\'s chevron', pick)
     await box.scrollIntoViewIfNeeded()
     await shot(x.p, `${tag}reduce-all`)
     await box.locator('button', { hasText: 'Reduce all videos…' }).click()
@@ -589,6 +601,8 @@ try {
         await sleep(300)
         const f2 = await phoneFaults(fr, '[data-setting="reduce-videos"]')
         ok(!Object.keys(f2).length, 'and it fits the phone, every target whole and uncovered', f2)
+        const pick2 = await pickClear(box)
+        ok(pick2.ok, 'and its Bigger than pick on the phone: each word clear of the chevron', pick2)
         await shot(ph, `${tag}reduce-all-phone`)
       }
       ok(!errs.length, `no page errors on the phone (${mode})`, errs)
