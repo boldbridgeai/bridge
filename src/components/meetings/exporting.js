@@ -164,7 +164,7 @@ export async function makeExportMany(ids, format, { onProgress, signal, smart = 
 // Several meetings' Smart Summary alone (meetsmart.js), as Word or a PDF.
 export async function makeSmartManyExport(v, format) {
   const { smartNodes } = await shared()
-  const md = String(v.markdown || '').replace(/\]\(#m\d+\)/g, ']()').replace(/\[([^\]]*)\]\(\)/g, '$1')
+  const md = String(v.markdown || '').replace(/\]\(#m\d{1,4}\)/g, ']()').replace(/\[([^\]\n]{0,500})\]\(\)/g, '$1')
   const title = /^# (.+)$/m.exec(md)?.[1] || 'Meetings'
   const { data, pictured } = await fileOf(smartNodes({ markdown: md, pics: [] }), format, { title })
   return { data, name: `${fileName(title)} Smart Summary.${format}`, type: TYPES[format], lost: 0, pictured }

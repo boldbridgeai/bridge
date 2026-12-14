@@ -27,9 +27,13 @@
 //   doesn't hold the server; PDFs stored; the room counted from the pictures inside the documents and
 //   on the disk smaller copies are made on; a new export after Cancel waits until it has unwound;
 //   from a phone, each AI provider what's written first goes to is asked about (an export, and a
-//   folder's combined summary), and the zip is that phone's alone; a renamed folder keeps its
-//   combined summary. A second Bridge AI: what an export left behind is gone as it opens, and a
-//   finished one's zip is gone after the time it's kept (BRIDGE_TEST_EXPORT_KEEP_MS).
+//   folder's combined summary), and a job is its starter's (its zip, progress and Cancel: another
+//   phone is refused, and a zip made here for a phone is no phone's); a renamed folder keeps its
+//   combined summary; sixteen long meetings planned, and a long transcript made a PDF, while the
+//   server goes on answering. A second Bridge AI: what an export left behind is gone as it opens
+//   (its own half-written zip, and another computer's only once it's a day old, in a notes folder
+//   they share), and a finished one's zip is gone after the time it's kept
+//   (BRIDGE_TEST_EXPORT_KEEP_MS).
 //   The app (Chromium and WebKit, light and dark, computer and phone): the bar's Export…, Move to a
 //   folder and the series' folder offered; the dialog (zip by default for several, Word, each part
 //   with its size, the total changing as they're ticked, Preview of the combined summary, the Smart
@@ -395,6 +399,35 @@ try {
       if (j?.name) fs.rmSync(path.join(notes, j.name), { force: true })
       await api('/meetings/bulk', { ids: [R.id], action: 'archive' })
     })
+    await part('long meetings, the server answering', async () => {
+      // Sixteen meetings of 2,000 lines each planned, and one of 8,000 made a PDF: each meeting read
+      // in a turn of its own, the PDF's pages laid out in a worker; the server answers meanwhile.
+      const lines = (n) => `${Array.from({ length: n }, (_, i) => JSON.stringify({ src: i % 2 ? 'you' : 'them', t0: i * 3, t1: i * 3 + 2, text: `Line ${i}: the plan and the budget for March, and who does what next.`, engine: 'test' })).join('\n')}\n`
+      const held = async (fn) => {
+        let most = 0
+        let done = false
+        const watch = (async () => { while (!done) { const t = Date.now(); await fetch(`${kit.url}/api/health`).catch(() => {}); most = Math.max(most, Date.now() - t); await sleep(20) } })()
+        const r = await fn().catch((e) => ({ error: e.message }))
+        done = true
+        await watch
+        return { r, most }
+      }
+      const L = []
+      for (let k = 0; k < 16; k++) { const m = await made(`Long meeting ${k + 1}`, 1); fs.appendFileSync(path.join(dirOf(m.id), 'transcript.jsonl'), lines(2000)); L.push(m) }
+      const pl = await held(() => api('/meetings/export/plan', { ids: L.map((m) => m.id) }))
+      ok(pl.r.meetings?.length === 16 && pl.most < 200, `planning sixteen long meetings, the server goes on answering (the longest wait ${pl.most} ms)`, { most: pl.most, error: pl.r.error })
+      const big = await made('Longest meeting', 1)
+      fs.appendFileSync(path.join(dirOf(big.id), 'transcript.jsonl'), lines(8000))
+      const pj = await held(async () => ended((await job({ ids: [big.id], format: 'pdf', parts: { summary: false, notes: false, pictures: false, videos: false } })).id, 120000))
+      ok(pj.r?.state === 'done' && pj.most < 200, `a PDF of an 8,000-line transcript is made while the server goes on answering (the longest wait ${pj.most} ms)`, { most: pj.most, state: pj.r?.state, error: pj.r?.error })
+      if (pj.r?.name) {
+        const z = await unzip(path.join(notes, pj.r.name))
+        const pdf = Object.entries(z).find(([n]) => n.endsWith('Transcript.pdf'))?.[1]?.data
+        ok(pdf?.subarray(0, 5).toString('latin1') === '%PDF-' && pdf.length > 100e3, 'and the PDF is whole', pdf?.length)
+        fs.rmSync(path.join(notes, pj.r.name), { force: true })
+      }
+      await api('/meetings/bulk', { ids: [...L, big].map((m) => m.id), action: 'archive' })
+    })
     await part('a combined summary of other meetings', async () => {
       const many = (q) => api(`/meetings/many/smart?${new URLSearchParams(q)}`)
       const written = (q) => until(async () => { const v = await many(q); return v.markdown && !v.working ? v : null }, 60000, 200)
@@ -513,8 +546,24 @@ try {
           const own = await ask('GET', `/api/meetings/export/${mj.id}/file`, null, { bytes: true })
           const head = own.bytes ? Buffer.from(own.bytes).subarray(0, 4).toString('latin1') : ''
           ok(theirs.status === 403 && theirs.json?.code === 'notYours' && own.status === 200 && head === 'PK\u0003\u0004', 'the zip goes only to the phone that asked: another of your phones is refused', { theirs: { status: theirs.status, json: theirs.json }, own: { status: own.status, head } })
+          // Its progress and Cancel, the same: the phone that started it, and this computer.
+          const peek = await two.request('GET', `/api/meetings/export/${mj.id}`)
+          const stop = await two.request('POST', `/api/meetings/export/${mj.id}/cancel`, {})
+          const ownPeek = await ask('GET', `/api/meetings/export/${mj.id}`)
+          const herePeek = await api(`/meetings/export/${mj.id}`).catch((e) => ({ status: e.status }))
+          ok(peek.status === 403 && peek.json?.code === 'notYours' && stop.status === 403 && ownPeek.status === 200 && ownPeek.json?.state === 'done' && herePeek.state === 'done', "another phone can't see how it went or cancel it; the one that started it and this computer can", { peek: peek.status, stop: stop.status, own: ownPeek.status, here: herePeek.state || herePeek.status })
           fs.rmSync(path.join(cache, mj.id), { recursive: true, force: true })
         }
+        // One made on this computer for a phone is this computer's: no phone takes it by its id.
+        const hj = await ended((await job({ ids: [A.id], format: 'md', to: 'phone', parts: { summary: false, combined: false, videos: false, sound: false } })).id)
+        if (hj?.state === 'done') {
+          const by1 = await ask('GET', `/api/meetings/export/${hj.id}/file`, null, { bytes: true })
+          const by1s = await ask('GET', `/api/meetings/export/${hj.id}`)
+          const here = await fetch(`${kit.url}/api/meetings/export/${hj.id}/file`)
+          await here.arrayBuffer()
+          ok(by1.status === 403 && by1.json?.code === 'notYours' && by1s.status === 403 && here.status === 200, "a zip this computer made (even one for a phone) isn't any phone's to take, or to look at", { file: by1.status, status: by1s.status, here: here.status })
+          fs.rmSync(path.join(cache, hj.id), { recursive: true, force: true })
+        } else ok(false, 'setup: a zip made on this computer for a phone', hj)
         await api('/meetings/bulk', { ids: [A.id, B.id], action: 'archive' })
       } finally {
         one?.close?.()
@@ -554,19 +603,28 @@ try {
             const n2 = path.join(home, 'Meeting notes')
             const c = JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8'))
             fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ ...c, meetings: { autoSummary: false, cleanup: false, nameSpeakers: false, folder: n2 } }))
-            // Bridge AI closed in the middle of two: a zip half-written beside where it went, and a
-            // job's work in the cache. Both new (a minute old).
+            // Bridge AI closed in the middle of two: a zip half-written beside where it went (named with
+            // this install's id), and a job's work in the cache. Both new (a minute old). And beside
+            // them, as in a notes folder another computer writes to too: another install's, being
+            // written now, and another's left a day ago.
             fs.mkdirSync(n2, { recursive: true })
-            fs.writeFileSync(path.join(n2, '.bridge-export-abc123.zip.part'), 'half')
+            fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
+            fs.writeFileSync(path.join(data, 'cache', 'meetexport.id'), 'aaaaaaaaaaaa')
+            fs.writeFileSync(path.join(n2, '.bridge-export-aaaaaaaaaaaa-abc123.zip.part'), 'half')
+            fs.writeFileSync(path.join(n2, '.bridge-export-bbbbbbbbbbbb-def456.zip.part'), 'theirs, being written')
+            fs.writeFileSync(path.join(n2, '.bridge-export-cccccccccccc-0123ab.zip.part'), 'theirs, left')
+            const long = new Date(Date.now() - 2 * DAY)
+            fs.utimesSync(path.join(n2, '.bridge-export-cccccccccccc-0123ab.zip.part'), long, long)
             fs.mkdirSync(path.join(data, 'cache', 'meetexport', 'abc123'), { recursive: true })
             fs.writeFileSync(path.join(data, 'cache', 'meetexport', 'abc123', 'Design workshop.zip'), 'half')
             return { BRIDGE_TEST_EXPORT_KEEP_MS: '3000' }
           },
         })
         const n2 = path.join(k2.home, 'Meeting notes')
-        const left2 = () => [...fs.readdirSync(n2).filter((f) => f.startsWith('.bridge-export')), ...(fs.existsSync(path.join(k2.data, 'cache', 'meetexport')) ? fs.readdirSync(path.join(k2.data, 'cache', 'meetexport')) : [])]
+        const left2 = () => [...fs.readdirSync(n2).filter((f) => f.startsWith('.bridge-export') && !f.includes('bbbbbbbbbbbb')), ...(fs.existsSync(path.join(k2.data, 'cache', 'meetexport')) ? fs.readdirSync(path.join(k2.data, 'cache', 'meetexport')) : [])]
         const gone = await until(() => !left2().length, 10000, 200)
-        ok(!!gone, 'what an export left when Bridge AI closed is gone as it opens again', left2())
+        ok(!!gone, "what an export left when Bridge AI closed is gone as it opens again, and another computer's left a day ago", left2())
+        ok(fs.existsSync(path.join(n2, '.bridge-export-bbbbbbbbbbbb-def456.zip.part')), "another computer's, being written in a notes folder they share, is left alone")
         await k2.api('/setup', { name: 'Sam Tester' })
         const M = await k2.api('/meetings', { title: 'Kept a while', call: false })
         await k2.api(`/meetings/${M.id}/stop`, {})

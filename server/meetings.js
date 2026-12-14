@@ -4909,6 +4909,14 @@ export const factsText = (facts) => facts.map(([k, v]) => `**${k}:** ${mdText(v)
 // each (meetexport.js): its heading (facts), its summary's parts as the export orders them, your notes
 // (mine: without the ones written at a time when the timeline has them; all: every one), its combined
 // meeting's meetings and its files and links, and the timeline.
+// A meeting's own summary in its parts ({ lead, items, decisions, rest }), as exportPieces has it,
+// without reading its transcript (meetexport.js: each one's summary together, for many meetings).
+export function summaryOf(id, m = meta(id)) {
+  const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
+  // The title over its summary too, once is enough.
+  if (s.lead[0]) s.lead[0] = s.lead[0].replace(/^# [^\n]*\n*/, '')
+  return { lead: s.lead, items: s.items.map((x) => ticked(x, m)), decisions: s.decisions, rest: s.rest }
+}
 export function exportPieces(id) {
   const m = meta(id)
   const o = saving()
@@ -4924,13 +4932,10 @@ export function exportPieces(id) {
   const placed = said.length || shots.length
   const notes = placed ? stampedIn(raw.split('\n').filter(timedNote).join('\n')).map((n) => ({ t: n.t, text: n.text.replace(/\*\*|__|`/g, '') })) : []
   const mine = withoutEmpty(placed ? (withoutEmpty(filled(untimed(raw), m.sections)) ? filled(untimed(withFill || raw), m.sections) : '') : withFill || raw)
-  const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
-  // The title over its summary too, once is enough.
-  if (s.lead[0]) s.lead[0] = s.lead[0].replace(/^# [^\n]*\n*/, '')
   const linkLine = (l) => (l.kind === 'url' ? `- [${mdText(l.name)}](<${l.url}>)` : l.kind === 'mail' ? `- Email: ${mdText(l.name)}${l.mail?.from ? `, from ${mdText(l.mail.from)}` : ''}` : `- ${mdText(l.name)}`)
   return {
     m, title: m.title, facts, said: said.length > 0,
-    summary: { lead: s.lead, items: s.items.map((x) => ticked(x, m)), decisions: s.decisions, rest: s.rest },
+    summary: summaryOf(id, m),
     mine, all: withoutEmpty(withFill || raw),
     meetings: m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${mdText(p.title)}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
     links: (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
@@ -5065,14 +5070,28 @@ export function exportMany(ids, { parts = null, smart = null } = {}) {
   const title = manyTitle(ms)
   return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, when: whenLine(m), ...exportOf(m.id, { parts, smart: smart?.[m.id] ?? null }) })) }
 }
+// As exportMany, giving way between meetings: each one's transcript is read in a turn of its own, so
+// twenty long meetings don't hold up the rest of Bridge AI while they're read.
+export async function exportManySoon(ids, { parts = null, smart = null } = {}) {
+  const ms = manyOf(ids)
+  const title = manyTitle(ms)
+  const each = []
+  for (const m of ms) {
+    await new Promise((r) => setImmediate(r))
+    each.push({ id: m.id, when: whenLine(m), ...exportOf(m.id, { parts, smart: smart?.[m.id] ?? null }) })
+  }
+  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: each }
+}
 // The document as Markdown. at: on this computer, the folder beside it its pictures go in (by its
 // name), each where it was taken and with its time and note under it; without one, each is its time
 // and note, in words. Pictures: [{ from, name }] to put there.
 function manyMarkdown(x, at = null) {
   const pics = []
+  // (Only a picture of the meeting's own, in its folder: captureAt. One its notes or meeting.json
+  // name elsewhere is its words.)
   const picture = (m, i, file, caption) => {
-    const from = path.join(dirOf(m.id), file)
-    if (!at || !fs.existsSync(from)) return `*${caption}*`
+    const from = at ? captureAt(m.id, file) : null
+    if (!from) return `*${caption}*`
     const name = `${pad(i + 1)}-${String(pics.length + 1).padStart(3, '0')}${path.extname(file)}`
     pics.push({ from, name })
     return `![${caption.replace(/[[\]]/g, '')}](<${at}/${name}>)\n*${caption}*`
@@ -5081,7 +5100,7 @@ function manyMarkdown(x, at = null) {
   x.meetings.forEach((r, i) => {
     // A picture in your notes (pasted in), as the meeting's own note has it. (One meeting alone, from
     // the export dialog: its own headings, with no title and contents over it.)
-    const md = (x.single ? r.markdown : levelDown(r.markdown)).replace(/!\[([^\]]*)\]\(<?(captures\/[^)>\s]+)>?\)/g, (all, alt, file) => picture(r, i, file, `Picture${alt ? `: ${alt}` : ''}`))
+    const md = (x.single ? r.markdown : levelDown(r.markdown)).replace(/!\[([^\]\n]{0,500})\]\(<?(captures\/[\w.-]{1,200})>?\)/g, (all, alt, file) => picture(r, i, file, `Picture${alt ? `: ${alt}` : ''}`))
     const out = [md]
     for (const l of r.timeline || []) {
       if (l.head != null) { out.push(`${x.single ? '###' : '####'} ${mdText(l.head) || 'Section'}`); continue }
@@ -5095,8 +5114,8 @@ function manyMarkdown(x, at = null) {
 }
 // To another device (a phone, a browser elsewhere): the Markdown alone.
 // doc: the document as the export dialog has it (meetexport.js oneDocument), named by its topic.
-export function markdownMany(ids, { doc = null } = {}) {
-  const x = doc || exportMany(ids)
+export async function markdownMany(ids, { doc = null } = {}) {
+  const x = doc || await exportManySoon(ids)
   return { name: `${x.name}.md`, text: manyMarkdown(x).text }
 }
 // Saved on this computer: in the notes folder (Settings › Meetings & Voice › Meetings › Save notes), over
@@ -5119,7 +5138,7 @@ async function keepMany(name, format, write, { fresh = false } = {}) {
   return file
 }
 export async function saveMarkdownMany(ids, { doc = null } = {}) {
-  const x = doc || exportMany(ids)
+  const x = doc || await exportManySoon(ids)
   // (Its pictures' folder named as it is, "… 2 pictures" beside "… 2.md".)
   const stem = path.basename(await placeFor(x.name, 'md', !!doc), '.md')
   const at = `${stem} pictures`

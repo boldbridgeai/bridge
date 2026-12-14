@@ -29,7 +29,14 @@
 // says why. Room on the disk is looked at first (the zip, any smaller copies, and 1 GB kept free for
 // recordings). What's said names files, never the folders on this computer.
 //   For a phone (to: 'phone'): made the same way into Bridge AI's cache, where only the device that
-// asked takes it from (index.js, through the relay) for its share sheet, and gone a day later.
+// asked takes it from (index.js, through the relay) for its share sheet, and gone a day later. A job
+// is its starter's: its status, Cancel and zip only for the device that started it (owner), and this
+// computer.
+//   The half-written zip beside where it goes is named with this install's id (ME), so a notes folder
+// two computers share has each tidy only its own (and another's only once it's a day old).
+//   The work over a whole meeting (its transcript read, its documents made) gives way between
+// meetings, and a PDF is made in a worker (meetpdfworker.js), a Word file in meetsmart.js's: the
+// server goes on answering while it's made.
 //   The combined summary across them goes in only when it's of exactly these meetings and up to date
 // (acrossOf); else one is written first when it can be, or each meeting's summary goes in, said.
 // What's read into a zip is only a meeting's own files: a picture by meetings.js captureAt, a video by
@@ -43,6 +50,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { Worker } from 'node:worker_threads'
 import { DATA, IS_MAC, IS_WIN, cacheFile } from './paths.js'
 import * as meetings from './meetings.js'
 import * as meetSmart from './meetsmart.js'
@@ -65,13 +73,15 @@ const FORMATS = ['docx', 'pdf', 'md']
 const PARTS = ['combined', 'summary', 'transcript', 'notes', 'pictures', 'videos', 'sound']
 const DEFAULTS = { combined: true, summary: true, transcript: true, notes: true, pictures: true, videos: true, sound: false }
 const words = diskroom.size
-const unpath = (s) => String(s || '').replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/'"():,]+){2,}/g, (p) => path.basename(p))
+const unpath = (s) => String(s || '').slice(0, 2000).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/'"():,]+){2,}/g, (p) => path.basename(p))
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
 const live = (m) => ['recording', 'paused'].includes(m.status)
 
 // A meeting's Smart Summary (meetsmart.js), and one across several: null where there's none (or
 // it can't be, past its 20 meetings).
 const smartOf = (id) => { try { return meetSmart.smartOf(id) } catch { return null } }
+// Between one meeting's work and the next: what else the server has to answer goes first.
+const breathe = () => new Promise((r) => setImmediate(r))
 const manyOf = (q) => { try { return meetSmart.manyView(q) } catch { return null } }
 // One it could be written from: something said, a summary or your notes.
 const writable = (m, x) => !m.parts && (x.said || x.summary.lead.some((v) => String(v).trim()) || !!x.all)
@@ -222,6 +232,7 @@ export async function plan(o = {}) {
   const out = []
   const missing = []
   for (const m of ms) {
+    await breathe()
     const x = meetings.exportPieces(m.id)
     const pictures = picturesOf(m)
     const smart = smartOf(m.id)
@@ -307,7 +318,7 @@ const levelDown = (md, by = 1) => String(md).replace(/^(#{1,6}) /gm, (all, h) =>
 function digestOf(ms) {
   return ms.map((m) => {
     let x
-    try { x = meetings.exportPieces(m.id) } catch { return '' }
+    try { x = { summary: meetings.summaryOf(m.id) } } catch { return '' }
     const smart = smartOf(m.id)
     const body = smart ? [levelDown(smartMd(smart).replace(/^# [^\n]*\n*/, '').replace(/!\[[^\]\n]{0,500}\]\([^)\n]{0,500}\)\n*/g, ''))] : [...x.summary.lead, ...x.summary.items, ...x.summary.decisions].filter((v) => String(v).trim()).map((v) => levelDown(v))
     return [`## ${mdText(m.title)}`, `*${longDay(m)}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}*`, body.length ? body.join('\n\n') : '*No summary was written for this meeting.*'].join('\n\n')
@@ -340,15 +351,26 @@ function acrossOf(ms, folder, v = manyOf(whichOf(ms, folder))) {
   const kept = Array.isArray(v.from) ? v.from : Array.isArray(v.kept) ? v.kept : v.ids
   return same(v.ids || [], mine) && same(kept || [], mine) ? v : null
 }
+// The meetings with no Smart Summary yet that one could be written for (something said, a summary or
+// notes): their ids, one meeting read at a time.
+async function missingOf(ms) {
+  const out = []
+  for (const m of ms) {
+    if (smartOf(m.id)) continue
+    await breathe()
+    if (writable(m, meetings.exportPieces(m.id))) out.push(m.id)
+  }
+  return out
+}
 // What an export would have AI write first (index.js asks a phone's OK for each one's provider before
 // it starts): the meetings with no Smart Summary of their own yet, and when the summary across them is
 // written too, every one of them (it writes again the ones changed since, each with its own model).
-export function writesFor(o = {}) {
+export async function writesFor(o = {}) {
   let picked
   try { picked = pick(o) } catch { return [] }
   const { ms, folder } = picked
   const p = { ...DEFAULTS, ...(o.parts || {}) }
-  const out = new Set(p.summary ? ms.filter((m) => !smartOf(m.id) && writable(m, meetings.exportPieces(m.id))).map((m) => m.id) : [])
+  const out = new Set(p.summary ? await missingOf(ms) : [])
   if (p.combined && ms.length > 1 && !acrossOf(ms, folder)) {
     const v = manyOf(whichOf(ms, folder))
     if (v && !v.edited) for (const m of ms) out.add(m.id)
@@ -357,19 +379,31 @@ export function writesFor(o = {}) {
 }
 
 // Word: Smart Summary's builder, the pictures read from the meeting's folder (meetsmart.withPictures).
-const word = async (nodes, o) => { const { meetDocx, paperFor } = await import('../shared/meetdocx.js'); return Buffer.from(await meetDocx(nodes, { paper: paperFor(Intl.DateTimeFormat().resolvedOptions().locale), ...o })) }
-async function wordOf(id, nodes, o) {
+// (Made in meetsmart.js's worker, off the server's own thread: docxFile.)
+const word = async (nodes, o, signal) => {
+  if (meetSmart.docxFile) return Buffer.from(await meetSmart.docxFile(nodes, o, { signal }))
+  const { meetDocx, paperFor } = await import('../shared/meetdocx.js')
+  return Buffer.from(await meetDocx(nodes, { paper: paperFor(Intl.DateTimeFormat().resolvedOptions().locale), ...o }))
+}
+async function wordOf(id, nodes, o, signal = null) {
   const r = id ? await meetSmart.withPictures(id, nodes) : { nodes, lost: 0 }
-  return { data: await word(r.nodes, o), lost: r.lost }
+  return { data: await word(r.nodes, o, signal), lost: r.lost }
 }
 // PDF: from the Markdown, its pictures read from the meeting's folder and no further (tools/docpdf.js
 // keeps them in it). A picture it couldn't read is counted as lost.
-async function pdfOf(md, { dir, title, signal }) {
-  const { markdownToBlocks, renderBlocksToPdf } = await import('./tools/docpdf.js')
-  const blocks = markdownToBlocks(md)
-  const lost = blocks.filter((b) => b.type === 'image' && !(dir && /^captures\/[\w.-]+$/.test(b.src) && fs.existsSync(path.join(dir, b.src)))).length
-  const r = await renderBlocksToPdf(blocks, { title, baseDir: dir, signal })
-  return { data: Buffer.from(r.bytes), lost }
+// (Made in a worker of its own, meetpdfworker.js: laying out a long transcript's pages takes the
+// best part of a second. Stopped with the export: the worker ended.)
+function pdfOf(md, { dir, title, signal }) {
+  return new Promise((ok, no) => {
+    if (signal?.aborted) return no(stopped())
+    const w = new Worker(new URL('./meetpdfworker.js', import.meta.url), { workerData: { md, dir, title } })
+    const off = () => { w.terminate(); no(stopped()) }
+    signal?.addEventListener('abort', off, { once: true })
+    const end = () => signal?.removeEventListener('abort', off)
+    w.once('message', (m) => { end(); w.terminate(); if (m.error) no(new Error(m.error)); else ok({ data: Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength), lost: m.lost }) })
+    w.once('error', (e) => { end(); no(e) })
+    w.once('exit', (code) => { end(); if (code && !signal?.aborted) no(new Error('The PDF couldn\'t be made')) })
+  })
 }
 // Markdown: each of the meeting's pictures by where it is in the zip (at(file)), else its words. (Each
 // part of a match held to a line and a length, so a document of "![" lines takes no longer than its
@@ -384,7 +418,7 @@ async function docOf(what, e, j) {
     const o = { title: m.title, date: dateOf(m) }
     if (what === 'summary') {
       if (smart) return meetSmart.summaryDocx(m.id)
-      return wordOf(m.id, meetingNodes(meetings.exportOf(m.id, { parts: { notes: false, transcript: false } }), { transcript: false }), o)
+      return wordOf(m.id, meetingNodes(meetings.exportOf(m.id, { parts: { notes: false, transcript: false } }), { transcript: false }), o, j.ctl.signal)
     }
     if (what === 'transcript') {
       if (notes) return meetSmart.transcriptDocx(m.id)
@@ -392,9 +426,9 @@ async function docOf(what, e, j) {
       const nodes = fromMarkdown(`# ${mdText(m.title)}\n\n${x.facts}`, { title: true })
       if (tl.length) nodes.push({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: x.said ? 'Transcript' : 'From the screen' }] }, ...timelineNodes(tl, { level: 2 }))
       else nodes.push({ type: 'paragraph', content: [{ type: 'text', text: 'Nothing was transcribed.' }] })
-      return wordOf(m.id, nodes, o)
+      return wordOf(m.id, nodes, o, j.ctl.signal)
     }
-    return wordOf(m.id, fromMarkdown(notesMd(m, x), { title: true }), o)
+    return wordOf(m.id, fromMarkdown(notesMd(m, x), { title: true }), o, j.ctl.signal)
   }
   const md = what === 'summary' ? summaryMd(m, x, smart) : what === 'transcript' ? transcriptMd(m, x, { notes }) : notesMd(m, x)
   if (j.format === 'pdf') return pdfOf(md, { dir, title: m.title, signal: j.ctl.signal })
@@ -405,7 +439,7 @@ async function combinedDoc(j) {
   const q = whichOf(j.ms, j.folder)
   if (j.format === 'docx') {
     if (acrossOf(j.ms, j.folder)) { const r = await meetSmart.combinedDocx(q).catch(() => null); if (r) return { data: r.data, lost: 0 } }
-    return wordOf(null, fromMarkdown((await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })).markdown, { title: true }), { title: topicOf(j.ms, j.folder), date: datesOf(j.ms) })
+    return wordOf(null, fromMarkdown((await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })).markdown, { title: true }), { title: topicOf(j.ms, j.folder), date: datesOf(j.ms) }, j.ctl.signal)
   }
   const { markdown } = await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })
   if (j.format === 'pdf') return pdfOf(markdown, { dir: null, title: topicOf(j.ms, j.folder), signal: j.ctl.signal })
@@ -422,7 +456,7 @@ export async function oneDocument(o = {}) {
   const p = { ...DEFAULTS, ...(o.parts || {}) }
   const smart = {}
   if (p.summary) for (const m of ms) { const s = smartOf(m.id); if (s) smart[m.id] = smartMd(s) }
-  const x = meetings.exportMany(ms.map((m) => m.id), { parts: { summary: p.summary, notes: p.notes, transcript: p.transcript }, smart })
+  const x = await meetings.exportManySoon(ms.map((m) => m.id), { parts: { summary: p.summary, notes: p.notes, transcript: p.transcript }, smart })
   x.name = nameOf(ms, folder)
   if (ms.length === 1) return { ...x, title: ms[0].title, markdown: '', single: true }
   // Its title, when and the contents; then the combined summary, when it's ticked.
@@ -440,27 +474,33 @@ const viewOf = (j) => ({
 // One at a time, until it has unwound: a cancelled one holds its place until what it wrote is gone.
 const running = () => [...jobs.values()].find((j) => j.active) || null
 const pause = () => (PAUSE ? new Promise((r) => setTimeout(r, PAUSE)) : null)
-export function status(id) {
-  for (const [k, j] of jobs) if (!j.active && Date.now() - Date.parse(j.endedAt || j.at) > KEEP_MS) jobs.delete(k)
+// A job, for the one asking: this computer ('here'), or the device that started it (owner), only.
+// asker: 'here', a paired device's id as the relay proves it, 'tailnet' or 'linked' (index.js
+// exportAsker), or null (none it can tell: nothing).
+function jobFor(id, asker) {
   const j = jobs.get(String(id))
   if (!j) throw Object.assign(new Error('That export isn\'t here any more'), { status: 404 })
-  return viewOf(j)
+  if (asker !== 'here' && !(asker && asker === j.owner)) throw Object.assign(new Error('That export was started on another device. Export it again from this one.'), { status: 403, code: 'notYours' })
+  return j
+}
+export function status(id, { asker = 'here' } = {}) {
+  for (const [k, j] of jobs) if (!j.active && Date.now() - Date.parse(j.endedAt || j.at) > KEEP_MS) jobs.delete(k)
+  return viewOf(jobFor(id, asker))
 }
 // Cancel: it stops now (an encoder making a smaller copy too), and what was written is deleted.
-export function cancel(id) {
-  const j = jobs.get(String(id))
-  if (!j) throw Object.assign(new Error('That export isn\'t here any more'), { status: 404 })
+export function cancel(id, { asker = 'here' } = {}) {
+  const j = jobFor(id, asker)
   if (j.state === 'running') { j.ctl.abort(); j.state = 'cancelled'; j.endedAt = new Date().toISOString() }
   return viewOf(j)
 }
-// The zip a job made, for Show in Finder and Open, and for the phone to take: a day at most, and a
-// phone's only for the device that asked for it (device: the one asking, as the relay proves it;
-// undefined on this computer itself).
-export function fileOf(id, { device } = {}) {
-  const j = jobs.get(String(id))
-  const old = j && j.endedAt && Date.now() - Date.parse(j.endedAt) > KEEP_MS
-  if (!j || j.state !== 'done' || old || !j.file || !fs.existsSync(j.file)) throw Object.assign(new Error('That zip isn\'t there any more. Export it again.'), { status: 404 })
-  if (device !== undefined && j.device && device !== j.device) throw Object.assign(new Error('That zip was made for another device. Export it again from this one.'), { status: 403, code: 'notYours' })
+// The zip a job made, for Show in Finder and Open, and for the phone to take: a day at most, and
+// only for the device that started it, or this computer (asker, as jobFor).
+export function fileOf(id, { asker = 'here' } = {}) {
+  const gone = () => Object.assign(new Error('That zip isn\'t there any more. Export it again.'), { status: 404 })
+  if (!jobs.has(String(id))) throw gone()
+  const j = jobFor(id, asker)
+  const old = j.endedAt && Date.now() - Date.parse(j.endedAt) > KEEP_MS
+  if (j.state !== 'done' || old || !j.file || !fs.existsSync(j.file)) throw gone()
   return j.file
 }
 const OPENER = IS_MAC ? 'open' : IS_WIN ? 'explorer.exe' : 'xdg-open'
@@ -479,7 +519,20 @@ export function reveal(id, { open = false } = {}) {
 // was going (Bridge AI closed in the middle of one): all of it gone as Bridge AI opens (all: no job
 // is under way then, and none from before can be asked for), and what's a day old each hour.
 const WORK = () => cacheFile('meetexport')
-const PART = /^\.bridge-export-[\w-]+\.zip\.part$/
+// This install's id, in each half-written zip's name: made once, kept in the cache.
+let me = null
+const ME = () => {
+  if (me) return me
+  const f = cacheFile('meetexport.id')
+  try { const s = fs.readFileSync(f, 'utf8').trim(); if (/^[a-f0-9]{12}$/.test(s)) return (me = s) } catch { /* none yet */ }
+  me = crypto.randomBytes(6).toString('hex')
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, me) } catch { /* kept for this run */ }
+  return me
+}
+const partName = (j) => `.bridge-export-${ME()}-${j.id}.zip.part`
+// .bridge-export-<install>-<job>.zip.part (and the older .bridge-export-<job>.zip.part, no install's).
+const PART = /^\.bridge-export-(?:([a-f0-9]{12})-)?[a-f0-9]{1,32}\.zip\.part$/
+const DAY_MS = 24 * 3600e3
 export async function tidy({ all = false } = {}) {
   const busy = running()
   for (const d of await fsp.readdir(WORK()).catch(() => [])) {
@@ -488,15 +541,23 @@ export async function tidy({ all = false } = {}) {
     const st = await fsp.stat(at).catch(() => null)
     if (st && (all || Date.now() - st.mtimeMs > KEEP_MS)) await fsp.rm(at, { recursive: true, force: true }).catch(() => {})
   }
-  if (busy) return
+  // Beside where zips go: this install's own (none is being written but the one under way), and
+  // another's only once it's a day old (a notes folder another computer writes to as well).
   const where = meetings.saving().folder
-  for (const f of await fsp.readdir(where).catch(() => [])) if (PART.test(f)) await fsp.rm(path.join(where, f), { force: true }).catch(() => {})
+  for (const f of await fsp.readdir(where).catch(() => [])) {
+    const m = PART.exec(f)
+    if (!m || (busy && f === partName(busy))) continue
+    const at = path.join(where, f)
+    const st = m[1] === ME() ? null : await fsp.stat(at).catch(() => null)
+    if (m[1] === ME() || (st && Date.now() - st.mtimeMs > DAY_MS)) await fsp.rm(at, { force: true }).catch(() => {})
+  }
 }
 
-// Start one: o = { ids | folder, format, parts, smaller, to ('computer' | 'phone'), device (the phone
-// that asked: only it takes the zip), allowed (the AI providers a phone allowed, for what's written
-// first: meetsmart.js) }. One at a time.
+// Start one: o = { ids | folder, format, parts, smaller, to ('computer' | 'phone'), owner (who
+// started it, as jobFor's asker: only it, and this computer, see it, stop it and take its zip),
+// allowed (the AI providers a phone allowed, for what's written first: meetsmart.js) }. One at a time.
 export async function start(o = {}) {
+  if (!o.owner) throw Object.assign(new Error('Export from Bridge AI on your computer, or from a phone paired with it.'), { status: 403, code: 'notYours' })
   const busy = running()
   if (busy) throw Object.assign(new Error(busy.state === 'running' ? 'Another export is being made. Wait for it, or cancel it, then try again.' : 'The export you stopped is still being tidied away. Try again in a moment.'), { status: 409, code: 'busy', data: { unwinding: busy.state !== 'running' } })
   const { ms, left, folder } = pick(o)
@@ -509,7 +570,7 @@ export async function start(o = {}) {
     id, state: 'running', step: 'starting', i: 0, n: ms.length, title: '', got: 0, total: 0, p: 0, at: new Date().toISOString(), endedAt: null,
     name: `${nameOf(ms, folder)}.zip`, to: o.to === 'phone' ? 'phone' : 'computer', notes: left.map((x) => `${x.title}: ${x.why}`), error: null,
     ms, folder, format, parts: p, smaller: !!o.smaller && p.videos, ctl: new AbortController(), file: null, shown: null, bytes: 0, lost: 0,
-    active: true, device: o.to === 'phone' ? o.device || null : null, allowed: Array.isArray(o.allowed) ? o.allowed : null,
+    active: true, owner: String(o.owner), allowed: Array.isArray(o.allowed) ? o.allowed : null,
   }
   jobs.set(id, j)
   run(j).catch(() => {}).finally(() => { j.active = false })
@@ -528,7 +589,8 @@ async function run(j) {
     await fsp.mkdir(work, { recursive: true })
     // 1. The Smart Summaries missing, written first, with the model for meeting notes (meetsmart.js):
     // one that can't be is said, and its own summary goes in.
-    const missing = j.parts.summary ? j.ms.filter((m) => !smartOf(m.id) && writable(m, meetings.exportPieces(m.id))) : []
+    const missingIds = new Set(j.parts.summary ? await missingOf(j.ms) : [])
+    const missing = j.ms.filter((m) => missingIds.has(m.id))
     const q = whichOf(j.ms, j.folder)
     // The one across them: used only when it's of exactly these meetings and up to date; written
     // first when it isn't, unless it's one you changed (written again only when you say so, from
@@ -565,6 +627,8 @@ async function run(j) {
     // What goes in, now: each meeting's pieces, pictures, videos and sound.
     const each = []
     for (const m of j.ms) {
+      await breathe()
+      if (signal.aborted) throw stopped()
       const x = meetings.exportPieces(m.id)
       each.push({ m, x, smart: j.parts.summary ? smartOf(m.id) : null, pictures: picturesOf(m), videos: j.parts.videos ? videosOf(m) : [] })
     }
@@ -590,7 +654,7 @@ async function run(j) {
     if (free != null && free < need + diskroom.LOW_BYTES) throw Object.assign(new Error(`There isn't room on this computer's disk for the zip: it needs about ${words(need)}, with 1 GB kept free for recordings, and ${words(free)} is free. Free some space, or leave the videos out.`), { said: true })
     const workFree = copyNeed && !sameDisk ? (WORK_FREE ? Number(fs.readFileSync(WORK_FREE, 'utf8')) : await diskroom.free(work).catch(() => null)) : null
     if (workFree != null && workFree < copyNeed + diskroom.LOW_BYTES) throw Object.assign(new Error(`There isn't room on the disk Bridge AI makes smaller videos on: one needs about ${words(copyNeed)}, with 1 GB kept free, and ${words(workFree)} is free. Leave Smaller videos out, or free some space.`), { said: true })
-    part = path.join(dest, `.bridge-export-${j.id}.zip.part`)
+    part = path.join(dest, partName(j))
     zip = await zipTo(part, { signal })
     const total = picBytes + vidAfter + soundBytes + each.length * 1e6
     let done = 0

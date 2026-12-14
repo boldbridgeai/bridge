@@ -3767,7 +3767,7 @@ const manyIds = (req) => [].concat(req.body?.ids ?? String(req.query.ids || '').
 const exportWhich = (req) => { const folder = String(req.body?.folder ?? req.query.folder ?? '').trim(); return folder ? { folder } : { ids: manyIds(req) } }
 const fromDialog = (req) => req.body?.dialog === true || req.query.dialog === '1'
 const oneDoc = (req) => meetExport.oneDocument({ ...exportWhich(req), parts: req.body?.parts || null })
-app.post('/api/meetings/many/export', wrap((req) => (fromDialog(req) ? oneDoc(req) : meetings.exportMany(manyIds(req)))))
+app.post('/api/meetings/many/export', wrap((req) => (fromDialog(req) ? oneDoc(req) : meetings.exportManySoon(manyIds(req)))))
 app.post('/api/meetings/many/markdown', wrap(async (req) => {
   const doc = fromDialog(req) ? await oneDoc(req) : null
   const ids = doc ? doc.meetings.map((m) => m.id) : manyIds(req)
@@ -3798,20 +3798,25 @@ app.put('/api/meetings/many/smart', wrap((req) => meetSmart.editMany(manySmart(r
 // sheet (who may take it: as a meeting's sound, shareAsker). A folder renamed, every meeting in it.
 app.post('/api/meetings/export/plan', wrap((req) => meetExport.plan(exportWhich(req))))
 app.get('/api/meetings/export/combined', wrap((req) => meetExport.combinedOf(exportWhich(req))))
+// Who asks about an export (meetexport.js jobFor): this computer ('here'), a device paired through
+// the relay (its id, as the relay proves it), a browser over your tailnet, another of your computers'
+// page; else null (no one it can tell). A job is its starter's: its status, Cancel and zip are for
+// that one, and this computer, only.
+const exportAsker = (req) => (atThisComputer(req) ? 'here' : provenDevice(req) || (guard.viaTailnet(req) ? 'tailnet' : req.machinePage ? 'linked' : null))
 // (From a phone: the zip is for that phone alone, and what's written first goes only to the AI
 // providers it has allowed, each asked about before it starts: PHONE_GATES.)
 app.post('/api/meetings/export', wrap((req) => meetExport.start({
   ...exportWhich(req), format: String(req.body?.format || ''), parts: req.body?.parts || null, smaller: req.body?.smaller === true, to: req.body?.to === 'phone' ? 'phone' : 'computer',
-  device: atThisComputer(req) ? null : provenDevice(req) || null, allowed: aiConsent.allowedNow(),
+  owner: exportAsker(req), allowed: aiConsent.allowedNow(),
 })))
-app.get('/api/meetings/export/:job', wrap((req) => meetExport.status(req.params.job)))
-app.post('/api/meetings/export/:job/cancel', wrap((req) => meetExport.cancel(req.params.job)))
+app.get('/api/meetings/export/:job', wrap((req) => meetExport.status(req.params.job, { asker: exportAsker(req) })))
+app.post('/api/meetings/export/:job/cancel', wrap((req) => meetExport.cancel(req.params.job, { asker: exportAsker(req) })))
 app.post('/api/meetings/export/:job/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetExport.reveal(req.params.job) }))
 app.post('/api/meetings/export/:job/open', wrap((req) => { hereOnly(req, 'Open it'); return meetExport.reveal(req.params.job, { open: true }) }))
 app.get('/api/meetings/export/:job/file', (req, res) => {
   try {
     shareAsker(req)
-    const file = meetExport.fileOf(req.params.job, { device: atThisComputer(req) ? undefined : provenDevice(req) || null })
+    const file = meetExport.fileOf(req.params.job, { asker: exportAsker(req) })
     res.set({ 'Content-Type': 'application/zip', 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.attachment(path.basename(file))
     res.sendFile(file, { dotfiles: 'allow' })
@@ -5661,7 +5666,7 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings\/many\/smart$/, async (req) => (await meetSmart.goesFor(manySmart(req), { again: !!req.body?.again })).map((id) => ({ provider: aiConsent.ofModel(id), feature: 'meetings' }))],
   // An export (meetexport.js) writes the Smart Summaries missing, and the one across them, first: the
   // model each of those is written with (writesFor; Meeting notes' setting alone, as meetsmart.js has it).
-  [/^POST \/api\/meetings\/export$/, (req) => Promise.all(meetExport.writesFor({ ...exportWhich(req), parts: req.body?.parts || null }).map((id) => meetingGoes(id, 'notes', 'meetings', null, { settingOnly: true })))],
+  [/^POST \/api\/meetings\/export$/, async (req) => Promise.all((await meetExport.writesFor({ ...exportWhich(req), parts: req.body?.parts || null })).map((id) => meetingGoes(id, 'notes', 'meetings', null, { settingOnly: true })))],
   [/^POST \/api\/meetings\/([^/]+)\/smart$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', null, { settingOnly: true })],
   [/^POST \/api\/meetings\/([^/]+)\/(summary|voices)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
   // Your notes filled in, and the follow-up email: written by the model for its notes.
