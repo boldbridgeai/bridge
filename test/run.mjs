@@ -293,8 +293,9 @@ const SUITES = [
   // Bridge AI on a Mac beyond its own windows (server/macapp.js, Settings › You › On This Mac): which
   // app opens PDFs, with stand-ins for macOS; a PDF from Finder or the Dock in Studio; PDF to Pictures
   // and Crop PDF on a Mac's helper; Quick Actions in Finder (server/quickactions.js), in a Services
-  // folder of the test's own, each run as Finder runs it; in the window, a browser tab and a phone.
-  { name: 'mac-native', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(macapp|quickactions)\.js$/, /^desktop\/toolprogress\.js$/, /^server\/tools\/(pdfextra|index)\.js$/, /^native\/bridgetools\.swift$/, /^test\/stand-ins\/bridgetools\.cjs$/, /^src\/components\/settings\/(You\.jsx|settings\.css|search\.js)$/, /^src\/components\/tools\/ToolHost\.jsx$/, /^desktop\/main\.js$/, /^shared\/telemetry-schema\.json$/] },
+  // folder of the test's own, each run as Finder runs it; the Tools key and the menu bar only
+  // (desktop/macmode.js, Electron stood in for); in the window, a browser tab and a phone.
+  { name: 'mac-native', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(macapp|quickactions)\.js$/, /^desktop\/(toolprogress|macmode)\.js$/, /^server\/tools\/(pdfextra|index)\.js$/, /^native\/bridgetools\.swift$/, /^test\/stand-ins\/bridgetools\.cjs$/, /^src\/components\/settings\/(You\.jsx|settings\.css|search\.js)$/, /^src\/components\/tools\/ToolHost\.jsx$/, /^desktop\/main\.js$/, /^shared\/telemetry-schema\.json$/] },
   { name: 'tools-doors', build: null, covers: [/^server\/tools\/index\.js$/, /^server\/(mcptools|mcpdefs|places|explorer|index)\.js$/, /^chief\/(bin\/bridge|INSTRUCTIONS\.md)$/, /^src\/tools\.js$/] },
   // Tools that keep your work (kept.js), long jobs (awake.js, the Dock: desktop/toolprogress.js and the
   // menu bar), the switch for each tool AI apps and Terminal may run, and `bridge-ai tool`.

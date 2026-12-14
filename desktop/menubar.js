@@ -19,7 +19,7 @@
 // The meeting's time ticks once a second only while it records up there, as before.
 //
 // create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, quiet, showCard, showApp,
-// quit, settingsAt, trayHost, icons, appName, notify }):
+// quit, settingsAt, trayHost, icons, appName, notify, look }):
 //   api(path, { method, body })  the app's own server (main.js: its key), the answer's JSON; throws
 //                                with the server's words when it says no
 //   tellMain(js, show)           runs js in the main window's page (made if it was closed; shown when
@@ -32,6 +32,7 @@
 //   settingsAt()                 "Settings › You" in English (shared/places.js)
 //   notify(title, body)          a quiet notification (Pass It: passed, or waiting)
 //   trayHost()                   Linux: whether the desktop shows a tray (default: linuxTray)
+//   look()                       /api/calls looked at again now (Show in Dock: the Dock icon back)
 // Returns { calls, unbar, fleet, refresh, status, live, tray, template, stop }.
 const path = require('node:path')
 const fs = require('node:fs')
@@ -215,6 +216,8 @@ function template(s, act, now = Date.now()) {
   } else if (!r) items.push({ label: 'Start recording', click: () => act.record() })
   items.push({ label: 'Open Bridge AI', click: () => act.showApp() })
   sep()
+  // (With no Dock icon, Settings › You › On This Mac › Menu Bar Only: the way to bring it back.)
+  if (s.calls?.mac?.dockHidden && s.calls?.menuBar !== false) items.push({ label: 'Show in Dock', click: () => act.showDock() })
   items.push({ label: `Hide from the ${s.word}…`, click: () => act.hide() })
   items.push({ label: 'Quit Bridge AI', click: () => act.quit() })
   return items
@@ -378,6 +381,11 @@ function create(o = {}) {
     },
     passed: () => show(event('bridge-open-settings', { section: 'passit' })),
     showApp: () => { count('openApp'); o.showApp?.() },
+    // The Dock icon back (Menu Bar Only off: anyone may turn it off), looked at again at once.
+    showDock: async () => {
+      try { await api('/mac/dock', { method: 'POST', body: { hidden: false } }) } catch (e) { return say({ type: 'warning', message: "Couldn't put it back in the Dock", detail: `${e?.message || `${name} isn't answering`}. You can turn off Menu Bar Only in ${o.settingsAt?.() || 'Settings › You'}.`, buttons: ['OK'] }) }
+      o.look?.()
+    },
     hide: async () => {
       const where = `${o.settingsAt?.() || 'Settings › You'} › ${label}`
       const { response } = await say({ type: 'question', message: `Hide ${name} from the ${word}?`, detail: `You can put it back in ${where}.`, buttons: ['Hide', 'Cancel'], defaultId: 0, cancelId: 1 })
