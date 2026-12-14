@@ -5,7 +5,8 @@
 // handed over rather than copied.
 //   { type: 'clean', md, all, most } -> { markdown, pics } (shared/meetdoc.js cleanSmart)
 //   { type: 'nodes', kind: 'smart', smart, alone } | { kind: 'meeting', r } | { kind: 'transcript',
-//     head, timeline } -> the document's nodes, its pictures by their files, to be read in
+//     head, timeline } | { kind: 'markdown', md, title } -> the document's nodes, its pictures by
+//     their files, to be read in
 //   { type: 'docx', nodes, o } -> the .docx's bytes (shared/meetdocx.js)
 import { parentPort, workerData } from 'node:worker_threads'
 import { cleanSmart, smartNodes, meetingNodes, fromMarkdown, timelineNodes, withoutAnchors } from '../shared/meetdoc.js'
@@ -14,7 +15,7 @@ const t = workerData
 try {
   if (t.type === 'clean') parentPort.postMessage({ out: cleanSmart(t.md, t.all || [], { most: t.most ?? 8 }) })
   else if (t.type === 'nodes') {
-    const nodes = t.kind === 'smart' ? smartNodes(t.smart) : t.kind === 'meeting' ? meetingNodes(t.r, { transcript: false })
+    const nodes = t.kind === 'smart' ? smartNodes(t.smart) : t.kind === 'meeting' ? meetingNodes(t.r, { transcript: false }) : t.kind === 'markdown' ? fromMarkdown(t.md, { title: !!t.title })
       : [...fromMarkdown(t.head, { title: true }), ...(t.timeline?.length ? [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: t.timeline.some((l) => l.kind === 'said') ? 'Transcript' : 'From the screen' }] }, ...timelineNodes(t.timeline, { level: 2 })] : [{ type: 'paragraph', content: [{ type: 'text', text: 'Nothing was transcribed.' }] }])]
     parentPort.postMessage({ out: t.alone ? withoutAnchors(nodes) : nodes })
   } else if (t.type === 'docx') {

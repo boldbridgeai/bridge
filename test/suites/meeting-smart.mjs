@@ -548,6 +548,9 @@ try {
     await api('/meetings/many/smart', { folder: 'Html title', markdown: `${f.markdown.split('\n')[0]}\n\n## Summary\n${'['.repeat(99_000)}` }, 'PUT')
     const c = inNode("const r = await s.combinedDocx({ folder: 'Html title' }); return { bytes: r?.data?.length || 0 }")
     ok(c.bytes > 0 && c.worst < 600, 'one across meetings edited to 99,000 "[": its Word file made without holding the server', c)
+    // (Anyone's Markdown read the same way: meet-zip's export, its notes and the rest.)
+    const n = inNode(`const nodes = await s.nodesFile({ kind: 'markdown', md: '# Notes\\n\\n' + '*a'.repeat(49990), title: true }); return { first: nodes[0]?.type, level: nodes[0]?.attrs?.level, count: nodes.length }`)
+    ok(n.first === 'heading' && n.level === 0 && n.worst < 600, "anyone's Markdown (50,000 \"*a\") read into a document in the worker, the node it's asked in carrying on", n)
   })
   await part('a folder renamed onto another', async () => {
     const day = (d) => new Date(Date.parse('2026-10-12T09:00:00Z') + d * 864e5).toISOString()
