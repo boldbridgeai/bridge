@@ -623,6 +623,7 @@ try {
             fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
             fs.writeFileSync(path.join(data, 'cache', 'meetexport.id'), 'aaaaaaaaaaaa')
             fs.writeFileSync(path.join(n2, '.bridge-export-aaaaaaaaaaaa-abc123.zip.part'), 'half')
+            fs.writeFileSync(path.join(data, 'cache', 'meetexport-parts.json'), JSON.stringify([path.join(n2, '.bridge-export-aaaaaaaaaaaa-abc123.zip.part')]))
             fs.writeFileSync(path.join(n2, '.bridge-export-bbbbbbbbbbbb-def456.zip.part'), 'theirs, being written')
             fs.writeFileSync(path.join(n2, '.bridge-export-cccccccccccc-0123ab.zip.part'), 'theirs, left')
             const long = new Date(Date.now() - 2 * DAY)
@@ -633,10 +634,13 @@ try {
           },
         })
         const n2 = path.join(k2.home, 'Meeting notes')
-        const left2 = () => [...fs.readdirSync(n2).filter((f) => f.startsWith('.bridge-export') && !f.includes('bbbbbbbbbbbb')), ...(fs.existsSync(path.join(k2.data, 'cache', 'meetexport')) ? fs.readdirSync(path.join(k2.data, 'cache', 'meetexport')) : [])]
+        const theirs = (f) => f.includes('bbbbbbbbbbbb') || f.includes('cccccccccccc')
+        const left2 = () => [...fs.readdirSync(n2).filter((f) => f.startsWith('.bridge-export') && !theirs(f)), ...(fs.existsSync(path.join(k2.data, 'cache', 'meetexport')) ? fs.readdirSync(path.join(k2.data, 'cache', 'meetexport')) : [])]
         const gone = await until(() => !left2().length, 10000, 200)
-        ok(!!gone, "what an export left when Bridge AI closed is gone as it opens again, and another computer's left a day ago", left2())
-        ok(fs.existsSync(path.join(n2, '.bridge-export-bbbbbbbbbbbb-def456.zip.part')), "another computer's, being written in a notes folder they share, is left alone")
+        ok(!!gone, 'what an export left when Bridge AI closed is gone as it opens again', left2())
+        // (By its own list of what it started: the notes folder isn't looked into as it opens. It's in
+        // Documents to start with, which macOS asks about before anything is read there.)
+        ok(fs.existsSync(path.join(n2, '.bridge-export-bbbbbbbbbbbb-def456.zip.part')) && fs.existsSync(path.join(n2, '.bridge-export-cccccccccccc-0123ab.zip.part')), "another computer's are left alone as it opens: the notes folder isn't looked into then")
         await k2.api('/setup', { name: 'Sam Tester' })
         const M = await k2.api('/meetings', { title: 'Kept a while', call: false })
         await k2.api(`/meetings/${M.id}/stop`, {})
@@ -648,6 +652,11 @@ try {
         await sleep(3500)
         const later = await fetch(`${k2.url}/api/meetings/export/${j0.id}/file`)
         ok(j?.state === 'done' && first.status === 200 && later.status === 404 && /isn't there any more/.test((await later.json().catch(() => ({}))).error || ''), "a finished export's zip is taken only while it's kept, then it isn't there any more", { state: j?.state, first: first.status, later: later.status })
+        // Saved into the notes folder: another computer's left a day ago goes then, and the one it's
+        // writing now stays.
+        const s0 = await k2.api('/meetings/export', { ids: [M.id], format: 'md', parts: { summary: false } })
+        const s1 = await until(async () => { const x = await k2.api(`/meetings/export/${s0.id}`); return x.state !== 'running' && x }, 30000, 100)
+        ok(s1?.state === 'done' && !fs.existsSync(path.join(n2, '.bridge-export-cccccccccccc-0123ab.zip.part')) && fs.existsSync(path.join(n2, '.bridge-export-bbbbbbbbbbbb-def456.zip.part')) && !fs.readdirSync(n2).some((f) => f.startsWith('.bridge-export-aaaaaaaaaaaa')), "a zip saved into the notes folder: another computer's half-written one a day old goes then, the one it's writing now stays", { state: s1?.state, files: fs.readdirSync(n2) })
       } finally {
         await k2?.stop()
       }

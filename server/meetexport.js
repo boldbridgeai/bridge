@@ -33,7 +33,10 @@
 // is its starter's: its status, Cancel and zip only for the device that started it (owner), and this
 // computer.
 //   The half-written zip beside where it goes is named with this install's id (ME), so a notes folder
-// two computers share has each tidy only its own (and another's only once it's a day old).
+// two computers share has each tidy only its own (and another's only once it's a day old). Its own
+// are kept in a list in the cache, so tidying them as Bridge AI opens looks into no folder (the
+// notes folder is in Documents to start with, which macOS asks about); another's are looked for
+// only while an export is being saved there.
 //   The work over a whole meeting (its transcript read, its documents made) gives way between
 // meetings, and a PDF is made in a worker (meetpdfworker.js), a Word file in meetsmart.js's: the
 // server goes on answering while it's made.
@@ -528,6 +531,22 @@ const partName = (j) => `.bridge-export-${ME()}-${j.id}.zip.part`
 // .bridge-export-<install>-<job>.zip.part (and the older .bridge-export-<job>.zip.part, no install's).
 const PART = /^\.bridge-export-(?:([a-f0-9]{12})-)?[a-f0-9]{1,32}\.zip\.part$/
 const DAY_MS = 24 * 3600e3
+// The half-written zips this install has started (their paths), until each is in place or gone.
+const LEDGER = () => cacheFile('meetexport-parts.json')
+const ownPart = (f) => typeof f === 'string' && path.isAbsolute(f) && PART.exec(path.basename(f))?.[1] === ME()
+const ledger = () => { try { const a = JSON.parse(fs.readFileSync(LEDGER(), 'utf8')); return Array.isArray(a) ? a.filter(ownPart) : [] } catch { return [] } }
+const setLedger = async (a) => { try { await fsp.mkdir(path.dirname(LEDGER()), { recursive: true }); await fsp.writeFile(LEDGER(), JSON.stringify([...new Set(a)])) } catch { /* tidied when next looked for */ } }
+// Beside where a zip is being saved now (so the folder is being written to anyway): another
+// install's half-written one a day old, and one of this install's not under way.
+async function sweep(dir, j) {
+  for (const f of await fsp.readdir(dir).catch(() => [])) {
+    const m = PART.exec(f)
+    if (!m || f === partName(j)) continue
+    const at = path.join(dir, f)
+    const st = m[1] === ME() ? null : await fsp.stat(at).catch(() => null)
+    if (m[1] === ME() || (st && Date.now() - st.mtimeMs > DAY_MS)) await fsp.rm(at, { force: true }).catch(() => {})
+  }
+}
 export async function tidy({ all = false } = {}) {
   const busy = running()
   for (const d of await fsp.readdir(WORK()).catch(() => [])) {
@@ -536,16 +555,14 @@ export async function tidy({ all = false } = {}) {
     const st = await fsp.stat(at).catch(() => null)
     if (st && (all || Date.now() - st.mtimeMs > KEEP_MS)) await fsp.rm(at, { recursive: true, force: true }).catch(() => {})
   }
-  // Beside where zips go: this install's own (none is being written but the one under way), and
-  // another's only once it's a day old (a notes folder another computer writes to as well).
-  const where = meetings.saving().folder
-  for (const f of await fsp.readdir(where).catch(() => [])) {
-    const m = PART.exec(f)
-    if (!m || (busy && f === partName(busy))) continue
-    const at = path.join(where, f)
-    const st = m[1] === ME() ? null : await fsp.stat(at).catch(() => null)
-    if (m[1] === ME() || (st && Date.now() - st.mtimeMs > DAY_MS)) await fsp.rm(at, { force: true }).catch(() => {})
+  // Beside where zips go: this install's own, by the list (none is being written but the one under
+  // way), with no look into the folder they're in.
+  const keep = []
+  for (const f of ledger()) {
+    if (busy && f === busy.part) { keep.push(f); continue }
+    await fsp.rm(f, { force: true }).catch(() => {})
   }
+  await setLedger(keep)
 }
 
 // Start one: o = { ids | folder, format, parts, smaller, to ('computer' | 'phone'), owner (who
@@ -650,6 +667,9 @@ async function run(j) {
     const workFree = copyNeed && !sameDisk ? (WORK_FREE ? Number(fs.readFileSync(WORK_FREE, 'utf8')) : await diskroom.free(work).catch(() => null)) : null
     if (workFree != null && workFree < copyNeed + diskroom.LOW_BYTES) throw Object.assign(new Error(`There isn't room on the disk Bridge AI makes smaller videos on: one needs about ${words(copyNeed)}, with 1 GB kept free, and ${words(workFree)} is free. Leave Smaller videos out, or free some space.`), { said: true })
     part = path.join(dest, partName(j))
+    j.part = part
+    await setLedger([...ledger(), part])
+    if (j.to !== 'phone') await sweep(dest, j)
     zip = await zipTo(part, { signal })
     const total = picBytes + vidAfter + soundBytes + each.length * 1e6
     let done = 0
@@ -769,6 +789,7 @@ async function run(j) {
     }
     j.endedAt ||= new Date().toISOString()
   } finally {
+    if (j.part) await setLedger(ledger().filter((f) => f !== j.part))
     if (j.to !== 'phone' || j.state !== 'done') await fsp.rm(work, { recursive: true, force: true }).catch(() => {})
     else for (const f of await fsp.readdir(work).catch(() => [])) if (!f.endsWith('.zip')) await fsp.rm(path.join(work, f), { recursive: true, force: true }).catch(() => {})
   }
