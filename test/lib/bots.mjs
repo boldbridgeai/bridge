@@ -18,7 +18,10 @@ export const OWNER = { id: 'U0OWNER', name: 'Tester' }
 export async function botKit(name, { config = {}, env = {}, slack = null, folders = [] } = {}) {
   const s = slack || await startSlack(name)
   let home = null
+  // (As the app's window too, kit.app: what only a person may do, a bot's tokens and who you are
+  // there, goes that way, as it does from the app.)
   const kit = await startKit(name, {
+    window: true,
     config: { name: 'Tester', shareLinks: { on: false }, ...config, trials: { 'slack-bot': true, ...(config.trials || {}) } },
     env: (x) => {
       home = x.home

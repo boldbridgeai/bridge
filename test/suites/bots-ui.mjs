@@ -41,7 +41,7 @@ import { openSettings, lookers, M } from '../lib/bots.mjs'
 const { ok, done } = checks('bots-ui')
 const slack = await startSlack('bots-ui')
 const NOTES = 'Sam at 2, Lee at 4.\n'
-const kit = await startKit('bots-ui', {
+const kit = await startKit('bots-ui', { window: true,
   config: { name: 'Tester', home: undefined },
   env: ({ home }) => {
     for (const d of ['Hiring', 'Launch', 'Desk']) fs.mkdirSync(path.join(home, d), { recursive: true })
@@ -79,7 +79,7 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   C = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
-  await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   FD = (await kit.api('/bots', { name: 'Front Desk', description: 'Takes every question first', readsFrom: ['~/Desk'] })).id
   HI = (await kit.api('/bots', { name: 'Hiring', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
   await kit.api(`/bots/${FD}/settings`, { askers: [{ id: 'U0SAM', name: 'Sam' }] })
@@ -123,7 +123,7 @@ let first = null // the question that started sA, in #launch
 try {
   // ---------- A computer, light ----------
   const S = standIns()
-  const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: S.install })
+  const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky', before: S.install })
   await p.locator('.rail').waitFor({ timeout: 20000 })
 
   await part('the sidebar: Bots and its bots, three tabs', async () => {
@@ -291,7 +291,7 @@ try {
     ok(!!O && await shown(p, `.bh-card[data-connection="${O}"] [data-setting="slack-guide"]`), 'An App of Its Own: Launch Bot\'s own app, a card with its steps', O)
     ok(/Launch Bot's own app/.test(await textOf(p, `.bh-card[data-connection="${O}"] [data-setting="connection-kind"]`)) && /Shared · 2 bots/.test(await textOf(p, `.bh-card[data-connection="${C}"] [data-setting="connection-kind"]`)), 'saying whose it is; the shared one, how many bots it carries')
     ok((await p.locator('.bh .bh-plat[data-platform="slack"] .cn-card').evaluateAll((l) => l.map((e) => e.dataset.kind))).join() === 'shared,own', 'under Slack, the shared one first, then the bot\'s own')
-    await kit.api(`/connections/${O}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    await kit.app(`/connections/${O}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
     ok(!!(await until(async () => /Connected to/.test(await textOf(p, `.bh-card[data-connection="${O}"] .cn-state`)), 15000)), 'set up: connected, said on its card')
     const move = oc.locator('[data-setting="connection-share"][data-move="true"]')
     ok(!!(await until(async () => /Your shared Slack connection, @tester_bot, reaches your other bots/.test(await move.innerText().catch(() => '')), 8000)), 'the shared one works: it offers to move Launch Bot onto it', await move.innerText().catch(() => ''))
@@ -495,7 +495,7 @@ try {
   await part('old places, and Settings › Bots', async () => {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id: 'connections' } })))
     ok(await shown(p, '.bh[data-tab="connections"]'), 'what still opens Connections as a bot page gets Bots at Connections')
-    const x = await page(b, kit.url, { mode: 'light', before: noServiceWorker, store: { 'cc-ws': { tabs: ['view:bot:overview', `view:bot:routing:${C}`], active: `view:bot:routing:${C}`, side: null, split: false, group: 'main' } } })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', before: noServiceWorker, store: { 'cc-ws': { tabs: ['view:bot:overview', `view:bot:routing:${C}`], active: `view:bot:routing:${C}`, side: null, split: false, group: 'main' } } })
     ok(await shown(x.p, '.bh[data-tab="connections"]', 15000), 'a connection\'s Routing kept in a tab opens as Bots at Connections')
     const kept = await x.p.evaluate(() => JSON.parse(localStorage.getItem('cc-ws')).tabs)
     ok(kept.join() === 'view:bots:bots,view:bots:connections', 'and the overview\'s tab is Bots at its Bots tab', kept)
@@ -518,7 +518,7 @@ try {
 
   // ---------- Dark ----------
   await part('dark', async () => {
-    const x = await page(b, kit.url, { mode: 'dark', theme: 'midnight', before: noServiceWorker })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', before: noServiceWorker })
     await x.p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
     for (const tb of ['connections', 'bots', 'sessions']) {
       await x.p.locator(`.bh-tabs [data-tab="${tb}"]`).click()
@@ -542,7 +542,7 @@ try {
   // ---------- A phone ----------
   for (const mode of ['light', 'dark']) {
     await part(`a phone, ${mode}`, async () => {
-      const x = await page(b, kit.url, { mode, phone: true, before: noServiceWorker, store: { [`cc-session-view-${sB.id}`]: 'thread' } })
+      const x = await page(b, kit.url, { window: kit.windowSecret, mode, phone: true, before: noServiceWorker, store: { [`cc-session-view-${sB.id}`]: 'thread' } })
       // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
       await tapPlace(x.p, 'bots', { timeout: 20000, again: true })
       ok(await shown(x.p, '[data-setting="phone-bots"]'), `${mode}, a phone: its Bots tab`)
@@ -599,7 +599,7 @@ try {
   // Advanced closed. And on each, nothing past the screen's edge on a phone.
   for (const [mode, phone] of [['light', false], ['dark', false], ['light', true], ['dark', true]]) {
     await part(`looks, ${mode}${phone ? ', a phone' : ''}`, async () => {
-      const x = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone, before: noServiceWorker, store: { [`cc-session-view-${sB.id}`]: 'thread' } })
+      const x = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone, before: noServiceWorker, store: { [`cc-session-view-${sB.id}`]: 'thread' } })
       const p = x.p
       const at = phone ? 'phone' : 'desktop'
       const look = async (screen, scope) => {
@@ -662,7 +662,7 @@ try {
       await ctx.route(/\/api\/connections\/[^/]+\/check$/, (r) => r.fulfill({ status: 404, json: { error: 'Not found' } }))
       await changeAnswer(ctx, /\/api\/connections$/, (j) => ({ ...j, connections: (j.connections || []).map(({ chief, check, ...c }) => c) }))
     }
-    const x = await page(b, kit.url, { mode: 'light', before })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', before })
     await x.p.locator('[data-setting="rail-bots"] .rail-nav-btn').click({ timeout: 20000 })
     await x.p.locator('.bh-tabs [data-tab="sessions"]').click()
     ok(!!(await until(async () => /doesn't keep sessions yet/.test(await textOf(x.p, '[data-setting="bots-sessions"]')), 8000)), 'Sessions: this Bridge AI doesn\'t keep sessions yet, said once')

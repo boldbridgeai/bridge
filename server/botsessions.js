@@ -33,10 +33,8 @@ import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { dataFile, writeFileAtomic, HOME } from './paths.js'
+import { dataFile, writeFileAtomic } from './paths.js'
 import * as store from './bots.js'
-import * as conns from './connections.js'
-import * as botwrite from './botwrite.js'
 import { COMMANDS, COMMANDS_OFF } from './agents.js'
 
 export const DIR = dataFile('front-desk', 'sessions')
@@ -241,11 +239,12 @@ export function guardOf(dir) {
 // Sessions (Bots' Sessions, on a computer and the phone): every session across bots, one session with
 // its turns and its pane, and what you do with one: open it (its pane started again where it left
 // off, to watch), step in (type into it), stop what it's doing (Esc, the session kept), end it. A test
-// session (Start a test session: Try It as a session). A push it asked for, approved or denied. A
-// new bot from a purpose and a folder (quick). And a bot's commands (bash, domains), checked and
-// kept before the rest of its settings are (index.js), as the rest are.
-// rt: the runtime (keys); connect(id): a bot's channel made, for a new bot; view(b): a bot as
-// Settings shows it; you(): your name.
+// session (Start a test session: Try It as a session). A push it asked for, approved or denied. And
+// a bot's commands (bash, domains), checked and kept before the rest of its settings are (index.js),
+// as the rest are. (A new bot is made only through its draft's Create, or Settings' own route, each
+// through Settings' checks: the quick one from a purpose and a folder is gone.)
+// rt: the runtime (keys); you(): your name. (connect, resolve, view and changed: taken, as index.js
+// gives them, for what was the quick route.)
 export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, resolve, view = (b) => b, you = () => 'the owner', changed = () => {} }) {
   desk.useRuntime?.({ keys: (paneId, k) => rt.keys(paneId, k), pidOf: (paneId) => rt.pidOf?.(paneId) || null })
   const bad = (msg, status = 400) => Object.assign(new Error(msg), { status })
@@ -271,38 +270,6 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
       app.post('/api/bots/questions/:id/share', guard, wrap(async (req) => desk.shareAct(String(req.params.id), String(req.body?.act || ''), { code: req.body?.code ? String(req.body.code) : null, by: you(), via: 'app' })))
       // A push it asked for: approve (named by the commit you were shown, hash) or deny.
       app.post('/api/bots/questions/:id/push', guard, wrap(async (req) => desk.pushAct(String(req.params.id), String(req.body?.act || ''), { hash: req.body?.hash ? String(req.body.hash) : null, by: you(), via: 'app' })))
-      // A new bot from what it's for and a folder: on the shared connection, reading and changing
-      // files in that folder (changes waiting for you as any do), answering in a thread, Claude Code
-      // answering; everything else as a new bot has it.
-      app.post('/api/bots/quick', guard, wrap(async (req) => {
-        const purpose = String(req.body?.purpose || '').replace(/\r\n/g, '\n').trim().slice(0, 4000)
-        if (!purpose) throw bad('Say what it\'s for')
-        if (!req.body?.folder) throw bad('Pick its folder')
-        let folder
-        let real
-        try { folder = await resolve(String(req.body.folder)); real = await fs.promises.realpath(folder) } catch (e) { throw bad(e.message) }
-        const home = await fs.promises.realpath(HOME).catch(() => null)
-        const rel = home ? path.relative(home, real) : ''
-        if (!home || !rel || rel.startsWith('..') || path.isAbsolute(rel)) throw bad('Pick a folder inside your home folder')
-        const why = botwrite.runsFrom(rel)
-        if (why) throw bad(`${folder}: ${why}`)
-        let c = null
-        if (req.body?.connection) {
-          c = conns.get(String(req.body.connection))
-          if (!c) throw bad('No such connection', 404)
-          if (c.bot) throw bad(`${c.name} is another bot's own connection: pick a shared one`)
-        }
-        const name = store.freeName(req.body?.name ? clean(req.body.name, store.NAME_MAX) : nameFor(purpose))
-        const b = store.create({ name, description: clean(purpose.split('\n')[0], store.DESCRIPTION_MAX) }, you())
-        const shown = folder.startsWith(`${HOME}${path.sep}`) ? `~${folder.slice(HOME.length)}` : folder
-        store.save(b.id, { readsFrom: [shown], writesTo: [shown], changes: 'edit', answerIn: 'thread', who: 'named' })
-        store.writeInstructions(b.id, [`# ${name}`, '', purpose, '', `Keep answers short and plain, and name the files an answer comes from. If nothing in ${shown} answers it, say so rather than guess. Change files only when you're asked to, and say what you changed.`, ''].join('\n'))
-        desk.record(b.id, 'settings.changed', { setting: 'created', old: null, new: { how: 'quick', folder: shown, ...(c ? { connection: c.name } : {}) }, by: you() })
-        connect(b.id)
-        desk.sync()
-        changed()
-        return view(store.get(b.id))
-      }))
       // Its commands (bash: off or sandboxed) and the domains they may reach, and When You Ask: Full
       // Access (fullAccess, true or false), checked, kept and in its record; then the rest of its
       // settings, as they always were.
@@ -345,11 +312,4 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
       })
     },
   }
-}
-// A name from what it's for: its first word that says something ("Hiring Bot" from "Answer hiring
-// questions about…"), else New Bot.
-const PLAIN = new Set('a an the and or of for to in on at by with about from my our your their its this that these those answer answers answering help helps helping questions question people team me us we you i is are be do does'.split(' '))
-function nameFor(purpose) {
-  const words = String(purpose).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !PLAIN.has(w)).slice(0, 1)
-  return words.length ? `${words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Bot` : 'New Bot'
 }

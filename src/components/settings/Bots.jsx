@@ -7,7 +7,7 @@ import { useFolder } from '../files/fsapi.js'
 import { ago } from '../Machines.jsx'
 import AiAssist from '../AiAssist.jsx'
 import { AccessLine, MemoryAccess, FullAccessNote } from '../bots/Access.jsx'
-import { accessSaid, guardWhy } from '../bots/access.js'
+import { accessSaid, guardWhy, guessSaid } from '../bots/access.js'
 import { AnswerIn, ThreadReplies } from '../bots/Conversations.jsx'
 import BotFiles, { MadeFiles } from '../bots/BotFiles.jsx'
 import { useSettings } from './General.jsx'
@@ -391,7 +391,7 @@ export function Owner({ d, save }) {
         : <p className="small sb-none">{t('Not set: its drafts wait in Needs You only.')}</p>}
       {guess && (
         <div className="st-row sb-guess">
-          <span className="small">{t('Is this you: {name}?', { name: guess.name })}</span>
+          <span className="small">{guessSaid(guess)}</span>
           <button type="button" className="btn small" onClick={() => save({ owner: { id: guess.id, name: guess.name } })}><Icon name="check" size={12} /> {t('Yes, that\'s me')}</button>
         </div>
       )}

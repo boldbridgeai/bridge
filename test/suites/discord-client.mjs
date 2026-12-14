@@ -69,7 +69,13 @@ try {
   // ---------- A token ----------
   d1 = mk('d1')
   const f1 = path.join(DIR, 'd1.json')
-  const bad = await d1.setToken({ token: 'dtest.not-a-real-token-000000' }).then(() => null, (e) => e)
+  // Another service's token (Slack's): turned away before Discord is asked anything, and not said back.
+  // (A made-up Slack token, put together here so it's no token in the code.)
+  const slackTok = ['xoxb', '1111111111', '2222222222', 'abcdefghijklmnop'].join('-')
+  const asked = dc.calls().length
+  const notOurs = await d1.setToken({ token: slackTok }).then(() => null, (e) => e)
+  ok(/another service's token/.test(notOurs?.message || '') && !String(notOurs?.message).includes(slackTok) && dc.calls().length === asked && !fs.existsSync(f1), 'a Slack token in Discord\'s place: refused before Discord is asked, not said back, nothing kept', { message: notOurs?.message, calls: dc.calls().length - asked })
+  const bad = await d1.setToken({ token: 'dtest.not-a-real.token-000000' }).then(() => null, (e) => e)
   ok(/The bot token: Discord turned the bot token down/.test(bad?.message || '') && !fs.existsSync(f1), 'a wrong token is said at once, and nothing is kept', bad?.message)
   const short = await d1.setToken({ token: 'nope' }).then(() => null, (e) => e)
   ok(/doesn't look like a bot token/.test(short?.message || ''), 'something that isn\'t a token is said to be one it doesn\'t look like', short?.message)

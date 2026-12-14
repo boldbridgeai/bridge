@@ -42,7 +42,7 @@ let HOME = null
 // The Slack Bot as #216 left it.
 const legacy = { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], others: 'polite', folders: [{ path: '~/pricing', topics: 'pricing, enterprise plans' }, { path: '~/launch', topics: 'launch' }], throwaway: true, auto: false }
 // (Share Links turned off here, so a bot's session has no share_link: bots-full has it on.)
-const kit = await startKit('slack-bot', {
+const kit = await startKit('slack-bot', { window: true,
   config: { name: 'Tester', slackBot: legacy, shareLinks: { on: false }, bots: { on: false } },
   env: ({ data, home }) => {
     HOME = home
@@ -111,7 +111,7 @@ try {
   ok(off?.status === 404 && /Bots is turned off\. Turn it on in Settings › Bots/.test(off.message), 'turned off: Bots aren\'t there, saying where to turn it on', off?.message)
   ok(!(await kit.api('/needs-you')).slack?.length, 'and nothing of them in Needs You')
   await part('off, in Settings', async () => {
-    const { ctx, p, errors } = await page(b, kit.url)
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret })
     await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
     const nav = p.locator('.st-nav-item', { hasText: /^Bots/ })
     ok(await nav.count() === 1 && await nav.locator('.st-chip.beta').count() === 0, 'in Settings, Bots is there, not marked Beta')
@@ -141,7 +141,7 @@ try {
 
   // ---------- In Connections: updating the app; renaming it; a second bot's own app ----------
   await part('setting up in Connections', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBots(p, 'connections')
     ok(/^Bots/.test((await p.locator('[data-setting="rail-bots"] .rail-nav-btn').innerText()).trim()), 'it\'s called Bots')
     const own = p.locator('.bh .cn-card[data-kind="own"]').first()
@@ -237,7 +237,7 @@ try {
   const shown = chief('show', answering?.paneId || 'none')
   ok(!!answering && !listed.includes(answering.paneId) && !/enterprise plans/.test(listed) && /Slack Bot's answering agents/.test(shown) && !/enterprise plans/.test(shown), 'the Chief of Staff doesn\'t see the answering agents, and can\'t read one', { listed, shown })
   await part('the draft in Needs You', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await p.locator('.needs-chip').click({ timeout: 15000 })
     const item = p.locator('.ny-item.t-slack', { hasText: 'enterprise plans cost' }).first()
     await item.waitFor({ timeout: 10000 })
@@ -457,7 +457,7 @@ try {
   })
   await part('you there, by a code', async () => {
     const cid = (await botOf('b2')).connections?.slack?.id
-    const r = await kit.api(`/connections/${cid}/link`, {})
+    const r = await kit.app(`/connections/${cid}/link`, {})
     await slack.ask({ user: 'U0OWNER', dm: true, app: 'A2', text: r.code })
     const c = await until(async () => { const x = await kit.api(`/connections/${cid}`); return x.owner?.id === 'U0OWNER' && !x.linking ? x : null }, 10000)
     ok(!!c && !!(await until(async () => (await posted()).find((x) => x.channel === 'D2OWNER' && x.app === 'A2' && /Linked: you're Tester here now/.test(x.text)), 10000)), 'Atlas\'s app: a code made in Bridge AI, sent to it in your direct messages, links you there', c?.owner)
@@ -487,7 +487,7 @@ try {
   // ---------- The terms note, and Settings in light and dark, on a computer and a phone ----------
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true], ['dark', 'midnight', true]]) {
     await part(`Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await openBot(p, { name: 'Pricing Desk' })
       await p.locator('.bp [data-setting="bot-where"]').waitFor({ timeout: 10000 })
       ok(/its own app\s*·\s*connected/.test(await p.locator('.bp [data-setting="bot-where"]').innerText()), 'connected, through its own app')
@@ -533,7 +533,7 @@ try {
     const empty = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
     const DH = (await kit.api('/bots', { name: 'Docs Helper', description: 'Answers questions about the docs' })).id
     const mine = (await botOf('b1')).connections.slack.id
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBots(p, 'connections')
     const sh = p.locator(`.bh .cn-card[data-connection="${empty}"]`)
     await sh.waitFor({ timeout: 10000 })

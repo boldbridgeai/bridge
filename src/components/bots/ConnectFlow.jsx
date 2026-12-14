@@ -6,6 +6,7 @@ import { platName } from '../settings/Bots.jsx'
 import { ConnectionCard, UseForAll } from './ConnectionCard.jsx'
 import { BotReach } from './Connections.jsx'
 import { refreshBots } from './bots.js'
+import { guessSaid } from './access.js'
 import { t } from '../../i18n/index.js'
 
 // The end of setting a bot up, in its chat (BotChat.jsx): connecting where it answers, in the fewest
@@ -37,6 +38,11 @@ import { t } from '../../i18n/index.js'
 const SLACK_CREATE = (m) => `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(m || {}))}`
 const DISCORD_PORTAL = 'https://discord.com/developers/applications'
 const appName = (c) => (c.platform === 'teams' ? c.name : `@${c.name}`)
+
+// A Discord bot token's shape (server/discordbot.js DISCORD_TOKEN), and another service's, which is
+// never sent to Discord.
+const DISCORD_TOKEN = /^[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{10,}$/
+const NOT_DISCORD = /^(xox[a-z]?-|xapp-|sk-)/i
 
 // Each Slack token in what was pasted: the app-level one (xapp-) and the bot one (xoxb-), whether
 // pasted one at a time or both at once (a password field drops the line between them, so each is
@@ -74,7 +80,14 @@ function SecretField({ platform, busy, error, onTokens }) {
   const [wrong, setWrong] = useState(false)
   const take = (text) => {
     if (!String(text || '').trim()) return
-    if (platform !== 'slack') { setV(''); setWrong(false); onTokens({ token: String(text).trim() }); return }
+    if (platform !== 'slack') {
+      const tok = String(text).trim().replace(/^Bot\s+/i, '')
+      setV('')
+      if (NOT_DISCORD.test(tok) || !DISCORD_TOKEN.test(tok)) { setWrong(NOT_DISCORD.test(tok) ? 'other' : 'shape'); return }
+      setWrong(false)
+      onTokens({ token: tok })
+      return
+    }
     const found = tokensIn(text)
     setV('')
     if (!found.app && !found.bot) { setWrong(true); return }
@@ -102,7 +115,7 @@ function SecretField({ platform, busy, error, onTokens }) {
           <span className={got.bot ? 'cf-have' : 'muted'}>{got.bot ? <Icon name="check" size={11} /> : null} {t('Bot token (xoxb-)')}</span>
         </p>
       )}
-      {wrong && <p className="error-text small" role="alert">{t('That isn\'t a Slack token: the app-level token starts with xapp-, the bot token with xoxb-.')}</p>}
+      {wrong && <p className="error-text small" role="alert">{platform === 'slack' ? t('That isn\'t a Slack token: the app-level token starts with xapp-, the bot token with xoxb-.') : wrong === 'other' ? t('That\'s another service\'s token, not a Discord bot\'s: it wasn\'t sent. Copy it from your app › Bot › Reset Token.') : t('That doesn\'t look like a Discord bot token: copy it from your app › Bot › Reset Token.')}</p>}
       {busy && <p className="muted small" role="status">{t('Checking with {platform}…', { platform: platName(platform) })}</p>}
       {error && <p className="error-text small" role="alert">{error}</p>}
       <p className="muted small">{t('Kept on this computer, readable by you only. Never shown again, and never sent to AI Assist.')}</p>
@@ -121,7 +134,7 @@ function Rename({ c, reload }) {
     setError(null)
     try { await api(`/connections/${c.id}`, { method: 'PATCH', body: { name: v.trim() } }); setOn(false); reload() } catch (err) { setError(err.message) }
   }
-  if (!on) return <p className="small cf-name">{t('It\'s called {name} there: one app for all your bots.', { name: appName(c) })} <button type="button" className="link-btn small" onClick={() => setOn(true)}>{t('Rename')}</button></p>
+  if (!on) return <p className="small cf-name">{c.only ? t('It\'s called {name} there: one app for this bot and the bots you make after it.', { name: appName(c) }) : t('It\'s called {name} there: one app for all your bots.', { name: appName(c) })} <button type="button" className="link-btn small" onClick={() => setOn(true)}>{t('Rename')}</button></p>
   return (
     <form className="sb-add cf-name" onSubmit={save}>
       <input className="st-input" value={v} maxLength={35} onChange={(e) => setV(e.target.value)} aria-label={t('Its name there')} autoFocus />
@@ -152,7 +165,7 @@ function YouStep({ c, reload }) {
       {c.ownerGuess && !code
         ? (
           <div className="st-row">
-            <span className="small">{t('Is this you: {name}?', { name: c.ownerGuess.name })}</span>
+            <span className="small">{guessSaid(c.ownerGuess)}</span>
             <button type="button" className="btn small primary" disabled={busy} onClick={yes}><Icon name="check" size={12} /> {t('Yes, that\'s me')}</button>
             <button type="button" className="link-btn small" disabled={busy} onClick={link}>{t('No: link me with a code')}</button>
           </div>
@@ -326,7 +339,7 @@ export default function ConnectFlow({ d, platform = 'slack', wanted = [], reload
       {said && <p className="st-note ok" role="status" data-setting="connection-done"><Icon name="check" size={13} /><span>{said}</span></p>}
       {done ? null : (
           <>
-            <div className="cf-head"><b>{t('Connect {platform}', { platform: label })}</b><span className="muted small">{c.shared ? t('Once, for all your bots') : t('An app of its own')}</span></div>
+            <div className="cf-head"><b>{t('Connect {platform}', { platform: label })}</b><span className="muted small">{c.shared ? (c.only ? t('Once, for this bot and the ones you make next') : t('Once, for all your bots')) : t('An app of its own')}</span></div>
             {ownsUp.map((o) => <UseForAll key={o.id} own={o} shared={c} reload={again2} onDone={(text) => setSaid(text)} from="shared" />)}
             {toShared && <UseForAll own={c} shared={toShared} reload={again2} onDone={(text) => setSaid(text)} from="own" />}
             <Folded on={ownsUp.length > 0} label={t('Or set up {app} itself', { app: appName(c) })}>

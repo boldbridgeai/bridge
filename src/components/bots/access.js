@@ -41,3 +41,10 @@ export const accessSaid = (a, o) => cap(accessParts(a, o).join(' · '))
 export const guardWhy = (g) => (g?.why === 'claude-old' ? t('changing files on Windows needs Claude Code {need} or later, and this computer has {have}', { need: g.need || '', have: g.have || '' })
   : g?.why === 'claude-unknown' ? t('changing files on Windows needs Claude Code {need} or later, and its version here couldn\'t be read', { need: g.need || '' })
     : t('Claude Code didn\'t run it: settings of yours or your organization\'s may turn hooks off, or it couldn\'t start'))
+// Someone offered as you there (the server's ownerGuess: only one whose whole name is yours): the name
+// they show, their @handle and their full name, so it's clear who it is before you say it's you.
+export const guessSaid = (g) => (g.handle && g.real ? t('Is this you: {name} (@{handle}, {real})?', { name: g.name, handle: g.handle, real: g.real })
+  : g.handle ? t('Is this you: {name} (@{handle})?', { name: g.name, handle: g.handle }) : t('Is this you: {name}?', { name: g.name }))
+// Who may ask a bot, in a few words, from a connection's joiners (server/index.js connView): listed
+// before Use It for All Your Bots, so you see who'd reach each one through it.
+export const mayAskSaid = (j) => (j.who === 'channels' ? t('anyone in its channels may ask') : !j.askers ? t('only you may ask') : j.askers === 1 ? t('you and 1 person you named may ask') : t('you and {n} people you named may ask', { n: j.askers }))

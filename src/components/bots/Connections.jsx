@@ -213,7 +213,10 @@ export function BotReach({ d, platform, reload, offer = null }) {
         <>
           <p className="small"><Icon name="info" size={13} /> {t('Not on {platform} yet.', { platform: label })}</p>
           {offer}
-          <MakeShared platform={platform} suggested={suggested} onMade={() => reload()} />
+          {/* (The shared one made for other bots only: this bot reached through it too, as you ask.) */}
+          {shared
+            ? <div className="st-row" data-setting="bots-reach-join"><button type="button" className="btn small primary" disabled={busy} onClick={() => go('move', (x) => setMoved({ ...x.moved, had: false }))}><Icon name="link" size={12} /> {t('Reach it through {name}', { name: shared.name })}</button><span className="muted small">{t('Your shared {platform} connection: your other bots stay as they are.', { platform: label })}</span></div>
+            : <MakeShared platform={platform} suggested={suggested} onMade={() => reload()} />}
           <p className="muted small">{t('Or give {bot} an app of its own on {platform}, with the steps below.', { bot: d.name, platform: label })}</p>
         </>
       )}

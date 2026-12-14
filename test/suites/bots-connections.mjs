@@ -41,7 +41,7 @@ const model = await startModel('bots-connections')
 // The stand-in Slack's scopes for an app made from the shared manifest, and one made before it.
 const ALL = ['app_mentions:read', 'chat:write', 'im:history', 'im:read', 'im:write', 'users:read', 'users:read.email', 'channels:history', 'channels:read', 'groups:history', 'groups:read', 'mpim:history', 'mpim:read', 'reactions:write', 'pins:read', 'files:read', 'files:write', 'commands', 'assistant:write', 'chat:write.customize']
 const OLDER = ALL.filter((x) => x !== 'chat:write.customize')
-const kit = await startKit('bots-connections', {
+const kit = await startKit('bots-connections', { window: true,
   config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ data, home }) => {
     for (const d of ['pricing', 'docs', 'launch']) fs.mkdirSync(path.join(home, d), { recursive: true })
@@ -123,9 +123,9 @@ try {
   ok(made.shared === true && made.name === 'tester_bot' && made.state === 'no-tokens' && made.command === '/tester_bot' && made.manifest?.oauth_config.scopes.bot.includes('chat:write.customize') && made.manifest.display_information.name === 'tester_bot', 'a shared connection by the name given: its own /command, and a manifest that can post as each bot', made)
   const twice = await kit.api('/connections', { platform: 'slack', name: 'another' }).then(() => null, (e) => e)
   ok(twice?.status === 409, 'one shared connection a platform', twice?.message)
-  const wrong = await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-wrong' }).then(() => null, (e) => e)
+  const wrong = await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-wrong' }).then(() => null, (e) => e)
   ok(/invalid_auth/.test(wrong?.message || ''), 'a wrong token is said at once', wrong?.message)
-  await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions: plans, seats and enterprise prices' })
   await kit.api('/bots', { name: 'Docs Helper', description: 'Answers questions about the docs and the handbook' })
   await kit.api('/bots/b2/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], readsFrom: ['~/pricing'], icon: ':moneybag:' })
@@ -155,7 +155,7 @@ try {
   await kit.api('/settings', { studio: { model: 'openai:gpt-5' } }, 'PATCH')
   kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
   await kit.api('/agents/catalog')
-  await kit.api(`/connections/${C}`, { owner: { id: 'U0OWNER', name: 'Tester' } }, 'PATCH')
+  await kit.app(`/connections/${C}`, { owner: { id: 'U0OWNER', name: 'Tester' } }, 'PATCH')
 
   await part('picked by whoever asked', async () => {
     const docs = p0?.buttons.find((x) => x.label === 'Docs Helper')
@@ -346,14 +346,14 @@ try {
     const v = await kit.api('/bots/b3/own', { platform: 'slack' })
     const own = (await kit.api('/connections')).connections.find((x) => x.own?.id === 'b3')
     ok(v.connections?.slack?.id === own?.id && own.state === 'no-tokens' && own.name === 'Docs Helper' && !(await conn(C)).bots.some((x) => x.id === 'b3'), 'given its own connection: Docs Helper leaves the shared one, its own to set up', { own, bots: (await conn(C)).bots })
-    const m = await kit.api('/bots/b3/move', { platform: 'slack' })
+    const m = await kit.app('/bots/b3/move', { platform: 'slack' })
     ok(m.moved?.to === 'tester_bot' && m.connections?.slack?.id === C && !(await kit.api('/connections')).connections.some((x) => x.own?.id === 'b3'), 'and moved back to the shared one', m.moved)
-    const no = await kit.api('/bots/b2/move', { platform: 'slack' }).then(() => null, (e) => e)
+    const no = await kit.app('/bots/b2/move', { platform: 'slack' }).then(() => null, (e) => e)
     ok(no?.status === 409, 'a bot with nothing of its own can\'t be moved', no?.message)
   })
   await part('move to shared', async () => {
     const file = ownFile(kit, 'b1', 'slack')
-    const m = await kit.api('/bots/b1/move', { platform: 'slack' })
+    const m = await kit.app('/bots/b1/move', { platform: 'slack' })
     ok(m.moved?.from === 'Atlas' && m.moved.to === 'tester_bot' && m.moved.platform === 'slack' && m.connections?.slack?.id === C, 'Atlas moved to the shared connection: from its own app to tester_bot', m.moved)
     ok(!fs.existsSync(file) && !fs.existsSync(path.dirname(file)) && !(await kit.api('/connections')).connections.some((x) => x.id === OWN), 'its own connection gone, its tokens deleted from this computer')
     ok(events('b1').some((e) => e.type === 'settings.changed' && e.setting === 'connection' && e.new?.shared === true), 'in its record')
@@ -369,7 +369,7 @@ try {
   // ---------- Discord ----------
   await part('Discord', async () => {
     const c = await kit.api('/connections', { platform: 'discord', name: 'tester_bot' })
-    await kit.api(`/connections/${c.id}/tokens`, { token: 'dtest.bot-one.0123456789abcdef', guild: '3001' })
+    await kit.app(`/connections/${c.id}/tokens`, { token: 'dtest.bot-one.0123456789abcdef', guild: '3001' })
     const on = await connectedConn(c.id)
     ok(on?.status?.guild?.name === 'Acme' && /permissions=\d+/.test(on.status.invite || '') && (BigInt(/permissions=(\d+)/.exec(on.status.invite)[1]) & (1n << 29n)) !== 0n, 'a shared Discord connection, in Acme; its invite asks to manage webhooks', on?.status && { guild: on.status.guild, invite: on.status.invite })
     await dc.say({ user: '2001', text: '<@1001> Pricing Desk: what is the enterprise price? [answer $40 a seat.]' })
@@ -391,7 +391,7 @@ try {
   // ---------- Microsoft Teams ----------
   await part('Microsoft Teams', async () => {
     const c = await kit.api('/connections', { platform: 'teams', name: 'tester_bot' })
-    await kit.api(`/connections/${c.id}/tokens`, tm.app)
+    await kit.app(`/connections/${c.id}/tokens`, tm.app)
     const on = await until(async () => { const x = await conn(c.id); return x.state === 'connected' && x.status?.listening?.port ? x : null }, 20000)
     ok(!!on && !JSON.stringify(on).includes(tm.app.password), 'a shared Teams connection, listening; its secret never shown', on?.status?.listening)
     await tm.endpoint(`http://127.0.0.1:${on.status.listening.port}/api/messages`)
@@ -423,7 +423,7 @@ try {
     // reach the bot, shows it on the card, and after Create says how to ask it; the people named
     // are found at once.
     await part('the chat, with a shared connection', async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
       await p.locator('[data-setting="rail-bots"] .rail-bots-new').click()
       await p.locator('.bp-new [data-setting="bots-chat"]').waitFor({ timeout: 15000 })
       await p.locator('.bc-say textarea').fill('A bot called Policy Desk that answers HR policy questions for Dana, from my docs folder, in Slack.')
@@ -462,24 +462,43 @@ try {
     await part('the chat, without a connection', async () => {
       const teams = (await kit.api('/connections')).connections.find((c) => c.shared && c.platform === 'teams')
       if (teams) await kit.api(`/connections/${teams.id}`, null, 'DELETE')
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight' })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight' })
       await p.locator('[data-setting="rail-bots"] .rail-bots-new').click()
       await p.locator('.bp-new [data-setting="bots-chat"]').waitFor({ timeout: 15000 })
       await p.locator('.bc-say textarea').fill('A bot called Leave Desk that answers leave questions for Dana in Teams.')
       await p.locator('.bc-say button[type="submit"]').click()
       ok(await shown(p, '.bc-proposal', 20000), 'a draft for Teams')
-      ok(/Microsoft Teams: you connect it next, once for all your bots/.test(await textOf(p, '.bc-proposal .bc-line[data-part="where"]')), 'the card: no Teams connection yet, connected next, once', await textOf(p, '.bc-proposal .bc-line[data-part="where"]'))
+      ok(/Microsoft Teams: you connect it next, once, for it and the bots you make after it/.test(await textOf(p, '.bc-proposal .bc-line[data-part="where"]')), 'the card: no Teams connection yet, connected next, once', await textOf(p, '.bc-proposal .bc-line[data-part="where"]'))
       await p.locator('.bc-proposal .bc-create .btn.primary').click()
       // (No Teams connection: Create makes the shared one, named after you, and the chat goes on to
       // its steps, with nothing more to name or make first.)
       ok(await shown(p, '[data-setting="bots-chat-connect"][data-platform="teams"] .cn-card[data-platform="teams"]', 15000), 'Create: the shared Teams connection made, its card with its app\'s steps, in the chat', await textOf(p, '[data-setting="bots-chat-connect"]'))
       const id = (await kit.api('/bots')).bots.find((x) => x.name === 'Leave Desk')?.id
-      ok(/Next, connect Microsoft Teams: a few steps below, once for all your bots/.test(await textOf(p, '.bc li[data-kind="created"]')), 'and says so', await textOf(p, '.bc li[data-kind="created"]'))
+      ok(/Next, connect Microsoft Teams: a few steps below, once\. The bots you make after it are reached through it too\./.test(await textOf(p, '.bc li[data-kind="created"]')), 'and says so', await textOf(p, '.bc li[data-kind="created"]'))
       await p.waitForTimeout(300)
       await shot(p, `${tag}bots-connections-make-shared`)
       const v = await botOf(id)
       ok(v.connections?.teams?.shared && v.connections.teams.name === 'tester_bot', 'Leave Desk is reached through it', v.connections)
-      ok((await kit.api('/connections')).connections.some((c) => c.shared && c.platform === 'teams' && c.bots.some((x) => x.id === id)), 'a shared Teams connection, reaching every bot without its own')
+      // Made by Create: for Leave Desk only. Your other bots aren't reached through it until you say
+      // so, on its card, after it lists them with who may ask each.
+      const tc = (await kit.api('/connections')).connections.find((c) => c.shared && c.platform === 'teams')
+      const others = (await kit.api('/bots')).bots.filter((x) => !x.draft && x.id !== id && !x.connections?.teams?.own)
+      ok(tc?.bots.map((x) => x.id).join() === id && tc.only?.join() === id && others.length > 0 && others.every((x) => !x.connections?.teams), 'a shared Teams connection, made for Leave Desk only: no other bot reached through it', { bots: tc?.bots, only: tc?.only, others: others.map((x) => [x.name, x.connections?.teams]) })
+      ok(others.every((x) => tc.joiners.some((j) => j.id === x.id && j.name === x.name && ['named', 'channels'].includes(j.who) && typeof j.askers === 'number')) && tc.joiners.length === others.length, 'the bots it would reach, listed with who may ask each', tc?.joiners)
+      const refused = await kit.api(`/connections/${tc.id}`, { only: null }, 'PATCH').then(() => null, (e) => e)
+      ok(refused?.status === 403 && refused.j?.code === 'person' && (await kit.api(`/connections/${tc.id}`)).only?.join() === id, 'Use It for All Your Bots, from a program: refused, nothing widened', refused?.j)
+      await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click()
+      await p.locator('.bh-tabs [data-tab="connections"]').click()
+      const card = p.locator(`.bh .cn-card[data-platform="teams"][data-kind="shared"]`).first()
+      const open = card.locator('[data-setting="connection-open"]')
+      ok(await shown(p, `.bh .cn-card[data-platform="teams"] [data-setting="connection-open"]`, 10000) && /reaches only Leave Desk/.test(await open.innerText()), 'its card says it reaches only Leave Desk', await open.innerText().catch(() => ''))
+      await open.locator('button', { hasText: 'Use it for all your bots' }).click()
+      const listed = await open.locator('[data-setting="connection-joiners"] li').allInnerTexts()
+      ok(listed.length === others.length && others.every((x) => listed.some((l) => l.includes(x.name) && /may ask/.test(l))), 'Use it for all your bots: first, the bots it would reach and who may ask each', listed)
+      ok(others.every((x) => !(x.connections?.teams)), '(nothing changed yet)')
+      await shot(p, `${tag}bots-connections-open-to-all`)
+      await open.locator('button.primary', { hasText: /^Use .* for all$/ }).click()
+      ok(await until(async () => { const v2 = await kit.api(`/connections/${tc.id}`); return v2.only === null && others.every((x) => v2.bots.some((y) => y.id === x.id)) }, 10000), 'confirmed in the app: every bot without its own reached through it', (await kit.api(`/connections/${tc.id}`)).bots)
       await p.waitForTimeout(400)
       await shot(p, `${tag}bots-connections-made-shared`)
       ok(!errors.length, 'no page errors', errors)
@@ -490,7 +509,7 @@ try {
     // Give It Its Own Connection; light and dark.
     for (const mode of ['light', 'dark']) {
       await part(`Connections, ${mode}`, async () => {
-        const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
+        const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
         await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click()
         await p.locator('.bh-tabs [data-tab="connections"]').click()
         ok(await shown(p, '.bh [data-setting="bots-connections"] .cn-card'), `${mode}: Bots › Connections`)
@@ -523,7 +542,7 @@ try {
     // A phone: its Bots tab › Connections, and a bot's page, at a phone's width.
     for (const mode of ['light', 'dark']) {
       await part(`a phone, ${mode}`, async () => {
-        const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
+        const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
         // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
         await tapPlace(p, 'bots', { again: true })
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="connections"]').click()

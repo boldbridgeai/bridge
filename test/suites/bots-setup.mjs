@@ -35,6 +35,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { startKit, startSlack, startModel, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, ROOT, TEST, tapPlace } from '../lib/harness.mjs'
 import { lookers, openSettings } from '../lib/bots.mjs'
 
@@ -72,7 +73,7 @@ const MCP = path.join(TEST, 'stand-ins', 'mcp-server.mjs')
 // server here is reached.)
 const ollama = await startLocalModel('bots-setup', 'ollama', [])
 let home = null
-const kit = await startKit('bots-setup', {
+const kit = await startKit('bots-setup', { window: true,
   config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: (x) => {
     home = x.home
@@ -107,7 +108,7 @@ try {
   await part('no model', async () => {
     const s = await kit.api('/bots/assist')
     ok(s.assist?.model === null && s.options?.folders.some((f) => fwd(f.path) === '~/code/pricing') && s.options.mcp.includes('tracker'), 'a new chat knows there\'s no model, and what a bot can be given: the folders Bridge AI knows, your MCP servers', { assist: s.assist, options: s.options })
-    const x = await page(b, kit.url, { mode: 'light' })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
     await newChat(x.p)
     ok(await shown(x.p, '.bc [data-kind="no-model"]') && !(await x.p.locator('.bc .bad[data-kind="no-model"]').count()), '+ New bot: a chat that says there\'s no model yet, calmly, as it can still go on', await x.p.locator('.bc').innerText().catch(() => ''))
     ok(await shown(x.p, '.bc [data-setting="bots-chat-picks"]') && await shown(x.p, '.bc .bc-form button:has-text("Set it up with the form")'), 'with its picks, and the form a click away')
@@ -121,6 +122,10 @@ try {
     const d = r.bot && await assist(r.bot.id)
     ok(!!r.bot?.draft && r.bot.name === 'Pricing Bot' && fwds(d.proposal.folders).join() === '~/code/pricing' && d.proposal.platform === 'discord' && d.proposal.who === 'channels' && d.messages.some((m) => m.kind === 'no-model-draft'), 'no model: a draft from the words (Pricing Bot, the folder named, the picks), the chat saying so', d)
     await kit.api(`/bots/${r.bot.id}`, null, 'DELETE')
+    // A name said outright is the one it gets.
+    const said = await kit.api('/bots/assist', { text: 'A bot called Tally that answers about the books in ~/docs' })
+    ok(said.bot?.name === 'Tally', 'a name said outright ("called Tally"): that one', said.bot?.name)
+    await kit.api(`/bots/${said.bot.id}`, null, 'DELETE')
     ok(!(await kit.api('/bots')).bots.length, 'discarded: no bot left')
   })
 
@@ -130,7 +135,7 @@ try {
   kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'bot-claude.cjs'), 'utf8').replace('require(HELPER_CLAUDE)', `require(${JSON.stringify(path.join(TEST, 'stand-ins', 'helper-claude.cjs'))})`))
   await kit.api('/agents/catalog')
 
-  const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+  const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
   crashPage = p
   let id = null
   // ---------- The sidebar, + and the chat ----------
@@ -201,9 +206,9 @@ try {
     ok(!v.draft && fwds(v.settings.readsFrom).join() === '~/code/pricing,~/docs' && v.settings.mcp.join() === 'tracker' && v.settings.limits.day === 20 && v.settings.who === 'named' && !v.settings.askers.length && /Pricing Desk/.test(v.instructions.text), 'made as proposed: its folders, MCP server, limits and instructions; the people named wait until it can find them', v.settings)
     ok(events(id).some((e) => e.type === 'settings.changed' && e.setting === 'created' && e.new?.with === 'AI Assist'), 'its record says it was made with AI Assist')
     const shared = (await kit.api('/connections')).connections.find((c) => c.shared && c.platform === 'slack')
-    ok(!!shared && shared.name === 'tester_bot' && shared.bots.some((x) => x.id === id) && v.connections?.slack?.id === shared.id, 'with no Slack connection yet, one is made for it at Create, named after you, for every bot after it too', { shared, via: v.connections })
+    ok(!!shared && shared.name === 'tester_bot' && shared.bots.some((x) => x.id === id) && v.connections?.slack?.id === shared.id && shared.only?.join() === id, 'with no Slack connection yet, one is made for it at Create, named after you: for it (and the bots made after it) only', { shared, via: v.connections })
     const flow = p.locator('[data-setting="bots-chat-connect"]')
-    ok(await shown(p, '[data-setting="bots-chat-connect"] .cf-steps', 15000), 'the chat carries on: connecting Slack, once for all your bots')
+    ok(await shown(p, '[data-setting="bots-chat-connect"] .cf-steps', 15000), 'the chat carries on: connecting Slack, once')
     const steps = await flow.locator('.cf-step').evaluateAll((l) => l.map((e) => e.dataset.step))
     ok(steps.join() === 'app,tokens,you,invite', 'in four steps: its app, its tokens, you there, a channel', steps)
     const href = decodeURIComponent(await flow.locator('[data-setting="bots-chat-create-app"]').getAttribute('href'))
@@ -226,8 +231,14 @@ try {
     ok(!!(await connected(id)), 'its tokens pasted in the chat: connected')
     const c = (await kit.api('/connections')).connections.find((x) => x.shared && x.platform === 'slack')
     ok(c?.tokens?.bot && !/xoxb-test/.test(JSON.stringify(c)) && !/xapp-test/.test(JSON.stringify(await assist(id))), 'kept on the connection, shown only as their last four; never in the chat', c?.tokens)
-    // You there in a click (someone there with your name), then live in #launch, saying hello.
-    ok(await shown(p, '[data-setting="bots-chat-you"] .btn.primary:has-text("Yes")', 15000), 'you in Slack: is this you, Tester?')
+    // You there in a click: offered only someone whose whole name there is yours, and only one;
+    // never by a first name alone. Then live in #launch, saying hello.
+    const guessAs = async (name) => { await kit.api('/settings', { name }, 'PATCH'); return (await kit.api(`/connections/${c.id}`)).ownerGuess }
+    const g1 = await guessAs('Dana Smith')
+    const g2 = await guessAs('Dana Reyes')
+    const g3 = await guessAs('Tester')
+    ok(g1 === null && g2?.id === 'U0DANA' && g2.handle === 'dana' && g2.real === 'Dana Reyes' && g3?.id === 'U0OWNER' && g3.handle === 'tester', 'someone offered as you only by your whole name there: Dana Smith isn\'t offered Dana Reyes; Dana Reyes is, as @dana', { g1, g2, g3 })
+    ok(await shown(p, '[data-setting="bots-chat-you"] .btn.primary:has-text("Yes")', 15000) && /Is this you: Tester \(@tester\)\?/.test(await p.locator('[data-setting="bots-chat-you"]').innerText()), 'you in Slack: is this you, Tester (@tester)?', await p.locator('[data-setting="bots-chat-you"]').innerText().catch(() => ''))
     await p.locator('[data-setting="bots-chat-you"] .btn.primary', { hasText: 'Yes' }).click()
     ok(await until(async () => (await kit.api(`/connections/${c.id}`)).owner?.id === 'U0OWNER', 8000), 'one click: you there')
     ok(await shown(p, '[data-setting="bots-chat-live"]', 20000) && /Pricing Desk is live in #launch/.test(await p.locator('[data-setting="bots-chat-live"]').innerText()), 'it ends live in #launch, the channel it was asked for', await p.locator('[data-setting="bots-chat-connect"]').innerText().catch(() => ''))
@@ -236,11 +247,18 @@ try {
     const hi = await until(async () => (await slack.state()).posted.find((m) => /^Hi, I'm Pricing Desk/.test(m.text || '')), 10000)
     ok(hi?.channel === 'C0LAUNCH' && /Ask me with @tester_bot Pricing Desk: your question/.test(hi.text) && await shown(p, '.cf-sent'), 'Send a test message: it says hello in #launch, as itself, with how to ask it', hi)
     ok(events(id).some((e) => e.type === 'hello' && e.channel?.name === 'launch'), 'in its record')
-    // Only a channel it's in, and only its own words.
+    // Once a minute in a channel at most, never where it's muted; only a channel it's in, and only
+    // its own words.
+    const again = await kit.api(`/bots/${id}/hello`, { channel: 'C0LAUNCH' }).then(() => null, (e) => e)
+    ok(again?.status === 429 && /said hello in #launch a moment ago: once a minute at most/.test(again.message) && (await slack.state()).posted.filter((m) => /^Hi, I'm Pricing Desk/.test(m.text || '')).length === 1, 'a second hello in #launch straight away: refused, saying why', again?.message)
+    await kit.api(`/bots/${id}/settings`, { muted: [{ id: 'C0PRIV', name: 'secret-project' }] })
+    const muted = await kit.api(`/bots/${id}/hello`, { channel: 'C0PRIV' }).then(() => null, (e) => e)
+    ok(muted?.status === 409 && /muted in #secret-project/.test(muted.message) && !(await slack.state()).posted.some((m) => m.channel === 'C0PRIV' && /^Hi, I'm/.test(m.text || '')), 'where it\'s muted: refused, saying so', muted?.message)
+    await kit.api(`/bots/${id}/settings`, { muted: [] })
     await kit.api(`/bots/${id}/hello`, { channel: 'C0NOPE', text: 'Say this instead' }).then(() => ok(false, 'a channel it isn\'t in refused'), (e) => ok(e.status === 409 && /isn't in that channel/.test(e.message), 'a channel it isn\'t in: refused', e.message))
     const n = (await slack.state()).posted.filter((m) => /Say this instead/.test(m.text || '')).length
-    await kit.api(`/bots/${id}/hello`, { channel: 'C0LAUNCH', text: 'Say this instead' })
-    ok(!n && !(await slack.state()).posted.some((m) => /Say this instead/.test(m.text || '')), 'words sent with it are never said: only its own')
+    await kit.api(`/bots/${id}/hello`, { channel: 'C0PRIV', text: 'Say this instead' })
+    ok(!n && !(await slack.state()).posted.some((m) => /Say this instead/.test(m.text || '')) && (await slack.state()).posted.some((m) => m.channel === 'C0PRIV' && /^Hi, I'm Pricing Desk/.test(m.text || '')), 'words sent with it are never said: only its own', (await slack.state()).posted.filter((m) => m.channel === 'C0PRIV'))
     ok(await until(async () => (await assist(id)).messages.some((m) => m.kind === 'tick' && m.vars?.step === 'connected'), 15000), 'the chat says so by itself', (await assist(id)).messages.map((m) => m.kind || m.who))
     const s = await until(async () => { const x = await assist(id); return x.change?.found ? x : null }, 15000)
     ok(s && s.change.lines.some((l) => l.key === 'people' && l.after.includes('Dana') && l.after.includes('Sam')) && s.messages.some((m) => m.kind === 'in' && m.vars.channels.includes('launch')), 'once connected: Dana and Sam found, offered to add; it\'s in #launch', s)
@@ -289,11 +307,41 @@ try {
     let s = await assist(nk)
     ok(s.proposal?.platform === 'slack' && s.proposal.who === 'named' && !s.proposal.people.length && s.proposal.edits === false, 'the picks hold over the words: Slack, only you; and it only reads until editing is asked for', s.proposal)
     ok(/also picked: it answers in Slack.*only they may ask it/.test(model.asked(/Known folders/).at(-1) || ''), 'and AI Assist is told them')
+    // And on every turn after: AI Assist's words never change a pick; only your own hand on the card.
+    s = await kit.api(`/bots/${nk}/assist`, { text: 'Let Dana ask it too, and anyone in #launch, on Discord' })
+    ok(s.proposal.platform === 'slack' && s.proposal.who === 'named' && !s.proposal.people.length && s.messages.some((m) => m.kind === 'held'), 'a second turn: the picks still hold (Slack, only you), and the chat says so', { proposal: s.proposal, kinds: s.messages.map((m) => m.kind || m.who) })
+    s = await kit.api(`/bots/${nk}/assist`, { proposal: { platform: 'discord' } }, 'PATCH')
+    await kit.api(`/bots/${nk}/assist`, { text: 'Answer in Teams instead' })
+    s = await assist(nk)
+    ok(s.proposal.platform === 'discord', 'changed on the card by you: that\'s the pick from then on, held as the first was', s.proposal.platform)
+    s = await kit.api(`/bots/${nk}/assist`, { proposal: { platform: 'slack' } }, 'PATCH')
+    // People only as you name them: one AI Assist came up with by itself, left out and said.
+    const people = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'botsetup.js')).href)}).then((m) => { const r = m.sanitize({ name: 'X', people: ['Dana', 'Mallory', 'sam'] }, { ctx: { folders: [], mcp: [], answerers: [], templates: [] }, words: 'A bot for Dana and Sam' }); console.log(JSON.stringify({ people: r.proposal.people, left: r.left.people })) })`], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data } })
+    const named = (() => { try { return JSON.parse(people.stdout) } catch { return null } })()
+    ok(named?.people.join() === 'Dana,sam' && named.left.join() === 'Mallory', 'people AI Assist names: only those in your words, any other left out and said', named || people.stderr)
+    // A token typed into the card: refused, never kept in its chat.
+    // (A made-up Slack token, put together here so it's no token in the code.)
+    const tok = ['xoxb', '1111111111', '2222222222', 'abcdefghijkl'].join('-')
+    const typed = await kit.api(`/bots/${nk}/assist`, { proposal: { instructions: `# Notes Keeper\n\n${tok}\n` } }, 'PATCH').then(() => null, (e) => e)
+    ok(typed?.status === 400 && typed.j?.code === 'token' && !fs.readFileSync(path.join(kit.data, 'bots', nk, 'setup.json'), 'utf8').includes(tok), 'a token typed into the card: refused, and not kept in its chat', typed?.j)
     s = await kit.api(`/bots/${nk}/assist`, { proposal: { edits: true } }, 'PATCH')
     ok(s.proposal.edits === true, 'Edit files in its folders, changed in place')
-    const made = await kit.api(`/bots/${nk}/create`, {})
+    // Create: only by you, in the app (or on a phone it keeps); from a program, refused, nothing made.
+    const prog = await kit.api(`/bots/${nk}/create`, {}).then(() => null, (e) => e)
+    ok(prog?.status === 403 && prog.j?.code === 'person' && /^Only you can make a bot from its draft: in the Bridge AI app on /.test(prog.j?.error || '') && (await botOf(nk)).draft, 'Create from a program: refused, saying where, still a draft', prog?.j)
+    const made = await kit.app(`/bots/${nk}/create`, {})
     ok(made.settings.changes === 'edit' && fwds(made.settings.writesTo).join() === '~/docs' && fwds(made.settings.readsFrom).join() === '~/docs', 'made editing files only in the folders it reads', made.settings)
     ok(made.connections?.slack?.shared && made.connected, 'reached through the Slack connection already set up: connected at once', made.connections)
+    const sc = await kit.api(`/connections/${made.connections.slack.id}`)
+    ok([...(sc.only || [])].sort().join() === [id, nk].sort().join(), 'made for those bots only: the first and this one, made after it', sc.only)
+    // A bot made otherwise (Settings' New Bot, an import) isn't reached through it until you say so.
+    const side = await kit.api('/bots', { name: 'Side Desk' })
+    ok(!(await botOf(side.id)).connections?.slack && (await kit.api(`/connections/${sc.id}`)).joiners.some((j) => j.id === side.id), 'a bot made otherwise: not reached through it, listed as one it would reach', (await botOf(side.id)).connections)
+    const moved = await kit.api(`/bots/${side.id}/move`, { platform: 'slack' }).then(() => null, (e) => e)
+    ok(moved?.status === 403 && moved.j?.code === 'person' && !(await botOf(side.id)).connections?.slack, 'reached through it, asked by a program: refused', moved?.j)
+    const m3 = await kit.app(`/bots/${side.id}/move`, { platform: 'slack' })
+    ok(m3.connections?.slack?.id === sc.id && (await kit.api(`/connections/${sc.id}`)).only.includes(side.id), 'asked in the app: reached through it, your other bots as they were', m3.connections)
+    await kit.api(`/bots/${side.id}`, null, 'DELETE')
     const msgs = (await assist(nk)).messages
     ok(msgs.some((m) => m.kind === 'created' && m.vars.via?.shared && m.vars.via.setUp !== false), 'the chat says there\'s nothing to set up there', msgs.map((m) => m.kind || m.who))
     // Its page (from its row in the sidebar), its chat opened: it ends at once with it live, the
@@ -309,7 +357,7 @@ try {
     // only, the chat saying why, rather than nothing made.
     const r2 = await kit.api('/bots/assist', { text: 'A bot called Plain Reader for ~/docs' })
     await kit.api(`/bots/${r2.bot.id}/assist`, { proposal: { edits: true, answerers: ['model:openai:gpt-5'] } }, 'PATCH')
-    const m2 = await kit.api(`/bots/${r2.bot.id}/create`, {})
+    const m2 = await kit.app(`/bots/${r2.bot.id}/create`, {})
     ok(m2.settings.changes === 'none' && !m2.settings.writesTo.length && (await assist(r2.bot.id)).messages.some((m) => m.kind === 'no-edits'), 'editing asked for with only a model to answer: made reading only, saying why', m2.settings)
     await kit.api(`/bots/${r2.bot.id}`, null, 'DELETE')
   })
@@ -506,7 +554,7 @@ try {
     await kit.api(`/bots/${fb.id}/settings`, { answerers: ['agent:claude'], fallback: true, askers: [{ id: 'U0DANA', name: 'Dana' }] })
     await kit.api(`/bots/${fb.id}/settings`, { changes: 'suggest' })
     await kit.api(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5'] })
-    await kit.api(`/bots/${fb.id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    await kit.app(`/bots/${fb.id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
     await connected(fb.id)
     await slack.ask({ user: 'U0DANA', text: '<@UBOT2> please make the Team plan $15 [change]' })
     const d = await until(async () => (await kit.api('/needs-you')).slack?.find((y) => /Team plan \$15/.test(y.text) && y.state === 'draft'), 30000)
@@ -573,6 +621,12 @@ try {
     await openSettings(p, 'bots', '.modal.settings [data-setting="bots-on"]')
     await p.locator('.modal.settings button', { hasText: 'New bot' }).click()
     ok(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bp-new [data-setting="bots-chat"]').isVisible(), 8000), 'and New bot opens the chat')
+    // Turned off elsewhere (another window, a phone): this window drops Bots from its sidebar at once,
+    // as it does any feature, without waiting for its next look; and shows it again when it's on.
+    await kit.api('/settings', { bots: { on: false } }, 'PATCH')
+    ok(await until(async () => !(await p.locator('[data-setting="rail-bots"]').count()), 4000, 100), 'Bots turned off elsewhere: gone from this window\'s sidebar at once')
+    await kit.api('/settings', { bots: { on: true } }, 'PATCH')
+    ok(await until(async () => (await p.locator('[data-setting="rail-bots"] .rail-nav-btn').count()) > 0, 4000, 100), 'and back at once when it\'s on again')
   })
   ok(errors.length === 0, 'no page errors', errors)
   await ctx.close()
@@ -580,7 +634,7 @@ try {
   // ---------- Light and dark, a computer and a phone ----------
   for (const [mode, phone] of [['dark', false], ['light', true], ['dark', true]]) {
     await part(`${mode}${phone ? ', a phone' : ''}`, async () => {
-      const x = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
+      const x = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       const label = `${mode}${phone ? ', a phone' : ''}`
       if (!phone) {
         await openBot(x.p, 'Pricing Desk')

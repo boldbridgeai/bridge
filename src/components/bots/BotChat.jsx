@@ -47,7 +47,8 @@ function noteOf(m) {
     case 'no-edits': return t('It\'s made reading only: {why}. Add Claude Code under What Answers, then say "let it edit files".', { why: v.why || '' })
     case 'failed': return t('AI Assist couldn\'t answer: {why}', { why: v.why || '' })
     case 'unreadable': return t('AI Assist\'s answer couldn\'t be read as a bot. Say it again in other words, or set it up with the form.')
-    case 'left': return [v.folders?.length ? t('Left out {folders}: not among the folders Bridge AI knows. Add a folder by its path if you meant one.', { folders: names(v.folders) }) : null, v.mcp?.length ? t('Left out {servers}: not among your MCP servers in Claude Code.', { servers: names(v.mcp) }) : null].filter(Boolean).join(' ')
+    case 'left': return [v.folders?.length ? t('Left out {folders}: not among the folders Bridge AI knows. Add a folder by its path if you meant one.', { folders: names(v.folders) }) : null, v.mcp?.length ? t('Left out {servers}: not among your MCP servers in Claude Code.', { servers: names(v.mcp) }) : null, v.people?.length ? t('Left out {names}: you didn\'t name them. Add someone who may ask yourself, under Who May Ask.', { names: names(v.people) }) : null].filter(Boolean).join(' ')
+    case 'held': return v.draft ? t('Where it answers and who may ask stay as you picked them: change them on the card, under Answers In and Who May Ask.') : t('Where it answers and who may ask stay as they are: change them in its Settings.')
     case 'chief': return t('The Chief of Staff drafted this from what you asked it for. Look it over, change what you like, and Create.')
     case 'reach': return t('It\'s reached through {name}, your {platform} connection, so there\'s nothing to set up there. The channels it answers in are under More Options.', { name: v.name, platform: platName(v.platform) })
     case 'created': {
@@ -55,10 +56,10 @@ function noteOf(m) {
       const found = v.found?.people?.length || v.found?.channels?.length ? ` ${t('Found {names} there already.', { names: [...(v.found.people || []), ...(v.found.channels || []).map((c) => `#${c}`)].join(', ') })}` : ''
       // (Made before connections: its own app's steps, as then.)
       if (!('via' in v)) return `${t('{bot} is made. Next, connect it to {platform}: the steps are below, each ticked as it\'s done.', { bot: v.bot, platform: platName(v.platform) })}${later}`
-      if (v.via?.shared && v.via.setUp === false) return `${t('{bot} is made. Next, connect {platform}: a few steps below, once for all your bots.', { bot: v.bot, platform: platName(v.platform) })}${later}`
+      if (v.via?.shared && v.via.setUp === false) return `${t('{bot} is made. Next, connect {platform}: a few steps below, once. The bots you make after it are reached through it too.', { bot: v.bot, platform: platName(v.platform) })}${later}`
       if (v.via?.shared) return `${t('{bot} is made, and reached through {name} in {platform}: nothing to set up there.', { bot: v.bot, name: v.via.name, platform: platName(v.platform) })} ${v.via.command ? t('Ask it with “{bot}: …” after @{name}, or {command}.', { bot: v.bot, name: v.via.name, command: v.via.command }) : t('Ask it with “{bot}: …” after @{name}.', { bot: v.bot, name: v.via.name })}${found}${v.via.connected ? '' : later}`
       if (v.via?.own) return `${t('{bot} is made, with an app of its own on {platform}: the steps are below, each ticked as it\'s done.', { bot: v.bot, platform: platName(v.platform) })}${later}`
-      return `${t('{bot} is made. To reach it on {platform}, make your shared connection there: once, for all your bots. It\'s below, with the steps.', { bot: v.bot, platform: platName(v.platform) })}${later}`
+      return `${t('{bot} is made. To reach it on {platform}, make your shared connection there, once: the bots you make after it are reached through it too. It\'s below, with the steps.', { bot: v.bot, platform: platName(v.platform) })}${later}`
     }
     case 'tick':
       if (v.step === 'app') return t('Its app\'s tokens are in.')
@@ -264,7 +265,7 @@ function ProposalCard({ p, options, onEdit, onCreate, onDiscard, busy, error }) 
         <label className="st-check"><input type="checkbox" checked={!!p.edits} onChange={(e) => onEdit({ edits: e.target.checked })} /><span><b className="small">{t('Edit files in its folders')}</b> <span className="muted small">{t('Your changes at once, with Undo; anyone else\'s wait for your OK; a push or pull request always waits for you.')}</span></span></label>
         <label className="st-check"><input type="checkbox" checked={!!p.auto} onChange={(e) => onEdit({ auto: e.target.checked })} /><span><b className="small">{t('Answer without asking')}</b> <span className="muted small">{t('Off: an answer to anyone but you waits for you to send it.')}</span></span></label>
       </Line>
-      <Line k="where" label={t('Answers In')} value={p.own ? t('{platform}, with an app of its own', { platform: plat }) : via ? t('{platform}, through {name}', { platform: plat, name: p.platform === 'teams' ? via.name : `@${via.name}` }) : t('{platform}: you connect it next, once for all your bots', { platform: plat })} open={open === 'where'} onOpen={() => toggle('where')}>
+      <Line k="where" label={t('Answers In')} value={p.own ? t('{platform}, with an app of its own', { platform: plat }) : via ? t('{platform}, through {name}', { platform: plat, name: p.platform === 'teams' ? via.name : `@${via.name}` }) : t('{platform}: you connect it next, once, for it and the bots you make after it', { platform: plat })} open={open === 'where'} onOpen={() => toggle('where')}>
         <div className="seg" role="radiogroup" aria-label={t('Answers In')}>
           {PLATFORMS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={p.platform === k} className={p.platform === k ? 'on' : ''} onClick={() => onEdit({ platform: k })}>{label}</button>)}
         </div>

@@ -110,7 +110,7 @@ function objectIn(text) {
 export function sanitize(raw, { ctx, words = '', base = null } = {}) {
   const b = raw && typeof raw === 'object' ? raw : {}
   const was = base || {}
-  const left = { folders: [], mcp: [], answerers: [] }
+  const left = { folders: [], mcp: [], answerers: [], people: [] }
   const has = (k) => Object.hasOwn(b, k) && b[k] != null
   const byPath = new Map(ctx.folders.map((f) => [keyOf(f.path), f]))
   const said = String(words)
@@ -130,7 +130,13 @@ export function sanitize(raw, { ctx, words = '', base = null } = {}) {
   const limits = has('limits') ? store.limitsOf({ ...(was.limits || store.LIMITS), ...b.limits }) : was.limits || { ...store.LIMITS }
   const can = (ctx.answerers || []).map((a) => a.id)
   if (has('answerers') && Array.isArray(b.answerers)) left.answerers.push(...b.answerers.map(String).filter((x) => !can.includes(x)))
-  const people = (has('people') && Array.isArray(b.people) ? b.people : was.people || []).map((x) => clean(typeof x === 'object' ? x?.name : x, 80)).filter(Boolean)
+  // (People only as you named them: each in your own words, or one it has already; a name AI Assist
+  // came up with by itself is left out and said, as a folder it made up is.)
+  const peopleWant = (has('people') && Array.isArray(b.people) ? b.people : was.people || []).map((x) => clean(typeof x === 'object' ? x?.name : x, 80)).filter(Boolean)
+  const saidLow = ` ${said.toLowerCase().replace(/[^\p{L}\p{N}@._-]+/gu, ' ')} `
+  const namedBy = (n) => (was.people || []).some((x) => String(x).toLowerCase() === n.toLowerCase()) || saidLow.includes(` ${n.toLowerCase().replace(/[^\p{L}\p{N}@._-]+/gu, ' ').trim()} `)
+  const people = peopleWant.filter(namedBy)
+  left.people.push(...peopleWant.filter((n) => !namedBy(n)))
   const channels = (has('channels') && Array.isArray(b.channels) ? b.channels : was.channels || []).map((c) => (typeof c === 'string' ? { name: c } : c)).map((c) => ({ name: clean(c?.name, 80).replace(/^#/, '').toLowerCase(), listen: c?.listen === true })).filter((c) => c.name)
   const defaults = (has('defaults') && Array.isArray(b.defaults) ? b.defaults : was.defaults || []).map((c) => clean(typeof c === 'object' ? c?.name : c, 80).replace(/^#/, '').toLowerCase()).filter(Boolean)
   // (Where it answers, not said: as it was, else the first platform with a shared connection.)
@@ -244,11 +250,13 @@ export function patchOf(p, { bot = null, known = null } = {}) {
 // A bot from your words without a model: a name from the first word that says something ("Pricing
 // Bot"), and the folders named, as Bridge AI knows them (by name) or as
 // paths (~/docs). The rest is a bot's defaults; the chat says it's a guess to look over.
-const PLAIN = /^(the|and|for|from|with|that|this|answers?|helps?|about|questions?|bot|my|our|a|an|in|on|to|of|it|its|who|what|where|when|people|anyone|team)$/i
+const PLAIN = /^(the|and|for|from|with|that|this|answers?|helps?|about|questions?|bot|my|our|a|an|in|on|to|of|it|its|who|what|where|when|people|anyone|team|called|named)$/i
 export function guess(words, ctx) {
   const said = String(words || '')
   const w = said.replace(/~\/[^\s,]*/g, ' ').replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim().split(/\s+/).filter((x) => x.length > 2 && !PLAIN.test(x))
-  const name = w.length ? `${w[0].charAt(0).toLocaleUpperCase()}${w[0].slice(1)} Bot`.slice(0, store.NAME_MAX) : 'New Bot'
+  // (A name said outright, "called Tally" or "named Price Desk": that one, as written.)
+  const named = (/\b(?:called|named)\s+"?(\p{Lu}[\p{L}\p{N}-]*(?:\s+\p{Lu}[\p{L}\p{N}-]*){0,3})/u.exec(said) || [])[1]
+  const name = named ? named.slice(0, store.NAME_MAX) : w.length ? `${w[0].charAt(0).toLocaleUpperCase()}${w[0].slice(1)} Bot`.slice(0, store.NAME_MAX) : 'New Bot'
   const low = said.toLowerCase()
   const known = (ctx.folders || []).filter((f) => f.name.length > 2 && new RegExp(`\\b${f.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(low)).map((f) => f.path)
   const paths = [...said.matchAll(/(~\/[\w./-]*\w|~(?=[\s,.]|$))/g)].map((m) => m[1])
@@ -257,6 +265,9 @@ export function guess(words, ctx) {
 
 // A token pasted as words (Slack's, Discord's bot token, a key): refused before it's kept or sent.
 const TOKEN = /\b(xox[abposr]-[\w-]{8,}|xapp-[\w-]{8,}|sk-[\w-]{16,}|[MNO][\w-]{23,25}\.[\w-]{6}\.[\w-]{27,})\b/
+// Every piece of text in what was sent (a card's fields, however deep), as typed: a token at the start
+// of a line is a token, which a JSON copy (its \n before it) would hide.
+const stringsOf = (x, depth = 0) => (depth > 6 ? [] : typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap((y) => stringsOf(y, depth + 1)) : x && typeof x === 'object' ? Object.values(x).flatMap((y) => stringsOf(y, depth + 1)) : [])
 const noTokens = (text) => { if (TOKEN.test(text)) throw Object.assign(new Error('That looks like a token. Paste it in its own field in the steps, where it\'s checked and kept on this computer: it isn\'t sent to AI Assist, nor kept in the chat.'), { status: 400, code: 'token' }) }
 
 // A proposal held to the opening question's picks: where it answers, and who may ask (only you: the
@@ -283,7 +294,7 @@ export function makeBotSetup({ ask, context, you = () => 'the owner' }) {
     if (!o || typeof o.bot !== 'object' || !o.bot) { note(s, 'unreadable', {}); return null }
     const { proposal, left } = sanitize(o.bot, { ctx, words: [...s.messages.filter((m) => m.who === 'you').map((m) => m.text), words].join('\n'), base: current })
     if (o.say) say(s, { who: 'assist', text: clean(o.say, 1200) })
-    if (left.folders.length || left.mcp.length || left.answerers.length) note(s, 'left', { folders: left.folders, mcp: left.mcp, answerers: left.answerers })
+    if (left.folders.length || left.mcp.length || left.answerers.length || left.people.length) note(s, 'left', { folders: left.folders, mcp: left.mcp, answerers: left.answerers, people: left.people })
     return proposal
   }
   return {
@@ -308,6 +319,9 @@ export function makeBotSetup({ ask, context, you = () => 'the owner' }) {
       const ctx = await context()
       const guessed = p ? null : guess(text, ctx)
       if (bare) s.messages.at(-1).kind = 'no-model-draft'
+      // (The picks, kept: they hold over every turn after this one too, until you change one on the
+      // card yourself.)
+      s.picked = pick
       const b = store.createDraft({ name: name || p?.name || guessed.name, from })
       s.proposal = p ? { ...p, name: b.name } : heldTo({ ...sanitize({ folders: guessed.folders }, { ctx, words: text }).proposal, name: b.name, description: clean(text, store.DESCRIPTION_MAX) }, pick)
       s.platform = s.proposal.platform
@@ -324,13 +338,24 @@ export function makeBotSetup({ ask, context, you = () => 'the owner' }) {
       if (!text) throw Object.assign(new Error('Say what to change'), { status: 400 })
       noTokens(text)
       const s = say(read(bot.id), { who: 'you', text })
+      // (What AI Assist proposes is held to the picks, as the first turn's was: where it answers and
+      // who may ask change only on the card, or in Settings, by your own hand. Said when it tried.)
+      // (A made bot: who may ask and where it answers as it has them now, changed in its Settings.)
+      const hold = (p, live = null) => {
+        if (!p) return p
+        const before = { platform: p.platform, who: p.who, people: p.people.join() }
+        if (live) Object.assign(p, { platform: live.platform, who: live.who, people: [...live.people] })
+        else heldTo(p, s.picked || {})
+        if (before.platform !== p.platform || before.who !== p.who || before.people !== p.people.join()) note(s, 'held', { draft: !live })
+        return p
+      }
       if (bot.draft) {
-        const p = await think(s, text, { current: s.proposal })
+        const p = hold(await think(s, text, { current: s.proposal, picked: s.picked || {} }))
         if (p) { s.proposal = { ...p, name: p.name === s.proposal?.name ? p.name : store.freeName(p.name, bot.id) }; s.platform = p.platform }
         return save(bot.id, s)
       }
       const was = proposalOf(bot, { instructions, platform: s.platform, own, defaults })
-      const p = await think(s, text, { current: was, live: true })
+      const p = hold(await think(s, text, { current: was, live: true }), was)
       if (p) {
         const lines = linesOf(was, p)
         if (lines.length) s.change = { id: crypto.randomUUID().slice(0, 8), at: now(), lines, proposal: p }
@@ -341,13 +366,18 @@ export function makeBotSetup({ ask, context, you = () => 'the owner' }) {
     // Your changes to a draft's card, made in place: checked as AI Assist's are.
     async edit(bot, fields) {
       if (!bot.draft) throw Object.assign(new Error('It\'s made: change it in Set Up, or say what to change'), { status: 409 })
+      // (A token typed into the card, its instructions say: refused, as one said in the chat is, so
+      // it's never kept in the chat's file nor sent to AI Assist.)
+      noTokens(stringsOf(fields).join('\n'))
       const s = read(bot.id)
-      // (A folder you typed on the card is yours, as one you said would be.)
-      const words = [...s.messages.filter((m) => m.who === 'you').map((m) => m.text), ...(Array.isArray(fields?.folders) ? fields.folders.map(String) : [])].join('\n')
+      // (A folder or a person you typed on the card is yours, as one you said would be.)
+      const words = [...s.messages.filter((m) => m.who === 'you').map((m) => m.text), ...(Array.isArray(fields?.folders) ? fields.folders.map(String) : []), ...(Array.isArray(fields?.people) ? fields.people.map(String) : [])].join('\n')
       const { proposal } = sanitize({ ...(s.proposal || {}), ...(fields || {}) }, { ctx: await context(), words, base: s.proposal })
       proposal.name = proposal.name === s.proposal?.name ? proposal.name : store.freeName(proposal.name, bot.id)
       s.proposal = proposal
       s.platform = proposal.platform
+      // (Where it answers or who may ask, changed on the card by you: the picks are that now.)
+      if (fields && ('platform' in fields || 'who' in fields || 'people' in fields)) s.picked = { ...(s.picked || {}), ...('platform' in fields ? { platform: proposal.platform } : {}), ...('who' in fields || 'people' in fields ? { who: proposal.who === 'channels' ? 'channels' : proposal.people.length ? 'named' : 'me' } : {}) }
       return save(bot.id, s)
     },
     read,

@@ -42,6 +42,9 @@
 .bh-share.strong > span { color: var(--ink); }
 .bh-share .st-row { flex-wrap: wrap; }
 .bh-share-sure { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); background: var(--pane); }
+.cn-joiners { flex-basis: 100%; display: grid; gap: 4px; min-width: 0; }
+.cn-joiners ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.cn-joiners li { overflow-wrap: anywhere; }
 .bh-setup { display: grid; gap: 8px; min-width: 0; }
 .bh-setup .st-sec { padding-left: 0; padding-right: 0; }
 .bh-test { display: grid; gap: 8px; min-width: 0; }

@@ -216,8 +216,9 @@ try {
   for (const f of [inputs, `${inputs}.local`, pushed]) fs.rmSync(f, { force: true })
   let keys = null
   const studio = await startKit('screen-use-studio', {
-    // (A meeting's video kept whatever this computer has free: a meeting deleted, below.)
-    config: { remoteScreen: { on: true }, meetings: { videoKeepFreeGB: 0 } },
+    // (A meeting's video kept whatever this computer has free: a meeting deleted, below. Bots off, to
+    // be turned back on while an agent has the screen.)
+    config: { remoteScreen: { on: true }, meetings: { videoKeepFreeGB: 0 }, bots: { on: false } },
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
@@ -463,6 +464,10 @@ try {
     ok(prog.status === 403 && /Do this in the Bridge AI app on Studio itself/.test(prog.message), 'the Remote Access Password set by a program here with Bridge AI\'s key (not the app\'s window): refused', prog.message)
     const pair = await studio.api('/relay/pair', {}).catch((e) => e)
     const beta = await studio.api('/settings', { trials: { 'meeting-board': true } }, 'PATCH').catch((e) => e)
+    // Bots, out of Beta Features: turned back on by its switch, or by its old Beta one, waits the same.
+    const bots = await studio.api('/settings', { bots: { on: true } }, 'PATCH').catch((e) => e)
+    const botsBeta = await studio.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH').catch((e) => e)
+    ok([bots, botsBeta].every((r) => r instanceof Error && /An agent is using Studio's screen/.test(r.message || '')) && (await studio.api('/config')).features?.bots === false, 'Bots turned back on, by its switch or its old Beta one: waits for someone there too', [bots.message, botsBeta.message])
     ok(/An agent is using Studio's screen/.test(pair.message || '') && /An agent is using Studio's screen/.test(beta.message || ''), 'while an agent has the screen, with nobody at Studio lately: pairing a phone and turning on a Beta Feature wait for someone there', [pair.message, beta.message])
     // What it could click or type to have its own way: an answer to what an agent waits on, or its
     // modes cycled toward asking for nothing (shift+tab), however it's typed in.
