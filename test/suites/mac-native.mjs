@@ -383,7 +383,9 @@ try {
 
     await part('Quick Actions: turned off, and while Bridge AI was closed', async () => {
       // A note left while Bridge AI was closed: taken as it starts.
-      const keyBefore = keyNow()
+      // (Once the Quick Actions turned on just before are all made: the key they were made with.)
+      let keyBefore = null
+      await until(async () => { const k = keyNow(); await sleep(400); if (k && k === keyNow() && scriptOf('Pictures to PDF').includes(k)) keyBefore = k; return keyBefore }, 8000, 100)
       await kit.restart(async () => { note('9-left.ask', 'pdf-compress', [D('Report.pdf')], keyBefore) })
       ok(!!(await until(async () => (await jobsOf()).find((x) => x.door === 'finder' && x.tool === 'pdf-compress'), 15000)) && !fs.existsSync(path.join(kit.data, 'finder', '9-left.ask')), 'a note left while Bridge AI was closed: taken as it starts')
       ok(fs.existsSync(bundle('Compress PDF')) && keyNow() !== keyBefore && scriptOf('Compress PDF').includes(keyNow()), 'made again as Bridge AI starts, with a new key')
