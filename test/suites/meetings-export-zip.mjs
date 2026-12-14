@@ -450,7 +450,7 @@ try {
     const parts = await dlg.locator('.mt-x-row').evaluateAll((els) => els.map((e) => e.dataset.part))
     ok(pkg === 'doc' && parts.join() === 'summary,transcript,notes', 'one meeting: one document to start with, and only what a document holds', { pkg, parts })
     const smartLine = await dlg.locator('.mt-x-smart').innerText().catch(() => '')
-    ok(/^1 meeting has no smart summary yet\. It's written first, with gpt-5\.$/.test(smartLine.trim()), 'its Smart Summary missing: said, with the model, before it starts', smartLine)
+    ok(/^1 meeting has no Smart Summary yet\. It's written first, with gpt-5\.$/.test(smartLine.trim()), 'its Smart Summary missing: said, with the model, before it starts', smartLine)
     await dlg.locator('.mt-x-go').click()
     const saved = await said(/^Saved to .*\.docx/, 90000)
     const want = `${W1.title} (${W1.at.getDate()} ${MON[W1.at.getMonth()]} ${W1.at.getFullYear()}).docx`

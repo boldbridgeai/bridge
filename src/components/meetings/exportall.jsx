@@ -25,7 +25,7 @@ import { makeExportMany, keepExportMany, studioExportMany, leftOut, tilde, revea
 // change; too big for the room on the disk, it says so and saves nothing.
 //   Smart Summaries missing are written first: it says how many and with which model before you
 // start, or that none can be and their own summaries go in instead.
-//   How it's going by step and meeting ("Writing smart summaries 2 of 3", "Adding videos 1.2 of 3.4
+//   How it's going by step and meeting ("Writing Smart Summaries 2 of 3", "Adding videos 1.2 of 3.4
 // GB"); Cancel stops at once and nothing half-made is left. Then what was saved and where, with Show
 // in Finder and Open, and anything left out.
 //   On a phone: the same choices; the zip is made on the computer, then comes to the phone's share
@@ -168,11 +168,11 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
       if (signal.aborted) { stopIt(); throw Object.assign(new Error('Stopped'), { name: 'AbortError' }) }
       await new Promise((r) => setTimeout(r, 500))
       try { await api(`${base}${query}`); return [] } catch (e) {
-        if (e.status !== 404) return [t("The smart summary couldn't be written ({error}), so each meeting's own summary went in.", { error: e.message })]
+        if (e.status !== 404) return [t("The Smart Summary couldn't be written ({error}), so each meeting's own summary went in.", { error: e.message })]
         const w = e.data?.working
         const failed = e.data?.failed?.message || e.data?.error?.message
         if (w) onStep(w.step === 'writing' ? { step: 'combined' } : { step: 'smart', i: Math.min((w.done || 0) + 1, w.of || 1), n: w.of || 1 })
-        else if (failed) return [t("The smart summary couldn't be written ({error}), so each meeting's own summary went in.", { error: failed })]
+        else if (failed) return [t("The Smart Summary couldn't be written ({error}), so each meeting's own summary went in.", { error: failed })]
         else if (tries > 6) return []
       }
     }
@@ -264,7 +264,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
     : j.step === 'meeting' ? t('Meeting {i} of {n}: {title}', { i: j.done + 1, n: j.total, title: ms[j.done]?.title || '' })
       : j.step === 'writing' ? (what === 'pdf' ? t('Writing the PDF…') : t('Writing the Word file…'))
         : t('Saving…'))
-  const zipWords = (j) => (j.step === 'smart' ? t('Writing smart summaries {i} of {n}', { i: j.i, n: j.n })
+  const zipWords = (j) => (j.step === 'smart' ? t('Writing Smart Summaries {i} of {n}', { i: j.i, n: j.n })
     : j.step === 'combined' ? t('Writing the combined summary…')
       : j.step === 'docs' ? (j.i ? t('Writing documents: meeting {i} of {n}', { i: j.i, n: j.n }) : t('Writing the combined summary…'))
         : j.step === 'pictures' ? t('Adding screenshots and pictures: meeting {i} of {n}', { i: j.i, n: j.n })
@@ -277,7 +277,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
 
   const label = (k) => ({
     combined: [t('Combined summary'), t('Across all {n} meetings, at the top', { n })],
-    summary: [t('Smart summary'), n === 1 ? null : t('One for each meeting')],
+    summary: [t('Smart Summary'), n === 1 ? null : t('One for each meeting')],
     transcript: [t('Transcript'), t('With screenshots where they were taken')],
     notes: [t('Your notes'), null],
     pictures: [t('Screenshots and pictures as files'), (() => { const p = sum(ms, (m) => m.screenshots.n + m.pictures.n); return p === 1 ? t('{n} picture', { n: p }) : t('{n} pictures', { n: p }) })()],
@@ -288,9 +288,9 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   // The Smart Summaries written first, and with which model; or that none can be, and what goes in.
   const model = plan?.smart.model?.name
   const smartFor = (smartMissing > 0 || across) && (model
-    ? [smartMissing === 1 ? t("1 meeting has no smart summary yet. It's written first, with {model}.", { model }) : smartMissing > 1 ? t("{n} meetings have no smart summary yet. They're written first, with {model}.", { n: smartMissing, model }) : null,
+    ? [smartMissing === 1 ? t("1 meeting has no Smart Summary yet. It's written first, with {model}.", { model }) : smartMissing > 1 ? t("{n} meetings have no Smart Summary yet. They're written first, with {model}.", { n: smartMissing, model }) : null,
       across ? (smartMissing ? t('Then the combined summary across them.') : t('The combined summary is written first, with {model}.', { model })) : null].filter(Boolean).join(' ')
-    : t("No smart summary can be written now: there's no model for meeting notes. Each meeting's own summary goes in instead."))
+    : t("No Smart Summary can be written now: there's no model for meeting notes. Each meeting's own summary goes in instead."))
   const where = phone ? t('Made on your computer, then sent to this phone') : here ? tilde(plan?.where) : t('On your computer, in {path}', { path: tilde(plan?.where) })
 
   if (share?.zip) {
