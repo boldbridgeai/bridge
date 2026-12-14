@@ -74,13 +74,14 @@ export function SmartPreview({ markdown, pics = [], meeting = null, className = 
 
 // ---------- Edit ----------
 // Its pictures, while you change it, by their number in it ("![the caption](2)": no ids or files),
-// put back as they were with the caption you gave; one whose line you took out is out.
-const PIC = /!\[([^\]\n]*)\]\(pic:(p\d+)\)/g
+// put back as they were with the caption you gave; one whose line you took out is out. (Each
+// pattern takes at most a line's worth at each place: quick on anything pasted in.)
+const PIC = /!\[([^[\]\n]{0,300})\]\(pic:(p\d{1,3})\)/g
 function editable(md, pics) {
   const n = new Map(pics.map((p, i) => [p.id, i + 1]))
   return String(md || '').replace(PIC, (all, cap, id) => (n.has(id) ? `![${cap}](${n.get(id)})` : ''))
 }
-const fromEditable = (text, pics) => text.replace(/!\[([^\]\n]*)\]\((\d{1,3})\)/g, (all, cap, k) => { const p = pics[Number(k) - 1]; return p ? `![${cap}](pic:${p.id})` : '' })
+const fromEditable = (text, pics) => text.replace(/!\[([^[\]\n]{0,300})\]\((\d{1,3})\)/g, (all, cap, k) => { const p = pics[Number(k) - 1]; return p ? `![${cap}](pic:${p.id})` : '' })
 function Editor({ markdown, pics, onSave, onCancel, busy }) {
   const [text, setText] = useState(() => editable(markdown, pics))
   const box = useRef(null)

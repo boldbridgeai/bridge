@@ -507,7 +507,9 @@ app.use(aiConsent.phoneScope((req) => isPhone(req)))
 const gateOf = (re) => new RegExp(re.source, re.flags.includes('i') ? re.flags : `${re.flags}i`)
 app.use(async (req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || !aiConsent.fromPhone()) return next()
-  const at = `${req.method} ${req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path}`
+  let end = req.path.length
+  while (end > 1 && req.path[end - 1] === '/') end--
+  const at = `${req.method} ${req.path.slice(0, end)}`
   const found = PHONE_GATES.find(([re]) => gateOf(re).test(at))
   const gate = found && [gateOf(found[0]), found[1]]
   if (!gate) return next()

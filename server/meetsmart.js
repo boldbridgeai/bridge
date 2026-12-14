@@ -29,7 +29,7 @@ import { DATA, writeFileAtomic } from './paths.js'
 import * as meetings from './meetings.js'
 import { imageSize } from '../shared/imagesize.js'
 import { ofModel } from '../shared/aiproviders.js'
-import { smartNodes, meetingNodes, fromMarkdown, timelineNodes, picturesIn, prune } from '../shared/meetdoc.js'
+import { picturesIn, prune } from '../shared/meetdoc.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -129,57 +129,55 @@ function offered(m) {
 }
 const picLine = (p) => `${p.id} [${clock(p.t)}] ${p.kind === 'paste' ? 'a picture pasted into the notes' : 'the screen'}${p.note ? `; note: "${p.note}"` : ''}${p.text ? `; words on it: "${p.text}"` : ''}`
 
-// The pictures it put in, checked: one by an id it was given, once, MAX_PICS at most, each on a line
-// of its own with its caption (its own words, else your note, else when it was). Anything else
-// that looks like a picture or a file (another id, a path, a link to one) is taken out.
-// (Each part of the pattern has a most it takes, so text made to trip it, a long run of spaces or
-// of "![", costs no more than a line's worth at each place: it never holds the server.)
+// The pictures it put in, checked, and nothing else kept but its words (shared/meetdoc.js cleanSmart,
+// in a worker: marked takes a while on text made to be slow, which mustn't hold the server): a
+// picture only by an id it was given, once, MAX_PICS at most, with its caption; HTML kept as
+// escaped words, never as HTML; any other picture (from elsewhere, by reference, a path) its words;
+// link references taken out. -> { markdown, pics }
+// (PICTURE, bounded so text made to trip it costs no more than a line at each place: the pictures
+// taken out of what the model reads of each meeting's own, for one across them.)
 const PICTURE = /!\[([^[\]\n]{0,300})\]\(([^()\n]{0,400})\)/g
-const hrefOf = (inner) => inner.trim().replace(/^<([^>]*)>.*$/, '$1').split(/\s/)[0]
-// What's never kept in a Smart Summary, as written or as changed: HTML (a picture or anything else a
-// page could load from elsewhere; a link's text stays), a picture by reference ("![a][r]", "![a]")
-// and the references themselves ("[r]: https://…"), so only its own pictures, by id, are in it. In
-// one pass, each "<" looked at once, so it's as quick on text made to be slow.
-function sanitized(md) {
-  const s = String(md || '')
-  let out = ''
-  let i = 0
-  let gt = -1
-  for (const m of s.matchAll(/<(?=[a-zA-Z/!?])/g)) {
-    if (m.index < i) continue
-    if (/^<(https?:|mailto:)/i.test(s.slice(m.index, m.index + 9))) continue
-    if (gt < m.index) gt = s.indexOf('>', m.index)
-    if (gt < 0) break
-    out += s.slice(i, m.index)
-    i = gt + 1
-  }
-  out += s.slice(i)
-  return out
-    .replace(/^ {0,3}\[[^\]\n]{1,300}\]:[^\n]*$/gm, '')
-    .replace(/!\[([^[\]\n]{0,300})\](?:\[[^[\]\n]{0,300}\])?(?!\()/g, '$1')
-}
 export const EDIT_MOST = 100_000
-export function placePictures(md, all) {
-  const byId = new Map(all.map((p) => [p.id, p]))
-  const used = []
-  const out = sanitized(md).replace(PICTURE, (x, alt, inner) => {
-    const id = /^pic:(p\d{1,3})$/.exec(hrefOf(inner))?.[1]
-    const p = id && byId.get(id)
-    if (!p || used.some((u) => u.id === id) || used.length >= MAX_PICS) return ''
-    const caption = one(String(alt).replace(/[[\]]/g, ''), 160) || p.note || (p.kind === 'paste' ? `Picture at ${clock(p.t)}` : `The screen at ${clock(p.t)}`)
-    used.push({ id, cid: p.cid, file: p.file, t: p.t, v: p.v, caption })
-    return `\n\n![${caption}](pic:${id})\n\n`
-  })
-  return { markdown: out.replace(/\n{3,}/g, '\n\n').trim(), pics: used }
+export const placePictures = (md, all, { signal } = {}) => inWorker({ type: 'clean', md, all, most: MAX_PICS }, { signal })
+// A name or a title as words in Markdown: its own signs (a "<", "#", "[") never read as Markdown or HTML.
+const mdEsc = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().replace(/([\\`*_[\]<>#|!])/g, '\\$1')
+
+// The worker (meetdocxworker.js) a Smart Summary's words are cleaned in, its document made and its
+// Word file written: two at most at a time, the rest waiting their turn, so a burst of Word files
+// can't take the server's memory. signal: stops it, waiting or working (the worker ended at once).
+const WORKERS = 2
+let running = 0
+const waiting = []
+async function inWorker(task, { signal = null, transfer = [] } = {}) {
+  if (signal?.aborted) throw stopped()
+  if (running >= WORKERS) {
+    await new Promise((ok, no) => {
+      const turn = { ok, no }
+      waiting.push(turn)
+      signal?.addEventListener('abort', () => { const i = waiting.indexOf(turn); if (i >= 0) { waiting.splice(i, 1); no(stopped()) } }, { once: true })
+    })
+  }
+  running++
+  try {
+    return await new Promise((ok, no) => {
+      const w = new Worker(new URL('./meetdocxworker.js', import.meta.url), { workerData: task, transferList: transfer })
+      const stop = () => { w.terminate(); no(stopped()) }
+      signal?.addEventListener('abort', stop, { once: true })
+      const done = (f) => (v) => { signal?.removeEventListener('abort', stop); f(v) }
+      w.once('message', done((m) => { w.terminate(); if (m.error) no(new Error(m.error)); else ok(m.out) }))
+      w.once('error', done(no))
+      w.once('exit', done((code) => { if (code) no(new Error('It couldn\'t be made')) }))
+    })
+  } finally { running--; waiting.shift()?.ok() }
 }
 
 // Action items as a table, however they came: a checklist ("- [ ] Priya: fix the login (Friday)")
 // is made one, so every Smart Summary has the same shape.
 function itemsTable(md) {
   return md.replace(/(^## Action items[^\n]*\n)([\s\S]*?)(?=^## |(?![\s\S]))/m, (all, head, body) => {
-    if (/^\s*\|/m.test(body) || /^\s*None\.?\s*$/i.test(body.trim())) return all
+    if (/^[ \t]*\|/m.test(body) || /^None\.?$/i.test(body.trim())) return all
     const rows = body.split('\n').map((l) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+)$/.exec(l)?.[1]).filter(Boolean).map((x) => {
-      const when = /\s*\(([^)]+)\)\s*$/.exec(x)
+      const when = /\(([^()\n]{1,200})\)[ \t]*$/.exec(x)
       const rest = when ? x.slice(0, when.index) : x
       const who = /^([^:]{1,40}):\s+(.+)$/.exec(rest)
       return [who ? who[2] : rest, who ? who[1] : '-', when ? when[1] : '-'].map((c) => c.replace(/\|/g, '/').trim())
@@ -190,15 +188,18 @@ function itemsTable(md) {
 }
 
 // The model's answer as the document: its purpose under the title, then the facts, then the rest.
+// (Patterns that keep to a line each: an answer made of nothing but newlines is still quick.)
+const FENCE = /^```(?:markdown|md)?[ \t]*\n([\s\S]*?)\n```[ \t]*$/
+const PURPOSE = /^[ \t]{0,8}(?:\*\*)?Purpose:?(?:\*\*)?:?[ \t]{0,8}([^\n]+)$/im
 function shaped(text, { title, facts }) {
   let s = String(text || '').trim()
-  const fence = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/.exec(s)
+  const fence = FENCE.exec(s)
   if (fence) s = fence[1].trim()
-  s = s.replace(/^#\s+[^\n]*\n+/, '')
-  const purpose = /^\s*(?:\*\*)?Purpose:?(?:\*\*)?:?\s*(.+)$/im.exec(s)
+  s = s.replace(/^#[ \t]+[^\n]*\n+/, '')
+  const purpose = PURPOSE.exec(s)
   if (purpose) s = s.replace(purpose[0], '').trim()
   s = s.replace(/^(?!## )(#{1}) /gm, '## ')
-  return `# ${title.replace(/^#+\s*/, '')}\n\n${purpose ? `${one(purpose[1].replace(/\*\*|__/g, ''), 400)}\n\n` : ''}${facts}\n\n${itemsTable(s)}`
+  return `# ${mdEsc(title)}\n\n${purpose ? `${one(purpose[1].replace(/\*\*|__/g, ''), 400)}\n\n` : ''}${facts}\n\n${itemsTable(s)}`
 }
 
 // What the page and a zip need of it: { markdown, pics, at, model, edited, stale, from }.
@@ -314,7 +315,7 @@ export function write(id, { signal = null, replace = false, allowed = null } = {
     }, { system: SYSTEM, what: 'a Smart Summary', signal: ctl.signal, onModel: (x) => { job.model = x }, settingOnly: true, only })
     if (ctl.signal.aborted) throw stopped()
     job.step = 'checking'
-    const placed = placePictures(shaped(r.text, { title: m.title, facts: meetings.factsText(facts.filter(([k]) => k !== 'Tags')) }), all)
+    const placed = await placePictures(shaped(r.text, { title: m.title, facts: meetings.factsText(facts.filter(([k]) => k !== 'Tags')) }), all, { signal: ctl.signal })
     if (!/^## /m.test(placed.markdown)) throw fail(`${r.model} answered, but not as a summary. Try again, or pick another model for Meeting notes.`, 'unreadable')
     const was = readJSON(fileOf(id))
     const out = { markdown: placed.markdown, pics: placed.pics, all, at: new Date().toISOString(), model: r.model, local: !!r.local, fellBack: r.fellBack || null, cut, from: fromOf(id, meetings.get(id)), edited: null, written: placed.markdown }
@@ -332,13 +333,13 @@ export function write(id, { signal = null, replace = false, allowed = null } = {
 }
 
 // Your changes, kept and marked (edited), its pictures checked again against the ones it was offered.
-export function edit(id, markdown) {
+export async function edit(id, markdown) {
   const s = smartOf(id)
   if (!s) throw fail('There\'s no Smart Summary to change yet.', 'none', 404)
   const text = String(markdown ?? '')
   if (text.length > EDIT_MOST) throw fail(`A Smart Summary is up to ${EDIT_MOST.toLocaleString('en-GB')} characters, and this is ${text.length.toLocaleString('en-GB')}.`, 'long', 413)
   if (!text.trim()) throw fail('A Smart Summary can\'t be empty. Write it again instead.', 'empty', 400)
-  const placed = placePictures(text, s.all || [])
+  const placed = await placePictures(text, s.all || [])
   const out = { ...s, markdown: placed.markdown, pics: placed.pics, edited: placed.markdown === s.written ? null : { at: new Date().toISOString() }, error: null }
   writeJSON(fileOf(id), out)
   return view(id, out)
@@ -448,7 +449,8 @@ export function writeMany(q, { again = false, replace = false, allowed = null } 
     // (When: the days, as the title says them, "7 to 9 December 2026".)
     const span = meetings.manyTitle(have.map((x) => x.m)).replace(/^[^,]*,\s*/, '')
     const facts = meetings.factsText([['When', span], ['Meetings', String(have.length)], ['People', people.slice(0, 30).join(', ')]].filter(([, v]) => v))
-    const contents = `## Contents\n\n${have.map(({ m }, i) => `${i + 1}. [${m.title.replace(/[[\]]/g, '')}](#m${i + 1}), ${new Date(m.startedAt).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`).join('\n')}`
+    // (Its title and the meetings' names as words: a title from an invite may hold anything.)
+    const contents = `## Contents\n\n${have.map(({ m }, i) => `${i + 1}. [${mdEsc(m.title)}](#m${i + 1}), ${new Date(m.startedAt).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`).join('\n')}`
     const lang = meetings.SUMMARY_LANGS[have[0].m.summaryLanguage || 'auto'] || null
     const each = have.map(({ m, s }, i) => `### Meeting ${i + 1}: ${m.title}, ${new Date(m.startedAt).toDateString()}\n${s.markdown.replace(PICTURE, '').replace(/^# [^\n]*\n/, '').trim()}`).join('\n\n')
     const head = [
@@ -462,13 +464,17 @@ export function writeMany(q, { again = false, replace = false, allowed = null } 
     const r = await meetings.write(have[0].m.id, (room) => `${head}\n\nThe meetings:\n\n${each.slice(0, Math.max(2000, room - head.length - 100))}`, { system: SYSTEM, what: 'a Smart Summary across meetings', signal: ctl.signal, onModel: (x) => { job.model = x }, settingOnly: true, only })
     if (ctl.signal.aborted) throw stopped()
     let body = String(r.text || '').trim()
-    const fence = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/.exec(body)
+    const fence = FENCE.exec(body)
     if (fence) body = fence[1].trim()
-    body = sanitized(body.replace(/^#\s+[^\n]*\n+/, '').replace(/^## Contents[\s\S]*?(?=^## )/m, '')).replace(PICTURE, '')
-    const purpose = /^\s*(?:\*\*)?Purpose:?(?:\*\*)?:?\s*(.+)$/im.exec(body)
+    // (A contents list of its own taken out, a line at a time: the one above is what's kept.)
+    const lines = body.replace(/^#[ \t]+[^\n]*\n+/, '').split('\n')
+    const from = lines.findIndex((l) => /^## Contents\b/.test(l))
+    if (from >= 0) { let to = from + 1; while (to < lines.length && !/^## /.test(lines[to])) to++; lines.splice(from, to - from) }
+    body = (await inWorker({ type: 'clean', md: lines.join('\n'), all: [], most: 0 }, { signal: ctl.signal })).markdown
+    const purpose = PURPOSE.exec(body)
     if (purpose) body = body.replace(purpose[0], '').trim()
     if (!/^## /m.test(body)) throw fail(`${r.model} answered, but not as a summary. Try again, or pick another model for Meeting notes.`, 'unreadable')
-    const markdown = `# ${title}\n\n${purpose ? `${one(purpose[1].replace(/\*\*|__/g, ''), 400)}\n\n` : ''}${facts}\n\n${contents}\n\n${body}`
+    const markdown = `# ${mdEsc(title)}\n\n${purpose ? `${one(purpose[1].replace(/\*\*|__/g, ''), 400)}\n\n` : ''}${facts}\n\n${contents}\n\n${body}`
     const out = { key, folder, ids: ms.map((m) => m.id), meetings: ms.map((m) => ({ id: m.id, title: m.title })), title, markdown, written: markdown, at: new Date().toISOString(), model: r.model, local: !!r.local, from: Object.fromEntries(have.map(({ m, s }) => [m.id, s.at])), edited: null }
     const now = readJSON(manyFile(key))
     if (now?.markdown) out.before = { markdown: now.markdown, at: now.at, edited: now.edited || null, ids: now.ids || [] }
@@ -497,13 +503,13 @@ export function stopMany(q) {
   if (w) w.ctl.abort()
   return { stopped: !!w }
 }
-export function editMany(q, markdown) {
+export async function editMany(q, markdown) {
   const { key } = manyOf(q)
   const x = readJSON(manyFile(key))
   if (!x?.markdown) throw fail('There\'s no Smart Summary of these meetings to change yet.', 'none', 404)
   const raw = String(markdown ?? '')
   if (raw.length > EDIT_MOST) throw fail(`A Smart Summary is up to ${EDIT_MOST.toLocaleString('en-GB')} characters, and this is ${raw.length.toLocaleString('en-GB')}.`, 'long', 413)
-  const text = sanitized(raw).replace(PICTURE, '').replace(/\n{3,}/g, '\n\n').trim()
+  const text = (await inWorker({ type: 'clean', md: raw, all: [], most: 0 })).markdown
   if (!text) throw fail('A Smart Summary can\'t be empty. Write it again instead.', 'empty', 400)
   writeJSON(manyFile(key), { ...x, markdown: text, edited: text === x.written ? null : { at: new Date().toISOString() }, error: null })
   return manyView(q)
@@ -511,16 +517,21 @@ export function editMany(q, markdown) {
 
 // A folder renamed (meet-zip's rename, after meetings.renameFolder): its Smart Summary across its
 // meetings goes with it, kept for the folder by its new name, its title saying it.
+// (A folder renamed onto one that has one of its own: that one stays, out of date now its meetings
+// have changed, and the one that came with the rename is kept beside it, so nothing of yours goes.)
 export function renameFolder(from, to) {
   const a = one(from, 60), b = one(to, 60)
   if (!a || !b || a === b) return { moved: false }
   const x = readJSON(manyFile(`folder:${a}`))
   if (!x) return { moved: false }
   const title = typeof x.title === 'string' && x.title.startsWith(`${a}: `) ? `${b}: ${x.title.slice(a.length + 2)}` : x.title
-  const retitle = (md) => (typeof md === 'string' && title !== x.title ? md.replace(/^# [^\n]*/, `# ${title}`) : md)
-  writeJSON(manyFile(`folder:${b}`), { ...x, key: `folder:${b}`, folder: b, title, markdown: retitle(x.markdown), written: retitle(x.written) })
+  const retitle = (md) => (typeof md === 'string' && title !== x.title ? md.replace(/^# [^\n]*/, `# ${mdEsc(title)}`) : md)
+  const moved = { ...x, key: `folder:${b}`, folder: b, title, markdown: retitle(x.markdown), written: retitle(x.written) }
+  const there = readJSON(manyFile(`folder:${b}`))
+  if (there?.markdown) writeJSON(manyFile(`folder:${b}`), { ...there, renamedIn: [...(there.renamedIn || []), { from: a, at: new Date().toISOString(), summary: moved }] })
+  else writeJSON(manyFile(`folder:${b}`), moved)
   fs.rmSync(manyFile(`folder:${a}`), { force: true })
-  return { moved: true }
+  return { moved: true, kept: !!there?.markdown }
 }
 
 // A meeting deleted: the Smart Summaries across meetings it was in go with it (they hold its words).
@@ -543,7 +554,7 @@ async function sharp() {
   if (sharpMod === undefined) { try { sharpMod = (await import('sharp')).default } catch { sharpMod = null } }
   return sharpMod
 }
-export async function withPictures(id, nodes) {
+export async function withPictures(id, nodes, { signal = null } = {}) {
   const m = meetings.get(id)
   const files = new Set((m.captures || []).map((c) => c.file))
   const list = picturesIn(nodes)
@@ -551,6 +562,8 @@ export async function withPictures(id, nodes) {
   const s = await sharp()
   let lost = 0
   for (const n of list) {
+    // (Cancel: stopped before the next picture, not after them all.)
+    if (signal?.aborted) throw stopped()
     try {
       // (Only through captureAt: a captures/ file inside the meeting's own folder, links followed.)
       const file = files.has(n.attrs.ref) ? meetings.captureAt(id, n.attrs.ref) : null
@@ -565,44 +578,43 @@ export async function withPictures(id, nodes) {
   }
   return { nodes: prune(nodes), lost }
 }
-// The Word file itself, made in a worker of its own (meetdocxworker.js), its pictures handed over
-// rather than copied, so a long transcript's file never holds the server up.
+// The Word file itself, made in the worker (inWorker), its pictures handed over rather than copied.
 const paperHere = /-(US|CA|MX|PH)\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'letter' : 'a4'
-const word = (nodes, o) => new Promise((ok, no) => {
+async function word(nodes, o, { signal = null } = {}) {
   const pics = [...new Set(picturesIn(nodes).map((n) => n.attrs.data?.buffer).filter(Boolean))]
-  const w = new Worker(new URL('./meetdocxworker.js', import.meta.url), { workerData: { nodes, o: { paper: paperHere, ...o } }, transferList: pics })
-  w.once('message', (m) => { w.terminate(); if (m.error) no(new Error(m.error)); else ok(Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength)) })
-  w.once('error', no)
-  w.once('exit', (code) => { if (code) no(new Error('The Word file couldn\'t be made')) })
-})
+  const out = await inWorker({ type: 'docx', nodes, o: { paper: paperHere, ...o } }, { signal, transfer: pics })
+  return Buffer.from(out.buffer, out.byteOffset, out.byteLength)
+}
+// The same for a Word file of anyone's nodes (meet-zip's export: a meeting's Summary, Notes and
+// Transcript), in the same queue: Promise<Buffer>; signal ends it, the worker with it.
+export const docxFile = (nodes, o = {}, { signal = null } = {}) => word(nodes, o, { signal })
 const dateOf = (m) => new Date(m.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 // The meeting's summary as a Word file: its Smart Summary, or (none written) the summary, your notes,
 // action items and decisions as they are, as Save as Word has them without the transcript. smart:
-// whether it's the Smart Summary. { data, name, smart, lost }
-export async function summaryDocx(id) {
+// whether it's the Smart Summary. { data, name, smart, lost }. Its document read from Markdown in the
+// worker too (marked, off the server's own thread), and signal stops any of it.
+export async function summaryDocx(id, { signal = null } = {}) {
   const m = meetings.get(id)
   const s = smartOf(id)
-  const nodes = s ? smartNodes(s) : meetingNodes(meetings.exportOf(id), { transcript: false })
-  const r = await withPictures(id, nodes)
-  return { data: await word(r.nodes, { title: m.title, date: dateOf(m) }), name: 'Summary.docx', smart: !!s, lost: r.lost }
+  const nodes = await inWorker(s ? { type: 'nodes', kind: 'smart', smart: { markdown: s.markdown, pics: s.pics || [] } } : { type: 'nodes', kind: 'meeting', r: meetings.exportOf(id) }, { signal })
+  const r = await withPictures(id, nodes, { signal })
+  return { data: await word(r.nodes, { title: m.title, date: dateOf(m) }, { signal }), name: 'Summary.docx', smart: !!s, lost: r.lost }
 }
 // Its transcript as a Word file: its title, when, how long and who, then each turn with who spoke
 // and when, the pictures of the screen where they were taken and your notes at a time where you
 // wrote them. { data, name, lost }
-export async function transcriptDocx(id) {
+export async function transcriptDocx(id, { signal = null } = {}) {
   const m = meetings.get(id)
   const x = meetings.exportOf(id)
-  const nodes = [...fromMarkdown(`# ${m.title.replace(/^#+\s*/, '')}\n\n${meetings.factsText(meetings.factsOf(id))}`, { title: true })]
-  if (x.timeline.length) nodes.push({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: x.timeline.some((l) => l.kind === 'said') ? 'Transcript' : 'From the screen' }] }, ...timelineNodes(x.timeline, { level: 2 }))
-  else nodes.push({ type: 'paragraph', content: [{ type: 'text', text: 'Nothing was transcribed.' }] })
-  const r = await withPictures(id, nodes)
-  return { data: await word(r.nodes, { title: m.title, date: dateOf(m) }), name: 'Transcript.docx', lost: r.lost }
+  const nodes = await inWorker({ type: 'nodes', kind: 'transcript', head: `# ${mdEsc(m.title)}\n\n${meetings.factsText(meetings.factsOf(id))}`, timeline: x.timeline }, { signal })
+  const r = await withPictures(id, nodes, { signal })
+  return { data: await word(r.nodes, { title: m.title, date: dateOf(m) }, { signal }), name: 'Transcript.docx', lost: r.lost }
 }
 // Several meetings' Smart Summary as a Word file (its contents list linking to nothing in a file of
 // its own, so as plain lines). { data, name } or null when there's none.
-export async function combinedDocx(q) {
+export async function combinedDocx(q, { signal = null } = {}) {
   const v = manyView(q)
   if (!v.markdown) return null
-  const nodes = smartNodes({ markdown: v.markdown.replace(/\]\(#m\d+\)/g, ']()').replace(/\[([^\]]*)\]\(\)/g, '$1'), pics: [] })
-  return { data: await word(nodes, { title: v.title || 'Meetings' }), name: 'Summary of the meetings.docx', stale: !!v.stale }
+  const nodes = await inWorker({ type: 'nodes', kind: 'smart', smart: { markdown: v.markdown, pics: [] }, alone: true }, { signal })
+  return { data: await word(nodes, { title: v.title || 'Meetings' }, { signal }), name: 'Summary of the meetings.docx', stale: !!v.stale }
 }
