@@ -314,7 +314,6 @@ export function manyView(q) {
   if (!x?.markdown) return { ...base, markdown: null }
   return { ...base, markdown: x.markdown, pics: [], at: x.at, model: x.model, edited: x.edited || null, stale: manyStale(x, ms), title: x.title }
 }
-const longDay = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 const SHAPE_MANY = [
   'Write it in Markdown, in exactly this shape, and nothing else (no title and no contents: they are added):',
   '',
@@ -368,9 +367,9 @@ export function writeMany(q, { again = false, replace = false } = {}) {
     if (!have.length) throw fail('None of these meetings has anything to write from yet.', 'nothing')
     const title = `${folder ? `${folder}: ` : ''}${meetings.manyTitle(have.map((x) => x.m))}`
     const people = [...new Set(have.flatMap(({ m }) => (meetings.factsOf(m.id).find(([k]) => k === 'People')?.[1] || '').split(', ').filter(Boolean)))]
-    const a = new Date(have[0].m.startedAt), z = new Date(have.at(-1).m.startedAt)
-    const span = longDay(a) === longDay(z) ? longDay(z) : `${longDay(a)} to ${longDay(z)}`
-    const facts = meetings.factsText([['Meetings', `${have.length}, ${span}`], ['People', people.slice(0, 30).join(', ')]].filter(([, v]) => v))
+    // (When: the days, as the title says them, "7 to 9 December 2026".)
+    const span = meetings.manyTitle(have.map((x) => x.m)).replace(/^[^,]*,\s*/, '')
+    const facts = meetings.factsText([['When', span], ['Meetings', String(have.length)], ['People', people.slice(0, 30).join(', ')]].filter(([, v]) => v))
     const contents = `## Contents\n\n${have.map(({ m }, i) => `${i + 1}. [${m.title.replace(/[[\]]/g, '')}](#m${i + 1}), ${new Date(m.startedAt).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`).join('\n')}`
     const lang = meetings.SUMMARY_LANGS[have[0].m.summaryLanguage || 'auto'] || null
     const each = have.map(({ m, s }, i) => `### Meeting ${i + 1}: ${m.title}, ${new Date(m.startedAt).toDateString()}\n${s.markdown.replace(PICTURE, '').replace(/^# [^\n]*\n/, '').trim()}`).join('\n\n')
@@ -423,6 +422,13 @@ export function editMany(q, markdown) {
   if (!text.trim()) throw fail('A Smart Summary can\'t be empty. Write it again instead.', 'empty', 400)
   writeJSON(manyFile(key), { ...x, markdown: text, edited: text === x.written ? null : { at: new Date().toISOString() }, error: null })
   return manyView(q)
+}
+
+// A meeting deleted: the Smart Summaries across meetings it was in go with it (they hold its words).
+export function forget(id) {
+  let names = []
+  try { names = fs.readdirSync(MANY_DIR).filter((f) => f.endsWith('.json')) } catch { return }
+  for (const f of names) { const x = readJSON(path.join(MANY_DIR, f)); if (x?.ids?.includes(id)) fs.rmSync(path.join(MANY_DIR, f), { force: true }) }
 }
 
 // ---------- Word files, made here ----------

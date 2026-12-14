@@ -169,7 +169,7 @@ try {
     ok(!!x, 'written across the three')
     ok(model.asked(/Write a Smart Summary of this meeting/).length - asked0 === 2, "each meeting's own written first, only for the two that had none", model.asked(/Write a Smart Summary of this meeting/).length - asked0)
     const md = x?.markdown || ''
-    ok(/^# 3 meetings, 7 to 9 December 2026\n/.test(md) && /\*\*Meetings:\*\* 3, 7 December 2026 to 9 December 2026/.test(md), 'its title and the days it covers', md.slice(0, 200))
+    ok(/^# 3 meetings, 7 to 9 December 2026\n/.test(md) && /\*\*When:\*\* 7 to 9 December 2026 {2}\n\*\*Meetings:\*\* 3 {2}\n\*\*People:\*\*/.test(md), 'its title and the days it covers', md.slice(0, 200))
     ok(/## Contents\n\n1\. \[Workshop day 1\]\(#m1\), Monday 7 December\n2\. \[Workshop day 2\]\(#m2\)/.test(md), 'a contents list, each meeting linked to where it starts', md.slice(md.indexOf('## Contents'), md.indexOf('## Contents') + 200))
     ok(/## Themes\n### Pricing/.test(md) && /\| Decision \| Meeting \| Date \|/.test(md) && /\| What \| Who \| When \| Meeting \|/.test(md), 'themes across the days, decisions and action items with the meeting and date each came from', md.slice(md.indexOf('## Summary')))
     const q = model.asked(/Write one Smart Summary across all of them/).at(-1) || ''
@@ -296,9 +296,11 @@ try {
     for (const title of ['Workshop day 1', 'Workshop day 2', 'Workshop day 3']) await home.locator('.mt-row', { hasText: title }).first().locator('.mt-pick').check()
     await home.locator('.mt-bulk-more').click()
     await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Smart Summary…' }).click()
-    await p.waitForSelector('.sm-many', { timeout: 10000 })
-    // (Out of date since a line was said in the third: written again, from the one meeting's own.)
-    if (await p.locator('.sm-many .mt-stale').count()) await p.locator('.sm-many .mt-tool.lead').click()
+    await p.waitForSelector('.sm-many .sm-doc', { timeout: 10000 })
+    // Out of date since a line was said in the third: written again, from the one meeting's own.
+    ok(await p.locator('.sm-many .mt-stale').count() === 1, 'one of them changed since it was written: it says so', await p.locator('.sm-many').innerText())
+    await p.locator('.sm-many .mt-tool.lead').click()
+    await p.waitForFunction(() => !document.querySelector('.sm-many .mt-stale') && document.querySelector('.sm-many .sm-doc'), null, { timeout: 40000 })
     await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 40000 })
     await p.waitForFunction(() => !document.querySelector('.sm-many .sm-working'), null, { timeout: 40000 })
     const doc = await p.locator('.sm-many .sm-doc').innerText()
@@ -308,6 +310,19 @@ try {
     const said = await until(async () => { const x = await p.locator('.sm-many .sm-said').innerText().catch(() => ''); return /Saved to .+Smart Summary\.docx/.test(x) && x }, 60000, 200)
     ok(!!said, 'Save as Word: in the notes folder, and it says where', said)
     await p.locator('.sm-many').locator('..').locator('header .ghost-btn').click()
+    // Export… of the same three: their Smart Summary across them at the top, its contents linked to
+    // where each meeting starts, then each meeting on a page of its own.
+    await home.locator('.mt-bulk-export').click()
+    await p.locator('.mt-many button[data-format="docx"]').click()
+    const ex = await until(async () => { const x = await p.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to .+\.docx/.test(x) && x }, 60000, 200)
+    const exFile = path.join(kit.home, 'Meeting notes', 'Meetings 2026-12-07 to 2026-12-09 (3).docx')
+    if (ex && fs.existsSync(exFile)) {
+      const xml = await (await JSZip.loadAsync(fs.readFileSync(exFile))).file('word/document.xml').async('string')
+      const words = docText(xml)
+      const at = ['3 meetings, 7 to 9 December 2026', 'Contents', 'Themes', 'Decision', 'Workshop day 1\n', 'Workshop day 2\n', 'Workshop day 3\n'].map((w) => words.indexOf(w))
+      ok(at.every((i, k) => i >= 0 && (k === 0 || i > at[k - 1])) && /<w:hyperlink [^>]*w:anchor="m1"/.test(xml) && /<w:bookmarkStart [^>]*w:name="m1"/.test(xml) && (xml.match(/<w:pageBreakBefore\/>/g) || []).length === 3, 'Export… of them: their Smart Summary at the top, its contents linked to each meeting, each on a page of its own', at)
+    } else ok(false, 'Export… of them as Word', ex)
+    await p.locator('.mt-many').locator('..').locator('header .ghost-btn').click()
     await home.locator('.mt-bulk-x').click()
     await home.locator('.mt-places [role="tab"]', { hasText: 'Workshop' }).click()
     await home.locator('.mt-folder-smart .btn').click()

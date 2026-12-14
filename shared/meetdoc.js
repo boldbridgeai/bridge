@@ -27,8 +27,9 @@ const linkable = (href) => /^(https?:|mailto:|#[\w-]+$)/i.test(String(href || ''
 
 function runs(tokens = [], marks = [], o = {}) {
   const out = []
-  const text = (s, m = marks) => {
-    const t = bare(s)
+  // (Code as it's written: "__init__" stays.)
+  const text = (s, m = marks, raw = false) => {
+    const t = raw ? entities(s) : bare(s)
     if (!t) return
     const last = out.at(-1)
     if (last?.type === 'text' && JSON.stringify(last.marks || []) === JSON.stringify(m)) last.text += t
@@ -41,7 +42,7 @@ function runs(tokens = [], marks = [], o = {}) {
       case 'strong': out.push(...runs(k.tokens, [...marks, { type: 'bold' }], o)); break
       case 'em': out.push(...runs(k.tokens, [...marks, { type: 'italic' }], o)); break
       case 'del': out.push(...runs(k.tokens, [...marks, { type: 'strike' }], o)); break
-      case 'codespan': text(k.text, [...marks, { type: 'code' }]); break
+      case 'codespan': text(k.text, [...marks, { type: 'code' }], true); break
       case 'br': out.push({ type: 'hardBreak' }); break
       case 'link': out.push(...runs(k.tokens, linkable(k.href) ? [...marks, { type: 'link', attrs: { href: k.href } }] : marks, o)); break
       // A picture in a line of words: its words (its caption), as it can't sit in a line.
@@ -114,13 +115,12 @@ export function fromMarkdown(md, o = {}) {
   const picture = o.picture || ((href, alt) => (/^captures\/[\w.-]+$/.test(href) ? { ref: href, alt, caption: alt ? [{ type: 'text', text: alt }] : null } : null))
   const nodes = blocks(marked.lexer(String(md || ''), { gfm: true, breaks: true }), { ...o, picture })
   // Under the title: the line of when, how long and who ("**Date:** …"), set quieter, and what it
-  // was for (a Smart Summary's purpose), set apart as its lead.
+  // was for (a Smart Summary's purpose), set apart as its lead. Under a meeting's title among
+  // several, its line of when and who too.
+  const facts = (n) => { const first = n?.type === 'paragraph' && n.content?.[0]; return !!first?.marks?.some((m) => m.type === 'bold') && /^(Date|When|Meetings):?$/.test(first.text.trim()) }
   const at = nodes.findIndex((n) => n.type === 'heading')
-  for (let i = at + 1; at >= 0 && nodes[at].attrs.level === 0 && nodes[i]?.type === 'paragraph'; i++) {
-    const first = nodes[i].content?.[0]
-    const facts = first?.marks?.some((m) => m.type === 'bold') && /^(Date|When|Meetings):?$/.test(first.text.trim())
-    nodes[i].attrs = { ...nodes[i].attrs, ...(facts ? { facts: true } : { lead: true }) }
-  }
+  for (let i = at + 1; at >= 0 && nodes[at].attrs.level === 0 && nodes[i]?.type === 'paragraph'; i++) nodes[i].attrs = { ...nodes[i].attrs, ...(facts(nodes[i]) ? { facts: true } : { lead: true }) }
+  nodes.forEach((n, i) => { if (i > 0 && nodes[i - 1].type === 'heading' && facts(n)) n.attrs = { ...n.attrs, facts: true } })
   return nodes
 }
 
