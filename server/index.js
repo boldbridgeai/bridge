@@ -99,6 +99,7 @@ import * as meetFiles from './meetfiles.js'
 import * as granola from './granola.js'
 import * as meetVideo from './meetvideo.js'
 import * as meetShrink from './meetshrink.js'
+import * as meetExport from './meetexport.js'
 import { sizeOf as screenSizeOf } from '../shared/screensizes.js'
 import * as meetSound from './meetsound.js'
 import * as boards from './boards.js'
@@ -3751,10 +3752,19 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
 // a Word file or PDF of, then keeps here (beside your notes) or makes a Studio document of; Markdown,
 // saved here with its pictures beside it or to another device; the file saved last, for an iPhone
 // app and Show in Finder; and one file of them for an agent, in the uploads folder.
+// From the export dialog (dialog: meetexport.js oneDocument): the parts ticked, each one's Smart
+// Summary, the combined summary at the top, and named by its folder or topic and dates.
 const manyIds = (req) => [].concat(req.body?.ids ?? String(req.query.ids || '').split(',')).map(String).filter(Boolean)
-app.post('/api/meetings/many/export', wrap((req) => meetings.exportMany(manyIds(req))))
-app.post('/api/meetings/many/markdown', wrap((req) => (req.body?.save ? meetings.saveMarkdownMany(manyIds(req)) : meetings.markdownMany(manyIds(req)))))
-app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body)))
+const exportWhich = (req) => { const folder = String(req.body?.folder ?? req.query.folder ?? '').trim(); return folder ? { folder } : { ids: manyIds(req) } }
+const fromDialog = (req) => req.body?.dialog === true || req.query.dialog === '1'
+const oneDoc = (req) => meetExport.oneDocument({ ...exportWhich(req), parts: req.body?.parts || null })
+app.post('/api/meetings/many/export', wrap((req) => (fromDialog(req) ? oneDoc(req) : meetings.exportMany(manyIds(req)))))
+app.post('/api/meetings/many/markdown', wrap(async (req) => {
+  const doc = fromDialog(req) ? await oneDoc(req) : null
+  const ids = doc ? doc.meetings.map((m) => m.id) : manyIds(req)
+  return req.body?.save ? meetings.saveMarkdownMany(ids, { doc }) : meetings.markdownMany(ids, { doc })
+}))
+app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body, { name: fromDialog(req) ? meetExport.docName(exportWhich(req)) : null })))
 app.get('/api/meetings/many/kept/:format', (req, res) => {
   try {
     const file = meetings.exportedMany(req.params.format)
@@ -3765,6 +3775,30 @@ app.get('/api/meetings/many/kept/:format', (req, res) => {
 app.post('/api/meetings/many/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealMany(String(req.body?.format || '')) }))
 app.post('/api/meetings/many/studio', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.studioMany(manyIds(req), req.body)))
 app.post('/api/meetings/many/for-agents', wrap((req) => meetings.forAgentsMany(manyIds(req), path.join(UPLOADS, new Date().toLocaleDateString('en-CA')))))
+// Export (meetexport.js): one meeting, several or a folder's, as a zip with everything in it, made
+// here: what would go in and how big first (plan); the combined summary, to look at first; then one
+// made, how it's going, Cancel, Show in Finder and Open; and a zip made for a phone, for its share
+// sheet (who may take it: as a meeting's sound, shareAsker). A folder renamed, every meeting in it.
+app.post('/api/meetings/export/plan', wrap((req) => meetExport.plan(exportWhich(req))))
+app.get('/api/meetings/export/combined', wrap((req) => meetExport.combinedOf(exportWhich(req))))
+app.post('/api/meetings/export', wrap((req) => meetExport.start({ ...exportWhich(req), format: String(req.body?.format || ''), parts: req.body?.parts || null, smaller: req.body?.smaller === true, to: req.body?.to === 'phone' ? 'phone' : 'computer' })))
+app.get('/api/meetings/export/:job', wrap((req) => meetExport.status(req.params.job)))
+app.post('/api/meetings/export/:job/cancel', wrap((req) => meetExport.cancel(req.params.job)))
+app.post('/api/meetings/export/:job/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetExport.reveal(req.params.job) }))
+app.post('/api/meetings/export/:job/open', wrap((req) => { hereOnly(req, 'Open it'); return meetExport.reveal(req.params.job, { open: true }) }))
+app.get('/api/meetings/export/:job/file', (req, res) => {
+  try {
+    shareAsker(req)
+    const file = meetExport.fileOf(req.params.job)
+    res.set({ 'Content-Type': 'application/zip', 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
+    res.attachment(path.basename(file))
+    res.sendFile(file, { dotfiles: 'allow' })
+  } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
+})
+app.post('/api/meetings/folders/rename', wrap((req) => meetings.renameFolder(req.body?.from, req.body?.to)))
+// What an export left half-made when Bridge AI closed, and a phone's zip after a day.
+setTimeout(() => meetExport.tidy().catch(() => {}), 30 * 1000).unref()
+setInterval(() => meetExport.tidy().catch(() => {}), 60 * 60 * 1000).unref()
 // Voices in a room (voices.js): whether it's offered here, the model, what's remembered; Forget
 // voices; Download (Settings › Voice & Meetings).
 app.get('/api/meetings/voices', wrap(() => voices.status()))

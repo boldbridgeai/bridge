@@ -297,6 +297,44 @@ async function reduce(job) {
   }
 }
 
+// A smaller copy of a video for an export (meetexport.js, Smaller videos in the zip): made the same
+// way, at size to, into out (a file of the export's own), and checked the same way; the original stays
+// exactly as it is, and nothing about it changes. In the same line as Reduce Size (one encoder at a
+// time). signal: Cancel, which stops the encoder at once; onProgress(0 to 1). -> { bytes }, or why not
+// (no encoder, a WebM only ffmpeg reads, or the check failing): the export then puts the original in.
+export async function copySmaller(id, vid, out, { to = 'small', signal = null, onProgress = null } = {}) {
+  const k = TARGETS.includes(to) ? to : 'small'
+  const v = meetVideo.entry(id, vid)
+  if (!v) throw Object.assign(new Error('No such video'), { status: 404 })
+  if (v.state === 'recording') throw said('It\'s still recording.', 'recording')
+  const enc = await encoder()
+  if (!enc.by) throw said(enc.why, 'encoder')
+  if (enc.by === 'avconvert' && /\.webm$/i.test(v.file)) throw said('This video is a WebM (recorded in Firefox), which macOS\'s own converter can\'t read. Install ffmpeg to make it smaller (brew install ffmpeg).', 'webm')
+  const job = { cancelled: false, kill: null, stop: null, progress: 0 }
+  const stop = () => { job.cancelled = true; job.kill?.() }
+  if (signal?.aborted) throw cancelled()
+  signal?.addEventListener('abort', stop, { once: true })
+  const tick = setInterval(() => onProgress?.(job.progress), 500)
+  tick.unref?.()
+  const work = await fsp.mkdtemp(path.join(path.dirname(out), '.smaller-'))
+  const tmp = path.join(work, `video.${enc.by === 'avconvert' ? 'm4v' : 'mp4'}`)
+  const turn = line.then(async () => {
+    const ms = limitOf(v.seconds, v.bytes)
+    if (enc.by === 'ffmpeg') await run(enc.bin, ffArgs(v.path, path.extname(v.file).slice(1), tmp, k), { ms, job, onOut: progressFrom(/out_time_us=(\d+)/g, (us) => (v.seconds > 0 ? us / 1e6 / v.seconds : 0))(job) })
+    else await run(enc.bin, ['--source', v.path, '--output', tmp, '--preset', PRESETS[k], '--progress'], { ms, job, onOut: progressFrom(/([\d.]+)%\s*complete/g, (p) => p / 100)(job) })
+    if (job.cancelled) throw cancelled()
+    const bytes = await check(tmp, v, enc, path.join(work, 'check.mp4'), job)
+    await fsp.rename(tmp, out)
+    return { bytes }
+  })
+  line = turn.catch(() => {})
+  try { return await turn } finally {
+    clearInterval(tick)
+    signal?.removeEventListener('abort', stop)
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 // The smaller one, before it takes the original's place: read as an MP4 (mp4Of), as long as the video
 // (the page counts its length as it records: within five seconds, and a seventh of a long one), and
 // played: ffmpeg decodes its first picture and its last three seconds, finding nothing wrong; avconvert

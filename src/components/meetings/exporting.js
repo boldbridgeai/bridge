@@ -126,19 +126,21 @@ export async function makeExport(id, format) {
 // has it. Made, here, and kept nowhere yet, as makeExport's. onProgress({ done, total, step }):
 // 'reading' (asking the computer), 'meeting' (done of total made, with their pictures), 'writing'
 // (the file itself); signal stops it at once while the computer's answer is on its way, else
-// between meetings.
+// between meetings. dialog: { folder, parts } from the export dialog (exportall.jsx): the parts
+// ticked, each one's Smart Summary and the combined summary at the top, named by its topic; one
+// meeting alone is itself, with no title and contents over it (single).
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
-export async function makeExportMany(ids, format, { onProgress, signal } = {}) {
+export async function makeExportMany(ids, format, { onProgress, signal, dialog = null } = {}) {
   const say = (done, step, total = ids.length) => onProgress?.({ done, total, step })
   say(0, 'reading')
-  const x = await api('/meetings/many/export', { method: 'POST', body: { ids }, signal })
+  const x = await api('/meetings/many/export', { method: 'POST', body: { ids, ...(dialog ? { dialog: true, ...dialog } : {}) }, signal })
   const total = x.meetings.length
-  const doc = { type: 'doc', content: [...(await docOf(null, { markdown: x.markdown })).doc.content] }
+  const doc = { type: 'doc', content: x.single ? [] : [...(await docOf(null, { markdown: x.markdown })).doc.content] }
   let lost = 0
   for (const [i, r] of x.meetings.entries()) {
     if (signal?.aborted) throw stopped()
     say(i, 'meeting', total)
-    const one = await docOf(r.id, r, { shift: 1, newPage: true })
+    const one = await docOf(r.id, r, x.single ? {} : { shift: 1, newPage: true })
     doc.content.push(...one.doc.content)
     lost += one.lost
   }
@@ -152,9 +154,11 @@ export async function makeExportMany(ids, format, { onProgress, signal } = {}) {
   return { data, name: `${x.name}.${format}`, type: TYPES[format], lost, pictured, count: total }
 }
 const idsQuery = (ids) => ids.map(encodeURIComponent).join(',')
-// Kept on the computer, in the notes folder: { file }, and url, where a phone takes it from.
-export async function keepExportMany(ids, format, data) {
-  const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&ids=${idsQuery(ids)}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
+// Kept on the computer, in the notes folder: { file }, and url, where a phone takes it from. dialog:
+// as makeExportMany's (named by its folder or topic, never over a file that's there).
+export async function keepExportMany(ids, format, data, { dialog = null } = {}) {
+  const more = dialog ? `&dialog=1${dialog.folder ? `&folder=${encodeURIComponent(dialog.folder)}` : ''}` : ''
+  const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&ids=${idsQuery(ids)}${more}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true })
   return { file: out.file, url: apiUrl(`/meetings/many/kept/${format}`) }
