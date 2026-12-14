@@ -21,6 +21,12 @@
 //   beside the note. On a phone it fits, and Write again works from there. At the model's limit it
 //   says why, offers another model, and saves the summary as it is as Word meanwhile. Several
 //   selected › ⋯ › Combined summary…, and a folder's (its row's Combined summary), each its document and Save as Word.
+//   From the security review of #517: by Meeting notes' setting, never a meeting's own pick; an edit
+//   made to trip the picture pattern kept in moments (the server answering meanwhile), 400,000
+//   characters refused; no remote picture kept (HTML or by reference); one across a folder kept with
+//   the meetings it covers, saying which were added or moved out, and never written over your changes
+//   without replace (the one replaced kept); Cancel across meetings at once while one of them is
+//   written for someone else; the server's pictures in a Word file JPEGs of 1,600 px at most.
 //   The server's Word files (summary and transcript, for a zip): Word's own structure (Title, Heading
 //   1 to 3 with outline levels, real lists, a table with a header row, pictures in line with captions
 //   and alt text, a transcript's speaker in bold, a header and page numbers) and no Markdown left in
@@ -28,7 +34,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
-import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep } from '../lib/harness.mjs'
+import { spawnSync } from 'node:child_process'
+import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
 
@@ -307,6 +314,7 @@ try {
     await home.locator('.mt-bulk-more').click()
     await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Combined summary…' }).click()
     await p.waitForSelector('.sm-many .sm-doc', { timeout: 10000 })
+    ok((await p.locator('.mt-dialog header b').innerText()) === 'Combined summary of 3 meetings', 'its title: Combined summary of 3 meetings')
     // Out of date since a line was said in the third: written again, from the one meeting's own.
     ok(await p.locator('.sm-many .mt-stale').count() === 1, 'one of them changed since it was written: it says so', await p.locator('.sm-many').innerText())
     await p.locator('.sm-many .mt-tool.lead').click()
@@ -341,9 +349,132 @@ try {
     await home.locator('.mt-places [role="tab"]', { hasText: 'Workshop' }).click()
     await home.locator('.mt-folder-row .mt-folder-combined').click()
     await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 20000 })
-    ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()), "a folder's: its Combined summary (the folder's row), across its meetings")
+    ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()) && (await p.locator('.mt-dialog header b').innerText()) === 'Combined summary of Workshop', "a folder's: Combined summary of the folder, across its meetings")
     await shot(p, `${tag}smart-folder`)
     ok(!errors.length, 'no page errors', errors)
+  })
+
+  // ---------- From the security review of #517 ----------
+  await part('by Meeting notes\' setting', async () => {
+    // L6: a Smart Summary goes by Meeting notes' setting (and its fallbacks), never the model the
+    // meeting's own notes were once written with.
+    const P = await meeting('Picked once', { lines: LINES, summary: SUMMARY })
+    const mf = path.join(dirOf(P), 'meeting.json')
+    fs.writeFileSync(mf, JSON.stringify({ ...JSON.parse(fs.readFileSync(mf, 'utf8')), summaryModelPick: 'openai:gpt-404' }))
+    const none = await smart(P)
+    await api(`/meetings/${P}/smart`, {})
+    const sp = await written(P)
+    ok(none.model === 'openai:gpt-5' && sp?.model === 'openai:gpt-5', "by Meeting notes' setting, not the model the meeting's notes were once written with", { would: none.model, wrote: sp?.model })
+
+  })
+  await part('an edit made to be slow', async () => {
+    // M3: an edit made to trip the picture pattern (a long run of spaces, of "![", of "<img") is
+    // quick, and the server answers meanwhile; past 100,000 characters it's refused, as quickly.
+    const H = await meeting('Hostile edits', { lines: LINES, summary: SUMMARY })
+    await api(`/meetings/${H}/smart`, {})
+    await written(H)
+    const timed = async (markdown) => {
+      const t0 = Date.now()
+      const put = fetch(`${kit.url}/api/meetings/${H}/smart`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ markdown }), signal: AbortSignal.timeout(20000) }).then((r) => r.status, () => 'timed out')
+      const h0 = Date.now()
+      await fetch(`${kit.url}/api/health`, { signal: AbortSignal.timeout(20000) }).catch(() => {})
+      const health = Date.now() - h0
+      const status = await put
+      return { status, ms: Date.now() - t0, health }
+    }
+    const hostile = [`## Hi\n\n![a](${' '.repeat(99_980)}`, `## Hi\n\n${'!['.repeat(49_990)}`, `## Hi\n\n${'<img'.repeat(24_990)}`, `## Hi\n\n${'![a]['.repeat(19_990)}`]
+    const runs = []
+    for (const h of hostile) runs.push(await timed(h))
+    ok(runs.every((r) => r.status === 200 && r.ms < 400 && r.health < 400), 'an edit made to trip the picture pattern (100,000 characters of spaces, "![", "<img" or "![a][") is kept in moments, and the server answers meanwhile', runs)
+    const big = await timed(`## Hi\n\n![a](${' '.repeat(400_000)}`)
+    ok(big.status === 413 && big.ms < 400, 'one of 400,000 characters is refused, at once', big)
+
+  })
+  // L5: no remote picture is kept: HTML (<img>, <picture>) or a picture by reference, in a meeting's
+  // Smart Summary or one across meetings.
+  const evil = '\n\n<img src="https://attacker.example/a.png?d=1">\n\n<picture><source srcset="https://attacker.example/s.png"></picture>\n\n![ref][r]\n\n![short]\n\n[r]: https://attacker.example/b.png\n[short]: https://attacker.example/c.png\n'
+  await part('no remote pictures', async () => {
+    const H = await meeting('Remote pictures', { lines: LINES, summary: SUMMARY })
+    await api(`/meetings/${H}/smart`, {})
+    await written(H)
+    const e1 = await api(`/meetings/${H}/smart`, { markdown: `## Hi\n\nWords stay.${evil}` }, 'PUT')
+    ok(!/attacker\.example/.test(e1.markdown) && /ref/.test(e1.markdown), "a meeting's Smart Summary keeps no remote picture: no HTML, no picture by reference (its words stay)", e1.markdown.slice(-300))
+  })
+  await part('a folder\'s, and your changes to it', async () => {
+    const day = (d) => new Date(Date.parse('2026-11-02T09:00:00Z') + d * 864e5).toISOString()
+
+    // M2 and L4: one across a folder's meetings is kept with the meetings it covers; filed there
+    // since or moved out, it says so and which, and isn't taken for the folder's now; your changes to
+    // it aren't written over without replace, whether it's written again or brought up to date.
+    const F1 = await meeting('Edited set 1', { lines: LINES, summary: SUMMARY })
+    const F2 = await meeting('Edited set 2', { lines: LINES, summary: SUMMARY })
+    const F3 = await meeting('Edited set 3', { lines: LINES, summary: SUMMARY })
+    for (const [i, id] of [F1, F2, F3].entries()) await api(`/meetings/${id}`, { startedAt: day(i) }, 'PATCH')
+    for (const id of [F1, F2]) await api('/meetings/bulk', { ids: [id], action: 'folder', folder: 'Edited set' })
+    await api('/meetings/many/smart', { folder: 'Edited set' })
+    const f0 = await until(async () => { const v = await api('/meetings/many/smart?folder=Edited%20set').catch(() => null); return v?.markdown && !v.working ? v : null }, 40000, 300)
+    ok(f0?.from?.join() === [F1, F2].join() && !f0.stale, "setup: a folder's, kept with the meetings it covers (from)", f0?.from)
+    const e2 = await api('/meetings/many/smart', { folder: 'Edited set', markdown: `${f0.markdown}${evil}\n\nMY-EDIT` }, 'PUT')
+    ok(!/attacker\.example/.test(e2.markdown) && /MY-EDIT/.test(e2.markdown) && !!e2.edited, 'one across meetings keeps no remote picture either, and your change is kept and marked', e2.markdown.slice(-200))
+    await api('/meetings/bulk', { ids: [F3], action: 'folder', folder: 'Edited set' })
+    const added = await api('/meetings/many/smart?folder=Edited%20set')
+    ok(added.stale && added.staleWhy?.added?.map((x) => x.title).join() === 'Edited set 3' && !added.staleWhy.out.length, 'a meeting filed in the folder since: out of date, saying which was added', added.staleWhy)
+    const plain = await err('/meetings/many/smart', { folder: 'Edited set' })
+    const again = await err('/meetings/many/smart', { folder: 'Edited set', again: true })
+    ok(plain?.status === 409 && plain.j?.code === 'edited' && again?.status === 409 && /MY-EDIT/.test((await api('/meetings/many/smart?folder=Edited%20set')).markdown), "your changes aren't written over without replace: brought up to date (no again) or written again, each 409", { plain: plain?.status, again: again?.status })
+    await api('/meetings/bulk', { ids: [F1], action: 'folder', folder: null })
+    const out = await api('/meetings/many/smart?folder=Edited%20set')
+    ok(out.stale && out.staleWhy?.out?.map((x) => x.title).join() === 'Edited set 1' && out.ids.join() === [F2, F3].join() && out.from.join() === [F1, F2].join(), 'a meeting moved out of it: out of date, saying which, the meetings it covers and the folder\'s now both said', out.staleWhy)
+    await api('/meetings/many/smart', { folder: 'Edited set', again: true, replace: true })
+    const f1 = await until(async () => { const v = await api('/meetings/many/smart?folder=Edited%20set').catch(() => null); return v?.markdown && !v.working && !v.edited ? v : null }, 40000, 300)
+    const keptFile = fs.readdirSync(path.join(kit.data, 'meeting-smart')).find((f) => /MY-EDIT/.test(fs.readFileSync(path.join(kit.data, 'meeting-smart', f), 'utf8')))
+    const kept = keptFile ? JSON.parse(fs.readFileSync(path.join(kit.data, 'meeting-smart', keptFile), 'utf8')) : {}
+    ok(!!f1 && !f1.stale && f1.from.join() === [F2, F3].join() && /MY-EDIT/.test(kept.before?.markdown || ''), 'said so (replace): written again for the meetings in it now, the one with your changes kept beside it', { from: f1?.from, before: !!kept.before })
+
+    // A folder renamed (meet-zip's rename calls renameFolder after moving its meetings): its Smart
+    // Summary across them goes with it, by the new name, its title saying it.
+    await api('/meetings/bulk', { ids: [F2, F3], action: 'folder', folder: 'Renamed set' })
+    const r0 = spawnSync(process.execPath, ['--input-type=module', '-e', `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))}); console.log(JSON.stringify(s.renameFolder('Edited set', 'Renamed set'))); process.exit(0)`], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, timeout: 30000 })
+    const rn = await api('/meetings/many/smart?folder=Renamed%20set').catch((e) => e.j)
+    ok(/"moved":true/.test(r0.stdout) && /^# Renamed set: 2 meetings/.test(rn?.markdown || '') && rn.folder === 'Renamed set' && !rn.stale && rn.from.join() === [F2, F3].join(), 'a folder renamed: its Smart Summary across its meetings goes with it, by the new name', { out: r0.stdout.slice(-200), err: r0.stderr.slice(-300), title: rn?.markdown?.split('\n')[0], stale: rn?.stale })
+  })
+  await part('Cancel while another waits', async () => {
+    // L7(d): a wait for a meeting's Smart Summary another asked for first is stopped by its own
+    // Cancel at once, and theirs carries on.
+    const S = await meeting('Slow one', { lines: LINES, notes: 'SLOW-FOR-TEST' })
+    const T = await meeting('Quick one', { lines: LINES })
+    await api(`/meetings/${S}/smart`, {})
+    await api('/meetings/many/smart', { ids: [S, T] })
+    await sleep(300)
+    await api('/meetings/many/smart/stop', { ids: [S, T] })
+    const t0 = Date.now()
+    const gone = await until(async () => { const v = await api(`/meetings/many/smart?ids=${S},${T}`).catch((e) => e.j); return !v?.working ? Date.now() - t0 : null }, 5000, 50)
+    const single = (await api(`/meetings/${S}`)).smart
+    ok(gone != null && gone < 1500 && !!single?.working, 'Cancel across meetings stops at once, though one of them is being written for someone else, which carries on', { gone, single })
+    ok(!!(await written(S)), 'and that one is written')
+
+  })
+  await part("the server's pictures", async () => {
+    // L7(b): the server's Word file of a transcript has each picture as a JPEG no longer than 1,600 px.
+    const W = await meeting('Wide shots', { lines: LINES })
+    await pic(W, chartPng(2400, 1350), 'image/png', { kind: 'screen', t: 3 })
+    await pic(W, chartPng(900, 2600), 'image/png', { kind: 'screen', t: 9 })
+    const r = await fetch(`${kit.url}/api/meetings/${W}/docx/transcript`)
+    const pics = await wordPictures(Buffer.from(await r.arrayBuffer()))
+    ok(r.ok && pics.length === 2 && pics.every((x) => x.kind === 'jpeg' && Math.max(x.w, x.h) <= 1600), "the transcript's Word file made on the computer: each picture a JPEG of 1,600 px at most", pics)
+    // A meeting.json whose picture names a file out of its folder ("../"): left out of the Word file.
+    const X = await meeting('Crafted capture', { lines: LINES, summary: SUMMARY })
+    fs.writeFileSync(path.join(kit.data, 'outside.png'), chartPng(640, 360))
+    const xf = path.join(dirOf(X), 'meeting.json')
+    // (Written until the meeting has it: a save of the meeting just made may come after.)
+    const crafted = await until(async () => {
+      fs.writeFileSync(xf, JSON.stringify({ ...JSON.parse(fs.readFileSync(xf, 'utf8')), captures: [{ id: 'zz1', file: '../../outside.png', t: 2, kind: 'screen', note: 'outside' }] }))
+      await sleep(700)
+      return (await api(`/meetings/${X}`)).captures?.[0]?.file === '../../outside.png'
+    }, 15000, 100)
+    const tr = await fetch(`${kit.url}/api/meetings/${X}/docx/transcript`)
+    const outPics = tr.ok ? await wordPictures(Buffer.from(await tr.arrayBuffer())) : null
+    ok(!!crafted && tr.ok && outPics.length === 0, 'a picture the meeting names out of its own folder ("../") stays out of the Word file', { crafted, status: tr.status, pictures: outPics })
   })
 
   await part("the server's Word files", async () => {
