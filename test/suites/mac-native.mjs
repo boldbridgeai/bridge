@@ -524,7 +524,7 @@ try {
         await openYou(p)
         if (!IS_MAC) {
           const text = await mac(p).innerText()
-          ok(/Opening your PDFs in Bridge AI, and its tools in Finder's right-click menu, are for a Mac\. Not on Windows or Linux yet\./.test(text) && !(await mac(p).locator('input').count()), 'not a Mac: one line saying so, nothing to turn on', text)
+          ok(/Opening your PDFs in Bridge AI, its tools in Finder's right-click menu, the Tools key and the menu bar only are for a Mac\. Not on Windows or Linux yet\./.test(text) && !(await mac(p).locator('input').count()), 'not a Mac: one line saying so, nothing to turn on', text)
           await mac(p).scrollIntoViewIfNeeded()
           await shot(p, `${tag}mac-native-not-mac-${mode}`)
           await p.context().close()
