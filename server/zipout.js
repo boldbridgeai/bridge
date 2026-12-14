@@ -22,8 +22,10 @@ const LOC = 0x04034b50, CEN = 0x02014b50, EOCD = 0x06054b50, EOCD64 = 0x06064b50
 const MAX32 = 0xffffffff
 const FORCE64 = !!(process.env.BRIDGE_FIX_DRYRUN && process.env.BRIDGE_TEST_ZIP64)
 const CHUNK = 1024 * 1024
-// Already packed: stored as they are.
-const PACKED = /\.(mp4|m4v|mov|webm|m4a|mp3|aac|ogg|opus|png|jpe?g|gif|webp|heic|docx|xlsx|pptx|zip|gz)$/i
+// Already packed: stored as they are (a PDF's pages are packed inside it already).
+const PACKED = /\.(mp4|m4v|mov|webm|m4a|mp3|aac|ogg|opus|png|jpe?g|gif|webp|heic|docx|xlsx|pptx|pdf|zip|gz)$/i
+// Deflated off the main thread (zlib's pool), so a big document doesn't hold the server meanwhile.
+const deflate = (buf) => new Promise((ok, no) => zlib.deflateRaw(buf, { level: 6 }, (e, out) => (e ? no(e) : ok(out))))
 const crcOf = (buf, c = 0) => (zlib.crc32 ? zlib.crc32(buf, c) : tableCrc(buf)) >>> 0
 
 // A time as a zip keeps it: DOS time and date, in this computer's time.
@@ -76,11 +78,12 @@ export async function zipTo(file, { signal = null } = {}) {
 
   // Bytes made here (a document): deflated when that makes them smaller, unless they're packed already.
   async function add(name, data, { mtime, store = PACKED.test(name) } = {}) {
+    check()
     const raw = Buffer.isBuffer(data) ? data : Buffer.from(data instanceof Uint8Array ? data : String(data))
     let body = raw
     let method = 0
     if (!store && raw.length > 64) {
-      const packed = zlib.deflateRawSync(raw, { level: 6 })
+      const packed = await deflate(raw)
       if (packed.length < raw.length) { body = packed; method = 8 }
     }
     const p = begin(name, { method, size: raw.length, csize: body.length, mtime })

@@ -28,9 +28,16 @@
 // once it's whole. Cancel stops it at once and deletes what was written; a failure does the same, and
 // says why. Room on the disk is looked at first (the zip, any smaller copies, and 1 GB kept free for
 // recordings). What's said names files, never the folders on this computer.
-//   For a phone (to: 'phone'): made the same way into Bridge AI's cache, where the phone takes it from
-// (index.js, through the relay) for its share sheet, and gone a day later.
-//   BRIDGE_TEST_EXPORT_MS (tests, with BRIDGE_FIX_DRYRUN): a pause after each part, to look at it.
+//   For a phone (to: 'phone'): made the same way into Bridge AI's cache, where only the device that
+// asked takes it from (index.js, through the relay) for its share sheet, and gone a day later.
+//   The combined summary across them goes in only when it's of exactly these meetings and up to date
+// (acrossOf); else one is written first when it can be, or each meeting's summary goes in, said.
+// What's read into a zip is only a meeting's own files: a picture by meetings.js captureAt, a video by
+// meetvideo.js entry, each inside its meeting's folder once links are followed.
+//   BRIDGE_TEST_EXPORT_MS (tests, with BRIDGE_FIX_DRYRUN): a pause after each part, to look at it;
+// BRIDGE_TEST_EXPORT_KEEP_MS: how long a finished one is kept, in place of a day;
+// BRIDGE_TEST_EXPORT_WORK_FREE: a file holding the bytes free on the disk smaller copies are made on,
+// as if that were another disk.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -51,7 +58,8 @@ import { fromMarkdown, timelineNodes, meetingNodes } from '../shared/meetdoc.js'
 
 const DIR = path.join(DATA, 'meetings')
 export const MANY = 200 // meetings in one zip at most (one document: meetings.js MANY)
-const KEEP_MS = 24 * 3600e3 // a zip made for a phone, and how long a finished job is said
+const WORK_FREE = (process.env.BRIDGE_FIX_DRYRUN && process.env.BRIDGE_TEST_EXPORT_WORK_FREE) || null
+const KEEP_MS = (process.env.BRIDGE_FIX_DRYRUN && Number(process.env.BRIDGE_TEST_EXPORT_KEEP_MS)) || 24 * 3600e3 // a zip made for a phone, and how long a finished job is said
 const PAUSE = (process.env.BRIDGE_FIX_DRYRUN && Number(process.env.BRIDGE_TEST_EXPORT_MS)) || 0
 const FORMATS = ['docx', 'pdf', 'md']
 const PARTS = ['combined', 'summary', 'transcript', 'notes', 'pictures', 'videos', 'sound']
@@ -177,6 +185,17 @@ function picturesOf(m) {
   return out
 }
 const videosOf = (m) => meetVideo.list(m.id).filter((v) => v.bytes > 0 && v.state !== 'recording')
+// A video's file only as meetvideo.js names one (entry: video-<n>.mp4 or .webm, in its list), inside
+// its meeting's own folder once links are followed; else null.
+function videoFile(id, vid) {
+  const e = meetVideo.entry(id, vid)
+  if (!e) return null
+  try {
+    const root = fs.realpathSync(e.dir)
+    const real = fs.realpathSync(e.path)
+    return real.startsWith(`${root}${path.sep}`) ? real : null
+  } catch { return null }
+}
 
 // About how big each part comes to, as Word, PDF and Markdown (the share route's sums: so much for
 // the words, and each picture in a document as a JPEG no bigger than the page needs).
@@ -225,7 +244,8 @@ export async function plan(o = {}) {
   let combined = null
   if (ms.length > 1) {
     const v = manyOf(whichOf(ms, folder))
-    combined = { smart: !!v?.markdown, stale: !!v?.stale, write: !!v && (!v.markdown || (v.stale && !v.edited)), bytes: docBytes((v?.markdown || digestOf(ms)).length + 400) }
+    const fresh = acrossOf(ms, folder, v)
+    combined = { smart: !!fresh, stale: !!v?.markdown && !fresh, edited: !fresh && !!v?.edited, write: !fresh && !!v && !v.edited, bytes: docBytes((fresh?.markdown || digestOf(ms)).length + 400) }
   }
   let model = null
   let why = null
@@ -255,7 +275,7 @@ const whichOf = (ms, folder) => (folder ? { folder } : { ids: ms.map((m) => m.id
 const mdText = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/([\\`*_[\]<>#|])/g, '\\$1')
 const dateOf = (m) => { const w = when(m); return `${w.d} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][w.mo - 1]} ${w.y}` }
 // A Smart Summary's pictures (pic:p3) as the meeting's files they are (captures/…).
-const smartMd = (s) => { const pics = new Map((s?.pics || []).map((p) => [p.id, p.file])); return String(s?.markdown || '').replace(/!\[([^\]]*)\]\(pic:(p\d+)\)/g, (all, alt, id) => (pics.get(id) ? `![${alt}](${pics.get(id)})` : '')) }
+const smartMd = (s) => { const pics = new Map((s?.pics || []).map((p) => [p.id, p.file])); return String(s?.markdown || '').replace(/!\[([^\]\n]{0,500})\]\(pic:(p\d{1,4})\)/g, (all, alt, id) => (pics.get(id) ? `![${alt}](${pics.get(id)})` : '')) }
 // Each document's Markdown: the summary (its Smart Summary, else its own, without your notes: they're
 // a document of their own), the transcript (its pictures where they were taken, and your notes at a
 // time unless they're left out) and your notes. A combined meeting has no transcript.
@@ -289,7 +309,7 @@ function digestOf(ms) {
     let x
     try { x = meetings.exportPieces(m.id) } catch { return '' }
     const smart = smartOf(m.id)
-    const body = smart ? [levelDown(smartMd(smart).replace(/^# [^\n]*\n*/, '').replace(/!\[[^\]]*\]\([^)]*\)\n*/g, ''))] : [...x.summary.lead, ...x.summary.items, ...x.summary.decisions].filter((v) => String(v).trim()).map((v) => levelDown(v))
+    const body = smart ? [levelDown(smartMd(smart).replace(/^# [^\n]*\n*/, '').replace(/!\[[^\]\n]{0,500}\]\([^)\n]{0,500}\)\n*/g, ''))] : [...x.summary.lead, ...x.summary.items, ...x.summary.decisions].filter((v) => String(v).trim()).map((v) => levelDown(v))
     return [`## ${mdText(m.title)}`, `*${longDay(m)}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}*`, body.length ? body.join('\n\n') : '*No summary was written for this meeting.*'].join('\n\n')
   }).filter(Boolean).join('\n\n')
 }
@@ -302,10 +322,38 @@ export async function combinedOf(o = {}, { links = false } = {}) {
   const { ms, folder } = pick(o)
   if (ms.length < 2) throw new Error('A combined summary is of two meetings or more')
   const v = manyOf(whichOf(ms, folder))
-  const markdown = v?.markdown
-    ? (links ? v.markdown : v.markdown.replace(/\]\(#m\d+\)/g, ']()').replace(/\[([^\]]*)\]\(\)/g, '$1'))
+  const fresh = acrossOf(ms, folder, v)
+  const markdown = fresh
+    ? (links ? fresh.markdown : fresh.markdown.replace(/\]\(#m\d{1,4}\)/g, ']()').replace(/\[([^\]\n]{0,500})\]\(\)/g, '$1'))
     : [`# ${mdText(topicOf(ms, folder))}`, `**${ms.length} meetings, ${datesOf(ms)}**`, contentsOf(ms, links), digestOf(ms)].join('\n\n')
-  return { markdown, smart: !!v?.markdown, stale: !!v?.stale, at: v?.at || null, model: v?.model || null, write: !!v && (!v.markdown || (v.stale && !v.edited)) }
+  return { markdown, smart: !!fresh, stale: !!v?.markdown && !fresh, edited: !fresh && !!v?.edited, at: fresh?.at || null, model: fresh?.model || null, write: !fresh && !!v && !v.edited }
+}
+// The summary across exactly these meetings, when one is kept and up to date: kept for these same
+// meetings (the ones it was written from, as meetsmart.js keeps them, are these), and none of them
+// changed since. Else null, and it isn't used: one is written first where it can be, or each one's
+// summary goes in instead. (A folder's that a meeting has left since, or one kept for other meetings,
+// would say what isn't in the export.)
+function acrossOf(ms, folder, v = manyOf(whichOf(ms, folder))) {
+  if (!v?.markdown || v.stale) return null
+  const same = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
+  const mine = ms.map((m) => m.id)
+  const kept = Array.isArray(v.from) ? v.from : Array.isArray(v.kept) ? v.kept : v.ids
+  return same(v.ids || [], mine) && same(kept || [], mine) ? v : null
+}
+// What an export would have AI write first (index.js asks a phone's OK for each one's provider before
+// it starts): the meetings with no Smart Summary of their own yet, and when the summary across them is
+// written too, every one of them (it writes again the ones changed since, each with its own model).
+export function writesFor(o = {}) {
+  let picked
+  try { picked = pick(o) } catch { return [] }
+  const { ms, folder } = picked
+  const p = { ...DEFAULTS, ...(o.parts || {}) }
+  const out = new Set(p.summary ? ms.filter((m) => !smartOf(m.id) && writable(m, meetings.exportPieces(m.id))).map((m) => m.id) : [])
+  if (p.combined && ms.length > 1 && !acrossOf(ms, folder)) {
+    const v = manyOf(whichOf(ms, folder))
+    if (v && !v.edited) for (const m of ms) out.add(m.id)
+  }
+  return [...out]
 }
 
 // Word: Smart Summary's builder, the pictures read from the meeting's folder (meetsmart.withPictures).
@@ -323,8 +371,10 @@ async function pdfOf(md, { dir, title, signal }) {
   const r = await renderBlocksToPdf(blocks, { title, baseDir: dir, signal })
   return { data: Buffer.from(r.bytes), lost }
 }
-// Markdown: each of the meeting's pictures by where it is in the zip (at(file)), else its words.
-const atZip = (md, at) => String(md).replace(/!\[([^\]]*)\]\(<?(captures\/[^)>\s]+)>?\)(\n\*[^\n]*\*)?/g, (all, alt, rel, cap) => { const to = at(rel); return to ? `![${alt}](<${to}>)${cap || ''}` : (cap ? cap.trim() : `*${alt || 'Picture'}*`) })
+// Markdown: each of the meeting's pictures by where it is in the zip (at(file)), else its words. (Each
+// part of a match held to a line and a length, so a document of "![" lines takes no longer than its
+// length to read.)
+const atZip = (md, at) => String(md).replace(/!\[([^\]\n]{0,500})\]\(<?(captures\/[\w.-]{1,200})>?\)(\n\*[^\n]{0,1000}\*)?/g, (all, alt, rel, cap) => { const to = at(rel); return to ? `![${alt}](<${to}>)${cap || ''}` : (cap ? cap.trim() : `*${alt || 'Picture'}*`) })
 // One of a meeting's documents (what: summary, transcript, notes) as the format asked for.
 async function docOf(what, e, j) {
   const { m, x, smart } = e
@@ -354,8 +404,7 @@ async function docOf(what, e, j) {
 async function combinedDoc(j) {
   const q = whichOf(j.ms, j.folder)
   if (j.format === 'docx') {
-    const v = manyOf(q)
-    if (v?.markdown) { const r = await meetSmart.combinedDocx(q).catch(() => null); if (r) return { data: r.data, lost: 0 } }
+    if (acrossOf(j.ms, j.folder)) { const r = await meetSmart.combinedDocx(q).catch(() => null); if (r) return { data: r.data, lost: 0 } }
     return wordOf(null, fromMarkdown((await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })).markdown, { title: true }), { title: topicOf(j.ms, j.folder), date: datesOf(j.ms) })
   }
   const { markdown } = await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })
@@ -388,10 +437,11 @@ const viewOf = (j) => ({
   id: j.id, state: j.state, step: j.step, i: j.i, n: j.n, title: j.title, got: j.got, total: j.total, p: Math.min(1, j.p || 0),
   name: j.name, to: j.to, file: j.state === 'done' ? j.shown : null, bytes: j.bytes, lost: j.lost, notes: j.notes, error: j.error, at: j.at, endedAt: j.endedAt,
 })
-const running = () => [...jobs.values()].find((j) => j.state === 'running') || null
+// One at a time, until it has unwound: a cancelled one holds its place until what it wrote is gone.
+const running = () => [...jobs.values()].find((j) => j.active) || null
 const pause = () => (PAUSE ? new Promise((r) => setTimeout(r, PAUSE)) : null)
 export function status(id) {
-  for (const [k, j] of jobs) if (j.state !== 'running' && Date.now() - Date.parse(j.endedAt || j.at) > KEEP_MS) jobs.delete(k)
+  for (const [k, j] of jobs) if (!j.active && Date.now() - Date.parse(j.endedAt || j.at) > KEEP_MS) jobs.delete(k)
   const j = jobs.get(String(id))
   if (!j) throw Object.assign(new Error('That export isn\'t here any more'), { status: 404 })
   return viewOf(j)
@@ -403,25 +453,31 @@ export function cancel(id) {
   if (j.state === 'running') { j.ctl.abort(); j.state = 'cancelled'; j.endedAt = new Date().toISOString() }
   return viewOf(j)
 }
-// The zip a job made, for Show in Finder and Open, and for the phone to take.
-export function fileOf(id) {
+// The zip a job made, for Show in Finder and Open, and for the phone to take: a day at most, and a
+// phone's only for the device that asked for it (device: the one asking, as the relay proves it;
+// undefined on this computer itself).
+export function fileOf(id, { device } = {}) {
   const j = jobs.get(String(id))
-  if (!j || j.state !== 'done' || !j.file || !fs.existsSync(j.file)) throw Object.assign(new Error('That zip isn\'t there any more. Export it again.'), { status: 404 })
+  const old = j && j.endedAt && Date.now() - Date.parse(j.endedAt) > KEEP_MS
+  if (!j || j.state !== 'done' || old || !j.file || !fs.existsSync(j.file)) throw Object.assign(new Error('That zip isn\'t there any more. Export it again.'), { status: 404 })
+  if (device !== undefined && j.device && device !== j.device) throw Object.assign(new Error('That zip was made for another device. Export it again from this one.'), { status: 403, code: 'notYours' })
   return j.file
 }
 const OPENER = IS_MAC ? 'open' : IS_WIN ? 'explorer.exe' : 'xdg-open'
 export function reveal(id, { open = false } = {}) {
   const f = fileOf(id)
-  const args = open ? [f] : IS_MAC ? ['-R', f] : IS_WIN ? [`/select,${f}`] : [path.dirname(f)]
+  // (Explorer reads /select, and the path as one, quoted: a comma in a name otherwise ends it.)
+  const args = open ? [f] : IS_MAC ? ['-R', f] : IS_WIN ? [`/select,"${f}"`] : [path.dirname(f)]
   if (process.env.BRIDGE_FIX_DRYRUN) return { ok: true, dry: [OPENER, ...args] }
-  const p = spawn(OPENER, args, { stdio: 'ignore', detached: true })
+  const p = spawn(OPENER, args, { stdio: 'ignore', detached: true, windowsVerbatimArguments: IS_WIN && !open })
   p.on('error', () => {})
   p.unref()
   return { ok: true }
 }
 
 // What a phone's zip and a job's work leave in the cache, and a zip left half-written beside where it
-// was going (Bridge AI closed in the middle of one): gone, once Bridge AI is open again and each hour.
+// was going (Bridge AI closed in the middle of one): all of it gone as Bridge AI opens (all: no job
+// is under way then, and none from before can be asked for), and what's a day old each hour.
 const WORK = () => cacheFile('meetexport')
 const PART = /^\.bridge-export-[\w-]+\.zip\.part$/
 export async function tidy({ all = false } = {}) {
@@ -437,9 +493,12 @@ export async function tidy({ all = false } = {}) {
   for (const f of await fsp.readdir(where).catch(() => [])) if (PART.test(f)) await fsp.rm(path.join(where, f), { force: true }).catch(() => {})
 }
 
-// Start one: o = { ids | folder, format, parts, smaller, to ('computer' | 'phone') }. One at a time.
+// Start one: o = { ids | folder, format, parts, smaller, to ('computer' | 'phone'), device (the phone
+// that asked: only it takes the zip), allowed (the AI providers a phone allowed, for what's written
+// first: meetsmart.js) }. One at a time.
 export async function start(o = {}) {
-  if (running()) throw Object.assign(new Error('Another export is being made. Wait for it, or cancel it, then try again.'), { status: 409, code: 'busy' })
+  const busy = running()
+  if (busy) throw Object.assign(new Error(busy.state === 'running' ? 'Another export is being made. Wait for it, or cancel it, then try again.' : 'The export you stopped is still being tidied away. Try again in a moment.'), { status: 409, code: 'busy', data: { unwinding: busy.state !== 'running' } })
   const { ms, left, folder } = pick(o)
   const format = FORMATS.includes(o.format) ? o.format : 'docx'
   const p = Object.fromEntries(PARTS.map((k) => [k, typeof o.parts?.[k] === 'boolean' ? o.parts[k] : DEFAULTS[k]]))
@@ -450,9 +509,10 @@ export async function start(o = {}) {
     id, state: 'running', step: 'starting', i: 0, n: ms.length, title: '', got: 0, total: 0, p: 0, at: new Date().toISOString(), endedAt: null,
     name: `${nameOf(ms, folder)}.zip`, to: o.to === 'phone' ? 'phone' : 'computer', notes: left.map((x) => `${x.title}: ${x.why}`), error: null,
     ms, folder, format, parts: p, smaller: !!o.smaller && p.videos, ctl: new AbortController(), file: null, shown: null, bytes: 0, lost: 0,
+    active: true, device: o.to === 'phone' ? o.device || null : null, allowed: Array.isArray(o.allowed) ? o.allowed : null,
   }
   jobs.set(id, j)
-  run(j).catch(() => {})
+  run(j).catch(() => {}).finally(() => { j.active = false })
   return viewOf(j)
 }
 
@@ -470,15 +530,21 @@ async function run(j) {
     // one that can't be is said, and its own summary goes in.
     const missing = j.parts.summary ? j.ms.filter((m) => !smartOf(m.id) && writable(m, meetings.exportPieces(m.id))) : []
     const q = whichOf(j.ms, j.folder)
+    // The one across them: used only when it's of exactly these meetings and up to date; written
+    // first when it isn't, unless it's one you changed (written again only when you say so, from
+    // Combined summary), or past the 20 meetings it's written for. Else each one's summary, said.
     const many = j.parts.combined ? manyOf(q) : null
-    const across = !!many && (!many.markdown || (many.stale && !many.edited))
+    const fresh = j.parts.combined ? acrossOf(j.ms, j.folder, many) : null
+    const across = j.parts.combined && !fresh && !!many && !many.edited
+    if (j.parts.combined && !fresh && many?.edited) j.notes.push('The combined summary you changed is of other meetings, or they\'ve changed since, so each meeting\'s summary is in it instead. Write it again from Combined summary to bring it up to date.')
+    if (j.parts.combined && !many && j.ms.length > meetings.MANY) j.notes.push(`The combined summary is each meeting's summary together: one written across them by AI is for ${meetings.MANY} meetings at most.`)
     const model = missing.length || across ? await meetSmart.modelNow((missing[0] || j.ms[0]).id).catch(() => null) : null
     if ((missing.length || across) && !model) j.notes.push(missing.length ? `No Smart Summary could be written (there's no model for meeting notes), so ${missing.length === 1 ? 'its own summary went in for the meeting without one' : `their own summaries went in for the ${missing.length} meetings without one`}.` : 'The combined summary couldn\'t be written by AI (there\'s no model for meeting notes), so each meeting\'s summary is in it instead.')
     if (model) {
       for (const [k, m] of missing.entries()) {
         if (signal.aborted) throw stopped()
         say({ step: 'smart', i: k + 1, n: missing.length, title: m.title, p: 0.02 + (0.2 * k) / missing.length })
-        try { await meetSmart.write(m.id, { signal }) } catch (e) {
+        try { await meetSmart.write(m.id, { signal, ...(j.allowed ? { allowed: j.allowed } : {}) }) } catch (e) {
           if (signal.aborted || e.name === 'AbortError') throw stopped()
           j.notes.push(`${m.title}: its Smart Summary couldn't be written (${unpath(e.message)}), so its own summary went in.`)
         }
@@ -489,7 +555,7 @@ async function run(j) {
         say({ step: 'combined', i: 1, n: 1, title: '', p: 0.24 })
         const off = () => { try { meetSmart.stopMany(q) } catch { /* not under way */ } }
         signal.addEventListener('abort', off, { once: true })
-        try { await meetSmart.writeMany(q, {}) } catch (e) {
+        try { await meetSmart.writeMany(q, { ...(j.allowed ? { allowed: j.allowed } : {}) }) } catch (e) {
           if (signal.aborted || e.name === 'AbortError') throw stopped()
           j.notes.push(`The combined summary couldn't be written by AI (${unpath(e.message)}), so each meeting's summary is in it instead.`)
         } finally { signal.removeEventListener('abort', off) }
@@ -510,10 +576,20 @@ async function run(j) {
     const vidAfter = vidBytes - shrink.reduce((a, { v }) => a + v.bytes - v.smaller.small, 0)
     const sounds = j.parts.sound ? await Promise.all(each.map(async (e) => (e.m.parts ? null : meetSound.info(e.m.id).catch(() => null)))) : []
     const soundBytes = sounds.reduce((a, s) => a + (s?.size || 0), 0)
-    // 3. Room for it: the zip, a smaller copy at a time, and 1 GB kept free for recordings.
-    const need = picBytes + vidAfter + soundBytes + each.length * 2e6 + (shrink.length ? Math.max(...shrink.map(({ v }) => v.bytes)) : 0)
+    // 3. Room for it: the zip (its documents as big as the words and pictures in them), a smaller copy
+    // at a time where those are made (the cache's disk, which may be another), and 1 GB kept free for
+    // recordings on each.
+    const docs = each.reduce((a, e) => {
+      const d = sizesOf(e.m, e.x, e.pictures, e.smart)
+      return a + (j.parts.summary ? d.summary[j.format] : 0) + (j.parts.transcript && d.transcript ? d.transcript[j.format] : 0) + (j.parts.notes && d.notes ? d.notes[j.format] : 0)
+    }, j.parts.combined ? 256 * 1024 : 0)
+    const copyNeed = shrink.length ? Math.max(...shrink.map(({ v }) => v.bytes)) : 0
+    const sameDisk = WORK_FREE ? false : await Promise.all([fsp.stat(dest), fsp.stat(work)]).then(([a, b]) => a.dev === b.dev, () => true)
+    const need = picBytes + vidAfter + soundBytes + docs + (sameDisk ? copyNeed : 0)
     const free = await diskroom.free(dest).catch(() => null)
     if (free != null && free < need + diskroom.LOW_BYTES) throw Object.assign(new Error(`There isn't room on this computer's disk for the zip: it needs about ${words(need)}, with 1 GB kept free for recordings, and ${words(free)} is free. Free some space, or leave the videos out.`), { said: true })
+    const workFree = copyNeed && !sameDisk ? (WORK_FREE ? Number(fs.readFileSync(WORK_FREE, 'utf8')) : await diskroom.free(work).catch(() => null)) : null
+    if (workFree != null && workFree < copyNeed + diskroom.LOW_BYTES) throw Object.assign(new Error(`There isn't room on the disk Bridge AI makes smaller videos on: one needs about ${words(copyNeed)}, with 1 GB kept free, and ${words(workFree)} is free. Leave Smaller videos out, or free some space.`), { said: true })
     part = path.join(dest, `.bridge-export-${j.id}.zip.part`)
     zip = await zipTo(part, { signal })
     const total = picBytes + vidAfter + soundBytes + each.length * 1e6
@@ -562,7 +638,8 @@ async function run(j) {
         for (const [vi, v] of e.videos.entries()) {
           if (signal.aborted) throw stopped()
           const base = e.videos.length > 1 ? `Screen video ${vi + 1}` : 'Screen video'
-          let src = meetVideo.file(e.m.id, v.id)
+          let src = videoFile(e.m.id, v.id)
+          if (!src) { j.notes.push(`${e.m.title}: a video of it isn't where Bridge AI keeps it, so it isn't in the zip.`); continue }
           let ext = v.ext || extOf(src)
           let copy = null
           if (shrink.some((x) => x.v === v)) {
@@ -623,6 +700,7 @@ async function run(j) {
     part = null
     Object.assign(j, { state: 'done', step: 'done', p: 1, file, shown: file.replace(/^\/Users\/[^/]+/, '~'), name: path.basename(file), bytes: r.bytes, endedAt: new Date().toISOString() })
   } catch (e) {
+    if (signal.aborted) await pause()
     await zip?.abort()
     if (part) await fsp.rm(part, { force: true }).catch(() => {})
     if (j.to === 'phone') await fsp.rm(dest, { recursive: true, force: true }).catch(() => {})

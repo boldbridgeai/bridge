@@ -3794,7 +3794,12 @@ app.put('/api/meetings/many/smart', wrap((req) => meetSmart.editMany(manySmart(r
 // sheet (who may take it: as a meeting's sound, shareAsker). A folder renamed, every meeting in it.
 app.post('/api/meetings/export/plan', wrap((req) => meetExport.plan(exportWhich(req))))
 app.get('/api/meetings/export/combined', wrap((req) => meetExport.combinedOf(exportWhich(req))))
-app.post('/api/meetings/export', wrap((req) => meetExport.start({ ...exportWhich(req), format: String(req.body?.format || ''), parts: req.body?.parts || null, smaller: req.body?.smaller === true, to: req.body?.to === 'phone' ? 'phone' : 'computer' })))
+// (From a phone: the zip is for that phone alone, and what's written first goes only to the AI
+// providers it has allowed, each asked about before it starts: PHONE_GATES.)
+app.post('/api/meetings/export', wrap((req) => meetExport.start({
+  ...exportWhich(req), format: String(req.body?.format || ''), parts: req.body?.parts || null, smaller: req.body?.smaller === true, to: req.body?.to === 'phone' ? 'phone' : 'computer',
+  device: atThisComputer(req) ? null : provenDevice(req) || null, allowed: aiConsent.fromPhone() ? aiConsent.list().map((x) => x.id) : null,
+})))
 app.get('/api/meetings/export/:job', wrap((req) => meetExport.status(req.params.job)))
 app.post('/api/meetings/export/:job/cancel', wrap((req) => meetExport.cancel(req.params.job)))
 app.post('/api/meetings/export/:job/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetExport.reveal(req.params.job) }))
@@ -3802,15 +3807,17 @@ app.post('/api/meetings/export/:job/open', wrap((req) => { hereOnly(req, 'Open i
 app.get('/api/meetings/export/:job/file', (req, res) => {
   try {
     shareAsker(req)
-    const file = meetExport.fileOf(req.params.job)
+    const file = meetExport.fileOf(req.params.job, { device: atThisComputer(req) ? undefined : provenDevice(req) || null })
     res.set({ 'Content-Type': 'application/zip', 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.attachment(path.basename(file))
     res.sendFile(file, { dotfiles: 'allow' })
   } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
 })
-app.post('/api/meetings/folders/rename', wrap((req) => meetings.renameFolder(req.body?.from, req.body?.to)))
-// What an export left half-made when Bridge AI closed, and a phone's zip after a day.
-setTimeout(() => meetExport.tidy().catch(() => {}), 30 * 1000).unref()
+// (Its combined summary goes with it: meetsmart.js keeps a folder's by the folder's name.)
+app.post('/api/meetings/folders/rename', wrap((req) => { const r = meetings.renameFolder(req.body?.from, req.body?.to); try { meetSmart.renameFolder?.(String(req.body?.from || '').trim(), r.folder) } catch { /* none kept */ } return r }))
+// What an export left half-made when Bridge AI closed (all of it: no export is under way as it
+// opens), then a phone's zip after a day.
+setTimeout(() => meetExport.tidy({ all: true }).catch(() => {}), 2000).unref()
 setInterval(() => meetExport.tidy().catch(() => {}), 60 * 60 * 1000).unref()
 // Voices in a room (voices.js): whether it's offered here, the model, what's remembered; Forget
 // voices; Download (Settings › Voice & Meetings).
@@ -5645,9 +5652,11 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings$/, async () => [speechGoes(), ...(await afterGoes(null)), ...(cfg.meetings?.assist === true ? await liveGoes(null) : []), ...(cfg.meetings?.board === true ? [await boardGoes(null)] : [])]],
   [/^POST \/api\/meetings\/([^/]+)\/reopen$/, async (req, m) => [speechGoes(), ...(await afterGoes(decodeURIComponent(m[1])))]],
   // A Smart Summary across meetings: by the model for the first one's notes, as it's written.
-  [/^POST \/api\/meetings\/many\/smart$/, (req) => meetingGoes([].concat(req.body?.ids || [])[0] || null, 'notes', 'meetings')],
-  // An export (meetexport.js) writes the Smart Summaries missing, and the one across them, first.
-  [/^POST \/api\/meetings\/export$/, (req) => (req.body?.parts?.summary === false && req.body?.parts?.combined === false ? [] : meetingGoes([].concat(req.body?.ids || [])[0] || null, 'notes', 'meetings'))],
+  // A Smart Summary across meetings writes each one's own first, each with its own model: every one's.
+  [/^POST \/api\/meetings\/many\/smart$/, (req) => { let ms = []; try { ms = meetSmart.manyOf(manySmart(req)).ms } catch { return [] } return Promise.all(ms.map((m) => meetingGoes(m.id, 'notes', 'meetings'))) }],
+  // An export (meetexport.js) writes the Smart Summaries missing, and the one across them, first: the
+  // model each of those meetings is written with (writesFor).
+  [/^POST \/api\/meetings\/export$/, (req) => Promise.all(meetExport.writesFor({ ...exportWhich(req), parts: req.body?.parts || null }).map((id) => meetingGoes(id, 'notes', 'meetings')))],
   [/^POST \/api\/meetings\/([^/]+)\/(summary|voices|smart)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
   // Your notes filled in, and the follow-up email: written by the model for its notes.
   [/^POST \/api\/meetings\/([^/]+)\/(fill|followup)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings')],

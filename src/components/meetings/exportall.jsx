@@ -3,7 +3,7 @@ import Icon from '../Icon.jsx'
 import { api, apiUrl, onThisComputer, viaRelay } from '../../api.js'
 import { download } from '../../download.js'
 import { t, tx, locale } from '../../i18n/index.js'
-import { markdownHtml } from '../../markdown.js'
+import { SmartPreview } from './smart.jsx'
 import ShareOut from '../../share/ShareOut.jsx'
 import { canShareOut, WARN } from '../../share/out.js'
 import { whiteboards as studioHere } from '../whiteboard/links.js'
@@ -116,7 +116,15 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   const startZip = async (to = 'computer') => {
     setSaid(null); setAsking(false)
     let j
-    try { j = await api('/meetings/export', { method: 'POST', body: { ...which, format, parts: Object.fromEntries(PARTS.map((k) => [k, shown.includes(k) && parts[k]])), smaller: !!(shrinkable && smaller), to } }) } catch (e) { setSaid({ error: true, text: e.message }); return }
+    const body = { ...which, format, parts: Object.fromEntries(PARTS.map((k) => [k, shown.includes(k) && parts[k]])), smaller: !!(shrinkable && smaller), to }
+    // (One cancelled a moment ago is still tidying away what it wrote: started once it has.)
+    for (let tries = 0; !j; tries++) {
+      try { j = await api('/meetings/export', { method: 'POST', body }) } catch (e) {
+        if (e.status === 409 && e.data?.unwinding && tries < 20 && live.current) { await new Promise((r) => setTimeout(r, 300)); continue }
+        setSaid({ error: true, text: e.message })
+        return
+      }
+    }
     if (!live.current) { api(`/meetings/export/${j.id}/cancel`, { method: 'POST' }).catch(() => {}); return }
     zipJob.current = j.id
     setJob({ kind: 'zip', ...j })
@@ -355,8 +363,8 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
                     {preview === 'loading' ? <p className="muted small">{t('Putting it together…')}</p>
                       : preview.error ? <p className="error-text small">{preview.error}</p>
                         : <>
-                          <p className="muted small mt-x-preview-note">{preview.smart ? (preview.write ? t("Written by AI across these meetings. One of them has changed since, so it's written again when you save.") : t('Written by AI across these meetings.')) : preview.write ? t("Not written yet: AI writes it when you save. Until then, here's each meeting's summary together, as it would go in without it.") : t("Each meeting's summary together.")}</p>
-                          <div className="mt-x-preview-body" dangerouslySetInnerHTML={{ __html: markdownHtml(preview.markdown) }} />
+                          <p className="muted small mt-x-preview-note">{preview.smart ? t('Written by AI across these meetings.') : preview.edited ? t("The combined summary you changed is of other meetings, or they've changed since, so each meeting's summary goes in instead.") : preview.write ? t("Not written yet: AI writes it when you save. Until then, here's each meeting's summary together, as it would go in without it.") : t("Each meeting's summary together.")}</p>
+                          <SmartPreview markdown={preview.markdown} className="mt-x-preview-body" />
                         </>}
                   </div>
                 ),
@@ -374,6 +382,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
             })}
           </div>
           {smartFor && <p className={`small mt-x-smart${model ? '' : ' mt-x-warn'}`} role="note"><Icon name="wand" size={12} /> <span>{smartFor}</span></p>}
+          {plan.combined?.edited && parts.combined && shown.includes('combined') && <p className="small mt-x-smart mt-x-warn" role="note"><Icon name="layers" size={12} /> <span>{t("The combined summary you changed is of other meetings, or they've changed since, so each meeting's summary goes in instead. Write it again from Combined summary to bring it up to date.")}</span></p>}
           {tooMany && <p className="error-text small" role="alert">{t('Up to {max} meetings go in one document, and {n} are selected. Make a zip instead, or export them in two goes.', { max: plan.oneMany, n })}</p>}
           {noRoom && <p className="error-text small" role="alert">{t("There isn't room on your computer's disk for it: about {size} with 1 GB kept free for recordings, and {free} is free. Leave the videos out, or free some space.", { size: size(total), free: size(plan.free) })}</p>}
           {!ticked.length && <p className="muted small">{t('Tick what goes in.')}</p>}
