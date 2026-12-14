@@ -1288,13 +1288,19 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-x-sub { padding-left: 26px; }
 .mt-x-preview-btn { flex: none; }
 .mt-x-preview { margin: 4px 0 6px 26px; padding: 10px 12px; max-height: 240px; overflow: auto; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.5; }
-.mt-x-preview-note { margin: 0 0 6px; }
+.mt-x-preview-note { margin: 0 0 10px; }
 .mt-x-preview-body :is(h1, h2, h3, h4) { margin: 10px 0 4px; font-size: 13px; }
 .mt-x-preview-body h1 { font-size: 14.5px; margin-top: 0; }
 .mt-x-preview-body :is(p, ul, ol, table) { margin: 4px 0; }
 .mt-x-preview-body table { border-collapse: collapse; font-size: 12px; }
 .mt-x-preview-body :is(th, td) { padding: 3px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 .mt-x-preview-body img { display: none; }
+/* (The Smart Summary's own view, smart.jsx SmartPreview, at the dialog's size: no card of its own in this one.) */
+.mt-x-preview .sm-doc.mt-x-preview-body { max-width: none; padding: 0; border: 0; border-radius: 0; background: none; font-size: 12.5px; line-height: 1.5; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(h1, h1.sm-title) { margin: 0 0 4px; font-size: 14.5px; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(h2, h3, h4) { margin: 10px 0 4px; font-size: 13px; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(p, ul, ol, table) { margin: 4px 0; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(.sm-lead, .sm-facts) { margin-bottom: 6px; font-size: 12px; }
 .mt-x-smart { display: flex; align-items: flex-start; gap: 6px; margin: 0; line-height: 1.45; color: var(--ink-2); }
 .mt-x-smart > svg { flex: none; margin-top: 2px; color: var(--ink-3); }
 .mt-x-smart.mt-x-warn { color: var(--warning, #b7791f); }
