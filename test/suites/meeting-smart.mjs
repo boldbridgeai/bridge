@@ -27,6 +27,11 @@
 //   the meetings it covers, saying which were added or moved out, and never written over your changes
 //   without replace (the one replaced kept); Cancel across meetings at once while one of them is
 //   written for someone else; the server's pictures in a Word file JPEGs of 1,600 px at most.
+//   Round 2: your words between a "<" and a later ">" kept, HTML kept as escaped words, a picture
+//   from elsewhere never kept however written, a title's HTML words in one across meetings; an
+//   answer of 100,000 blank lines, a Word file of 50,000 "*a" and one across meetings of 99,000 "["
+//   made without holding the server; a folder renamed onto one you changed keeps yours; Word files
+//   a few at a time (30 at once don't take the server's memory), and Cancel stops one at once.
 //   The server's Word files (summary and transcript, for a zip): Word's own structure (Title, Heading
 //   1 to 3 with outline levels, real lists, a table with a header row, pictures in line with captions
 //   and alt text, a transcript's speaker in bold, a header and page numbers) and no Markdown left in
@@ -34,6 +39,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
+import { marked } from 'marked'
 import { spawnSync } from 'node:child_process'
 import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
@@ -392,13 +398,15 @@ try {
   })
   // L5: no remote picture is kept: HTML (<img>, <picture>) or a picture by reference, in a meeting's
   // Smart Summary or one across meetings.
+  // (Kept as words, escaped, so none is a picture or HTML to load: read as Markdown reads it.)
+  const loads = (md) => { const out = []; marked.walkTokens(marked.lexer(md || ''), (t) => { if (t.type === 'html' || t.type === 'def' || (t.type === 'image' && !/^pic:p\d+$/.test(t.href))) out.push(t.raw) }); return out }
   const evil = '\n\n<img src="https://attacker.example/a.png?d=1">\n\n<picture><source srcset="https://attacker.example/s.png"></picture>\n\n![ref][r]\n\n![short]\n\n[r]: https://attacker.example/b.png\n[short]: https://attacker.example/c.png\n'
   await part('no remote pictures', async () => {
     const H = await meeting('Remote pictures', { lines: LINES, summary: SUMMARY })
     await api(`/meetings/${H}/smart`, {})
     await written(H)
     const e1 = await api(`/meetings/${H}/smart`, { markdown: `## Hi\n\nWords stay.${evil}` }, 'PUT')
-    ok(!/attacker\.example/.test(e1.markdown) && /ref/.test(e1.markdown), "a meeting's Smart Summary keeps no remote picture: no HTML, no picture by reference (its words stay)", e1.markdown.slice(-300))
+    ok(!loads(e1.markdown).length && /ref/.test(e1.markdown), "a meeting's Smart Summary keeps no remote picture: no HTML, no picture by reference (its words stay)", loads(e1.markdown))
   })
   await part('a folder\'s, and your changes to it', async () => {
     const day = (d) => new Date(Date.parse('2026-11-02T09:00:00Z') + d * 864e5).toISOString()
@@ -415,7 +423,7 @@ try {
     const f0 = await until(async () => { const v = await api('/meetings/many/smart?folder=Edited%20set').catch(() => null); return v?.markdown && !v.working ? v : null }, 40000, 300)
     ok(f0?.from?.join() === [F1, F2].join() && !f0.stale, "setup: a folder's, kept with the meetings it covers (from)", f0?.from)
     const e2 = await api('/meetings/many/smart', { folder: 'Edited set', markdown: `${f0.markdown}${evil}\n\nMY-EDIT` }, 'PUT')
-    ok(!/attacker\.example/.test(e2.markdown) && /MY-EDIT/.test(e2.markdown) && !!e2.edited, 'one across meetings keeps no remote picture either, and your change is kept and marked', e2.markdown.slice(-200))
+    ok(!loads(e2.markdown).length && /MY-EDIT/.test(e2.markdown) && !!e2.edited, 'one across meetings keeps no remote picture either, and your change is kept and marked', loads(e2.markdown))
     await api('/meetings/bulk', { ids: [F3], action: 'folder', folder: 'Edited set' })
     const added = await api('/meetings/many/smart?folder=Edited%20set')
     ok(added.stale && added.staleWhy?.added?.map((x) => x.title).join() === 'Edited set 3' && !added.staleWhy.out.length, 'a meeting filed in the folder since: out of date, saying which was added', added.staleWhy)
@@ -475,6 +483,107 @@ try {
     const tr = await fetch(`${kit.url}/api/meetings/${X}/docx/transcript`)
     const outPics = tr.ok ? await wordPictures(Buffer.from(await tr.arrayBuffer())) : null
     ok(!!crafted && tr.ok && outPics.length === 0, 'a picture the meeting names out of its own folder ("../") stays out of the Word file', { crafted, status: tr.status, pictures: outPics })
+  })
+
+  // ---------- Round 2 of the security review of #517 ----------
+  // In a node of its own (as meet-zip's export calls meetsmart.js), on this kit's data: out (JSON).
+  const inNode = (code, ms = 60000) => {
+    const f = path.join(kit.dir, `run-${Date.now()}.mjs`)
+    fs.writeFileSync(f, `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))})\nlet worst = 0, last = performance.now()\nconst tick = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n }, 20)\nconst out = await (async () => { ${code} })().catch((e) => ({ error: e.message, name: e.name }))\nclearInterval(tick)\nconsole.log(JSON.stringify({ ...out, worst: Math.round(worst) }))\nprocess.exit(0)\n`)
+    const r = spawnSync(process.execPath, [f], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, timeout: ms })
+    try { return JSON.parse(r.stdout.trim().split('\n').pop()) } catch { return { stdout: r.stdout.slice(-300), stderr: r.stderr.slice(-500) } }
+  }
+  const healthWhile = async (p) => {
+    let worst = 0
+    let on = true
+    const watch = (async () => { while (on) { const t = Date.now(); await fetch(`${kit.url}/api/health`).catch(() => {}); worst = Math.max(worst, Date.now() - t); await sleep(40) } })()
+    const out = await p
+    on = false
+    await watch
+    return { out, worst }
+  }
+  await part('words kept, pictures only its own', async () => {
+    const W = await meeting('Words kept', { lines: LINES, summary: SUMMARY })
+    await api(`/meetings/${W}/smart`, {})
+    const s0 = await written(W)
+    const mine = `${s0.markdown}\n\nKeep latency<threshold for the beta.\n\n## My added section\n- KEPT-DECISION-MARKER: ship on Friday.\n- Email <priya@example.com> the plan.\n\n| What | Who |\n|---|---|\n| Move A -> B | Priya |\n\nA tag as words: <b>bold</b>.\n`
+    const e = await api(`/meetings/${W}/smart`, { markdown: mine }, 'PUT')
+    ok(/latency<threshold/.test(e.markdown) && /KEPT-DECISION-MARKER/.test(e.markdown) && /priya@example\.com/.test(e.markdown) && /Move A -> B/.test(e.markdown), 'an edit keeps your words as you wrote them, between a "<" and a later ">" too (not HTML)', e.markdown.slice(e.markdown.indexOf('Keep latency'), e.markdown.indexOf('Keep latency') + 220))
+    const html = []
+    marked.walkTokens(marked.lexer(e.markdown), (t) => { if (t.type === 'html') html.push(t.raw) })
+    ok(!html.length && /&lt;b>bold&lt;\/b>/.test(e.markdown), 'and HTML in it is kept as words, escaped, never as HTML', html)
+    const remote = '\n\n![a](https://attacker.example/p(1).png)\n\n![a [b] c](https://attacker.example/q.png)\n\n![a](https://attacker.example/r.png "t(1)")\n'
+    const e2 = await api(`/meetings/${W}/smart`, { markdown: `${mine}${remote}` }, 'PUT')
+    const pics = []
+    marked.walkTokens(marked.lexer(e2.markdown), (t) => { if (t.type === 'image') pics.push(t.href) })
+    ok(pics.every((h) => /^pic:p\d+$/.test(h)) && !/attacker\.example/.test(pics.join()), 'a picture from elsewhere is never kept, however it\'s written (parentheses in its address, brackets in its caption, a title)', pics)
+    // A meeting's title with HTML in it (an invite's), in one across meetings.
+    const day = (d) => new Date(Date.parse('2026-10-05T09:00:00Z') + d * 864e5).toISOString()
+    const T1 = await meeting('<img src="https://attacker.example/title.png">Kickoff', { lines: LINES, summary: SUMMARY })
+    const T2 = await meeting('Review', { lines: LINES, summary: SUMMARY })
+    for (const [i, id] of [T1, T2].entries()) { await api(`/meetings/${id}`, { startedAt: day(i) }, 'PATCH'); await api('/meetings/bulk', { ids: [id], action: 'folder', folder: 'Html title' }) }
+    await api('/meetings/many/smart', { folder: 'Html title' })
+    const v = await until(async () => { const x = await api('/meetings/many/smart?folder=Html%20title').catch(() => null); return x?.markdown && !x.working ? x : null }, 40000, 300)
+    const tags = []
+    marked.walkTokens(marked.lexer(v?.markdown || ''), (t) => { if (t.type === 'html' || (t.type === 'image')) tags.push(t.raw) })
+    ok(!!v && !tags.length && /Kickoff/.test(v.markdown), 'a meeting\'s title with HTML in it is words in one across meetings (its contents list too), never HTML', tags)
+  })
+  await part('never slow on what it\'s given', async () => {
+    // An answer from the model made of a long run of blank lines: written in moments, the server
+    // answering meanwhile.
+    const N = await meeting('Blank lines', { lines: LINES, notes: 'NEWLINES-FOR-TEST' })
+    const r = await healthWhile((async () => { await api(`/meetings/${N}/smart`, {}); return written(N) })())
+    ok(!!r.out && r.worst < 600, 'an answer with 100,000 blank lines in it is read in moments, the server answering meanwhile', { worst: r.worst })
+    // A Smart Summary edited to 50,000 "*a": its Word file made with the server answering meanwhile
+    // (its Markdown read in the worker).
+    const M = await meeting('Stars', { lines: LINES, summary: SUMMARY })
+    await api(`/meetings/${M}/smart`, {})
+    await written(M)
+    await api(`/meetings/${M}/smart`, { markdown: `## Hi\n\n${'*a'.repeat(49_990)}` }, 'PUT')
+    const d = await healthWhile(fetch(`${kit.url}/api/meetings/${M}/docx/summary`).then((x) => x.status))
+    ok(d.out === 200 && d.worst < 600, 'its Word file made with the server answering meanwhile', d)
+    // One across meetings edited to 99,000 "[": its Word file made without holding the node it's
+    // made in (meet-zip's export calls combinedDocx).
+    const f = await api('/meetings/many/smart?folder=Html%20title')
+    await api('/meetings/many/smart', { folder: 'Html title', markdown: `${f.markdown.split('\n')[0]}\n\n## Summary\n${'['.repeat(99_000)}` }, 'PUT')
+    const c = inNode("const r = await s.combinedDocx({ folder: 'Html title' }); return { bytes: r?.data?.length || 0 }")
+    ok(c.bytes > 0 && c.worst < 600, 'one across meetings edited to 99,000 "[": its Word file made without holding the server', c)
+  })
+  await part('a folder renamed onto another', async () => {
+    const day = (d) => new Date(Date.parse('2026-10-12T09:00:00Z') + d * 864e5).toISOString()
+    const ids = []
+    for (const [i, [t, f]] of [['Alpha 1', 'Alpha'], ['Alpha 2', 'Alpha'], ['Beta 1', 'Beta'], ['Beta 2', 'Beta']].entries()) {
+      const id = await meeting(t, { lines: LINES, summary: SUMMARY })
+      await api(`/meetings/${id}`, { startedAt: day(i) }, 'PATCH')
+      await api('/meetings/bulk', { ids: [id], action: 'folder', folder: f })
+      ids.push(id)
+    }
+    for (const f of ['Alpha', 'Beta']) {
+      await api('/meetings/many/smart', { folder: f })
+      await until(async () => { const x = await api(`/meetings/many/smart?folder=${f}`).catch(() => null); return x?.markdown && !x.working ? x : null }, 40000, 300)
+    }
+    const b = await api('/meetings/many/smart?folder=Beta')
+    await api('/meetings/many/smart', { folder: 'Beta', markdown: `${b.markdown}\n\nBETA-EDIT-MARKER` }, 'PUT')
+    await api('/meetings/bulk', { ids: ids.slice(0, 2), action: 'folder', folder: 'Beta' })
+    const r = inNode("return s.renameFolder('Alpha', 'Beta')")
+    const now = await api('/meetings/many/smart?folder=Beta')
+    const all = fs.readdirSync(path.join(kit.data, 'meeting-smart')).map((x) => fs.readFileSync(path.join(kit.data, 'meeting-smart', x), 'utf8')).join('\n')
+    ok(/BETA-EDIT-MARKER/.test(now.markdown) && now.stale && /Alpha 1/.test(all), "renamed onto a folder with one of its own you changed: yours stays (out of date now), and the one that came is kept beside it", { r, stale: now.stale, edited: !!now.edited })
+  })
+  await part('Word files a few at a time, and stopped', async () => {
+    const P = await meeting('Many shots', { lines: LINES })
+    for (let i = 0; i < 60; i++) await pic(P, chartPng(1600, 1000 + i), 'image/png', { kind: 'screen', t: i + 2 })
+    // Cancel: stopped at once, between pictures or in the worker.
+    const c = inNode(`const ctl = new AbortController(); setTimeout(() => ctl.abort(), 150); const t = performance.now(); try { await s.transcriptDocx(${JSON.stringify(P)}, { signal: ctl.signal }); return { stopped: false, ms: Math.round(performance.now() - t) } } catch (e) { return { stopped: e.name === 'AbortError', ms: Math.round(performance.now() - t) } }`)
+    ok(c.stopped && c.ms < 1000, "a Word file of a transcript with 60 pictures, Cancelled: stopped at once", c)
+    if (process.platform === 'win32') return
+    const rss = () => Number(spawnSync('ps', ['-o', 'rss=', '-p', String(kit.pid)], { encoding: 'utf8' }).stdout.trim()) * 1024
+    const before = rss()
+    let peak = before
+    const tm = setInterval(() => { try { peak = Math.max(peak, rss()) } catch { /* gone */ } }, 100)
+    const got = await Promise.all(Array.from({ length: 30 }, () => fetch(`${kit.url}/api/meetings/${P}/docx/transcript`).then((x) => x.ok, () => false)))
+    clearInterval(tm)
+    ok(got.every(Boolean) && peak - before < 450e6, `30 Word files of it asked for at once: all made, a few at a time (the server grew ${Math.round((peak - before) / 1e6)} MB)`, { made: got.filter(Boolean).length, grew: Math.round((peak - before) / 1e6) })
   })
 
   await part("the server's Word files", async () => {

@@ -379,14 +379,10 @@ export async function writesFor(o = {}) {
 }
 
 // Word: Smart Summary's builder, the pictures read from the meeting's folder (meetsmart.withPictures).
-// (Made in meetsmart.js's worker, off the server's own thread: docxFile.)
-const word = async (nodes, o, signal) => {
-  if (meetSmart.docxFile) return Buffer.from(await meetSmart.docxFile(nodes, o, { signal }))
-  const { meetDocx, paperFor } = await import('../shared/meetdocx.js')
-  return Buffer.from(await meetDocx(nodes, { paper: paperFor(Intl.DateTimeFormat().resolvedOptions().locale), ...o }))
-}
+// (Made in meetsmart.js's Word workers, off the server's own thread, stopped with the export: docxFile.)
+const word = async (nodes, o, signal) => Buffer.from(await meetSmart.docxFile(nodes, o, { signal }))
 async function wordOf(id, nodes, o, signal = null) {
-  const r = id ? await meetSmart.withPictures(id, nodes) : { nodes, lost: 0 }
+  const r = id ? await meetSmart.withPictures(id, nodes, { signal }) : { nodes, lost: 0 }
   return { data: await word(r.nodes, o, signal), lost: r.lost }
 }
 // PDF: from the Markdown, its pictures read from the meeting's folder and no further (tools/docpdf.js
@@ -417,11 +413,11 @@ async function docOf(what, e, j) {
   if (j.format === 'docx') {
     const o = { title: m.title, date: dateOf(m) }
     if (what === 'summary') {
-      if (smart) return meetSmart.summaryDocx(m.id)
+      if (smart) return meetSmart.summaryDocx(m.id, { signal: j.ctl.signal })
       return wordOf(m.id, meetingNodes(meetings.exportOf(m.id, { parts: { notes: false, transcript: false } }), { transcript: false }), o, j.ctl.signal)
     }
     if (what === 'transcript') {
-      if (notes) return meetSmart.transcriptDocx(m.id)
+      if (notes) return meetSmart.transcriptDocx(m.id, { signal: j.ctl.signal })
       const tl = timelineOf(x, false)
       const nodes = fromMarkdown(`# ${mdText(m.title)}\n\n${x.facts}`, { title: true })
       if (tl.length) nodes.push({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: x.said ? 'Transcript' : 'From the screen' }] }, ...timelineNodes(tl, { level: 2 }))
@@ -438,7 +434,7 @@ async function docOf(what, e, j) {
 async function combinedDoc(j) {
   const q = whichOf(j.ms, j.folder)
   if (j.format === 'docx') {
-    if (acrossOf(j.ms, j.folder)) { const r = await meetSmart.combinedDocx(q).catch(() => null); if (r) return { data: r.data, lost: 0 } }
+    if (acrossOf(j.ms, j.folder)) { const r = await meetSmart.combinedDocx(q, { signal: j.ctl.signal }).catch(() => null); if (r) return { data: r.data, lost: 0 } }
     return wordOf(null, fromMarkdown((await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })).markdown, { title: true }), { title: topicOf(j.ms, j.folder), date: datesOf(j.ms) }, j.ctl.signal)
   }
   const { markdown } = await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })

@@ -421,9 +421,13 @@ function answer(b) {
   // it was offered placed twice and pictures it wasn't (another id, a path, a file of the meeting's
   // by name), which the server takes out; decisions, and the action items as a table, or as a
   // checklist for a meeting whose notes say CHECKLIST-FOR-TEST (made a table). SLOW-FOR-TEST in the
-  // notes answers after 3 s; LIMIT-FOR-TEST, the usage limit's message instead.
+  // notes answers after 3 s; LIMIT-FOR-TEST, the usage limit's message instead; NEWLINES-FOR-TEST, two
+  // parts 100,000 blank lines apart.
   if (/^Write a Smart Summary of this meeting/m.test(last)) {
     if (/LIMIT-FOR-TEST/.test(last)) return say("You've hit your usage limit · resets 4am")
+    // An answer made of a long run of blank lines between its two parts (what the server's patterns
+    // must stay quick on).
+    if (/NEWLINES-FOR-TEST/.test(last)) return say(`## Summary\n- One.${'\n'.repeat(100000)}- Two.`)
     const title = /^Meeting: (.*)$/m.exec(last)?.[1] || 'the meeting'
     const ids = [...last.matchAll(/^(p\d+) \[/gm)].map((x) => x[1])
     const pics = ids.length ? `\n\n![The pricing slide, as shown](pic:${ids[0]})\n\n![Again](pic:${ids[0]})\n![Not offered](pic:p999)\n![A path](../../../../etc/passwd)\n![A file](captures/x.png)${ids[1] ? `\n\n![](pic:${ids[1]})` : ''}` : ''
