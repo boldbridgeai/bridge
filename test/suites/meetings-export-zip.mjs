@@ -344,7 +344,7 @@ try {
       // Smaller copies are made where Bridge AI keeps its work (another disk, here): its room too.
       fs.writeFileSync(path.join(kit.bin, 'work-free'), String(1024 ** 3 + 10e6))
       const wj = await ended((await job({ ids: [W1.id], parts: { combined: false }, smaller: true })).id)
-      ok(wj?.state === 'failed' && /^There isn't room on the disk Bridge AI makes smaller videos on: one needs about .+, with 1 GB kept free, and .+ is free\. Leave Smaller videos out, or free some space\.$/.test(wj.error || '') && !zipsIn().length && !leftovers().length, "Smaller videos: the disk they're made on is asked too, and too full is said, nothing made", wj && { state: wj.state, error: wj.error })
+      ok(wj?.state === 'failed' && /^There isn't room on the disk Bridge AI makes smaller videos on: one needs about .+, with 1 GB kept free, and .+ is free\. Leave Smaller videos out, or free some space\.$/.test(wj.error || '') && !zipsIn().length && !!(await until(() => !leftovers().length, 5000, 100)), "Smaller videos: the disk they're made on is asked too, and too full is said, nothing made", wj && { state: wj.state, error: wj.error, left: leftovers() })
       for (const z of zipsIn()) fs.rmSync(path.join(notes, z), { force: true })
       fs.writeFileSync(path.join(kit.bin, 'work-free'), String(100e9))
     })
@@ -432,6 +432,12 @@ try {
       const wj = await held(async () => ended((await job({ ids: [big.id], format: 'docx', parts: { summary: false, notes: true, transcript: false, pictures: false, videos: false } })).id, 120000))
       ok(wj.r?.state === 'done' && wj.most < 200, `a Word file of 6,000 notes is made while the server goes on answering (the longest wait ${wj.most} ms)`, { most: wj.most, state: wj.r?.state, error: wj.r?.error })
       if (wj.r?.name) fs.rmSync(path.join(notes, wj.r.name), { force: true })
+      // Notes made to be slow to read as Markdown ("*a" fifty thousand times: marked takes over a
+      // second): read in the worker too.
+      fs.writeFileSync(path.join(dirOf(big.id), 'notes.md'), '*a'.repeat(50000))
+      const sj = await held(async () => ended((await job({ ids: [big.id], format: 'docx', parts: { summary: false, notes: true, transcript: false, pictures: false, videos: false } })).id, 120000))
+      ok(sj.r?.state === 'done' && sj.most < 200, `notes made to be slow to read: their Word file is made while the server goes on answering (the longest wait ${sj.most} ms)`, { most: sj.most, state: sj.r?.state, error: sj.r?.error })
+      if (sj.r?.name) fs.rmSync(path.join(notes, sj.r.name), { force: true })
       await api('/meetings/bulk', { ids: [...L, big].map((m) => m.id), action: 'archive' })
     })
     await part('a combined summary of other meetings', async () => {

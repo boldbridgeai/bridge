@@ -62,7 +62,6 @@ import * as diskroom from './diskroom.js'
 import { zipTo } from './zipout.js'
 import { seriesOf } from '../shared/meetseries.js'
 import { cleanName } from '../shared/passit.js'
-import { fromMarkdown, timelineNodes, meetingNodes } from '../shared/meetdoc.js'
 
 const DIR = path.join(DATA, 'meetings')
 export const MANY = 200 // meetings in one zip at most (one document: meetings.js MANY)
@@ -411,20 +410,19 @@ async function docOf(what, e, j) {
   const dir = meetings.fileDir(m.id)
   const notes = j.parts.notes
   if (j.format === 'docx') {
+    // (Each document read from its Markdown in meetsmart.js's workers, nodesFile, as its Word file is
+    // made there: marked takes seconds on text made to be slow.)
+    const signal = j.ctl.signal
     const o = { title: m.title, date: dateOf(m) }
     if (what === 'summary') {
-      if (smart) return meetSmart.summaryDocx(m.id, { signal: j.ctl.signal })
-      return wordOf(m.id, meetingNodes(meetings.exportOf(m.id, { parts: { notes: false, transcript: false } }), { transcript: false }), o, j.ctl.signal)
+      if (smart) return meetSmart.summaryDocx(m.id, { signal })
+      return wordOf(m.id, await meetSmart.nodesFile({ kind: 'meeting', r: meetings.exportOf(m.id, { parts: { notes: false, transcript: false } }) }, { signal }), o, signal)
     }
     if (what === 'transcript') {
-      if (notes) return meetSmart.transcriptDocx(m.id, { signal: j.ctl.signal })
-      const tl = timelineOf(x, false)
-      const nodes = fromMarkdown(`# ${mdText(m.title)}\n\n${x.facts}`, { title: true })
-      if (tl.length) nodes.push({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: x.said ? 'Transcript' : 'From the screen' }] }, ...timelineNodes(tl, { level: 2 }))
-      else nodes.push({ type: 'paragraph', content: [{ type: 'text', text: 'Nothing was transcribed.' }] })
-      return wordOf(m.id, nodes, o, j.ctl.signal)
+      if (notes) return meetSmart.transcriptDocx(m.id, { signal })
+      return wordOf(m.id, await meetSmart.nodesFile({ kind: 'transcript', head: `# ${mdText(m.title)}\n\n${x.facts}`, timeline: timelineOf(x, false) }, { signal }), o, signal)
     }
-    return wordOf(m.id, fromMarkdown(notesMd(m, x), { title: true }), o, j.ctl.signal)
+    return wordOf(m.id, await meetSmart.nodesFile({ kind: 'markdown', md: notesMd(m, x), title: true }, { signal }), o, signal)
   }
   const md = what === 'summary' ? summaryMd(m, x, smart) : what === 'transcript' ? transcriptMd(m, x, { notes }) : notesMd(m, x)
   if (j.format === 'pdf') return pdfOf(md, { dir, title: m.title, signal: j.ctl.signal })
@@ -435,7 +433,8 @@ async function combinedDoc(j) {
   const q = whichOf(j.ms, j.folder)
   if (j.format === 'docx') {
     if (acrossOf(j.ms, j.folder)) { const r = await meetSmart.combinedDocx(q, { signal: j.ctl.signal }).catch(() => null); if (r) return { data: r.data, lost: 0 } }
-    return wordOf(null, fromMarkdown((await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })).markdown, { title: true }), { title: topicOf(j.ms, j.folder), date: datesOf(j.ms) }, j.ctl.signal)
+    const nodes = await meetSmart.nodesFile({ kind: 'markdown', md: (await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })).markdown, title: true }, { signal: j.ctl.signal })
+    return wordOf(null, nodes, { title: topicOf(j.ms, j.folder), date: datesOf(j.ms) }, j.ctl.signal)
   }
   const { markdown } = await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })
   if (j.format === 'pdf') return pdfOf(markdown, { dir: null, title: topicOf(j.ms, j.folder), signal: j.ctl.signal })
