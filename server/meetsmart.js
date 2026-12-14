@@ -532,7 +532,8 @@ export function forget(id) {
 
 // ---------- Word files, made here ----------
 // A meeting's pictures read into the document from its folder: only its own pictures, by the file
-// the meeting has for each (never a path from anywhere else). Each is made a JPEG no longer than
+// the meeting has for each, read through meetings.js captureAt (a captures/ file inside the
+// meeting's own folder, never a path from anywhere else). Each is made a JPEG no longer than
 // 1,600 px a side (1,200 when there are more than 100 of them), which is sharp on a page and keeps a
 // transcript of hundreds of screenshots to tens of MB, not hundreds; read and made one at a time,
 // off the server's own thread (sharp), so the rest of Bridge AI carries on meanwhile. Where sharp
@@ -551,8 +552,10 @@ export async function withPictures(id, nodes) {
   let lost = 0
   for (const n of list) {
     try {
-      if (!files.has(n.attrs.ref) || !/^captures\/[\w.-]+$/.test(n.attrs.ref)) throw new Error('not one of the meeting\'s pictures')
-      let buf = await fs.promises.readFile(path.join(dirOf(id), n.attrs.ref))
+      // (Only through captureAt: a captures/ file inside the meeting's own folder, links followed.)
+      const file = files.has(n.attrs.ref) ? meetings.captureAt(id, n.attrs.ref) : null
+      if (!file) throw new Error('not one of the meeting\'s pictures')
+      let buf = await fs.promises.readFile(file)
       if (s) buf = await s(buf).rotate().resize(edge, edge, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 80, mozjpeg: true }).toBuffer()
       const size = imageSize(buf)
       const kind = buf[0] === 0x89 && buf[1] === 0x50 ? 'png' : buf[0] === 0xff && buf[1] === 0xd8 ? 'jpg' : null

@@ -423,7 +423,8 @@ try {
     ok(out.stale && out.staleWhy?.out?.map((x) => x.title).join() === 'Edited set 1' && out.ids.join() === [F2, F3].join() && out.from.join() === [F1, F2].join(), 'a meeting moved out of it: out of date, saying which, the meetings it covers and the folder\'s now both said', out.staleWhy)
     await api('/meetings/many/smart', { folder: 'Edited set', again: true, replace: true })
     const f1 = await until(async () => { const v = await api('/meetings/many/smart?folder=Edited%20set').catch(() => null); return v?.markdown && !v.working && !v.edited ? v : null }, 40000, 300)
-    const kept = JSON.parse(fs.readFileSync(path.join(kit.data, 'meeting-smart', fs.readdirSync(path.join(kit.data, 'meeting-smart')).find((f) => /MY-EDIT/.test(fs.readFileSync(path.join(kit.data, 'meeting-smart', f), 'utf8')))), 'utf8'))
+    const keptFile = fs.readdirSync(path.join(kit.data, 'meeting-smart')).find((f) => /MY-EDIT/.test(fs.readFileSync(path.join(kit.data, 'meeting-smart', f), 'utf8')))
+    const kept = keptFile ? JSON.parse(fs.readFileSync(path.join(kit.data, 'meeting-smart', keptFile), 'utf8')) : {}
     ok(!!f1 && !f1.stale && f1.from.join() === [F2, F3].join() && /MY-EDIT/.test(kept.before?.markdown || ''), 'said so (replace): written again for the meetings in it now, the one with your changes kept beside it', { from: f1?.from, before: !!kept.before })
 
     // A folder renamed (meet-zip's rename calls renameFolder after moving its meetings): its Smart
@@ -461,10 +462,15 @@ try {
     const X = await meeting('Crafted capture', { lines: LINES, summary: SUMMARY })
     fs.writeFileSync(path.join(kit.data, 'outside.png'), chartPng(640, 360))
     const xf = path.join(dirOf(X), 'meeting.json')
-    fs.writeFileSync(xf, JSON.stringify({ ...JSON.parse(fs.readFileSync(xf, 'utf8')), captures: [{ id: 'zz1', file: '../../outside.png', t: 2, kind: 'screen', note: 'outside' }] }))
+    // (Written until the meeting has it: a save of the meeting just made may come after.)
+    const crafted = await until(async () => {
+      fs.writeFileSync(xf, JSON.stringify({ ...JSON.parse(fs.readFileSync(xf, 'utf8')), captures: [{ id: 'zz1', file: '../../outside.png', t: 2, kind: 'screen', note: 'outside' }] }))
+      await sleep(700)
+      return (await api(`/meetings/${X}`)).captures?.[0]?.file === '../../outside.png'
+    }, 15000, 100)
     const tr = await fetch(`${kit.url}/api/meetings/${X}/docx/transcript`)
     const outPics = tr.ok ? await wordPictures(Buffer.from(await tr.arrayBuffer())) : null
-    ok(tr.ok && outPics.length === 0, 'a picture the meeting names out of its own folder ("../") stays out of the Word file', { status: tr.status, pictures: outPics })
+    ok(!!crafted && tr.ok && outPics.length === 0, 'a picture the meeting names out of its own folder ("../") stays out of the Word file', { crafted, status: tr.status, pictures: outPics })
   })
 
   await part("the server's Word files", async () => {
