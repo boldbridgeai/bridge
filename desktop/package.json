@@ -55,6 +55,7 @@
       "meetpower.js",
       "footprint.js",
       "menubar.js",
+      "macmode.js",
       "toolprogress.js",
       "inboxnote.js",
       "tray/*.png",

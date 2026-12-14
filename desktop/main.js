@@ -27,6 +27,7 @@ const strainDesk = require('./strain.js')
 const meetPowerDesk = require('./meetpower.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
+const macModeDesk = require('./macmode.js')
 const toolProgressDesk = require('./toolprogress.js')
 const inboxNoteDesk = require('./inboxnote.js')
 const senders = require('./senders.js')
@@ -1669,8 +1670,18 @@ async function stopAllAndQuit() {
 function toggleWindow() {
   if (!win) return createWindow()
   if (win.isFocused()) win.hide()
-  else { win.show(); win.focus() }
+  else { forward(); win.show(); win.focus() }
 }
+// With no Dock icon (the menu bar only: macmode.js), the app itself comes forward with its window,
+// as it doesn't by itself then.
+const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true }) }
+// On This Mac in the app (macmode.js): the Tools key (Bridge AI forward at Tools, from any app) and
+// the menu bar only, as /api/calls says (placeFloat), and what came of them told back for Settings.
+const macMode = macModeDesk.create({
+  app, globalShortcut,
+  openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
+  report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
+})
 
 // From the menu, so it works when the window can't: an update the page trips over leaves no way to
 // its own Update button. Asks the server, which checks GitHub and installs as Settings › About does.
@@ -1950,6 +1961,7 @@ function placeFloat(c) {
   else hideFloat()
   menuBar?.calls(c, { bar: p.bar, instead: p.instead, forShare: p.moved })
   tray = menuBar?.live() ? menuBar.tray() : null
+  macMode.apply(c)
 }
 let floatLook = null // looks again now, rather than in two seconds
 let footprint = null // footprint.js, once the app is ready
@@ -2007,7 +2019,8 @@ function startMenuBar() {
     ask: (o) => { if (IS_MAC) app.focus({ steal: true }); return dialog.showMessageBox(o) },
     quiet: (i) => !!focusRules?.isQuiet(i),
     showCard: (forShare) => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; showFloat() },
-    showApp: () => { if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
+    showApp: () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
+    look: () => floatLook?.(),
     quit: () => app.quit(),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
     notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
@@ -2291,7 +2304,8 @@ function transcribeOpened() {
     }
   })().catch((e) => console.error('transcribe:', e.message)).finally(() => { transcribing = null; if (toTranscribe.length) transcribeOpened() })
 }
-app.on('activate', () => { if (!win) createWindow(); else win.show() })
+// (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
+app.on('activate', () => { forward(); if (!win) createWindow(); else win.show() })
 app.on('window-all-closed', () => { win = null })
 app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
