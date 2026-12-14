@@ -60,52 +60,50 @@ export async function picture(url, wide = false) {
   } finally { img.close?.() }
 }
 
-// The meeting as a document (Tiptap JSON, as docx.js and docpdf.js take it): its Markdown as
-// Studio's editor reads it, checklists kept, then the timeline: a heading for each section; each
-// turn under who spoke and when ("Priya Shah  0:12"), kept on one page with its first line; a
-// picture of the screen as wide as the page with its time and note under it, never a page apart
-// (caption); a note you wrote then, set apart as a quote. lost: pictures that couldn't be read,
-// left out with their caption. shift: its headings that many levels down (one of several meetings
-// exported together, under the document's title); newPage: on a page of its own.
-async function docOf(id, r, { shift = 0, newPage = false } = {}) {
-  const [{ generateJSON }, { default: StarterKit }, { default: ImageNode }, { TaskList, TaskItem }, { Table, TableRow, TableCell, TableHeader }, { marked }, { clean }] = await Promise.all([
-    import('@tiptap/core'), import('@tiptap/starter-kit'), import('@tiptap/extension-image'), import('@tiptap/extension-list'), import('@tiptap/extension-table'), import('marked'), import('../../markdown.js'),
-  ])
-  // "- [ ] Who: what" (the summary's action items) as a checklist, as the editor has them. A line of
-  // your notes on a line of its own, as you wrote it.
-  const dom = new DOMParser().parseFromString(marked.parse(r.markdown, { gfm: true, breaks: true }), 'text/html')
-  for (const box of dom.querySelectorAll('li > input[type="checkbox"], li > p:first-child > input[type="checkbox"]')) {
-    const li = box.closest('li')
-    li.setAttribute('data-type', 'taskItem')
-    li.setAttribute('data-checked', String(box.checked))
-    li.parentElement.setAttribute('data-type', 'taskList')
-    box.remove()
-  }
-  const doc = generateJSON(clean(dom.body.innerHTML), [StarterKit, ImageNode, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader])
-  if (shift) for (const n of doc.content) if (n.type === 'heading') n.attrs = { ...n.attrs, level: Math.min(6, (n.attrs?.level || 1) + shift) }
-  if (newPage && doc.content[0]?.type === 'heading') doc.content[0].attrs = { ...doc.content[0].attrs, newPage: true }
-  for (const l of r.timeline || []) {
-    if (l.head != null) { doc.content.push({ type: 'heading', attrs: { level: 3 + shift }, content: [{ type: 'text', text: l.head || ' ' }] }); continue }
-    const label = [{ type: 'text', text: l.label, marks: [{ type: 'bold' }] }, { type: 'text', text: `  ${l.t}`, marks: [{ type: 'muted' }] }]
-    if (l.kind === 'pic') { doc.content.push({ type: 'image', attrs: { src: l.pic, wide: true, caption: [...label, ...(l.text ? [{ type: 'text', text: `  ${l.text}` }] : [])] } }); continue }
-    const p = { type: 'paragraph', attrs: { keep: true }, content: [...label, { type: 'hardBreak' }, { type: 'text', text: l.text }] }
-    doc.content.push(l.kind === 'note' ? { type: 'blockquote', content: [p] } : p)
-  }
-  const pics = []
-  const walk = (n) => { if (n.type === 'image') pics.push(n); for (const k of n.content || []) walk(k) }
-  walk(doc)
+// The meeting as a document (shared/meetdoc.js: the nodes Studio's editor keeps, read from its
+// Markdown with no page needed, so a zip made on the computer has the same file): its title, when,
+// how long and who; its summary, your notes, action items and decisions; then the timeline, each turn
+// under who spoke (in bold) and when (quieter), kept on one page; a picture of the screen as wide as
+// the page with its time and note under it, never a page apart; a note you wrote then, set apart as
+// a quote. Each picture fetched from the computer and sized to the page (picture above). lost:
+// pictures that couldn't be read, left out with their caption. shift: its headings that many levels
+// down (one of several exported together, under the document's title); newPage: on a page of its
+// own; anchor: where a contents list links to; transcript: false for the summary alone.
+const shared = () => import('../../../shared/meetdoc.js')
+async function filled(nodes, url) {
+  const { picturesIn, prune } = await shared()
+  const pics = picturesIn(nodes)
   let lost = 0
   for (let i = 0; i < pics.length; i += 4) {
     await Promise.all(pics.slice(i, i + 4).map(async (n) => {
-      const p = r.pictures?.[String(n.attrs?.src || '').replace(/^<|>$/g, '')]
       try {
-        if (!p) throw new Error('not one of the meeting\'s pictures')
-        Object.assign(n.attrs, await picture(apiUrl(`/meetings/${encodeURIComponent(id)}/captures/${encodeURIComponent(p.id)}${p.v ? `?v=${p.v}` : ''}`), !!n.attrs.wide))
+        const at = url(n.attrs.ref)
+        if (!at) throw new Error('not one of the meeting\'s pictures')
+        Object.assign(n.attrs, await picture(at, !!n.attrs.wide))
       } catch { n.lost = true; lost++ }
     }))
   }
-  const prune = (n) => { if (n.content) n.content = n.content.filter((k) => !k.lost).map(prune); return n }
-  return { doc: prune(doc), lost }
+  return { nodes: prune(nodes), lost }
+}
+const captureUrl = (id, p) => (p ? apiUrl(`/meetings/${encodeURIComponent(id)}/captures/${encodeURIComponent(p.cid || p.id)}${p.v ? `?v=${p.v}` : ''}`) : null)
+async function docOf(id, r, o = {}) {
+  const { meetingNodes } = await shared()
+  return filled(meetingNodes(r, o), (ref) => captureUrl(id, r.pictures?.[ref]))
+}
+// A meeting's Smart Summary as a document (server meetsmart.js; shared/meetdoc.js smartNodes): its
+// pictures by the ones it placed.
+export async function smartDocOf(id, s, o = {}) {
+  const { smartNodes } = await shared()
+  const byFile = Object.fromEntries((s.pics || []).map((p) => [p.file, p]))
+  return filled(smartNodes(s, o), (ref) => captureUrl(id, byFile[ref]))
+}
+// The file itself, Word (shared/meetdocx.js, on the paper used where you are) or a PDF (docpdf.js).
+export async function fileOf(nodes, format, { title = '', date = '' } = {}) {
+  if (format === 'docx') {
+    const { meetDocx, paperFor } = await import('../../../shared/meetdocx.js')
+    return { data: await meetDocx(nodes, { title, date, paper: paperFor(navigator.language) }), pictured: 0 }
+  }
+  return (await import('../studio/docpdf.js')).pdfOf({ type: 'doc', content: nodes }, { title, date, meeting: true })
 }
 
 // Made, here, and kept nowhere yet: { data, name, type, lost, pictured, rev } (Share on a phone
@@ -113,45 +111,63 @@ async function docOf(id, r, { shift = 0, newPage = false } = {}) {
 // mark of the meeting then), kept with the file so a later change to the meeting can be told.
 export async function makeExport(id, format) {
   const r = await api(`/meetings/${encodeURIComponent(id)}/export`)
-  const { doc, lost } = await docOf(id, r)
-  let data
-  let pictured = 0
-  if (format === 'docx') data = await (await import('../studio/docx.js')).docxOf(doc)
-  else ({ data, pictured } = await (await import('../studio/docpdf.js')).pdfOf(doc, { title: r.title }))
+  const { nodes, lost } = await docOf(id, r)
+  const { data, pictured } = await fileOf(nodes, format, { title: r.title, date: r.date })
   return { data, name: `${r.name}.${format}`, type: TYPES[format], lost, pictured, rev: r.rev }
 }
+// A meeting's Smart Summary alone, as Word or a PDF: named for the meeting, "… Smart Summary.docx".
+export async function makeSmartExport(id, s, format, { title, date } = {}) {
+  const { nodes, lost } = await smartDocOf(id, s)
+  const { data, pictured } = await fileOf(nodes, format, { title, date })
+  return { data, name: `${fileName(title)} Smart Summary.${format}`, type: TYPES[format], lost, pictured }
+}
+const fileName = (s) => String(s || 'Meeting').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Meeting'
 
 // Several meetings as one document (meetings.js exportMany; exportall.jsx asks for it): its title and
-// contents, then each meeting in the order they happened, on a page of its own, as its own export
-// has it. Made, here, and kept nowhere yet, as makeExport's. onProgress({ done, total, step }):
-// 'reading' (asking the computer), 'meeting' (done of total made, with their pictures), 'writing'
-// (the file itself); signal stops it at once while the computer's answer is on its way, else
-// between meetings. dialog: { folder, parts } from the export dialog (exportall.jsx): the parts
-// ticked, each one's Smart Summary and the combined summary at the top, named by its topic; one
-// meeting alone is itself, with no title and contents over it (single).
+// contents, each linked to where its meeting starts; then their Smart Summary across them when
+// there's one kept for them and up to date (meetsmart.js); then each meeting in the order they
+// happened, on a page of its own, as its own export has it. Made, here, and kept nowhere yet, as
+// makeExport's. onProgress({ done, total, step }): 'reading' (asking the computer), 'meeting' (done
+// of total made, with their pictures), 'writing' (the file itself); signal stops it at once while
+// the computer's answer is on its way, else between meetings. smart: false leaves the summary across
+// them out. dialog: { folder, parts } from the export dialog: the parts ticked, each one's Smart
+// Summary, and its own top (server meetexport.js oneDocument: the combined summary when it's ticked,
+// else the title and contents), named by its topic; one meeting alone is itself, with nothing over
+// it (single).
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
-export async function makeExportMany(ids, format, { onProgress, signal, dialog = null } = {}) {
+export async function makeExportMany(ids, format, { onProgress, signal, smart = true, dialog = null } = {}) {
   const say = (done, step, total = ids.length) => onProgress?.({ done, total, step })
   say(0, 'reading')
   const x = await api('/meetings/many/export', { method: 'POST', body: { ids, ...(dialog ? { dialog: true, ...dialog } : {}) }, signal })
+  const across = smart && !dialog ? await api(`/meetings/many/smart?ids=${idsQuery(x.meetings.map((m) => m.id))}`, { signal }).catch(() => null) : null
   const total = x.meetings.length
-  const doc = { type: 'doc', content: x.single ? [] : [...(await docOf(null, { markdown: x.markdown })).doc.content] }
+  const { fromMarkdown, contentsNodes, smartNodes } = await shared()
+  const when = (m) => m.when || m.date || ''
+  const fresh = !!(across?.markdown && !across.stale)
+  const doc = dialog ? (x.single ? [] : smartNodes({ markdown: x.markdown, pics: [] }))
+    : fresh ? smartNodes({ markdown: across.markdown, pics: [] })
+      : [...fromMarkdown(`# ${x.title.replace(/^#+\s*/, '')}`, { title: true }), ...contentsNodes(x.meetings.map((m, i) => ({ anchor: `m${i + 1}`, title: m.title, when: when(m) })))]
   let lost = 0
   for (const [i, r] of x.meetings.entries()) {
     if (signal?.aborted) throw stopped()
     say(i, 'meeting', total)
-    const one = await docOf(r.id, r, x.single ? {} : { shift: 1, newPage: true })
-    doc.content.push(...one.doc.content)
+    const one = await docOf(r.id, r, x.single ? {} : { shift: 1, newPage: true, anchor: `m${i + 1}` })
+    doc.push(...one.nodes)
     lost += one.lost
   }
   if (signal?.aborted) throw stopped()
   say(total, 'writing', total)
-  let data
-  let pictured = 0
-  if (format === 'docx') data = await (await import('../studio/docx.js')).docxOf(doc)
-  else ({ data, pictured } = await (await import('../studio/docpdf.js')).pdfOf(doc, { title: x.title }))
+  const { data, pictured } = await fileOf(doc, format, { title: x.title })
   if (signal?.aborted) throw stopped()
-  return { data, name: `${x.name}.${format}`, type: TYPES[format], lost, pictured, count: total }
+  return { data, name: `${x.name}.${format}`, type: TYPES[format], lost, pictured, count: total, smart: fresh }
+}
+// Several meetings' Smart Summary alone (meetsmart.js), as Word or a PDF.
+export async function makeSmartManyExport(v, format) {
+  const { smartNodes } = await shared()
+  const md = String(v.markdown || '').replace(/\]\(#m\d+\)/g, ']()').replace(/\[([^\]]*)\]\(\)/g, '$1')
+  const title = /^# (.+)$/m.exec(md)?.[1] || 'Meetings'
+  const { data, pictured } = await fileOf(smartNodes({ markdown: md, pics: [] }), format, { title })
+  return { data, name: `${fileName(title)} Smart Summary.${format}`, type: TYPES[format], lost: 0, pictured }
 }
 const idsQuery = (ids) => ids.map(encodeURIComponent).join(',')
 // Kept on the computer, in the notes folder: { file }, and url, where a phone takes it from. dialog:
@@ -216,7 +232,7 @@ export async function freshen(m, say, again = (format) => exportAndSay(m, format
         }
       } catch { /* offered instead */ }
     }
-    const why = x.older ? t('{name} beside your notes was made by an earlier version of Bridge AI, so it may not show each screenshot in the transcript where it was taken.', { name: x.name })
+    const why = x.older ? t('{name} beside your notes was made by an earlier version of Bridge AI, so it doesn\'t have the newer layout.', { name: x.name })
       : t("{name} beside your notes was made before the meeting last changed, so what's new isn't in it.", { name: x.name })
     const mine = !x.ours ? ` ${t('Yours stays as it is: the new one goes beside it.')}` : x.open ? ` ${t("It's open in Word now, so the new one goes beside it.")}` : ''
     say({ text: `${why}${mine}`, act: { label: pdf ? t('Save as PDF again') : t('Save as Word again'), run: () => again(x.format) } })

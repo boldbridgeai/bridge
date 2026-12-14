@@ -116,6 +116,8 @@ try {
     ['POST', '/api/meetings', { title: 'Phone meeting' }, 'openai', 'meetings', 'a meeting recorded (its notes, written by itself once it ends, go to OpenAI)'],
     ['POST', '/api/meetings/m1/summary', {}, 'openai', 'meetings', 'a meeting\'s notes'],
     ['POST', '/api/meetings/m1/voices', {}, 'openai', 'meetings', 'who said what'],
+    ['POST', '/api/meetings/m1/smart', {}, 'openai', 'meetings', 'a meeting\'s Smart Summary'],
+    ['POST', '/api/meetings/many/smart', { ids: ['m1'] }, 'openai', 'meetings', 'a Smart Summary across meetings'],
     ['POST', '/api/meetings/m1/transcribe', { engine: 'deepgram' }, 'deepgram', 'speech', 'a meeting transcribed again with a speech service'],
     ['POST', '/api/meetings/bulk', { action: 'summarize', ids: ['m1'] }, 'openai', 'meetings', 'notes for several meetings'],
     ['POST', '/api/meetings/m1/assist', { on: true }, 'openai', 'live', 'live suggestions turned on'],

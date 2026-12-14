@@ -654,6 +654,16 @@ your notes, with your How You Write profile when you have one, to that same mode
 in the meeting's folder (`followup.json`). Nothing is sent from Bridge AI: Open in your mail app
 opens a new message there for you to send.
 
+A meeting's Smart Summary is written only when you ask for it (Write, on its Smart Summary view, or
+a meeting picked for one across several): its transcript, its summary, your notes, and for each
+picture of the screen or pasted one, its time, your note on it and the words read from it (never
+the picture itself) go to the model that writes your meeting notes (a model on your computer keeps
+them there; any other gets them). What comes back is kept in the meeting's folder (`smart.json`),
+with your changes to it. One across several meetings or a folder sends each meeting's own Smart
+Summary, not its transcript, to that model, and is kept in `~/.bridge-ai/meeting-smart/`. Word
+files and PDFs of your meetings are made on your computer (or on the phone you saved one from),
+never by a service, and kept beside your notes or on that phone.
+
 On a Mac, your own to-dos from a meeting can go to Apple Reminders, in the list you pick, once you
 say yes (macOS asks too, the first time). Each one's words, its due date, and the meeting's name and
 day go into Reminders on your Mac, and from there wherever your Reminders sync (your iCloud, if you

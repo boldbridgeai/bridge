@@ -1162,6 +1162,10 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .app.narrow .mt-view .mt-tool.lead { margin-bottom: 0; }
   .app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 0; }
 }
+/* A Smart Summary's (smart.jsx): each box one row, its buttons side by side. */
+.app.narrow .mt-view .sm-view .mt-tools { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.app.narrow .mt-view .sm-view .mt-tool.lead { margin-bottom: 0; }
+.app.narrow .mt-view .sm-view .mt-tools > .mt-tool { padding: 0 8px; }
 .app.narrow .mt-view .mt-phead > .ghost-btn { align-self: start; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .ghost-btn { align-self: center; min-height: 44px; padding: 0 12px; gap: 6px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow + .ghost-btn { margin-left: 4px; } /* its icon under the box's words */
@@ -1332,6 +1336,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-places-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .mt-places-row .mt-places { flex: 0 1 auto; min-width: 0; }
 .mt-place-export { flex: none; }
+/* A folder's Smart Summary across its meetings (smart.jsx). */
+.mt-folder-smart { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 /* Export… for several meetings, as one document (exportall.jsx): how far it's got. */
 .mt-many-job { display: grid; gap: 6px; }
 .mt-many-bar { display: block; height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }

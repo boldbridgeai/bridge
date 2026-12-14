@@ -4760,16 +4760,24 @@ export function picture(id, name) {
 // recording, which stands still while it's paused (nowIn: the sound heard so far) and goes on from
 // where it got to when it's recorded again. A picture's at is the time of day it was taken, which a
 // pause puts later than its place in the transcript, so it isn't used here.
-const EXPORTS = { docx: (b) => b.subarray(0, 4).toString('latin1') === 'PK\x03\x04', pdf: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-' }
-const exportName = { docx: 'Word file', pdf: 'PDF' }
+// (smart-docx, smart-pdf: its Smart Summary alone (meetsmart.js), kept beside the note as "<its
+// name> Smart Summary.docx", the same way.)
+const isDocx = (b) => b.subarray(0, 4).toString('latin1') === 'PK\x03\x04'
+const isPdf = (b) => b.subarray(0, 5).toString('latin1') === '%PDF-'
+const EXPORTS = { docx: isDocx, pdf: isPdf, 'smart-docx': isDocx, 'smart-pdf': isPdf }
+const exportName = { docx: 'Word file', pdf: 'PDF', 'smart-docx': 'Word file', 'smart-pdf': 'PDF' }
 const exportable = (format) => Object.hasOwn(EXPORTS, String(format))
 // How an export is made: 2 since each screenshot went in the transcript where it was taken, named
-// and with its alt text (3.27). A file made another way is made again (exportsNow).
-const EXPORT_V = 2
+// and with its alt text (3.27); 3 since a Word file has Word's own structure (its title and headings
+// in Word's styles, real lists and tables, a header and page numbers: shared/meetdocx.js). A file
+// made another way is made again (exportsNow).
+const EXPORT_V = 3
 function exportFile(m, ext) {
   const o = saving()
   const t = target(m, o)
   const md = t.note || t.transcript || path.join(o.folder, fill(o.noteSub, m, { dir: true }), `${fill(o.noteName, m)}.md`)
+  const smart = /^smart-(\w+)$/.exec(ext)
+  if (smart) return path.join(path.dirname(md), `${fileSafe(m.title)} Smart Summary.${smart[1]}`)
   return md.replace(/\.md$/, `.${ext}`)
 }
 // Beside a file that may be yours: "Pricing review-summary (updated).docx", then (updated 2)….
@@ -4916,6 +4924,7 @@ export function exportOf(id, { parts = null, smart = null } = {}) {
   const lead = want.summary ? (smart != null ? [String(smart).trim().replace(/^# [^\n]*\n*/, '')] : s.lead) : []
   const out = {
     title: m.title,
+    date: new Date(m.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
     name: path.basename(exportFile(m, 'md'), '.md'),
     markdown: [
       `# ${mdText(m.title)}`, x.facts, ...lead, mine ? `## My notes\n\n${mine}` : '', ...(want.summary && smart == null ? [...s.items, ...s.decisions, ...s.rest] : []),
@@ -4967,7 +4976,7 @@ export async function exportsNow(id) {
   const ready = !['recording', 'paused', 'transcribing'].includes(m.status)
   const stale = []
   let rev = null
-  for (const format of Object.keys(EXPORTS)) {
+  for (const format of ['docx', 'pdf']) {
     const file = m.exported?.[format]
     if (!ready || !file || !(await exists(file))) continue
     rev ??= exportOf(id).rev
@@ -5016,21 +5025,19 @@ export function manyTitle(ms) {
 // Its file's name, which sorts by date: "Meetings 2026-12-05 to 2026-12-09 (3)".
 const manyName = (ms) => { const a = dayOf(new Date(ms[0].startedAt)); const z = dayOf(new Date(ms.at(-1).startedAt)); return `Meetings ${a}${a === z ? '' : ` to ${z}`} (${ms.length})` }
 // A meeting in the contents: its name, when and how long.
-function contentsLine(m) {
-  const at = new Date(m.startedAt)
-  return `${mdText(m.title)}, ${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}`
-}
+const whenLine = (m) => { const at = new Date(m.startedAt); return `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}` }
+const contentsLine = (m) => `${mdText(m.title)}, ${whenLine(m)}`
 const contentsOf = (ms) => `## Contents\n\n${ms.map((m, i) => `${i + 1}. ${contentsLine(m)}`).join('\n')}`
 // Each heading a level down (a meeting's title under the document's).
 const levelDown = (md) => String(md).replace(/^(#{1,5}) /gm, '#$1 ')
 // What the page makes Word and PDF from: the document's title and contents (markdown), then each
-// meeting as exportOf has it, with its id for its pictures.
+// meeting as exportOf has it, with its id for its pictures and when it was (for the contents).
 // parts and smart (by meeting): as exportOf takes them, for the export dialog's One document
 // (meetexport.js oneDocument).
 export function exportMany(ids, { parts = null, smart = null } = {}) {
   const ms = manyOf(ids)
   const title = manyTitle(ms)
-  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, ...exportOf(m.id, { parts, smart: smart?.[m.id] ?? null }) })) }
+  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, when: whenLine(m), ...exportOf(m.id, { parts, smart: smart?.[m.id] ?? null }) })) }
 }
 // The document as Markdown. at: on this computer, the folder beside it its pictures go in (by its
 // name), each where it was taken and with its time and note under it; without one, each is its time
@@ -5106,11 +5113,12 @@ export async function saveMarkdownMany(ids, { doc = null } = {}) {
   return { file, pictures: pics.length }
 }
 // Word or PDF, made by the page.
-// name: the export dialog's, by its topic (meetexport.js), never over a file that's there.
-export async function saveExportMany(ids, format, buf, { name = null } = {}) {
-  if (!exportable(format)) throw new Error('Meetings are exported together as a Word file (docx), a PDF or Markdown (md)')
+// smart: their Smart Summary alone (meetsmart.js), "… Smart Summary.docx" beside it. name: the export
+// dialog's, by its topic (meetexport.js), never over a file that's there.
+export async function saveExportMany(ids, format, buf, { name = null, smart = false } = {}) {
+  if (!['docx', 'pdf'].includes(format)) throw new Error('Meetings are exported together as a Word file (docx), a PDF or Markdown (md)')
   if (!Buffer.isBuffer(buf) || !EXPORTS[format](buf)) throw new Error(`What came isn't a ${exportName[format]}`)
-  return { file: await keepMany(name || manyName(manyOf(ids)), format, (f) => writeWhole(f, buf), { fresh: !!name }) }
+  return { file: await keepMany(name || `${manyName(manyOf(ids))}${smart ? ' Smart Summary' : ''}`, format, (f) => writeWhole(f, buf), { fresh: !!name }) }
 }
 export function exportedMany(format) {
   const file = keptMany[String(format)]

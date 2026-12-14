@@ -3765,7 +3765,7 @@ app.post('/api/meetings/many/markdown', wrap(async (req) => {
   const ids = doc ? doc.meetings.map((m) => m.id) : manyIds(req)
   return req.body?.save ? meetings.saveMarkdownMany(ids, { doc }) : meetings.markdownMany(ids, { doc })
 }))
-app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body, { name: fromDialog(req) ? meetExport.docName(exportWhich(req)) : null })))
+app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body, { name: fromDialog(req) ? meetExport.docName(exportWhich(req)) : null, smart: req.query.smart === '1' })))
 app.get('/api/meetings/many/kept/:format', (req, res) => {
   try {
     const file = meetings.exportedMany(req.params.format)

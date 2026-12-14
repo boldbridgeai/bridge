@@ -13,6 +13,13 @@
 //   Across meetings: each one's own first (the missing ones written), then one across them, with a
 //   contents list linking to each, themes, decisions and action items by meeting; kept for the set
 //   and for a folder, and stale once one of them changes.
+//   On the meeting's page (light and dark, a computer and a phone): a Smart Summary view that says
+//   what it is and which model writes it, Write, then its document as Word has it (its title, the
+//   action items' table, the pictures with their captions, no ids); Edit (its pictures by number,
+//   no ids), kept and said; Write again asks before replacing your changes; Save as Word and PDF
+//   beside the note. On a phone it fits, and Write again works from there. At the model's limit it
+//   says why, offers another model, and saves the summary as it is as Word meanwhile. Several
+//   selected › ⋯ › Smart Summary…, and a folder's, each its document and Save as Word.
 //   The server's Word files (summary and transcript, for a zip): Word's own structure (Title, Heading
 //   1 to 3 with outline levels, real lists, a table with a header row, pictures in line with captions
 //   and alt text, a transcript's speaker in bold, a header and page numbers) and no Markdown left in
@@ -20,7 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
-import { startKit, startModel, checks, until } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
 
@@ -28,6 +35,12 @@ const { ok, done } = checks('meeting-smart')
 const kit = await startKit('meeting-smart', { config: { name: 'Sam Tester' } })
 const model = await startModel('meeting-smart')
 const api = kit.api
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const pages = []
+const open = async (look = {}) => { const pg = await page(b, kit.url, { ...look, before: noServiceWorker }); pages.push(pg); return pg }
+const openMeeting = async (p, id) => { await listening(p, 'bridge-open-meeting'); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
+const smartTab = async (p) => { await p.locator('.seg [data-view="smart"]').click(); await p.waitForSelector('.seg [data-view="smart"].on', { timeout: 10000 }); await p.waitForSelector('.sm-view', { timeout: 10000 }) }
 const err = (p, body, method) => api(p, body, method).then(() => null, (e) => e)
 const dirOf = (id) => path.join(kit.data, 'meetings', id)
 const said = (id, rows) => fs.appendFileSync(path.join(dirOf(id), 'transcript.jsonl'), rows.map(([src, t0, text]) => JSON.stringify({ src, t0, t1: t0 + 3, text, engine: 'test' })).join('\n') + '\n')
@@ -173,6 +186,137 @@ try {
     ok(/^# Workshop: 2 meetings, 7 to 8 December 2026/.test(f?.markdown || '') && f.folder === 'Workshop' && f.ids.join() === ids.slice(0, 2).join(), "a folder's: its meetings, kept for the folder", { title: f?.markdown.split('\n')[0], ids: f?.ids })
   })
 
+  await part('on the page', async () => {
+    const U = await meeting('Launch review', { lines: LINES, summary: SUMMARY, notes: 'Price first.' })
+    await pic(U, chartPng(1600, 900), 'image/png', { kind: 'screen', t: 9, note: 'Pricing slide' })
+    await pic(U, chartPng(1200, 800), 'image/png', { kind: 'screen', t: 14 })
+    const { p, errors } = await open()
+    await openMeeting(p, U)
+    const tabs = await p.locator('.pane-head .seg [role="tab"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-view')))
+    ok(tabs[0] === 'summary' && tabs[1] === 'smart', "a Smart Summary view beside the meeting's Summary", tabs)
+    await smartTab(p)
+    const empty = await p.locator('.sm-empty').innerText()
+    ok(/A summary ready to send as it is/.test(empty) && /Written by .+, the model for Meeting notes in Settings/.test(empty), 'none yet: what it is, and which model writes it, before it starts', empty)
+    await shot(p, `${tag}smart-empty`)
+    await p.locator('.sm-empty .btn.primary').click()
+    await p.waitForSelector('.sm-doc h1.sm-title', { timeout: 30000 })
+    await p.waitForFunction(() => [...document.querySelectorAll('.sm-doc figure img')].length === 2 && [...document.querySelectorAll('.sm-doc figure img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15000 }).catch(() => {})
+    const doc = await p.locator('.sm-doc').evaluate((d) => ({ title: d.querySelector('h1')?.innerText, heads: [...d.querySelectorAll('h2')].map((h) => h.innerText), th: [...d.querySelectorAll('th')].map((x) => x.innerText), pics: [...d.querySelectorAll('figure img')].map((i) => i.naturalWidth), caps: [...d.querySelectorAll('figcaption')].map((x) => x.innerText), text: d.innerText }))
+    ok(doc.title === 'Launch review' && doc.heads.join('|') === 'Summary|Pricing|Decisions|Action items|Open questions' && doc.th.join() === 'What,Who,When', 'Write: its document, as Word has it: the title, its sections, the action items as a table', doc)
+    ok(doc.pics.length === 2 && doc.pics.every((w) => w > 0) && /The pricing slide, as shown\s+0:09/.test(doc.caps[0] || ''), 'its pictures where they belong, each with its caption and time', doc.caps)
+    ok(!/pic:|\*\*|captures\//.test(await p.locator('.sm-view').innerText()), 'nothing internal shown: no ids, no files, no Markdown')
+    ok(/Written by .+ on .+, from the transcript, the summary, your notes and the pictures\./.test(await p.locator('.sm-foot').innerText()), 'it says what wrote it and from what')
+    await shot(p, `${tag}smart-view`)
+    await shot(p, `${tag}smart-view-full`, { fullPage: true })
+
+    // Edit: its pictures by their number, no ids; kept, and said.
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const box = p.locator('.sm-edit textarea')
+    const text = await box.inputValue()
+    ok(/!\[The pricing slide, as shown\]\(1\)/.test(text) && !/pic:/.test(text), 'Edit: the Markdown, each picture by its number, no ids', text.slice(text.indexOf('![') - 20, text.indexOf('![') + 60))
+    await shot(p, `${tag}smart-edit`)
+    await box.fill(text.replace('## Open questions', '## Next steps\n- Call Priya on Monday.\n\n## Open questions'))
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-doc h2:has-text("Next steps")', { timeout: 10000 })
+    const kept = await api(`/meetings/${U}/smart`)
+    ok(!!kept.edited && /Call Priya on Monday/.test(kept.markdown) && /!\[The pricing slide, as shown\]\(pic:p\d\)/.test(kept.markdown) && kept.pics.length === 2, 'your change kept, marked as yours, its pictures as they were', { edited: kept.edited, pics: kept.pics.length })
+    ok(/Your changes are kept/.test(await p.locator('.sm-said').innerText()) && /then changed by you/.test(await p.locator('.sm-foot').innerText()), 'and it says so')
+    await p.locator('.sm-view .mt-tool.lead').click()
+    ok(/You changed this Smart Summary\. Writing it again replaces your changes/.test(await p.locator('.sm-ask').innerText({ timeout: 5000 })), 'Write again asks first, as you changed it')
+    await p.locator('.sm-ask .ghost-btn').click()
+    ok(!(await p.locator('.sm-ask').count()) && (await api(`/meetings/${U}/smart`)).edited, 'Keep my changes: nothing written over')
+
+    // Save as Word and PDF, beside the note.
+    for (const f of ['docx', 'pdf']) {
+      await p.locator(`.sm-view [data-format="${f}"]`).click()
+      const said = await until(async () => { const x = await p.locator('.sm-said').innerText().catch(() => ''); return new RegExp(`Saved to .+Launch review Smart Summary\\.${f}`).test(x) && x }, 60000, 200)
+      const file = (await api(`/meetings/${U}`)).exported?.[`smart-${f}`]
+      ok(!!said && !!file && fs.existsSync(file), `Save as ${f === 'docx' ? 'Word' : 'PDF'}: beside the meeting's note, named for it, and it says where`, { said, file })
+      if (f === 'docx' && file) {
+        const buf = fs.readFileSync(file)
+        const xml = await (await JSZip.loadAsync(buf)).file('word/document.xml').async('string')
+        ok(!(await wordProblems(buf)).length && (await wordPictures(buf)).length === 2 && /Next steps/.test(xml) && /<w:pStyle w:val="Title"\/>/.test(xml) && /<w:tblHeader\/>/.test(xml), 'the Word file: as Word reads one, in its styles, its table and both pictures, your change in it')
+      }
+    }
+    await shot(p, `${tag}smart-saved`)
+    ok(!errors.length, 'no page errors', errors)
+
+    // Dark.
+    const dark = await open({ mode: 'dark', theme: 'midnight' })
+    await openMeeting(dark.p, U)
+    await smartTab(dark.p)
+    await dark.p.waitForSelector('.sm-doc figure img', { timeout: 15000 })
+    await sleep(400)
+    await shot(dark.p, `${tag}smart-view-dark`)
+
+    // A phone: it fits, and Write again works from there (written on the computer).
+    for (const mode of ['light', 'dark']) {
+      const ph = await open({ phone: true, mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
+      await openMeeting(ph.p, U)
+      await smartTab(ph.p)
+      await ph.p.waitForSelector('.sm-doc figure img', { timeout: 15000 })
+      await sleep(400)
+      const f = await phoneFaults(ph.p, '.sm-view')
+      ok(!f.wider && !f.sideways?.length && !f.small?.length && !f.cut?.length, `on a phone (${mode}): it fits, every button a whole target`, f)
+      await shot(ph.p, `${tag}smart-phone-${mode}`)
+      if (mode === 'light') {
+        await ph.p.locator('.sm-view .mt-tool.lead').click()
+        await ph.p.locator('.sm-ask .btn.primary').click()
+        const again = await until(async () => { const x = await api(`/meetings/${U}/smart`); return !x.edited && x.at !== kept.at ? x : null }, 30000, 300)
+        ok(!!again && !/Call Priya/.test(again.markdown), 'Write again from the phone: asked first, then written again on the computer')
+        await ph.p.waitForFunction(() => !document.querySelector('.sm-doc h2:nth-of-type(6)') || !/Next steps/.test(document.querySelector('.sm-doc').innerText), null, { timeout: 15000 }).catch(() => {})
+        ok(!/Next steps/.test(await ph.p.locator('.sm-doc').innerText()), 'and the phone shows the new one')
+      }
+      ok(!ph.errors.length, `no page errors on the phone (${mode})`, ph.errors)
+    }
+
+    // At the model's limit: why, what to do, and the summary as it is as Word meanwhile.
+    const L = await meeting('Limit again', { lines: LINES, summary: SUMMARY, notes: 'LIMIT-FOR-TEST' })
+    await api(`/meetings/${L}/smart`, {})
+    await until(async () => (await smart(L)).failed, 30000, 200)
+    await openMeeting(p, L)
+    await p.waitForFunction(() => document.querySelector('.mt-view .mt-title')?.value === 'Limit again', null, { timeout: 15000 })
+    await smartTab(p)
+    const failed = await p.locator('.sm-failed').innerText({ timeout: 10000 })
+    ok(/at its usage limit/.test(failed) && /pick another model for Meeting notes/.test(failed) && /Try again/.test(failed) && /Save the summary as Word instead/.test(failed), "at the limit: says why and what to do, with Try again, and the summary as it is as Word", failed)
+    await sleep(400)
+    await shot(p, `${tag}smart-limit`)
+    await p.locator('.sm-failed .ghost-btn', { hasText: 'Save the summary as Word instead' }).click()
+    const plain = await until(async () => { const x = await p.locator('.sm-said').innerText().catch(() => ''); return /Saved to .+\.docx/.test(x) && x }, 60000, 200)
+    ok(!!plain, 'and that saves the summary as a Word file, well formed', plain)
+    ok(!errors.length, 'no page errors', errors)
+  })
+
+  await part('several, and a folder', async () => {
+    const { p, errors } = await open()
+    await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
+    await p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
+    const home = p.locator('.mt-home')
+    await home.locator('.mt-pickbar .mt-select').click()
+    for (const title of ['Workshop day 1', 'Workshop day 2', 'Workshop day 3']) await home.locator('.mt-row', { hasText: title }).first().locator('.mt-pick').check()
+    await home.locator('.mt-bulk-more').click()
+    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Smart Summary…' }).click()
+    await p.waitForSelector('.sm-many', { timeout: 10000 })
+    // (Out of date since a line was said in the third: written again, from the one meeting's own.)
+    if (await p.locator('.sm-many .mt-stale').count()) await p.locator('.sm-many .mt-tool.lead').click()
+    await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 40000 })
+    await p.waitForFunction(() => !document.querySelector('.sm-many .sm-working'), null, { timeout: 40000 })
+    const doc = await p.locator('.sm-many .sm-doc').innerText()
+    ok(/^3 meetings, 7 to 9 December 2026/.test(doc) && /Contents/.test(doc) && /Workshop day 1, Monday 7 December/.test(doc) && /Themes/.test(doc) && /Decision\s+Meeting\s+Date/.test(doc), 'Several selected › ⋯ › Smart Summary…: its document, the contents, themes, decisions by meeting and day', doc.slice(0, 400))
+    await shot(p, `${tag}smart-many`)
+    await p.locator('.sm-many [data-format="docx"]').click()
+    const said = await until(async () => { const x = await p.locator('.sm-many .sm-said').innerText().catch(() => ''); return /Saved to .+Smart Summary\.docx/.test(x) && x }, 60000, 200)
+    ok(!!said, 'Save as Word: in the notes folder, and it says where', said)
+    await p.locator('.sm-many').locator('..').locator('header .ghost-btn').click()
+    await home.locator('.mt-bulk-x').click()
+    await home.locator('.mt-places [role="tab"]', { hasText: 'Workshop' }).click()
+    await home.locator('.mt-folder-smart .btn').click()
+    await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 20000 })
+    ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()), "a folder's: Smart Summary of the folder, across its meetings")
+    await shot(p, `${tag}smart-folder`)
+    ok(!errors.length, 'no page errors', errors)
+  })
+
   await part("the server's Word files", async () => {
     const get = async (p) => { const r = await fetch(`${kit.url}/api${p}`); return { ok: r.ok, smart: r.headers.get('x-bridge-smart'), buf: Buffer.from(await r.arrayBuffer()) } }
     const s = await get(`/meetings/${A}/docx/summary`)
@@ -207,6 +351,8 @@ try {
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
 } finally {
+  for (const pg of pages) await pg.ctx.close().catch(() => {})
+  await b.close().catch(() => {})
   kit.stop()
   model.stop()
 }

@@ -168,11 +168,12 @@ export function smartNodes(s, { shift = 0, newPage = false, anchor = null } = {}
 }
 
 // A contents list of meetings, each its title linked to where it starts (#anchor), then when and
-// how long, quieter: [{ anchor, title, when }].
+// how long, quieter ("Kickoff, Thursday, 10 December 2026, 10:00, 42 min"): [{ anchor, title, when }].
 export function contentsNodes(items, { heading = 'Contents', level = 1 } = {}) {
+  const link = (x) => (x.anchor ? [{ type: 'link', attrs: { href: `#${x.anchor}` } }] : [])
   return [
     { type: 'heading', attrs: { level }, content: [{ type: 'text', text: heading }] },
-    { type: 'orderedList', attrs: { start: 1 }, content: items.map((x) => ({ type: 'listItem', content: [para([{ type: 'text', text: x.title, marks: x.anchor ? [{ type: 'link', attrs: { href: `#${x.anchor}` } }] : [] }, ...(x.when ? [{ type: 'text', text: `  ${x.when}`, marks: [{ type: 'muted' }] }] : [])])] })) },
+    { type: 'orderedList', attrs: { start: 1 }, content: items.map((x) => ({ type: 'listItem', content: [para([{ type: 'text', text: x.title, ...(x.anchor ? { marks: link(x) } : {}) }, ...(x.when ? [{ type: 'text', text: `, ${x.when}`, marks: [{ type: 'muted' }] }] : [])])] })) },
   ]
 }
 

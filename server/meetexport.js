@@ -293,17 +293,18 @@ function digestOf(ms) {
     return [`## ${mdText(m.title)}`, `*${longDay(m)}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}*`, body.length ? body.join('\n\n') : '*No summary was written for this meeting.*'].join('\n\n')
   }).filter(Boolean).join('\n\n')
 }
-const contentsOf = (ms) => `## Contents\n\n${ms.map((m, i) => `${i + 1}. ${mdText(m.title)}, ${longDay(m)}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}`).join('\n')}`
-// The combined summary: the Smart Summary across them when it's written (its contents' links, to
-// places in one document, as plain lines), else each one's summary together. -> { markdown, smart,
-// stale, write (it would be written first) }.
-export async function combinedOf(o = {}) {
+// links: each linked to where its meeting starts in one document (#m1…, as meetdoc.js anchors them).
+const contentsOf = (ms, links = false) => `## Contents\n\n${ms.map((m, i) => `${i + 1}. ${links ? `[${mdText(m.title)}](#m${i + 1})` : mdText(m.title)}, ${longDay(m)}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}`).join('\n')}`
+// The combined summary: the Smart Summary across them when it's written, else each one's summary
+// together. Its contents link to where each meeting starts only in one document (links), and are
+// plain lines anywhere else. -> { markdown, smart, stale, write (it would be written first) }.
+export async function combinedOf(o = {}, { links = false } = {}) {
   const { ms, folder } = pick(o)
   if (ms.length < 2) throw new Error('A combined summary is of two meetings or more')
   const v = manyOf(whichOf(ms, folder))
   const markdown = v?.markdown
-    ? v.markdown.replace(/\]\(#m\d+\)/g, ']()').replace(/\[([^\]]*)\]\(\)/g, '$1')
-    : [`# ${mdText(topicOf(ms, folder))}`, `**${ms.length} meetings, ${datesOf(ms)}**`, contentsOf(ms), digestOf(ms)].join('\n\n')
+    ? (links ? v.markdown : v.markdown.replace(/\]\(#m\d+\)/g, ']()').replace(/\[([^\]]*)\]\(\)/g, '$1'))
+    : [`# ${mdText(topicOf(ms, folder))}`, `**${ms.length} meetings, ${datesOf(ms)}**`, contentsOf(ms, links), digestOf(ms)].join('\n\n')
   return { markdown, smart: !!v?.markdown, stale: !!v?.stale, at: v?.at || null, model: v?.model || null, write: !!v && (!v.markdown || (v.stale && !v.edited)) }
 }
 
@@ -376,7 +377,7 @@ export async function oneDocument(o = {}) {
   x.name = nameOf(ms, folder)
   if (ms.length === 1) return { ...x, title: ms[0].title, markdown: '', single: true }
   // Its title, when and the contents; then the combined summary, when it's ticked.
-  x.markdown = p.combined ? (await combinedOf({ ids: ms.map((m) => m.id), folder })).markdown : [`# ${mdText(topicOf(ms, folder))}`, `**${ms.length} meetings, ${datesOf(ms)}**`, contentsOf(ms)].join('\n\n')
+  x.markdown = p.combined ? (await combinedOf({ ids: ms.map((m) => m.id), folder }, { links: true })).markdown : [`# ${mdText(topicOf(ms, folder))}`, `**${ms.length} meetings, ${datesOf(ms)}**`, contentsOf(ms, true)].join('\n\n')
   x.title = topicOf(ms, folder)
   return x
 }
