@@ -1332,12 +1332,15 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-bulk-series > svg { flex: none; color: var(--ink-3); }
 .mt-bulk-series > span { flex: 1 1 220px; min-width: 0; }
 .mt-bulk.compact .mt-bulk-series { padding: 4px 6px 2px; font-size: 11.5px; }
-/* A folder's tab: Export… beside the tabs once it's picked. */
-.mt-places-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.mt-places-row .mt-places { flex: 0 1 auto; min-width: 0; }
-.mt-place-export { flex: none; }
-/* A folder's Smart Summary across its meetings (smart.jsx). */
-.mt-folder-smart { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+/* A folder picked: what it holds, its Combined summary and Export…, one row under the filters. */
+.mt-folder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); }
+.mt-folder-what { display: flex; align-items: center; flex: 1 1 220px; min-width: 0; font-size: 13px; }
+.mt-folder-what > svg { flex: none; margin-right: 8px; color: var(--ink-3); }
+.mt-folder-what b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-folder-what .muted { flex: none; margin-left: 6px; white-space: nowrap; }
+.mt-folder-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.app.narrow .mt-view .mt-folder-acts { flex: 1 1 100%; }
+.app.narrow .mt-view .mt-folder-acts .btn.small { flex: 1 1 0; min-height: 44px; justify-content: center; }
 /* Export… for several meetings, as one document (exportall.jsx): how far it's got. */
 .mt-many-job { display: grid; gap: 6px; }
 .mt-many-bar { display: block; height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }

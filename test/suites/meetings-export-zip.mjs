@@ -23,8 +23,9 @@
 //   The app (Chromium and WebKit, light and dark, computer and phone): the bar's Export…, Move to a
 //   folder and the series' folder offered; the dialog (zip by default for several, Word, each part
 //   with its size, the total changing as they're ticked, Preview of the combined summary, the Smart
-//   Summaries said first); Save zip with its progress, then where it went with Show in Finder; Cancel;
-//   a folder's tab and its Export… and right-click; a meeting's right-click Export… (one document by
+//   Summaries said first); Save zip with its progress, then where it went with Show in Finder and
+//   Done in Save's place; Cancel; a folder's row under its tab (what it holds, Combined summary,
+//   Export…) and the tab's right-click; a meeting's right-click Export… (one document by
 //   default); on a phone paired through the relay, the same dialog, the zip made on the computer and
 //   handed to the phone's share sheet (Web Share stood in for), and past 100 MB asked first.
 import fs from 'node:fs'
@@ -377,9 +378,20 @@ try {
   })
   await part('a folder\'s export', async () => {
     await home.locator('.mt-places button[data-folder="Design workshop"]').click()
-    await home.locator('.mt-place-export').waitFor({ timeout: 5000 })
+    // The folder's row under the filters (the filters' row has only filters): what it holds, its
+    // Combined summary and Export….
+    const row = home.locator('.mt-folder-row')
+    await row.waitFor({ timeout: 5000 })
+    const rowText = (await row.innerText()).replace(/\s+/g, ' ').trim()
+    const acts = (await row.locator('button').allInnerTexts()).map((x) => x.trim())
+    ok(/^Design workshop ?· 3 meetings · \S/.test(rowText) && acts.join('|') === 'Combined summary|Export…' && !(await home.locator('.mt-places button', { hasText: 'Export' }).count()), 'a folder picked: its row says what it holds, with Combined summary and Export…; the filters\' row is only filters', { rowText, acts })
     await shot(p, `${tag}export-folder-tab`)
-    await home.locator('.mt-place-export').click({ timeout: 5000 })
+    await row.locator('.mt-folder-combined').click()
+    const combined = await settle(async () => /^Combined summary|Smart Summary of Design workshop/.test(await p.locator('.mt-dialog header').innerText().catch(() => '')) && (await p.locator('.sm-many').count()) > 0)
+    ok(!!combined, 'Combined summary opens the summary across its meetings', await p.locator('.mt-dialog header').innerText().catch(() => ''))
+    await p.keyboard.press('Escape')
+    await settle(async () => !(await p.locator('.sm-many').count()))
+    await row.locator('.mt-folder-export').click({ timeout: 5000 })
     await dlg.waitFor({ timeout: 8000 })
     await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
     const head = await p.locator('.mt-dialog > header').innerText()
@@ -419,13 +431,16 @@ try {
     const name = zipsIn()[0]
     ok(!!saved && /^Design workshop \(.+\)\.zip$/.test(name || '') && saved.includes(name), 'then made: where it went, named by the folder and its dates', { saved, name })
     ok(await dlg.locator('.mt-x-said button', { hasText: /Show in (Finder|Explorer|file manager)/ }).isVisible() && await dlg.locator('.mt-x-said button', { hasText: /^Open$/ }).isVisible(), 'with Show in Finder and Open')
+    const after = (await dlg.locator('.mt-x-acts button').allInnerTexts()).map((x) => x.trim())
+    ok(after.join('|') === 'Done' && !(await dlg.locator('.mt-x-go').count()), 'saved: Done in Save\'s place, so it isn\'t saved twice by mistake', after)
     await shot(p, `${tag}export-saved`)
     if (name) {
       const z = await unzip(path.join(notes, name))
       ok(z['00 Combined summary.docx'] && WS.every((w) => z[`${folderOf(w)}/Summary.docx`]) && z[`${folderOf(W1)}/Screen video.mp4`], 'the zip it made: the combined summary and each meeting\'s folder', Object.keys(z))
       fs.rmSync(path.join(notes, name))
     }
-    await p.keyboard.press('Escape')
+    await dlg.locator('.mt-x-done').click()
+    ok(!!(await settle(async () => !(await dlg.count()))), 'Done closes it')
   })
   await part('a folder tab\'s right-click', async () => {
     await home.locator('.mt-places button[data-folder="Design workshop"]').click({ button: 'right' })
@@ -469,10 +484,19 @@ try {
     await dark.p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
     await dark.p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
     await dark.p.locator('.mt-places button[data-folder="Design workshop, December"]').click()
-    await dark.p.locator('.mt-place-export').click()
+    await dark.p.locator('.mt-folder-row').waitFor({ timeout: 5000 })
+    await shot(dark.p, `${tag}export-folder-tab-dark`)
+    await dark.p.locator('.mt-folder-export').click()
     await dark.p.locator('.mt-dialog .mt-x-parts').waitFor({ timeout: 15000 })
     await sleep(200)
     await shot(dark.p, `${tag}export-dialog-dark`)
+    // Saved, in dark too.
+    await dark.p.locator('.mt-dialog .mt-x-go').click()
+    const savedDark = await until(async () => /^Saved to /.test(await dark.p.locator('.mt-x-said').innerText().catch(() => '')) && await dark.p.locator('.mt-x-done').isVisible(), 120000, 150)
+    ok(!!savedDark, 'dark: saved, with Done')
+    await sleep(200)
+    await shot(dark.p, `${tag}export-saved-dark`)
+    for (const z of zipsIn()) fs.rmSync(path.join(notes, z), { force: true })
     ok(!dark.errors.length, 'no page errors in dark', dark.errors)
     await dark.ctx.close()
   })

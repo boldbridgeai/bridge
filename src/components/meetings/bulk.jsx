@@ -153,7 +153,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
   const rest = [
     { icon: 'download', label: t('Save as notes'), run: () => run('save') },
     { icon: 'helm', label: t('Send action items to Chief of Staff'), run: () => run('chief') },
-    n > 1 && { icon: 'doc', label: t('Smart Summary…'), title: t('One document across them, to send as it is'), run: () => setDialog('smart') },
+    n > 1 && { icon: 'layers', label: t('Combined summary…'), title: t('One document across them, to send as it is'), run: () => setDialog('smart') },
     { icon: 'wand', label: t('Summarize again'), run: () => run('summarize') },
     n > 1 && { icon: 'layers', label: t('Combine'), title: t('Combine them into one meeting with a summary across them. Each one stays as it is.'), run: combine },
     { icon: 'refresh', label: t('Transcribe again'), run: () => setAgain(true) },

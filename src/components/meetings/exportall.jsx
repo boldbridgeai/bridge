@@ -27,7 +27,7 @@ import { makeExportMany, keepExportMany, studioExportMany, leftOut, tilde, revea
 // start, or that none can be and their own summaries go in instead.
 //   How it's going by step and meeting ("Writing Smart Summaries 2 of 3", "Adding videos 1.2 of 3.4
 // GB"); Cancel stops at once and nothing half-made is left. Then what was saved and where, with Show
-// in Finder and Open, and anything left out.
+// in Finder and Open, and anything left out, and Done in Save's place (until a choice changes).
 //   On a phone: the same choices; the zip is made on the computer, then comes to the phone's share
 // sheet (ShareOut.jsx) with how far it's got. Over 100 MB it asks first, offering Save on the computer
 // instead. One document is made on the phone, as before.
@@ -63,6 +63,8 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   const [asking, setAsking] = useState(false) // a phone: a zip this big, asked first
   const [share, setShare] = useState(null) // a phone: what goes to its share sheet
   const [made, setMade] = useState(null) // a phone: how far one document's got, in words
+  // Saved: Done in Save's place (Show in Finder and Open beside what it says), until a choice changes.
+  const [saved, setSaved] = useState(false)
   const live = useRef(true)
   const stop = useRef(null) // one document's
   const poll = useRef(null)
@@ -71,6 +73,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   // What goes in and how big (asked again once a zip is made: the Smart Summaries it wrote are there).
   const look = () => api('/meetings/export/plan', { method: 'POST', body: which }).then((p) => { if (live.current) setPlan(p) }, (e) => live.current && setErr(e.message))
   useEffect(() => { if (asking) askRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [asking])
+  useEffect(() => { setSaved(false) }, [pkg, format, parts, smaller])
   useEffect(() => {
     look()
     return () => {
@@ -137,6 +140,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
     const act = (what) => () => api(`/meetings/export/${j.id}/${what}`, { method: 'POST' }).catch((e) => setSaid((s) => ({ ...s, error: true, text: e.message })))
     const lost = j.lost === 1 ? t("A picture couldn't be added, so it isn't in the documents.") : j.lost > 1 ? t("{n} pictures couldn't be added, so they aren't in the documents.", { n: j.lost }) : null
     setSaid({ text: `${here ? t('Saved to {path}', { path: j.file }) : t('Saved on your computer to {path}', { path: j.file })} · ${size(j.bytes)}`, acts: here ? [{ label: revealLabel(), run: act('reveal') }, { label: t('Open'), run: act('open') }] : [], notes: [...(lost ? [lost] : []), ...(j.notes || [])] })
+    setSaved(true)
   }
   // Cancel: it stops on the computer now, and what was written there goes.
   const cancelZip = () => {
@@ -189,12 +193,14 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
           const r = await api('/meetings/many/markdown', { method: 'POST', body: { ids: list, dialog: true, ...dialogOpts } })
           download(new TextEncoder().encode(r.text), r.name, TYPES.md)
           setSaid({ text: t('Downloading {name} to this device.', { name: r.name }) })
+          setSaved(true)
           return
         }
         progress({ step: 'saving', done: list.length })
         const r = await api('/meetings/many/markdown', { method: 'POST', body: { ids: list, save: true, dialog: true, ...dialogOpts } })
         const at = here ? t('Saved to {path}', { path: tilde(r.file) }) : t('Saved on your computer to {path}', { path: tilde(r.file) })
         setSaid({ text: r.pictures ? `${at} ${r.pictures === 1 ? t('Its picture is in a folder beside it.') : t('Its {n} pictures are in a folder beside it.', { n: r.pictures })}` : at, acts: here ? [reveal('md')] : [] })
+        setSaved(true)
         return
       }
       const notes = await smartFirst(ctl.signal, progress)
@@ -211,11 +217,13 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
       if (viaRelay) {
         download(r.data, r.name, r.type)
         setSaid({ text: [leftOut(r), t('Downloading {name} to this device.', { name: r.name })].filter(Boolean).join(' '), error: !!r.lost })
+        setSaved(true)
         return
       }
       progress({ step: 'saving' })
       const k = await keepExportMany(list, what, r.data, { dialog: dialogOpts })
       setSaid({ text: [leftOut(r), here ? t('Saved to {path}', { path: tilde(k.file) }) : t('Saved on your computer to {path}', { path: tilde(k.file) })].filter(Boolean).join(' '), error: !!r.lost, acts: here ? [reveal(what)] : [], notes })
+      setSaved(true)
     } catch (e) {
       if (!live.current) return
       const pdf = what === 'pdf'
@@ -405,10 +413,14 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
         )}
         <div className="mt-dialog-acts mt-x-acts">
           <span className="mt-grow" />
-          <button type="button" className="ghost-btn" onClick={close}>{said && !job ? t('Close') : t('Cancel')}</button>
-          <button type="button" className="btn small primary mt-x-go" disabled={!ready || asking} onClick={go}>
-            <Icon name={phone ? 'export' : pkg === 'zip' ? 'archive' : 'download'} size={12} /> {phone ? t('Share…') : pkg === 'zip' ? t('Save zip') : t(SAVE[format])}
-          </button>
+          {saved && !job
+            ? <button type="button" className="btn small primary mt-x-done" onClick={close} autoFocus><Icon name="check" size={12} /> {t('Done')}</button>
+            : <>
+              <button type="button" className="ghost-btn" onClick={close}>{said && !job ? t('Close') : t('Cancel')}</button>
+              <button type="button" className="btn small primary mt-x-go" disabled={!ready || asking} onClick={go}>
+                <Icon name={phone ? 'export' : pkg === 'zip' ? 'archive' : 'download'} size={12} /> {phone ? t('Share…') : pkg === 'zip' ? t('Save zip') : t(SAVE[format])}
+              </button>
+            </>}
         </div>
       </div>
     </Dialog>

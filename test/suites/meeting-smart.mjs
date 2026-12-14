@@ -20,7 +20,7 @@
 //   no ids), kept and said; Write again asks before replacing your changes; Save as Word and PDF
 //   beside the note. On a phone it fits, and Write again works from there. At the model's limit it
 //   says why, offers another model, and saves the summary as it is as Word meanwhile. Several
-//   selected › ⋯ › Smart Summary…, and a folder's, each its document and Save as Word.
+//   selected › ⋯ › Combined summary…, and a folder's (its row's Combined summary), each its document and Save as Word.
 //   The server's Word files (summary and transcript, for a zip): Word's own structure (Title, Heading
 //   1 to 3 with outline levels, real lists, a table with a header row, pictures in line with captions
 //   and alt text, a transcript's speaker in bold, a header and page numbers) and no Markdown left in
@@ -305,7 +305,7 @@ try {
     await home.locator('.mt-pickbar .mt-select').click()
     for (const title of ['Workshop day 1', 'Workshop day 2', 'Workshop day 3']) await home.locator('.mt-row', { hasText: title }).first().locator('.mt-pick').check()
     await home.locator('.mt-bulk-more').click()
-    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Smart Summary…' }).click()
+    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Combined summary…' }).click()
     await p.waitForSelector('.sm-many .sm-doc', { timeout: 10000 })
     // Out of date since a line was said in the third: written again, from the one meeting's own.
     ok(await p.locator('.sm-many .mt-stale').count() === 1, 'one of them changed since it was written: it says so', await p.locator('.sm-many').innerText())
@@ -339,9 +339,9 @@ try {
     await p.locator('.mt-x').locator('..').locator('header .ghost-btn').click()
     await home.locator('.mt-bulk-x').click()
     await home.locator('.mt-places [role="tab"]', { hasText: 'Workshop' }).click()
-    await home.locator('.mt-folder-smart .btn').click()
+    await home.locator('.mt-folder-row .mt-folder-combined').click()
     await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 20000 })
-    ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()), "a folder's: Smart Summary of the folder, across its meetings")
+    ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()), "a folder's: its Combined summary (the folder's row), across its meetings")
     await shot(p, `${tag}smart-folder`)
     ok(!errors.length, 'no page errors', errors)
   })
