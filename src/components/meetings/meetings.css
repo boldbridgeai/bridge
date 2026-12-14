@@ -1296,7 +1296,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-x-preview-body :is(th, td) { padding: 3px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 .mt-x-preview-body img { display: none; }
 /* (The Smart Summary's own view, smart.jsx SmartPreview, at the dialog's size: no card of its own in this one.) */
-.mt-x-preview .sm-doc.mt-x-preview-body { max-width: none; padding: 0; border: 0; border-radius: 0; background: none; font-size: 12.5px; line-height: 1.5; }
+.mt-x-preview .sm-doc.mt-x-preview-body { max-width: none; margin: 12px 0 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 12.5px; line-height: 1.5; }
 .mt-x-preview .sm-doc.mt-x-preview-body :is(h1, h1.sm-title) { margin: 0 0 4px; font-size: 14.5px; }
 .mt-x-preview .sm-doc.mt-x-preview-body :is(h2, h3, h4) { margin: 10px 0 4px; font-size: 13px; }
 .mt-x-preview .sm-doc.mt-x-preview-body :is(p, ul, ol, table) { margin: 4px 0; }
