@@ -109,9 +109,12 @@ try {
     ok(at.every((i, k) => i >= 0 && (k === 0 || i > at[k - 1])), 'the Word file: the title, who was there, the summary, your notes, the action items, then the transcript a turn at a time, who and when, a picture where it was taken', order.map((s, k) => `${s}: ${at[k]}`))
     ok(text.includes('来月の予算について話しましょう。'), 'a line in Japanese is there as words')
     ok(media.length === 3 + MORE, `a picture in word/media for each of the meeting's ${3 + MORE}`, Object.keys(zip.files).filter((f) => f.startsWith('word/media')).length)
-    // Sized to the page: 600 px wide at most (A4 less Word's margins), 860 px tall (EMU: 9,525 a pixel).
+    // Sized to the page: as wide as it at most (A4 or Letter less Word's margins), 860 px tall (EMU: 9,525 a pixel).
     const ext = [...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map((m) => [Number(m[1]) / 9525, Number(m[2]) / 9525])
-    ok(ext.length === 3 + MORE && ext.every(([w, h]) => w <= 600.5 && h <= 860.5) && ext.filter(([w]) => w > 590).length === 1 + MORE, 'each picture of the screen as wide as the page, a tall one no taller than it, and the one pasted in your notes as it is', ext.slice(0, 4))
+    // (The page: A4, or US Letter where that's the paper, less Word's inch each side, in px.)
+    const pg = /<w:pgSz w:w="(\d+)"/.exec(xml)?.[1]
+    const wide = pg ? (Number(pg) - 2880) / 15 : 600
+    ok(ext.length === 3 + MORE && ext.every(([w, h]) => w <= wide + 0.5 && h <= 860.5) && ext.filter(([w]) => w > wide - 12).length === 1 + MORE, 'each picture of the screen as wide as the page, a tall one no taller than it, and the one pasted in your notes as it is', ext.slice(0, 4))
     // Each picture of the screen between the line said before it and the one after (the lines are 4
     // s apart from 0:05, so one at 1:40 comes after line 23, at 1:37, and before line 24): the
     // drawings in the document's order, each where it was taken.
@@ -476,7 +479,7 @@ try {
   fs.renameSync(`${metaL}.tmp`, metaL)
   const shaL = sha(docL)
   await openOne('Launch walkthrough')
-  const olderSaid = await meetingSays(/^Launch walkthrough-summary\.docx beside your notes was made by an earlier version of Bridge AI, so it may not show each screenshot in the transcript where it was taken\. Yours stays as it is: the new one goes beside it\. Save as Word again$/)
+  const olderSaid = await meetingSays(/^Launch walkthrough-summary\.docx beside your notes was made by an earlier version of Bridge AI, so it doesn't have the newer layout\. Yours stays as it is: the new one goes beside it\. Save as Word again$/)
   ok(!!olderSaid && sha(docL) === shaL, 'a Word file made by an earlier version: not written over; the meeting says so and offers Save as Word again', olderSaid || await nowSays())
   await p.locator('.mt-msg .link-btn', { hasText: 'Save as Word again' }).click({ timeout: 10000 }).catch(() => {})
   const newL = docL ? docL.replace(/\.docx$/, ' (updated).docx') : null

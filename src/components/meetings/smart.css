@@ -1,0 +1,64 @@
+/* A meeting's Smart Summary (smart.jsx): its document as its Word file has it, on a sheet of its own
+   (the pane's own surface, light or dark), with room to read; its table scrolls on a narrow phone. */
+.sm-view { display: grid; gap: 12px; align-content: start; }
+.sm-doc { max-width: 760px; padding: 26px 30px 30px; border: 1px solid var(--line); border-radius: 14px; background: var(--pane); color: var(--ink); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.sm-doc > :first-child { margin-top: 0; }
+.sm-doc h1.sm-title { margin: 0 0 6px; font-size: 24px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
+.sm-doc h2 { margin: 26px 0 8px; font-size: 17px; line-height: 1.3; font-weight: 650; color: color-mix(in srgb, var(--accent) 30%, var(--ink)); }
+.sm-doc h3 { margin: 20px 0 6px; font-size: 15px; line-height: 1.35; font-weight: 650; color: color-mix(in srgb, var(--accent) 30%, var(--ink)); }
+.sm-doc h4 { margin: 16px 0 4px; font-size: 14px; font-weight: 650; }
+.sm-doc p { margin: 0 0 10px; }
+.sm-doc .sm-lead { font-size: 15px; color: var(--ink-2); margin-bottom: 8px; }
+.sm-doc .sm-facts { font-size: 12.5px; line-height: 1.55; color: var(--ink-3); margin-bottom: 22px; }
+.sm-doc .sm-facts strong { color: var(--ink-2); font-weight: 600; }
+.sm-doc ul, .sm-doc ol { margin: 0 0 12px; padding-left: 22px; }
+.sm-doc li { margin: 2px 0; }
+.sm-doc li > p { margin: 0; }
+.sm-doc .sm-tasks { list-style: none; padding-left: 4px; }
+.sm-doc .sm-tasks li { display: flex; gap: 8px; }
+.sm-doc .sm-box { color: var(--ink-3); }
+.sm-doc blockquote { margin: 8px 0 12px; padding: 2px 0 2px 14px; border-left: 3px solid var(--line-2); color: var(--ink-2); font-style: italic; }
+.sm-doc code { font-size: 12.5px; padding: 1px 4px; border-radius: 4px; background: var(--pane-2); }
+.sm-doc pre { padding: 10px 12px; border-radius: 8px; background: var(--pane-2); overflow: auto; font-size: 12.5px; }
+.sm-doc a { color: var(--accent); }
+.sm-doc .sm-muted { color: var(--ink-3); font-size: 12.5px; }
+.sm-doc hr { border: 0; border-top: 1px solid var(--line-2); margin: 16px 0; }
+.sm-table { margin: 4px 0 16px; overflow-x: auto; }
+.sm-table table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
+.sm-table th, .sm-table td { padding: 7px 10px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }
+.sm-table th { background: var(--pane-2); font-weight: 600; }
+.sm-doc figure { margin: 14px 0 16px; }
+.sm-doc figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.sm-doc figcaption { margin-top: 6px; font-size: 12.5px; color: var(--ink-2); }
+.sm-nopic { display: block; padding: 18px; border: 1px dashed var(--line-2); border-radius: 8px; color: var(--ink-3); font-size: 12.5px; }
+
+.sm-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sm-working { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); }
+.sm-working .aa-spin { margin-top: 0; }
+.sm-working > .btn { margin-left: auto; }
+.sm-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.sm-said { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sm-said .aa-spin { margin-top: 0; }
+.sm-failed .sm-acts { margin-top: 6px; }
+.sm-foot { margin: 0; max-width: 760px; }
+.sm-empty { display: grid; gap: 8px; max-width: 620px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--pane); }
+.sm-empty p { margin: 0; }
+.sm-edit { display: grid; gap: 8px; max-width: 760px; }
+.sm-edit textarea { min-height: 420px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--pane); color: var(--ink); font: 13px/1.55 var(--mono, ui-monospace, Menlo, monospace); resize: vertical; }
+.sm-edit p { margin: 0; }
+
+/* Several meetings' (a dialog): wider than most, its document scrolling inside it. */
+.mt-dialog:has(.sm-many) { width: min(860px, 100%); }
+.sm-many { gap: 12px; }
+.sm-many-doc { max-height: min(62vh, 720px); overflow: auto; border-radius: 14px; }
+.sm-many-doc .sm-doc { max-width: none; }
+
+@container (max-width: 560px) {
+  .sm-doc { padding: 18px 16px 22px; font-size: 14.5px; }
+  .sm-doc h1.sm-title { font-size: 21px; }
+}
+@media (max-width: 760px) {
+  .sm-doc { padding: 18px 16px 22px; border-radius: 12px; }
+  .sm-edit textarea { min-height: 320px; font-size: 14px; }
+  .sm-many-doc { max-height: none; }
+}

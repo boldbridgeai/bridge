@@ -51,6 +51,7 @@ import { EarlyNotes } from './early.jsx'
 import { TodosView } from './todos.jsx'
 import { TagChips, TagFilter, askTag, takeTag } from './tags.jsx'
 import { GranolaPanel, useGranolaOpen, openGranola, ImportedFrom } from './granola.jsx'
+import { SmartView, SmartMany } from './smart.jsx'
 import { diskLowWords, diskStopWords, sleptWords, napsWords, awakeWords } from './safe.js'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
@@ -328,6 +329,7 @@ export function MeetingsHome({ onOpen }) {
   const touch = useMedia('(pointer: coarse)') // nothing to drop a file from
   // Which meetings: every one that isn't archived, one folder's, or the archived ones.
   const [place, setPlace] = useState('') // '' | a folder's name | ':archived'
+  const [smartOf, setSmartOf] = useState(null) // a folder, its Smart Summary open (smart.jsx)
   const all = data?.meetings || []
   const folders = foldersOf(all.filter((x) => !x.archived))
   const archivedN = all.filter((x) => x.archived).length
@@ -468,6 +470,14 @@ export function MeetingsHome({ onOpen }) {
           {archivedN > 0 && <button type="button" role="tab" aria-selected={place === ':archived'} className={place === ':archived' ? 'on' : ''} onClick={() => setPlace(':archived')} title={t('Left out of search and of questions about your meetings')}><Icon name="archive" size={12} /> {t('Archived')} · {archivedN}</button>}
         </div>
       )}
+      {/* A folder's meetings (a workshop over three days): one Smart Summary across them. */}
+      {place && place !== ':archived' && inPlace.length > 1 && (
+        <div className="mt-folder-smart">
+          <button type="button" className="btn small" onClick={() => setSmartOf(place)}><Icon name="doc" size={12} /> {t('Smart Summary of {folder}', { folder: place })}</button>
+          <span className="muted small">{t('One document across its {n} meetings, to send as it is.', { n: inPlace.length })}</span>
+        </div>
+      )}
+      {smartOf && <SmartMany folder={smartOf} onClose={() => setSmartOf(null)} />}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
       {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
       {q.trim() && hits?.q === q && !list.length && (
@@ -724,7 +734,8 @@ function WrittenFrom({ from, onView }) {
 // in view whatever else you look at: beside it on a wide screen, above it on a phone.
 // Board: AI Assist's live board, a beta feature (board.jsx), there once the server says how it is.
 // A combined meeting (several as one) has its summary, your notes on it and the meetings in it.
-const VIEWS = [['summary', 'sparkle', tx('Summary')], ['assist', 'bulb', tx('Suggestions')], ['board', 'shapes', tx('Board')], ['mine', 'edit', tx('My notes')], ['transcript', 'chat', tx('Transcript')], ['video', 'video', tx('Video')], ['parts', 'layers', tx('Meetings')], ['files', 'paperclip', tx('Files')]]
+// Smart Summary: a document to send as it is, written once by AI Assist (smart.jsx), once it ends.
+const VIEWS = [['summary', 'sparkle', tx('Summary')], ['smart', 'doc', tx('Smart Summary')], ['assist', 'bulb', tx('Suggestions')], ['board', 'shapes', tx('Board')], ['mine', 'edit', tx('My notes')], ['transcript', 'chat', tx('Transcript')], ['video', 'video', tx('Video')], ['parts', 'layers', tx('Meetings')], ['files', 'paperclip', tx('Files')]]
 // The kinds of meeting the summary's Template picks from (server meetings.js KINDS), by their names
 // in the packs: the server's own are in English.
 const KIND_NAMES = { general: tx('Any meeting'), one_on_one: tx('1:1'), standup: tx('Standup'), customer: tx('Customer call'), interview: tx('Interview'), brainstorm: tx('Brainstorm') }
@@ -1168,7 +1179,7 @@ export function MeetingPage({ id, onBack }) {
   // transcript, whose lines play it from their time.
   const videos = data.videos || []
   const hasVideo = !recording && videos.some((v) => v.bytes > 0)
-  const views = VIEWS.filter(([v]) => (combined ? ['summary', 'mine', 'parts'].includes(v) : v !== 'parts') && (v !== 'assist' || recording || data.assist || data.assistItems?.length) && (v !== 'board' || (!!lb && (recording || lb.on || !!lb.id))) && (v !== 'mine' || !recording) && (v !== 'video' || (!recording && videos.length > 0)))
+  const views = VIEWS.filter(([v]) => (combined ? ['summary', 'mine', 'parts'].includes(v) : v !== 'parts') && (v !== 'assist' || recording || data.assist || data.assistItems?.length) && (v !== 'board' || (!!lb && (recording || lb.on || !!lb.id))) && (v !== 'mine' || !recording) && (v !== 'smart' || !recording) && (v !== 'video' || (!recording && videos.length > 0)))
   // The lines the cleanup left out are kept, and shown on request (Put back on one keeps it).
   const all = data.transcript || []
   const lines = keptLines
@@ -1255,6 +1266,7 @@ export function MeetingPage({ id, onBack }) {
     !recording && lb?.id && { label: t('Open the board'), hint: t('The whiteboard AI Assist kept of this meeting'), run: () => openBoard(lb.id) },
     !recording && (lines.length > 0 || combined) && { label: data.summary ? t('Write the summary again') : t('Write the summary'), hint: combined ? t('An overview across its meetings, from their summaries and notes') : t('With the language, model and template under Summary'), disabled: busy === 'summary' || data.summarizing, run: summarize },
     done && !combined && !fromFile && lines.length > 0 && String(notes ?? data.notes ?? '').trim() && { label: data.filled?.lines ? t('Fill in my notes again') : t('Fill in my notes'), hint: t('Each line you typed kept, with what the meeting said about it under it'), disabled: busy === 'fill' || !!data.filled?.working, run: fillIn },
+    done && !combined && (data.summary || lines.length > 0) && { label: data.smart?.at ? t('Open the Smart Summary') : t('Write the Smart Summary'), hint: t('A document to send as it is: topics, decisions, action items as a table and the screenshots where they belong'), run: () => setView('smart') },
     done && !fromFile && (data.summary || lines.length > 0) && { label: t('Draft the follow-up email'), hint: t('In your own voice, to the people invited, for you to send from your mail app'), run: () => { setView('summary'); setFollow(data.followUp ? true : 'new') } },
     done && lines.length > 0 && { label: data.cleanedAt ? t('Clean up the transcript again') : t('Clean up the transcript'), hint: t('Misheard words and names fixed, and what nobody said left out'), disabled: busy === 'clean', run: cleanUp },
     heard && { label: t('Work out who said each line'), hint: t('From names said, the screen and who was invited'), disabled: busy === 'who', run: nameAll },
@@ -1547,7 +1559,8 @@ export function MeetingPage({ id, onBack }) {
       )}
       {data.summary && data.summaryNote && !data.summarizing && <p className="muted small">{data.summaryNote.replace(/[a-z]+:[\w./:-]+/gi, (x) => modelName(models, x))}</p>}
     </section>
-  ) : showing === 'mine' ? mine : showing === 'assist' ? (
+  ) : showing === 'smart' ? <SmartView key={id} data={data} modelName={(x) => modelName(models, x)} onMsg={setMsg} />
+    : showing === 'mine' ? mine : showing === 'assist' ? (
     <section className="mt-notes" aria-label={t('Suggestions')}><AssistPane id={id} data={data} onChange={refresh} onMsg={setMsg} /></section>
   ) : showing === 'board' && lb ? (
     <section className="mt-notes" aria-label={t('Board')}><BoardPane id={id} data={data} onChange={refresh} onMsg={setMsg} models={models} /></section>

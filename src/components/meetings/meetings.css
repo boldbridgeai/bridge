@@ -1162,6 +1162,10 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .app.narrow .mt-view .mt-tool.lead { margin-bottom: 0; }
   .app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 0; }
 }
+/* A Smart Summary's (smart.jsx): each box one row, its buttons side by side. */
+.app.narrow .mt-view .sm-view .mt-tools { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.app.narrow .mt-view .sm-view .mt-tool.lead { margin-bottom: 0; }
+.app.narrow .mt-view .sm-view .mt-tools > .mt-tool { padding: 0 8px; }
 .app.narrow .mt-view .mt-phead > .ghost-btn { align-self: start; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .ghost-btn { align-self: center; min-height: 44px; padding: 0 12px; gap: 6px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow + .ghost-btn { margin-left: 4px; } /* its icon under the box's words */
@@ -1251,6 +1255,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 }
 /* Export… for several meetings (several.jsx): them in the order they go in, the formats, Studio,
    and how far it's got. */
+.mt-folder-smart { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .mt-many-list { max-height: 220px; overflow: auto; margin: 0; padding: 0 0 0 22px; font-size: 13px; line-height: 1.45; }
 .mt-many-list li { padding: 2px 0; }
 .mt-many-list li b { font-weight: 600; }

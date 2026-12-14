@@ -5,6 +5,7 @@ import { Menu } from '../FileExtras.jsx'
 import { TranscribeAgain } from './tools.jsx'
 import { ConfirmDelete, FolderPick, foldersOf, chiefSaid } from './actions.jsx'
 import { ExportMany, ChiefMany, toChief, chiefPut, AT_MAX } from './several.jsx'
+import { SmartMany } from './smart.jsx'
 import { t, locale } from '../../i18n/index.js'
 
 // Lists of meetings, in the sidebar and on the Meetings page: grouped by day, and several selected
@@ -92,7 +93,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [again, setAgain] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'delete' | 'folder' | 'export' | 'chief'
+  const [dialog, setDialog] = useState(null) // 'delete' | 'folder' | 'export' | 'chief' | 'smart'
   const [more, setMore] = useState(null) // where ⋯'s menu opens: { x, y }
   const moreRef = useRef(null)
   useEscClears(selection)
@@ -131,6 +132,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
   const rest = [
     { icon: 'download', label: t('Save as notes'), run: () => run('save') },
     { icon: 'helm', label: t('Send action items to Chief of Staff'), run: () => run('chief') },
+    n > 1 && { icon: 'doc', label: t('Smart Summary…'), title: t('One document across them, to send as it is'), run: () => setDialog('smart') },
     { icon: 'wand', label: t('Summarize again'), run: () => run('summarize') },
     n > 1 && { icon: 'layers', label: t('Combine'), title: t('Combine them into one meeting with a summary across them. Each one stays as it is.'), run: combine },
     { icon: 'refresh', label: t('Transcribe again'), run: () => setAgain(true) },
@@ -164,6 +166,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
       {more && <Menu x={more.x} y={more.y} className="mt-bulk-menu" items={rest} onClose={() => setMore(null)} />}
       {again && <TranscribeAgain ids={[...sel]} onClose={() => setAgain(false)} onDone={(text) => setMsg({ text })} />}
       {dialog === 'export' && <ExportMany items={picked} onClose={() => setDialog(null)} />}
+      {dialog === 'smart' && <SmartMany items={picked} onClose={() => setDialog(null)} />}
       {dialog === 'chief' && <ChiefMany items={picked} onClose={() => setDialog(null)} onSend={() => chief(true)} />}
       {dialog === 'delete' && <ConfirmDelete items={picked} onClose={() => setDialog(null)} onDone={(action, r) => { setMsg({ text: said(action, r), error: !r.done.length }); if (action === 'delete') onDeleted?.(r.done); clear() }} />}
       {dialog === 'folder' && <FolderPick items={picked} folders={foldersOf(list)} onClose={() => setDialog(null)} onDone={(text) => { setMsg({ text }); clear() }} />}
