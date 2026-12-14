@@ -3514,14 +3514,16 @@ export async function decide(id, prompt) {
 // your notes filled in, the follow-up email): as replyAny goes on to another model when one can't
 // answer. build(room): the prompt, given how many characters of the transcript fit (a model on this
 // computer takes what its context holds). { text, model, local, fellBack }
-export async function write(id, build, { system, json = null, what = 'this' } = {}) {
+// signal: stops it (Cancel); onModel(id): the model it goes to, told before it's asked.
+export async function write(id, build, { system, json = null, what = 'this', signal = null, onModel = null } = {}) {
   const m = meta(id)
   const sample = transcriptText(id)
   const pick = await choose(m, null, 'notes', sample)
   if (!pick.id) throw noModel()
   if (isLocal(pick.id)) await roomy(pick.id, what)
   const room = Math.max(2000, Math.floor((await budget(pick.id, sample)) * 0.8))
-  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...how(pick) })
+  onModel?.(pick.id)
+  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...(signal ? { signal } : {}), ...how(pick) })
   const text = String(r.text || '').trim()
   if (!text) throw new Error('The model sent back nothing')
   if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
@@ -4853,6 +4855,22 @@ function timelineOf(m, said, notes, label) {
   }
   return out.map(({ end, ...x }) => x)
 }
+// Its heading: when, how long (what was recorded, or as far as its transcript goes), who was there
+// (you when you spoke, whoever was invited, and the people named speaking) and its tags. [label,
+// value] each, in English as a file's words are (a Smart Summary's heading too: meetsmart.js).
+export function factsOf(id, said = null) {
+  const m = meta(id)
+  said ??= m.parts ? [] : transcript(id).filter((l) => l.text)
+  const at = new Date(m.startedAt)
+  const long = said.reduce((a, l) => Math.max(a, Number(l.t1) || Number(l.t0) || 0), Number(m.seconds) || 0)
+  const me = String(cfg.name || '').trim()
+  const people = [...(me && !m.file && said.some((l) => l.src === 'you' && !l.name) ? [me] : []), ...peopleOf(m, said)]
+  return [
+    ['Date', `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}`],
+    ['Length', long >= 1 ? lengthOf(long) : ''], ['People', people.join(', ')], ['Tags', tagsOf(m).join(', ')],
+  ].filter(([, v]) => v)
+}
+export const factsText = (facts) => facts.map(([k, v]) => `**${k}:** ${mdText(v)}`).join('  \n')
 // A meeting's export in its pieces, as exportOf puts them together and as a zip has them, a document
 // each (meetexport.js): its heading (facts), its summary's parts as the export orders them, your notes
 // (mine: without the ones written at a time when the timeline has them; all: every one), its combined
@@ -4860,18 +4878,9 @@ function timelineOf(m, said, notes, label) {
 export function exportPieces(id) {
   const m = meta(id)
   const o = saving()
-  const at = new Date(m.startedAt)
   const label = (src) => (src === 'them' ? o.them : o.you)
   const said = m.parts ? [] : transcript(id).filter((l) => l.text)
-  // Its heading: when, how long (what was recorded, or as far as its transcript goes), who was there
-  // (you when you spoke, whoever was invited, and the people named speaking) and its tags.
-  const long = said.reduce((a, l) => Math.max(a, Number(l.t1) || Number(l.t0) || 0), Number(m.seconds) || 0)
-  const me = String(cfg.name || '').trim()
-  const people = [...(me && !m.file && said.some((l) => l.src === 'you' && !l.name) ? [me] : []), ...peopleOf(m, said)]
-  const facts = [
-    ['Date', `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}`],
-    ['Length', long >= 1 ? lengthOf(long) : ''], ['People', people.join(', ')], ['Tags', tagsOf(m).join(', ')],
-  ].filter(([, v]) => v).map(([k, v]) => `**${k}:** ${mdText(v)}`).join('  \n')
+  const facts = factsText(factsOf(id, said))
   // Your notes, and the ones written at a time in the meeting, which go in the timeline when there's
   // a transcript or a picture to place them among.
   let withFill = null
@@ -4995,7 +5004,7 @@ function manyOf(ids) {
 }
 const longDay = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 // "3 meetings, 9 December 2026", "3 meetings, 5 to 9 December 2026", "12 meetings, 28 November to 3 December 2026".
-function manyTitle(ms) {
+export function manyTitle(ms) {
   const a = new Date(ms[0].startedAt)
   const z = new Date(ms.at(-1).startedAt)
   const n = ms.length === 1 ? '1 meeting' : `${ms.length} meetings`
