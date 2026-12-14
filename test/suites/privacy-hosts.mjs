@@ -66,6 +66,7 @@ const NOT_FETCHED = [
   ['https://developer.microsoft.com/en-us/json-schemas/teams/', 'the $schema line of the Teams app manifest a bot\'s Teams app is made with'],
   ['https://api.botframework.com', 'the Bot Framework\'s name for itself: the issuer of Teams\' tokens, and the scope a bot\'s own token is asked for'],
   ['http://www.w3.org/2000/svg', 'an SVG picture\'s namespace (the test stand-in\'s screen, server/remote.js)'],
+  ['http://www.apple.com/DTDs/PropertyList-1.0.dtd', 'a property list\'s DOCTYPE line (the Quick Actions Bridge AI writes for Finder, server/quickactions.js)'],
 ]
 // Run when the desktop app is built, on the computer building it, not by the app.
 const BUILD_ONLY = new Set(['desktop/notarize-app.js', 'desktop/notarize-dmg.js', 'desktop/sign.js', 'desktop/after-pack.js', 'desktop/stage.js', 'desktop/render-icons.js'])

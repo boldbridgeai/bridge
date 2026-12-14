@@ -9,6 +9,7 @@ import { api, refetch, viaRelay, phoneApp } from '../../api.js'
 import { fmtSize } from '../files/fsapi.js'
 import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
 import { pick as pickToTranscribe } from '../meetings/transcribefiles.js'
+import { whiteboards as studioHere } from '../whiteboard/links.js'
 import './tools.css'
 
 // The phone's own tools (src/phonetools), through the relay: their forms, run on the phone. Their
@@ -27,6 +28,10 @@ const PhoneHost = viaRelay ? lazyRetry(() => import('../../phonetools/PhoneHost.
 // Recommendations or Overview), also when it's asked for by its old name as a job for Chief of
 // Staff, and Post-Quantum Check (SecurityCheck.jsx); Screenshot Studio, with the picture it was
 // opened for (ScreenshotStudio.jsx); and the tray of jobs run from this window.
+// A PDF opened from Finder (Open With, or as the app that opens PDFs) or dropped on the Dock icon
+// alone (the desktop app's opened) opens in Studio, its pages to read, find in and sign, with the
+// tools a click away there; one Studio can't reach (on no disk Bridge AI reads), and several at
+// once, get the tools for them as before.
 
 // A file of this device's, as a tool takes it: its path when the desktop app has one (so what's made
 // goes beside it), else the file itself, sent when it runs.
@@ -59,6 +64,14 @@ export default function ToolHost() {
   useEffect(() => {
     const on = (e) => {
       const d = e.detail || {}
+      if (d.opened && studioHere && d.files?.length === 1 && extOf(d.files[0].name) === 'pdf' && d.files[0].file) {
+        api('/mac/opened', { method: 'POST', body: { file: d.files[0].file } }).then((r) => {
+          if (r?.at) window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root: r.at.root, path: r.at.path } }))
+          else if (cat) setOpen({ pick: d.files, door: 'drop' })
+          else say(t('Bridge AI can\'t open {name}: it isn\'t on a disk Bridge AI reads.', { name: d.files[0].name }))
+        }, (x) => say(x.message))
+        return
+      }
       // (Calculate and Convert is CalcHost.jsx's, which needs none of this computer's tools.)
       if (d.id === 'calc' || !cat) return
       // (The phone's own, run on the phone: PhoneHost.)

@@ -40,7 +40,7 @@ export function loadPdfjs() {
 // Only as much of a PDF as its first page needs, asked for in parts (the file route answers Range):
 // Files' pictures of PDFs, which mustn't read a whole big file for one.
 export function openPdfAt(lib, url) {
-  return lib.getDocument({ url, disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536, BinaryDataFactory: BuiltIn, cMapUrl: 'cmaps/', standardFontDataUrl: 'standard_fonts/', wasmUrl: 'wasm/' })
+  return lib.getDocument({ url, disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536, BinaryDataFactory: BuiltIn, cMapUrl: 'cmaps/', standardFontDataUrl: 'standard_fonts/', wasmUrl: 'wasm/', isEvalSupported: false })
 }
 
 // Opening a PDF's bytes (copied: pdf.js hands them to its worker), or a big one at its address (url),
@@ -60,6 +60,8 @@ export function openPdf(lib, data, { onPassword, onFail, url = null, size = 0 } 
   const task = lib.getDocument({
     ...(ranged ? { range: ranged, disableAutoFetch: true, disableStream: true, rangeChunkSize: CHUNK } : url ? { url, disableAutoFetch: true, disableStream: true, rangeChunkSize: CHUNK } : { data: new Uint8Array(data.slice(0)) }),
     BinaryDataFactory: BuiltIn, cMapUrl: 'cmaps/', standardFontDataUrl: 'standard_fonts/', wasmUrl: 'wasm/',
+    // (Never code a PDF carries run in the page: pdf.js draws its fonts without eval.)
+    isEvalSupported: false,
   })
   if (onPassword) task.onPassword = (retry, reason) => onPassword(retry, reason === lib.PasswordResponses.INCORRECT_PASSWORD)
   return task

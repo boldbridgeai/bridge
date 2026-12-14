@@ -14,6 +14,24 @@
 //                                                  1,"boxes":3,"file":"…","width":612,"height":792}]}
 //   bridgetools cutout <in> <out.png>              the background taken out (macOS 14 or later)
 //   bridgetools faces <in> <out>                   every face blurred: JSON {"faces":2}
+//   bridgetools pages <in.pdf> <out-dir>           the pages asked for on stdin as JSON {"pages":[0,
+//                                                  2],"dpi":150} (from 0; none: every page), each drawn
+//                                                  as the Mac's own apps draw it, as a PNG at dpi (at
+//                                                  most 8000 pixels a side) on white: <out-dir>/page-
+//                                                  <n>.png; JSON {"pages":[{"page":1,"file":"…",
+//                                                  "width":1275,"height":1650}]}
+//   bridgetools trim <in.pdf>                      for the pages on stdin ({"pages":[…]}), the white
+//                                                  around what's on each, in points on the page as
+//                                                  shown, looked for at scale pixels a point (2, less
+//                                                  on a huge page): JSON {"pages":[{"page":1,"scale":2,"left":72,"top":
+//                                                  60,"right":72,"bottom":90}]}, {"page":2,"blank":
+//                                                  true} for one with nothing on it
+//   bridgetools viewer get                         the app that opens PDFs here: JSON {"app":"/System
+//                                                  /Applications/Preview.app","id":"com.apple.Preview",
+//                                                  "name":"Preview"}, or {"app":null}
+//   bridgetools viewer set <app>                   that app (its .app, one macOS says opens PDFs) made
+//                                                  the one that opens them, then as get (what macOS
+//                                                  made the one). Only when the person chose it.
 // Exits 1 with one plain sentence on stderr when it can't, which Bridge AI shows as it is.
 import AppKit
 import CoreImage
@@ -32,7 +50,38 @@ func json(_ obj: Any) {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { fail("usage: bridgetools text|overlay|redact|cutout|faces <file> [out]") }
+let USAGE = "usage: bridgetools text|overlay|redact|cutout|faces|pages|trim <file> [out], or viewer get|set <app>"
+
+// ---------- The app that opens PDFs ----------
+// LaunchServices' own answer, never a guess: what Finder opens a PDF with now.
+func viewer() -> [String: Any] {
+  guard let app = NSWorkspace.shared.urlForApplication(toOpen: UTType.pdf) else { return ["app": NSNull()] }
+  let b = Bundle(url: app)
+  var name: String = app.deletingPathExtension().lastPathComponent
+  if let n = b?.object(forInfoDictionaryKey: "CFBundleName") as? String { name = n }
+  if let n = b?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String { name = n }
+  var said: [String: Any] = ["app": app.path, "name": name]
+  if let id = b?.bundleIdentifier { said["id"] = id }
+  return said
+}
+if args.count >= 3 && args[1] == "viewer" {
+  if args[2] == "set" {
+    guard args.count >= 4 else { fail(USAGE) }
+    let app = URL(fileURLWithPath: args[3])
+    guard app.pathExtension == "app", Bundle(url: app)?.bundleIdentifier != nil else { fail("That isn't an app this Mac can open PDFs with.") }
+    // (Only one macOS itself says opens PDFs.)
+    let real = app.resolvingSymlinksInPath().standardizedFileURL.path
+    guard NSWorkspace.shared.urlsForApplications(toOpen: UTType.pdf).contains(where: { $0.resolvingSymlinksInPath().standardizedFileURL.path == real }) else { fail("That app doesn't open PDFs.") }
+    var said: Error? = nil
+    let wait = DispatchSemaphore(value: 0)
+    NSWorkspace.shared.setDefaultApplication(at: app, toOpen: UTType.pdf) { e in said = e; wait.signal() }
+    if wait.wait(timeout: .now() + 20) == .timedOut { fail("macOS didn't answer in time. Try again in a moment.") }
+    if let said { fail("macOS didn't change the app that opens PDFs: \(said.localizedDescription)") }
+  }
+  json(viewer())
+  exit(0)
+}
+guard args.count >= 3 else { fail(USAGE) }
 let input = URL(fileURLWithPath: args[2])
 let output = args.count > 3 ? URL(fileURLWithPath: args[3]) : nil
 
@@ -66,9 +115,10 @@ func shown(_ page: PDFPage) -> CGSize {
 // The page as shown, turned a further quarter turns more (0 to 3, clockwise), as a picture at scale
 // pixels a point; with turn, from that picture (in points) back to the page as shown.
 struct Shot { let image: CGImage; let size: CGSize; let turn: CGAffineTransform }
-func render(_ page: PDFPage, scale: CGFloat, quarters: Int = 0) -> Shot? {
+func render(_ page: PDFPage, scale asked: CGFloat, quarters: Int = 0) -> Shot? {
   guard let cg = page.pageRef else { return nil }
   let s = shown(page)
+  let scale = fitted(asked, s)
   let q = ((quarters % 4) + 4) % 4
   let size = q % 2 == 0 ? s : CGSize(width: s.height, height: s.width)
   // From the page as shown to the turned picture's points.
@@ -112,6 +162,14 @@ func ownText(_ page: PDFPage) -> String? {
   return s.filter { !$0.isWhitespace }.count >= 12 ? s : nil
 }
 let SCALE: CGFloat = 2.5
+// The most pixels a page is ever drawn with (40 million: 6,300 a side, 160 MB): a page bigger than
+// that at the scale asked for is drawn smaller, so no PDF can ask for gigabytes.
+let MOST_PIXELS: CGFloat = 40_000_000
+func fitted(_ scale: CGFloat, _ size: CGSize) -> CGFloat {
+  let px: CGFloat = size.width * scale * size.height * scale
+  // (A little under, so whole pixels rounded up stay within it.)
+  return px > MOST_PIXELS ? scale * (MOST_PIXELS / px).squareRoot() * 0.999 : scale
+}
 // A picture as it's meant to be seen (its EXIF orientation applied).
 func orientedImage(_ url: URL) -> CGImage? {
   guard let ci = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
@@ -305,6 +363,96 @@ case "faces":
   if !CGImageDestinationFinalize(dest) { fail("Couldn't write the picture.") }
   json(["faces": rects.count])
 
+case "pages", "trim":
+  let spec = (try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile())) as? [String: Any] ?? [:]
+  let doc = openPdf(input)
+  let listed: [Any] = (spec["pages"] as? [Any]) ?? []
+  let asked: [Int] = listed.compactMap { ($0 as? NSNumber)?.intValue }.filter { $0 >= 0 && $0 < doc.pageCount }
+  let which: [Int] = asked.isEmpty ? Array(0..<doc.pageCount) : asked
+  let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+  // A page as shown (its rotation and crop box) at scale pixels a point, on white, as Preview draws it.
+  func picture(_ page: PDFPage, _ scale: CGFloat) -> CGImage? {
+    guard let cg = page.pageRef else { return nil }
+    let s = shown(page)
+    // (Whole pixels, up, but not for a float's last digit: 792 points at 150 DPI is 1650, not 1651.)
+    let w = max(1, Int((s.width * scale - 1e-6).rounded(.up))), h = max(1, Int((s.height * scale - 1e-6).rounded(.up)))
+    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    ctx.interpolationQuality = .high
+    ctx.setShouldSmoothFonts(false)
+    ctx.scaleBy(x: CGFloat(w) / s.width, y: CGFloat(h) / s.height)
+    ctx.concatenate(cg.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: s), rotate: 0, preserveAspectRatio: true))
+    ctx.drawPDFPage(cg)
+    return ctx.makeImage()
+  }
+  // The white around what's on a picture of a page: its margins in pixels, or nil for a blank one.
+  func margins(_ img: CGImage) -> (Int, Int, Int, Int)? {
+    guard let data = img.dataProvider?.data, let p = CFDataGetBytePtr(data) else { return nil }
+    let w = img.width, h = img.height, stride = img.bytesPerRow, step = img.bitsPerPixel / 8
+    var minX = w, minY = h, maxX = -1, maxY = -1
+    for y in 0..<h {
+      let r = p + y * stride
+      for x in 0..<w {
+        let px = r + x * step
+        if px[0] < 245 || px[1] < 245 || px[2] < 245 {
+          if x < minX { minX = x }
+          if x > maxX { maxX = x }
+          if y < minY { minY = y }
+          if y > maxY { maxY = y }
+        }
+      }
+    }
+    return maxX < minX ? nil : (minX, minY, w - 1 - maxX, h - 1 - maxY)
+  }
+  var out: [Any] = []
+  if args[1] == "pages" {
+    guard let output else { fail("usage: bridgetools pages <in.pdf> <out-dir>") }
+    let asks: Double = (spec["dpi"] as? NSNumber)?.doubleValue ?? 150
+    let dpi: Double = max(36, min(600, asks))
+    try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    for i in which {
+      // (A page's pictures let go of as it's done, not at the end: a long PDF holds one at a time.)
+      autoreleasepool {
+        guard let page = doc.page(at: i) else { return }
+        let s = shown(page)
+        // At dpi, but never past 8000 pixels a side (as PDF to Pictures has it on every computer), nor
+        // past the pixels a page may have.
+        let side: CGFloat = max(1, s.width, s.height)
+        let scale: CGFloat = fitted(min(CGFloat(dpi) / 72, 8000 / side), s)
+        guard let img = picture(page, scale) else { fail("Page \(i + 1) couldn't be drawn.") }
+        let file = output.appendingPathComponent("page-\(i + 1).png")
+        guard let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else { fail("Couldn't write the pictures.") }
+        CGImageDestinationAddImage(dest, img, nil)
+        if !CGImageDestinationFinalize(dest) { fail("Couldn't write the pictures.") }
+        let row: [String: Any] = ["page": i + 1, "file": file.path, "width": img.width, "height": img.height]
+        out.append(row)
+      }
+    }
+  } else {
+    // What's on it: anything darker than near-white, looked for at 2 pixels a point (fewer on a page
+    // too big for that: scale, in the answer).
+    for i in which {
+      autoreleasepool {
+        guard let page = doc.page(at: i) else { out.append(["page": i + 1, "blank": true]); return }
+        let s = shown(page)
+        let scale = fitted(2, s)
+        guard let img = picture(page, scale), let m = margins(img) else { out.append(["page": i + 1, "blank": true]); return }
+        // (The picture's rows run from the top of the page as shown.)
+        let kx: CGFloat = s.width / CGFloat(img.width)
+        let ky: CGFloat = s.height / CGFloat(img.height)
+        // (A key at a time: GitHub's runners' compiler can't type-check it as one literal in time.)
+        var found: [String: Any] = ["page": i + 1, "scale": Double(scale)]
+        found["left"] = Double(CGFloat(m.0) * kx)
+        found["top"] = Double(CGFloat(m.1) * ky)
+        found["right"] = Double(CGFloat(m.2) * kx)
+        found["bottom"] = Double(CGFloat(m.3) * ky)
+        out.append(found)
+      }
+    }
+  }
+  json(["pages": out])
+
 default:
-  fail("usage: bridgetools text|overlay|redact|cutout|faces <file> [out]")
+  fail(USAGE)
 }
