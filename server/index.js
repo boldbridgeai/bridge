@@ -132,6 +132,7 @@ import * as windowkey from './windowkey.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
+import * as macApp from './macapp.js'
 import * as spaceRecs from './tools/space.js'
 import * as pqLocal from './tools/pqlocal.js'
 import * as keptWork from './tools/kept.js'
@@ -4755,6 +4756,36 @@ app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
   res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff' })
   res.download(o.abs, o.name, { dotfiles: 'allow' })
 })
+
+// ---------- On This Mac (macapp.js): opening your PDFs ----------
+// Whether Bridge AI opens your PDFs now, and the switch (Settings › You › On This Mac), for this
+// computer's window and a phone alike. Which app opens every PDF is changed only by a person, as the
+// screen's switches are (personOf: this computer's own window, or a phone paired with it): never a
+// program with the key, an agent or a browser tab.
+macApp.configure({ data: DATA, helper: () => (tools.hasHelper() ? tools.helperBin() : null), app: () => macApp.appOf() })
+app.get('/api/mac', wrap(() => macApp.status()))
+app.post('/api/mac/pdf', wrap(async (req) => {
+  if (!personOf(req)) throw Object.assign(new Error(`Which app opens your PDFs is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
+  const on = req.body?.on === true
+  const r = await macApp.setPdf(on)
+  if (r.pdf?.on === on) counts.add(on ? 'mac.pdf.on' : 'mac.pdf.off')
+  return r
+}))
+// A PDF opened from Finder (Open With) or dropped on the Dock icon (desktop/main.js): where it is
+// among Studio's places, for Studio to open it. At this computer only, as the app's own window
+// asks; null when it's on no disk Bridge AI reads.
+app.post('/api/mac/opened', wrap(async (req) => {
+  onComputer(req)
+  const file = typeof req.body?.file === 'string' ? req.body.file : ''
+  if (!path.isAbsolute(file) || !/\.pdf$/i.test(file)) throw Object.assign(new Error('That isn\'t a PDF on this computer.'), { status: 400 })
+  const real = await fs.promises.realpath(file).catch(() => null)
+  const st = real && await fs.promises.stat(real).catch(() => null)
+  if (!st?.isFile()) throw Object.assign(new Error(`${path.basename(file)} isn't there any more.`), { status: 404 })
+  if (toolsKeptOut().some((d) => real === d || real.startsWith(d + path.sep))) return { at: null }
+  const at = await explorer.locate(file).catch(() => null)
+  if (at) counts.add('mac.pdf.opened')
+  return { at: at ? { root: at.root, path: at.path, name: path.basename(file) } : null }
+}))
 
 // ---------- Panes (every pane, not only agents) for the phone terminal view ----------
 app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] })))

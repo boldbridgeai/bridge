@@ -2191,7 +2191,8 @@ const MEDIA = /\.(mp3|m4a|m4b|m4r|aac|wav|wave|aif|aiff|aifc|caf|flac|ogg|oga|op
 const toTranscribe = []
 let transcribing = null
 // A PDF or a picture (anything else that isn't a folder) goes to Bridge AI's tools: the window shows
-// the tools for it (tools/ToolHost.jsx), and what a tool makes goes beside it.
+// the tools for it (tools/ToolHost.jsx), and what a tool makes goes beside it. A PDF on its own
+// (Open With, or Bridge AI as the app that opens PDFs: Settings › You › On This Mac) opens in Studio.
 const toTools = []
 let toolsTimer = null
 app.on('open-file', (e, file) => {
@@ -2210,7 +2211,7 @@ app.on('open-file', (e, file) => {
 async function toolsOpened() {
   for (let i = 0; i < 90 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 1000))
   const files = toTools.splice(0).map((p) => ({ file: p, name: path.basename(p) }))
-  if (files.length) tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: { files: ${JSON.stringify(files)}, door: 'drop' } }))`, true).catch(() => {})
+  if (files.length) tellMain(`window.dispatchEvent(new CustomEvent('bridge-tool', { detail: { files: ${JSON.stringify(files)}, door: 'drop', opened: true } }))`, true).catch(() => {})
 }
 // The files a path stands for: itself, or a folder's audio and video, and its folders' (to 500).
 async function mediaIn(p, depth = 0, out = []) {
