@@ -338,7 +338,8 @@ Find a time reads your calendar on your computer and holds or adds nothing; the 
 only if you put them in a draft. Copy and Open in your mail app hand the draft to you and your mail
 app; you send it.
 
-Bots (a beta feature, off until you turn it on) answer in Slack through apps you make yourself, in
+Bots (on as Bridge AI starts, but nothing of them reaches Slack until you make a bot and its app;
+Settings › Bots turns them off) answer in Slack through apps you make yourself, in
 your own workspace: a connection is one such app, with the name you give it. One shared connection
 reaches all your bots (each answer posted with that bot's name and icon, which Slack lets the app do
 with its `chat:write.customize` scope), and a bot can have a connection of its own, an app with its

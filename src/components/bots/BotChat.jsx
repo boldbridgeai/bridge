@@ -1,34 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { AssistHead } from '../AiAssist.jsx'
-import { Guide, Connect, Owner, DiscordSetup, TeamsSetup, NewBot, AnswererList, PLATFORMS, platName } from '../settings/Bots.jsx'
-import { BotReach } from './Connections.jsx'
-import { ConnectionCard, UseForAll } from './ConnectionCard.jsx'
+import { NewBot, AnswererList, PLATFORMS, platName } from '../settings/Bots.jsx'
+import ConnectFlow from './ConnectFlow.jsx'
 import { api } from '../../api.js'
 import { t } from '../../i18n/index.js'
 import { useEnter, EnterHint } from '../EnterHint.jsx'
 import { where } from '../settings/search.js'
 import './bots-page.css'
 
-// AI Assist's chat for a bot (server/botsetup.js): a new one (id null) asks what it should do and who
-// it's for, and the first answer makes a draft, which opens as its page (onMade). A draft's chat ends
-// with what AI Assist proposed, as one card whose every part you change in place, and Create (nothing
-// of it applies until then). Once it's made, the same chat walks through connecting where it answers
-// (the steps you do on Slack's, Discord's or Microsoft's own site, each ticked as it's done, with
-// where to paste what they give you), says each step as it's done, offers the people and channels you
-// named once it can find them, and takes changes in words, each shown as what would change and
-// applied only when you say so. With no model to ask, it says so and offers the form; a new one
-// also offers a starting point for each use case (Hiring, Marketing…), which opens the form with
-// that one picked, the access it starts with said (Bots.jsx NewBot). Where the
-// platform has a shared connection (Connections.jsx), there's nothing to connect: the card says how
-// people reach it (its name first, its command, the channels it answers in or is the default bot
-// in); with none yet, the chat walks through making the shared one, once; or it gets its own.
-// d, save, reload, again: the bot as it stands, for the steps (Bots.jsx Bot gives them).
+// AI Assist's chat for a bot (server/botsetup.js), where every new bot is made (the sidebar's + New
+// bot, Bots' New bot, ⌘K). A new one (id null) opens asking what the bot is for, where it should
+// answer and who may ask it: the words in the box, where and who also as two picks under the
+// question. The first answer makes a draft, which opens as its page (onMade). A draft's chat ends
+// with what AI Assist proposed, as one card of a few lines in plain words (its name, instructions,
+// folders, model and fallbacks, who may ask, what it may do, where it answers), each kept or
+// changed in place, and Create (nothing of it applies until then). Once it's made, the same chat
+// connects it where it answers (ConnectFlow.jsx: a connection set up already is reused, else its
+// few steps, its tokens in one secure field), ends with it live in a channel and a test message it
+// can send there, and takes changes in words, each shown as what would change and applied only when
+// you say so. With no model to ask, it says so and offers the form; a new one also offers a starting
+// point for each use case (Hiring, Marketing…), which opens the form with that one picked, the access
+// it starts with said (Bots.jsx NewBot).
+// d, save, reload, again: the bot as it stands (Bots.jsx Bot gives them).
 const AGENT = { claude: 'Claude Code', codex: 'Codex' }
 const LABEL = () => ({
   name: t('Name'), description: t('Description'), instructions: t('Instructions'), folders: t('Reads From'), who: t('Who Can Ask'), people: t('People who can ask'),
   channels: t('Answers without a mention in'), posts: t('Scheduled Posts'), answerers: t('What Answers'), fallback: t('When one can\'t answer, try the next'), limits: t('Limits'), auto: t('Answers'), mcp: t('MCP Servers'), platform: t('Where It Answers'),
-  own: t('Its Own Connection'), defaults: t('The Default Bot In'),
+  own: t('Its Own Connection'), defaults: t('The Default Bot In'), edits: t('Edits Files'),
 })
 // A Slack command from a name, as Slack takes one (server/slackbot.js commandOf).
 const cmdOf = (name) => `/${String(name || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 31).replace(/-+$/, '') || 'ask-bot'}`
@@ -44,19 +43,23 @@ function noteOf(m) {
   const names = (l) => (l || []).join(', ')
   switch (m.kind) {
     case 'no-model': return t('There\'s no model for AI Assist to set it up with: sign in to an agent like Claude Code, or add a model in {place}. Or set it up yourself with the form.', { place: where('providers') })
+    case 'no-model-draft': return t('There\'s no model for AI Assist, so I filled in what your words say plainly: a name, the folders you named, where it answers and who may ask. Look each line over, change what\'s wrong, then Create. With a model ({place}), I propose the rest too.', { place: where('providers') })
+    case 'no-edits': return t('It\'s made reading only: {why}. Add Claude Code under What Answers, then say "let it edit files".', { why: v.why || '' })
     case 'failed': return t('AI Assist couldn\'t answer: {why}', { why: v.why || '' })
     case 'unreadable': return t('AI Assist\'s answer couldn\'t be read as a bot. Say it again in other words, or set it up with the form.')
-    case 'left': return [v.folders?.length ? t('Left out {folders}: not among the folders Bridge AI knows. Add a folder by its path if you meant one.', { folders: names(v.folders) }) : null, v.mcp?.length ? t('Left out {servers}: not among your MCP servers in Claude Code.', { servers: names(v.mcp) }) : null].filter(Boolean).join(' ')
+    case 'left': return [v.folders?.length ? t('Left out {folders}: not among the folders Bridge AI knows. Add a folder by its path if you meant one.', { folders: names(v.folders) }) : null, v.mcp?.length ? t('Left out {servers}: not among your MCP servers in Claude Code.', { servers: names(v.mcp) }) : null, v.people?.length ? t('Left out {names}: you didn\'t name them. Add someone who may ask yourself, under Who May Ask.', { names: names(v.people) }) : null].filter(Boolean).join(' ')
+    case 'held': return v.draft ? t('Where it answers and who may ask stay as you picked them: change them on the card, under Answers In and Who May Ask.') : t('Where it answers and who may ask stay as they are: change them in its Settings.')
     case 'chief': return t('The Chief of Staff drafted this from what you asked it for. Look it over, change what you like, and Create.')
-    case 'reach': return t('It\'s reached through {name}, your shared {platform} connection, so there\'s nothing to set up there. How should people reach it? Name the channels it answers in, or one where it\'s the default bot, or leave it to its name and AI Assist\'s pick: it\'s on the card below.', { name: v.name, platform: platName(v.platform) })
+    case 'reach': return t('It\'s reached through {name}, your {platform} connection, so there\'s nothing to set up there. The channels it answers in are under More Options.', { name: v.name, platform: platName(v.platform) })
     case 'created': {
       const later = v.people?.length || v.channels?.length ? ` ${t('Once it\'s connected, I\'ll find {names} there.', { names: [...(v.people || []), ...(v.channels || []).map((c) => `#${c}`)].join(', ') })}` : ''
       const found = v.found?.people?.length || v.found?.channels?.length ? ` ${t('Found {names} there already.', { names: [...(v.found.people || []), ...(v.found.channels || []).map((c) => `#${c}`)].join(', ') })}` : ''
       // (Made before connections: its own app's steps, as then.)
       if (!('via' in v)) return `${t('{bot} is made. Next, connect it to {platform}: the steps are below, each ticked as it\'s done.', { bot: v.bot, platform: platName(v.platform) })}${later}`
+      if (v.via?.shared && v.via.setUp === false) return `${t('{bot} is made. Next, connect {platform}: a few steps below, once. The bots you make after it are reached through it too.', { bot: v.bot, platform: platName(v.platform) })}${later}`
       if (v.via?.shared) return `${t('{bot} is made, and reached through {name} in {platform}: nothing to set up there.', { bot: v.bot, name: v.via.name, platform: platName(v.platform) })} ${v.via.command ? t('Ask it with “{bot}: …” after @{name}, or {command}.', { bot: v.bot, name: v.via.name, command: v.via.command }) : t('Ask it with “{bot}: …” after @{name}.', { bot: v.bot, name: v.via.name })}${found}${v.via.connected ? '' : later}`
       if (v.via?.own) return `${t('{bot} is made, with an app of its own on {platform}: the steps are below, each ticked as it\'s done.', { bot: v.bot, platform: platName(v.platform) })}${later}`
-      return `${t('{bot} is made. To reach it on {platform}, make your shared connection there: once, for all your bots. It\'s below, with the steps.', { bot: v.bot, platform: platName(v.platform) })}${later}`
+      return `${t('{bot} is made. To reach it on {platform}, make your shared connection there, once: the bots you make after it are reached through it too. It\'s below, with the steps.', { bot: v.bot, platform: platName(v.platform) })}${later}`
     }
     case 'tick':
       if (v.step === 'app') return t('Its app\'s tokens are in.')
@@ -81,6 +84,7 @@ function valueOf(key, v) {
   if (key === 'who') return whoSaid(v)
   if (key === 'limits') return limitsSaid(v)
   if (key === 'auto') return v ? t('Answer without asking') : t('Review each one')
+  if (key === 'edits') return v ? t('Yes, in its folders') : t('No, it only reads')
   if (key === 'answerers') return v?.length ? v.map((id) => id.replace(/^agent:(\w+)(?::(.+))?$/, (_, k, m) => `${AGENT[k] || k}${m ? ` (${m})` : ''}`).replace(/^model:[\w-]+:/, '')).join(' → ') : t('Automatic')
   if (key === 'fallback') return v === false ? t('Off') : t('On')
   if (key === 'platform') return platName(v)
@@ -152,13 +156,43 @@ function AddOne({ placeholder, label, onAdd, children }) {
   )
 }
 
-// What AI Assist proposed, every part changeable here, and Create.
+// What AI Assist proposed, as a card of a few lines in plain words, each accepted as it is or
+// changed in place (Change opens that line, one at a time): its name and what it's for, its
+// instructions (one Markdown file), its folders, what answers (its first choice and fallbacks), who
+// may ask, what it may do, and where it answers. The rest (limits, MCP servers, channels, scheduled
+// posts) under More Options. Nothing is set up until Create.
+const MAY = () => [['me', t('Only you')], ['named', t('People you name')], ['channels', t('Anyone in its channels')]]
+const whoOf = (p) => (p.who === 'channels' ? 'channels' : p.people.length ? 'named' : 'me')
+const listOf = (names) => (names.length < 2 ? names.join('') : t('{names} and {last}', { names: names.slice(0, -1).join(', '), last: names.at(-1) }))
+// What answers, in a line: Automatic's order or its own list, by name, "then" between them.
+function modelSaid(p, options) {
+  const opts = options?.answerers || []
+  const ids = p.answerers?.length ? p.answerers : automaticOf(opts)
+  const names = ids.slice(0, p.fallback === false ? 1 : 3).map((id) => opts.find((o) => o.id === id)?.label || valueOf('answerers', [id]))
+  if (!names.length) return t('Nothing here can answer yet')
+  const line = names.length === 1 ? names[0] : t('{first}, then {rest}', { first: names[0], rest: names.slice(1).join(', ') })
+  return p.answerers?.length ? line : t('Automatic: {list}', { list: line })
+}
+function Line({ k, label, value, open, onOpen, children, note = null }) {
+  return (
+    <div className={`bc-line${open ? ' open' : ''}`} data-part={k}>
+      <div className="bc-line-head">
+        <span className="bc-label">{label}</span>
+        <span className="bc-value small">{value}</span>
+        <button type="button" className="link-btn small bc-change" aria-expanded={open} onClick={onOpen}>{open ? t('Done') : t('Change')}</button>
+      </div>
+      {note}
+      {open && <div className="bc-line-body">{children}</div>}
+    </div>
+  )
+}
 function ProposalCard({ p, options, onEdit, onCreate, onDiscard, busy, error }) {
   const [name, setName] = useState(p.name)
   const [about, setAbout] = useState(p.description || '')
   const [ins, setIns] = useState(p.instructions || '')
   const [lim, setLim] = useState(p.limits)
   const [listen, setListen] = useState(false)
+  const [open, setOpen] = useState(null)
   useEffect(() => { setName(p.name) }, [p.name])
   useEffect(() => { setAbout(p.description || '') }, [p.description])
   useEffect(() => { setIns(p.instructions || '') }, [p.instructions])
@@ -166,180 +200,132 @@ function ProposalCard({ p, options, onEdit, onCreate, onDiscard, busy, error }) 
   const folders = options?.folders || []
   const free = folders.filter((f) => !p.folders.includes(f.path))
   const tpl = (options?.templates || []).find((x) => x.id === p.template)
+  const toggle = (k) => setOpen((x) => (x === k ? null : k))
   // (The platform's shared connection, when there's one: it's reached through that, unless its own.)
   const via = (options?.connections || []).find((c) => c.platform === p.platform) || null
   const plat = platName(p.platform)
+  const who = whoOf(p)
+  // (Edits files only where something in what answers can keep its edits to its own copy.)
+  const answerers = options?.answerers || []
+  const mayEdit = (p.answerers?.length ? answerers.filter((o) => p.answerers.includes(o.id)) : answerers).some((o) => o.changes)
+  const insLines = String(ins || '').split('\n').filter((l) => l.trim())
+  const insFirst = (insLines.find((l) => !/^#/.test(l.trim())) || insLines[0] || '').replace(/^#+\s*/, '')
+  const whoValue = who === 'channels' ? t('Anyone in the channels it\'s in') : who === 'named' ? t('You, and {names}', { names: listOf(p.people) }) : t('Only you')
+  const doesValue = [p.edits ? t('Reads and edits files in its folders; a push waits for you.') : t('Reads its folders and answers; changes no files.'), p.auto ? t('Its answers go out without asking.') : t('Its answers to others wait for your OK.')]
   return (
     <div className="bc-card bc-proposal" data-setting="bots-proposal">
-      <div className="bc-card-head"><Icon name="wand" size={13} className="ai-head-wand" /><b className="small">{t('The bot AI Assist proposes')}</b></div>
-      <p className="muted small">{t('Change anything here, or say it in the chat. Nothing is set up until you press Create.')}</p>
-      <div className="sb-ident">
-        <label className="sb-field"><span>{t('Name')}</span><input className="st-input" value={name} maxLength={35} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim() && name.trim() !== p.name) onEdit({ name: name.trim() }); else setName(p.name) }} /></label>
-        <label className="sb-field"><span>{t('Description')}</span><input className="st-input" value={about} maxLength={140} placeholder={t('What it answers, in a line')} onChange={(e) => setAbout(e.target.value)} onBlur={() => { if (about.trim() !== (p.description || '')) onEdit({ description: about.trim() }) }} /></label>
-      </div>
-      <div className="bc-part">
-        <span className="bc-label">{t('Where It Answers')}</span>
-        <div className="seg" role="radiogroup" aria-label={t('Where It Answers')}>
-          {PLATFORMS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={p.platform === k} className={p.platform === k ? 'on' : ''} onClick={() => onEdit({ platform: k })}>{label}</button>)}
+      <div className="bc-card-head"><Icon name="wand" size={13} className="ai-head-wand" /><b className="small">{t('Here\'s the bot I\'d make')}</b></div>
+      <p className="muted small">{t('Keep each line as it is, or change it here or in the chat. Nothing is set up until you press Create.')}</p>
+      <Line k="name" label={t('Name')} value={<><b>{p.name}</b>{p.description ? <span className="muted"> · {p.description}</span> : null}</>} open={open === 'name'} onOpen={() => toggle('name')}>
+        <div className="sb-ident">
+          <label className="sb-field"><span>{t('Name')}</span><input className="st-input" value={name} maxLength={35} onChange={(e) => setName(e.target.value)} onBlur={() => { if (name.trim() && name.trim() !== p.name) onEdit({ name: name.trim() }); else setName(p.name) }} /></label>
+          <label className="sb-field"><span>{t('What it\'s for')}</span><input className="st-input" value={about} maxLength={140} placeholder={t('What it answers, in a line')} onChange={(e) => setAbout(e.target.value)} onBlur={() => { if (about.trim() !== (p.description || '')) onEdit({ description: about.trim() }) }} /></label>
         </div>
-        <p className="small bc-via" data-setting="bots-proposal-via">
-          <Icon name="link" size={12} /> {p.own ? t('With an app of its own on {platform}: after Create, you make it with the steps.', { platform: plat })
-            : via ? t('Reached through {name}, your shared {platform} connection: nothing to set up there.', { name: via.name, platform: plat })
-              : t('No {platform} connection yet: after Create, you make one, once, for all your bots.', { platform: plat })}
-        </p>
-        <label className="st-check"><input type="checkbox" checked={!!p.own} onChange={(e) => onEdit({ own: e.target.checked })} /><span className="small">{t('Give it its own connection')} <span className="muted">{t('(an app of its own there, for an identity of its own)')}</span></span></label>
-      </div>
-      <div className="bc-part">
-        <span className="bc-label">{t('Reads From')}</span>
-        {p.folders.length ? <Names list={p.folders} onDrop={(f) => onEdit({ folders: p.folders.filter((x) => x !== f) })} /> : <p className="small sb-none">{t('No folders: it answers from what the model knows.')}</p>}
-        <div className="sb-add">
-          {free.length > 0 && (
-            <select className="st-input" value="" onChange={(e) => e.target.value && onEdit({ folders: [...p.folders, e.target.value] })} aria-label={t('Add a folder Bridge AI knows')}>
-              <option value="">{t('Add a folder Bridge AI knows…')}</option>
-              {free.map((f) => <option key={f.path} value={f.path}>{`${f.name} · ${f.path}`}</option>)}
-            </select>
-          )}
-        </div>
-        <AddOne placeholder="~/docs" label={t('Add a folder by its path')} onAdd={(f) => onEdit({ folders: [...p.folders, f] })} />
-      </div>
-      <div className="bc-part">
-        <span className="bc-label">{t('Who Can Ask')}</span>
-        <div className="seg" role="radiogroup" aria-label={t('Who Can Ask')}>
-          {[['named', t('People you name')], ['channels', t('Everyone in its channels')]].map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={p.who === k} className={p.who === k ? 'on' : ''} onClick={() => onEdit({ who: k })}>{label}</button>)}
-        </div>
-        {p.people.length > 0 && <Names list={p.people} onDrop={(n) => onEdit({ people: p.people.filter((x) => x !== n) })} />}
-        <AddOne placeholder={t('A name, as they\'re called there')} label={t('Add someone who can ask')} onAdd={(n) => onEdit({ people: [...p.people, n] })} />
-        <p className="muted small">{t('People are found by these names once it\'s connected, and offered to you then. You can always ask it.')}</p>
-      </div>
-      <div className="bc-part" data-setting="bots-proposal-reach">
-        <span className="bc-label">{t('How People Reach It')}</span>
-        {!p.own && (
-          <p className="small">{p.platform === 'slack'
-            ? t('With its name first, like “{bot}: …” after @{name}, or {command}.', { bot: p.name, name: via?.name || t('your shared app'), command: `${cmdOf(via?.name || options?.suggested || 'my_bot')} ${firstWord(p.name)}` })
-            : t('With its name first, like “{bot}: …” after @{name}.', { bot: p.name, name: via?.name || t('your shared app') })}</p>
-        )}
-        <span className="muted small">{t('The channels it answers in:')}</span>
-        {p.channels.length > 0
-          ? <Names list={p.channels} hash onDrop={(c) => onEdit({ channels: p.channels.filter((x) => x.name !== c.name) })} extra={(c) => (c.listen ? <span className="sb-plat">{t('without a mention')}</span> : null)} />
-          : <p className="small sb-none">{t('None named: it answers wherever it\'s invited, when it\'s mentioned or messaged.')}</p>}
-        <AddOne placeholder="support" label={t('Add a channel')} onAdd={(c) => { onEdit({ channels: [...p.channels, { name: c.replace(/^#/, ''), listen }] }); setListen(false) }}>
-          <label className="st-check bc-listen"><input type="checkbox" checked={listen} onChange={(e) => setListen(e.target.checked)} /><span className="small">{t('Every message, without a mention')}</span></label>
-        </AddOne>
-        {!p.own && (
-          <>
-            <span className="muted small">{t('The channels where everything asked of the shared app goes to it:')}</span>
-            {(p.defaults || []).length > 0 ? <Names list={p.defaults} hash onDrop={(c) => onEdit({ defaults: p.defaults.filter((x) => x !== c) })} /> : <p className="small sb-none">{t('None: it\'s asked by its name, or AI Assist picks it.')}</p>}
-            <AddOne placeholder="sales" label={t('Add a channel it\'s the default bot in')} onAdd={(c) => onEdit({ defaults: [...(p.defaults || []), c.replace(/^#/, '').toLowerCase()] })} />
-          </>
-        )}
-      </div>
-      {p.posts?.length > 0 && (
-        <div className="bc-part">
-          <span className="bc-label">{t('Scheduled Posts')}</span>
-          <Names list={p.posts.map((x, i) => ({ name: postOf(x), i }))} onDrop={(x) => onEdit({ posts: p.posts.filter((_, j) => j !== x.i) })} />
-          <p className="muted small">{t('Added once it\'s connected and in those channels, with Scheduled Routines on.')}</p>
-        </div>
-      )}
-      <div className="bc-part">
-        <span className="bc-label">{t('Instructions')}</span>
+        <p className="muted small">{t('Its name is how people ask for it; what it\'s for is how a question finds it among your bots.')}</p>
+      </Line>
+      <Line k="instructions" label={t('Instructions')} value={<><code className="bc-file">instructions.md</code> <span className="muted">{insFirst ? insFirst.slice(0, 90) : tpl ? t('the {name} template\'s', { name: tpl.name }) : t('the usual ones')}</span></>} open={open === 'instructions'} onOpen={() => toggle('instructions')}>
         {(options?.templates || []).length > 0 && (
-          <label className="sb-field"><span>{t('Template')}</span>
+          <label className="sb-field"><span>{t('Start from')}</span>
             <select className="st-input" value={p.template || ''} onChange={(e) => onEdit({ template: e.target.value || null })}>
               <option value="">{t('None')}</option>
               {options.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </label>
         )}
-        <textarea className="st-input sb-ins" rows={Math.min(12, Math.max(4, ins.split('\n').length + 1))} value={ins} onChange={(e) => setIns(e.target.value)} onBlur={() => { if (ins !== (p.instructions || '')) onEdit({ instructions: ins }) }} placeholder={tpl ? t('Empty: the template\'s instructions') : t('What it\'s for, how it answers, what it declines')} aria-label={t('Its instructions')} />
-        <p className="muted small">{t('They steer its answers; they can\'t widen what it may do, which its settings decide.')}</p>
-      </div>
-      <div className="bc-part">
-        <span className="bc-label">{t('MCP Servers')}</span>
-        {(options?.mcp || []).length
-          ? <div className="bc-checks">{options.mcp.map((m) => <label key={m} className="st-check"><input type="checkbox" checked={p.mcp.includes(m)} onChange={(e) => onEdit({ mcp: e.target.checked ? [...p.mcp, m] : p.mcp.filter((x) => x !== m) })} /><span className="small">{m}</span></label>)}</div>
-          : <p className="small sb-none">{t('None: Claude Code has no MCP servers of yours ({place}).', { place: where('mcp') })}</p>}
-        {p.mcp.length > 0 && <p className="muted small">{t('Tools that only read, for anyone who may ask; the others only when you, or someone you named, asks.')}</p>}
-      </div>
-      <div className="bc-part">
-        <span className="bc-label">{t('What Answers')}</span>
-        <AnswererList value={p.answerers} options={options?.answerers || []} automatic={automaticOf(options?.answerers || [])} fallback={p.fallback !== false} onChange={(v) => onEdit(v)} />
-      </div>
-      <div className="bc-part">
-        <span className="bc-label">{t('Limits')}</span>
-        <div className="sb-limits">
-          {[['day', t('Questions a day'), 1, 1000], ['atOnce', t('At once'), 1, 5], ['minutes', t('Minutes a run'), 1, 60]].map(([k, label, min, max]) => (
-            <label key={k} className="sb-field"><span>{label}</span><input className="st-input" type="number" inputMode="numeric" min={min} max={max} value={lim?.[k] ?? ''} onChange={(e) => setLim((x) => ({ ...x, [k]: e.target.value }))} onBlur={() => { const v = Math.round(Number(lim?.[k])); if (v && v !== p.limits[k]) onEdit({ limits: { ...p.limits, [k]: v } }); else setLim(p.limits) }} /></label>
-          ))}
+        <textarea className="st-input sb-ins" rows={Math.min(14, Math.max(5, ins.split('\n').length + 1))} value={ins} onChange={(e) => setIns(e.target.value)} onBlur={() => { if (ins !== (p.instructions || '')) onEdit({ instructions: ins }) }} placeholder={tpl ? t('Empty: the template\'s instructions') : t('What it\'s for, how it answers, what it declines')} aria-label={t('Its instructions')} />
+        <p className="muted small">{t('They steer its answers; they can\'t widen what it may do, which the lines below decide.')}</p>
+      </Line>
+      <Line k="folders" label={t('Folders')} value={p.folders.length ? p.folders.map((f) => <code key={f} className="bc-file">{f}</code>) : <span className="muted">{t('None: it answers from what the model knows')}</span>} open={open === 'folders'} onOpen={() => toggle('folders')}>
+        {p.folders.length > 0 && <Names list={p.folders} onDrop={(f) => onEdit({ folders: p.folders.filter((x) => x !== f) })} />}
+        {free.length > 0 && (
+          <select className="st-input" value="" onChange={(e) => e.target.value && onEdit({ folders: [...p.folders, e.target.value] })} aria-label={t('Add a folder Bridge AI knows')}>
+            <option value="">{t('Add a folder Bridge AI knows…')}</option>
+            {free.map((f) => <option key={f.path} value={f.path}>{`${f.name} · ${f.path}`}</option>)}
+          </select>
+        )}
+        <AddOne placeholder="~/docs" label={t('Add a folder by its path')} onAdd={(f) => onEdit({ folders: [...p.folders, f] })} />
+      </Line>
+      <Line k="model" label={t('Model')} value={modelSaid(p, options)} open={open === 'model'} onOpen={() => toggle('model')}>
+        <AnswererList value={p.answerers} options={answerers} automatic={automaticOf(answerers)} fallback={p.fallback !== false} onChange={(v) => onEdit(v)} />
+      </Line>
+      <Line k="who" label={t('Who May Ask')} value={whoValue} open={open === 'who'} onOpen={() => toggle('who')}>
+        <div className="seg" role="radiogroup" aria-label={t('Who May Ask')}>
+          {MAY().map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={who === k} className={who === k ? 'on' : ''} onClick={() => onEdit(k === 'channels' ? { who: 'channels' } : k === 'me' ? { who: 'named', people: [] } : { who: 'named' })}>{label}</button>)}
         </div>
-      </div>
-      <label className="st-check bc-part"><input type="checkbox" checked={!!p.auto} onChange={(e) => onEdit({ auto: e.target.checked })} /><span><b className="small">{t('Answer without asking')}</b> <span className="muted small">{t('Off: each answer waits for you to send it.')}</span></span></label>
+        {who !== 'channels' && (
+          <>
+            {p.people.length > 0 && <Names list={p.people} onDrop={(n) => onEdit({ people: p.people.filter((x) => x !== n) })} />}
+            <AddOne placeholder={t('A name, as they\'re called there')} label={t('Add someone who can ask')} onAdd={(n) => onEdit({ who: 'named', people: [...p.people, n] })} />
+          </>
+        )}
+        <p className="muted small">{who === 'channels' ? t('Anyone who\'s a member of a channel it\'s in may ask it, never guests or people from other companies. You always may.') : t('People are found by these names once it\'s connected, and offered to you then. You always may ask it.')}</p>
+      </Line>
+      <Line k="does" label={t('What It May Do')} value={<><span>{doesValue[0]}</span><span className="muted">{doesValue[1]}</span></>} open={open === 'does'} onOpen={() => toggle('does')}
+        note={p.edits && !mayEdit ? <p className="st-note warn small"><Icon name="info" size={12} /><span>{t('Editing files needs Claude Code in what answers: without it, it\'s made reading only.')}</span></p> : null}>
+        <label className="st-check"><input type="checkbox" checked={!!p.edits} onChange={(e) => onEdit({ edits: e.target.checked })} /><span><b className="small">{t('Edit files in its folders')}</b> <span className="muted small">{t('Your changes at once, with Undo; anyone else\'s wait for your OK; a push or pull request always waits for you.')}</span></span></label>
+        <label className="st-check"><input type="checkbox" checked={!!p.auto} onChange={(e) => onEdit({ auto: e.target.checked })} /><span><b className="small">{t('Answer without asking')}</b> <span className="muted small">{t('Off: an answer to anyone but you waits for you to send it.')}</span></span></label>
+      </Line>
+      <Line k="where" label={t('Answers In')} value={p.own ? t('{platform}, with an app of its own', { platform: plat }) : via ? t('{platform}, through {name}', { platform: plat, name: p.platform === 'teams' ? via.name : `@${via.name}` }) : t('{platform}: you connect it next, once, for it and the bots you make after it', { platform: plat })} open={open === 'where'} onOpen={() => toggle('where')}>
+        <div className="seg" role="radiogroup" aria-label={t('Answers In')}>
+          {PLATFORMS.map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={p.platform === k} className={p.platform === k ? 'on' : ''} onClick={() => onEdit({ platform: k })}>{label}</button>)}
+        </div>
+        <label className="st-check"><input type="checkbox" checked={!!p.own} onChange={(e) => onEdit({ own: e.target.checked })} /><span className="small">{t('Give it its own connection')} <span className="muted">{t('(an app of its own there, for an identity of its own)')}</span></span></label>
+      </Line>
+      <details className="sb-how bc-more" data-setting="bots-proposal-more">
+        <summary><Icon name="chevron" size={11} />{t('More Options')}</summary>
+        <div className="bc-part" data-setting="bots-proposal-reach">
+          <span className="bc-label">{t('Channels')}</span>
+          {!p.own && (
+            <p className="small">{p.platform === 'slack'
+              ? t('Asked with its name first, like “{bot}: …” after @{name}, or {command}.', { bot: p.name, name: via?.name || options?.suggested || t('your shared app'), command: `${cmdOf(via?.name || options?.suggested || 'my_bot')} ${firstWord(p.name)}` })
+              : t('Asked with its name first, like “{bot}: …” after @{name}.', { bot: p.name, name: via?.name || options?.suggested || t('your shared app') })}</p>
+          )}
+          <span className="muted small">{t('The channels it answers in:')}</span>
+          {p.channels.length > 0
+            ? <Names list={p.channels} hash onDrop={(c) => onEdit({ channels: p.channels.filter((x) => x.name !== c.name) })} extra={(c) => (c.listen ? <span className="sb-plat">{t('without a mention')}</span> : null)} />
+            : <p className="small sb-none">{t('None named: it answers wherever it\'s invited, when it\'s mentioned or messaged.')}</p>}
+          <AddOne placeholder="support" label={t('Add a channel')} onAdd={(c) => { onEdit({ channels: [...p.channels, { name: c.replace(/^#/, ''), listen }] }); setListen(false) }}>
+            <label className="st-check bc-listen"><input type="checkbox" checked={listen} onChange={(e) => setListen(e.target.checked)} /><span className="small">{t('Every message, without a mention')}</span></label>
+          </AddOne>
+          {!p.own && (
+            <>
+              <span className="muted small">{t('The channels where everything asked of the shared app goes to it:')}</span>
+              {(p.defaults || []).length > 0 ? <Names list={p.defaults} hash onDrop={(c) => onEdit({ defaults: p.defaults.filter((x) => x !== c) })} /> : <p className="small sb-none">{t('None: it\'s asked by its name, or its Chief picks it.')}</p>}
+              <AddOne placeholder="sales" label={t('Add a channel it\'s the default bot in')} onAdd={(c) => onEdit({ defaults: [...(p.defaults || []), c.replace(/^#/, '').toLowerCase()] })} />
+            </>
+          )}
+        </div>
+        {p.posts?.length > 0 && (
+          <div className="bc-part">
+            <span className="bc-label">{t('Scheduled Posts')}</span>
+            <Names list={p.posts.map((x, i) => ({ name: postOf(x), i }))} onDrop={(x) => onEdit({ posts: p.posts.filter((_, j) => j !== x.i) })} />
+            <p className="muted small">{t('Added once it\'s connected and in those channels, with Scheduled Routines on.')}</p>
+          </div>
+        )}
+        <div className="bc-part">
+          <span className="bc-label">{t('MCP Servers')}</span>
+          {(options?.mcp || []).length
+            ? <div className="bc-checks">{options.mcp.map((m) => <label key={m} className="st-check"><input type="checkbox" checked={p.mcp.includes(m)} onChange={(e) => onEdit({ mcp: e.target.checked ? [...p.mcp, m] : p.mcp.filter((x) => x !== m) })} /><span className="small">{m}</span></label>)}</div>
+            : <p className="small sb-none">{t('None: Claude Code has no MCP servers of yours ({place}).', { place: where('mcp') })}</p>}
+          {p.mcp.length > 0 && <p className="muted small">{t('Tools that only read, for anyone who may ask; the others only when you, or someone you named, asks.')}</p>}
+        </div>
+        <div className="bc-part">
+          <span className="bc-label">{t('Limits')}</span>
+          <div className="sb-limits">
+            {[['day', t('Questions a day'), 1, 1000], ['atOnce', t('At once'), 1, 5], ['minutes', t('Minutes a run'), 1, 60]].map(([k, label, min, max]) => (
+              <label key={k} className="sb-field"><span>{label}</span><input className="st-input" type="number" inputMode="numeric" min={min} max={max} value={lim?.[k] ?? ''} onChange={(e) => setLim((x) => ({ ...x, [k]: e.target.value }))} onBlur={() => { const v = Math.round(Number(lim?.[k])); if (v && v !== p.limits[k]) onEdit({ limits: { ...p.limits, [k]: v } }); else setLim(p.limits) }} /></label>
+            ))}
+          </div>
+        </div>
+      </details>
       {error && <p className="error-text small" role="alert">{error}</p>}
       <div className="st-row bc-create">
         <button type="button" className="btn primary" disabled={busy} onClick={onCreate}><Icon name="check" size={13} /> {busy ? t('Creating…') : t('Create {bot}', { bot: p.name })}</button>
         <button type="button" className="ghost-btn danger" disabled={busy} onClick={onDiscard}><Icon name="trash" size={12} /> {t('Discard this draft')}</button>
       </div>
-      <p className="muted small">{t('Who may ask, its folders, its MCP tools and its limits are settings Bridge AI holds it to; its instructions only steer it.')}</p>
+      <p className="muted small">{t('Who may ask, its folders, what it may do and its limits are settings Bridge AI holds it to; its instructions only steer it.')}</p>
     </div>
   )
-}
-
-// Connecting where it answers: the steps on that platform's own site, each ticked as it's done, and
-// where to paste what it gives you.
-function ConnectCard({ d, save, reload, again, platform }) {
-  const [at, setAt] = useState(platform || 'slack')
-  useEffect(() => { if (platform) setAt(platform) }, [platform])
-  const s = at === 'slack' ? { state: d.state } : d.where?.[at] || {}
-  const via = d.connections?.[at] || null
-  return (
-    <div className="bc-card bc-connect sb" data-setting="bots-chat-connect">
-      <div className="seg" role="tablist" aria-label={t('Where It Answers')}>
-        {PLATFORMS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={at === k} className={at === k ? 'on' : ''} onClick={() => setAt(k)}>{label}</button>)}
-      </div>
-      <BotReach key={`reach-${at}`} d={d} platform={at} reload={reload} offer={!via && <OwnForAll key={`own-${at}`} platform={at} reload={reload} />} />
-      {via?.shared
-        ? <SharedSteps key={via.id} id={via.id} d={d} platform={at} />
-        : (
-          <>
-            <Guide key={at} d={d} platform={at} where="chat" />
-            {s.state !== 'connected' && at === 'slack' && <Connect d={d} reload={reload} />}
-            {at === 'slack' && d.state === 'connected' && !d.settings.owner && <Owner d={d} save={save} />}
-            {at === 'discord' && (s.state !== 'connected' || !d.settings.owners?.discord) && <DiscordSetup d={d} save={save} reload={reload} again={again} />}
-            {at === 'teams' && (s.state !== 'connected' || !d.settings.owners?.teams) && <TeamsSetup d={d} save={save} reload={reload} again={again} />}
-          </>
-        )}
-    </div>
-  )
-}
-// The shared connection's own card (its app's steps, tokens and you there) until it's connected
-// with you there, made once for every bot on it; then this bot's own checklist, which ticks itself.
-// (With every connection beside it, so one never set up offers a bot's own app that's connected
-// instead, as on Connections, before the steps to make a second app.)
-function SharedSteps({ id, d, platform }) {
-  const [all, setAll] = useState(null)
-  const load = () => api('/connections').then((x) => setAll(x.connections || []), () => {})
-  useEffect(() => {
-    load()
-    const every = setInterval(() => { if (!document.hidden) load() }, 4000)
-    return () => clearInterval(every)
-  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const c = (all || []).find((x) => x.id === id) || null
-  if (!c) return null
-  if (c.state !== 'connected' || !c.owner) return <ConnectionCard c={c} reload={load} open where="chat" all={all} />
-  return <Guide key={platform} d={d} platform={platform} where="chat" />
-}
-
-// No connection on a platform yet, where another bot's own app there is connected: that app for all
-// your bots, in one step (Use it for all your bots, as its card on Connections offers), before making
-// a second app for what the first does already.
-function OwnForAll({ platform, reload }) {
-  const [list, setList] = useState(null)
-  const [done, setDone] = useState(null)
-  const load = () => api('/connections').then((x) => setList(x.connections || []), () => {})
-  useEffect(() => { load() }, [platform]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (done) return <p className="st-note ok" role="status" data-setting="connection-done"><Icon name="check" size={13} /><span>{done}</span></p>
-  const own = (list || []).find((c) => c.platform === platform && !c.shared && c.state === 'connected' && !c.paused)
-  if (!own) return null
-  return <UseForAll own={own} shared={null} reload={() => { load(); reload?.() }} onDone={(text) => setDone(text)} />
 }
 
 const EXAMPLES = () => [
@@ -360,6 +346,8 @@ export default function BotChat({ id = null, draft = false, phone = false, d = n
   const [form, setForm] = useState(false)
   const [start, setStart] = useState('') // a use case's starting point, picked for the form
   const [mine, setMine] = useState([]) // a new chat's words, before there's a draft to keep them
+  // The opening question's picks: where it answers, and who may ask (null: as the words say).
+  const [pick, setPick] = useState({ platform: null, who: null })
   const end = useRef(null)
   const path = id ? `/bots/${id}/assist` : '/bots/assist'
   // (Which state is newest: a poll that set out before something was said or applied, and comes back
@@ -387,7 +375,7 @@ export default function BotChat({ id = null, draft = false, phone = false, d = n
     try {
       if (!id) {
         setMine((x) => [...x, w])
-        const r = await api('/bots/assist', { method: 'POST', body: { text: w } })
+        const r = await api('/bots/assist', { method: 'POST', body: { text: w, ...(pick.platform ? { platform: pick.platform } : {}), ...(pick.who ? { who: pick.who } : {}) } })
         if (r.bot) { onMade?.(r.bot.id); return }
         setMine([])
         setS((x) => ({ ...(x || {}), ...r.setup, messages: [...(x?.messages || []), ...r.setup.messages] }))
@@ -428,32 +416,60 @@ export default function BotChat({ id = null, draft = false, phone = false, d = n
   const msgs = [...(s?.messages || []), ...mine.map((w, i) => ({ id: `mine-${i}`, who: 'you', text: w }))]
   const said = msgs.some((m) => m.who === 'you')
   const created = msgs.some((m) => m.kind === 'created')
-  const showConnect = live && d && (created || !msgs.length || d.state !== 'connected')
+  // (Connecting where it answers, then live: once it's made here, or while it isn't connected.)
+  const at = s?.platform || 'slack'
+  const conn = d?.connections?.[at] || null
+  const showConnect = live && d && (created || !msgs.length || !d.connected)
+  // (The channels it was asked to answer in, to invite it to and say hello in first.)
+  const wanted = [...new Set([...(s?.pending?.channels || []).map((c) => c.name), ...(s?.pending?.defaults || []), ...msgs.filter((m) => m.kind === 'created').flatMap((m) => m.vars?.channels || [])])]
+  // (Where it answers first, before there's a draft: the picked one, else the platform with a
+  // connection set up, else Slack.)
+  const conns = s?.options?.connections || []
+  const platNow = pick.platform || conns.find((c) => c.state === 'connected')?.platform || conns[0]?.platform || 'slack'
   // Enter as Settings › You › Enter Key has it (src/enter.js); a phone's keyboard on the screen sends, as before.
   const enter = useEnter(text, () => ask(text))
   return (
     <div className={`bc${phone ? ' phone' : ''}`} data-setting="bots-chat">
-      <AssistHead what={!id ? t('New bot') : t('Setting up {bot}', { bot: name })} onClose={onClose} closeLabel={t('Close AI Assist')}>
+      <AssistHead what={!id ? t('New bot') : draft ? t('Setting up {bot}', { bot: name }) : name} onClose={onClose} closeLabel={t('Close AI Assist')}>
         {s?.assist?.model && <span className="muted small bc-model" title={t('AI Assist answers with {model}', { model: s.assist.model.label })}>{s.assist.model.label}</span>}
       </AssistHead>
       <ol className="bc-msgs" aria-live="polite">
         <li className="bc-msg bc-assist">
-          <p>{live ? t('Say what to change in {bot}, in your own words: "also answer in #support", "read ~/docs too", "use the tracker MCP server". I show you what would change first.', { bot: name }) : t('What should the bot do, and who is it for? Say it in your own words: what it answers and from which folders, who may ask, and where (Slack, Discord or Microsoft Teams). I\'ll set the whole bot up for you to look over before anything is made.')}</p>
-          {!id && !said && !noModel && (
+          <p>{live ? t('Say what to change in {bot}, in your own words: "also answer in #support", "read ~/docs too", "use the tracker MCP server". I show you what would change first.', { bot: name }) : t('What\'s this bot for? Say it in your own words, with the folder it answers from if there is one. Then where it should answer, and who may ask it. I\'ll propose the whole bot for you to look over before anything is made.')}</p>
+          {!id && noModel && !said && <p className="muted small bc-nomodel" data-kind="no-model">{t('There\'s no model for AI Assist yet ({place}), so I\'ll fill in what your words say plainly, for you to look over. Or set it up with the form.', { place: where('providers') })}</p>}
+          {!id && !said && (
+            <div className="bc-picks" data-setting="bots-chat-picks">
+              <div className="bc-pick">
+                <span className="bc-label">{t('Answers In')}</span>
+                <div className="seg" role="radiogroup" aria-label={t('Answers In')}>
+                  {PLATFORMS.map(([k, label]) => {
+                    const c = conns.find((x) => x.platform === k)
+                    return <button key={k} type="button" role="radio" aria-checked={platNow === k} className={platNow === k ? 'on' : ''} onClick={() => setPick((x) => ({ ...x, platform: k }))} data-platform={k} title={c ? t('Reached through {name}, set up already', { name: k === 'teams' ? c.name : `@${c.name}` }) : undefined}>{label}{c?.state === 'connected' && <Icon name="check" size={11} className="bc-pick-ok" />}</button>
+                  })}
+                </div>
+              </div>
+              <div className="bc-pick">
+                <span className="bc-label">{t('Who May Ask')}</span>
+                <div className="seg" role="radiogroup" aria-label={t('Who May Ask')}>
+                  {MAY().map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={pick.who === k} className={pick.who === k ? 'on' : ''} onClick={() => setPick((x) => ({ ...x, who: x.who === k ? null : k }))} data-who={k}>{label}</button>)}
+                </div>
+              </div>
+            </div>
+          )}
+          {!id && !said && (
             <div className="bc-examples">{EXAMPLES().map((x) => <button key={x} type="button" className="bc-example" onClick={() => setText(x)}>{x}</button>)}</div>
           )}
           {/* Or a starting point for its use case (Hiring, Marketing…), with the access it needs: the form, with it picked. */}
-          {!id && !said && !noModel && (s?.options?.templates || []).length > 0 && (
+          {!id && !said && (s?.options?.templates || []).length > 0 && (
             <div className="bc-starts" data-setting="bots-use-cases">
               <span className="muted small">{t('Or start from a use case, with the access it needs:')}</span>
               <div className="bc-examples">{s.options.templates.map((x) => <button key={x.id} type="button" className={`bc-example bc-start${start === x.id && form ? ' on' : ''}`} data-template={x.id} title={x.description} onClick={() => { setStart(x.id); setForm(true) }}>{x.name}</button>)}</div>
             </div>
           )}
         </li>
-        {noModel && !msgs.some((m) => m.kind === 'no-model') && (
+        {noModel && !!id && !msgs.some((m) => ['no-model', 'no-model-draft'].includes(m.kind)) && (
           <li className="bc-msg bc-note bad" data-kind="no-model">
-            <p>{!id ? t('There\'s no model for AI Assist to set it up with: sign in to an agent like Claude Code, or add a model in {place}. Or set it up yourself with the form.', { place: where('providers') })
-              : draft ? t('There\'s no model for AI Assist to answer with: sign in to an agent like Claude Code, or add a model in {place}. You can still set it up on the card below.', { place: where('providers') })
+            <p>{draft ? t('There\'s no model for AI Assist to answer with: sign in to an agent like Claude Code, or add a model in {place}. You can still set it up on the card below.', { place: where('providers') })
                 : t('There\'s no model for AI Assist to answer with: sign in to an agent like Claude Code, or add a model in {place}. Change it by hand under Set Up meanwhile.', { place: where('providers') })}</p>
             {s.assist?.why && <p className="muted small">{s.assist.why}</p>}
           </li>
@@ -469,20 +485,20 @@ export default function BotChat({ id = null, draft = false, phone = false, d = n
           <li className="bc-msg bc-form" data-kind="form">
             <div className="st-row">
               <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } }))}><Icon name="layers" size={12} /> {t('Model Providers')}</button>
-              {!id && !form && !noModel && <button type="button" className="btn small" onClick={() => setForm(true)}>{t('Set it up with the form')}</button>}
+              {!id && !form && <button type="button" className="btn small" onClick={() => setForm(true)}>{t('Set it up with the form')}</button>}
             </div>
-            {!id && (form || noModel) && <NewBot form start={start} onMade={(bid) => onMade?.(bid)} />}
+            {!id && form && <NewBot form start={start} onMade={(bid) => onMade?.(bid)} />}
           </li>
         )}
         {draft && s?.proposal && <li className="bc-msg bc-card-row"><ProposalCard p={s.proposal} options={s.options} onEdit={edit} onCreate={create} onDiscard={discardDraft} busy={busy === 'create'} error={busy !== 'ask' ? error || unread : null} /></li>}
-        {showConnect && <li className="bc-msg bc-card-row"><ConnectCard d={d} save={save} reload={reload} again={again} platform={s?.platform} /></li>}
+        {showConnect && <li className="bc-msg bc-card-row"><ConnectFlow key={`${at}-${conn?.id || ''}`} d={d} platform={at} wanted={wanted} reload={reload} /></li>}
         {live && s?.change && <li className="bc-msg bc-card-row"><ChangeCard change={s.change} busy={busy === 'apply'} onApply={() => apply(true)} onDiscard={() => apply(false)} /></li>}
         <li ref={end} className="bc-end" aria-hidden="true" />
       </ol>
       {(error || unread) && !(draft && s?.proposal) && <p className="error-text small bc-error" role="alert">{error || unread}</p>}
       <form className="bc-say" onSubmit={(e) => { e.preventDefault(); ask(text) }}>
         <textarea className="st-input" rows={phone ? 2 : 3} value={text} onChange={(e) => { setText(e.target.value); enter.box.onSelect(e) }} onKeyDown={enter.onKeyDown} {...enter.box}
-          placeholder={live ? t('Say what to change') : draft ? t('Say what to change in it') : t('What should it do, and who is it for?')} aria-label={live || draft ? t('Say what to change') : t('What should it do, and who is it for?')} disabled={busy === 'ask'} />
+          placeholder={live ? t('Say what to change') : draft ? t('Say what to change in it') : t('What\'s it for?')} aria-label={live || draft ? t('Say what to change') : t('What\'s this bot for?')} disabled={busy === 'ask'} />
         <EnterHint show={enter.mid} />
         <button type="submit" className="btn small primary" disabled={!text.trim() || !!busy} aria-label={t('Send')}><Icon name="send" size={13} /></button>
       </form>

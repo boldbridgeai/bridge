@@ -113,6 +113,7 @@ const readJSON = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 // (mcpServer.on) and Tidy What I Say (dictation.tidy). And in 3.23.1: Usage Across Every Provider
 // (usage.everywhere), Answers in AI Assist (meetings.answers), Speakers From the Call's Video
 // (meetings.callVideo), Remote Screen and Preview (remoteScreen.on) and Share Links (shareLinks.on).
+// And later Bots (bots.on; its Beta Features switch was slack-bot), in its own section of Settings.
 // A Beta Features switch for one (trials.<id>), in a settings file from before or sent by a page or a
 // backup from before, is that setting as it was left: on stays on, off stays off. Tidy What I Say's
 // Beta off leaves tidying off whatever its own switch said (it wasn't tidying); on leaves its own
@@ -130,6 +131,7 @@ export const OUT_OF_BETA = {
   'call-video': (s, on) => ({ meetings: { ...obj(s.meetings), callVideo: on } }),
   'remote-screen': (s, on) => ({ remoteScreen: { ...obj(s.remoteScreen), on } }),
   'share-links': (s, on) => ({ shareLinks: { ...obj(s.shareLinks), on } }),
+  'slack-bot': (s, on) => ({ bots: { ...obj(s.bots), on } }),
 }
 // The settings with those switches made into theirs: the same object when there are none.
 export function outOfBeta(s) {

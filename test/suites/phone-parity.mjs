@@ -87,8 +87,8 @@ const PATHS = {
   'a:passit': { phone: 'More › Settings › Devices & Access › Pass It' },
   'a:filemap': { phone: 'More › Studio › File Map' },
   // A beta feature's (Bots): a phone's way to them is More's Bots, its three tabs and New bot.
-  'a:bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
-  'a:new-bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'a:bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
+  'a:new-bot': { phone: 'More › Bots › New bot', shows: '.bp-new [data-setting="bots-chat"]' },
   // The config file is About & Updates', under Advanced.
   'a:config': { phone: 'More › Settings › About & Updates' },
   'a:mate': { phone: 'Chief', shows: '.mate-hero, .console' },
@@ -158,8 +158,8 @@ const PATHS = {
   'rail:New terminal': { phone: 'Search › New terminal' },
   'rail:History': { phone: 'Search › Search history and closed agents', shows: '.m-body > .modal.history.in-tab' },
   // The sidebar's Bots (a beta feature), and its +: More's Bots on a phone, its three tabs and New bot.
-  'rail:Bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
-  'rail:New bot': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]', trial: 'slack-bot' },
+  'rail:Bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
+  'rail:New bot': { phone: 'More › Bots › New bot', shows: '.bp-new [data-setting="bots-chat"]' },
   'rail:Collapse all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
   'rail:Expand all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
 }
@@ -181,7 +181,7 @@ const named = [...(/export const SECTIONS = \[([\s\S]*?)\n\]/.exec(settings)?.[1
   .filter((m) => !m[4] || IS_MAC).map((m) => ({ name: unq(m[2]), hint: unq(m[3]), beta: !!m[5], ...noAccounts[m[1]] }))
 ok(views.length >= 5 && views.includes('view:studio') && !views.includes('view:dictations') && !views.includes('view:whiteboards') && !views.includes('view:files'), 'the desktop\'s views are read from App.jsx (Dictations a tab of Meetings, whiteboards and Folders in Studio: no views of their own)', views)
 ok(actions.length >= 30 && actions.includes('a:boards') && !actions.includes('a:files'), 'and ⌘K\'s actions (Studio\'s one entry for your files, no Folders)', actions.length)
-ok(sections.length >= 8 && named.length >= 9 && named.some((x) => x.beta), 'and Settings\' sections, a beta feature\'s marked', { sections, named })
+ok(sections.length >= 8 && named.length >= 9 && named.some((x) => x.name === 'Bots' && !x.beta), 'and Settings\' sections (Bots among them, not a beta feature any more)', { sections, named })
 const missing = (ids) => ids.filter((id) => !PATHS[id])
 for (const [what, ids] of [['view', views], ['⌘K action', actions], ['Settings section', sections]]) {
   ok(!missing(ids).length, `every desktop ${what} has a way in on a phone, or says why not (add it to PATHS here)`, missing(ids))
@@ -224,7 +224,7 @@ try {
 
   // ---------- each path, followed on a phone ----------
   const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
-  const MORE = ['Tools', 'Studio', 'Devices', 'Usage', 'Settings']
+  const MORE = ['Tools', 'Studio', 'Devices', 'Bots', 'Usage', 'Settings']
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   // A tab by its name, whole, and each tab's name in the row; a place in More's sheet by its name.
   const tab = (p, name) => p.locator('.tabbar [role="tab"]', { has: p.locator('.tab-label', { hasText: new RegExp(`^${esc(name)}$`) }) })
@@ -291,7 +291,7 @@ try {
     const tabs = await tabNames(ph.p)
     ok(tabs.join('|') === TABS.join('|'), `${width}: five tabs, Today (Home turned off), Chief, Agents, Meetings and More`, tabs)
     const more = await moreNames(ph.p)
-    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Studio, Devices, Usage and Settings (Bots off here)`, more)
+    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Studio, Devices, Bots, Usage and Settings`, more)
     const routes = [...new Map(Object.values(PATHS).filter((x) => x.phone && !x.trial && !x.accounts && (!x.mac || IS_MAC)).map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {

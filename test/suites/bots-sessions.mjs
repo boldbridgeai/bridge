@@ -56,8 +56,8 @@ try {
   // bot's agent's environment.)
   fs.writeFileSync(path.join(kit.data, 'secrets.json'), JSON.stringify({ OPENAI_API_KEY: 'sk-proj-SESSIONSTEST0123456789abcd' }), { mode: 0o600 })
   await kit.api('/bots', { name: 'Helpdesk' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'], owner: OWNER })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'], owner: OWNER })
   ok(!!(await connected()), 'a bot, connected')
   ok((await botOf()).settings.limits.longest === 240, 'a new bot\'s Longest Run is 240 minutes')
 
@@ -399,16 +399,15 @@ await bw.tidy(st);`
     await kit.api('/bots/b1/settings', { max: 2, limits: { atOnce: 2 } })
   })
 
-  // ---------- A new bot from what it's for and a folder ----------
+  // ---------- No quick way round Settings' checks ----------
+  // A bot is made only from its draft (Create, by you) or Settings' own route, each through Settings'
+  // checks: the quick route from a purpose and a folder, which went round them, is gone.
   await part('quick', async () => {
-    const v = await kit.api('/bots/quick', { purpose: 'Answer hiring questions and keep the roles list up to date', folder: '~/notes' })
-    ok(v.name === 'Hiring Bot' && v.settings.readsFrom.join() === (process.platform === 'win32' ? '~\\notes' : '~/notes') && v.settings.writesTo.join() === (process.platform === 'win32' ? '~\\notes' : '~/notes') && v.settings.changes === 'edit' && v.settings.answerIn === 'thread' && v.settings.who === 'named' && v.description.startsWith('Answer hiring questions'), 'a new bot from what it\'s for and a folder: it reads and changes files there, answers in a thread, named people may ask', { name: v.name, settings: v.settings, description: v.description })
-    const bad = await kit.api('/bots/quick', { purpose: 'Anything', folder: '/etc' }).then(() => null, (e) => e)
-    ok(bad?.status === 400, 'a folder outside your home folder is refused', bad?.message)
-    const none = await kit.api('/bots/quick', { folder: '~/notes' }).then(() => null, (e) => e)
-    ok(none?.status === 400, 'and one with nothing to be for', none?.message)
-    const bash = await kit.api(`/bots/${v.id}/settings`, { bash: 'always' }).then(() => null, (e) => e)
-    const dom = await kit.api(`/bots/${v.id}/settings`, { domains: ['not a domain'] }).then(() => null, (e) => e)
+    const before = (await kit.api('/bots')).bots.length
+    const r = await fetch(`${kit.url}/api/bots/quick`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${kit.key}` }, body: JSON.stringify({ purpose: 'Answer hiring questions and keep the roles list up to date', folder: '~/notes' }) })
+    ok(r.status === 404 && (await kit.api('/bots')).bots.length === before, 'POST /api/bots/quick: not there, no bot made', r.status)
+    const bash = await kit.api('/bots/b1/settings', { bash: 'always' }).then(() => null, (e) => e)
+    const dom = await kit.api('/bots/b1/settings', { domains: ['not a domain'] }).then(() => null, (e) => e)
     ok(bash?.status === 400 && dom?.status === 400, 'commands are off or sandboxed, and domains are domains', [bash?.message, dom?.message])
   })
 

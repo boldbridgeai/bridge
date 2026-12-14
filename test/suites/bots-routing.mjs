@@ -31,7 +31,7 @@ import { lookers, openSettings, M } from '../lib/bots.mjs'
 const { ok, done } = checks('bots-routing')
 const slack = await startSlack('bots-routing')
 const model = await startModel('bots-routing')
-const kit = await startKit('bots-routing', {
+const kit = await startKit('bots-routing', { window: true,
   config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ home }) => {
     for (const d of ['Hiring', 'pricing']) fs.mkdirSync(path.join(home, d), { recursive: true })
@@ -77,13 +77,13 @@ try {
   // ---------- A shared connection, three bots ----------
   const made = await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })
   const C = made.id
-  await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions: plans, seats and enterprise prices' })
   const ids = Object.fromEntries((await kit.api('/bots')).bots.map((b) => [b.name, b.id]))
   const [HI, MK, PD] = [ids.Hiring, ids.Marketing, ids['Pricing Desk']]
   await kit.api(`/bots/${HI}/settings`, { askers: [DANA] })
   await kit.api(`/bots/${PD}/settings`, { askers: [DANA, SAM], readsFrom: ['~/pricing'] })
-  await kit.api(`/connections/${C}`, { owner: { id: 'U0OWNER', name: 'Tester' } }, 'PATCH')
+  await kit.app(`/connections/${C}`, { owner: { id: 'U0OWNER', name: 'Tester' } }, 'PATCH')
   const up = await until(async () => { const c = await conn(C); return c.state === 'connected' ? c : null }, 20000)
   ok(up?.bots.map((b) => b.name).join() === 'Hiring,Marketing,Pricing Desk', 'the shared connection, connected, reaching the three bots', up?.bots)
 
@@ -206,7 +206,7 @@ try {
   try {
     // Its Settings on a bot's page: who may ask, changed there, applies at once; its limits too.
     await part('Settings on its page', async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
       await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click()
       await p.locator('.bh-tabs [data-tab="bots"]').click()
       await p.locator(`.bh .bo-card[data-bot="${HI}"]`).click()
@@ -245,8 +245,8 @@ try {
 
     // Settings › Bots: the switch, and Open Bots.
     await part('Settings › Bots opens Bots', async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
-      await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-beta"]')
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
+      await openSettings(p, 'slack-bot', '.modal.settings [data-setting="bots-on"]')
       await p.locator('.modal.settings [data-setting="bots-open"]').click()
       ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await p.locator('.bh[data-setting="bots-home"]').isVisible(), 8000)), 'Settings › Bots: Open Bots opens Bots')
       ok(!errors.length, 'no page errors', errors)
@@ -256,7 +256,7 @@ try {
     // Bots and its Connections, light and dark.
     for (const mode of ['light', 'dark']) {
       await part(`Bots and Connections, ${mode}`, async () => {
-        const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
+        const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
         await p.locator('[data-setting="rail-bots"] .rail-nav-btn').click()
         await p.locator('.bh-tabs [data-tab="bots"]').click()
         ok(await shown(p, `.bh .bo-card[data-bot="${HI}"]`), `${mode}: Bots, from the sidebar, a card for each bot`)
@@ -326,10 +326,9 @@ try {
 
     // A starting point from AI Assist's chat for a new bot: opened at Settings once it's made.
     await part('a starting point from the chat', async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
-      await p.locator('[data-setting="rail-bots"] .rail-tool[aria-label="New bot"]').click()
-      ok(await shown(p, '.bh [data-setting="bots-quick"]'), '+ in the sidebar: a new bot\'s three questions')
-      await p.locator('.bh [data-setting="bots-quick"] .ai-assist-link').click()
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
+      await p.locator('[data-setting="rail-bots"] .rail-bots-new').click()
+      ok(await shown(p, '.bp-new [data-setting="bots-chat"]'), '+ in the sidebar: a new bot\'s chat')
       await p.locator('.bc [data-setting="bots-use-cases"] [data-template="hiring"]').click()
       ok(await shown(p, '.bc [data-setting="bots-start"]'), 'Hiring, picked: what it starts with, and its folder')
       const start = await textOf(p, '.bc [data-setting="bots-start"]')
@@ -349,7 +348,7 @@ try {
     // A phone: Bots, a connection's Try a message, and a bot's Settings, each fitting.
     for (const mode of ['light', 'dark']) {
       await part(`a phone, ${mode}`, async () => {
-        const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
+        const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone: true })
         // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
         await tapPlace(p, 'bots', { again: true })
         await p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="bots"]').click()

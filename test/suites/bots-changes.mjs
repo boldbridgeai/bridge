@@ -59,8 +59,8 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Code Bot' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { answerIn: 'thread', who: 'channels', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/code/app'], owner: OWNER })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/settings', { answerIn: 'thread', who: 'channels', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/code/app'], owner: OWNER })
   ok(!!(await connected()), 'a bot, connected, reading a repository')
   const bad = await kit.api('/bots/b1/settings', { repo: '~/elsewhere' }).then(() => null, (e) => e.message)
   ok(/one of the folders it reads from/.test(bad || ''), 'its changes\' repository has to be one of its folders', bad)
@@ -161,7 +161,7 @@ try {
     claudeIs('2.1.100')
     const v = await botOf()
     ok(v.changes?.hook?.need === '2.1.257' && v.changes.hook.have === '2.1.100', 'its Access says Claude Code is too old for its hook, and which it needs', v.changes?.hook)
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBot(p)
     const said = await p.locator('[data-setting="bots-changes-hook"]').first().innerText({ timeout: 15000 }).catch(() => '')
     ok(/needs Claude Code 2\.1\.257 or later, and this computer has 2\.1\.100: update it with claude update/.test(said), 'and its Changes say so, with how to update it', said)
@@ -230,7 +230,7 @@ try {
   const waiting = await draftOf('Fix the title')
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true]]) {
     await part(`Needs You and Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await p.locator('.needs-chip').click({ timeout: 15000 })
       const item = p.locator('.ny-item.t-slack', { hasText: 'Fix the title' }).first()
       await item.waitFor({ timeout: 10000 })

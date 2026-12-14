@@ -47,6 +47,14 @@
 .sm-edit textarea { min-height: 420px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--pane); color: var(--ink); font: 13px/1.55 var(--mono, ui-monospace, Menlo, monospace); resize: vertical; }
 .sm-edit p { margin: 0; }
 
+/* The Summary view's two halves, the summary and the Smart Summary (a phone's the width of it). */
+.sm-halves { display: inline-grid; justify-self: start; width: min(100%, 360px); grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--pane-2); }
+.sm-halves > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--ink-2); font: 500 13px var(--font); cursor: pointer; }
+.app.narrow .sm-halves > button { font-size: 14px; }
+.sm-halves > button.on { background: var(--pane); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px var(--line-2); }
+.app.narrow .sm-halves { width: 100%; }
+.app.narrow .sm-halves > button { min-height: 44px; }
+
 /* Several meetings' (a dialog): wider than most, its document scrolling inside it. */
 .mt-dialog:has(.sm-many) { width: min(860px, 100%); }
 .sm-many { gap: 12px; }

@@ -13,9 +13,16 @@
 .bt-tag { flex: none; white-space: nowrap; font: 600 10px var(--font); text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 5px; color: var(--ai); background: var(--ai-soft); }
 .bt-count { flex: none; margin-left: auto; min-width: 16px; padding: 0 5px; border-radius: 999px; font: 700 10px/16px var(--font); text-align: center; color: #fff; background: var(--needs-fill); }
 
-/* ---------- The sidebar: one row, Bots, with what waits for you, and + ---------- */
-.rail-bots { padding-top: 0; }
+/* ---------- The sidebar: Bots, with what waits for you, + New bot, and your bots under it ---------- */
+.rail-bots { display: grid; gap: 1px; }
 .rail-bots .mc-needs { margin-left: auto; }
+.rail-bot-list { display: grid; }
+.rb-row .bt-dot { margin: 0 1px; }
+.rb-why { flex: none; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-3); }
+.rb-why.bad { color: var(--critical); }
+.rb-why.needs { color: var(--ink-2); }
+.rb-first { color: var(--ink-3); }
+.rb-first .icon { flex: none; }
 
 /* ---------- A bot's page ---------- */
 .bp { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--pane); }
@@ -39,6 +46,13 @@
 .bp-new > .bc, .bp-draft > .bc { flex: 1; min-height: 0; width: min(780px, 100%); margin: 0 auto; }
 
 /* ---------- AI Assist's chat ---------- */
+/* The opening question's picks: where it answers, who may ask. */
+.bc-picks { display: grid; gap: 8px; padding: 2px 0; }
+.bc-pick { display: grid; gap: 4px; min-width: 0; }
+.bc-pick .seg { justify-self: start; max-width: 100%; flex-wrap: wrap; }
+.bc-pick .seg button { display: inline-flex; align-items: center; gap: 5px; }
+.bc-pick-ok { color: var(--good); }
+.bc-msg > p.bc-nomodel { margin: 0; padding: 0 2px; }
 .bc { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .bc > .ai-head { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bc-model { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -74,6 +88,18 @@
 .bc-listen { margin: 0; align-items: center; }
 .bc-listen input { margin-top: 0; }
 .bc-create { padding-top: 6px; }
+/* The proposal's lines: a label, what it is in words, Change; open, what changes it. */
+.bc-line { display: grid; gap: 8px; min-width: 0; padding: 9px 0; border-top: 1px solid var(--line); }
+.bc-line-head { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; align-items: baseline; gap: 10px; min-width: 0; }
+.bc-line-head .bc-label { color: var(--ink-3); font-weight: 600; }
+.bc-value { min-width: 0; color: var(--ink); overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.bc-change { justify-self: end; white-space: nowrap; }
+.bc-line-body { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); }
+.bc-line-body .seg { justify-self: start; max-width: 100%; flex-wrap: wrap; }
+.bc-line .st-note { margin: 0; }
+.bc-file { font: 12px var(--font-mono); padding: 1px 6px; border-radius: 5px; background: var(--pane-2); border: 1px solid var(--line); color: var(--ink-2); }
+.bc-more { border-top: 1px solid var(--line); padding-top: 8px; }
+.bc-more > .bc-part:first-of-type { border-top: 0; }
 .bc-proposal .sb-ins { width: 100%; min-height: 90px; padding: 8px 11px; height: auto; font: 12.5px/1.5 var(--font-mono); resize: vertical; }
 .bc-proposal select.st-input { flex: 1 1 200px; height: 34px; font-size: 12.5px; }
 .bc-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -95,6 +121,39 @@
 .bc-say { position: relative; }
 .bc-say .enter-hint { position: absolute; right: 78px; bottom: 19px; padding: 0 3px; border-radius: 5px; background: var(--pane-2); pointer-events: none; }
 
+/* ---------- Connecting where it answers, then live (ConnectFlow.jsx) ---------- */
+.cf { gap: 10px; }
+/* (A link that's a primary button, to the platform's own page: a button's look, not a link's.) */
+.cf a.btn.primary, .cf a.btn.primary:visited { color: var(--on-accent); text-decoration: none; }
+.cf-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cf-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cf-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; min-width: 0; }
+.cf-tick { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 600 11px var(--font); color: var(--ink-3); border: 1px solid var(--line-2); background: var(--pane); }
+.cf-step.now .cf-tick { color: var(--ink); border-color: var(--accent); }
+.cf-step.done .cf-tick { color: #fff; background: var(--good); border-color: var(--good); }
+.cf-step.done > .cf-body > b { color: var(--ink-2); font-weight: 500; }
+.cf-body { display: grid; gap: 6px; min-width: 0; padding-top: 2px; }
+.cf-body > p { margin: 0; overflow-wrap: anywhere; }
+.cf-name { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cf-secret { display: grid; gap: 6px; min-width: 0; margin: 2px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); }
+.cf-secret > p { margin: 0; }
+.cf-secret-label { display: inline-flex; align-items: center; gap: 5px; }
+.cf-got { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.cf-got > span { display: inline-flex; align-items: center; gap: 4px; }
+.cf-have { color: var(--good); }
+.cf-invite code { padding: 4px 8px; border-radius: 6px; background: var(--pane-2); border: 1px solid var(--line); font: 12.5px var(--font-mono); }
+/* (Done: the live card is the whole card, not a card in one.) */
+.cf.cf-done { padding: 0; border: 0; box-shadow: none; background: transparent; }
+.cf-you { display: grid; gap: 6px; min-width: 0; }
+.cf-you .st-row { flex-wrap: wrap; }
+.cf-hello { flex-wrap: wrap; }
+.cf-live { display: grid; gap: 6px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--good) 35%, var(--line)); background: var(--pane); }
+.cf-live > p { margin: 0; overflow-wrap: anywhere; }
+.cf-live-head { display: flex; align-items: center; gap: 8px; }
+.cf-where { display: inline-flex; align-items: center; gap: 6px; }
+.cf-where select.st-input { width: auto; min-width: 120px; height: 30px; font-size: 12.5px; }
+.cf-sent { display: flex; align-items: center; gap: 6px; color: var(--good); }
+
 /* ---------- On a phone ---------- */
 .bp.phone .bp-cols.with-chat { grid-template-columns: minmax(0, 1fr); }
 .bp.phone .bp-chat { border-left: 0; }
@@ -109,6 +168,10 @@
 .bp.phone .sb-askers .icon-btn { min-width: 40px; min-height: 40px; }
 :is(.bp, .bh).phone .st-check input { width: 20px; height: 20px; }
 .bp.phone .bc-card { padding: 10px; }
+.bp.phone .bc-line-head { grid-template-columns: minmax(0, 1fr) auto; }
+.bp.phone .bc-line-head .bc-value { grid-column: 1 / -1; grid-row: 2; }
+.bp.phone .bc-line.open .bc-line-head .bc-value { display: none; }
+.bp.phone .cf-invite code { font-size: 14px; }
 .bp.phone .bp-said { white-space: normal; }
 .bt-phone .bt-dot { margin: 0 auto; }
 
@@ -141,6 +204,8 @@ button.ba-line:hover, button.ba-line:focus-visible { border-color: var(--line-2)
 .bo-access { display: flex; gap: 5px; align-items: flex-start; color: var(--ink-2); }
 .bo-access > .icon { flex: none; margin-top: 2px; color: var(--ink-3); }
 .bo-stats { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.bo-cant { display: flex; gap: 5px; align-items: flex-start; color: var(--critical); overflow-wrap: anywhere; }
+.bo-cant > .icon { flex: none; margin-top: 2px; }
 .bo-wait { color: var(--needs); font-weight: 600; }
 
 /* ---------- Try a message (TestConnection.jsx) ---------- */

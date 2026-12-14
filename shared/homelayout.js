@@ -48,9 +48,10 @@ export const FRESH = ['now', 'needs', 'start', 'tools', 'studio', 'meetings']
 // The tiles that add themselves once, the first time they have something (the first meeting, an
 // issue assigned to you, a to-do): server/home.js says which have something.
 export const ADDS = ['ready', 'coming', 'chief', 'todos', 'issues', 'agents', 'away', 'meetings', 'usage']
-// The places a tile's menu can pin to the sidebar (Home, Chief of Staff, Meetings and your
-// spaces are always there); Studio, Tools and Devices start pinned.
-export const PINNABLE = ['studio', 'tools', 'bots', 'away']
+// The places a tile's menu can pin to the sidebar (Home, Chief of Staff, Meetings, Bots and your
+// spaces are always there); Studio, Tools and Devices start pinned. (Bots was one of these until it
+// was always there: one kept pinned is left out, as anything not here is.)
+export const PINNABLE = ['studio', 'tools', 'away']
 export const DEFAULT_SIDEBAR = ['studio', 'tools', 'away']
 
 // The five sections Home had before tiles, and their order then (as kept before 3.26).

@@ -1499,7 +1499,8 @@ export function makeSlack({ id = 'slack', file, say = () => {}, threads = () => 
         learn(u)
         if (u.deleted || u.is_bot || u.id === 'USLACKBOT' || u.is_restricted || u.is_ultra_restricted) continue
         const name = names[u.id]
-        out.push({ id: u.id, name, detail: [u.profile?.real_name && u.profile.real_name !== name ? u.profile.real_name : null, u.profile?.title || null].filter(Boolean).join(' · ') || null })
+        // (handle and real: their @name and full name, to offer one as you only by your whole name.)
+        out.push({ id: u.id, name, handle: u.name || null, real: u.profile?.real_name || u.real_name || null, detail: [u.profile?.real_name && u.profile.real_name !== name ? u.profile.real_name : null, u.profile?.title || null].filter(Boolean).join(' · ') || null })
       }
       cursor = j.response_metadata?.next_cursor || undefined
     } while (cursor && out.length < 5000)

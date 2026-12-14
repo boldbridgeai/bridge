@@ -32,7 +32,7 @@ const dc = await startDiscord('discord-bot')
 await dc.heartbeat({ ms: 800 })
 const T1 = 'dtest.bot-one.0123456789abcdef'
 const gitDir = IS_WIN ? path.dirname(String(spawnSync('where', ['git'], { encoding: 'utf8' }).stdout || '').split(/\r?\n/)[0] || 'C:\\Program Files\\Git\\cmd\\git.exe') : null
-const kit = await startKit('discord-bot', {
+const kit = await startKit('discord-bot', { window: true,
   config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ home, PATH }) => {
     for (const d of ['pricing', 'code']) fs.mkdirSync(path.join(home, d), { recursive: true })
@@ -63,7 +63,7 @@ try {
 
   // ---------- Set up in Connections ----------
   await part('connecting in Connections', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBot(p)
     const line = await p.locator('.bp [data-setting="bot-where"]').innerText()
     ok(/Not on Slack, Discord or Microsoft Teams yet/.test(line) && /Open in Connections/.test(line), 'its page: not on Slack, Discord or Microsoft Teams yet, with Open in Connections', line)
@@ -83,7 +83,14 @@ try {
     ok(await card.locator('[data-setting="discord-connect"] a[href="https://discord.com/developers/applications"]').count() === 1, 'with the Developer Portal a click away')
     await shot(p, `${tag}discord-bot-steps`)
     const input = card.locator('[data-setting="discord-connect"] input[type="password"]')
-    await input.fill('dtest.not-a-real-token-000000')
+    // Another service's token pasted (Slack's): refused before Discord is asked anything, never shown back.
+    // (A made-up Slack token, put together here so it's no token in the code.)
+    const slackTok = ['xoxb', '1111111111', '2222222222', 'abcdefghijkl'].join('-')
+    const asked = dc.calls().length
+    await input.fill(slackTok)
+    await card.locator('[data-setting="discord-connect"] button[type="submit"]').click()
+    ok(!!(await until(async () => /another service's token/.test(await card.locator('[data-setting="discord-connect"]').innerText()), 10000)) && dc.calls().length === asked && !(await card.locator('[data-setting="discord-connect"]').innerText()).includes(slackTok), 'a Slack token in Discord\'s field: refused before Discord is asked, not shown back', dc.calls().length - asked)
+    await input.fill('dtest.not-a-real.token-000000')
     await card.locator('[data-setting="discord-connect"] button[type="submit"]').click()
     ok(!!(await until(async () => /turned the bot token down/.test(await card.locator('[data-setting="discord-connect"]').innerText()), 10000)), 'a wrong token: said, in Discord\'s words, at once')
     await card.locator('[data-setting="discord-connect"] input[type="password"]').fill(T1)
@@ -108,7 +115,7 @@ try {
   // ---------- Who may ask ----------
   const people = (await kit.api('/bots/b1/people')).people
   ok(people.some((x) => x.id === 'discord:2001' && x.name === 'Dana' && x.platform === 'discord') && !people.some((x) => /discord:(2005|2006|2007)/.test(x.id)), 'its people from Discord, named as there (no bots, guests, or anyone still to pass screening)', people)
-  await kit.api('/bots/b1/settings', { askers: [{ id: 'discord:2001', name: 'Dana' }, { id: 'discord:2003', name: 'Eve' }], owners: { discord: { id: 'discord:2004', name: 'Tester' } } })
+  await kit.app('/bots/b1/settings', { askers: [{ id: 'discord:2001', name: 'Dana' }, { id: 'discord:2003', name: 'Eve' }], owners: { discord: { id: 'discord:2004', name: 'Tester' } } })
   ok((await botOf()).settings.owners?.discord?.id === 'discord:2004', 'you in Discord, kept')
 
   // ---------- A question, answered ----------
@@ -150,7 +157,7 @@ try {
     const q = await dc.say({ user: '2001', text: `${M} is there a startup discount? [answer Yes, half off for a year.]` })
     await draftOf('startup discount')
     // (Sent from Needs You, which says where it went: Discord, not Slack.)
-    const x = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await x.p.locator('.needs-chip').click({ timeout: 15000 })
     const item = x.p.locator('.ny-item.t-slack', { hasText: 'startup discount' }).first()
     await item.waitFor({ timeout: 10000 })
@@ -331,7 +338,7 @@ try {
   // ---------- Settings, light and dark, computer and phone ----------
   await part('Settings', async () => {
     for (const [mode, phone] of [['dark', false], ['light', true], ['dark', true]]) {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       await openBot(p)
       const line = await p.locator('.bp [data-setting="bot-where"]').innerText()
       ok(/Reached through @Atlas\s*·\s*Discord\s*·\s*its own app\s*·\s*connected/.test(line), `${mode}${phone ? ', a phone' : ''}: where it answers, in a line`, line)

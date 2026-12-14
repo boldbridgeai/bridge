@@ -30,8 +30,8 @@ try {
   fs.writeFileSync(home('notes', 'onboarding.md'), '# Welcome\n\nStart here.\n')
   fs.writeFileSync(home('private', 'plan.md'), '# The plan\n\nNot for the team.\n')
   await kit.api('/bots', { name: 'Helpdesk' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'], owner: OWNER })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'], owner: OWNER })
   ok(!!(await connected()), 'a bot, connected, reading ~/notes')
   // Yours: one private, one bots may use inside its folder, one bots may use outside it; one Chief of
   // Staff added.

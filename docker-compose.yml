@@ -5,7 +5,7 @@
 # Your bots (Bots, a beta feature), answering in Slack from here while your computer is off: export
 # one in Settings › Bots on your computer, copy the file into the home volume, then
 #   docker compose exec bridge bridge-ai bots import /home/bridge/atlas.bridge-bot.json
-#   docker compose exec bridge bridge-ai bots connect Atlas    # its Slack app's two tokens
+#   then connect it on your phone: Bots › Atlas (its tokens are set only there, by you)
 # docker compose ps shows it unhealthy when a bot can't connect (its health check says why).
 # Update: docker compose pull && docker compose up -d. See "Run it on an always-on machine" in README.md.
 services:

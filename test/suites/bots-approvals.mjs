@@ -59,12 +59,12 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Helpdesk' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
   ok(!!(await connected()), 'a bot, connected')
   const guess = await until(async () => (await botOf()).ownerGuess, 10000)
   ok(guess?.id === OWNER.id, 'it offers the member with your name as you in Slack', guess)
-  await kit.api('/bots/b1/settings', { owner: guess })
+  await kit.app('/bots/b1/settings', { owner: guess })
   ok((await botOf()).settings.owner?.id === OWNER.id, 'You in Slack: set')
   // At the Time Limit: Ask Me, with a Longest Run of 2 hours, for a new bot and one made before there
   // was a choice (its settings without them).
@@ -337,7 +337,7 @@ try {
     await kit.api(`/bots/questions/${d.id}`, { send: true })
     ok(!!(await until(async () => (await inThread(q.ts)).find((x) => x.text === 'All consistent.'), 15000)), 'sent where it was asked')
     // The record's lines, in Activity.
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBot(p, { tab: 'activity' })
     await p.locator('.sb-conv', { hasText: 'Compare every FAQ answer' }).click()
     await p.locator('.sb-tl li').first().waitFor({ timeout: 10000 })
@@ -380,7 +380,7 @@ try {
   await part('at the time limit: Needs You on the phone', async () => {
     await kit.api('/bots/b1/settings', { limits: { day: 200, minutes: 1 } })
     // (The app open first; Needs You's chip shows once something waits.)
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
     await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
     await slack.ask({ user: 'U0DANA', text: `${M} Shorten the FAQ for a phone [work 16] [answer Shorter.]` })
     await slack.ask({ user: 'U0SAM', text: `${M} Check the FAQ links from a phone [work 30] [answer Fine.]` })
@@ -538,7 +538,7 @@ try {
   await until(async () => (await mem()).some((x) => /printer/.test(x.text)), 8000)
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true], ['dark', 'midnight', true]]) {
     await part(`Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await openBot(p)
       await p.locator('.sb-tabs [role="tab"]', { hasText: 'Settings' }).click()
       await p.locator('[data-setting="bot-where"]').waitFor({ timeout: 10000 })

@@ -18,7 +18,7 @@ import { openBots } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-one-app')
 const slack = await startSlack('bots-one-app')
-const kit = await startKit('bots-one-app', {
+const kit = await startKit('bots-one-app', { window: true,
   config: { name: 'Maya', trials: { 'slack-bot': true } },
   env: ({ home }) => { fs.mkdirSync(path.join(home, 'Hiring'), { recursive: true }); return { BRIDGE_SLACK_URL: slack.url, BRIDGE_SLACK_PING_MS: '1000', BRIDGE_BOT_CARRY_MS: '0' } },
 })
@@ -33,7 +33,7 @@ const conns = async () => (await kit.api('/connections')).connections
 // A bot's page, with AI Assist's chat beside it (as a bot not reached anywhere opens), at its Slack tab.
 async function openChat(p, id) {
   await p.evaluate((bid) => { try { localStorage.setItem(`cc-bot-assist-${bid}`, 'open') } catch { /* private window */ } window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id: bid } })) }, id)
-  await p.locator(`.bp:has(.bp-name:text-is("${id === S ? 'maya_bot' : id === H ? 'hiring_bot' : 'marketing_bot'}")) .bp-chat .bc-connect`).first().waitFor({ timeout: 15000 })
+  await p.locator(`.bp:has(.bp-name:text-is("${id === S ? 'maya_bot' : id === H ? 'hiring_bot' : 'marketing_bot'}")) .bp-chat [data-setting="bots-chat-connect"]`).first().waitFor({ timeout: 15000 })
 }
 // What's wrong on a phone's screen, but for what's only scrolled under the tab bar.
 const fits = async (p, ...scopes) => {
@@ -50,24 +50,24 @@ try {
   H = (await kit.api('/bots', { name: 'hiring_bot', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
   M = (await kit.api('/bots', { name: 'marketing_bot', description: 'Answers marketing questions' })).id
   // maya_bot on an app of its own, as bots were before shared connections.
-  await kit.api(`/bots/${S}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app(`/bots/${S}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   ok(!!(await until(async () => (await botOf(S)).state === 'connected', 20000)), 'maya_bot is connected, on its own Slack app')
 } catch (e) { ok(false, `the kit couldn't be set up: ${e.stack}`) }
 
 try {
   // ---------- No shared connection yet ----------
   await part('no shared connection yet', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
     await openBots(p, 'connections')
     await p.locator('.bh [data-setting="connections-new"]').waitFor({ timeout: 10000 })
     ok(/Add a Connection/.test(await textOf(p, '.bh [data-setting="connections-new"] h4')), 'Connections: with maya_bot\'s own app there, a shared one is Add a Connection, not your first', await textOf(p, '.bh [data-setting="connections-new"] h4'))
     ok((await botOf(H)).state !== 'connected', 'hiring_bot isn\'t reached anywhere')
     await openChat(p, H)
-    const reach = p.locator('.bp-chat .bc-connect [data-setting="bots-reach"]')
+    const reach = p.locator('.bp-chat [data-setting="bots-chat-connect"] [data-setting="bots-reach"]')
     await reach.waitFor({ timeout: 10000 })
     ok(/Not on Slack yet/.test(await reach.innerText()), 'its chat: not on Slack yet', await reach.innerText())
     const use = reach.locator('[data-setting="connection-share"]')
-    ok(await shown(p, '.bp-chat .bc-connect [data-setting="bots-reach"] [data-setting="connection-share"]'), 'and, first, maya_bot\'s own app for all your bots', await reach.innerText())
+    ok(await shown(p, '.bp-chat [data-setting="bots-chat-connect"] [data-setting="bots-reach"] [data-setting="connection-share"]'), 'and, first, maya_bot\'s own app for all your bots', await reach.innerText())
     ok(/Use @maya_bot for all your bots: each is reached through it by its name, with maya_bot as their Chief/.test(await use.innerText().catch(() => '')), 'saying what that does', await use.innerText().catch(() => ''))
     await reach.scrollIntoViewIfNeeded()
     await sleep(300)
@@ -80,18 +80,17 @@ try {
   let shared = null
   await part('a shared one never set up', async () => {
     shared = (await kit.api('/connections', { platform: 'slack', name: 'team_bot' })).id
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
     await p.locator('.rail').waitFor({ timeout: 20000 })
-    // New bot's questions: where it would answer isn't set up yet, said, with where to set it up.
+    // New bot's chat: Slack picked, and no tick on it, as team_bot isn't set up yet.
     await openBots(p, 'bots')
     await p.locator('.bh [data-setting="bots-new"]').click()
-    const unset = await textOf(p, '.bh [data-setting="bots-quick-unset"]')
-    ok(/@team_bot isn't set up yet, so it isn't reached until it is\./.test(unset) && /Set it up in Connections/.test(unset), 'New bot: @team_bot, where it would answer, isn\'t set up yet, said with where to set it up', unset)
-    await p.locator('.bh [data-setting="bots-quick-unset"] button').click()
-    ok(await shown(p, '.bh[data-tab="connections"]'), 'which opens Connections')
+    await p.locator('.bp-new [data-setting="bots-chat-picks"]').waitFor({ timeout: 10000 })
+    await sleep(800)
+    ok((await p.locator('.bp-new [data-setting="bots-chat-picks"] [data-platform="slack"]').getAttribute('aria-checked')) === 'true' && !(await p.locator('.bp-new [data-setting="bots-chat-picks"] .bc-pick-ok').count()), 'New bot: Slack picked, not ticked as set up (team_bot isn\'t yet)')
     // marketing_bot's chat: Give it its own connection asks first. Not now, then yes.
     await openChat(p, M)
-    const reach = p.locator('.bp-chat .bc-connect [data-setting="bots-reach"]')
+    const reach = p.locator('.bp-chat [data-setting="bots-chat-connect"] [data-setting="bots-chat-own"]')
     await reach.waitFor({ timeout: 10000 })
     let asked = null
     p.once('dialog', (d) => { asked = d.message(); d.dismiss() })
@@ -104,12 +103,11 @@ try {
     ok(!!(await until(async () => (await botOf(M)).connections.slack?.shared === false, 10000)), 'yes: an app of its own, to set up')
     // hiring_bot's chat: why it isn't reached, and maya_bot's own app instead.
     await openChat(p, H)
-    const card = p.locator(`.bp-chat .bc-connect .cn-card[data-connection="${shared}"]`)
-    ok(await shown(p, `.bp-chat .bc-connect .cn-card[data-connection="${shared}"]`, 10000), 'hiring_bot\'s chat: the shared connection\'s card')
-    ok(!!(await until(async () => /Not set up yet, so hiring_bot isn't reached/.test(await textOf(p, `.bp-chat .cn-card[data-connection="${shared}"] .cn-state`)), 10000)), 'why hiring_bot isn\'t reached', await textOf(p, `.bp-chat .cn-card[data-connection="${shared}"] .cn-state`))
+    const card = p.locator('.bp-chat [data-setting="bots-chat-connect"]')
+    ok(await shown(p, '.bp-chat [data-setting="bots-chat-connect"] .cf-head', 10000) && /Connect Slack/.test(await textOf(p, '.bp-chat [data-setting="bots-chat-connect"] .cf-head')), 'hiring_bot\'s chat: Slack to connect, as team_bot isn\'t set up')
     const use = card.locator('[data-setting="connection-share"]')
-    ok(/@maya_bot, maya_bot's own app, is connected: use it for all your bots instead/.test(await use.innerText().catch(() => '')), 'and maya_bot\'s own app, connected, to use instead, right there', await card.innerText())
-    ok(!(await card.locator('[data-setting="connection-setup"]').isVisible()) && await card.locator('[data-setting="connection-setup-folded"]').count() === 1, 'the steps to make team_bot\'s app folded away')
+    ok(!!(await until(async () => /@maya_bot, maya_bot's own app, is connected: use it for all your bots instead/.test(await use.innerText().catch(() => '')), 10000)), 'and, first, maya_bot\'s own app, connected, to use instead, right there', await card.innerText())
+    ok(!(await card.locator('.cf-steps').isVisible()) && await card.locator('[data-setting="connection-setup-folded"]').count() === 1, 'the steps to make team_bot\'s app folded away')
     await card.scrollIntoViewIfNeeded()
     await sleep(300)
     await shot(p, `${tag}bots-one-app-empty-shared`)
@@ -128,7 +126,7 @@ try {
   await part('its own app never set up', async () => {
     const mine = (await botOf(M)).connections.slack.id
     ok((await botOf(M)).state !== 'connected', 'marketing_bot, on its own app never set up, isn\'t reached')
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
     await openBots(p, 'connections')
     const card = p.locator(`.bh .cn-card[data-connection="${mine}"]`)
     await card.waitFor({ timeout: 10000 })
@@ -153,7 +151,7 @@ try {
   // ---------- On a phone ----------
   await part('on a phone', async () => {
     const mine = (await kit.api(`/bots/${H}/own`, { platform: 'slack' })).connections.slack.id
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', phone: true })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', phone: true })
     await openBots(p, 'connections')
     const card = p.locator(`.bh .cn-card[data-connection="${mine}"]`)
     await card.waitFor({ timeout: 10000 })
@@ -176,7 +174,7 @@ try {
     const shared = (await botOf(S)).connections.slack.id
     await kit.api(`/connections/${shared}`, { perBot: true }, 'PATCH')
     const JB = (await kit.api('/bots', { name: '採用ボット', description: 'Answers hiring questions' })).id
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', store: { [`cc-bot-assist-${JB}`]: 'shut' } })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', store: { [`cc-bot-assist-${JB}`]: 'shut' } })
     await p.locator('.rail').waitFor({ timeout: 20000 })
     await listening(p, 'bridge-open-bot')
     await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id } })), JB)
@@ -196,7 +194,7 @@ try {
   await part('turned down', async () => {
     await slack.linkoff({ app: 'A1' })
     ok(!!(await until(async () => (await kit.api('/bots')).bots.every((x) => x.state === 'error'), 15000)), 'Socket Mode off: every bot on maya_bot\'s app turned down')
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
     const row = p.locator('[data-setting="rail-bots"] .rail-nav-btn')
     ok(!!(await until(async () => Number(await row.locator('.mc-needs').innerText().catch(() => '0')) > 0, 15000)), 'the sidebar\'s Bots says they need you')
     await row.click()
@@ -204,14 +202,14 @@ try {
     ok(/Socket Mode is turned off/.test(await textOf(p, '.bh .cn-card[data-kind="shared"] .cn-state')), 'where the card says why', await textOf(p, '.bh .cn-card[data-kind="shared"] .cn-state'))
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
-    const x = await page(b, kit.url, { mode: 'dark', phone: true })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', phone: true })
     // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
     await tapPlace(x.p, 'bots', { timeout: 20000, again: true })
     ok(await shown(x.p, '[data-setting="phone-bots"][data-tab="connections"]'), 'a phone\'s Bots tab too', await x.p.locator('[data-setting="phone-bots"]').getAttribute('data-tab').catch(() => null))
     ok(x.errors.length === 0, 'a phone: no page errors', x.errors)
     await x.ctx.close()
     // (In German, Verbindungen and its count fit inside its tab, with room at its edge.)
-    const de = await page(b, kit.url, { mode: 'dark', phone: true, store: { 'cc-lang': 'de' } })
+    const de = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', phone: true, store: { 'cc-lang': 'de' } })
     // (Twice: a tab tapped while it shows goes to its top, wherever it was left.)
     await tapPlace(de.p, 'bots', { timeout: 20000, again: true })
     await de.p.locator('[data-setting="phone-bots"] .bh-tabs [data-tab="connections"] .bt-count').waitFor({ timeout: 10000 })

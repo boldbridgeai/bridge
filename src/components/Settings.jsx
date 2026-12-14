@@ -55,7 +55,7 @@ export const SECTIONS = [
     tabs: [{ id: 'meetings', label: tx('Meetings') }, { id: 'dictation', label: tx('Dictation') }, { id: 'ask', label: tx('Ask From Any App'), desktop: true }, { id: 'voice', label: tx('Speech Models') }, { id: 'spoken', label: tx('Spoken Answers') }] },
   { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
   { id: 'studio', label: tx('Studio'), icon: 'signature', hint: tx('Your signatures and initials, and Ask Before Signing') },
-  { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Turned on here, then made and run in Bots, in the sidebar'), beta: true },
+  { id: 'bots', label: tx('Bots'), icon: 'chat', hint: tx('Your bots in Slack, Discord and Teams: made and run in Bots, in the sidebar') },
   { id: 'devices', label: tx('Devices & Access'), icon: 'laptop', hint: tx('Your phone, your other computers, who may see this screen, Share Links, and passing things between them'),
     tabs: [{ id: 'phone', label: tx('Phone') }, { id: 'machines', label: tx('Computers') }, { id: 'remote', label: tx('Remote Access') }, { id: 'sharing', label: tx('Share Links') }, { id: 'passit', label: tx('Pass It') }] },
   { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
@@ -76,13 +76,13 @@ const PHONE = [
 ]
 
 // What opened a section before it moved, and where that is now: General and Appearance are You,
-// Voice & Meetings is Meetings & Voice, the Bots beta's own id is Bots, the config file is About
-// & Updates' (under Advanced), and the Beta Features switches of the features out of beta (3.22.0,
-// 3.23.1) are their own settings.
+// Voice & Meetings is Meetings & Voice, the Bots beta's own id is Bots (and its switch, Bots' own
+// now), the config file is About & Updates' (under Advanced), and the Beta Features switches of the
+// features out of beta (3.22.0, 3.23.1) are their own settings.
 const ALIAS = {
   general: 'you', appearance: 'you', features: 'you', 'voice-meetings': 'meetings-voice', 'slack-bot': 'bots', config: 'config-file',
   'beta-home': 'home', 'beta-routines': 'scheduled-routines', 'beta-meeting-insights': 'meeting-insights', 'beta-dictation-cleanup': 'tidy',
-  'beta-usage-everywhere': 'usage-everywhere', 'beta-assist-answers': 'assist-answers', 'beta-call-video': 'call-video', 'beta-remote-screen': 'remote-screen-on', 'beta-share-links': 'share-links-on',
+  'beta-usage-everywhere': 'usage-everywhere', 'beta-assist-answers': 'assist-answers', 'beta-call-video': 'call-video', 'beta-remote-screen': 'remote-screen-on', 'beta-share-links': 'share-links-on', 'bots-beta': 'bots-on',
 }
 
 // section: where Settings opens. "all" is Settings itself: the list on a phone, You (the first) on a

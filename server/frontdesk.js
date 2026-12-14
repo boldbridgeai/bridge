@@ -657,7 +657,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const fresh = () => ({ questions: new Map(), convs: new Map(), keys: new Set(), next: 1, versions: new Set(), memAsked: new Map(), changes: [], posted: new Map(), writes: new Map() })
   // Changes to it that aren't part of a conversation (its settings, its memory, someone's running
   // context, its record deleted): the latest, for Activity, each with who made it and on which device.
-  const CHANGED = new Set(['settings.changed', 'memory.kept', 'memory.edited', 'memory.deleted', 'memory.widened', 'context.kept', 'context.dropped', 'context.forgotten', 'trace.deleted'])
+  const CHANGED = new Set(['settings.changed', 'hello', 'memory.kept', 'memory.edited', 'memory.deleted', 'memory.widened', 'context.kept', 'context.dropped', 'context.forgotten', 'trace.deleted'])
   function apply(st, e) {
     if (!e.conv && CHANGED.has(e.type)) { st.changes.push(e); if (st.changes.length > 50) st.changes.shift() }
     if (e.type === 'received') {
