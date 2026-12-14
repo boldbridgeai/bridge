@@ -465,8 +465,9 @@ try {
       fs.rmSync(path.join(cache, j.id), { recursive: true, force: true }) // (kept a day for the phone, else)
     })
     // From a phone (a Node phone through the relay, as the phone page asks): what's written first by
-    // AI goes only to providers that phone allowed, each meeting's own (not the first one's alone);
-    // and a zip made for one phone is that phone's.
+    // AI goes only to providers that phone allowed, asked about for every meeting written (by Meeting
+    // notes' setting, as each is written; not the first one's own pick); and a zip made for one phone
+    // is that phone's.
     await part('from a phone: each provider asked, the zip its own', async () => {
       ok(!!(await until(async () => (await api('/relay')).online, 20000)), 'setup: Studio is connected to its relay')
       const ollama = await startLocalModel('meetings-export-zip', 'ollama', [{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B' }])
@@ -480,12 +481,14 @@ try {
       let two = null
       try {
         await api('/providers/ollama', { values: { OLLAMA_HOST: ollama.url } }, 'PUT')
-        await api('/settings', { jobModels: { notes: ['ollama:llama3.2:3b'] } }, 'PATCH')
-        // A's notes on this computer (Ollama); B's once picked to be OpenAI's: written there from now on.
+        // Meeting notes set to OpenAI, which this phone hasn't allowed. A's notes were once written on
+        // this computer (Ollama, picked for it); B's never. What's written first goes by the setting,
+        // for every one of them: OpenAI, so the phone is asked first (not let through by A's pick).
         const A = await made('Phone standup', 2, { said: [['you', 1, 'Standup line.']] })
         const B = await made('Board prep', 1, { said: [['you', 1, 'CONFIDENTIAL-BOARD-NUMBERS for the board.']] })
-        await api(`/meetings/${B.id}/summary`, { model: 'openai:gpt-5' })
-        await until(async () => !(await api(`/meetings/${B.id}`)).summarizing, 30000, 200)
+        await api(`/meetings/${A.id}/summary`, { model: 'ollama:llama3.2:3b' })
+        await until(async () => !(await api(`/meetings/${A.id}`)).summarizing, 30000, 200)
+        ok(JSON.parse(fs.readFileSync(path.join(dirOf(A.id), 'meeting.json'), 'utf8')).summaryModelPick === 'ollama:llama3.2:3b', 'setup: A has Ollama picked for its notes')
         await api('/meetings/bulk', { ids: [A.id, B.id], action: 'folder', folder: 'Team' })
         for (const id of [A.id, B.id]) fs.rmSync(path.join(dirOf(id), 'smart.json'), { force: true })
         one = await pair('Pocket one')
@@ -494,10 +497,12 @@ try {
         const s0 = sent()
         const ex = await ask('POST', '/api/meetings/export', { ids: [A.id, B.id], format: 'md', to: 'phone', parts: { combined: false, videos: false, sound: false } })
         if (ex.status === 200 && ex.json?.id) await ended(ex.json.id)
-        ok(ex.status === 409 && sent() === s0, "an export from a phone of A (on this computer) then B (OpenAI): held for OpenAI's OK before anything is written, B's words not sent", { status: ex.status, json: ex.json, sentToOpenAI: sent() - s0 })
-        const mm = await ask('POST', '/api/meetings/many/smart', { folder: 'Team' })
-        await until(async () => !(await api('/meetings/many/smart?folder=Team')).working, 30000, 200)
-        ok(mm.status === 409 && sent() === s0, "a folder's combined summary from a phone: held the same way", { status: mm.status, json: mm.json, sentToOpenAI: sent() - s0 })
+        await sleep(300)
+        ok(ex.status === 409 && sent() === s0, "an export from a phone of A (picked Ollama once) then B: held for OpenAI's OK before anything is written, B's words not sent", { status: ex.status, json: ex.json, sentToOpenAI: sent() - s0 })
+        const mm = await ask('POST', '/api/meetings/many/smart', { ids: [A.id, B.id] })
+        await until(async () => !(await api(`/meetings/many/smart?ids=${A.id},${B.id}`).catch((e) => e.j || {})).working, 30000, 200)
+        await sleep(300)
+        ok(mm.status === 409 && sent() === s0, 'their combined summary from a phone: held the same way', { status: mm.status, json: mm.json, sentToOpenAI: sent() - s0 })
         // Nothing to write (no summaries in it): made, and only for the phone that asked.
         const mine = await ask('POST', '/api/meetings/export', { ids: [A.id], format: 'md', to: 'phone', parts: { summary: false, combined: false, videos: false, sound: false } })
         const mj = mine.status === 200 && await ended(mine.json.id)
@@ -514,7 +519,7 @@ try {
       } finally {
         one?.close?.()
         two?.close?.()
-        await api('/settings', { jobModels: { notes: ['openai:gpt-5'] } }, 'PATCH')
+        await api('/providers/ollama', null, 'DELETE').catch(() => {})
         await ollama.stop()
       }
     })
