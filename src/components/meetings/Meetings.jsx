@@ -1033,8 +1033,8 @@ export function MeetingPage({ id, onBack }) {
   // Export… (exportall.jsx): it as a zip with everything (its video too) or one document; once it's
   // recorded.
   const saveItems = [
-    !['recording', 'paused'].includes(data.status) && { icon: 'export', label: t('Export…'), title: t('Its summary, transcript, notes, pictures and video, as a zip or one document'), run: () => setDialog('export') },
-    !['recording', 'paused'].includes(data.status) && '-',
+    data && !['recording', 'paused'].includes(data.status) && { icon: 'export', label: t('Export…'), title: t('Its summary, transcript, notes, pictures and video, as a zip or one document'), run: () => setDialog('export') },
+    data && !['recording', 'paused'].includes(data.status) && '-',
     { icon: 'download', label: t('Save as Markdown'), run: save },
     { icon: 'doc', label: t('Save as Word (.docx)'), run: () => exportAs('docx') },
     { icon: 'file', label: t('Save as PDF'), run: () => exportAs('pdf') },

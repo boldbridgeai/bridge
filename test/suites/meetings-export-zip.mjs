@@ -227,6 +227,19 @@ try {
       } else ok(false, 'PDF made', jp)
     })
 
+    // ---------- A model that fails ----------
+    await part('a model that fails', async () => {
+      const L = await made('Budget review', 1, { said: [['you', 2, 'The budget for March.']], summary: '## Summary\n- The March budget.\n', mine: 'LIMIT-FOR-TEST' })
+      const j = await ended((await job({ ids: [L.id] })).id)
+      ok(j?.state === 'done' && /^Budget review: its Smart Summary couldn't be written \(.*usage limit.*\), so its own summary went in\.$/.test(j.notes.join(' ')), 'a model that fails: the zip is made all the same, saying the Smart Summary couldn\'t be written and why, and its own summary went in', j?.notes)
+      if (j?.state === 'done') {
+        const z = await unzip(path.join(notes, j.name))
+        ok(/The March budget\./.test(await docxText(z[`${ymd(L.at)} Budget review/Summary.docx`]?.data || Buffer.alloc(0)).catch(() => '')), 'its own summary is in it', Object.keys(z))
+        fs.rmSync(path.join(notes, j.name))
+      }
+      await api('/meetings/bulk', { ids: [L.id], action: 'archive' })
+    })
+
     // ---------- Smaller videos and the sound ----------
     await part('smaller videos, sound', async () => {
       const before = sha(fs.readFileSync(path.join(dirOf(W1.id), 'video-1.mp4')))
@@ -300,6 +313,7 @@ try {
       const r = await fetch(`${kit.url}/api/meetings/export/${j.id}/file`)
       const buf = Buffer.from(await r.arrayBuffer())
       ok(r.ok && r.headers.get('content-type') === 'application/zip' && buf.subarray(0, 4).toString('latin1') === 'PK\x03\x04' && buf.length === j.bytes, 'and taken from there whole', { status: r.status, size: buf.length })
+      fs.rmSync(path.join(cache, j.id), { recursive: true, force: true }) // (kept a day for the phone, else)
     })
 
     // ---------- zip64 ----------
@@ -322,7 +336,223 @@ try {
         'zip64, as a zip past 4 GB is written: read back whole by JSZip, zip.js and unzip', { methods: m, unzipOk })
     })
   }
-  ok(true, 'the server half ran')
+
+  // ---------- The app ----------
+  // As the server half left them, or fresh (WebKit's run): a model for Meeting notes, and the
+  // workshop in no folder, to be offered one.
+  await api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
+  await api('/settings', { jobModels: { notes: ['openai:gpt-5'] } }, 'PATCH')
+  await api('/meetings/bulk', { ids: WS.map((w) => w.id), action: 'folder', folder: null })
+  for (const f of zipsIn()) fs.rmSync(path.join(notes, f), { force: true })
+  // (One of them without its Smart Summary, and none across them: written first, and said.)
+  fs.rmSync(path.join(dirOf(W3.id), 'smart.json'), { force: true })
+  fs.rmSync(path.join(kit.data, 'meeting-smart'), { recursive: true, force: true })
+  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: noServiceWorker })
+  const home = p.locator('.mt-home')
+  const mrow = (title) => home.locator('.mt-row', { hasText: title }).first()
+  const bar = home.locator('.mt-bulk')
+  const dlg = p.locator('.mt-dialog .mt-x')
+  const settle = (fn, ms = 8000) => until(async () => (await fn()) || null, ms, 100)
+  const said = (re, ms = 60000) => settle(async () => { const x = await dlg.locator('.mt-x-said').innerText().catch(() => ''); return re.test(x) && x }, ms)
+  const total = async () => (await dlg.locator('.mt-x-total b').innerText().catch(() => '')).trim()
+  await part('the bar and the series', async () => {
+    await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
+    await p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
+    await mrow(W3.title).locator('.mt-row-open').click({ button: 'right' })
+    await p.locator('.ctx-menu button', { hasText: /^Select$/ }).click({ timeout: 4000 })
+    await mrow(W1.title).locator('.mt-row-open').click({ modifiers: ['Shift'] })
+    ok(!!(await settle(async () => /^3 meetings selected$/.test(await bar.locator('.mt-bulk-n').innerText().catch(() => '')))), 'three selected, a run with Shift-click')
+    const buttons = (await bar.locator('.mt-bulk-acts button').allInnerTexts()).map((x) => x.trim())
+    ok(buttons.join('|') === 'Export…|Move to a folder|Send to Chief of Staff|' && await bar.locator('.mt-bulk-folder').isVisible(), 'the bar: Export…, Move to a folder (not under ⋯), Send to Chief of Staff and ⋯', buttons)
+    const offer = await bar.locator('.mt-bulk-series').innerText().catch(() => '')
+    ok(/These look like one series: put them in a folder named "Design workshop"\?/.test(offer) && /Make the folder/.test(offer), 'a series offered a folder of its name', offer)
+    await bar.locator('.mt-bulk-more').click()
+    const more = await p.locator('.ctx-menu.mt-bulk-menu button').allInnerTexts()
+    ok(more.includes('New folder from these…') && !more.includes('Move to a folder'), '⋯ has New folder from these…', more)
+    await p.keyboard.press('Escape')
+    await shot(p, `${tag}export-bar`)
+    await bar.locator('.mt-bulk-series-yes').click()
+    const inIt = await settle(async () => (await home.locator('.mt-places button[data-folder="Design workshop"]').count()) > 0 && (await api('/meetings')).meetings.filter((m) => m.folder === 'Design workshop').length === 3)
+    ok(!!inIt, 'Make the folder: the three in "Design workshop", and its tab there')
+  })
+  await part('a folder\'s export', async () => {
+    await home.locator('.mt-places button[data-folder="Design workshop"]').click()
+    await home.locator('.mt-place-export').click({ timeout: 5000 })
+    await dlg.waitFor({ timeout: 8000 })
+    await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+    const head = await p.locator('.mt-dialog > header').innerText()
+    const pkg = await dlg.locator('button[data-pkg][aria-checked="true"]').getAttribute('data-pkg')
+    const fmt = await dlg.locator('button[data-format][aria-checked="true"]').getAttribute('data-format')
+    ok(/^Export Design workshop/.test(head) && pkg === 'zip' && fmt === 'docx', 'the folder\'s tab › Export…: a zip with everything and Word, to start with', { head, pkg, fmt })
+    const rows = await dlg.locator('.mt-x-row').evaluateAll((els) => els.map((e) => [e.dataset.part, e.querySelector('input').checked, e.querySelector('.mt-x-size')?.innerText.trim() || '']))
+    ok(rows.map((r) => r[0]).join() === 'combined,summary,transcript,notes,pictures,videos,smaller,sound' && rows.filter((r) => r[1]).map((r) => r[0]).join() === 'combined,summary,transcript,notes,pictures,videos' && rows.filter((r) => r[0] !== 'smaller').every((r) => /\d+(\.\d+)? (KB|MB|GB)$/.test(r[2])),
+      'each part a tick-box with its size: everything but the sound (and smaller videos) ticked', rows)
+    const smart = await dlg.locator('.mt-x-smart').innerText().catch(() => '')
+    ok(/written first, with gpt-5\./.test(smart), 'what\'s written first by AI, and with which model, said before it starts', smart)
+    const t0 = await total()
+    await dlg.locator('.mt-x-row[data-part="sound"] input').check()
+    const t1 = await settle(async () => { const x = await total(); return x !== t0 && x })
+    await dlg.locator('.mt-x-row[data-part="videos"] input').uncheck()
+    const t2 = await settle(async () => { const x = await total(); return x !== t1 && x })
+    ok(!!t1 && !!t2 && /^About /.test(t0) && !(await dlg.locator('.mt-x-row[data-part="smaller"]').count()), 'the total as the ticks change: more with the sound, less without the videos (and no Smaller videos then)', { t0, t1, t2 })
+    await dlg.locator('.mt-x-row[data-part="videos"] input').check()
+    await dlg.locator('.mt-x-row[data-part="sound"] input').uncheck()
+    await dlg.locator('.mt-x-preview-btn').click()
+    const pv = await settle(async () => { const x = await dlg.locator('.mt-x-preview').innerText().catch(() => ''); return /Contents/.test(x) && WS.every((w) => x.includes(w.title)) && x })
+    ok(!!pv, 'Preview: the combined summary, as it would go in', pv || await dlg.locator('.mt-x-preview').innerText().catch(() => ''))
+    await shot(p, `${tag}export-dialog`)
+    await dlg.locator('.mt-x-preview-btn').click()
+    // Cancel while it's made: nothing left.
+    await dlg.locator('.mt-x-go').click()
+    const going = await settle(async () => { const x = await dlg.locator('.mt-x-job').innerText().catch(() => ''); return /Writing|Adding|Starting/.test(x) && x }, 30000)
+    ok(!!going, 'Save zip: how far it\'s got, by step', going)
+    await shot(p, `${tag}export-progress`)
+    await dlg.locator('.mt-x-job button', { hasText: 'Cancel' }).click()
+    const stopped = await said(/^Stopped\. Nothing was saved\.$/, 5000)
+    const clean = await until(() => !leftovers().length && !zipsIn().length, 10000, 100)
+    ok(!!stopped && !!clean, 'Cancel: stopped at once, nothing saved, and nothing half-written left', { stopped, left: leftovers(), zips: zipsIn() })
+    // And made.
+    await dlg.locator('.mt-x-go').click()
+    const saved = await said(/^Saved to ~?.*\.zip · /, 120000)
+    const name = zipsIn()[0]
+    ok(!!saved && /^Design workshop \(.+\)\.zip$/.test(name || '') && saved.includes(name), 'then made: where it went, named by the folder and its dates', { saved, name })
+    ok(await dlg.locator('.mt-x-said button', { hasText: /Show in (Finder|Explorer|file manager)/ }).isVisible() && await dlg.locator('.mt-x-said button', { hasText: /^Open$/ }).isVisible(), 'with Show in Finder and Open')
+    await shot(p, `${tag}export-saved`)
+    if (name) {
+      const z = await unzip(path.join(notes, name))
+      ok(z['00 Combined summary.docx'] && WS.every((w) => z[`${folderOf(w)}/Summary.docx`]) && z[`${folderOf(W1)}/Screen video.mp4`], 'the zip it made: the combined summary and each meeting\'s folder', Object.keys(z))
+      fs.rmSync(path.join(notes, name))
+    }
+    await p.keyboard.press('Escape')
+  })
+  await part('a folder tab\'s right-click', async () => {
+    await home.locator('.mt-places button[data-folder="Design workshop"]').click({ button: 'right' })
+    const items = await p.locator('.ctx-menu button').allInnerTexts()
+    ok(items.map((x) => x.trim()).join('|') === 'Export…|Rename…', 'right-click a folder\'s tab: Export… and Rename…', items)
+    await p.locator('.ctx-menu button', { hasText: 'Rename…' }).click()
+    const box = p.locator('.mt-dialog input[aria-label="Folder name"]')
+    await box.fill('Design workshop, December')
+    await p.locator('.mt-dialog button[type="submit"]', { hasText: 'Rename' }).click()
+    const renamed = await settle(async () => (await home.locator('.mt-places button[data-folder="Design workshop, December"][aria-selected="true"]').count()) > 0 && (await api('/meetings')).meetings.filter((m) => m.folder === 'Design workshop, December').length === 3)
+    ok(!!renamed, 'Rename…: the tab and every meeting in it, the tab still picked')
+  })
+  await part('one meeting', async () => {
+    // (Without its Smart Summary: written first, as a zip's are.)
+    fs.rmSync(path.join(dirOf(W1.id), 'smart.json'), { force: true })
+    await mrow(W1.title).locator('.mt-row-open').click({ button: 'right' })
+    const items = await p.locator('.ctx-menu button').allInnerTexts()
+    ok(items.includes('Export…'), 'right-click a meeting: Export…', items)
+    await p.locator('.ctx-menu button', { hasText: /^Export…$/ }).click()
+    await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+    const pkg = await dlg.locator('button[data-pkg][aria-checked="true"]').getAttribute('data-pkg')
+    const parts = await dlg.locator('.mt-x-row').evaluateAll((els) => els.map((e) => e.dataset.part))
+    ok(pkg === 'doc' && parts.join() === 'summary,transcript,notes', 'one meeting: one document to start with, and only what a document holds', { pkg, parts })
+    const smartLine = await dlg.locator('.mt-x-smart').innerText().catch(() => '')
+    ok(/^1 meeting has no smart summary yet\. It's written first, with gpt-5\.$/.test(smartLine.trim()), 'its Smart Summary missing: said, with the model, before it starts', smartLine)
+    await dlg.locator('.mt-x-go').click()
+    const saved = await said(/^Saved to .*\.docx/, 90000)
+    const want = `${W1.title} (${W1.at.getDate()} ${MON[W1.at.getMonth()]} ${W1.at.getFullYear()}).docx`
+    ok(!!saved && fs.existsSync(path.join(notes, want)), 'Save as Word: one document, named by the meeting and its day', { saved, want, files: fs.readdirSync(notes) })
+    if (fs.existsSync(path.join(notes, want))) {
+      const text = await docxText(fs.readFileSync(path.join(notes, want)))
+      ok(/Welcome to day one/.test(text) && /Research first\./.test(text) && /To agree the price and the beta date for Design workshop – day 1\./.test(text) && fs.existsSync(path.join(dirOf(W1.id), 'smart.json')), 'its Smart Summary written first and in it, with its notes and transcript', text.slice(0, 400))
+    }
+    await p.keyboard.press('Escape')
+    ok(!errors.length, 'no page errors at a desk', errors)
+  })
+  await ctx.close()
+  // Dark, for a look.
+  await part('dark', async () => {
+    const dark = await page(b, kit.url, { mode: 'dark', theme: 'midnight', store: { 'cc-rail-meetings': true }, before: noServiceWorker })
+    await dark.p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
+    await dark.p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
+    await dark.p.locator('.mt-places button[data-folder="Design workshop, December"]').click()
+    await dark.p.locator('.mt-place-export').click()
+    await dark.p.locator('.mt-dialog .mt-x-parts').waitFor({ timeout: 15000 })
+    await sleep(200)
+    await shot(dark.p, `${tag}export-dialog-dark`)
+    ok(!dark.errors.length, 'no page errors in dark', dark.errors)
+    await dark.ctx.close()
+  })
+
+  // ---------- On a phone ----------
+  ok(!!(await until(async () => (await api('/relay')).online, 20000)), 'Studio is connected to its relay')
+  const origin = new URL(relay.url).origin
+  for (const mode of ['light', 'dark']) {
+    await part(`${mode} phone`, async () => {
+      const pctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, colorScheme: mode })
+      await pctx.addInitScript((look) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: look, theme: 'sky', text: 'm' })) } catch { /* no storage */ } }, mode)
+      await phoneNotes(pctx)
+      await pctx.addInitScript((o) => {
+        if (window === window.top || location.origin !== o) return
+        window.__shared = []
+        Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: (d) => Array.isArray(d?.files) })
+        Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: async (d) => { const f = d.files[0]; const buf = await f.arrayBuffer(); window.__shared.push({ name: f.name, type: f.type, size: buf.byteLength, head: String.fromCharCode(...new Uint8Array(buf.slice(0, 4))) }) } })
+      }, origin)
+      const perrors = []
+      const code = (await api('/relay/pair', {})).pairing.code
+      const pp = await pctx.newPage()
+      pp.on('pageerror', (e) => { if (!browserNotice(e.message)) perrors.push(e.message) })
+      await pp.goto(`${relay.url}/#pair=${code}`, { waitUntil: 'commit' })
+      await pp.locator('#pair-go').click({ timeout: 15000 })
+      const frame = () => pp.frames().find((fr) => fr !== pp.mainFrame() && fr.url().startsWith(relay.url))
+      const opened = await until(() => frame()?.evaluate(() => fetch('/api/version').then((r) => r.ok)), 30000, 200)
+      ok(!!opened, `${mode} phone: paired through the relay`, opened ? undefined : await phoneSaw(pp))
+      if (!opened) { await pctx.close(); return }
+      const phone = (await api('/relay')).devices.filter((d) => d.kind !== 'computer').sort((a, c) => String(a.addedAt).localeCompare(String(c.addedAt))).at(-1)
+      await api(`/relay/devices/${phone.id}/keep`, {})
+      const f = frame()
+      await f.locator('.tabbar button').first().waitFor({ timeout: 15000 })
+      if (await f.locator('.aic-back .aic-yes').waitFor({ timeout: 3000 }).then(() => true, () => false)) await f.locator('.aic-back .aic-yes').click()
+      await f.locator('.tabbar button', { hasText: 'Meetings' }).click({ timeout: 15000 })
+      await f.waitForSelector('.mt-home .mt-row', { timeout: 20000 })
+      const ph = f.locator('.mt-home')
+      await f.locator('.mt-home-more').click()
+      await f.locator('.menu .menu-item', { hasText: 'Select' }).first().click()
+      await ph.locator('.mt-row', { hasText: W2.title }).first().locator('.mt-row-open').click()
+      await ph.locator('.mt-row', { hasText: W3.title }).first().locator('.mt-row-open').click()
+      const pbar = ph.locator('.mt-bulk')
+      ok(!!(await until(async () => (await pbar.locator('.mt-bulk-n').innerText().catch(() => '')) === '2 meetings selected', 5000, 100)), `${mode} phone: two selected`)
+      const bf = await phoneFaults(f, '.mt-home .mt-bulk')
+      ok(!Object.keys(bf).length, `${mode} phone: the bar fits, Move to a folder in it`, bf)
+      await shot(pp, `${tag}export-phone-bar-${mode}`)
+      await pbar.locator('.mt-bulk-export').click()
+      const pd = f.locator('.mt-dialog .mt-x')
+      await pd.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+      const df = await phoneFaults(f, '.mt-dialog')
+      ok(!Object.keys(df).length && /^Share…$/.test((await pd.locator('.mt-x-go').innerText()).trim()), `${mode} phone: the same dialog, fitting the phone, with Share…`, df)
+      await shot(pp, `${tag}export-phone-dialog-${mode}`)
+      if (mode === 'light') {
+        await pd.locator('.mt-x-go').click()
+        const ready = await until(async () => { const s = await f.locator('.so-said').innerText().catch(() => ''); return /^Ready\. Tap Share/.test(s) && s }, 90000, 150)
+        ok(!!ready && /Design workshop.*\.zip/.test(ready), 'phone: the zip is made on the computer, comes to the phone, then waits for a tap', ready || await f.locator('.so-sheet').innerText().catch(() => ''))
+        await shot(pp, `${tag}export-phone-share`)
+        await f.locator('.so-ready button').click().catch(() => {})
+        const got = await until(async () => (await f.evaluate(() => window.__shared))[0], 10000, 150)
+        ok(got?.head === 'PK\u0003\u0004' && /^Design workshop.*\.zip$/.test(got.name) && got.type === 'application/zip', 'and reaches the share sheet as a zip', got)
+        ok(!zipsIn().length, 'nothing left in the notes folder for it')
+        await f.locator('.so-x').click().catch(() => {})
+        // Past 100 MB: asked first, with Save on the computer instead.
+        const vj = path.join(dirOf(W2.id), 'videos.json')
+        const keep = fs.readFileSync(vj, 'utf8')
+        fs.writeFileSync(vj, JSON.stringify(JSON.parse(keep).map((v) => ({ ...v, bytes: 150e6 }))))
+        if (!(await pbar.count())) { await f.locator('.mt-home-more').click(); await f.locator('.menu .menu-item', { hasText: 'Select' }).first().click(); await ph.locator('.mt-row', { hasText: W2.title }).first().locator('.mt-row-open').click() }
+        await pbar.locator('.mt-bulk-export').click()
+        await pd.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+        await pd.locator('.mt-x-go').click()
+        const ask = await until(async () => { const x = await pd.locator('.mt-x-ask').innerText().catch(() => ''); return /This zip is about 150 MB: sending it to the phone may take a while\./.test(x) && x }, 8000, 100)
+        ok(!!ask && await pd.locator('.mt-x-ask button', { hasText: 'Save on the computer' }).isVisible(), 'phone, past 100 MB: asked first, with Save on the computer instead', ask)
+        await shot(pp, `${tag}export-phone-ask`)
+        await pd.locator('.mt-x-ask button', { hasText: 'Save on the computer' }).click()
+        const kept = await until(async () => { const x = await pd.locator('.mt-x-said').innerText().catch(() => ''); return /^Saved on your computer to .*\.zip/.test(x) && x }, 90000, 150)
+        ok(!!kept && zipsIn().length === 1, 'Save on the computer: made there, and it says where', kept)
+        for (const z of zipsIn()) fs.rmSync(path.join(notes, z))
+        fs.writeFileSync(vj, keep)
+      }
+      ok(!perrors.length, `${mode} phone: no page errors`, perrors)
+      await pctx.close()
+    })
+  }
 } finally {
   await b.close()
   await kit?.stop()

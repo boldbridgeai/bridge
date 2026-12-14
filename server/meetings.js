@@ -4990,7 +4990,7 @@ export function exported(id, format) {
 }
 
 // ---------- Several meetings, together ----------
-// Selected in the list (src/components/meetings/several.jsx): one document of them all, in the order
+// Selected in the list (src/components/meetings/exportall.jsx, several.jsx): one document of them all, in the order
 // they happened, to share as Word, PDF or Markdown or open in Studio, or one file for an agent (Chief
 // of Staff, when there are too many to mention one by one). It opens with its title and a contents
 // list, then each meeting as its own export has it (exportOf), its headings a level down under its

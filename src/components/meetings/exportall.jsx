@@ -67,8 +67,12 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   const stop = useRef(null) // one document's
   const poll = useRef(null)
   const zipJob = useRef(null)
+  const askRef = useRef(null)
+  // What goes in and how big (asked again once a zip is made: the Smart Summaries it wrote are there).
+  const look = () => api('/meetings/export/plan', { method: 'POST', body: which }).then((p) => { if (live.current) setPlan(p) }, (e) => live.current && setErr(e.message))
+  useEffect(() => { if (asking) askRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [asking])
   useEffect(() => {
-    api('/meetings/export/plan', { method: 'POST', body: which }).then((p) => { if (live.current) { setPlan(p); if (p.meetings.length > 1 && !folder && items.length < 2) setPkg('zip') } }, (e) => live.current && setErr(e.message))
+    look()
     return () => {
       live.current = false
       clearInterval(poll.current)
@@ -128,6 +132,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   const ended = (j) => {
     if (j.state === 'cancelled') { setSaid({ text: t('Stopped. Nothing was saved.') }); return }
     if (j.state === 'failed') { setSaid({ error: true, text: j.error || t("The zip couldn't be made.") }); return }
+    look()
     if (j.to === 'phone') { setShare({ zip: { ...j, notes: [...(j.lost ? [j.lost === 1 ? t("A picture couldn't be added, so it isn't in the documents.") : t("{n} pictures couldn't be added, so they aren't in the documents.", { n: j.lost })] : []), ...(j.notes || [])] } }); return }
     const act = (what) => () => api(`/meetings/export/${j.id}/${what}`, { method: 'POST' }).catch((e) => setSaid((s) => ({ ...s, error: true, text: e.message })))
     const lost = j.lost === 1 ? t("A picture couldn't be added, so it isn't in the documents.") : j.lost > 1 ? t("{n} pictures couldn't be added, so they aren't in the documents.", { n: j.lost }) : null
@@ -146,6 +151,32 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   // ---------- One document, made here (as Export… made it before) ----------
   const progress = (p) => { if (live.current) setJob((j) => (j?.kind === 'doc' ? { ...j, ...p } : j)) }
   const docIds = () => ms.map((m) => m.id)
+  // The Smart Summaries missing written first, and the one across them (server/meetsmart.js: POST
+  // /meetings/:id/smart, or /meetings/many/smart for several, which writes each one's first), as the
+  // zip has them: how far it's got, Stop with Cancel, and what couldn't be written, said (its own
+  // summary goes in instead). -> what to say about it afterwards.
+  const smartFirst = async (signal, onStep) => {
+    if (!plan.smart.model || !((parts.summary && smartMissing > 0) || across)) return []
+    const one = ms.length === 1
+    const q = folder ? { folder } : { ids: docIds() }
+    const base = one ? `/meetings/${encodeURIComponent(ms[0].id)}/smart` : '/meetings/many/smart'
+    const query = one ? '' : `?${folder ? `folder=${encodeURIComponent(folder)}` : `ids=${docIds().map(encodeURIComponent).join(',')}`}`
+    const stopIt = () => api(`${base}/stop`, { method: 'POST', body: one ? {} : q }).catch(() => {})
+    onStep({ step: 'smart', i: 1, n: one ? 1 : Math.max(1, smartMissing) })
+    await api(base, { method: 'POST', body: one ? {} : q })
+    for (let tries = 0; ; tries++) {
+      if (signal.aborted) { stopIt(); throw Object.assign(new Error('Stopped'), { name: 'AbortError' }) }
+      await new Promise((r) => setTimeout(r, 500))
+      try { await api(`${base}${query}`); return [] } catch (e) {
+        if (e.status !== 404) return [t("The smart summary couldn't be written ({error}), so each meeting's own summary went in.", { error: e.message })]
+        const w = e.data?.working
+        const failed = e.data?.failed?.message || e.data?.error?.message
+        if (w) onStep(w.step === 'writing' ? { step: 'combined' } : { step: 'smart', i: Math.min((w.done || 0) + 1, w.of || 1), n: w.of || 1 })
+        else if (failed) return [t("The smart summary couldn't be written ({error}), so each meeting's own summary went in.", { error: failed })]
+        else if (tries > 6) return []
+      }
+    }
+  }
   const saveDoc = async (what) => {
     const ctl = new AbortController()
     stop.current = ctl
@@ -166,6 +197,9 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
         setSaid({ text: r.pictures ? `${at} ${r.pictures === 1 ? t('Its picture is in a folder beside it.') : t('Its {n} pictures are in a folder beside it.', { n: r.pictures })}` : at, acts: here ? [reveal('md')] : [] })
         return
       }
+      const notes = await smartFirst(ctl.signal, progress)
+      if (notes.length) setSaid({ text: notes.join(' ') })
+      progress({ step: 'reading' })
       const r = await makeExportMany(list, what === 'studio' ? 'docx' : what, { signal: ctl.signal, onProgress: progress, dialog: dialogOpts })
       if (what === 'studio') {
         progress({ step: 'saving' })
@@ -181,7 +215,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
       }
       progress({ step: 'saving' })
       const k = await keepExportMany(list, what, r.data, { dialog: dialogOpts })
-      setSaid({ text: [leftOut(r), here ? t('Saved to {path}', { path: tilde(k.file) }) : t('Saved on your computer to {path}', { path: tilde(k.file) })].filter(Boolean).join(' '), error: !!r.lost, acts: here ? [reveal(what)] : [] })
+      setSaid({ text: [leftOut(r), here ? t('Saved to {path}', { path: tilde(k.file) }) : t('Saved on your computer to {path}', { path: tilde(k.file) })].filter(Boolean).join(' '), error: !!r.lost, acts: here ? [reveal(what)] : [], notes })
     } catch (e) {
       if (!live.current) return
       const pdf = what === 'pdf'
@@ -202,8 +236,10 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
     const make = format === 'md'
       ? async () => new TextEncoder().encode((await api('/meetings/many/markdown', { method: 'POST', body: { ids: list, dialog: true, ...dialogOpts } })).text)
       : async (signal) => {
+        const said1 = live.current && ((p) => setMade(p.step === 'smart' || p.step === 'combined' ? zipWords(p) : docWords(format, { done: 0, total: list.length, ...p })))
+        const notes = await smartFirst(signal, (p) => said1 && said1(p))
         const r = await makeExportMany(list, format, { signal, dialog: dialogOpts, onProgress: (p) => live.current && setMade(docWords(format, p)) })
-        return { data: r.data, note: leftOut(r) || null }
+        return { data: r.data, note: [leftOut(r), ...notes].filter(Boolean).join(' ') || null }
       }
     setShare({ doc: { key: format, icon: FORMATS.find((x) => x.f === format).icon, label: name, sub: t('About {size}', { size: size(total) }), size: 0, item: { what: 'meeting', name, type: TYPES[format], make, ...(format === 'md' ? {} : { keep: async () => (await keepExportMany(list, format, (await makeExportMany(list, format, { dialog: dialogOpts })).data, { dialog: dialogOpts })).url }) } } })
   }
@@ -224,7 +260,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   }
 
   // How far it's got, in words.
-  const docWords = (what, j) => (j.step === 'reading' ? (j.total === 1 ? t('Reading the meeting…') : t('Reading {n} meetings…', { n: j.total }))
+  const docWords = (what, j) => (j.step === 'smart' || j.step === 'combined' ? zipWords(j) : j.step === 'reading' ? (j.total === 1 ? t('Reading the meeting…') : t('Reading {n} meetings…', { n: j.total }))
     : j.step === 'meeting' ? t('Meeting {i} of {n}: {title}', { i: j.done + 1, n: j.total, title: ms[j.done]?.title || '' })
       : j.step === 'writing' ? (what === 'pdf' ? t('Writing the PDF…') : t('Writing the Word file…'))
         : t('Saving…'))
@@ -237,7 +273,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
               : j.step === 'sound' ? t('Adding sound {i} of {n}', { i: j.i, n: j.n })
                 : j.step === 'saving' ? t('Finishing the zip…') : t('Starting…'))
   const pct = (j) => (j.kind === 'zip' ? Math.round((j.p || 0) * 100)
-    : j.step === 'reading' ? 4 : j.step === 'meeting' ? Math.round(((j.done + 0.5) / (j.total + 1)) * 100) : j.step === 'writing' ? Math.round((j.total / (j.total + 1)) * 100) : 100)
+    : j.step === 'smart' || j.step === 'combined' ? 3 : j.step === 'reading' ? 4 : j.step === 'meeting' ? Math.round(((j.done + 0.5) / (j.total + 1)) * 100) : j.step === 'writing' ? Math.round((j.total / (j.total + 1)) * 100) : 100)
 
   const label = (k) => ({
     combined: [t('Combined summary'), t('Across all {n} meetings, at the top', { n })],
@@ -295,7 +331,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
           <div className="mt-x-parts" role="group" aria-label={t('What goes in')}>
             {shown.map((k) => {
               const [what, sub] = label(k)
-              return (
+              return [
                 <div key={k} className={`mt-x-row${parts[k] ? ' on' : ''}`} data-part={k}>
                   <label className="mt-x-tick">
                     <input type="checkbox" checked={!!parts[k]} disabled={busy} onChange={(e) => pick(k, e.target.checked)} />
@@ -304,38 +340,46 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
                   </label>
                   {k === 'combined' && <button type="button" className="link-btn small mt-x-preview-btn" aria-expanded={!!preview} onClick={togglePreview}>{preview ? t('Hide') : t('Preview')}</button>}
                   <span className="mt-x-size muted small">{size(bytesOf(k))}</span>
-                </div>
-              )
+                </div>,
+                // The combined summary, as it would go in, under its row.
+                k === 'combined' && preview && (
+                  <div key="preview" className="mt-x-preview" aria-label={t('Combined summary')}>
+                    {preview === 'loading' ? <p className="muted small">{t('Putting it together…')}</p>
+                      : preview.error ? <p className="error-text small">{preview.error}</p>
+                        : <>
+                          <p className="muted small mt-x-preview-note">{preview.smart ? (preview.write ? t("Written by AI across these meetings. One of them has changed since, so it's written again when you save.") : t('Written by AI across these meetings.')) : preview.write ? t("Not written yet: AI writes it when you save. Until then, here's each meeting's summary together, as it would go in without it.") : t("Each meeting's summary together.")}</p>
+                          <div className="mt-x-preview-body" dangerouslySetInnerHTML={{ __html: markdownHtml(preview.markdown) }} />
+                        </>}
+                  </div>
+                ),
+                // Smaller videos in the zip, under the videos: Reduce Size's way, on copies.
+                k === 'videos' && shrinkable && parts.videos && (
+                  <div key="smaller" className="mt-x-row mt-x-sub" data-part="smaller">
+                    <label className="mt-x-tick">
+                      <input type="checkbox" checked={smaller} disabled={busy} onChange={(e) => setSmaller(e.target.checked)} />
+                      <Icon name="shrink" size={14} className="mt-x-icon" />
+                      <span className="mt-x-what"><span className="mt-x-name">{t('Smaller videos in the zip')}</span><span className="muted small">{t('About {after} instead of {now}. Made on your computer as copies; the videos you have stay as they are.', { after: size(sum(ms, (m) => m.videos.smaller)), now: size(sum(ms, (m) => m.videos.bytes)) })}</span></span>
+                    </label>
+                  </div>
+                ),
+              ]
             })}
-            {preview && (
-              <div className="mt-x-preview" aria-label={t('Combined summary')}>
-                {preview === 'loading' ? <p className="muted small">{t('Putting it together…')}</p>
-                  : preview.error ? <p className="error-text small">{preview.error}</p>
-                    : <>
-                      <p className="muted small mt-x-preview-note">{preview.smart ? (preview.write ? t("Written by AI across these meetings. One of them has changed since, so it's written again when you save.") : t('Written by AI across these meetings.')) : preview.write ? t("Not written yet: AI writes it when you save. Until then, here's each meeting's summary together, as it would go in without it.") : t("Each meeting's summary together.")}</p>
-                      <div className="mt-x-preview-body" dangerouslySetInnerHTML={{ __html: markdownHtml(preview.markdown) }} />
-                    </>}
-              </div>
-            )}
-            {shrinkable && parts.videos && (
-              <div className="mt-x-row mt-x-sub" data-part="smaller">
-                <label className="mt-x-tick">
-                  <input type="checkbox" checked={smaller} disabled={busy} onChange={(e) => setSmaller(e.target.checked)} />
-                  <Icon name="shrink" size={14} className="mt-x-icon" />
-                  <span className="mt-x-what"><span className="mt-x-name">{t('Smaller videos in the zip')}</span><span className="muted small">{t('About {after} instead of {now}. Made on your computer as copies; the videos you have stay as they are.', { after: size(sum(ms, (m) => m.videos.smaller)), now: size(sum(ms, (m) => m.videos.bytes)) })}</span></span>
-                </label>
-              </div>
-            )}
           </div>
           {smartFor && <p className={`small mt-x-smart${model ? '' : ' mt-x-warn'}`} role="note"><Icon name="wand" size={12} /> <span>{smartFor}</span></p>}
           {tooMany && <p className="error-text small" role="alert">{t('Up to {max} meetings go in one document, and {n} are selected. Make a zip instead, or export them in two goes.', { max: plan.oneMany, n })}</p>}
           {noRoom && <p className="error-text small" role="alert">{t("There isn't room on your computer's disk for it: about {size} with 1 GB kept free for recordings, and {free} is free. Leave the videos out, or free some space.", { size: size(total), free: size(plan.free) })}</p>}
           {!ticked.length && <p className="muted small">{t('Tick what goes in.')}</p>}
           <p className="mt-x-total small"><b>{t('About {size}', { size: size(total) })}</b> <span className="muted">· {pkg === 'zip' ? `${stem}.zip` : `${stem}.${format}`}</span></p>
-          <p className="muted small mt-x-where"><Icon name="folder" size={11} /> <span>{where}</span></p>
+          <p className="muted small mt-x-where"><Icon name={phone ? 'laptop' : 'folder'} size={11} /> <span>{where}</span></p>
         </>}
+        {plan && pkg === 'doc' && format === 'docx' && studioHere && (
+          <div className="mt-x-studio">
+            <button type="button" className="btn small" data-format="studio" disabled={!ready} onClick={() => saveDoc('studio')}><Icon name={job?.what === 'studio' ? 'refresh' : 'layers'} size={12} className={job?.what === 'studio' ? 'spin' : ''} /> {t('Open in Studio')}</button>
+            <span className="muted small">{t('As a Word document in Studio, to edit, with every version kept.')}</span>
+          </div>
+        )}
         {asking && (
-          <div className="mt-x-ask" role="alert">
+          <div className="mt-x-ask" role="alert" ref={askRef}>
             <p className="small"><Icon name="alert" size={13} /> {t('This zip is about {size}: sending it to the phone may take a while.', { size: size(total) })}</p>
             <div className="mt-dialog-acts">
               <button type="button" className="btn small" onClick={() => startZip('computer')}><Icon name="laptop" size={12} /> {t('Save on the computer')}</button>
@@ -360,7 +404,6 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
           </div>
         )}
         <div className="mt-dialog-acts mt-x-acts">
-          {pkg === 'doc' && format === 'docx' && studioHere && !phone && <button type="button" className="ghost-btn mt-x-studio" data-format="studio" disabled={!ready} onClick={() => saveDoc('studio')} title={t('As a Word document in Studio, to edit, with every version kept.')}><Icon name="layers" size={12} /> {t('Open in Studio')}</button>}
           <span className="mt-grow" />
           <button type="button" className="ghost-btn" onClick={close}>{said && !job ? t('Close') : t('Cancel')}</button>
           <button type="button" className="btn small primary mt-x-go" disabled={!ready || asking} onClick={go}>

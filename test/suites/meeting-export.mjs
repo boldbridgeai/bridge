@@ -80,7 +80,7 @@ try {
   await row.click({ button: 'right' })
   await p.waitForSelector('.ctx-menu', { timeout: 4000 }).catch(() => {})
   const items = await p.locator('.ctx-menu button').allInnerTexts()
-  ok(['Save as Markdown', 'Save as Word (.docx)', 'Save as PDF'].every((x) => items.includes(x)), 'right-click a meeting: Save as Markdown, Word (.docx) or PDF', items)
+  ok(['Export…', 'Save as Markdown', 'Save as Word (.docx)', 'Save as PDF'].every((x) => items.includes(x)), 'right-click a meeting: Export…, and Save as Markdown, Word (.docx) or PDF', items)
   await shot(p, `${tag}export-menu`)
 
   // ---------- Word ----------
@@ -144,7 +144,7 @@ try {
   await p.waitForSelector('button[aria-label="More actions"]', { timeout: 10000 }).catch(() => {})
   await p.locator('button[aria-label="More actions"]').click()
   const more = await p.locator('.menu .menu-item').allInnerTexts()
-  ok(['Save as Markdown', 'Save as Word (.docx)', 'Save as PDF'].every((x) => more.some((y) => y.trim() === x)), 'the open meeting\'s ⋯ menu offers the same', more)
+  ok(['Export…', 'Save as Markdown', 'Save as Word (.docx)', 'Save as PDF'].every((x) => more.some((y) => y.trim() === x)), 'the open meeting\'s ⋯ menu offers the same', more)
   await watch()
   const t1 = Date.now()
   await p.locator('.menu .menu-item', { hasText: 'Save as PDF' }).click()
@@ -196,7 +196,7 @@ try {
   const dlMenu = p.locator('.pane-head .mt-hb .menu .menu-item')
   await dlButton.click({ timeout: 10000 })
   const offered = (await dlMenu.allInnerTexts().catch(() => [])).map((x) => x.trim())
-  ok(offered.join('|') === 'Save as Markdown|Save as Word (.docx)|Save as PDF|Save the transcript as text (.txt)|Save the transcript as Markdown (.md)|Save as subtitles (.srt)|Save as subtitles (.vtt)', "the open meeting's download button offers Markdown, Word (.docx) and PDF, and the transcript as text or subtitles, as ⋯ does", offered)
+  ok(offered.join('|') === 'Export…|Save as Markdown|Save as Word (.docx)|Save as PDF|Save the transcript as text (.txt)|Save the transcript as Markdown (.md)|Save as subtitles (.srt)|Save as subtitles (.vtt)', "the open meeting's download button offers Export… (the export dialog: meetings-export-zip), Markdown, Word (.docx) and PDF, and the transcript as text or subtitles, as ⋯ does", offered)
   await shot(p, `${tag}export-download-menu`)
   const wordBefore = docx && fs.existsSync(docx) ? fs.statSync(docx).mtimeMs : 0
   const madeWord = p.waitForResponse((r) => r.request().method() === 'POST' && /\/export\?format=docx(&|$)/.test(r.url()), { timeout: 60000 }).catch(() => null)

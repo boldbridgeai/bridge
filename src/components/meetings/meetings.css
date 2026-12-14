@@ -1236,9 +1236,11 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-bulk-x { min-height: 44px; padding: 0 12px; }
 .app.narrow .mt-view .mt-bulk-acts { order: 2; flex: 1 0 100%; }
 .app.narrow .mt-view .mt-bulk-acts .btn.small { min-height: 44px; flex: 1 1 auto; justify-content: center; font-size: 13px; }
-.app.narrow .mt-view .mt-bulk-acts :is(.mt-bulk-more, .mt-bulk-chief) { flex: none; width: 44px; padding: 0; }
+.app.narrow .mt-view .mt-bulk-acts .mt-bulk-more { flex: none; width: 44px; padding: 0; }
+/* (Send to Chief of Staff by its icon, as ⋯ is, so Export… and Move to a folder have the room.) */
+.app.narrow .mt-view .mt-bulk-acts .btn.small:is(.mt-bulk-more, .mt-bulk-chief) { flex: none; width: 44px; padding: 0; }
 .app.narrow .mt-view .mt-bulk-acts .mt-bulk-chief .mt-bulk-word { display: none; }
-.app.narrow .mt-view .mt-bulk-series { min-height: 40px; }
+.app.narrow .mt-view .mt-bulk-series { order: 3; min-height: 40px; }
 .app.narrow .mt-view .mt-bulk-series .link-btn, .app.narrow .mt-view .mt-bulk-series .ghost-btn { min-height: 40px; min-width: 40px; }
 .app.narrow .mt-view .mt-pickbar .link-btn { min-height: 40px; }
 .app.narrow .call-prompt { top: calc(52px + var(--safe-top, 0px) + 8px); width: auto; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); max-width: none; transform: none; animation: none; }
@@ -1300,6 +1302,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-x-ask p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
 .mt-x-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .mt-x-notes { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; }
+.mt-x-studio { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: -4px; }
 .mt-x-acts { align-items: center; flex-wrap: wrap; }
 .mt-x-acts .mt-grow { flex: 1 1 auto; }
 @media (max-width: 899px) {
@@ -1307,13 +1310,18 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .mt-x-pick-label { width: auto; flex-basis: 100%; }
   .mt-x-seg { display: flex; width: 100%; }
   .mt-x-seg button { flex: 1 1 0; justify-content: center; min-height: 40px; }
-  .mt-x-row { min-height: 44px; }
+  .mt-x-row { min-height: 44px; align-items: stretch; }
+  .mt-x-tick { min-height: 44px; }
+  .mt-x-size { align-self: center; }
+  .mt-x-preview-btn { align-self: center; min-height: 40px; padding: 0 4px; }
   .mt-x-tick input { width: 18px; height: 18px; }
   .mt-x-list li span.muted { display: block; margin: 0; white-space: normal; }
   .mt-x-preview { margin-left: 0; }
+  .mt-x-studio .btn.small { min-height: 44px; }
   .mt-x-acts .mt-grow { display: none; }
   .mt-x-acts > button { flex: 1 1 0; min-height: 44px; }
-  .mt-x-ask .mt-dialog-acts > button { flex: 1 1 0; min-height: 44px; }
+  .mt-x-ask .mt-dialog-acts { flex-direction: column-reverse; }
+  .mt-x-ask .mt-dialog-acts > button { min-height: 44px; }
 }
 /* The bar's offer of a folder for a series. */
 .mt-bulk-series { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; flex-basis: 100%; margin: 2px 0 0; padding: 6px 2px 0; border-top: 1px solid var(--line); color: var(--ink-2); }

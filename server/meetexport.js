@@ -123,13 +123,13 @@ export function safe(s, fallback = 'Meeting', most = 80) {
   const cut = v.slice(0, most)
   return (cut.replace(/\s+\S*$/, '') || cut).replace(/[.\s-]+$/, '') || fallback
 }
-// Its topic: the folder it was asked for, the folder they're all in, one meeting's own name, the
+// Its topic: the folder it was asked for, one meeting's own name, the folder they're all in, the
 // name a series shares (shared/meetseries.js), else Meetings.
 export function topicOf(ms, folder = null) {
   if (folder) return folder
+  if (ms.length === 1) return ms[0].title
   const fs1 = [...new Set(ms.map((m) => m.folder || ''))]
   if (fs1.length === 1 && fs1[0]) return fs1[0]
-  if (ms.length === 1) return ms[0].title
   return seriesOf(ms)?.name || 'Meetings'
 }
 // "Design workshop (8–10 Dec 2026)": the zip's name, and the one document's.

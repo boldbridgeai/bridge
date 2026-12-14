@@ -167,6 +167,14 @@ meeting records, with the meeting's sound. It goes only to Bridge AI on your com
 which keeps it in that meeting's folder (`video-1.mp4`, or `.webm`); it's never sent anywhere else,
 and it goes with the meeting when that's deleted, or on its own with Delete video.
 
+Export… (Meetings, when you ask) writes the meetings you pick, or a folder's, into one zip or one
+document in your notes folder, on your computer: their summaries, transcripts, notes, pictures, and,
+if you tick them, their videos and sound. Smart Summaries a meeting doesn't have yet are written first
+by your model for meeting notes, which sees what a summary always does (the transcript, the summary
+and your notes); the dialog says which model before anything is sent, and nothing else leaves the
+computer. Made from a phone, the zip is kept in Bridge AI's cache on the computer until the phone has
+taken it through your relay, and goes after a day; only a phone you've kept in Bridge AI can take it.
+
 Bring In From Granola (Meetings › ⋯, only when you sign in and press Bring In) reads your Granola
 history from Granola's MCP server (`https://mcp.granola.ai/mcp`), as the Granola account you sign in
 with in your browser lets it: the list of your meetings, and for each its title, when it was, who

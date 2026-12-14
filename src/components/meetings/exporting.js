@@ -121,7 +121,7 @@ export async function makeExport(id, format) {
   return { data, name: `${r.name}.${format}`, type: TYPES[format], lost, pictured, rev: r.rev }
 }
 
-// Several meetings as one document (meetings.js exportMany; several.jsx asks for it): its title and
+// Several meetings as one document (meetings.js exportMany; exportall.jsx asks for it): its title and
 // contents, then each meeting in the order they happened, on a page of its own, as its own export
 // has it. Made, here, and kept nowhere yet, as makeExport's. onProgress({ done, total, step }):
 // 'reading' (asking the computer), 'meeting' (done of total made, with their pictures), 'writing'
