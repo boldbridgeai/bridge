@@ -99,7 +99,8 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   const noRoom = pkg === 'zip' && plan?.free != null && total + plan.keep > plan.free
   const busy = !!job
   const ready = !!plan && !busy && ticked.length > 0 && !tooMany && !noRoom
-  const smartMissing = plan?.smart.on && parts.summary ? plan.smart.missing : 0
+  const smartMissing = plan && parts.summary ? plan.smart.missing : 0
+  const across = !!plan?.combined?.write && parts.combined && shown.includes('combined')
   const stem = plan ? plan.name.replace(/\.zip$/i, '') : ''
   const pick = (k, v) => setParts((p) => ({ ...p, [k]: v }))
   const dialogOpts = { ...(folder ? { folder } : {}), parts: { ...parts, pictures: false, videos: false, sound: false } }
@@ -127,9 +128,10 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
   const ended = (j) => {
     if (j.state === 'cancelled') { setSaid({ text: t('Stopped. Nothing was saved.') }); return }
     if (j.state === 'failed') { setSaid({ error: true, text: j.error || t("The zip couldn't be made.") }); return }
-    if (j.to === 'phone') { setShare({ zip: j }); return }
+    if (j.to === 'phone') { setShare({ zip: { ...j, notes: [...(j.lost ? [j.lost === 1 ? t("A picture couldn't be added, so it isn't in the documents.") : t("{n} pictures couldn't be added, so they aren't in the documents.", { n: j.lost })] : []), ...(j.notes || [])] } }); return }
     const act = (what) => () => api(`/meetings/export/${j.id}/${what}`, { method: 'POST' }).catch((e) => setSaid((s) => ({ ...s, error: true, text: e.message })))
-    setSaid({ text: `${here ? t('Saved to {path}', { path: j.file }) : t('Saved on your computer to {path}', { path: j.file })} · ${size(j.bytes)}`, acts: here ? [{ label: revealLabel(), run: act('reveal') }, { label: t('Open'), run: act('open') }] : [], notes: j.notes })
+    const lost = j.lost === 1 ? t("A picture couldn't be added, so it isn't in the documents.") : j.lost > 1 ? t("{n} pictures couldn't be added, so they aren't in the documents.", { n: j.lost }) : null
+    setSaid({ text: `${here ? t('Saved to {path}', { path: j.file }) : t('Saved on your computer to {path}', { path: j.file })} · ${size(j.bytes)}`, acts: here ? [{ label: revealLabel(), run: act('reveal') }, { label: t('Open'), run: act('open') }] : [], notes: [...(lost ? [lost] : []), ...(j.notes || [])] })
   }
   // Cancel: it stops on the computer now, and what was written there goes.
   const cancelZip = () => {
@@ -239,7 +241,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
 
   const label = (k) => ({
     combined: [t('Combined summary'), t('Across all {n} meetings, at the top', { n })],
-    summary: [plan?.smart.on ? t('Smart summary') : t('Summary'), n === 1 ? null : t('One for each meeting')],
+    summary: [t('Smart summary'), n === 1 ? null : t('One for each meeting')],
     transcript: [t('Transcript'), t('With screenshots where they were taken')],
     notes: [t('Your notes'), null],
     pictures: [t('Screenshots and pictures as files'), (() => { const p = sum(ms, (m) => m.screenshots.n + m.pictures.n); return p === 1 ? t('{n} picture', { n: p }) : t('{n} pictures', { n: p }) })()],
@@ -247,9 +249,12 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
     sound: [t('Sound'), t('The recording, as one file for each meeting')],
   }[k])
   const title = folder ? t('Export {folder}', { folder }) : n === 1 ? t('Export {title}', { title: ms[0]?.title || items[0]?.title || t('Meeting') }) : t('Export {n} meetings', { n })
-  const smartFor = smartMissing > 0 && (plan.smart.model
-    ? (smartMissing === 1 ? t("1 meeting has no smart summary yet. It's written first, with {model}.", { model: plan.smart.model.name }) : t("{n} meetings have no smart summary yet. They're written first, with {model}.", { n: smartMissing, model: plan.smart.model.name }))
-    : (smartMissing === 1 ? t("1 meeting has no smart summary, and none can be written now ({why}). Its own summary goes in instead.", { why: plan.smart.why || t('no model to write it with') }) : t("{n} meetings have no smart summary, and none can be written now ({why}). Their own summaries go in instead.", { n: smartMissing, why: plan.smart.why || t('no model to write them with') })))
+  // The Smart Summaries written first, and with which model; or that none can be, and what goes in.
+  const model = plan?.smart.model?.name
+  const smartFor = (smartMissing > 0 || across) && (model
+    ? [smartMissing === 1 ? t("1 meeting has no smart summary yet. It's written first, with {model}.", { model }) : smartMissing > 1 ? t("{n} meetings have no smart summary yet. They're written first, with {model}.", { n: smartMissing, model }) : null,
+      across ? (smartMissing ? t('Then the combined summary across them.') : t('The combined summary is written first, with {model}.', { model })) : null].filter(Boolean).join(' ')
+    : t("No smart summary can be written now: there's no model for meeting notes. Each meeting's own summary goes in instead."))
   const where = phone ? t('Made on your computer, then sent to this phone') : here ? tilde(plan?.where) : t('On your computer, in {path}', { path: tilde(plan?.where) })
 
   if (share?.zip) {
@@ -307,7 +312,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
                 {preview === 'loading' ? <p className="muted small">{t('Putting it together…')}</p>
                   : preview.error ? <p className="error-text small">{preview.error}</p>
                     : <>
-                      <p className="muted small mt-x-preview-note">{preview.smart ? t('Written by AI across these meetings.') : preview.write ? t("Not written yet: AI writes it when you save. Until then, here's each meeting's summary together, as it would go in without it.") : t("Each meeting's summary together.")}</p>
+                      <p className="muted small mt-x-preview-note">{preview.smart ? (preview.write ? t("Written by AI across these meetings. One of them has changed since, so it's written again when you save.") : t('Written by AI across these meetings.')) : preview.write ? t("Not written yet: AI writes it when you save. Until then, here's each meeting's summary together, as it would go in without it.") : t("Each meeting's summary together.")}</p>
                       <div className="mt-x-preview-body" dangerouslySetInnerHTML={{ __html: markdownHtml(preview.markdown) }} />
                     </>}
               </div>
@@ -322,7 +327,7 @@ export default function ExportDialog({ items = [], folder = null, onClose }) {
               </div>
             )}
           </div>
-          {smartFor && <p className={`small mt-x-smart${plan.smart.model ? ' muted' : ''}`} role="note"><Icon name="wand" size={12} /> <span>{smartFor}</span></p>}
+          {smartFor && <p className={`small mt-x-smart${model ? '' : ' mt-x-warn'}`} role="note"><Icon name="wand" size={12} /> <span>{smartFor}</span></p>}
           {tooMany && <p className="error-text small" role="alert">{t('Up to {max} meetings go in one document, and {n} are selected. Make a zip instead, or export them in two goes.', { max: plan.oneMany, n })}</p>}
           {noRoom && <p className="error-text small" role="alert">{t("There isn't room on your computer's disk for it: about {size} with 1 GB kept free for recordings, and {free} is free. Leave the videos out, or free some space.", { size: size(total), free: size(plan.free) })}</p>}
           {!ticked.length && <p className="muted small">{t('Tick what goes in.')}</p>}

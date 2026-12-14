@@ -8,9 +8,10 @@ import { t, tx, locale, tn } from '../../i18n/index.js'
 import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../layout.jsx'
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
-import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, chiefSaid } from './actions.jsx'
+import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, FolderRename, chiefSaid } from './actions.jsx'
 import { exportAndSay, saveTranscript, freshen } from './exporting.js'
 import ShareMeeting from './share.jsx'
+import ExportDialog from './exportall.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
 import { AskPanel, md } from './ask.jsx'
@@ -326,12 +327,21 @@ export function MeetingsHome({ onOpen }) {
   const [nextNotes, setNextNotes] = useState(false)
   const narrow = useMedia('(max-width: 560px)') // a phone: the search box's shorter hint fits
   const touch = useMedia('(pointer: coarse)') // nothing to drop a file from
-  // Which meetings: every one that isn't archived, one folder's, or the archived ones.
+  // Which meetings: every one that isn't archived, one folder's, or the archived ones. A folder's
+  // tab: Export… (all its meetings: exportall.jsx) beside it once it's picked, and on a right-click
+  // Export… and Rename…; on a phone, both under ⋯.
   const [place, setPlace] = useState('') // '' | a folder's name | ':archived'
+  const [folderDo, setFolderDo] = useState(null) // { kind: 'export' | 'rename', folder }
+  const [folderMenu, setFolderMenu] = useState(null) // where a folder tab's menu opens: { x, y, folder }
   const all = data?.meetings || []
   const folders = foldersOf(all.filter((x) => !x.archived))
   const archivedN = all.filter((x) => x.archived).length
-  useEffect(() => { if (data && place && (place === ':archived' ? !archivedN : !folders.includes(place))) setPlace('') }, [data, place, archivedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (A folder just renamed isn't in the list until it's asked for again: its tab stays picked.)
+  const renamed = useRef(null)
+  useEffect(() => {
+    if (renamed.current && folders.includes(renamed.current)) renamed.current = null
+    if (data && place && place !== renamed.current && (place === ':archived' ? !archivedN : !folders.includes(place))) setPlace('')
+  }, [data, place, archivedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useSearch(q, place === ':archived')
   // Memory beside the list (memory/Memory.jsx), what came up in your meetings to start with; Insights
   // and People too, with Meeting Insights on (insights.jsx). ⌘K opens any of them, through the tab kept here and
@@ -379,6 +389,7 @@ export function MeetingsHome({ onOpen }) {
   // Which tab, for Back and Forward (src/backForward.js): Dictations, Memory, Insights and People are places.
   useEffect(() => { sayPlace('view:meetings', dictations ? 'dictations' : tab, dictations ? t('Dictations') : tab === 'list' ? null : t(HOME_TABS.find(([v]) => v === tab)?.[2] || '')) }, [tab, dictations])
   const inPlace = all.filter((x) => (place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
+  const inFolder = !!place && place !== ':archived' && folders.includes(place)
   const list = inPlace.filter((x) => !tag || (x.tags || []).some((y) => y.name.toLowerCase() === tag.toLowerCase())).filter((x) => !q.trim() || !hits || hits.results.has(x.id))
   // What was asked for last, to carry on once the mic is allowed (MicFix).
   const last = useRef(null)
@@ -424,7 +435,12 @@ export function MeetingsHome({ onOpen }) {
         {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})} aria-label={t('Start recording')}><Icon name="mic" size={13} /> <span className="mt-rec-word">{t('Start recording')}</span></button>}
         <span className="menu-anchor">
           <button type="button" className="win-btn mt-home-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('More')}><Icon name="more" size={14} /></button>
-          {more && <Menu onClose={() => setMore(false)} items={[tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() }, { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) }]} />}
+          {more && <Menu onClose={() => setMore(false)} items={[
+            tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
+            tab === 'list' && inFolder && { icon: 'export', label: t('Export "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'export', folder: place }) },
+            tab === 'list' && inFolder && { icon: 'edit', label: t('Rename "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'rename', folder: place }) },
+            { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) },
+          ]} />}
         </span>
       </PaneHeader>
     {tab === 'memory' ? <Memory from="meetings" /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
@@ -462,12 +478,21 @@ export function MeetingsHome({ onOpen }) {
           placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
       )}
       {(folders.length > 0 || archivedN > 0) && (
-        <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
-          <button type="button" role="tab" aria-selected={!place} className={!place ? 'on' : ''} onClick={() => setPlace('')}>{t('All')}</button>
-          {folders.map((f) => <button key={f} type="button" role="tab" aria-selected={place === f} className={place === f ? 'on' : ''} onClick={() => setPlace(f)}><Icon name="folder" size={12} /> {f}</button>)}
-          {archivedN > 0 && <button type="button" role="tab" aria-selected={place === ':archived'} className={place === ':archived' ? 'on' : ''} onClick={() => setPlace(':archived')} title={t('Left out of search and of questions about your meetings')}><Icon name="archive" size={12} /> {t('Archived')} · {archivedN}</button>}
+        <div className="mt-places-row">
+          <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
+            <button type="button" role="tab" aria-selected={!place} className={!place ? 'on' : ''} onClick={() => setPlace('')}>{t('All')}</button>
+            {folders.map((f) => <button key={f} type="button" role="tab" data-folder={f} aria-selected={place === f} className={place === f ? 'on' : ''} onClick={() => setPlace(f)} onContextMenu={(e) => { e.preventDefault(); setFolderMenu({ x: e.clientX, y: e.clientY, folder: f }) }}><Icon name="folder" size={12} /> {f}</button>)}
+            {archivedN > 0 && <button type="button" role="tab" aria-selected={place === ':archived'} className={place === ':archived' ? 'on' : ''} onClick={() => setPlace(':archived')} title={t('Left out of search and of questions about your meetings')}><Icon name="archive" size={12} /> {t('Archived')} · {archivedN}</button>}
+          </div>
+          {inFolder && !phoneList && <button type="button" className="ghost-btn small mt-place-export" onClick={() => setFolderDo({ kind: 'export', folder: place })} title={t('Every meeting in {folder}, as a zip with everything or one document', { folder: place })}><Icon name="export" size={12} /> {t('Export…')}</button>}
         </div>
       )}
+      {folderMenu && <AtMenu x={folderMenu.x} y={folderMenu.y} onClose={() => setFolderMenu(null)} items={[
+        { icon: 'export', label: t('Export…'), run: () => setFolderDo({ kind: 'export', folder: folderMenu.folder }) },
+        { icon: 'edit', label: t('Rename…'), run: () => setFolderDo({ kind: 'rename', folder: folderMenu.folder }) },
+      ]} />}
+      {folderDo?.kind === 'export' && <ExportDialog folder={folderDo.folder} onClose={() => setFolderDo(null)} />}
+      {folderDo?.kind === 'rename' && <FolderRename folder={folderDo.folder} onClose={() => setFolderDo(null)} onDone={(to) => { if (place === folderDo.folder) { renamed.current = to; setPlace(to) } }} />}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
       {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
       {q.trim() && hits?.q === q && !list.length && (
@@ -792,7 +817,7 @@ export function MeetingPage({ id, onBack }) {
   const [saveMenu, setSaveMenu] = useState(false) // the header's download button's menu
   const [fix, setFix] = useState(null) // { from } while fixing a word
   const [sel, setSel] = useState(null) // { text, top, left }: words picked in the transcript
-  const [dialog, setDialog] = useState(null) // 'again' | 'calendar' | 'delete' | 'folder' | 'add' | 'merge' | 'share'
+  const [dialog, setDialog] = useState(null) // 'again' | 'calendar' | 'delete' | 'folder' | 'add' | 'merge' | 'share' | 'export'
   const [micErr, setMicErr] = useState(null) // Resume recording, and macOS is blocking the mic
   const [whoAt, setWhoAt] = useState(null) // { x, y, l }: the menu for who said a line
   const [naming, setNaming] = useState(null) // { l, name }: a name typed for a line
@@ -1005,7 +1030,11 @@ export function MeetingPage({ id, onBack }) {
   // note on this computer, or to this device through the relay (a phone).
   const textAs = (format) => busy !== 'export' && act('export', async () => setMsg(await saveTranscript(id, format)))
   const said1 = (data?.transcript || []).some((l) => l.text && !l.dropped)
+  // Export… (exportall.jsx): it as a zip with everything (its video too) or one document; once it's
+  // recorded.
   const saveItems = [
+    !['recording', 'paused'].includes(data.status) && { icon: 'export', label: t('Export…'), title: t('Its summary, transcript, notes, pictures and video, as a zip or one document'), run: () => setDialog('export') },
+    !['recording', 'paused'].includes(data.status) && '-',
     { icon: 'download', label: t('Save as Markdown'), run: save },
     { icon: 'doc', label: t('Save as Word (.docx)'), run: () => exportAs('docx') },
     { icon: 'file', label: t('Save as PDF'), run: () => exportAs('pdf') },
@@ -1612,6 +1641,7 @@ export function MeetingPage({ id, onBack }) {
           </Dialog>
         )}
         {dialog === 'share' && <ShareMeeting id={id} title={data.title} onClose={() => setDialog(null)} />}
+        {dialog === 'export' && <ExportDialog items={[data]} onClose={() => setDialog(null)} />}
         {dialog === 'folder' && <FolderPick items={[data]} folders={foldersOf(list?.meetings)} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {dialog === 'merge' && <MergePick m={data} list={list?.meetings} onClose={() => setDialog(null)} onDone={merged} />}
         {whoAt && (sheet
