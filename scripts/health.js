@@ -3,10 +3,14 @@
 // Bridge AI answering on this machine and, with Bots on, each bot's connection (to Slack, Discord, Teams), a line each
 // (docker inspect shows them under State.Health). Unhealthy (exit 1) when the server doesn't answer,
 // or when a bot can't connect until you fix something (Slack turned its token down, Socket Mode is
-// off for its app); a bot connecting again by itself is said, not failed.
+// off for its app); a bot connecting again by itself is said, not failed. It sends the local API's
+// key (server/apitoken.js, in the data folder), as Bridge AI's own programs do: the bots are told only
+// to a program that has it.
+import { readToken } from '../server/apitoken.js'
 const port = process.env.BRIDGE_PORT || 7420
 try {
-  const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(4000) })
+  const key = readToken()
+  const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(4000), headers: key ? { authorization: `Bearer ${key}` } : {} })
   if (!r.ok) { console.log(`Bridge AI answered ${r.status}`); process.exit(1) }
   const j = await r.json()
   console.log(`Bridge AI ${j.version || ''} is running`.replace(/\s+/g, ' '))

@@ -97,8 +97,12 @@ try {
     const frame = () => phone.frames().find((x) => x !== phone.mainFrame() && x.url().startsWith(rd.url))
     const opened = await until(() => frame()?.evaluate(() => fetch('/api/version').then((x) => x.ok)), 30000, 200)
     ok(!!opened, `a phone${native ? ' (the iPhone app)' : android ? ' (the Android app)' : ''} paired with Desk through the relay, Bridge AI open in it`, opened ? undefined : await phoneSaw(phone))
+    // (Kept on Desk, as you would: a bot's tokens and who you are there are set only by you, on Desk
+    // or a phone it keeps.)
+    await keepPhones()
     return { ctx, phone, f: opened ? frame() : null, errors }
   }
+  const keepPhones = async () => { for (const d of ((await desk.api('/relay')).devices || []).filter((x) => x.kind !== 'computer' && x.fresh)) await desk.api(`/relay/devices/${d.id}/keep`, {}) }
   // The phone paired last, by its name on Desk (the page names it: "Mac, browser").
   const newestPhone = async () => [...((await desk.api('/relay')).devices || [])].filter((d) => d.kind !== 'computer').sort((x, y) => String(x.addedAt).localeCompare(String(y.addedAt))).pop()?.name || null
   // Every section of a bot's Settings (Advanced open), each brought into view, then each tab:
@@ -330,9 +334,13 @@ try {
     }
     ok(refused.outside.status >= 400 && /inside your home folder/.test(refused.outside.json?.error) && refused.home.status >= 400 && /not the whole of it/.test(refused.home.json?.error) && refused.file.status >= 400 && /one of the folders it reads from/.test(refused.file.json?.error), 'refused from the phone too: a folder outside your home folder, the whole of it, a file outside its folders', Object.fromEntries(Object.entries(refused).map(([k, v]) => [k, v.json?.error])))
     if (hasLink) ok(refused.own.status >= 400 && /Bridge AI's own folder/.test(refused.own.json?.error) && !(await botOf(id)).settings.readsFrom.some((f) => /escape/.test(f)), 'and Bridge AI\'s own folder, through a link to it in the home folder', refused.own.json)
-    // Where it answers.
+    // Where it answers: its tokens, only once the phone is kept on Desk (a phone just paired is new
+    // there until you keep it), then set from it.
     r = await ask('POST', `/bots/${id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
-    ok(okay(r) && !!(await until(async () => (await botOf(id)).state === 'connected', 20000)), 'its Slack tokens, from the phone: connected', r.json?.error)
+    ok(r.status === 403 && r.json?.code === 'person' && /^Keep this phone in Bridge AI on Desk first: only you can set its tokens/.test(r.json?.error || '') && !(await botOf(id)).tokens, 'its tokens from a phone just paired: refused, saying to keep it on Desk first', r.json)
+    await desk.api(`/relay/devices/${phone.deviceId}/keep`, {})
+    r = await ask('POST', `/bots/${id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    ok(okay(r) && !!(await until(async () => (await botOf(id)).state === 'connected', 20000)), 'its Slack tokens, from the phone once kept: connected', r.json?.error)
     const people = await ask('GET', `/bots/${id}/people`)
     const channels = await ask('GET', `/bots/${id}/channels`)
     ok(okay(people) && people.json.people.some((p) => p.id === 'U0DANA') && okay(channels) && channels.json.channels.some((c) => c.id === 'C0LAUNCH'), 'the workspace\'s people and its channels, to pick from on the phone', { people: people.status, channels: channels.status })
@@ -400,6 +408,7 @@ try {
   // deleted, all from the phone; no token back, and its record naming the phone.
   await part('connections through the phone\'s link', async () => {
     const phone = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket 3', about: { name: 'Pocket 3' } })
+    await desk.api(`/relay/devices/${phone.deviceId}/keep`, {})
     const ask = (m, u, body) => phone.request(m, `/api${u}`, body)
     let r = await ask('POST', '/connections', { platform: 'slack', name: 'tester_bot' })
     const c = r.json
@@ -427,15 +436,30 @@ try {
     const id = ledger?.id
     r = await ask('POST', `/bots/${id}/settings`, { who: 'channels', readsFrom: ['~/notes'], limits: { day: 3 } })
     ok(r.status === 200 && r.json.settings.readsFrom[0] === kept('notes') && r.json.settings.limits.day === 3, 'its settings, from Studio', r.json?.settings)
+    // What only you may do, from another computer: refused, saying where (on Desk, or a phone it keeps).
+    const only = /^Only you can [^:]+: in the Bridge AI app on Desk, or on a phone paired with it\. Not from a browser tab, a program, an agent or another computer\.$/
     r = await ask('POST', `/bots/${id}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
-    ok(r.status === 200 && !!(await until(async () => (await botOf(id)).state === 'connected', 20000)) && !leaked(r.text).length, 'its Slack tokens, from Studio: connected, and none of them sent back', r.json?.error)
+    ok(r.status === 403 && r.json?.code === 'person' && only.test(r.json?.error || '') && !(await botOf(id)).tokens && !leaked(r.text).length, 'its Slack tokens, from Studio: refused, saying where they\'re set', r.json)
+    r = await ask('POST', `/bots/${id}/settings`, { owner: { id: 'U0OWNER', name: 'Tester' } })
+    ok(r.status === 403 && r.json?.code === 'person' && only.test(r.json?.error || '') && !(await botOf(id)).settings.owner, 'who you are in Slack, from Studio: refused the same', r.json)
+    r = await ask('POST', `/bots/${id}/discord`, { token: 'dtest.bot-one.0123456789abcdef' })
+    const rt = await ask('POST', `/bots/${id}/teams`, tm.app)
+    ok(r.status === 403 && rt.status === 403 && r.json?.code === 'person' && rt.json?.code === 'person', 'its Discord token and Teams secret, from Studio: refused', { discord: r.json, teams: rt.json })
+    // AI Assist may draft a bot from Studio; it's made by you, on Desk (Create).
+    const dr = await ask('POST', '/bots/assist', { text: 'A bot called Tally that answers about the books in ~/notes', platform: 'slack', who: 'me' })
+    const made = dr.json?.bot?.id ? await ask('POST', `/bots/${dr.json.bot.id}/create`, {}) : null
+    ok(dr.status === 200 && made?.status === 403 && made.json?.code === 'person' && only.test(made.json?.error || '') && (await botOf(dr.json.bot.id)).draft, 'a bot drafted from Studio: kept a draft, Create refused there', { draft: dr.status, made: made?.json })
+    await desk.api(`/bots/${dr.json?.bot?.id}`, null, 'DELETE').catch(() => {})
+    // (Its tokens set on Desk, as you would, for what's tried from Studio next.)
+    await desk.app(`/bots/${id}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+    ok(!!(await until(async () => (await botOf(id)).state === 'connected', 20000)), 'its tokens set on Desk: connected')
     r = await ask('POST', `/bots/${id}/try`, { text: 'Anything due? [answer Nothing due.]' })
     const answered = r.json?.q && await until(async () => { const x = (await ask('GET', `/bots/${id}/try/${encodeURIComponent(r.json.q)}`)).json; return x?.item?.draft && x }, 40000)
     ok(/Nothing due/.test(answered?.item?.draft || ''), 'Try It, from Studio', answered?.item)
     r = await ask('GET', `/bots/${id}/bundle`)
     ok(r.status === 200 && r.json?.name === 'Ledger' && !leaked(r.text).length, 'its export, from Studio', r.status)
     const settings = events(id).filter((e) => e.type === 'settings.changed')
-    ok(['created', 'who', 'readsFrom', 'limits', 'tokens', 'exported'].every((k) => settings.some((e) => e.setting === k && e.device === 'Studio' && e.by === 'Tester')), 'its record: each change by Tester, on Studio', settings.map((e) => `${e.setting}:${e.device}`))
+    ok(['created', 'who', 'readsFrom', 'limits', 'exported'].every((k) => settings.some((e) => e.setting === k && e.device === 'Studio' && e.by === 'Tester')), 'its record: each change by Tester, on Studio', settings.map((e) => `${e.setting}:${e.device}`))
     // A window of Studio's showing Desk can't reach Studio's own bots through Desk's port.
     const port = (await studio.api('/machines')).machines.find((x) => x.id === deskM.id)?.port
     if (port) {
@@ -563,11 +587,11 @@ try {
 
   // ---------- Bots off ----------
   await part('off', async () => {
-    await desk.api('/settings', { trials: { 'slack-bot': false } }, 'PATCH')
+    await desk.api('/settings', { bots: { on: false } }, 'PATCH')
     const phone = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket 2', about: { name: 'Pocket 2' } })
     const fromPhone = await phone.request('GET', '/api/bots')
     const fromStudio = await fetch(`${studio.url}/m/${deskM.id}/api/bots`)
-    ok(fromPhone.status === 404 && /beta feature/.test(fromPhone.json?.error || '') && fromStudio.status === 404, 'Bots off: not there from the phone, nor from Studio', { phone: fromPhone.status, studio: fromStudio.status })
+    ok(fromPhone.status === 404 && /Bots is turned off/.test(fromPhone.json?.error || '') && fromStudio.status === 404, 'Bots turned off: not there from the phone, nor from Studio', { phone: fromPhone.status, studio: fromStudio.status, said: fromPhone.json?.error })
     phone.close()
   })
 } catch (e) {

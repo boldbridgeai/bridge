@@ -25,7 +25,7 @@ import { startKit, startSlack, checks, until, sleep, browser, page, shot, phoneF
 const { ok, done } = checks('bots-activity')
 const slack = await startSlack('bots-activity')
 // (Its Claude Code signed in with a Team plan: an organization's, so no note on the terms.)
-const kit = await startKit('bots-activity', { config: { name: 'Tester', trials: { 'slack-bot': true } }, env: { BRIDGE_SLACK_URL: slack.url, BRIDGE_SLACK_PING_MS: '1000', BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_STANDIN_CLAUDE_PLAN: 'team' } })
+const kit = await startKit('bots-activity', { window: true, config: { name: 'Tester', trials: { 'slack-bot': true } }, env: { BRIDGE_SLACK_URL: slack.url, BRIDGE_SLACK_PING_MS: '1000', BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_STANDIN_CLAUDE_PLAN: 'team' } })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -82,7 +82,7 @@ try {
   await kit.api('/agents/catalog')
   // A bot, made and connected, Dana and Sam may ask, it reads the notes.
   await kit.api('/bots', { name: 'Helpdesk' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
   ok(!!(await until(async () => (await kit.api('/bots/b1')).state === 'connected', 20000)), 'a bot, connected')
 
@@ -150,7 +150,7 @@ try {
 
   // ---------- Activity, on its page ----------
   await part('Activity on its page', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBot(p)
     await p.locator('.sb-tabs [role="tab"]', { hasText: 'Activity' }).click()
     await p.locator('.sb-convs li').first().waitFor({ timeout: 10000 })
@@ -199,7 +199,7 @@ try {
   })
   for (const [mode, theme, phone] of [['dark', 'midnight', false], ['light', 'sky', true], ['dark', 'midnight', true]]) {
     await part(`Activity, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await openBot(p)
       await p.locator('.sb-tabs [role="tab"]', { hasText: 'Activity' }).click()
       await p.locator('.sb-convs li').first().waitFor({ timeout: 10000 })
@@ -225,7 +225,7 @@ try {
   const B1 = path.join(kit.data, 'bots', 'b1')
   await kit.api('/bots', { name: 'Temp' })
   await part('deleting bots', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBot(p, 'Helpdesk')
     await openAdvanced(p)
     await p.locator('[data-setting="slack-replies"]').waitFor({ timeout: 10000 })
@@ -292,7 +292,7 @@ try {
   const postedOf = (re) => until(async () => (await slack.state()).posted.find((x) => x.app === 'A2' && re.test(x.text || '')), 15000)
   const send = async (words) => { const d = await draftOf(words); await kit.api(`/bots/questions/${d.id}`, { send: true }); return d }
   ok(fd.settings?.answerIn === 'channel' && fd.carryOn === 30, 'a new bot answers in the channel, and carries a conversation on for 30 minutes', { answerIn: fd.settings?.answerIn, carryOn: fd.carryOn })
-  await kit.api(`/bots/${F}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+  await kit.app(`/bots/${F}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
   await kit.api(`/bots/${F}/settings`, { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0EVE', name: 'Eve' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
   ok(!!(await until(async () => (await kit.api(`/bots/${F}`)).state === 'connected', 20000)), 'connected, as its own app')
   let p2 = null
@@ -365,7 +365,7 @@ try {
   })
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', true]]) {
     await part(`Conversations on its page, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await openBot(p, 'Front Desk')
       if (!phone) ok(!/Front Desk: question|Bot Runs/.test(await p.locator('.rail').innerText()), 'the sidebar: none of its conversations or runs')
       await p.locator('.bp .sb-tabs [data-tab="overview"]').click()

@@ -334,13 +334,13 @@ export function makeChiefTasks() {
 // The features out of beta (/config features), as a new install has them on a Mac: each one's
 // default in server/index.js FEATURES, mirrored here, since those read the computer's settings on
 // the server. On unless turned off: Home, Scheduled Routines, Usage Across Every Provider, Share
-// Links, Tools and, on a Mac, Speakers From the Call's Video. Tidy What I Say is on where the local
+// Links, Tools, Bots and, on a Mac, Speakers From the Call's Video. Tidy What I Say is on where the local
 // model fits the computer, as it does a Studio Mac. Off until turned on: Meeting Insights (it turns
 // itself on after five meetings), Bridge AI as an MCP Server, Answers in AI Assist, Remote Screen
 // and Preview. demo-ui checks these against the server's, so a new one isn't missed.
 export const FEATURES = {
   home: true, routines: true, 'meeting-insights': false, 'dictation-cleanup': true, 'mcp-server': false, 'usage-everywhere': true,
-  'assist-answers': false, 'call-video': true, 'remote-screen': false, 'share-links': true, tools: true,
+  'assist-answers': false, 'call-video': true, 'remote-screen': false, 'share-links': true, tools: true, bots: true,
 }
 
 // The Tools page's list (server/tools/index.js catalog()), as a Mac with Bridge AI offers it: every

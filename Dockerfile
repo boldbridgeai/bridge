@@ -4,7 +4,8 @@
 # to, so no port is published. See "Run it on an always-on machine" in README.md and
 # docker-compose.yml. Your bots (Bots, a beta feature) answer from here as on your computer, through
 # Slack's Socket Mode, which this machine opens too: bring one in with
-# `bridge-ai bots import <file>` and connect it with `bridge-ai bots connect <name>`.
+# `bridge-ai bots import <file>` and connect it on your phone, paired with this machine (Bots › its
+# name): a bot's tokens are set only by you, never by a program here.
 #
 #   docker build -t bridge-ai .
 #   docker build -t bridge-ai --build-arg AGENTS="@anthropic-ai/claude-code @openai/codex opencode-ai" .

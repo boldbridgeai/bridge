@@ -35,8 +35,8 @@ try {
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Pricing Desk' })
   await slack.scopes({ app: 'A1', scopes: OLD })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/pricing'], owner: OWNER })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/pricing'], owner: OWNER })
   ok(!!(await connected()), 'a bot, connected')
 
   // ---------- The manifest, and an app made from an older one ----------
@@ -47,7 +47,7 @@ try {
   ok(['files:read', 'files:write', 'commands', 'assistant:write'].every((x) => mf.oauth_config.scopes.bot.includes(x)) && ['app_home_opened', 'agent_session_stopped'].every((x) => mf.settings.event_subscriptions.bot_events.includes(x)), 'its new scopes and events', { scopes: mf.oauth_config.scopes.bot, events: mf.settings.event_subscriptions.bot_events })
   ok(v.updateApp.missing.join() === 'files:read,files:write,commands,assistant:write' && v.updateApp.needs.find((x) => x.scope === 'commands')?.for.includes('/pricing-desk'), 'an app made from the older manifest: what it lacks, and what each is for', v.updateApp)
   await part('Update Your Slack App, on its card in Connections', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBot(p)
     ok(/its app needs updating/.test(await p.locator('.bp [data-setting="bot-where"]').innerText()), 'its page: where it answers, in a line, saying its app needs updating')
     const icon = await p.locator('[data-setting="slack-identity"] a', { hasText: 'Add an icon in Slack' }).getAttribute('href').catch(() => null)
@@ -197,7 +197,7 @@ try {
   // ---------- Try It, and the templates ----------
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true], ['dark', 'midnight', true]]) {
     await part(`Try It, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await openBot(p, { tab: 'overview' })
       const n0 = (await posted()).length
       const sec = await askOnce(p, `How much is enterprise, ${mode}${phone ? ' phone' : ''}? [answer Forty a seat.]`, { as: 'Dana' })

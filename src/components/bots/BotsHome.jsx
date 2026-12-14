@@ -1,25 +1,23 @@
-import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { api, onThisComputer, usePoll } from '../../api.js'
-import { Browse, DeletedBot, platName } from '../settings/Bots.jsx'
+import { usePoll } from '../../api.js'
+import { DeletedBot } from '../settings/Bots.jsx'
 import { ConnectionsList } from './ConnectionCard.jsx'
 import SessionList from './SessionList.jsx'
 import { BotDot } from './RailBots.jsx'
 import { accessSaid } from './access.js'
 import { usePolled, stateOf } from './sessions.js'
-import { useBots, statusOf, STATUS, needsCount, openBot, openBots, refreshBots, chiefIdOf, BOTS_TABS } from './bots.js'
+import { useBots, statusOf, STATUS, needsCount, openBot, refreshBots, chiefIdOf, BOTS_TABS } from './bots.js'
 import { t } from '../../i18n/index.js'
 import './bots-page.css'
 import './bots-home.css'
 
 // Bots (view:bots:<tab>; the sidebar's Bots, the phone's Bots tab): three tabs.
 //   Connections: the apps your bots are reached through, each a card (ConnectionCard.jsx).
-//   Bots: the Chiefs first, then the specialists, each a card opening its page; New bot asks three
-//     things (what it's for, its folder, which connection) and makes it, with everything else as
-//     most bots want it (it reads and edits its folder, answers in a thread, Claude Code answers).
+//   Bots: the Chiefs first, then the specialists, each a card opening its page; New bot opens the
+//     chat that asks what it's for (BotChat.jsx), as the sidebar's + does.
 //   Sessions: every conversation they're having (SessionList.jsx).
 // What waits for you is counted on the tabs. tab: which; onTab(tab) shows another (in this tab of
-// the app). 'new' is Bots with New bot open.
+// the app). ('new', from before New bot was a chat, is Bots.)
 
 export default function BotsHome({ tab = 'bots', phone = false, onTab }) {
   const { list, deleted, error } = useBots()
@@ -48,7 +46,7 @@ export default function BotsHome({ tab = 'bots', phone = false, onTab }) {
       </div>
       <div className="bh-body sb">
         {at === 'connections' && <ConnectionsList phone={phone} />}
-        {at === 'bots' && <BotsTab list={list} deleted={deleted} error={error} conns={conns} adding={tab === 'new'} onTab={onTab} />}
+        {at === 'bots' && <BotsTab list={list} deleted={deleted} error={error} conns={conns} />}
         {at === 'sessions' && <SessionList bots={list || []} phone={phone} />}
       </div>
     </div>
@@ -56,9 +54,7 @@ export default function BotsHome({ tab = 'bots', phone = false, onTab }) {
 }
 
 // ---------- Bots ----------
-function BotsTab({ list, deleted, error, conns, adding, onTab }) {
-  const [open, setOpen] = useState(adding)
-  useEffect(() => { if (adding) setOpen(true) }, [adding])
+function BotsTab({ list, deleted, error, conns }) {
   if (error && !list) return <p className="st-note bad" role="alert"><Icon name="alert" size={13} /> {error}</p>
   if (!list) return <div className="skeleton-rows"><div /><div /><div /></div>
   const live = list.filter((b) => !b.draft)
@@ -70,13 +66,21 @@ function BotsTab({ list, deleted, error, conns, adding, onTab }) {
   const first = !live.length && !drafts.length
   return (
     <div className="bh-bots" data-setting="bots-list">
-      {!first && !open && (
-        <div className="st-row bh-new-row">
-          <button type="button" className="btn small primary" onClick={() => setOpen(true)} data-setting="bots-new"><Icon name="plus" size={12} /> {t('New bot')}</button>
-          <span className="muted small">{t('Three questions: what it\'s for, its folder, where it answers.')}</span>
-        </div>
-      )}
-      {(first || open) && <QuickCreate conns={conns} first={first} onClose={first ? null : () => { setOpen(false); if (adding) onTab('bots') }} />}
+      {first
+        ? (
+          <section className="st-sec bh-first" data-setting="bots-first">
+            <h4>{t('Make Your First Bot')}</h4>
+            <p className="muted small">{t('A bot answers people in Slack, Discord or Microsoft Teams from a folder on this computer, as a Claude Code session that remembers each thread.')}</p>
+            <p className="small">{t('Say what it\'s for in a sentence: AI Assist proposes the rest (its name, instructions, folders, model and who may ask) for you to look over, then connects it.')}</p>
+            <div className="st-row"><button type="button" className="btn primary" onClick={() => openBot('new')} data-setting="bots-new"><Icon name="plus" size={13} /> {t('New bot')}</button></div>
+          </section>
+        )
+        : (
+          <div className="st-row bh-new-row">
+            <button type="button" className="btn small primary" onClick={() => openBot('new')} data-setting="bots-new"><Icon name="plus" size={12} /> {t('New bot')}</button>
+            <span className="muted small">{t('Say what it\'s for: AI Assist proposes the rest.')}</span>
+          </div>
+        )}
       {chiefs.length > 0 && (
         <section className="bh-group" data-group="chiefs">
           <h4 className="bh-group-head">{chiefs.length === 1 ? t('Chief') : t('Chiefs')}</h4>
@@ -121,6 +125,7 @@ function BotCard({ b, chief = [] }) {
         <span className="muted small bo-status">{t(STATUS[st])}</span>
       </span>
       <span className={`small bo-for${b.description ? '' : ' muted'}`}>{b.description || t('No line on what it\'s for yet: the Chief has only its name to go by.')}</span>
+      {b.cantAnswer && b.connected && <span className="small bo-cant" data-setting="bot-cant-answer"><Icon name="alert" size={11} /> <span>{t('Can\'t answer now: {why}', { why: b.cantAnswer })}</span></span>}
       {chief.length > 0 && <span className="small muted">{t('Chief of {names}', { names: chief.map((c) => (c.platform === 'teams' ? c.name : `@${c.name}`)).join(', ') })}</span>}
       {b.access && <span className="small bo-access"><Icon name="lock" size={11} /> <span>{accessSaid(b.access)}</span></span>}
       <span className="small bo-stats">
@@ -129,91 +134,5 @@ function BotCard({ b, chief = [] }) {
         {b.proposed > 0 && <span className="muted">{t('{n} to keep', { n: b.proposed })}</span>}
       </span>
     </button>
-  )
-}
-
-// ---------- New bot ----------
-// What it's for, its folder, and which connection: the rest as most bots want it. A Bridge AI that
-// can't make one from these three (no /bots/quick) makes it the long way, with the same result.
-const nameFrom = (purpose) => {
-  const w = String(purpose || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim().split(/\s+/).filter((x) => x.length > 2 && !/^(the|and|for|from|with|that|this|answers?|helps?|about|questions?)$/i.test(x))
-  const n = w.slice(0, 2).map((x) => x.charAt(0).toLocaleUpperCase() + x.slice(1)).join(' ')
-  return (n || t('New Bot')).slice(0, 35)
-}
-function QuickCreate({ conns, first = false, onClose }) {
-  const [purpose, setPurpose] = useState('')
-  const [folder, setFolder] = useState('')
-  const [conn, setConn] = useState('')
-  const [browse, setBrowse] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const pickFolder = onThisComputer() ? window.bridgeApp?.pickFolder : null
-  const shared = (conns || []).filter((c) => c.shared)
-  // (The shared Slack connection to start, else the first shared one.)
-  useEffect(() => { if (!conn && shared.length) setConn((shared.find((c) => c.platform === 'slack') || shared[0]).id) }, [shared.length]) // eslint-disable-line react-hooks/exhaustive-deps
-  const make = async (e) => {
-    e.preventDefault()
-    // (Its folder too: /bots/quick makes a bot that reads and edits one, and asks for it.)
-    if (!purpose.trim() || !folder.trim() || busy) return
-    setBusy(true)
-    setError(null)
-    const body = { purpose: purpose.trim(), folder: folder.trim() || null, connection: conn || null }
-    try {
-      let id
-      try {
-        const r = await api('/bots/quick', { method: 'POST', body })
-        id = r?.id || r?.bot?.id
-      } catch (err) {
-        if (err.status !== 404) throw err
-        const b = await api('/bots', { method: 'POST', body: { name: nameFrom(body.purpose), description: body.purpose.slice(0, 140), ...(body.folder ? { readsFrom: [body.folder] } : {}) } })
-        id = b.id
-        await api(`/bots/${id}/settings`, { method: 'POST', body: { answerIn: 'thread', ...(body.folder ? { changes: 'edit', writesTo: [body.folder] } : {}) } }).catch(() => {})
-      }
-      refreshBots()
-      setPurpose('')
-      setFolder('')
-      // (Made from three answers: its page opens without AI Assist's chat beside it.)
-      try { localStorage.setItem(`cc-bot-assist-${id}`, 'shut') } catch { /* private window */ }
-      if (id) openBot(id)
-      onClose?.()
-    } catch (err) { setError(err.message) }
-    setBusy(false)
-  }
-  // (Where it would answer, when that isn't working yet: said, with where to set it up.)
-  const via = shared.find((x) => x.id === conn) || (shared.length === 1 ? shared[0] : null)
-  const viaName = via ? (via.platform === 'teams' ? via.name : `@${via.name}`) : ''
-  return (
-    <form className="st-sec bh-quick" onSubmit={make} data-setting="bots-quick">
-      <h4>{first ? t('Make Your First Bot') : t('New Bot')}</h4>
-      {first && <p className="muted small">{t('A bot answers people in Slack, Discord or Microsoft Teams from a folder on this computer, as a Claude Code session that remembers each thread.')}</p>}
-      <label className="sb-field"><span>{t('What it\'s for')}</span>
-        <textarea className="st-input" rows={2} value={purpose} maxLength={400} onChange={(e) => setPurpose(e.target.value)} placeholder={t('Answers hiring questions and keeps the candidate notes up to date')} aria-label={t('What it\'s for')} />
-      </label>
-      <label className="sb-field"><span>{t('Folder')}</span>
-        <span className="sb-add">
-          <input className="st-input mono" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="~/Hiring" aria-label={t('Its folder')} spellCheck={false} />
-          <button type="button" className="btn small" aria-expanded={browse} onClick={async () => { if (!pickFolder) return setBrowse((x) => !x); const p = await pickFolder().catch(() => null); if (p) setFolder(p) }}>{t('Choose…')}</button>
-        </span>
-      </label>
-      {browse && <Browse label={t('Pick its folder')} button={t('Use this folder')} onPick={(f) => { setFolder(f); setBrowse(false) }} onClose={() => setBrowse(false)} />}
-      {shared.length > 1 && (
-        <label className="sb-field"><span>{t('Where it answers')}</span>
-          <select className="st-input" value={conn} onChange={(e) => setConn(e.target.value)} aria-label={t('Where it answers')}>
-            {shared.map((c) => <option key={c.id} value={c.id}>{`${c.platform === 'teams' ? c.name : `@${c.name}`} (${platName(c.platform)})${c.state === 'connected' ? '' : ` · ${c.state === 'no-tokens' ? t('not set up') : t('not connected')}`}`}</option>)}
-          </select>
-        </label>
-      )}
-      {shared.length === 1 && <p className="muted small" data-setting="bots-quick-via">{t('It answers through {name} on {platform}.', { name: shared[0].platform === 'teams' ? shared[0].name : `@${shared[0].name}`, platform: platName(shared[0].platform) })}</p>}
-      {via && via.state !== 'connected' && <p className="small bh-quick-warn" data-setting="bots-quick-unset"><Icon name="info" size={12} /> <span>{via.state === 'no-tokens' ? t('{name} isn\'t set up yet, so it isn\'t reached until it is.', { name: viaName }) : t('{name} isn\'t connected now, so it isn\'t reached until it is.', { name: viaName })}</span> <button type="button" className="link-btn" onClick={() => openBots('connections')}>{t('Set it up in Connections')}</button></p>}
-      {conns && !shared.length && <p className="muted small">{t('No connection yet: make one in Connections once it\'s made, for all your bots.')}</p>}
-      {folder.trim() && <p className="muted small">{t('It reads and edits files there: yours at once, anyone else\'s once you OK them.')}</p>}
-      {error && <p className="error-text small" role="alert">{error}</p>}
-      <div className="st-row">
-        <button type="submit" className="btn small primary" disabled={busy || !purpose.trim() || !folder.trim()}><Icon name="plus" size={12} /> {busy ? t('Making it…') : t('Make the bot')}</button>
-        {onClose && <button type="button" className="ghost-btn" onClick={onClose}>{t('Cancel')}</button>}
-        <span className="sb-grow" />
-        <button type="button" className="link-btn small ai-assist-link" onClick={() => openBot('new')}><Icon name="wand" size={12} /> {t('Or describe it to AI Assist')}</button>
-      </div>
-    </form>
   )
 }

@@ -32,7 +32,7 @@ const { ok, done } = checks('conn-check')
 const slack = await startSlack('conn-check')
 const dc = await startDiscord('conn-check')
 const ALL = ['app_mentions:read', 'chat:write', 'im:history', 'im:read', 'im:write', 'users:read', 'users:read.email', 'channels:history', 'channels:read', 'groups:history', 'groups:read', 'mpim:history', 'mpim:read', 'reactions:write', 'pins:read', 'files:read', 'files:write', 'commands', 'assistant:write', 'chat:write.customize']
-const kit = await startKit('conn-check', {
+const kit = await startKit('conn-check', { window: true,
   config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ home }) => {
     fs.mkdirSync(path.join(home, 'pricing'), { recursive: true })
@@ -60,7 +60,7 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   const C = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
-  await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   const PD = (await kit.api('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions', readsFrom: ['~/pricing'] })).id
   const up = await until(async () => { const c = await conn(C); return c.state === 'connected' ? c : null }, 20000)
   ok(!!up && up.owner === null && up.chief === null && up.numConnections === 1 && up.others === null && up.check === null, 'a shared connection, connected: nobody linked as you, no Chief, Slack counting one connection, never tested', up && { owner: up.owner, chief: up.chief, n: up.numConnections, check: up.check })
@@ -81,7 +81,7 @@ try {
 
   // ---------- Linking you ----------
   await part('linking', async () => {
-    const r = await kit.api(`/connections/${C}/link`, {})
+    const r = await kit.app(`/connections/${C}/link`, {})
     ok(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(r.code || '') && Date.parse(r.expiresAt) > Date.now() && /Send .+ to @bridge_ai in a direct message/.test(r.send || ''), 'a code to send the app in a direct message, and until when it works', r)
     ok((await conn(C)).linking?.expiresAt === r.expiresAt, 'the connection says a code waits')
     // In a channel, the code is nothing (and isn't spent).
@@ -100,13 +100,13 @@ try {
     await slack.ask({ user: 'U0OWNER', dm: true, text: 'what is the enterprise price now? [answer $40 a seat.]' })
     ok(!!(await startOf('enterprise price now')), 'linked: your own message is answered')
     // Five wrong: spent; one past its time: run out.
-    const r2 = await kit.api(`/connections/${C}/link`, {})
+    const r2 = await kit.app(`/connections/${C}/link`, {})
     for (let i = 0; i < 5; i++) await slack.ask({ user: 'U0EVE', dm: true, text: `ZZZZ-ZZZ${i + 2}` })
     ok(!!(await postedIn('D0EVE', /five wrong codes, so it's cancelled/)) && (await conn(C)).linking === null, 'five wrong codes: it\'s cancelled')
     await slack.ask({ user: 'U0EVE', dm: true, text: r2.code })
     await sleep(800)
     ok((await conn(C)).owner?.id === 'U0OWNER', 'and the right one after them links no one')
-    const r3 = await kit.api(`/connections/${C}/link`, {})
+    const r3 = await kit.app(`/connections/${C}/link`, {})
     await sleep(8500)
     await slack.ask({ user: 'U0EVE', dm: true, text: r3.code })
     ok(!!(await postedIn('D0EVE', /That code has run out/)) && (await conn(C)).owner?.id === 'U0OWNER', 'one past its time: it has run out')
@@ -218,7 +218,7 @@ try {
     ok(!!v && /Couldn't reach Slack: (the connection was cut off|this computer seems to be offline|it didn't answer in time|the network didn't let it through)$/.test(v.why) && !/E[A-Z]{3,}|UND_ERR/.test(v.why), 'Slack out of reach: the connection says so in words, no network code', v && [v.state, v.why])
     const r = await check(C)
     ok(by(r).tokens?.state === 'fail' && /^Couldn't reach Slack: /.test(by(r).tokens.detail) && !/E[A-Z]{3,}|UND_ERR/.test(by(r).tokens.detail) && /internet connection/.test(by(r).tokens.fix || '') && !/Copy the|paste it/i.test(by(r).tokens.fix || ''), 'and Test this connection: not reached, check the internet, not copy the token again', by(r).tokens)
-    const bad = await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' }).then(() => null, (e) => e)
+    const bad = await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' }).then(() => null, (e) => e)
     ok(/^Couldn't reach Slack: .+\. Nothing was kept/.test(bad?.message || '') && !/E[A-Z]{3,}|UND_ERR|The bot token/.test(bad?.message || ''), 'tokens pasted meanwhile: not reached, nothing kept, not that the token is wrong', bad?.message)
     await slack.back()
     await kit.api(`/connections/${C}/connect`, {})
@@ -264,7 +264,7 @@ try {
     const D = (await kit.api('/connections', { platform: 'discord', name: 'tester_bot' })).id
     let r = await check(D)
     ok(by(r).tokens?.state === 'fail' && by(r).owner?.state === 'skip' && by(r).routing?.state, 'no token: said, the rest skipped', states(r))
-    await kit.api(`/connections/${D}/tokens`, { token: 'dtest.bot-one.0123456789abcdef', guild: '3001' })
+    await kit.app(`/connections/${D}/tokens`, { token: 'dtest.bot-one.0123456789abcdef', guild: '3001' })
     r = await check(D)
     ok(by(r).tokens?.state === 'ok' && by(r).owner?.state === 'warn' && ['ok', 'warn'].includes(by(r)[`bot:${PD}`]?.state) && !('events' in by(r)), 'a token: ok; nobody linked as you; its bot; nothing of Slack\'s', states(r))
   })
@@ -279,10 +279,10 @@ try {
     const trace = (id) => { try { return fs.readFileSync(path.join(kit.data, 'bots', id, 'trace', `${month}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
     const AT = (await kit.api('/bots', { name: 'Atlas', description: 'Says where the launch stands' })).id
     const O = (await kit.api(`/bots/${AT}/own`, { platform: 'slack' })).connections?.slack?.id
-    const share = (id, body = {}) => kit.api(`/connections/${id}/share`, body).then((x) => x, (e) => e)
+    const share = (id, body = {}) => kit.app(`/connections/${id}/share`, body).then((x) => x, (e) => e)
     const early = await share(O)
     ok(early?.status === 409 && /Set Atlas up first/.test(early.message), 'not set up yet: not made the shared one', early?.message)
-    await kit.api(`/connections/${O}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    await kit.app(`/connections/${O}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
     ok(!!(await until(async () => (await conn(O)).state === 'connected', 15000)), 'Atlas\'s own Slack app, connected')
     const moveInstead = await share(O)
     ok(moveInstead?.status === 409 && /tester_bot, your shared Slack connection, is connected: move Atlas onto it instead/.test(moveInstead.message), 'a shared one that works: not replaced; the bot moves onto it instead', moveInstead?.message)

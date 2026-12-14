@@ -195,7 +195,7 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Reports' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }], readsFrom: ['~/notes'], limits: { day: 500 } })
   ok(!!(await connected()), 'a bot, connected to Slack')
 
@@ -235,7 +235,7 @@ try {
     // (What it remembers says it can't: a note, which what its brief says it can send overrides.)
     await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Reports can\'t attach PDFs in Slack, only text files like csv, html or txt.' }).catch(() => null)
     // (You in Slack, so its drafts come to your direct messages too.)
-    await kit.api('/bots/b1/settings', { owner: OWNER })
+    await kit.app('/bots/b1/settings', { owner: OWNER })
     const q = await slack.ask({ user: 'U0DANA', text: `${M} The CMU and UCB resume books please [attach ~/notes/hiring/CMU_All_Resumes.pdf] [attach ${path.join(HIRING, 'UCB_All_Resumes.pdf')}] [answer Here are both resume books.]` })
     const s = await startOf('The CMU and UCB resume books')
     const brief = briefOf(s)
@@ -282,7 +282,7 @@ try {
     const ucb = up?.find((x) => x.name === 'UCB_All_Resumes.pdf')
     ok(cmu?.thread === q.ts && cmu.sha256 === sha(CMU) && cmu.size === CMU.length && ucb?.sha256 === sha(UCB), 'sent once you said so: both PDFs in the question\'s thread, the same bytes', { cmu, ucb })
     ok(ORIGINALS() && fs.existsSync(path.join(HIRING, 'CMU_All_Resumes.pdf')), 'the files in its folder as they were')
-    await kit.api('/bots/b1/settings', { owner: null })
+    await kit.app('/bots/b1/settings', { owner: null })
   })
 
   // ---------- Its own Read rules, and what it can't do ----------
@@ -431,7 +431,7 @@ try {
     const moved = await fetch(`${kit.url}/api/bots/b1/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keepFolder: '~/team', keepAt: '~/Private' }) })
     ok(!moved.ok && new RegExp(`${RT('team')} leads to ${RT('elsewhere')} now, not ~/Private: look again before you keep reading it`).test((await moved.json().catch(() => ({}))).error || '') && (await mine()).length === 1, 'Keep reading it for where you were shown it leads only: if it leads somewhere else since, not kept, and said', moved.status)
     {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
       await p.locator('.top-right .needs-chip').click({ timeout: 20000 })
       const card = p.locator(`.ny-panel .ny-item.t-folder[data-folder="${CT('team')}"]`)
       ok(!!(await until(() => card.isVisible(), 15000)) && new RegExp(`stopped reading ${RT('team')}: it leads to ${RT('elsewhere')} now, not ${RT('team')} as when you picked it`).test(await card.innerText()) && await card.locator('button', { hasText: 'Keep reading it' }).count() === 1, 'on the computer: in Needs You, saying where it leads, with Keep reading it', await card.innerText().catch(() => ''))
@@ -439,7 +439,7 @@ try {
       await ctx.close()
     }
     {
-      const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
       await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
       await p.locator('.needs-chip').click({ timeout: 15000 })
       const card = p.locator(`.ny-item.t-folder[data-folder="${CT('team')}"]`).first()
@@ -585,7 +585,7 @@ try {
     ok((made?.files || []).find((f) => f.name === 'plan.docx')?.from === '~/notes/hiring/plan.docx'.replace(/\//g, path.sep), 'in the record, with where each came from', made)
 
     // Held for you, in Needs You on a phone, with its files as any answer's are.
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
     await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
     await p.locator('.needs-chip').click({ timeout: 15000 })
     const card = p.locator('.ny-item.t-slack', { hasText: 'from a model' }).first()
@@ -628,7 +628,7 @@ try {
 
   // ---------- A test session, on a phone ----------
   await part('a test session on a phone', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', phone: true })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky', phone: true })
     await openBot(p, { tab: 'overview' })
     const n0 = (await slack.state()).files.length
     const sec = await askOnce(p, 'The CMU book, tried [attach ~/notes/hiring/CMU_All_Resumes.pdf] [answer Here it is.]')
@@ -712,7 +712,7 @@ try {
 
   // ---------- Discord ----------
   await part('to Discord', async () => {
-    await kit.api('/bots/b1/discord', { token: T1, guild: '3001' })
+    await kit.app('/bots/b1/discord', { token: T1, guild: '3001' })
     ok(!!(await until(async () => (await botOf()).where?.discord?.state === 'connected', 20000)), 'connected to Discord too')
     const q = await dc.say({ user: '2001', text: '<@1001> A picture please [make plan.svg <svg xmlns="http://www.w3.org/2000/svg"/>] [answer Here is the plan.]' })
     const d = await draftOf('A picture please')
@@ -738,7 +738,7 @@ try {
   // ---------- Microsoft Teams: none attached, said ----------
   await part('in Teams', async () => {
     const { appId, password, tenantId } = tm.app
-    await kit.api('/bots/b1/teams', { appId, password, tenantId })
+    await kit.app('/bots/b1/teams', { appId, password, tenantId })
     const port = await until(async () => (await botOf()).where?.teams?.port, 15000)
     await kit.api('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}/api/messages` })
     await tm.endpoint(`http://127.0.0.1:${port}/api/messages`)
@@ -767,7 +767,7 @@ try {
 
   // ---------- Its Activity ----------
   await part('Activity', async () => {
-    const { ctx, p, errors } = await page(b, kit.url)
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret })
     await openBot(p)
     await p.locator('.sb-tabs [role="tab"]', { hasText: 'Activity' }).click()
     const files = p.locator('[data-setting="bots-files"]')

@@ -58,6 +58,11 @@ import { failure, masked, sleep, split, REACTIONS, unreached, UNREACHED_FIX } fr
 import { safeName } from './safename.js'
 import { placeEn } from '../shared/places.js'
 
+// A Discord bot token's shape: three parts with dots between (its bot's id, a time, a signature),
+// each base64url. Another service's token is turned away before Discord is asked anything.
+export const DISCORD_TOKEN = /^[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{10,}$/
+export const NOT_DISCORD = /^(xox[a-z]?-|xapp-|sk-)/i
+
 const API = () => `${String(process.env.BRIDGE_DISCORD_URL || 'https://discord.com').replace(/\/+$/, '')}/api/v10`
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version } catch { return '0' } })()
 const AGENT = `DiscordBot (https://github.com/boldbridgeai/bridge, ${VERSION})`
@@ -751,7 +756,7 @@ export function makeDiscord({ id = 'discord', file, say = () => {}, threads = ()
         for (const m of list) {
           if (!m.user?.id || m.user.bot || m.pending || ((Number(m.flags) || 0) & IS_GUEST)) continue
           const name = nameOf(m.user, m)
-          out.push({ id: m.user.id, name, detail: m.user.username && m.user.username !== name ? `@${m.user.username}` : null })
+          out.push({ id: m.user.id, name, handle: m.user.username || null, real: m.user.global_name || null, detail: m.user.username && m.user.username !== name ? `@${m.user.username}` : null })
         }
         if (list.length < 1000 || out.length >= 5000) break
         after = list.at(-1).user.id
@@ -807,7 +812,10 @@ export function makeDiscord({ id = 'discord', file, say = () => {}, threads = ()
   // it got to in the last one's conversations goes.
   async function setToken({ token, guild = null } = {}) {
     const t = String(token || '').trim().replace(/^Bot\s+/i, '')
-    if (t.length < 20 || /\s/.test(t)) throw new Error('That doesn\'t look like a bot token: it\'s in the Developer Portal, your app › Bot › Reset Token')
+    // (Another service's key or token (Slack's xox… and xapp-, an sk- key) is never sent to Discord;
+    // and nothing pasted is said back.)
+    if (NOT_DISCORD.test(t)) throw new Error('That\'s another service\'s token, not a Discord bot\'s: it wasn\'t sent anywhere. A Discord bot token is in the Developer Portal, your app › Bot › Reset Token')
+    if (!DISCORD_TOKEN.test(t)) throw new Error('That doesn\'t look like a bot token: it\'s in the Developer Portal, your app › Bot › Reset Token')
     const { me, app } = await whoami(t).catch((e) => { throw new Error(`The bot token: ${e.message}`) })
     if (!me?.bot) throw new Error('That token isn\'t a bot\'s: copy it from your app › Bot in the Developer Portal')
     const servers = await call('GET', '/users/@me/guilds', { token: t }).catch(() => [])

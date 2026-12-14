@@ -98,7 +98,7 @@ try {
 
   // ---------- Studio's setup ----------
   await studio.api('/bots', { name: 'Pricing Desk' })
-  await studio.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await studio.win('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await studio.api('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/notes'], instructions: '# Pricing Desk\n\nAnswer about prices. MARKER-INSTRUCTIONS\n' })
   await studio.api('/bots/b1/memory', { kind: 'bot', text: 'Dana runs sales. MARKER-MEMORY' })
   // What it keeps about each person (botcontext.js's shape), with what doesn't fit it, left out there.
