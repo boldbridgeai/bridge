@@ -425,6 +425,13 @@ export function editMany(q, markdown) {
   return manyView(q)
 }
 
+// A meeting deleted: the Smart Summaries across meetings it was in go with it (they hold its words).
+export function forget(id) {
+  let names = []
+  try { names = fs.readdirSync(MANY_DIR).filter((f) => f.endsWith('.json')) } catch { return }
+  for (const f of names) { const x = readJSON(path.join(MANY_DIR, f)); if (x?.ids?.includes(id)) fs.rmSync(path.join(MANY_DIR, f), { force: true }) }
+}
+
 // ---------- Word files, made here ----------
 // A meeting's pictures read into the document from its folder: only its own pictures, by the file
 // the meeting has for each (never a path from anywhere else). A PNG or JPEG goes in as it is, up to

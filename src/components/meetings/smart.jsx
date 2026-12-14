@@ -231,7 +231,7 @@ export function SmartView({ data, modelName = (x) => x, onMsg }) {
       else setSaid({ error: true, text: err.message })
     } finally { setBusy(null) }
   }
-  const cancel = async () => { await api(`/meetings/${e}/smart/stop`, { method: 'POST' }).catch(() => {}); setJob(null); setSaid({ text: t('Stopped. Nothing was kept.') }); setTimeout(load, 300) }
+  const cancel = async () => { await api(`/meetings/${e}/smart/stop`, { method: 'POST' }).catch(() => {}); setJob(null); setSaid({ text: kept ? t('Stopped. The one you had stays as it was.') : t('Stopped. Nothing was kept.') }); setTimeout(load, 300) }
   const save = async (markdown) => {
     setBusy('edit')
     try { const v = await api(`/meetings/${e}/smart`, { method: 'PUT', body: { markdown } }); setKept(v); setEditing(false); setSaid({ text: t('Your changes are kept. Write again asks before replacing them.') }); refetch(`/meetings/${e}`) } catch (err) { setSaid({ error: true, text: err.message }) } finally { setBusy(null) }
@@ -362,7 +362,7 @@ export function SmartMany({ items = null, folder = null, onClose }) {
     setBusy('save'); setSaid({ busy: true, text: pdf ? t('Making a PDF of the Smart Summary…') : t('Making a Word file of the Smart Summary…') })
     try {
       const r = await makeSmartManyExport(v, format)
-      if (viaRelay && !iosApp) { download(r.data, r.name, r.type); setSaid({ text: t('Downloading {name} to this device.', { name: r.name }) }); return }
+      if (viaRelay && !iosApp && !androidApp) { download(r.data, r.name, r.type); setSaid({ text: t('Downloading {name} to this device.', { name: r.name }) }); return }
       const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&smart=1&ids=${v.ids.map(encodeURIComponent).join(',')}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: r.data })
       const out = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
