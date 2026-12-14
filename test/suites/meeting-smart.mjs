@@ -246,6 +246,33 @@ try {
     await p.locator('.sm-ask .ghost-btn').click()
     ok(!(await p.locator('.sm-ask').count()) && (await api(`/meetings/${U}/smart`)).edited, 'Keep my changes: nothing written over')
 
+    // HTML typed in: kept as words (escaped, drawn as text, never loaded), and in Edit as you typed
+    // it; saved again unchanged, the same, never escaped twice.
+    const away = []
+    await p.route('https://attacker.example/**', (r) => { away.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }) })
+    const mine = 'Typed by me: <b>bold</b> & a < b, then <img src="https://attacker.example/x.png"> too.'
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const before = await box.inputValue()
+    await box.fill(`${before}\n\n${mine}`)
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-doc :text("Typed by me")', { timeout: 10000 })
+    const once = (await api(`/meetings/${U}/smart`)).markdown
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const shown = await box.inputValue()
+    ok(shown.includes(mine) && !/&lt;|&amp;/.test(shown), 'Edit: HTML you typed shows as you typed it, not as &lt;', shown.slice(shown.indexOf('Typed by me') - 5, shown.indexOf('Typed by me') + 120))
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-edit', { state: 'detached', timeout: 10000 })
+    const twice = await until(async () => { const v = (await api(`/meetings/${U}/smart`)).markdown; return v === once && v }, 5000, 100)
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const again = await box.inputValue()
+    ok(/&lt;b>bold&lt;\/b>/.test(once) && !/&amp;lt;/.test(once) && twice === once && again === shown, 'opened and saved again unchanged: the same text, never escaped twice', { once: once.slice(once.indexOf('Typed by me'), once.indexOf('Typed by me') + 140), same: twice === once, reopened: again === shown })
+    await p.locator('.sm-edit button', { hasText: 'Cancel' }).click()
+    await sleep(500)
+    const drawn = await p.locator('.sm-doc').innerText()
+    const made = await p.locator('.sm-doc').evaluate((d) => [...d.querySelectorAll('b, strong, img')].filter((e) => e.textContent === 'bold' || /attacker/.test(e.getAttribute('src') || '')).length)
+    ok(drawn.includes('<b>bold</b>') && !made && !away.length, 'and drawn as the words you typed: no HTML made of them, no picture fetched', { away, made })
+    await p.unroute('https://attacker.example/**')
+
     // Save as Word and PDF, beside the note.
     for (const f of ['docx', 'pdf']) {
       await p.locator(`.sm-view [data-format="${f}"]`).click()
