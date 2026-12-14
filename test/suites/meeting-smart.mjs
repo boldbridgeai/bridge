@@ -13,7 +13,8 @@
 //   Across meetings: each one's own first (the missing ones written), then one across them, with a
 //   contents list linking to each, themes, decisions and action items by meeting; kept for the set
 //   and for a folder, and stale once one of them changes.
-//   On the meeting's page (light and dark, a computer and a phone): a Smart Summary view that says
+//   On the meeting's page (light and dark, a computer and a phone): the Summary view's other half (the
+//   views' row as it was), Smart Summary, that says
 //   what it is and which model writes it, Write, then its document as Word has it (its title, the
 //   action items' table, the pictures with their captions, no ids); Edit (its pictures by number,
 //   no ids), kept and said; Write again asks before replacing your changes; Save as Word and PDF
@@ -40,7 +41,13 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const pages = []
 const open = async (look = {}) => { const pg = await page(b, kit.url, { ...look, before: noServiceWorker }); pages.push(pg); return pg }
 const openMeeting = async (p, id) => { await listening(p, 'bridge-open-meeting'); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
-const smartTab = async (p) => { await p.locator('.seg [data-view="smart"]').click(); await p.waitForSelector('.seg [data-view="smart"].on', { timeout: 10000 }); await p.waitForSelector('.sm-view', { timeout: 10000 }) }
+// The Smart Summary view: a view of its own, or on a phone the Summary view's other half.
+const smartTab = async (p) => {
+  await p.waitForSelector('.seg [data-view="summary"]', { timeout: 10000 })
+  if (await p.locator('.seg [data-view="smart"]').count()) { await p.locator('.seg [data-view="smart"]').click(); await p.waitForSelector('.seg [data-view="smart"].on', { timeout: 10000 }) }
+  else { await p.locator('.sm-halves [data-half="smart"]').click(); await p.waitForSelector('.sm-halves [data-half="smart"].on', { timeout: 10000 }) }
+  await p.waitForSelector('.sm-view', { timeout: 10000 })
+}
 const err = (p, body, method) => api(p, body, method).then(() => null, (e) => e)
 const dirOf = (id) => path.join(kit.data, 'meetings', id)
 const said = (id, rows) => fs.appendFileSync(path.join(dirOf(id), 'transcript.jsonl'), rows.map(([src, t0, text]) => JSON.stringify({ src, t0, t1: t0 + 3, text, engine: 'test' })).join('\n') + '\n')
@@ -193,7 +200,7 @@ try {
     const { p, errors } = await open()
     await openMeeting(p, U)
     const tabs = await p.locator('.pane-head .seg [role="tab"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-view')))
-    ok(tabs[0] === 'summary' && tabs[1] === 'smart', "a Smart Summary view beside the meeting's Summary", tabs)
+    ok(!tabs.includes('smart') && (await p.locator('.sm-halves [role="tab"]').allInnerTexts()).map((x) => x.trim()).join('|') === 'Summary|Smart Summary', "the Smart Summary beside the meeting's summary, the Summary view's other half (the views' row as it was)", tabs)
     await smartTab(p)
     const empty = await p.locator('.sm-empty').innerText()
     ok(/A summary ready to send as it is/.test(empty) && /Written by .+, the model for Meeting notes in Settings/.test(empty), 'none yet: what it is, and which model writes it, before it starts', empty)
@@ -253,7 +260,10 @@ try {
     for (const mode of ['light', 'dark']) {
       const ph = await open({ phone: true, mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
       await openMeeting(ph.p, U)
+      await ph.p.waitForSelector('.seg [data-view="summary"]', { timeout: 10000 })
+      ok(!(await ph.p.locator('.seg [data-view="smart"]').count()) && await ph.p.locator('.sm-halves [data-half="smart"]').isVisible(), `on a phone (${mode}): the Smart Summary is the Summary view's other half there too`)
       await smartTab(ph.p)
+      ok(await ph.p.locator('.seg [data-view="summary"].on').count() === 1, `on a phone (${mode}): and the views' Summary stays lit on it`)
       await ph.p.waitForSelector('.sm-doc figure img', { timeout: 15000 })
       await sleep(400)
       const f = await phoneFaults(ph.p, '.sm-view')

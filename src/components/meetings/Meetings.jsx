@@ -734,8 +734,10 @@ function WrittenFrom({ from, onView }) {
 // in view whatever else you look at: beside it on a wide screen, above it on a phone.
 // Board: AI Assist's live board, a beta feature (board.jsx), there once the server says how it is.
 // A combined meeting (several as one) has its summary, your notes on it and the meetings in it.
-// Smart Summary: a document to send as it is, written once by AI Assist (smart.jsx), once it ends.
-const VIEWS = [['summary', 'sparkle', tx('Summary')], ['smart', 'doc', tx('Smart Summary')], ['assist', 'bulb', tx('Suggestions')], ['board', 'shapes', tx('Board')], ['mine', 'edit', tx('My notes')], ['transcript', 'chat', tx('Transcript')], ['video', 'video', tx('Video')], ['parts', 'layers', tx('Meetings')], ['files', 'paperclip', tx('Files')]]
+// Smart Summary: a document to send as it is, written once by AI Assist (smart.jsx), once it ends:
+// the Summary view's other half (SummaryHalves), so the views' row keeps its room (the header's
+// name, when and who, a phone's 44 px targets), and the row's Summary stays lit on either.
+const VIEWS = [['summary', 'sparkle', tx('Summary')], ['assist', 'bulb', tx('Suggestions')], ['board', 'shapes', tx('Board')], ['mine', 'edit', tx('My notes')], ['transcript', 'chat', tx('Transcript')], ['video', 'video', tx('Video')], ['parts', 'layers', tx('Meetings')], ['files', 'paperclip', tx('Files')]]
 // The kinds of meeting the summary's Template picks from (server meetings.js KINDS), by their names
 // in the packs: the server's own are in English.
 const KIND_NAMES = { general: tx('Any meeting'), one_on_one: tx('1:1'), standup: tx('Standup'), customer: tx('Customer call'), interview: tx('Interview'), brainstorm: tx('Brainstorm') }
@@ -766,6 +768,17 @@ function MeetingGone({ id, list, onBack }) {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+// The Summary view's two halves, the summary and the Smart Summary, side by side over it.
+function SummaryHalves({ on, onPick }) {
+  return (
+    <div className="sm-halves" role="tablist" aria-label={t('Summary')}>
+      {[['summary', 'sparkle', tx('Summary')], ['smart', 'doc', tx('Smart Summary')]].map(([v, icon, label]) => (
+        <button key={v} type="button" role="tab" data-half={v} aria-selected={on === v} className={on === v ? 'on' : ''} onClick={() => onPick(v)}><Icon name={icon} size={13} /> {t(label)}</button>
+      ))}
     </div>
   )
 }
@@ -1173,13 +1186,16 @@ export function MeetingPage({ id, onBack }) {
   // With the live board on (and Suggest what to ask off), its Board.
   const lb = data.liveBoard || null
   const showing = recording
-    ? (view && view !== 'mine' && view !== 'video' ? view : data.assist ? 'assist' : lb?.on ? 'board' : 'transcript')
+    ? (view && view !== 'mine' && view !== 'video' && view !== 'smart' ? view : data.assist ? 'assist' : lb?.on ? 'board' : 'transcript')
     : view || (combined || data.summary || data.summarizing || data.summaryError ? 'summary' : data.file ? 'transcript' : 'mine')
   // A video of the screen (Record the screen too), once it's recorded: a view of its own, beside the
   // transcript, whose lines play it from their time.
   const videos = data.videos || []
   const hasVideo = !recording && videos.some((v) => v.bytes > 0)
-  const views = VIEWS.filter(([v]) => (combined ? ['summary', 'mine', 'parts'].includes(v) : v !== 'parts') && (v !== 'assist' || recording || data.assist || data.assistItems?.length) && (v !== 'board' || (!!lb && (recording || lb.on || !!lb.id))) && (v !== 'mine' || !recording) && (v !== 'smart' || !recording) && (v !== 'video' || (!recording && videos.length > 0)))
+  // (The Smart Summary is in the Summary view: its tab is the Summary's.)
+  const halves = !combined && !recording
+  const lit = halves && showing === 'smart' ? 'summary' : showing
+  const views = VIEWS.filter(([v]) => (combined ? ['summary', 'mine', 'parts'].includes(v) : v !== 'parts') && (v !== 'assist' || recording || data.assist || data.assistItems?.length) && (v !== 'board' || (!!lb && (recording || lb.on || !!lb.id))) && (v !== 'mine' || !recording) && (v !== 'video' || (!recording && videos.length > 0)))
   // The lines the cleanup left out are kept, and shown on request (Put back on one keeps it).
   const all = data.transcript || []
   const lines = keptLines
@@ -1352,7 +1368,7 @@ export function MeetingPage({ id, onBack }) {
       {data.archived && <button type="button" className="state-tag mt-state mt-archived" onClick={() => archive(false)} title={t('Archived: left out of search and of questions about your meetings. Click to take it out of the archive.')}><Icon name="archive" size={11} /> {t('Archived')}</button>}
       <div className="seg" role="tablist" aria-label={t('Show')}>
         {views.map(([v, icon, label]) => (
-          <button key={v} type="button" role="tab" data-view={v} aria-selected={showing === v} aria-label={t(label)} className={showing === v ? 'on' : ''} onClick={() => { setView(v); setSel(null) }}
+          <button key={v} type="button" role="tab" data-view={v} aria-selected={lit === v} aria-label={t(label)} className={lit === v ? 'on' : ''} onClick={() => { setView(v); setSel(null) }}
             title={v === 'transcript' ? (lines.length === 1 ? t('{n} line', { n: lines.length }) : t('{n} lines', { n: lines.length })) : v === 'parts' ? t('{n} meetings combined', { n: partList.length }) : v === 'files' ? t('{n} files and links, {pictures} pictures', { n: (data.links || []).length, pictures: shots.length }) : t(label)}>
             <Icon name={icon} size={14} /><span>{t(label)}</span>
           </button>
@@ -1485,8 +1501,10 @@ export function MeetingPage({ id, onBack }) {
     </section>
   )
   const todo = atActions(data.summary)
+  const halvesRow = halves && <SummaryHalves on={showing === 'smart' ? 'smart' : 'summary'} onPick={(v) => { setView(v); setSel(null) }} />
   const main = showing === 'summary' ? (
     <section className="mt-notes" aria-label={t('Summary')}>
+      {halvesRow}
       <div className="mt-phead mt-toolbar">
         {done && (
           <div className="mt-tools" role="group" aria-label={t('The summary')}>
@@ -1559,7 +1577,7 @@ export function MeetingPage({ id, onBack }) {
       )}
       {data.summary && data.summaryNote && !data.summarizing && <p className="muted small">{data.summaryNote.replace(/[a-z]+:[\w./:-]+/gi, (x) => modelName(models, x))}</p>}
     </section>
-  ) : showing === 'smart' ? <SmartView key={id} data={data} modelName={(x) => modelName(models, x)} onMsg={setMsg} />
+  ) : showing === 'smart' ? <SmartView key={id} data={data} modelName={(x) => modelName(models, x)} onMsg={setMsg} head={halvesRow} />
     : showing === 'mine' ? mine : showing === 'assist' ? (
     <section className="mt-notes" aria-label={t('Suggestions')}><AssistPane id={id} data={data} onChange={refresh} onMsg={setMsg} /></section>
   ) : showing === 'board' && lb ? (

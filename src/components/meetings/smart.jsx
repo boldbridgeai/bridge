@@ -13,7 +13,7 @@ import './smart.css'
 
 // A meeting's Smart Summary (server/meetsmart.js): a document to send as it is, written by AI Assist
 // once with the model for your meeting notes and kept with the meeting. Its view on the meeting's
-// page shows it as its Word file has it (the same nodes, shared/meetdoc.js: its title and headings,
+// page (the Summary view's other half: Meetings.jsx SummaryHalves) shows it as its Word file has it (the same nodes, shared/meetdoc.js: its title and headings,
 // the action items' table, the pictures where they belong with their captions), with Write again,
 // Edit, Copy and Save as Word or PDF. Before it's written: what it is, which model writes it, and
 // Write; while it's written: by which model, and Cancel; when it can't be: why, what to do, and the
@@ -185,7 +185,8 @@ function Failed({ failed, modelName, onAgain, fallback }) {
 
 // ---------- A meeting's view ----------
 // data: the meeting as its page has it (data.smart: what the computer says of its Smart Summary).
-export function SmartView({ data, modelName = (x) => x, onMsg }) {
+// head: what goes over it (the Summary view's two halves).
+export function SmartView({ data, modelName = (x) => x, onMsg, head = null }) {
   const id = data.id
   const brief = data.smart || null
   const [kept, setKept] = useState(null) // the Smart Summary, as the computer has it
@@ -246,6 +247,7 @@ export function SmartView({ data, modelName = (x) => x, onMsg }) {
 
   return (
     <section className="mt-notes sm-view" aria-label={t('Smart Summary')}>
+      {head}
       {kept && !editing && (
         <div className="mt-phead mt-toolbar">
           <div className="mt-tools" role="group" aria-label={t('Smart Summary')}>
