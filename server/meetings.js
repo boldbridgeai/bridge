@@ -2701,7 +2701,21 @@ function readCapture(id, cid) {
 export function captureFile(id, cid, { whole = false } = {}) {
   const c = (meta(id).captures || []).find((x) => x.id === String(cid))
   if (!c) throw new Error('No such picture')
-  return path.join(dirOf(id), whole ? c.crop?.whole || c.file : c.file)
+  const f = captureAt(id, whole ? c.crop?.whole || c.file : c.file)
+  if (!f) throw new Error('No such picture')
+  return f
+}
+// A meeting's picture only as Bridge AI writes one: named as KEEPS has it (captures/<name>.png…), and
+// inside that meeting's own folder once links are followed. meeting.json is a file like any other,
+// so one naming ../, a path elsewhere or a link out of the folder is refused: null.
+export function captureAt(id, rel) {
+  if (!KEEPS.test(String(rel || ''))) return null
+  try {
+    const dir = dirOf(id)
+    const root = fs.realpathSync(dir)
+    const real = fs.realpathSync(path.join(dir, rel))
+    return real.startsWith(`${root}${path.sep}`) ? real : null
+  } catch { return null }
 }
 
 // ---------- A picture of a call's window, cropped ----------

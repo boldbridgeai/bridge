@@ -1156,6 +1156,34 @@ process.exit(1)`)
   ok(/wasn't merged into this meeting/.test(await err(`/meetings/${X.id}/separate`, { id: Y.id }) || ''), 'and there\'s nothing more to separate')
   }
 
+  // ---------- A picture only from its meeting's own folder (meetings.js captureAt) ----------
+  // meeting.json is a file like any other: a picture in it named with ../, as a path elsewhere, or as
+  // its own name but a link out of the folder isn't read. Its address answers 404 and sends nothing
+  // of what's outside; a picture Bridge AI kept is read as ever.
+  {
+    const P = await kit.api('/meetings', { title: 'Picture paths', call: false })
+    await kit.api(`/meetings/${P.id}/stop`, {})
+    const outside = path.join(kit.data, 'outside-secret.png')
+    fs.writeFileSync(outside, Buffer.concat([PNG, Buffer.from('OUTSIDE-THE-MEETING-SECRET')]))
+    const kept = await fetch(`${kit.url}/api/meetings/${P.id}/captures?kind=screen&t=1`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: PNG }).then((x) => x.json())
+    let linked = true
+    try { fs.symlinkSync(outside, path.join(dirOf(P.id), 'captures', 'linked.png')) } catch { linked = false }
+    const mf = path.join(dirOf(P.id), 'meeting.json')
+    const m = JSON.parse(fs.readFileSync(mf, 'utf8'))
+    const pic = (id, file) => ({ id, file, t: 1, at: new Date().toISOString(), kind: 'screen', note: '', read: 'no' })
+    m.captures = [...m.captures, pic('up', '../../outside-secret.png'), pic('abs', outside), pic('sideways', 'captures/../../../outside-secret.png'), ...(linked ? [pic('link', 'captures/linked.png')] : [])]
+    fs.writeFileSync(mf, JSON.stringify(m))
+    const got = []
+    for (const id of ['up', 'abs', 'sideways', ...(linked ? ['link'] : [])]) {
+      const r = await fetch(`${kit.url}/api/meetings/${P.id}/captures/${id}`)
+      got.push({ id, status: r.status, leaked: (await r.text()).includes('OUTSIDE-THE-MEETING-SECRET') })
+    }
+    ok(got.every((x) => x.status === 404 && !x.leaked), "a picture meeting.json names outside its meeting's folder (../, a path elsewhere, a link out) isn't read: 404, nothing of it sent", got)
+    const own = await fetch(`${kit.url}/api/meetings/${P.id}/captures/${kept.id}`)
+    ok(own.status === 200 && Buffer.from(await own.arrayBuffer()).equals(PNG), 'and one Bridge AI kept is read as ever', own.status)
+    if (!linked) skip('a picture that links out of its folder', 'this computer made no link (Windows without the right)')
+  }
+
   // ---------- The calendar (macOS Calendar, through icalBuddy) ----------
   if (IS_MAC) {
     kit.program('icalBuddy', `const d = new Date(), p = (n) => String(n).padStart(2, '0'), hm = (t) => p(t.getHours()) + ':' + p(t.getMinutes())
