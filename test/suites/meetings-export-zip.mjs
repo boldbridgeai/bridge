@@ -400,8 +400,9 @@ try {
       await api('/meetings/bulk', { ids: [R.id], action: 'archive' })
     })
     await part('long meetings, the server answering', async () => {
-      // Sixteen meetings of 2,000 lines each planned, and one of 8,000 made a PDF: each meeting read
-      // in a turn of its own, the PDF's pages laid out in a worker; the server answers meanwhile.
+      // Sixteen meetings of 2,000 lines each planned, one of 20,000 made a PDF, and its 6,000 notes
+      // a Word file: each meeting read in a turn of its own, the PDF's pages and the Word file made in
+      // workers; the server answers meanwhile.
       const lines = (n) => `${Array.from({ length: n }, (_, i) => JSON.stringify({ src: i % 2 ? 'you' : 'them', t0: i * 3, t1: i * 3 + 2, text: `Line ${i}: the plan and the budget for March, and who does what next.`, engine: 'test' })).join('\n')}\n`
       const held = async (fn) => {
         let most = 0
@@ -417,15 +418,20 @@ try {
       const pl = await held(() => api('/meetings/export/plan', { ids: L.map((m) => m.id) }))
       ok(pl.r.meetings?.length === 16 && pl.most < 200, `planning sixteen long meetings, the server goes on answering (the longest wait ${pl.most} ms)`, { most: pl.most, error: pl.r.error })
       const big = await made('Longest meeting', 1)
-      fs.appendFileSync(path.join(dirOf(big.id), 'transcript.jsonl'), lines(8000))
+      fs.appendFileSync(path.join(dirOf(big.id), 'transcript.jsonl'), lines(20000))
       const pj = await held(async () => ended((await job({ ids: [big.id], format: 'pdf', parts: { summary: false, notes: false, pictures: false, videos: false } })).id, 120000))
-      ok(pj.r?.state === 'done' && pj.most < 200, `a PDF of an 8,000-line transcript is made while the server goes on answering (the longest wait ${pj.most} ms)`, { most: pj.most, state: pj.r?.state, error: pj.r?.error })
+      ok(pj.r?.state === 'done' && pj.most < 200, `a PDF of a 20,000-line transcript is made while the server goes on answering (the longest wait ${pj.most} ms)`, { most: pj.most, state: pj.r?.state, error: pj.r?.error })
       if (pj.r?.name) {
         const z = await unzip(path.join(notes, pj.r.name))
         const pdf = Object.entries(z).find(([n]) => n.endsWith('Transcript.pdf'))?.[1]?.data
         ok(pdf?.subarray(0, 5).toString('latin1') === '%PDF-' && pdf.length > 100e3, 'and the PDF is whole', pdf?.length)
         fs.rmSync(path.join(notes, pj.r.name), { force: true })
       }
+      // And as Word, its notes beside it (each made in a Word worker: meetsmart.js docxFile).
+      fs.writeFileSync(path.join(dirOf(big.id), 'notes.md'), Array.from({ length: 6000 }, (_, i) => `- a note about item ${i}, with **bold** and a [link](https://example.com/${i})`).join('\n'))
+      const wj = await held(async () => ended((await job({ ids: [big.id], format: 'docx', parts: { summary: false, notes: true, transcript: false, pictures: false, videos: false } })).id, 120000))
+      ok(wj.r?.state === 'done' && wj.most < 200, `a Word file of 6,000 notes is made while the server goes on answering (the longest wait ${wj.most} ms)`, { most: wj.most, state: wj.r?.state, error: wj.r?.error })
+      if (wj.r?.name) fs.rmSync(path.join(notes, wj.r.name), { force: true })
       await api('/meetings/bulk', { ids: [...L, big].map((m) => m.id), action: 'archive' })
     })
     await part('a combined summary of other meetings', async () => {
