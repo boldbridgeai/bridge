@@ -197,7 +197,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
       {dialog === 'chief' && <ChiefMany items={picked} onClose={() => setDialog(null)} onSend={() => chief(true)} />}
       {dialog === 'delete' && <ConfirmDelete items={picked} onClose={() => setDialog(null)} onDone={(action, r) => { setMsg({ text: said(action, r), error: !r.done.length }); if (action === 'delete') onDeleted?.(r.done); clear() }} />}
       {(dialog === 'folder' || dialog === 'new') && <FolderPick items={picked} folders={foldersOf(list)} fresh={dialog === 'new'} name={dialog === 'new' ? seriesOf(picked)?.name || '' : ''} onClose={() => setDialog(null)} onDone={(text) => { setMsg({ text }); clear() }} />}
-      {msg && <p className={`small mt-bulk-msg ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}{!n && <button type="button" className="link-btn" onClick={() => setMsg(null)}>{` ${t('OK')}`}</button>}</p>}
+      {msg && <p className={`small mt-bulk-msg ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}{!n && <> <button type="button" className="link-btn" onClick={() => setMsg(null)}>{t('OK')}</button></>}</p>}
     </div>
   )
 }

@@ -510,7 +510,7 @@ export function MeetingsHome({ onOpen }) {
             ? <button type="button" className="link-btn mt-select-all" onClick={sel.size === list.length ? () => { selection.clear(); selection.start() } : selection.all}>{sel.size === list.length ? t('Select none') : t('Select all')}</button>
             : <>
               <button type="button" className="ghost-btn small mt-select" onClick={selection.start}><Icon name="check" size={12} /> {t('Select')}</button>
-              <span className="mt-select-hint">{t('Select a few to export them as one document or send them to Chief of Staff.')}</span>
+              <span className="mt-select-hint">{t('Select a few to export them, put them in a folder or send them to Chief of Staff.')}</span>
             </>}
         </div>
       )}

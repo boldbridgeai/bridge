@@ -164,7 +164,7 @@ try {
   ok(!(await boxShows('Design review')) && !(await bar.count()), 'before anything is selected: no box on a row the pointer isn\'t on, and no bar')
   await mrow('Design review').hover()
   ok(await boxShows('Design review'), 'the box shows on the row the pointer is on')
-  ok(/Select a few to export them as one document or send them to Chief of Staff\./.test(await home.locator('.mt-pickbar').innerText()) && await home.locator('.mt-pickbar .mt-select').isVisible(), 'the list\'s head: Select, and what selecting is for')
+  ok(/Select a few to export them, put them in a folder or send them to Chief of Staff\./.test(await home.locator('.mt-pickbar').innerText()) && await home.locator('.mt-pickbar .mt-select').isVisible(), 'the list\'s head: Select, and what selecting is for')
   await shot(p, `${tag}several-list`)
 
   // Right-click › Select.
