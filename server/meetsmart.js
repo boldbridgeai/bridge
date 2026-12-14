@@ -585,6 +585,11 @@ async function word(nodes, o, { signal = null } = {}) {
   const out = await inWorker({ type: 'docx', nodes, o: { paper: paperHere, ...o } }, { signal, transfer: pics })
   return Buffer.from(out.buffer, out.byteOffset, out.byteLength)
 }
+// A document's nodes read from Markdown in the same queue (meet-zip's export: a meeting's notes, a
+// summary across meetings that isn't written, a summary or transcript as it is): task is
+// { kind: 'markdown', md, title } | { kind: 'smart', smart, alone } | { kind: 'meeting', r } |
+// { kind: 'transcript', head, timeline }. Promise<nodes>; signal ends it, the worker with it.
+export const nodesFile = (task, { signal = null } = {}) => inWorker({ ...task, type: 'nodes' }, { signal })
 // The same for a Word file of anyone's nodes (meet-zip's export: a meeting's Summary, Notes and
 // Transcript), in the same queue: Promise<Buffer>; signal ends it, the worker with it.
 export const docxFile = (nodes, o = {}, { signal = null } = {}) => word(nodes, o, { signal })
