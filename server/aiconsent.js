@@ -87,6 +87,10 @@ export const phoneScope = (isPhone) => (req, res, next) => {
 
 // Whether this is a phone's request still being answered.
 export const fromPhone = () => !!scope.getStore()?.open
+// For work a phone's request starts that goes on after it's answered (a Smart Summary of several
+// meetings, each written in turn): the providers allowed now, by id, kept for the whole of it (a
+// model on this computer is always allowed: meetsmart.js onlyOf). null on the computer itself: any.
+export const allowedNow = () => (fromPhone() ? list().map((x) => x.id) : null)
 
 // Throws (409, code 'consent') when a phone's request would send to this provider, not yet
 // allowed. provider: from ofAgent/ofModel/ofSpeech (null: on this computer, nothing asked).

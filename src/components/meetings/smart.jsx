@@ -225,7 +225,7 @@ export function SmartView({ data, modelName = (x) => x, onMsg, head = null }) {
     try {
       const r = await api(`/meetings/${e}/smart`, { method: 'POST', body: { again, replace } })
       if (r.working) setJob(r.working)
-      else { setKept(r); setNone(null) }
+      else if (r.markdown) { setKept(r); setNone(null) } else load()
       refetch(`/meetings/${e}`)
     } catch (err) {
       if (err.data?.code === 'edited') setAsked(true)
@@ -373,7 +373,7 @@ export function SmartMany({ items = null, folder = null, onClose }) {
       setSaid({ text: here ? t('Saved to {path}', { path: tilde(out.file) }) : t('Saved on your computer to {path}', { path: tilde(out.file) }), act: here ? { label: revealLabel(), run: () => api('/meetings/many/reveal', { method: 'POST', body: { format } }).catch(() => {}) } : null })
     } catch (err) { setSaid({ error: true, text: pdf ? t("Couldn't make the PDF: {error}", { error: err.message }) : t("Couldn't make the Word file: {error}", { error: err.message }) }) } finally { setBusy(null) }
   }
-  const title = folder ? t('Smart Summary of {folder}', { folder }) : t('Smart Summary of {n} meetings', { n })
+  const title = folder ? t('Combined summary of {folder}', { folder }) : t('Combined summary of {n} meetings', { n })
   const missing = v?.missing?.length || 0
   return (
     <Dialog title={title} onClose={onClose}>

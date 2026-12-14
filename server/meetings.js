@@ -3118,9 +3118,11 @@ export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 // auto, own, passed, job }: anywhere, it may go to a model elsewhere when the one here can't run it
 // (Auto put it here; you didn't); auto: how pickFor chose; own: the job's own list, which a model in
 // it falls back along instead (passed: the ones in it passed over first, and why). Set to stay on
-// this computer, or a list none of which can run now: the error says why.
-async function choose(m, model, job, text, o = {}) {
-  const set = model || (job === 'notes' ? m?.summaryModelPick : null)
+// this computer, or a list none of which can run now: the error says why. settingOnly: by Meeting
+// notes' own setting and its fallbacks alone, never the meeting's own pick (a Smart Summary: set to
+// stay On this computer, nothing of it goes anywhere else).
+async function choose(m, model, job, text, { settingOnly = false, ...o } = {}) {
+  const set = model || (job === 'notes' && !settingOnly ? m?.summaryModelPick : null)
   const own = helpers.ownOf?.(job) || null
   if (set) return { id: set, anywhere: false, auto: null, own, fromRouter: false, passed: [], job }
   if (!helpers.pickFor) return { id: await helpers.pickModel(), anywhere: false, auto: null, own, fromRouter: false, passed: [], job }
@@ -3130,11 +3132,12 @@ async function choose(m, model, job, text, o = {}) {
 // The model a meeting's job would go to now (body: the one asked for), for a phone's request whose
 // work runs after it's answered: index.js asks for your OK for its provider up front (aiconsent.js).
 // id null: a job not tied to one meeting. null when there's none to write with.
-export async function modelFor(id, job, model = null) {
+// settingOnly: as write() picks it for a Smart Summary (by the transcript, Meeting notes' setting).
+export async function modelFor(id, job, model = null, { settingOnly = false } = {}) {
   let m = null
   try { m = id ? meta(id) : null } catch { /* gone */ }
-  const text = m && job === 'notes' ? `${transcriptText(id)}\n${readText(path.join(dirOf(id), 'notes.md'))}` : null
-  return (await choose(m, model, job, text).catch(() => null))?.id || null
+  const text = m && job === 'notes' ? (settingOnly ? transcriptText(id) : `${transcriptText(id)}\n${readText(path.join(dirOf(id), 'notes.md'))}`) : null
+  return (await choose(m, model, job, text, { settingOnly }).catch(() => null))?.id || null
 }
 // What replyAny goes on with from a pick.
 const how = (pick) => ({ anywhere: !!pick?.anywhere, own: pick?.own || null, fromRouter: !!pick?.fromRouter, passed: pick?.passed || [], job: pick?.job || null, picked: pick?.id || null })
@@ -3152,9 +3155,14 @@ const RETRY_MS = Number(process.env.BRIDGE_MODEL_RETRY_MS || 3000)
 const passing = (e) => /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|socket hang up|fetch failed|network|connection|overloaded|rate.?limit|too many requests|timed? ?out|\b(429|500|502|503|504|529)\b/i.test(String(e?.message || e))
 const isLocal = modelList.isLocal
 // o.feature: what's noted with what each answer took (usagelog.js): meeting notes unless said.
-export async function replyAny(use, msgs, { anywhere = false, own = null, fromRouter = false, passed = [], job = null, picked = null, ...o0 } = {}) {
+// only(id): whether a model may be asked at all (the providers a phone had allowed when it asked for
+// work that goes on after its request: aiconsent.js allowedNow); one it says no to isn't asked, the
+// first or any it would go on to.
+const notAllowed = (id) => Object.assign(new Error(`Not sent: ${id} isn't allowed from the phone this was asked from. Allow it there, or start it on the computer.`), { code: 'consent' })
+export async function replyAny(use, msgs, { anywhere = false, own = null, fromRouter = false, passed = [], job = null, picked = null, only = null, ...o0 } = {}) {
   const o = { feature: 'meetings', ...o0 }
   const once = async (id, more = {}, retries = 2) => {
+    if (only && !only(id)) throw notAllowed(id)
     for (let i = 0; ; i++) {
       // (A model its provider has retired: its current one answered, and is the one named.)
       try { const r = await helpers.reply(id, msgs, { ...o, ...more }); return { ...r, model: r.retired?.instead || id } } catch (e) {
@@ -3192,6 +3200,7 @@ export async function replyAny(use, msgs, { anywhere = false, own = null, fromRo
       }
       others = base
     }
+    if (only) others = others.filter(only)
     try {
       const r = await modelList.inTurn(others, (id) => once(id, { instead: { of: use, why: first.message } }, isOffline ? 0 : 2), { ready: all })
       ran({ model: r.model, passed: [...before, failed, ...r.passed] })
@@ -3501,16 +3510,19 @@ export async function decide(id, prompt) {
 // your notes filled in, the follow-up email): as replyAny goes on to another model when one can't
 // answer. build(room): the prompt, given how many characters of the transcript fit (a model on this
 // computer takes what its context holds). { text, model, local, fellBack }
-// signal: stops it (Cancel); onModel(id): the model it goes to, told before it's asked.
-export async function write(id, build, { system, json = null, what = 'this', signal = null, onModel = null } = {}) {
+// signal: stops it (Cancel); onModel(id): the model it goes to, told before it's asked;
+// settingOnly: by Meeting notes' setting, not the meeting's pick (choose); only: the models it may
+// ask (replyAny).
+export async function write(id, build, { system, json = null, what = 'this', signal = null, onModel = null, settingOnly = false, only = null } = {}) {
   const m = meta(id)
   const sample = transcriptText(id)
-  const pick = await choose(m, null, 'notes', sample)
+  const pick = await choose(m, null, 'notes', sample, { settingOnly })
+  if (pick.id && only && !only(pick.id)) throw notAllowed(pick.id)
   if (!pick.id) throw noModel()
   if (isLocal(pick.id)) await roomy(pick.id, what)
   const room = Math.max(2000, Math.floor((await budget(pick.id, sample)) * 0.8))
   onModel?.(pick.id)
-  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...(signal ? { signal } : {}), ...how(pick) })
+  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...(signal ? { signal } : {}), ...(only ? { only } : {}), ...how(pick) })
   const text = String(r.text || '').trim()
   if (!text) throw new Error('The model sent back nothing')
   if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })

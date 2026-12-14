@@ -502,10 +502,14 @@ app.use(aiConsent.phoneScope((req) => isPhone(req)))
 // interrupted, no worktree made, no task added): the providers it would go to now, worked out as
 // the route will (PHONE_GATES, below). The rest are asked where the content goes (need() in
 // chatmodels.js, consult.js), while the request is answered.
+// (Matched as Express routes it: any case, a slash at the end or not. "/api/Meetings/x/smart/" is
+// the same route as "/api/meetings/x/smart", so it's the same gate.)
+const gateOf = (re) => new RegExp(re.source, re.flags.includes('i') ? re.flags : `${re.flags}i`)
 app.use(async (req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || !aiConsent.fromPhone()) return next()
-  const at = `${req.method} ${req.path}`
-  const gate = PHONE_GATES.find(([re]) => re.test(at))
+  const at = `${req.method} ${req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path}`
+  const found = PHONE_GATES.find(([re]) => gateOf(re).test(at))
+  const gate = found && [gateOf(found[0]), found[1]]
   if (!gate) return next()
   let goes = []
   // Not worked out (the agents' list didn't answer, say): nothing goes from the phone, rather than
@@ -3775,7 +3779,7 @@ app.post('/api/meetings/many/for-agents', wrap((req) => meetings.forAgentsMany(m
 // one there is; replace: over your changes too), stopped, and your changes to it.
 const manySmart = (req) => ({ ids: req.body?.ids ?? (req.query.ids ? String(req.query.ids).split(',') : null), folder: req.body?.folder ?? (req.query.folder ? String(req.query.folder) : null) })
 app.get('/api/meetings/many/smart', wrap((req) => { const v = meetSmart.manyView(manySmart(req)); if (!v.markdown) throw Object.assign(new Error('No Smart Summary of these meetings yet'), { status: 404, code: 'none', data: v }); return v }))
-app.post('/api/meetings/many/smart', wrap((req) => meetSmart.startMany(manySmart(req), { again: !!req.body?.again, replace: !!req.body?.replace })))
+app.post('/api/meetings/many/smart', wrap((req) => meetSmart.startMany(manySmart(req), { again: !!req.body?.again, replace: !!req.body?.replace, allowed: aiConsent.allowedNow() })))
 app.post('/api/meetings/many/smart/stop', wrap((req) => meetSmart.stopMany(manySmart(req))))
 app.put('/api/meetings/many/smart', wrap((req) => meetSmart.editMany(manySmart(req), req.body?.markdown)))
 // Voices in a room (voices.js): whether it's offered here, the model, what's remembered; Forget
@@ -4301,7 +4305,8 @@ app.get('/api/meetings/:id/smart', wrap(async (req) => {
   const b = meetSmart.brief(req.params.id, meetings.get(req.params.id))
   throw Object.assign(new Error('No Smart Summary yet'), { status: 404, code: 'none', data: { model: await meetSmart.modelNow(req.params.id), working: b?.working || null, failed: b?.error || null } })
 }))
-app.post('/api/meetings/:id/smart', wrap((req) => meetSmart.start(req.params.id, { again: !!req.body?.again, replace: !!req.body?.replace })))
+// (From a phone, only to the providers it has allowed: aiconsent.js allowedNow.)
+app.post('/api/meetings/:id/smart', wrap((req) => meetSmart.start(req.params.id, { again: !!req.body?.again, replace: !!req.body?.replace, allowed: aiConsent.allowedNow() })))
 app.post('/api/meetings/:id/smart/stop', wrap((req) => meetSmart.stop(req.params.id)))
 app.put('/api/meetings/:id/smart', wrap((req) => meetSmart.edit(req.params.id, req.body?.markdown)))
 // A meeting's summary (its Smart Summary, or the summary as it is) or transcript as a Word file made
@@ -5544,7 +5549,7 @@ const jobGoes = async (job, feature, o = {}) => ({ provider: aiConsent.ofModel((
 // A widget's (the maker's, an Agent widget's runs): the model it's asked on, which for quick jobs set
 // to a sign-in that can't answer with its tools off is the next that can (widgetModel.pick).
 const widgetGoes = async () => ({ provider: aiConsent.ofModel((await widgetModel.pick(null).catch(() => null))?.id), feature: 'widgets' })
-const meetingGoes = async (id, job, feature, model = null) => ({ provider: aiConsent.ofModel(await meetings.modelFor(id, job, model)), feature })
+const meetingGoes = async (id, job, feature, model = null, o = {}) => ({ provider: aiConsent.ofModel(await meetings.modelFor(id, job, model, o)), feature })
 // A meeting's transcription with this engine (none: the one set), and what runs by itself once it's
 // transcribed (the cleanup and the summary, unless they're off).
 const speechGoes = (engine) => ({ provider: aiConsent.ofSpeech(engine || speech.engineOf(cfg)), feature: 'speech' })
@@ -5610,9 +5615,11 @@ const PHONE_GATES = [
   // the live board turned on, a file to transcribe.
   [/^POST \/api\/meetings$/, async () => [speechGoes(), ...(await afterGoes(null)), ...(cfg.meetings?.assist === true ? await liveGoes(null) : []), ...(cfg.meetings?.board === true ? [await boardGoes(null)] : [])]],
   [/^POST \/api\/meetings\/([^/]+)\/reopen$/, async (req, m) => [speechGoes(), ...(await afterGoes(decodeURIComponent(m[1])))]],
-  // A Smart Summary across meetings: by the model for the first one's notes, as it's written.
-  [/^POST \/api\/meetings\/many\/smart$/, (req) => meetingGoes([].concat(req.body?.ids || [])[0] || null, 'notes', 'meetings')],
-  [/^POST \/api\/meetings\/([^/]+)\/(summary|voices|smart)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
+  // A Smart Summary, of a meeting or across several (each one's own written first, where there's
+  // none): by Meeting notes' setting alone, as each will be written (meetsmart.js goesFor).
+  [/^POST \/api\/meetings\/many\/smart$/, async (req) => (await meetSmart.goesFor(manySmart(req), { again: !!req.body?.again })).map((id) => ({ provider: aiConsent.ofModel(id), feature: 'meetings' }))],
+  [/^POST \/api\/meetings\/([^/]+)\/smart$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', null, { settingOnly: true })],
+  [/^POST \/api\/meetings\/([^/]+)\/(summary|voices)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
   // Your notes filled in, and the follow-up email: written by the model for its notes.
   [/^POST \/api\/meetings\/([^/]+)\/(fill|followup)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings')],
   [/^POST \/api\/meetings\/([^/]+)\/(transcribe|retry)$/, async (req, m) => [speechGoes(req.body?.engine), ...(await afterGoes(decodeURIComponent(m[1])))]],

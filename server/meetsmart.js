@@ -24,9 +24,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { Worker } from 'node:worker_threads'
 import { DATA, writeFileAtomic } from './paths.js'
 import * as meetings from './meetings.js'
 import { imageSize } from '../shared/imagesize.js'
+import { ofModel } from '../shared/aiproviders.js'
 import { smartNodes, meetingNodes, fromMarkdown, timelineNodes, picturesIn, prune } from '../shared/meetdoc.js'
 
 let cfg = {}
@@ -40,6 +42,9 @@ const one = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 const fail = (message, code, status) => Object.assign(new Error(message), code ? { code } : {}, status ? { status } : {})
 const clock = (s) => { const t = Math.max(0, Math.round(Number(s) || 0)); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const ss = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
 const dirOf = (id) => meetings.fileDir(id)
+// allowed: the providers (by id) a phone had allowed as it asked for this, for the whole of it; null
+// on the computer itself (any). As replyAny's only(id): a model on this computer always.
+const onlyOf = (allowed) => (Array.isArray(allowed) ? (id) => { const p = ofModel(id); return !p || allowed.includes(p.id) } : null)
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError', code: 'stopped' })
 
 // The pictures it may place, and how many: a meeting with hundreds of screenshots offers the model
@@ -127,19 +132,45 @@ const picLine = (p) => `${p.id} [${clock(p.t)}] ${p.kind === 'paste' ? 'a pictur
 // The pictures it put in, checked: one by an id it was given, once, MAX_PICS at most, each on a line
 // of its own with its caption (its own words, else your note, else when it was). Anything else
 // that looks like a picture or a file (another id, a path, a link to one) is taken out.
-const PICTURE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)/g
+// (Each part of the pattern has a most it takes, so text made to trip it, a long run of spaces or
+// of "![", costs no more than a line's worth at each place: it never holds the server.)
+const PICTURE = /!\[([^[\]\n]{0,300})\]\(([^()\n]{0,400})\)/g
+const hrefOf = (inner) => inner.trim().replace(/^<([^>]*)>.*$/, '$1').split(/\s/)[0]
+// What's never kept in a Smart Summary, as written or as changed: HTML (a picture or anything else a
+// page could load from elsewhere; a link's text stays), a picture by reference ("![a][r]", "![a]")
+// and the references themselves ("[r]: https://…"), so only its own pictures, by id, are in it. In
+// one pass, each "<" looked at once, so it's as quick on text made to be slow.
+function sanitized(md) {
+  const s = String(md || '')
+  let out = ''
+  let i = 0
+  let gt = -1
+  for (const m of s.matchAll(/<(?=[a-zA-Z/!?])/g)) {
+    if (m.index < i) continue
+    if (/^<(https?:|mailto:)/i.test(s.slice(m.index, m.index + 9))) continue
+    if (gt < m.index) gt = s.indexOf('>', m.index)
+    if (gt < 0) break
+    out += s.slice(i, m.index)
+    i = gt + 1
+  }
+  out += s.slice(i)
+  return out
+    .replace(/^ {0,3}\[[^\]\n]{1,300}\]:[^\n]*$/gm, '')
+    .replace(/!\[([^[\]\n]{0,300})\](?:\[[^[\]\n]{0,300}\])?(?!\()/g, '$1')
+}
+export const EDIT_MOST = 100_000
 export function placePictures(md, all) {
   const byId = new Map(all.map((p) => [p.id, p]))
   const used = []
-  const out = String(md || '').replace(PICTURE, (x, alt, href) => {
-    const id = /^pic:(p\d{1,3})$/.exec(href)?.[1]
+  const out = sanitized(md).replace(PICTURE, (x, alt, inner) => {
+    const id = /^pic:(p\d{1,3})$/.exec(hrefOf(inner))?.[1]
     const p = id && byId.get(id)
     if (!p || used.some((u) => u.id === id) || used.length >= MAX_PICS) return ''
     const caption = one(String(alt).replace(/[[\]]/g, ''), 160) || p.note || (p.kind === 'paste' ? `Picture at ${clock(p.t)}` : `The screen at ${clock(p.t)}`)
     used.push({ id, cid: p.cid, file: p.file, t: p.t, v: p.v, caption })
     return `\n\n![${caption}](pic:${id})\n\n`
   })
-  return { markdown: out.replace(/<img\b[^>]*>/gi, '').replace(/\n{3,}/g, '\n\n').trim(), pics: used }
+  return { markdown: out.replace(/\n{3,}/g, '\n\n').trim(), pics: used }
 }
 
 // Action items as a table, however they came: a checklist ("- [ ] Priya: fix the login (Friday)")
@@ -191,20 +222,38 @@ export function brief(id, m) {
   }
 }
 // The model it would be written with now, to say before it starts (null: none to write with).
-export const modelNow = (id) => meetings.modelFor(id, 'notes').catch(() => null)
+// (By Meeting notes' setting and its fallbacks alone: a meeting's own pick for its notes isn't one.)
+export const modelNow = (id) => meetings.modelFor(id, 'notes', null, { settingOnly: true }).catch(() => null)
+// The models a Smart Summary across these meetings would go to, as writeMany writes it: each
+// meeting's own where it's missing (or out of date and not yours), and the one across them; for a
+// phone, asked about first (index.js PHONE_GATES).
+export async function goesFor(q, { again = false } = {}) {
+  let got
+  // (Meetings that aren't there: the route says so; what it would go to is Meeting notes'.)
+  try { got = manyOf(q) } catch { return [await modelNow(null)].filter(Boolean) }
+  const { ms, key } = got
+  const x = readJSON(manyFile(key))
+  if (x?.markdown && !again && !manyStale(x, ms)) return []
+  const write = ms.filter((m) => { const s = smartOf(m.id); return !s || (staleOf(m.id, m, s).length && !s.edited) })
+  const ids = await Promise.all([...write.map((m) => m.id), ms[0].id].map(modelNow))
+  return [...new Set(ids.filter(Boolean))]
+}
 
 // Written now (again: over the one there is; replace: over your edits to it too). Answers once it
 // has started: { working: { model } }, or the one kept when there's one and again isn't asked. The
 // page asks how it's going (brief), and stop() stops it.
-export async function start(id, { again = false, replace = false } = {}) {
+// allowed: the providers it may go to (a phone's request: aiconsent.js allowedNow).
+export async function start(id, { again = false, replace = false, allowed = null } = {}) {
   const s = smartOf(id)
   if (s && !again) return view(id, s)
   if (s?.edited && !replace) throw fail('You changed this Smart Summary. Writing it again replaces your changes, so say so first.', 'edited', 409)
-  const p = write(id, { again })
-  p.catch(() => {})
-  await Promise.race([p, new Promise((r) => setTimeout(r, 50))])
+  const p = write(id, { replace, allowed })
+  let failed = null
+  p.catch((e) => { failed = { message: e.message, code: e.code || null } })
+  await Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 50))])
   const w = working.get(id)
-  return w ? { working: { model: w.model, step: w.step, at: w.at } } : view(id)
+  // (Done or failed already: as it stands, its error said rather than thrown, as later it would be.)
+  return w ? { working: { model: w.model, step: w.step, at: w.at } } : view(id) || { markdown: null, failed }
 }
 export function stop(id) {
   const w = working.get(id)
@@ -212,9 +261,18 @@ export function stop(id) {
   return { stopped: !!w }
 }
 
-// Write it, and keep it: the promise of the view. One at a time for a meeting.
-export function write(id, { signal = null } = {}) {
-  if (working.has(id)) return working.get(id).promise
+// Write it, and keep it: the promise of the view. One at a time for a meeting: asked again while it's
+// being written, the same one, and signal still stops the wait (not the writing someone else asked
+// for). Never over your changes unless replace says so. allowed: the providers it may go to.
+const waitFor = (p, signal) => (!signal ? p : signal.aborted ? Promise.reject(stopped()) : new Promise((ok, no) => {
+  const off = () => no(stopped())
+  signal.addEventListener('abort', off, { once: true })
+  p.then((v) => { signal.removeEventListener('abort', off); ok(v) }, (e) => { signal.removeEventListener('abort', off); no(e) })
+}))
+export function write(id, { signal = null, replace = false, allowed = null } = {}) {
+  const only = onlyOf(allowed)
+  if (working.has(id)) return waitFor(working.get(id).promise, signal)
+  if (smartOf(id)?.edited && !replace) return Promise.reject(fail('You changed this Smart Summary. Writing it again replaces your changes, so say so first.', 'edited', 409))
   const ctl = new AbortController()
   if (signal) signal.addEventListener('abort', () => ctl.abort(), { once: true })
   const job = { ctl, model: null, step: 'reading', at: new Date().toISOString() }
@@ -253,7 +311,7 @@ export function write(id, { signal = null } = {}) {
       const fits = Math.max(1000, room - head.length - 200)
       cut = said.length > fits
       return `${head}\n\nTranscript${cut ? ' (the start only: it was too long for the model; the notes above cover the rest)' : ''}:\n${cut ? said.slice(0, fits) : said || '(nothing was transcribed)'}`
-    }, { system: SYSTEM, what: 'a Smart Summary', signal: ctl.signal, onModel: (x) => { job.model = x } })
+    }, { system: SYSTEM, what: 'a Smart Summary', signal: ctl.signal, onModel: (x) => { job.model = x }, settingOnly: true, only })
     if (ctl.signal.aborted) throw stopped()
     job.step = 'checking'
     const placed = placePictures(shaped(r.text, { title: m.title, facts: meetings.factsText(facts.filter(([k]) => k !== 'Tags')) }), all)
@@ -277,7 +335,8 @@ export function write(id, { signal = null } = {}) {
 export function edit(id, markdown) {
   const s = smartOf(id)
   if (!s) throw fail('There\'s no Smart Summary to change yet.', 'none', 404)
-  const text = String(markdown ?? '').slice(0, 400_000)
+  const text = String(markdown ?? '')
+  if (text.length > EDIT_MOST) throw fail(`A Smart Summary is up to ${EDIT_MOST.toLocaleString('en-GB')} characters, and this is ${text.length.toLocaleString('en-GB')}.`, 'long', 413)
   if (!text.trim()) throw fail('A Smart Summary can\'t be empty. Write it again instead.', 'empty', 400)
   const placed = placePictures(text, s.all || [])
   const out = { ...s, markdown: placed.markdown, pics: placed.pics, edited: placed.markdown === s.written ? null : { at: new Date().toISOString() }, error: null }
@@ -301,9 +360,22 @@ export function manyOf({ ids = null, folder = null } = {}) {
 }
 const manyFile = (key) => path.join(MANY_DIR, `${hash(key)}.json`)
 // Each meeting's own, as the combined one was written from it: changed since, or one added or gone.
+// It's kept with the meetings it covers (ids, and their names then), so one for a folder whose
+// meetings have changed is never taken for the folder's now: staleWhy says which were added
+// (filed there since), which are out (moved out or deleted) and which changed.
+function manyWhy(x, ms) {
+  const now = new Set(ms.map((m) => m.id))
+  const was = new Set(x.ids || [])
+  const named = Object.fromEntries((x.meetings || []).map((m) => [m.id, m.title]))
+  return {
+    added: ms.filter((m) => !was.has(m.id)).map((m) => ({ id: m.id, title: m.title })),
+    out: [...was].filter((id) => !now.has(id)).map((id) => ({ id, title: named[id] || null })),
+    changed: ms.filter((m) => { if (!was.has(m.id)) return false; const s = smartOf(m.id); return !s || s.at !== x.from?.[m.id] || staleOf(m.id, m, s).length > 0 }).map((m) => ({ id: m.id, title: m.title })),
+  }
+}
 function manyStale(x, ms) {
-  if (x.ids.join() !== ms.map((m) => m.id).join()) return true
-  return ms.some((m) => { const s = smartOf(m.id); return !s || s.at !== x.from?.[m.id] || staleOf(m.id, m, s).length > 0 })
+  const w = manyWhy(x, ms)
+  return !!(w.added.length || w.out.length || w.changed.length)
 }
 export function manyView(q) {
   const { ms, key, folder } = manyOf(q)
@@ -312,7 +384,10 @@ export function manyView(q) {
   const missing = ms.filter((m) => !smartOf(m.id)).map((m) => m.id)
   const base = { ids: ms.map((m) => m.id), folder, missing, working: w ? { model: w.model, step: w.step, done: w.done, of: w.of, title: w.title, at: w.at } : null, error: !w && x?.error ? { message: x.error, code: x.code || null } : null }
   if (!x?.markdown) return { ...base, markdown: null }
-  return { ...base, markdown: x.markdown, pics: [], at: x.at, model: x.model, edited: x.edited || null, stale: manyStale(x, ms), title: x.title }
+  const why = manyWhy(x, ms)
+  const stale = !!(why.added.length || why.out.length || why.changed.length)
+  // (from: the meetings it was written from, by id: an export uses it only for exactly its own.)
+  return { ...base, markdown: x.markdown, pics: [], at: x.at, model: x.model, edited: x.edited || null, stale, staleWhy: stale ? why : null, from: x.ids || [], title: x.title }
 }
 const SHAPE_MANY = [
   'Write it in Markdown, in exactly this shape, and nothing else (no title and no contents: they are added):',
@@ -341,14 +416,17 @@ const SHAPE_MANY = [
   '- <one a bullet, with its meeting; "None." when there were none>',
 ].join('\n')
 // Several meetings' Smart Summary: each meeting's own first (written where there's none, one at a
-// time, onProgress saying which), then one across them. again: over the one there is.
-export function writeMany(q, { again = false, replace = false } = {}) {
+// time, onProgress saying which), then one across them. again: over the one there is, up to date or
+// not; never over your changes to it unless replace says so (the one it replaces kept, as before).
+// allowed: the providers it may go to, for all of it (a phone's request: aiconsent.js allowedNow).
+export function writeMany(q, { again = false, replace = false, allowed = null } = {}) {
+  const only = onlyOf(allowed)
   const { ms, key, folder } = manyOf(q)
   const wkey = `many:${key}`
   if (working.has(wkey)) return working.get(wkey).promise
   const was = readJSON(manyFile(key))
   if (was?.markdown && !again && !manyStale(was, ms)) return Promise.resolve(manyView(q))
-  if (was?.edited && again && !replace) return Promise.reject(fail('You changed this Smart Summary. Writing it again replaces your changes, so say so first.', 'edited', 409))
+  if (was?.edited && !replace) return Promise.reject(fail('You changed this Smart Summary. Writing it again replaces your changes, so say so first.', 'edited', 409))
   const ctl = new AbortController()
   const job = { ctl, model: null, step: 'meetings', done: 0, of: ms.length, title: null, at: new Date().toISOString() }
   working.set(wkey, job)
@@ -358,7 +436,7 @@ export function writeMany(q, { again = false, replace = false } = {}) {
       job.done = i
       job.title = m.title
       const s = smartOf(m.id)
-      if (!s || (staleOf(m.id, m, s).length && !s.edited)) await write(m.id, { signal: ctl.signal }).catch((e) => { if (e.name === 'AbortError' || ctl.signal.aborted) throw stopped(); if (e.code !== 'nothing') throw fail(`${m.title}: ${e.message}`, e.code) })
+      if (!s || (staleOf(m.id, m, s).length && !s.edited)) await write(m.id, { signal: ctl.signal, allowed }).catch((e) => { if (e.name === 'AbortError' || ctl.signal.aborted) throw stopped(); if (e.code !== 'nothing') throw fail(`${m.title}: ${e.message}`, e.code) })
     }
     job.done = ms.length
     job.step = 'writing'
@@ -381,17 +459,19 @@ export function writeMany(q, { again = false, replace = false } = {}) {
       'Use only what is in the meetings\' summaries. Plain words, no filler, no em-dashes, no HTML, no pictures.',
       lang ? `Write it in ${lang}.` : '',
     ].filter((x) => x !== '').join('\n')
-    const r = await meetings.write(have[0].m.id, (room) => `${head}\n\nThe meetings:\n\n${each.slice(0, Math.max(2000, room - head.length - 100))}`, { system: SYSTEM, what: 'a Smart Summary across meetings', signal: ctl.signal, onModel: (x) => { job.model = x } })
+    const r = await meetings.write(have[0].m.id, (room) => `${head}\n\nThe meetings:\n\n${each.slice(0, Math.max(2000, room - head.length - 100))}`, { system: SYSTEM, what: 'a Smart Summary across meetings', signal: ctl.signal, onModel: (x) => { job.model = x }, settingOnly: true, only })
     if (ctl.signal.aborted) throw stopped()
     let body = String(r.text || '').trim()
     const fence = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/.exec(body)
     if (fence) body = fence[1].trim()
-    body = body.replace(/^#\s+[^\n]*\n+/, '').replace(/^## Contents[\s\S]*?(?=^## )/m, '').replace(PICTURE, '')
+    body = sanitized(body.replace(/^#\s+[^\n]*\n+/, '').replace(/^## Contents[\s\S]*?(?=^## )/m, '')).replace(PICTURE, '')
     const purpose = /^\s*(?:\*\*)?Purpose:?(?:\*\*)?:?\s*(.+)$/im.exec(body)
     if (purpose) body = body.replace(purpose[0], '').trim()
     if (!/^## /m.test(body)) throw fail(`${r.model} answered, but not as a summary. Try again, or pick another model for Meeting notes.`, 'unreadable')
     const markdown = `# ${title}\n\n${purpose ? `${one(purpose[1].replace(/\*\*|__/g, ''), 400)}\n\n` : ''}${facts}\n\n${contents}\n\n${body}`
-    const out = { key, folder, ids: ms.map((m) => m.id), title, markdown, written: markdown, at: new Date().toISOString(), model: r.model, local: !!r.local, from: Object.fromEntries(have.map(({ m, s }) => [m.id, s.at])), edited: null }
+    const out = { key, folder, ids: ms.map((m) => m.id), meetings: ms.map((m) => ({ id: m.id, title: m.title })), title, markdown, written: markdown, at: new Date().toISOString(), model: r.model, local: !!r.local, from: Object.fromEntries(have.map(({ m, s }) => [m.id, s.at])), edited: null }
+    const now = readJSON(manyFile(key))
+    if (now?.markdown) out.before = { markdown: now.markdown, at: now.at, edited: now.edited || null, ids: now.ids || [] }
     writeJSON(manyFile(key), out)
     return manyView(q)
   })().catch((e) => {
@@ -404,8 +484,11 @@ export function writeMany(q, { again = false, replace = false } = {}) {
 // Started now, answered at once: { working } or the one kept.
 export async function startMany(q, o = {}) {
   const p = writeMany(q, o)
-  p.catch(() => {})
-  await Promise.race([p, new Promise((r) => setTimeout(r, 50))])
+  let refused = null
+  p.catch((e) => { if (e.status === 409) refused = e })
+  await Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 50))])
+  // (Your changes not written over: said at once. Anything else that went wrong is in its view.)
+  if (refused) throw refused
   return manyView(q)
 }
 export function stopMany(q) {
@@ -418,10 +501,26 @@ export function editMany(q, markdown) {
   const { key } = manyOf(q)
   const x = readJSON(manyFile(key))
   if (!x?.markdown) throw fail('There\'s no Smart Summary of these meetings to change yet.', 'none', 404)
-  const text = String(markdown ?? '').replace(PICTURE, '').slice(0, 400_000)
-  if (!text.trim()) throw fail('A Smart Summary can\'t be empty. Write it again instead.', 'empty', 400)
+  const raw = String(markdown ?? '')
+  if (raw.length > EDIT_MOST) throw fail(`A Smart Summary is up to ${EDIT_MOST.toLocaleString('en-GB')} characters, and this is ${raw.length.toLocaleString('en-GB')}.`, 'long', 413)
+  const text = sanitized(raw).replace(PICTURE, '').replace(/\n{3,}/g, '\n\n').trim()
+  if (!text) throw fail('A Smart Summary can\'t be empty. Write it again instead.', 'empty', 400)
   writeJSON(manyFile(key), { ...x, markdown: text, edited: text === x.written ? null : { at: new Date().toISOString() }, error: null })
   return manyView(q)
+}
+
+// A folder renamed (meet-zip's rename, after meetings.renameFolder): its Smart Summary across its
+// meetings goes with it, kept for the folder by its new name, its title saying it.
+export function renameFolder(from, to) {
+  const a = one(from, 60), b = one(to, 60)
+  if (!a || !b || a === b) return { moved: false }
+  const x = readJSON(manyFile(`folder:${a}`))
+  if (!x) return { moved: false }
+  const title = typeof x.title === 'string' && x.title.startsWith(`${a}: `) ? `${b}: ${x.title.slice(a.length + 2)}` : x.title
+  const retitle = (md) => (typeof md === 'string' && title !== x.title ? md.replace(/^# [^\n]*/, `# ${title}`) : md)
+  writeJSON(manyFile(`folder:${b}`), { ...x, key: `folder:${b}`, folder: b, title, markdown: retitle(x.markdown), written: retitle(x.written) })
+  fs.rmSync(manyFile(`folder:${a}`), { force: true })
+  return { moved: true }
 }
 
 // A meeting deleted: the Smart Summaries across meetings it was in go with it (they hold its words).
@@ -433,9 +532,11 @@ export function forget(id) {
 
 // ---------- Word files, made here ----------
 // A meeting's pictures read into the document from its folder: only its own pictures, by the file
-// the meeting has for each (never a path from anywhere else). A PNG or JPEG goes in as it is, up to
-// 2,000 px a side; anything else (a WebP, a HEIC) or bigger is made a JPEG first. One that can't be
-// read is left out (lost).
+// the meeting has for each (never a path from anywhere else). Each is made a JPEG no longer than
+// 1,600 px a side (1,200 when there are more than 100 of them), which is sharp on a page and keeps a
+// transcript of hundreds of screenshots to tens of MB, not hundreds; read and made one at a time,
+// off the server's own thread (sharp), so the rest of Bridge AI carries on meanwhile. Where sharp
+// isn't, a PNG or JPEG up to 2,000 px goes in as it is. One that can't be read is left out (lost).
 let sharpMod
 async function sharp() {
   if (sharpMod === undefined) { try { sharpMod = (await import('sharp')).default } catch { sharpMod = null } }
@@ -444,27 +545,33 @@ async function sharp() {
 export async function withPictures(id, nodes) {
   const m = meetings.get(id)
   const files = new Set((m.captures || []).map((c) => c.file))
+  const list = picturesIn(nodes)
+  const edge = list.length > 100 ? 1200 : 1600
+  const s = await sharp()
   let lost = 0
-  for (const n of picturesIn(nodes)) {
+  for (const n of list) {
     try {
-      if (!files.has(n.attrs.ref)) throw new Error('not one of the meeting\'s pictures')
+      if (!files.has(n.attrs.ref) || !/^captures\/[\w.-]+$/.test(n.attrs.ref)) throw new Error('not one of the meeting\'s pictures')
       let buf = await fs.promises.readFile(path.join(dirOf(id), n.attrs.ref))
-      let size = imageSize(buf)
+      if (s) buf = await s(buf).rotate().resize(edge, edge, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 80, mozjpeg: true }).toBuffer()
+      const size = imageSize(buf)
       const kind = buf[0] === 0x89 && buf[1] === 0x50 ? 'png' : buf[0] === 0xff && buf[1] === 0xd8 ? 'jpg' : null
-      if (!kind || !size || Math.max(size.pw, size.ph) > 2000) {
-        const s = await sharp()
-        if (!s) throw new Error('can\'t be made a JPEG here')
-        buf = await s(buf).rotate().resize(2000, 2000, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer()
-        size = imageSize(buf)
-      }
-      if (!size?.pw) throw new Error('unreadable')
+      if (!size?.pw || !kind || Math.max(size.pw, size.ph) > 2000) throw new Error('unreadable')
       Object.assign(n.attrs, { data: new Uint8Array(buf), width: size.pw, height: size.ph })
     } catch { n.lost = true; lost++ }
   }
   return { nodes: prune(nodes), lost }
 }
-// (docx is read in only when a Word file is made here: it's big, and most starts never need it.)
-const word = async (nodes, o) => { const { meetDocx, paperFor } = await import('../shared/meetdocx.js'); return Buffer.from(await meetDocx(nodes, { paper: paperFor(Intl.DateTimeFormat().resolvedOptions().locale), ...o })) }
+// The Word file itself, made in a worker of its own (meetdocxworker.js), its pictures handed over
+// rather than copied, so a long transcript's file never holds the server up.
+const paperHere = /-(US|CA|MX|PH)\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'letter' : 'a4'
+const word = (nodes, o) => new Promise((ok, no) => {
+  const pics = [...new Set(picturesIn(nodes).map((n) => n.attrs.data?.buffer).filter(Boolean))]
+  const w = new Worker(new URL('./meetdocxworker.js', import.meta.url), { workerData: { nodes, o: { paper: paperHere, ...o } }, transferList: pics })
+  w.once('message', (m) => { w.terminate(); if (m.error) no(new Error(m.error)); else ok(Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength)) })
+  w.once('error', no)
+  w.once('exit', (code) => { if (code) no(new Error('The Word file couldn\'t be made')) })
+})
 const dateOf = (m) => new Date(m.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 // The meeting's summary as a Word file: its Smart Summary, or (none written) the summary, your notes,
 // action items and decisions as they are, as Save as Word has them without the transcript. smart:
