@@ -156,13 +156,13 @@ try {
   await kit.api('/agents/catalog')
   // One shared app reaching both bots, you in Slack there; AI Assist's model.
   const C = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
-  await kit.api(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots', { name: 'Hiring', description: 'Offers, roles and hiring notes' })
   await kit.api('/bots', { name: 'Chief', description: 'Answers anything about the team' })
   const ids = Object.fromEntries((await kit.api('/bots')).bots.map((x) => [x.name, x.id]))
   const HI = ids.Hiring
   const CH = ids.Chief
-  await kit.api(`/connections/${C}`, { owner: OWNER }, 'PATCH')
+  await kit.app(`/connections/${C}`, { owner: OWNER }, 'PATCH')
   await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
   await kit.api('/settings', { studio: { model: 'openai:gpt-5' } }, 'PATCH')
   ok(!!(await until(async () => (await kit.api(`/connections/${C}`)).state === 'connected', 20000)), 'a shared connection, connected, reaching Hiring and Chief')
@@ -567,7 +567,7 @@ try {
       const words = `add an offer for Pat ${mode}${phone ? ' phone' : ''}`
       await slack.ask({ user: 'U0DANA', text: `${M} Hiring: ${words} [edit Hiring/offers/pat-${mode}${phone ? '-phone' : ''}.md Offer for Pat] [answer Done.]` })
       const w = await waitingOf(words)
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await p.evaluate((id) => { localStorage.setItem('cc-bot', id); localStorage.setItem('cc-bot-tab', 'setup') }, HI)
       await p.locator('.needs-chip').click({ timeout: 15000 })
       const item = p.locator('.ny-item.t-slack', { hasText: words }).first()

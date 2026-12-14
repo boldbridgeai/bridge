@@ -1554,6 +1554,13 @@ export function createDemo({ everything = true } = {}) {
   // Tools (server/tools/): the list as this made-up Mac has it. A tool's work is done on the
   // computer, so running one says so; the instant ones work out text in the page, as for real.
   on('GET', '/tools', () => F.tools({ laptop: !all }))
+  // Bots, on as a new install has them, with none made: its sidebar row and Make your first bot.
+  // Making one needs a computer of yours (its folder, its connection), so the demo says so.
+  on('GET', '/bots', () => ({ bots: [], deleted: [], you: S.cfg.name || null }))
+  on('GET', '/bots/sessions', () => ({ sessions: [] }))
+  on('GET', '/connections', () => ({ connections: [], suggested: 'my_bot', you: S.cfg.name || null }))
+  on('GET', '/bots/assist', () => ({ messages: [], proposal: null, change: null, pending: { people: [], channels: [], defaults: [] }, platform: 'slack', draft: false, options: { folders: [], mcp: [], templates: [], answerers: [], connections: [], suggested: 'my_bot' }, assist: { model: { id: 'demo', label: 'AI Assist' } } }))
+  on('POST', '/bots/assist', () => fail("In the demo there's no computer of yours for a bot to answer from: in Bridge AI, AI Assist would propose the whole bot from these words."))
   on('POST', '/tools/run', () => needs('Running a tool'))
   on('GET', '/tools/jobs/:id', () => fail("That job isn't here any more", 404))
   on('POST', '/tools/jobs/:id/stop', () => ok)

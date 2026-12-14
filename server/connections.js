@@ -15,7 +15,10 @@
 //                                      Chief, which hands it on or asks the others: null, to ask
 //                                      them; one kept as unsure before is the chief now), teamsPort,
 //                                      migratedFrom, sharedFrom (a bot's own made the shared one:
-//                                      that bot), createdAt, paused (not connected until Start:
+//                                      that bot), only (a shared one made by a bot's Create: the
+//                                      bots it reaches, the others not until you say so, with Use
+//                                      It for All Your Bots; none, every bot without its own),
+//                                      createdAt, paused (not connected until Start:
 //                                      one brought from another computer, or moved to one, as an
 //                                      app can't be connected from two at once; pausedWhy says so,
 //                                      and pausedBy what did it: restore, in:<move> (came with one,
@@ -72,6 +75,7 @@ function shape(id, j) {
   c.chief = c.chief === null ? null : BOT.test(String(c.chief || '')) ? String(c.chief) : BOT.test(String(c.unsure || '')) ? String(c.unsure) : null
   delete c.unsure
   delete c.assist
+  c.only = c.shared && Array.isArray(c.only) ? [...new Set(c.only.map(String).filter((x) => BOT.test(x)))] : null
   c.teamsPort = Number.isInteger(c.teamsPort) ? c.teamsPort : null
   c.paused = c.paused === true
   c.pausedWhy = c.paused ? clean(c.pausedWhy, 300) || null : null
@@ -101,10 +105,19 @@ const nextId = () => { const have = new Set(list().map((c) => c.id)); let n = 1;
 export const sharedOf = (platform) => list().find((c) => c.shared && c.platform === platform) || null
 // A bot's own connection there, or null.
 export const ownOf = (bot, platform) => list().find((c) => c.bot === bot && c.platform === platform) || null
-// The connection a bot is reached through there: its own, else the shared one (or none).
-export const of = (bot, platform) => ownOf(bot, platform) || sharedOf(platform)
-// The bots a connection reaches, of those given: its own bot's, or every one without its own there.
-export const botsOn = (c, bots) => (c.bot ? bots.filter((b) => b.id === c.bot) : bots.filter((b) => !ownOf(b.id, c.platform)))
+// Whether a shared connection reaches a bot: every one without its own there, or, made by a bot's
+// Create (only), those it was made or later opened for.
+const reaches = (c, bot) => !c.only || c.only.includes(bot)
+// The connection a bot is reached through there: its own, else the shared one when it reaches it
+// (or none).
+export const of = (bot, platform) => { const own = ownOf(bot, platform); if (own) return own; const s = sharedOf(platform); return s && reaches(s, bot) ? s : null }
+// The bots a connection reaches, of those given: its own bot's, or every one without its own there
+// (of those it was made for, when it's one made by a bot's Create).
+export const botsOn = (c, bots) => (c.bot ? bots.filter((b) => b.id === c.bot) : bots.filter((b) => !ownOf(b.id, c.platform) && reaches(c, b.id)))
+// The bots a connection would reach that it doesn't now, of those given: on a shared one made for
+// some only, the others without their own there; on a bot's own, every one without its own there
+// (Use It for All Your Bots makes it the shared one). Listed, with who may ask each, before either.
+export const joinersOf = (c, bots) => (c.bot ? bots.filter((b) => b.id !== c.bot && !ownOf(b.id, c.platform)) : c.only ? bots.filter((b) => !ownOf(b.id, c.platform) && !c.only.includes(b.id)) : [])
 // Its Chief, of those given: the bot set as its chief while that bot is still on it (one moved to a
 // connection of its own, or deleted, is no chief here), else null.
 export const chiefOf = (c, bots) => (c?.chief && botsOn(c, bots).some((b) => b.id === c.chief) ? c.chief : null)
@@ -113,13 +126,13 @@ export const chiefOf = (c, bots) => (c?.chief && botsOn(c, bots).some((b) => b.i
 export const suggestName = (you = '') => `${String(you || '').trim().split(/\s+/)[0].toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '') || 'my'}_bot`
 
 // A new connection: a platform's shared one (one a platform), or a bot's own.
-export function create({ platform, name, shared = true, bot = null, owner = null, teamsPort = null, migratedFrom = null, paused = false, pausedWhy = null, pausedBy = null } = {}) {
+export function create({ platform, name, shared = true, bot = null, owner = null, teamsPort = null, migratedFrom = null, paused = false, pausedWhy = null, pausedBy = null, only = null } = {}) {
   if (!PLATFORMS.includes(platform)) throw new Error('Pick Slack, Discord or Microsoft Teams')
   const n = clean(name, NAME_MAX)
   if (!n) throw new Error('Give it a name: it\'s the app\'s name there')
   if (!bot && shared && sharedOf(platform)) throw Object.assign(new Error(`There's a shared ${platform === 'teams' ? 'Microsoft Teams' : platform === 'discord' ? 'Discord' : 'Slack'} connection already`), { status: 409 })
   if (bot && ownOf(bot, platform)) throw Object.assign(new Error('That bot has a connection of its own there already'), { status: 409 })
-  const c = shape(nextId(), { name: n, platform, shared: !bot, bot, owner, teamsPort, migratedFrom, paused, pausedWhy, pausedBy, createdAt: new Date().toISOString() })
+  const c = shape(nextId(), { name: n, platform, shared: !bot, bot, owner, teamsPort, migratedFrom, paused, pausedWhy, pausedBy, ...(only ? { only } : {}), createdAt: new Date().toISOString() })
   write(c)
   return c
 }
@@ -140,7 +153,7 @@ export function share(id, { chief = null, defaults = [], perBot = false, owner =
   if (!before) throw Object.assign(new Error('No such connection'), { status: 404 })
   if (before.shared) throw Object.assign(new Error(`${before.name} is shared already`), { status: 409 })
   if (sharedOf(before.platform)) throw Object.assign(new Error('There\'s a shared connection there already'), { status: 409 })
-  const after = shape(id, { ...before, shared: true, bot: null, sharedFrom: before.bot, chief, defaults, perBot, ...(owner !== undefined ? { owner } : {}) })
+  const after = shape(id, { ...before, shared: true, bot: null, sharedFrom: before.bot, chief, defaults, perBot, only: null, ...(owner !== undefined ? { owner } : {}) })
   write(after)
   return { before, after }
 }

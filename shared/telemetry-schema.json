@@ -213,6 +213,8 @@
     "mac.quick.off": "Times they were taken away again",
     "mac.quick.used": "Times one of them was picked in Finder (never which files)",
     "tools.from.finder": "Tools run from Finder's right-click menu (Quick Actions)",
+    "mac.toolsKey.on": "Times a Tools key was picked (Settings › You › On This Mac; never which)",
+    "mac.dock.hidden": "Times the Dock icon was hidden for the menu bar only",
     "tools.ask.words": "Times Count Words was handed to Chief of Staff from Tools (before it was a tool of its own)",
     "tools.ask.case": "Times Change Case was handed to Chief of Staff from Tools (before it was a tool of its own)",
     "tools.ask.links": "Times Clean Links was handed to Chief of Staff from Tools (before it was a tool of its own)",

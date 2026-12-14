@@ -685,7 +685,9 @@ export const browserNotice = (message) => message === 'ResizeObserver loop compl
 // waitUntil: how far the page has got when it's handed back ('load' unless said: a test that holds
 // one of the app's files back says 'domcontentloaded', as the app may fetch it before 'load').
 // scale: the screen's device pixel ratio (2, a Retina screen's; a phone's is 2 already).
-export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440, height = 900, phone = false, mic = true, store = {}, before, locale, waitUntil = 'load', scale } = {}) {
+// window: a kit's windowSecret, for the page to be the app's own window (asWindow), as what only a
+// person may do asks.
+export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440, height = 900, phone = false, mic = true, store = {}, before, locale, waitUntil = 'load', scale, window: winSecret = null } = {}) {
   const ctx = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), ...(scale ? { deviceScaleFactor: scale } : {}), colorScheme: mode, ...(locale ? { locale } : {}), ...(mic && b.browserType().name() === 'chromium' ? { permissions: ['microphone'] } : {}) })
   await ctx.addInitScript(({ look, more }) => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ ...look, text: 'm' })); for (const [k, v] of Object.entries(more)) localStorage.setItem(k, JSON.stringify(v)) } catch { /* no storage */ } }, { look: { mode, theme }, more: { 'cc-term-dom': true, ...store } })
   // Playwright's own WebKit build freezes the whole page on pushManager.getSubscription() (Settings ›
@@ -693,6 +695,7 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
   // subscribed" itself. Real Safari isn't covered by this.
   if (b.browserType().name() === 'webkit') await ctx.addInitScript(() => { if (window.PushManager) PushManager.prototype.getSubscription = async () => null })
   await ctx.route(/\/api\/(mail|brief|market|macro|news|mortgage|weather)(\/|\?|$)/, (r) => r.abort())
+  if (winSecret) await asWindow(ctx, winSecret)
   if (before) await before(ctx)
   const p = await ctx.newPage()
   const errors = []

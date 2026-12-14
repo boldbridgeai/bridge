@@ -5,6 +5,7 @@ import { api } from '../../api.js'
 import { Guide, guideDone, UpdateApp, Connect, DiscordSetup, TeamsSetup, PLATFORMS, platName } from '../settings/Bots.jsx'
 import { STATE, asD, said, MakeShared, Defaults, Routed } from './Connections.jsx'
 import TestConnection from './TestConnection.jsx'
+import { guessSaid, mayAskSaid } from './access.js'
 import { openBot, refreshBots, chiefIdOf, takeFocus, useBots } from './bots.js'
 import { t } from '../../i18n/index.js'
 import './bots-home.css'
@@ -99,6 +100,7 @@ export function ConnectionCard({ c, reload, open = null, where = null, all = nul
       {guided && <Guide key={`${c.id}-guide`} d={d} platform={c.platform} where={where} compact />}
       {setUp && <YouHere c={c} reload={reload} patch={patch} again={again} />}
       <Reach c={c} patch={patch} />
+      {c.shared && c.only && (c.joiners || []).length > 0 && <OpenToAll c={c} reload={reload} onDone={finished} />}
       {!c.shared && setUp && all && <UseForAll own={c} shared={shared} reload={reload} onDone={finished} from="own" />}
       {c.shared && (up || c.defaults.length > 0) && <Defaults c={c} reload={reload} />}
       <details className="sb-how bh-adv" data-setting="connection-advanced" open={open ?? undefined}>
@@ -188,11 +190,54 @@ export function UseForAll({ own, shared, reload, onDone, from = 'own' }) {
         ? (
           <div className="st-row sb-sure bh-share-sure" role="alert">
             <span className="small">{ask}</span>
+            {!move && <Joiners list={own.joiners} />}
             <button type="button" className="btn small primary" disabled={busy} onClick={go}>{move ? t('Move {bot}', { bot }) : t('Use {app} for all', { app })}</button>
             <button type="button" className="ghost-btn" onClick={() => setSure(false)}>{t('Cancel')}</button>
           </div>
         )
         : <div className="st-row"><button type="button" className={`btn small${strong ? ' primary' : ''}`} onClick={() => setSure(true)}><Icon name={move ? 'link' : 'bot'} size={12} /> {move ? t('Move {bot} to {name}', { bot, name: appName(shared) }) : from === 'shared' ? t('Use {app} instead', { app }) : t('Use it for all your bots')}</button></div>}
+      {error && <p className="error-text small" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+// The bots that would be reached through a connection that doesn't reach them now (Use It for All
+// Your Bots), each with who may ask it: listed before you say yes, so nobody's reached unseen.
+function Joiners({ list }) {
+  if (!list?.length) return null
+  return (
+    <div className="cn-joiners" data-setting="connection-joiners">
+      <span className="small">{list.length === 1 ? t('This bot would be reached through it too:') : t('These {n} bots would be reached through it too:', { n: list.length })}</span>
+      <ul className="small">{list.map((j) => <li key={j.id} data-bot={j.id}><b>{j.name}</b> <span className="muted">{mayAskSaid(j)}</span></li>)}</ul>
+    </div>
+  )
+}
+
+// A shared connection made by a bot's Create reaches that bot (and those made for it since) only:
+// your other bots join it when you say so, after seeing which and who may ask each.
+function OpenToAll({ c, reload, onDone }) {
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const go = async () => {
+    setBusy(true)
+    setError(null)
+    try { await api(`/connections/${c.id}`, { method: 'PATCH', body: { only: null } }); refreshBots(); reload(); onDone?.(t('{app} reaches all your bots now.', { app: appName(c) })) } catch (e) { setError(e.message) }
+    setBusy(false)
+    setSure(false)
+  }
+  return (
+    <div className="cn-part bh-share" data-setting="connection-open">
+      <span className="small">{t('{app} reaches only {bots}, the bots made for it. Your others aren\'t reached on {platform} until you say so.', { app: appName(c), bots: listOf((c.bots || []).map((b) => b.name)), platform: platName(c.platform) })}</span>
+      {sure
+        ? (
+          <div className="st-row sb-sure bh-share-sure" role="alert">
+            <Joiners list={c.joiners} />
+            <button type="button" className="btn small primary" disabled={busy} onClick={go}>{t('Use {app} for all', { app: appName(c) })}</button>
+            <button type="button" className="ghost-btn" onClick={() => setSure(false)}>{t('Cancel')}</button>
+          </div>
+        )
+        : <div className="st-row"><button type="button" className="btn small" onClick={() => setSure(true)}><Icon name="bot" size={12} /> {t('Use it for all your bots')}</button></div>}
       {error && <p className="error-text small" role="alert">{error}</p>}
     </div>
   )
@@ -242,7 +287,7 @@ function YouHere({ c, reload, patch, again }) {
       </div>
       {guess && !code && (
         <div className="st-row sb-guess">
-          <span className="small">{t('Is this you: {name}?', { name: guess.name })}</span>
+          <span className="small">{guessSaid(guess)}</span>
           <button type="button" className="btn small" onClick={() => patch({ owner: { id: guess.id, name: guess.name } })}><Icon name="check" size={12} /> {t('Yes, that\'s me')}</button>
         </div>
       )}

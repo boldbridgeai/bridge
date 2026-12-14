@@ -143,8 +143,10 @@ function MenuBar({ on, save }) {
 // double-click, with the app before it back as you turn it off; whether it's on is macOS's own answer
 // each time, so a change made in Finder's Get Info shows here too. Quick Actions in Finder: the tools
 // in Finder's right-click menu, which ones, any taken out since (Add Them Again), and the last one
-// used. What can't be turned on here says why. A computer that isn't a Mac has one line saying
-// they're a Mac's.
+// used. The Tools Key (off, or one of a few that macOS and its own apps leave free) and the Menu Bar
+// Only (no Dock icon, only while the menu bar has Bridge AI), which the app takes at once, with
+// what came of them (a key another app holds, said). What can't be turned on here says why. A
+// computer that isn't a Mac has one line saying they're a Mac's.
 function OnThisMac() {
   const [st, setSt] = useState(null)
   useEffect(() => { api('/mac').then(setSt, () => setSt(null)) }, [])
@@ -152,7 +154,7 @@ function OnThisMac() {
   if (!st.mac) {
     return (
       <section className="st-sec st-mac">
-        <p className="muted small">{t("Opening your PDFs in Bridge AI, and its tools in Finder's right-click menu, are for a Mac. Not on Windows or Linux yet.")}</p>
+        <p className="muted small">{t("Opening your PDFs in Bridge AI, its tools in Finder's right-click menu, the Tools key and the menu bar only are for a Mac. Not on Windows or Linux yet.")}</p>
       </section>
     )
   }
@@ -160,6 +162,8 @@ function OnThisMac() {
     <>
       <OpenPdfs pdf={st.pdf} onSaid={setSt} />
       {st.quick && <QuickActions quick={st.quick} onSaid={setSt} />}
+      {st.app && <ToolsKey app={st.app} onSaid={setSt} />}
+      {st.app && <MenuBarOnly app={st.app} onSaid={setSt} />}
     </>
   )
 }
@@ -211,6 +215,43 @@ function QuickActions({ quick, onSaid }) {
       )}
       {quick.on && last && <p className="st-mac-line muted small" data-last="">{last.error ? t("Last: {name} couldn't start, {when}. {why}", { name: t(last.name), when: ago(last.at), why: last.error }) : last.form ? t('Last: {name}, its form opened here, {when}.', { name: t(last.name), when: ago(last.at) }) : last.files === 1 ? t('Last: {name} on 1 file, {when}.', { name: t(last.name), when: ago(last.at) }) : t('Last: {name} on {n} files, {when}.', { name: t(last.name), n: last.files, when: ago(last.at) })}</p>}
       {said && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {said}</p>}
+    </section>
+  )
+}
+
+// A key as macOS writes it: ⌃⌥T.
+const KEY_MARKS = { Control: '⌃', Alt: '⌥', Shift: '⇧', Command: '⌘' }
+const keyLabel = (k) => String(k || '').split('+').map((p) => KEY_MARKS[p] || p).join('')
+
+function ToolsKey({ app, onSaid }) {
+  const [busy, err, ask] = useAsk(onSaid)
+  const said = app.said
+  const held = said && said.toolsKey === app.toolsKey && app.toolsKey && said.toolsKeyOk === false
+  return (
+    <section className="st-sec st-mac" data-setting="tools-key">
+      <Line label={t('Tools Key')} hint={t("Bridge AI's Tools from any app.")}>
+        <div className="seg ap-seg" role="radiogroup" aria-label={t('Tools Key')}>
+          {[null, ...app.keys].map((k) => (
+            <button key={k || 'off'} type="button" role="radio" aria-checked={app.toolsKey === k} className={app.toolsKey === k ? 'on' : ''} disabled={busy} onClick={() => ask('/mac/keys', { toolsKey: k })}>{k ? keyLabel(k) : t('Off')}</button>
+          ))}
+        </div>
+      </Line>
+      {app.toolsKey && !held && <p className="st-mac-line muted small">{said?.toolsKey === app.toolsKey && said.toolsKeyOk ? t('Press {key} in any app: Bridge AI comes forward at Tools.', { key: keyLabel(app.toolsKey) }) : t("Bridge AI's app takes {key} as it opens.", { key: keyLabel(app.toolsKey) })}</p>}
+      {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.toolsKey) })}</p>}
+      {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
+    </section>
+  )
+}
+
+function MenuBarOnly({ app, onSaid }) {
+  const [busy, err, ask] = useAsk(onSaid)
+  return (
+    <section className="st-sec st-mac" data-setting="menu-bar-only">
+      <label className="st-check"><input type="checkbox" checked={app.dockHidden && app.menuBar} disabled={busy || !app.menuBar} onChange={(e) => ask('/mac/dock', { hidden: e.target.checked })} />
+        <span><b>{t('Menu Bar Only')}</b> <span className="muted small">{t('No Dock icon: Bridge AI is in the menu bar alone.')} <More>{t("Its windows open from the menu bar's Open Bridge AI, with the key that shows or hides Bridge AI, or by opening Bridge AI again. It isn't in ⌘Tab then. Turned off, the Dock icon is back.")}</More></span></span></label>
+      {!app.menuBar && <p className="st-mac-line muted small">{t('Turn on Menu Bar first, above: without the Dock icon, the menu bar is the way back to Bridge AI.')}</p>}
+      {app.dockHidden && app.menuBar && app.said && !app.said.dockHidden && <p className="st-mac-line muted small">{t("Bridge AI's app hides its Dock icon as it opens.")}</p>}
+      {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
     </section>
   )
 }

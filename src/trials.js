@@ -12,8 +12,6 @@ import { tx } from './i18n/index.js'
 export const TRIALS = [
   { id: 'meeting-board', card: tx('A live whiteboard of each meeting'), setting: 'beta-meeting-board', label: tx('Live Meeting Board'), short: tx('A whiteboard of the meeting, kept by AI Assist while it records.'),
     hint: tx('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.') },
-  { id: 'slack-bot', card: tx('Your own bots in Slack, Discord and Teams'), setting: 'bots-beta', label: tx('Bots'), short: tx('Your own bots in Slack, Discord and Microsoft Teams.'),
-    hint: tx('Your own bots in Slack, Discord and Microsoft Teams, each a Claude Code session in a folder you give it that remembers every thread, with a Chief that hands each question to the right one. People you choose ask them, a push waits for your OK, and everything they do is kept in their record. From this computer, never through Bold Bridge.') },
   { id: 'home-widgets', card: tx('Widgets on Home you make from a sentence'), setting: 'beta-home-widgets', label: tx('Widgets You Make'), short: tx('Widgets on Home, made from what you say you want.'),
     hint: tx('Say what you want on Home ("pull requests waiting on my review, with Merge") and the model for quick jobs makes a widget of it, shown with sample data first, with what it reads, how often it updates and what it costs. Live widgets read what Bridge AI reads itself, with no model; Agent widgets run your prompt on a schedule; Button widgets send Chief of Staff their words when you press them, asking first. A widget is data Bridge AI draws from its own parts: it runs no code.') },
   // desktop: only where the desktop app can run (not in Docker): it's the app's keys and window.
@@ -36,8 +34,9 @@ export function useTrial(id) {
 // Model Providers), assist-answers (Answers in AI Assist) and, on a Mac, call-video (Speakers From
 // the Call's Video), both in Settings › Meetings & Voice › Meetings, remote-screen (Remote Screen and
 // Preview, in Settings › Devices & Access › Remote Access) and share-links (Share Links, in Settings ›
-// Devices & Access › Share Links). Whether one is on here, as the server says (/config features: its
-// default where unset).
+// Devices & Access › Share Links). Later Bots (Settings › Bots, its switch there; its id was
+// slack-bot), in the sidebar for everyone. Whether one is on here, as the server says (/config
+// features: its default where unset).
 export function useFeature(id) {
   const { data } = usePoll('/config', 10 * 60 * 1000)
   return data?.features?.[id] === true

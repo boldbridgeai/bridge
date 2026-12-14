@@ -591,7 +591,7 @@ export function makeTeams({ id = 'teams', file, say = () => {}, threads = () => 
             const role = String(m.userRole || '').toLowerCase()
             if (!m.aadObjectId || role === 'guest' || role === 'anonymous') continue
             if (m.tenantId && kept.tenantId && String(m.tenantId).toLowerCase() !== String(kept.tenantId).toLowerCase()) continue
-            out.set(m.aadObjectId, { id: m.aadObjectId, name: m.name || m.givenName || m.email || m.aadObjectId, detail: m.email || m.userPrincipalName || null })
+            out.set(m.aadObjectId, { id: m.aadObjectId, name: m.name || m.givenName || m.email || m.aadObjectId, handle: m.email || m.userPrincipalName || null, real: m.name || null, detail: m.email || m.userPrincipalName || null })
           }
           token = j?.continuationToken || null
         } while (token && out.size < 5000)

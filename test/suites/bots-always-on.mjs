@@ -3,8 +3,9 @@
 // Docker image runs it (BRIDGE_DOCKER, no window: everything through `bridge-ai`), in the browser
 // named by BRIDGE_TEST_BROWSER.
 //   A bot exported from your computer (its instructions, memory and settings; never its tokens) is
-//   brought into the Docker server with `bridge-ai bots import`, its Slack app connected with
-//   `bridge-ai bots connect` (the tokens piped in), and answers the same question the same way.
+//   brought into the Docker server with `bridge-ai bots import`, its Slack app connected by you (as
+//   on your paired phone: `bridge-ai bots connect` takes no tokens, and says where), and answers
+//   the same question the same way. The health check tells the bots only to a program with the key.
 //   The health check (scripts/health.js, the image's HEALTHCHECK) says each bot's connection, and
 //   is unhealthy while one can't connect until something's fixed; `bridge-ai status` lists them.
 //   Scheduled posts through Routines: run by hand and at their time, posted at the top of the
@@ -17,7 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync, spawn } from 'node:child_process'
-import { checks, until, sleep, browser, page, shot, phoneFaults, ROOT } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, ROOT, rawFetch } from '../lib/harness.mjs'
 import { botKit, lookers, openBot, newBotChat, M, M2, OWNER } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-always-on')
@@ -41,13 +42,14 @@ const cli = (k, args, input = null) => new Promise((resolve) => {
   p.on('close', (code) => resolve({ code, out }))
   p.stdin.end(input || '')
 })
-const health = (k) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'health.js')], { env: { ...process.env, BRIDGE_PORT: String(k.port) }, encoding: 'utf8' })
+// (As the image runs it: on that machine, with its data folder, where it reads the key.)
+const health = (k) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'health.js')], { env: { ...process.env, BRIDGE_PORT: String(k.port), BRIDGE_HOME: k.data }, encoding: 'utf8' })
 
 try {
   for (const k of [kit, docker.kit]) { await k.api('/setup', { name: 'Tester' }); await k.api('/agents/catalog') }
   await kit.api('/bots', { name: 'Atlas' })
-  await kit.api('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/docs'], owner: OWNER, instructions: '# Atlas\n\nAnswer from the handbook. [sign — Atlas]\n', limits: { day: 50, atOnce: 2, minutes: 10 } })
+  await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/docs'], owner: OWNER, instructions: '# Atlas\n\nAnswer from the handbook. [sign — Atlas]\n', limits: { day: 50, atOnce: 2, minutes: 10 } })
   await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Atlas speaks for the people team.' })
   ok(!!(await mac.connected()), 'a bot on your computer, connected')
 
@@ -62,11 +64,21 @@ try {
     fileOut = path.join(docker.kit.home, 'atlas.bridge-bot.json')
     fs.writeFileSync(fileOut, text)
     const imp = await cli(docker.kit, ['bots', 'import', fileOut])
-    ok(imp.code === 0 && /Brought in Atlas\./.test(imp.out) && /Connect its Slack app here/.test(imp.out) && /bridge-ai bots connect "Atlas"/.test(imp.out), 'brought into the Docker server with bridge-ai bots import, which says to connect its Slack app there', imp.out)
+    ok(imp.code === 0 && /Brought in Atlas\./.test(imp.out) && /Connect its Slack app here/.test(imp.out) && /on your phone, paired with this machine: Bots › Atlas/.test(imp.out), 'brought into the Docker server with bridge-ai bots import, which says to connect its Slack app there', imp.out)
     const listed = await cli(docker.kit, ['bots'])
     ok(/Atlas\s+not connected yet/.test(listed.out), 'bridge-ai bots: it\'s there, not connected yet', listed.out)
+    // Its tokens: never from a program there (an agent's could point it at another workspace), so
+    // bridge-ai bots connect says where; set by you, on the phone paired with it (its window here,
+    // standing in).
     const con = await cli(docker.kit, ['bots', 'connect', 'Atlas'], 'xapp-two\nxoxb-two\n')
-    ok(con.code === 0 && /Atlas: connected to Acme Test as @atlas/.test(con.out), 'bridge-ai bots connect, the tokens piped in: connected as its own app there', con.out)
+    ok(con.code !== 0 && /Only you can set Atlas's tokens: on a phone paired with this machine/.test(con.out) && !/xoxb-two|xapp-two/.test(con.out) && (await docker.botOf('b1')).state === 'no-tokens', 'bridge-ai bots connect: says only you set its tokens, on your phone; nothing taken from it', con.out)
+    const refused = await docker.kit.api('/bots/b1/tokens', { appToken: 'xapp-two', botToken: 'xoxb-two' }).then(() => null, (e) => e)
+    ok(refused?.status === 403 && refused.j?.code === 'person', 'nor by any program with the key', refused?.j)
+    await docker.kit.app('/bots/b1/tokens', { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    const linked = await until(async () => { const x = await docker.botOf('b1'); return x.state === 'connected' && x }, 15000)
+    ok(linked?.team?.name === 'Acme Test', 'set as you would on your phone: connected as its own app there', linked?.state)
+    const said = await cli(docker.kit, ['bots', 'connect', 'Atlas'])
+    ok(said.code === 0 && /Atlas: connected to Acme Test/.test(said.out), 'and bridge-ai bots connect says so', said.out)
     const v = await docker.botOf('b1')
     ok(v.settings.readsFrom.map(slashed).join() === '~/docs' && v.settings.askers.map((x) => x.id).join() === 'U0DANA' && /\[sign — Atlas\]/.test(v.instructions.text) && (await docker.kit.api('/bots/b1/memory')).items.some((x) => /people team/.test(x.text) && x.state === 'kept'), 'with its settings, instructions and memory as they were')
     ok(docker.events('b1').some((e) => e.type === 'settings.changed' && e.setting === 'imported'), 'the import is in its record there')
@@ -88,6 +100,9 @@ try {
     ok(h.ok && h.bots?.length === 1 && h.bots[0].name === 'Atlas' && h.bots[0].state === 'connected', 'the health check, asked on that machine, says each bot\'s connection', h)
     const relayed = await (await fetch(`${docker.kit.url}/api/health`, { headers: { 'x-bridge-relay': 'd1' } })).json()
     ok(relayed.ok && !relayed.bots, '(not through the relay)', relayed)
+    // Asked without the key (anything on the machine can ask it): that it answers, never the bots.
+    const keyless = await (await rawFetch(`${docker.kit.url}/api/health`)).json()
+    ok(keyless.ok && keyless.in === false && !('bots' in keyless) && !JSON.stringify(keyless).includes('Atlas'), 'asked without the key: it answers, and says nothing of the bots', keyless)
     const good = health(docker.kit)
     ok(good.status === 0 && /Bot Atlas: connected to Slack/.test(good.stdout), 'the image\'s HEALTHCHECK: healthy, and says each bot', good.stdout)
     await slack.fail({ method: 'auth.test', error: 'token_revoked', n: 1 })
@@ -193,7 +208,7 @@ try {
   // ---------- Settings ----------
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['dark', 'midnight', true]]) {
     await part(`Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await openBot(p)
       const sched = p.locator('[data-setting="slack-scheduled"]')
       await sched.waitFor({ timeout: 10000 })

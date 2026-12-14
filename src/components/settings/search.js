@@ -26,6 +26,8 @@ export const SETTINGS = [
     ['menu-bar', tx('Menu Bar'), 'menu bar system tray tray taskbar notification area icon next meeting join take notes needs you ask chief of staff start recording hide', { when: 'desktop', near: 'home' }],
     ['open-pdfs', tx('Open PDFs in Bridge AI'), 'pdf pdfs open default app viewer preview double click finder get info open with dock studio on this mac', { when: 'mac', near: 'tools' }],
     ['quick-actions', tx('Quick Actions in Finder'), 'finder right click right-click context menu quick actions services compress merge extract text remove background convert password shortcuts automator on this mac', { when: 'mac', near: 'tools' }],
+    ['tools-key', tx('Tools Key'), 'tools key keyboard shortcut hotkey global shortcut any app open tools on this mac', { when: 'mac', near: 'tools' }],
+    ['menu-bar-only', tx('Menu Bar Only'), 'menu bar only dock icon hide dock no dock icon accessory status bar on this mac', { when: 'mac', near: 'tools' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
     ['color-mode', tx('Color Mode'), 'dark light system mode appearance'],
     ['theme', tx('Theme'), 'theme colors accent frame appearance'],
@@ -156,9 +158,8 @@ export const SETTINGS = [
     ['ask-before-signing', tx('Ask Before Signing'), 'touch id password pin windows hello confirm sign signing signature security studio'],
   ]),
   ...at('bots', [
-    ['bots-beta', tx('Bots'), 'beta bots slack discord teams bot'],
+    ['bots-on', tx('Bots'), 'bots slack discord teams bot turn off on'],
     ['bots-open', tx('Open Bots'), 'bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
-    ['beta-bots-start', tx('Set up a bot'), 'set up a bot first bot', { when: 'slack-bot' }],
   ]),
   ...at('phone', [
     ['relay', tx('From anywhere'), 'relay phone cloudflare pair a device remote away'],
@@ -218,7 +219,7 @@ export const SETTINGS = [
     ['what-uses', tx('What Bridge AI Uses'), 'memory ram processor cpu energy battery resources slow fan hot performance footprint'],
     ['let-go', tx('Let models go when idle'), 'unload free memory idle local model speech parakeet natural voice keep loaded', { near: 'what-uses' }],
     ['battery-lighter', tx('Do less on battery'), 'battery power saving low power background laptop', { near: 'what-uses' }],
-    ['beta', tx('Beta Features'), 'beta trials live meeting board slack bots ask any app'],
+    ['beta', tx('Beta Features'), 'beta trials live meeting board ask any app widgets'],
     ['usage-counts', tx('Usage Counts'), 'telemetry analytics anonymous share privacy', { near: 'privacy' }],
     ['crash-reports', tx('Crash Reports'), 'crash reports send privacy', { near: 'privacy' }],
     ['privacy', tx('Privacy'), 'privacy usage counts crash reports what is sent'],

@@ -132,13 +132,15 @@ export function makeConnCheck({ hubs, desk, bots, you = () => 'the owner', name 
     }
   }
 
-  function routes(app, { guard, wrap, record = () => {} }) {
+  // person(req): throws unless a person asked (index.js botsPerson): a code makes whoever sends it you there.
+  function routes(app, { guard, wrap, record = () => {}, person = () => {} }) {
     const connOf = (req) => { const c = conns.get(req.params.cid); if (!c) throw Object.assign(new Error('No such connection'), { status: 404 }); return c }
     app.post('/api/connections/:cid/check', guard, wrap(async (req) => run(connOf(req).id)))
     app.get('/api/connections/:cid/check', guard, wrap(async (req) => lastOf(connOf(req).id) || { at: null, checks: [] }))
     // A code to link you there: sent by you to the app in a direct message (connhub.js linked).
     app.post('/api/connections/:cid/link', guard, wrap(async (req) => {
       const c = connOf(req)
+      person(req)
       const r = conns.linkCode(c.id)
       record(c, req)
       const s = hubs.connectorOf(c.id)?.state() || {}

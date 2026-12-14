@@ -24,7 +24,8 @@
 //   bridge-ai bots                  your bots (Bots, a beta feature) and whether each is connected
 //   bridge-ai bots import <file>    a bot exported from Bridge AI on another computer
 //   bridge-ai bots export <name> [file]   a bot as a file: instructions, memory and settings
-//   bridge-ai bots connect <name>   its Slack app's two tokens, asked for (or piped in, a line each)
+//   bridge-ai bots connect <name>   where to connect it: its tokens are set only by you, on a phone
+//                                   paired with this machine or in the app's window, never by a program
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -207,8 +208,9 @@ const botLine = (b) => {
   return `${b.name}  ${DIM(said)}${b.waiting ? ` ${DIM(`(${b.waiting} waiting for you)`)}` : ''}`
 }
 // Bots on a machine with no screen (the Docker image): listed, brought in from a file exported on
-// your computer, sent out as one, and connected to their Slack app. A bot's tokens never go in its
-// file; they're asked for here, or piped in a line each (the app-level token, then the bot token).
+// your computer, and sent out as one. A bot's tokens never go in its file, and aren't set from here:
+// only you set them, on a phone paired with this machine or in Bridge AI's own window, so a program
+// (an agent's, among them) can't point a bot at another workspace. Connect says where.
 async function botsCmd(args) {
   const [sub, ...rest] = args
   const list = await api('/bots')
@@ -229,7 +231,7 @@ async function botsCmd(args) {
     const v = await api('/bots/import', { method: 'POST', body: { bundle } })
     console.log(`Brought in ${v.name}.`)
     for (const p of v.problems || []) console.log(`  ${p}`)
-    console.log(`Connect its Slack app: bridge-ai bots connect "${v.name}"`)
+    console.log(`Connect its Slack app on your phone, paired with this machine: Bots › ${v.name}. (bridge-ai bots connect "${v.name}" says where.)`)
     return
   }
   if (sub === 'export') {
@@ -241,18 +243,9 @@ async function botsCmd(args) {
   }
   if (sub === 'connect') {
     const b = find(rest[0])
-    let appToken
-    let botToken
-    if (!process.stdin.isTTY) [appToken, botToken] = (await secret('')).split(/\s+/)
-    else {
-      console.log(`${b.name}'s Slack app: its app-level token (Basic Information › App-Level Tokens, starts xapp-) and its bot token (OAuth & Permissions, starts xoxb-).`)
-      appToken = await secret('App-level token: ')
-      botToken = await secret('Bot token: ')
-    }
-    let v = await api(`/bots/${b.id}/tokens`, { method: 'POST', body: { appToken, botToken } })
-    // (Connecting takes a moment: what it comes to is said.)
-    for (let i = 0; i < 30 && ['connecting', 'reconnecting', 'off'].includes(v.state); i++) { await sleep(500); v = await api(`/bots/${b.id}`) }
-    return console.log(`${v.name}: ${v.state === 'connected' ? `connected to ${v.team?.name || 'Slack'} as @${v.bot?.name || v.name}` : `${v.state}${v.why ? `: ${v.why}` : ''}`}`)
+    // (Its tokens aren't asked for here, so none is typed or piped into a program at all.)
+    if (b.state === 'connected') return console.log(`${b.name}: ${slackSaid(b)}.`)
+    throw new Error(`Only you can set ${b.name}'s tokens: on a phone paired with this machine (bridge-ai pair), in Bots › ${b.name}, or in Bridge AI's own window on a computer. Not from a program like this one, so nothing on this machine can point ${b.name} at another workspace.`)
   }
   throw new Error(`Unknown: bridge-ai bots ${sub}. Try: list, import, export, connect`)
 }
@@ -719,7 +712,7 @@ const run = {
   bridge-ai bots [list]         your bots (Bots, a beta feature) and whether each is connected
   bridge-ai bots import <file>  a bot exported on another computer (instructions, memory, settings)
   bridge-ai bots export <name> [file]  a bot as a file, never with its tokens
-  bridge-ai bots connect <name> its Slack app's tokens, asked for (or piped in, a line each)
+  bridge-ai bots connect <name> where to set its tokens: on your paired phone, never here
   bridge-ai channel [stable|early|nightly]  this computer's update channel: regular releases,
                                 betas before everyone else, or a build of main each day it changes
   bridge-ai nightly [on|off]    nightly builds of main on this computer, for trying what's next`),

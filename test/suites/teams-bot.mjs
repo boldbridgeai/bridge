@@ -28,7 +28,7 @@ import { unzip } from '../../server/teamsapp.js'
 const { ok, done } = checks('teams-bot')
 const tm = await startTeams('teams-bot')
 const { appId, password, tenantId } = tm.app
-const kit = await startKit('teams-bot', {
+const kit = await startKit('teams-bot', { window: true,
   config: { name: 'Tester', trials: { 'slack-bot': true } },
   env: ({ home }) => {
     fs.mkdirSync(path.join(home, 'pricing'), { recursive: true })
@@ -57,7 +57,7 @@ try {
   // ---------- Set up in Connections ----------
   let port = null
   await part('connecting in Connections', async () => {
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await openBots(p, 'connections')
     const add = p.locator('.bh [data-setting="connections-new"] .cn-new-one[data-platform="teams"]')
     await add.locator(':scope > summary').click()
@@ -112,7 +112,7 @@ try {
   ok(!!(await until(() => events().find((e) => e.type === 'connection' && e.platform === 'teams' && e.what === 'installed'), 8000)), 'added to a team: in its record')
   const people = (await kit.api('/bots/b1/people')).people
   ok(people.some((x) => x.id === 'teams:aad-dana-0001' && x.name === 'Dana Reyes' && x.platform === 'teams') && !people.some((x) => /gus/.test(x.id)), 'its people from Teams, by their Entra ID (no guests)', people)
-  await kit.api('/bots/b1/settings', { askers: [{ id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], owners: { teams: { id: 'teams:aad-tester-0004', name: 'Tester' } } })
+  await kit.app('/bots/b1/settings', { askers: [{ id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], owners: { teams: { id: 'teams:aad-tester-0004', name: 'Tester' } } })
 
   // ---------- Questions ----------
   await part('questions', async () => {
@@ -149,7 +149,7 @@ try {
     const q = await tm.say({ user: 'dana', kind: 'channel', mention: true, text: 'is the demo ready? [answer Yes, since Monday.]' })
     await draftOf('demo ready')
     // (Sent from Needs You, which says where it went: Microsoft Teams, not Slack.)
-    const x = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    const x = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
     await x.p.locator('.needs-chip').click({ timeout: 15000 })
     const item = x.p.locator('.ny-item.t-slack', { hasText: 'demo ready' }).first()
     await item.waitFor({ timeout: 10000 })
@@ -233,7 +233,7 @@ try {
   // ---------- Settings, light and dark, computer and phone ----------
   await part('Settings', async () => {
     for (const [mode, phone] of [['dark', false], ['light', true], ['dark', true]]) {
-      const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       await openBot(p)
       const line = await p.locator('.bp [data-setting="bot-where"]').innerText()
       ok(/Reached through Atlas\s*·\s*Microsoft Teams\s*·\s*its own app\s*·\s*connected/.test(line), `${mode}${phone ? ', a phone' : ''}: where it answers, in a line`, line)

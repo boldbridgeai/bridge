@@ -153,7 +153,7 @@ import { make as makeOutside } from './outside.js'
 import { makeFrontDesk, SPACE as BOT_RUNS } from './frontdesk.js'
 import { manifest as slackManifest, connectionManifest, SCOPES as SLACK_SCOPES, SHARED_SCOPES, SCOPE_FOR as SLACK_SCOPE_FOR, commandOf as slackCommand, commandsOf as slackCommands, shortcutOf as slackShortcut } from './slackbot.js'
 import { PORT as TEAMS_PORT } from './teamsbot.js'
-import { combine, platformOf, PLATFORMS, makeConnector as connectorFor } from './connector.js'
+import { combine, platformOf, bare as bareId, PLATFORMS, makeConnector as connectorFor } from './connector.js'
 import { makeBotSessions } from './botsessions.js'
 import { listTemplates, templateOf } from './bottemplates.js'
 import * as botsStore from './bots.js'
@@ -1008,8 +1008,8 @@ const rootOf = async (pane) => {
 // One that's no longer a beta stays in older configs, read by nothing: Memory, now a page for
 // everyone; Studio, Sign PDFs, Comments and @bridge, Make a Sheet, Back and Forward, Tab Groups,
 // Files (Folders, now Studio's home) and Recommended Settings, part of the app since 3.19.0. Those
-// out of beta since (3.22.0, 3.23.1) are read as their own settings (FEATURES, below).
-const TRIALS = ['meeting-board', 'slack-bot', 'ask-anywhere', 'home-widgets']
+// out of beta since (3.22.0, 3.23.1, and Bots after) are read as their own settings (FEATURES, below).
+const TRIALS = ['meeting-board', 'ask-anywhere', 'home-widgets']
 const trialOn = (id) => cfg.trials?.[id] === true
 const trialOff = (id, label) => (req, res, next) => (trialOn(id) ? next() : res.status(404).json({ error: `${label} is a beta feature. Turn it on in ${placeEn('beta')}.`, trial: id }))
 
@@ -1043,6 +1043,10 @@ const FEATURES = {
   // Tools (server/tools/): on unless you turn it off (Settings › You, or its tile's menu on Home; a new
   // file each time, nothing sent).
   tools: { on: () => cfg.tools?.on !== false, label: 'Tools', place: 'tools' },
+  // Bots (its Beta Features switch was slack-bot): on unless you turn it off (Settings › Bots), as the
+  // owner wants it in the sidebar. Nothing of it runs until you make a bot and connect it; a bot's
+  // connection is from this computer, never through Bold Bridge.
+  bots: { on: () => cfg.bots?.on !== false, label: 'Bots', place: 'bots' },
 }
 const featureOn = (id) => FEATURES[id].on()
 const featureOff = (id) => (req, res, next) => (featureOn(id) ? next() : res.status(404).json({ error: `${FEATURES[id].label} is turned off. Turn it on in ${placeEn(FEATURES[id].place)}.`, off: id }))
@@ -1075,7 +1079,7 @@ app.use('/api/agents/:pane', async (req, res, next) => {
 // through these routes; and only while Bots is on.
 app.use('/api/agents/:pane', (req, res, next) => {
   if (!String(req.params.pane).startsWith('botfiles:')) return next()
-  if (!trialOn('slack-bot')) return res.status(404).json({ error: `Bots is a beta feature. Turn it on in ${placeEn('bots')}.`, trial: 'slack-bot' })
+  if (!featureOn('bots')) return res.status(404).json({ error: `Bots is turned off. Turn it on in ${placeEn('bots')}.`, off: 'bots' })
   if (['GET', 'HEAD'].includes(req.method)) return next()
   if (req.method === 'POST' && req.path === '/fileop' && LOOK_ONLY.has(req.body?.op)) {
     // (Opened in its app only when it can't run anything as it opens; the rest shown in Finder.)
@@ -3969,6 +3973,9 @@ app.get('/api/calls', wrap(() => {
     // as the app last read it (meetprep.js upcoming), and how that stands (calendar.js state). None
     // elsewhere, where there's no calendar to read.
     menuBar: cfg.desktop?.menuBar !== false,
+    // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
+    // set; heard: whether the app has said what came of them since this server started.
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -4799,8 +4806,13 @@ app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
 // program with the key, an agent or a browser tab.
 macApp.configure({ data: DATA, helper: () => (tools.hasHelper() ? tools.helperBin() : null), app: () => macApp.appOf() })
 let quickError = null
+// The Tools key and the menu bar only (desktop/macmode.js, whose TOOLS_KEYS these are): as set, and
+// what the app said came of them (macSaid: the key another app holds, said; null until it says).
+const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
+let macSaid = null
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
-const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null })
+const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
 // Quick Actions in Finder (quickactions.js): the tools Finder offers, under Quick Actions, put in your
 // Services folder only once a person turns them on (as above), made again as Bridge AI starts, and
@@ -4832,6 +4844,34 @@ app.post('/api/mac/quick', wrap(async (req) => {
   if (on !== (cfg.mac?.quickActions === true)) { afterChange(settings.patch({ mac: { quickActions: on } })); counts.add(on ? 'mac.quick.on' : 'mac.quick.off') }
   await quickApply()
   return macStatus()
+}))
+// The Tools key (one of TOOLS_KEYS, or none) and the menu bar only: picked by a person (as above),
+// put back to off by anyone; the app takes them from /api/calls at once (tellCalls in afterChange).
+const macAsk = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' }) }
+app.post('/api/mac/keys', wrap(async (req) => {
+  if (!IS_MAC) throw Object.assign(new Error('The Tools key is a Mac\'s.'), { status: 400 })
+  const key = req.body?.toolsKey == null ? null : String(req.body.toolsKey)
+  if (key !== null && !TOOLS_KEYS.includes(key)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
+  if (key) macAsk(req, 'The Tools key is picked')
+  afterChange(settings.patch({ desktop: { toolsKey: key } }))
+  if (key) counts.add('mac.toolsKey.on')
+  return macStatus()
+}))
+app.post('/api/mac/dock', wrap(async (req) => {
+  if (!IS_MAC) throw Object.assign(new Error('The menu bar only is a Mac\'s.'), { status: 400 })
+  const hidden = req.body?.hidden === true
+  if (hidden) macAsk(req, 'The Dock icon is hidden')
+  afterChange(settings.patch({ desktop: { dockHidden: hidden ? true : null } }))
+  if (hidden) counts.add('mac.dock.hidden')
+  return macStatus()
+}))
+// What the app made of them (desktop/macmode.js report): from the app itself only (its window's proof
+// over the request, as its own asks carry: windowkey.js), never a program with the key.
+app.post('/api/mac/app', wrap((req) => {
+  if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
+  const b = req.body || {}
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
   if (!personOf(req)) throw Object.assign(new Error(`Which app opens your PDFs is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
@@ -6391,7 +6431,7 @@ counts.configure(cfg, {
       features: {
         chief: cfg.chief?.kind || 'claude', defaultAgent: cfg.defaultAgent || 'claude', planUsage: onOff(cfg.quota?.read),
         // Any bot answering without asking you first (none: no bots, or Bots off).
-        botsAuto: ((live) => (live.length ? onOff(live.some((b) => b.auto && !b.paused)) : 'none'))(trialOn('slack-bot') ? botsStore.live() : []),
+        botsAuto: ((live) => (live.length ? onOff(live.some((b) => b.auto && !b.paused)) : 'none'))(featureOn('bots') ? botsStore.live() : []),
         updateChecks: onOff(cfg.updates?.check !== false), meetingsDetect: onOff(cfg.meetings?.detect !== false),
         callAudio: onOff(cfg.meetings?.callAudio !== false), nameSpeakers: onOff(cfg.meetings?.nameSpeakers !== false),
         editByVoice: onOff(!!cfg.dictation?.editModel || (await llm.ready().catch(() => false))), localModel: onOff(await llm.ready().catch(() => false)),
@@ -6586,7 +6626,10 @@ const localAsk = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(re
 app.get('/api/health', (req, res) => res.json({
   ok: true, app: 'Bridge AI', version: VERSION, in: auth.allowed(req),
   ...(localAsk(req) ? { bundled: !!process.versions.electron, build: BUILD } : {}),
-  ...(localAsk(req) && trialOn('slack-bot') && botsStore.live().length ? { bots: botsStore.live().map((b) => { const st = desk.channel(b.id)?.state() || { state: 'off' }; return { id: b.id, name: b.name, state: st.state, why: st.why || null, paused: b.paused, where: Object.fromEntries(Object.entries(st.platforms || {}).filter(([, x]) => x.state !== 'no-tokens').map(([k, x]) => [k, { state: x.state, why: x.why || null }])) } }) } : {}),
+  // (Each bot's connection, for the Docker image's health check, scripts/health.js, which sends the
+  // key: only to a program here that has it, never to anything that asks without, as bots' names
+  // and how they stand are yours.)
+  ...(localAsk(req) && auth.allowed(req) && featureOn('bots') && botsStore.live().length ? { bots: botsStore.live().map((b) => { const st = desk.channel(b.id)?.state() || { state: 'off' }; return { id: b.id, name: b.name, state: st.state, why: st.why || null, paused: b.paused, where: Object.fromEntries(Object.entries(st.platforms || {}).filter(([, x]) => x.state !== 'no-tokens').map(([k, x]) => [k, { state: x.state, why: x.why || null }])) } }) } : {}),
 }))
 // A one-time link that lets a browser on this computer in (apiauth.js): View › Open in Browser in
 // the desktop app, and `bridge-ai open`. to: where it lands ("/", "/?window=…").
@@ -6667,7 +6710,7 @@ const configChanged = () => { for (const c of clients) c.write('event: config\nd
 llm.fits().then((v) => { tidyFits = v; if (v && cfg.dictation?.tidy === undefined) configChanged() }).catch(() => {})
 // The settings a window shows or hides things by: Beta Features, and the features out of beta (and
 // Tools).
-const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools']
+const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools', 'bots']
 const afterChange = (changed) => {
   applyConfig()
   // One of those on or off, or the Enter Key changed: every open window (a phone's too) shows or
@@ -6710,10 +6753,10 @@ const screenKept = (req, next) => {
   const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
 }
-// On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder): turned on, or
-// changed, only by a person (personOf), by either way of changing the settings, as their own routes
-// are (/api/mac/*). Turned off by anyone.
-const MAC_PERSON = [['mac', 'quickActions']]
+// On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
+// Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
+// settings, as their own routes are (/api/mac/*). Turned off by anyone.
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'dockHidden']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -6739,9 +6782,10 @@ async function moveNotesModel() {
 const plus = (a, b) => [...new Set([...a, ...b])]
 // The switches that wait for someone at this computer to turn on while an agent has its screen:
 // [key, field, as it is when never set]. The MCP server's, the features out of beta in 3.23.1, as
-// their Beta Features switches did, and watching the call's window (Settings › Meetings & Voice ›
-// Screen).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false]]
+// their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
+// Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
+// (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -6774,7 +6818,8 @@ app.patch('/api/settings', async (req, res) => {
           req.body.handoffFlow = normalizeHandoffFlow({ ...normalizeHandoffFlow(was.handoffFlow), ...req.body.handoffFlow })
         }
       }
-      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => next?.[k]?.[f] === true && !(was[k]?.[f] ?? dflt))) agentHold(req)
+      // (A switch turned on, or a key picked or changed: the Tools key's is a key, not true.)
+      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f]; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
@@ -7490,7 +7535,7 @@ app.all('/mcp', async (req, res) => {
   res.status(c === -32601 ? 404 : c === -32022 || (c === -32602 && /_meta|protocol version/i.test(out.error.message)) || c === -32600 ? 400 : 200).json(out)
 })
 
-// ---------- Bots (a beta feature, its id slack-bot) ----------
+// ---------- Bots (Settings › Bots; a beta feature, slack-bot, until it was in the sidebar) ----------
 // Your own bots in Slack, Discord and Teams, reached through apps you make there (connections.js: a
 // platform's shared one, made once for them all, or a bot's own; Slack's through Socket Mode from
 // this computer, never through the relay or Bold Bridge), each answering people you choose from the
@@ -7498,8 +7543,8 @@ app.all('/mcp', async (req, res) => {
 // Needs You to send or discard unless you said it may go without asking. Each bot's settings,
 // instructions, tokens and record in its own folder, bots/<id>/ (bots.js, trace.js), changed only
 // from this computer.
-const botsOn = () => trialOn('slack-bot')
-const botsGuard = trialOff('slack-bot', 'Bots')
+const botsOn = () => featureOn('bots')
+const botsGuard = featureOff('bots')
 // An answering agent's tab, closed once its question is done (its conversation kept, as any closed one is).
 async function closePane(paneId) {
   const a = ((await rt.fleet()).agents || []).find((x) => x.paneId === paneId)
@@ -7644,6 +7689,16 @@ const ownPartOf = (b, p) => {
 }
 function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /* next change */ } }, 0) }
 // (A draft, only where it's asked for: nothing else of it is there until you press Create.)
+// A bot's or a connection's tokens set or replaced, who you are there changed (or a code to link
+// you there made), and a bot made from its draft (Create): a person's press only, as deleting a
+// meeting is (personOf: this computer's own app window, or a phone of yours paired here, kept and
+// let in; while an agent has this screen, with someone at it). Never a program with the key (Chief of
+// Staff's `bridge`, which may still draft a bot for you to Create), an agent, a browser tab or another
+// of your computers. Taking tokens away (Disconnect) is anyone's, as turning a thing off is.
+function botsPerson(req, what) {
+  if (personOf(req)) return
+  throw Object.assign(new Error(keepFirst(req) ? `Keep this phone in Bridge AI on ${relay.thisName()} first: only you can ${what}, there or on a phone it keeps.` : `Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program, an agent or another computer.`), { status: 403, code: 'person' })
+}
 const botOr404 = (id, { draft = false } = {}) => {
   const b = botsStore.get(id)
   if (!b) throw Object.assign(new Error('No such bot'), { status: 404 })
@@ -7652,7 +7707,8 @@ const botOr404 = (id, { draft = false } = {}) => {
 }
 // A bot, or a deleted one whose record is kept: what Activity and its export look at.
 const recordOr404 = (id) => { const b = botsStore.get(id) || botsStore.deletedOf(id); if (!b || !desk.has(b.id)) throw Object.assign(new Error('No such bot'), { status: 404 }); return b }
-const wrapBot = (fn) => async (req, res) => { try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message }) } }
+// (With the error's code where it has one of ours: person, token, so a caller can tell what to do.)
+const wrapBot = (fn) => async (req, res) => { try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' && /^[a-z][a-zA-Z]*$/.test(e.code) ? { code: e.code } : {}) }) } }
 // How the agent that answers is signed in, for the note on its terms: a personal subscription
 // (Claude's or ChatGPT's own sign-in), an API key, a cloud's (Bedrock, Vertex), or not known.
 async function signInKind(kind) {
@@ -7697,7 +7753,10 @@ async function botView(b, { brief = false } = {}) {
   const shared = Object.fromEntries(conns.PLATFORMS.map((p) => { const c = conns.sharedOf(p); return [p, c ? { id: c.id, name: c.name } : null] }))
   const base = { id: b.id, name: b.name, description: b.description, icon: b.icon || null, state: s.state, why: s.why || null, team: s.team || null, bot: s.bot || null, tokens: s.tokens || null, scopes: s.scopes || null, appId: s.appId || null, where, connected: all.state === 'connected', connections: via, shared }
   const v = await desk.view(b.id)
-  if (brief) return { ...base, waiting: v?.waiting || 0, answering: v?.answering || 0, paused: b.paused, today: v?.today || 0, proposed: v?.memoryCount?.proposed || 0, access: accessOf(b) }
+  // (Nothing in its list that can answer now, the first one's reason, for the sidebar's row and its
+  // card: a bot that's connected but would pass every question to you says so before anyone asks.)
+  const cantAnswer = v && !v.answerer ? String(v.answerers?.list?.find((e) => e.why)?.why || 'Nothing here can answer: sign in to an agent like Claude Code, or add a model') : null
+  if (brief) return { ...base, waiting: v?.waiting || 0, answering: v?.answering || 0, paused: b.paused, today: v?.today || 0, proposed: v?.memoryCount?.proposed || 0, access: accessOf(b), cantAnswer }
   // How many channels its Slack app is in (Set Up's checklist: invited to one), asked of Slack once
   // a minute at most.
   if (s.state === 'connected' && ch?.parts?.slack?.channels) {
@@ -7715,16 +7774,10 @@ async function botView(b, { brief = false } = {}) {
   const missing = s.scopes?.missing || []
   const me = String(cfg.name || '').trim()
   // A member of the workspace with your name, to offer as you in Slack (from the people already listed).
-  let ownerGuess = null
-  if (!b.owner && me && s.state === 'connected') {
-    const people = await (ch.parts?.slack || ch).people().catch(() => [])
-    const low = me.toLowerCase()
-    ownerGuess = people.find((p) => [p.name, p.detail].some((x) => String(x || '').toLowerCase().split(' · ')[0] === low)) || people.find((p) => String(p.name || '').toLowerCase() === low.split(' ')[0]) || null
-    if (ownerGuess) ownerGuess = { id: ownerGuess.id, name: ownerGuess.name }
-  }
+  const ownerGuess = !b.owner && me && s.state === 'connected' ? ownerGuessOf(await (ch.parts?.slack || ch).people().catch(() => []), me) : null
   const routinesNow = await routines.list().catch(() => ({ routines: [] }))
   return {
-    ...base, ...v,
+    ...base, ...v, cantAnswer,
     settings: { fullAccess: b.fullAccess !== false, who: b.who, askers: b.askers, others: b.others, readsFrom: b.readsFrom, instructionsFile: b.instructionsFile, agent: b.agent, auto: b.auto, agentCopies: b.agentCopies, retention: b.retention, max: b.max, owner: b.owner, owners: b.owners, changes: b.changes, repo: b.repo, writesTo: b.writesTo, trustYou: b.trustYou, trusted: b.trusted, handsTo: b.handsTo, limits: b.limits, memory: b.memory, paused: b.paused, muted: b.muted, listen: b.listen, agentsStatus: b.agentsStatus, mcp: b.mcp, answerers: b.answerers, fallback: b.fallback, answerIn: b.answerIn, replies: b.replies, attachAuto: b.attachAuto, attachConfig: b.attachConfig },
     // (Its other bots, to hand a change to files to: each, and whether it changes files.)
     otherBots: botsStore.live().filter((x) => x.id !== b.id).map((x) => ({ id: x.id, name: x.name, description: x.description, edits: x.changes === 'edit', writesTo: x.writesTo })),
@@ -7914,8 +7967,9 @@ const setupShown = async (b, s) => ({ messages: s.messages, proposal: s.proposal
 app.get('/api/bots/assist', botsGuard, wrapBot(async () => setupShown(null, botSetup.read('-'))))
 // Your words: a draft, with what AI Assist proposes (or the chat saying why there's none, and
 // nothing made). From the Chief of Staff (`bridge bot`, from: chief) a draft is made either way.
+// platform, who: the opening question's picks (where it answers; who may ask: me, named, channels).
 app.post('/api/bots/assist', botsGuard, wrapBot(async (req) => {
-  const r = await botSetup.draft(req.body?.text, { from: req.body?.from === 'chief' ? 'chief' : 'you', name: String(req.body?.name || '') })
+  const r = await botSetup.draft(req.body?.text, { from: req.body?.from === 'chief' ? 'chief' : 'you', name: String(req.body?.name || ''), picked: { platform: req.body?.platform, who: req.body?.who } })
   return { bot: r.bot ? await botView(r.bot) : null, setup: await setupShown(r.bot, r.setup) }
 }))
 // A bot's chat: as kept, with what's happened since said (a draft: and what it can pick from).
@@ -7942,6 +7996,7 @@ app.patch('/api/bots/:id/assist', botsGuard, wrapBot(async (req) => {
 app.post('/api/bots/:id/create', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id, { draft: true })
   if (!b.draft) throw Object.assign(new Error(`${b.name} is made already`), { status: 409 })
+  botsPerson(req, 'make a bot from its draft')
   const s = botSetup.read(b.id)
   const p = s.proposal
   if (!p) throw Object.assign(new Error('Say what it should do first'), { status: 400 })
@@ -7949,16 +8004,35 @@ app.post('/api/bots/:id/create', botsGuard, wrapBot(async (req) => {
   const tpl = p.template ? templateOf(p.template) : null
   const instructions = String(p.instructions || '').trim() ? p.instructions : tpl ? tpl.instructions(p.name, you) : botsStore.defaultInstructions(p.name, you === 'the owner' ? '' : you)
   // Reached through the platform's shared connection, unless it's to have its own: one connected
-  // already finds the people and channels named at once.
-  const via = p.own ? null : conns.sharedOf(p.platform)
+  // already finds the people and channels named at once. With none there yet, one is made now, named
+  // after you (maya_bot), reaching this bot alone: your other bots join it only when you say so (Use
+  // It for All Your Bots, which lists them first, with who may ask each), and a bot made later for
+  // that platform is added as it's made. The chat then walks through its app's steps.
+  let via = p.own ? null : conns.sharedOf(p.platform)
   const con = via ? hubs.connectorOf(via.id) : null
   const known = con?.state().state === 'connected' ? { people: await con.people().catch(() => []), channels: await con.channels().catch(() => []) } : null
   if (known && p.platform !== 'slack') for (const k of ['people', 'channels']) known[k] = known[k].map((x) => ({ ...x, id: `${p.platform}:${String(x.id).replace(/^(discord|teams):/, '')}` }))
   const { patch, pending, defaults } = patchOf(p, known ? { known } : {})
+  // (Edits files only where something here keeps its edits to its own copy, Claude Code: else it's
+  // made reading only, and the chat says why, rather than nothing being made.)
+  let noEdits = null
+  if (patch.changes === 'edit') {
+    const who = await answererOf({ ...b, answerers: patch.answerers, agent: null })
+    if (!who.changes) { noEdits = who.old || 'Changing files needs Claude Code in what answers'; patch.changes = 'none'; patch.writesTo = [] }
+  }
   const { instructions: _, ...rest } = patch // eslint-disable-line no-unused-vars
   const next = await checkSettings(b, { ...rest, instructions }, req)
   botsStore.undraft(b.id, instructions)
   const { after } = botsStore.save(b.id, { ...next, template: tpl?.id || null })
+  let fresh = false
+  if (!p.own && !via) {
+    fresh = true
+    via = conns.create({ platform: p.platform, name: conns.suggestName(cfg.name), shared: true, teamsPort: p.platform === 'teams' ? freeTeamsPort() : null, only: [b.id] })
+    connRecord(via, 'created', req)
+  } else if (via?.only && !via.only.includes(b.id)) {
+    via = conns.save(via.id, { only: [...via.only, b.id] }).after
+    conns.note(via.id, { event: 'settings', what: 'only', new: after.name, ...changedBy(req) })
+  }
   connectBot(b.id)
   if (p.own) ownPartOf(after, p.platform)
   desk.record(b.id, 'settings.changed', { setting: 'created', old: null, new: { name: after.name, with: 'AI Assist', ...(b.from === 'chief' ? { draftedBy: 'Chief of Staff' } : {}), ...(tpl ? { template: tpl.id } : {}), ...(via ? { connection: via.name } : {}) }, ...changedBy(req) })
@@ -7969,13 +8043,14 @@ app.post('/api/bots/:id/create', botsGuard, wrapBot(async (req) => {
   s.platform = p.platform
   // (On a shared connection set up already, its steps are done: not said again, one by one.)
   if (via) { const done = stepsOf(await botView(after), p.platform); s.ticks = STEPS.filter((k) => k !== 'answered' && (done[k] || (known && k === 'invited'))).map((k) => `${p.platform}:${k}`) }
-  botSetup.note(s, 'created', { bot: after.name, platform: p.platform, people: pending.people, channels: [...pending.channels.map((c) => c.name), ...pending.defaults], via: via ? { name: via.name, shared: true, connected: !!known, command: p.platform === 'slack' ? `${slackCommand(via.name)} ${after.name.toLowerCase().split(/\s+/)[0]}` : null } : p.own ? { own: true } : null, found: known ? { people: (patch.askers || []).map((x) => x.name), channels: [...(patch.listen || []).map((x) => x.name), ...defaults.map((x) => x.name)] } : null })
+  botSetup.note(s, 'created', { bot: after.name, platform: p.platform, people: pending.people, channels: [...pending.channels.map((c) => c.name), ...pending.defaults], via: via ? { name: via.name, shared: true, connected: !!known, ...(fresh || !hubs.connectorOf(via.id)?.state().tokens ? { setUp: false } : {}), command: p.platform === 'slack' ? `${slackCommand(via.name)} ${after.name.toLowerCase().split(/\s+/)[0]}` : null } : p.own ? { own: true } : null, found: known ? { people: (patch.askers || []).map((x) => x.name), channels: [...(patch.listen || []).map((x) => x.name), ...defaults.map((x) => x.name)] } : null })
+  if (noEdits) botSetup.note(s, 'no-edits', { why: noEdits })
   botSetup.save(b.id, s)
   pushFleet()
   return botView(after)
 }))
 // The change waiting in its chat: applied through Settings' own checks, or discarded.
-const SETTING_OF = { name: 'name', description: 'description', instructions: 'instructions', folders: 'readsFrom', who: 'who', people: 'askers', channels: 'listen', answerers: 'answerers', fallback: 'fallback', limits: 'limits', auto: 'auto', mcp: 'mcp' }
+const SETTING_OF = { name: 'name', description: 'description', instructions: 'instructions', folders: 'readsFrom', who: 'who', people: 'askers', channels: 'listen', answerers: 'answerers', fallback: 'fallback', limits: 'limits', auto: 'auto', mcp: 'mcp', edits: 'changes' }
 app.post('/api/bots/:id/assist/apply', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
   const s = botSetup.read(b.id)
@@ -7985,6 +8060,8 @@ app.post('/api/bots/:id/assist/apply', botsGuard, wrapBot(async (req) => {
   const { patch, pending } = patchOf(s.change.proposal, { bot: b, known })
   const x = {}
   for (const l of s.change.lines) { const k = SETTING_OF[l.key]; if (k && patch[k] !== undefined) x[k] = patch[k] }
+  // (Edits files, said in words: in the folders it reads, as at Create; off, in none.)
+  if (x.changes !== undefined) x.writesTo = patch.writesTo
   // Posts on a schedule (Scheduled Routines): each in a channel it's in, checked before anything's kept.
   const posts = s.change.lines.some((l) => l.key === 'posts') ? s.change.proposal.posts || [] : []
   if (posts.length && !featureOn('routines')) throw new Error(`Scheduled posts need Scheduled Routines: turn it on in ${placeEn('scheduled-routines')}`)
@@ -8304,11 +8381,16 @@ async function applySettings(b, x, req) {
   pushFleet()
   return after
 }
-app.post('/api/bots/:id/settings', botsGuard, wrapBot(async (req) => botView(await applySettings(botOr404(req.params.id), req.body || {}, req))))
+app.post('/api/bots/:id/settings', botsGuard, wrapBot(async (req) => {
+  const b = botOr404(req.params.id)
+  if (req.body?.owner !== undefined || req.body?.owners !== undefined) botsPerson(req, 'say who you are there')
+  return botView(await applySettings(b, req.body || {}, req))
+}))
 // Its tokens, checked with Slack before they're kept; and forgotten (Disconnect). Only their kind
 // and last four in the record.
 app.post('/api/bots/:id/tokens', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
+  botsPerson(req, 'set its tokens')
   const r = await ownPartOf(b, 'slack').setTokens(req.body || {})
   desk.record(b.id, 'settings.changed', { setting: 'tokens', old: null, new: r.tokens, ...changedBy(req) })
   desk.sync()
@@ -8326,6 +8408,7 @@ app.delete('/api/bots/:id/tokens', botsGuard, wrapBot(async (req) => {
 // when it's in more than one); and forgotten. Only its last four in the record.
 app.post('/api/bots/:id/discord', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
+  botsPerson(req, 'set its token')
   const r = await ownPartOf(b, 'discord').setToken({ token: req.body?.token, guild: req.body?.guild || null })
   desk.record(b.id, 'settings.changed', { setting: 'discord', old: null, new: { token: r.tokens?.bot || null, bot: r.bot?.name || null, server: r.guild?.name || null }, ...changedBy(req) })
   desk.sync()
@@ -8351,6 +8434,7 @@ app.delete('/api/bots/:id/discord', botsGuard, wrapBot(async (req) => {
 // app to upload; and forgotten. The secret only as its last four in the record.
 app.post('/api/bots/:id/teams', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
+  botsPerson(req, 'set its Microsoft Teams IDs and secret')
   const r = await ownPartOf(b, 'teams').setCredentials({ appId: req.body?.appId, password: req.body?.password, tenantId: req.body?.tenantId, single: req.body?.single !== false })
   desk.record(b.id, 'settings.changed', { setting: 'teams', old: null, new: { appId: r.app?.id || null, tenant: r.tenant || null, secret: r.tokens?.secret || null }, ...changedBy(req) })
   desk.sync()
@@ -8397,6 +8481,19 @@ app.delete('/api/bots/:id/teams', botsGuard, wrapBot(async (req) => {
 const connOr404 = (id) => { const c = conns.get(id); if (!c) throw Object.assign(new Error('No such connection'), { status: 404 }); return c }
 const connRecord = (c, what, req) => conns.note(c.id, { event: 'settings', what, ...changedBy(req) })
 const connChannels = new Map() // connection id -> { at, n }
+// Someone there to offer as you in one click: only one whose whole name there (their full name, or
+// the name they go by) is yours in Bridge AI, letter for letter, and only when exactly one is; never
+// a first name alone ("Dana Smith" isn't offered "Dana"). With their handle and the name they show,
+// so you see who it is. Anyone else: Link me, a code you send it yourself.
+const wholeName = (x) => String(x || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()
+function ownerGuessOf(people, me, idOf = (id) => id) {
+  const want = wholeName(me)
+  if (!want) return null
+  const hits = (people || []).filter((p) => [p.real, p.name].some((x) => wholeName(x) === want))
+  if (hits.length !== 1) return null
+  const p = hits[0]
+  return { id: idOf(p.id), name: p.name, handle: p.handle || null, real: p.real && p.real !== p.name ? p.real : null }
+}
 async function connView(c) {
   const con = hubs.connectorOf(c.id)
   const s = con?.state() || { state: 'off' }
@@ -8417,19 +8514,17 @@ async function connView(c) {
   // (You there: the connection's, else, on a bot's own, the one that bot has, as its answers take it.)
   const mine = c.bot ? botsStore.get(c.bot) : null
   const owner = c.owner || (mine ? (slack ? mine.owner : mine.owners?.[c.platform]) || null : null)
-  // (Someone there with your name, to offer as you, from the people listed already.)
-  const me = String(cfg.name || '').trim().toLowerCase()
-  let ownerGuess = null
-  if (!owner && me && s.state === 'connected') {
-    const people = await con.people().catch(() => [])
-    const hit = people.find((p) => [p.name, p.detail].some((x) => String(x || '').toLowerCase().split(' · ')[0] === me)) || people.find((p) => String(p.name || '').toLowerCase() === me.split(' ')[0])
-    if (hit) ownerGuess = { id: idThere(c, hit.id), name: hit.name }
-  }
+  // (Someone there with your whole name, to offer as you, from the people listed already.)
+  const ownerGuess = !owner && s.state === 'connected' ? ownerGuessOf(await con.people().catch(() => []), cfg.name, (id) => idThere(c, id)) : null
   return {
     ownerGuess,
     id: c.id, name: c.name, platform: c.platform, shared: c.shared, own: c.bot ? { id: c.bot, name: botsStore.get(c.bot)?.name || c.bot } : null,
     bots: on.map((b) => ({ id: b.id, name: b.name, description: b.description || '', paused: b.paused, command: slack && c.perBot ? slackCommands(on, [slackCommand(c.name)]).get(b.id) : null })),
     owner, ownerFrom: owner && !c.owner ? 'bot' : null, defaults: c.defaults, perBot: c.perBot, createdAt: c.createdAt || null,
+    // (Made for some bots only, by a bot's Create; and the bots Use It for All Your Bots would add,
+    // with who may ask each, to list before it's done.)
+    only: c.only ? c.only.filter((id) => on.some((b) => b.id === id)) : null,
+    joiners: conns.joinersOf(c, live).map((b) => ({ id: b.id, name: b.name, who: b.who, askers: b.askers.length })),
     // (Its Chief, while that bot's on it; a code to link you waiting to be sent, until when; its last
     // Test this connection, conncheck.js.)
     chief: conns.chiefOf(c, live) ? { id: c.chief, name: botsStore.get(c.chief)?.name || c.chief } : null,
@@ -8466,7 +8561,7 @@ app.post('/api/connections', botsGuard, wrapBot(async (req) => {
   return connView(c)
 }))
 app.get('/api/connections/:cid', botsGuard, wrapBot(async (req) => connView(connOr404(req.params.cid))))
-connCheck.routes(app, { guard: botsGuard, wrap: wrapBot, record: (c, req) => connRecord(c, 'link', req) })
+connCheck.routes(app, { guard: botsGuard, wrap: wrapBot, record: (c, req) => connRecord(c, 'link', req), person: (req) => botsPerson(req, 'link yourself there') })
 app.get('/api/connections/:cid/activity', botsGuard, wrapBot(async (req) => ({ routed: conns.routed(connOr404(req.params.cid).id, 200) })))
 // How a shared connection hands each question to one of its bots: its rules in connhub's order, its
 // bots, its Chief and the channels each is the default bot in.
@@ -8497,6 +8592,7 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
   if (x.name !== undefined) { if (!String(x.name).trim()) throw new Error('Give it a name: it\'s the app\'s name there'); next.name = String(x.name) }
   if (x.perBot !== undefined) next.perBot = x.perBot === true
   if (x.owner !== undefined) {
+    botsPerson(req, 'say who you are there')
     const o = x.owner
     const ok = o && (c.platform === 'slack' ? /^[UW][A-Z0-9]{2,20}$/.test(String(o.id || '')) : String(o.id || '').startsWith(`${c.platform}:`) && botsStore.PERSON_ID.test(String(o.id)))
     if (o && !ok) throw new Error(`Pick yourself from the people in ${PLATFORMS[c.platform]}`)
@@ -8515,6 +8611,16 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
       next.defaults.push({ id, name: String(d?.name || '').replace(/^#/, '').trim().slice(0, 80) || null, bot: String(d.bot) })
     }
   }
+  // Every bot without its own there, on one made for some only (only: null): Use It for All Your
+  // Bots, after its card has listed them (joiners) with who may ask each.
+  let joining = []
+  if (x.only !== undefined) {
+    botsPerson(req, 'use it for all your bots')
+    if (x.only !== null) throw new Error('only: null, to reach every bot without its own there')
+    if (!c.shared) throw new Error(`${c.name} is a bot's own connection: use it for all your bots with Use It for All Your Bots`)
+    joining = conns.joinersOf(c, botsStore.live())
+    next.only = null
+  }
   // Its Chief: the bot a question goes to when nothing says which (null: they're asked), one of the
   // bots on it. (unsure, as the bot for that was called before, is taken as the chief; AI Assist
   // picking, assist, is no more: the Chief does that.)
@@ -8525,7 +8631,9 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
   }
   const { before, after } = conns.save(c.id, next)
   const said = (k, v) => settingSaid(k === 'defaults' ? v.map((d) => `${d.name || d.id}: ${botsStore.get(d.bot)?.name || d.bot}`) : k === 'chief' && v ? botsStore.get(v)?.name || v : v)
-  for (const k of Object.keys(next)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) conns.note(c.id, { event: 'settings', what: k, old: said(k, before[k]), new: said(k, after[k]), ...changedBy(req) })
+  for (const k of Object.keys(next)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) conns.note(c.id, { event: 'settings', what: k, old: said(k, before[k]), new: k === 'only' ? joining.map((b) => b.name) : said(k, after[k]), ...changedBy(req) })
+  for (const b of joining) desk.record(b.id, 'settings.changed', { setting: 'connection', old: null, new: { [c.platform]: c.name, shared: true }, ...changedBy(req) })
+  if (joining.length) { hubs.sync(); desk.sync() }
   pushFleet()
   return connView(after)
 }))
@@ -8533,6 +8641,7 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
 // Teams' app ID, secret and tenant); and forgotten (Disconnect). Only their last four in its record.
 app.post('/api/connections/:cid/tokens', botsGuard, wrapBot(async (req) => {
   const c = connOr404(req.params.cid)
+  botsPerson(req, 'set its tokens')
   const con = hubs.connectorOf(c.id)
   const x = req.body || {}
   const r = c.platform === 'slack' ? await con.setTokens({ appToken: x.appToken, botToken: x.botToken })
@@ -8623,6 +8732,8 @@ app.delete('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
 // bot moves onto it instead (/bots/:id/move). In each bot's record and the connection's.
 app.post('/api/connections/:cid/share', botsGuard, wrapBot(async (req) => {
   const c = connOr404(req.params.cid)
+  // (Which of your bots it reaches, and so who may ask them there: yours to widen, never a program's.)
+  botsPerson(req, 'use it for all your bots')
   const p = c.platform
   const label = PLATFORMS[p]
   if (c.shared) throw Object.assign(new Error(`${c.name} is your shared ${label} connection already`), { status: 409 })
@@ -8718,13 +8829,26 @@ app.post('/api/bots/:id/own', botsGuard, wrapBot(async (req) => {
 }))
 app.post('/api/bots/:id/move', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
+  botsPerson(req, 'move a bot onto your shared connection')
   const p = String(req.body?.platform || 'slack')
   const own = conns.ownOf(b.id, p)
   const to = conns.sharedOf(p)
+  // (On none there, where the shared one was made for other bots only: reached through it too, as you
+  // asked. Your other bots stay as they are.)
+  if (!own && to?.only && !to.only.includes(b.id)) {
+    conns.save(to.id, { only: [...to.only, b.id] })
+    desk.record(b.id, 'settings.changed', { setting: 'connection', old: null, new: { [p]: to.name, shared: true }, ...changedBy(req) })
+    conns.note(to.id, { event: 'settings', what: 'moved', new: b.name, ...changedBy(req) })
+    hubs.sync()
+    desk.sync()
+    pushFleet()
+    return { ...(await botView(botsStore.get(b.id))), moved: { from: null, to: to.name, platform: p } }
+  }
   if (!own) throw Object.assign(new Error(`${b.name} has no connection of its own there`), { status: 409 })
   if (!to) throw Object.assign(new Error(`Make the shared ${PLATFORMS[p]} connection first, under Connections`), { status: 409 })
   hubs.drop(own.id)
   conns.remove(own.id)
+  if (to.only && !to.only.includes(b.id)) conns.save(to.id, { only: [...to.only, b.id] })
   desk.record(b.id, 'settings.changed', { setting: 'connection', old: { [p]: own.name, own: true }, new: { [p]: to.name, shared: true }, ...changedBy(req) })
   conns.note(to.id, { event: 'settings', what: 'moved', new: b.name, ...changedBy(req) })
   hubs.sync()
@@ -8734,6 +8858,41 @@ app.post('/api/bots/:id/move', botsGuard, wrapBot(async (req) => {
 }))
 // Connect again now (after it stopped on an error you've since fixed in Slack, or an app updated).
 app.post('/api/bots/:id/connect', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); desk.channel(b.id)?.stop(); desk.sync(); return botView(b) }))
+// A test message, the last step of setting a bot up: it says hello in a channel its app is in, as
+// itself (its name on a shared one), so you see it's live there and everyone sees how to ask it. Its
+// words are always these, never anything sent with the request; only a channel the app is in now
+// (as the platform lists them), and only from you (on this computer or another of your devices).
+// Once a minute at most in a channel, and never where it's been muted (!mute there). In its record,
+// and its connection's.
+const HELLO_EVERY = 60_000
+const helloAt = new Map() // `${bot} ${channel}` -> when it last said hello there
+app.post('/api/bots/:id/hello', botsGuard, wrapBot(async (req) => {
+  const b = botOr404(req.params.id)
+  const channel = String(req.body?.channel || '')
+  if (!botsStore.CHANNEL_ID.test(channel)) throw new Error('Pick a channel it\'s in')
+  const p = platformOf(channel)
+  const c = conns.of(b.id, p)
+  const view = hubs.view(b.id, p)
+  if (!c || view.state().state !== 'connected') throw Object.assign(new Error(`${b.name} isn't connected to ${PLATFORMS[p]} yet`), { status: 409 })
+  if (b.paused) throw Object.assign(new Error(`${b.name} is paused: turn it back on first`), { status: 409 })
+  const there = (await view.channels().catch(() => [])).find((x) => idThere(c, x.id) === channel)
+  if (!there) throw Object.assign(new Error(`${b.name} isn't in that channel: invite it there first`), { status: 409 })
+  const named = there.name ? (p === 'teams' ? there.name : `#${there.name}`) : 'that channel'
+  if ((b.muted || []).some((m) => bareId(String(m?.id || '')) === bareId(channel))) throw Object.assign(new Error(`${b.name} is muted in ${named} (someone said !mute there): it says nothing there until it's unmuted`), { status: 409 })
+  const key = `${b.id} ${channel}`
+  if (Date.now() - (helloAt.get(key) || 0) < HELLO_EVERY) throw Object.assign(new Error(`${b.name} said hello in ${named} a moment ago: once a minute at most`), { status: 429 })
+  helloAt.set(key, Date.now())
+  if (helloAt.size > 500) helloAt.delete(helloAt.keys().next().value)
+  // (On a shared app, its name after the app's: that's how a question finds it, connhub.js.)
+  const how = c.shared ? `@${c.name} ${b.name}: your question` : `@${c.name} your question`
+  const text = `Hi, I'm ${b.name}${b.description ? `. ${String(b.description).replace(/[.\s]+$/, '')}` : ''}. Ask me with ${how}.`
+  let out
+  try { out = await view.post({ channel: bareId(channel) }, text) } catch (e) { helloAt.delete(key); throw e }
+  const where = { id: channel, name: there.name || null }
+  desk.record(b.id, 'hello', { platform: p, channel: where, ...changedBy(req) })
+  conns.note(c.id, { event: 'post', ok: true, what: 'hello', bot: b.id, channel: where.name || where.id, ...changedBy(req) })
+  return { ok: true, channel: where, ts: out?.ts || null }
+}))
 // The workspace's people, to pick who may ask.
 app.get('/api/bots/:id/people', botsGuard, wrapBot(async (req) => ({ people: await desk.channel(botOr404(req.params.id).id).people({ fresh: req.query.fresh === '1' }) })))
 // Gone: its app disconnected, its tokens, settings and instructions deleted. Its record stays, to
