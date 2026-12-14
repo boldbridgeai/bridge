@@ -9,16 +9,22 @@
 //   count goes first: badge()), so it shows with the window closed too.
 //   As a job that ran 10 seconds or more ends (one you stopped aside): a notification with what it
 //   made or why it couldn't, unless a Bridge AI window is in front; clicking it opens Tools.
+//   One started from Finder (a Quick Action, door finder: server/quickactions.js) says so however
+//   quick it was, a window in front or not (Finder is where you were), and one that ended as the app
+//   was opening for it too; clicking it shows what it made in Finder.
 //
-// create({ app, BrowserWindow, Notification, platform, open, repaint, focused }): Electron's (a
-// test's stand-ins); open(): Tools in the main window, shown; repaint(): main.js sets the Dock's
-// badge again (badge() is part of it); focused(): a Bridge AI window is in front.
+// create({ app, BrowserWindow, Notification, platform, open, reveal, repaint, focused }): Electron's
+// (a test's stand-ins); open(): Tools in the main window, shown; reveal(path): a file shown in
+// Finder; repaint(): main.js sets the Dock's badge again (badge() is part of it); focused(): a
+// Bridge AI window is in front.
 // Returns { update(state), badge(), state(), stop() }.
 //
 // Also a tool's form as each window left it, kept at once as the app quits or a window closes
 // (keepForms), not a moment after its last change, when the page would keep it itself.
 const LONG_MS = 10_000
 const KEEP_MS = 800
+// A Quick Action's job that ended this long before the app heard of it (opened for it): still news.
+const FINDER_MS = 120_000
 
 // The jobs running, as one fraction: each job's own (or its files done of all), or null when one
 // can't say.
@@ -64,11 +70,13 @@ function create(o = {}) {
   function tell(j) {
     if (!Notification || j.state === 'stopped') return
     const ms = Date.parse(j.ended || 0) - Date.parse(j.at || 0)
-    if (!(ms >= LONG_MS) || o.focused?.()) return
+    const finder = j.door === 'finder'
+    if (!finder && (!(ms >= LONG_MS) || o.focused?.())) return
     const { title, body } = sayEnd(j)
     let n
     try { n = new Notification({ title, body, silent: j.state === 'done' }) } catch { return }
-    n.on?.('click', () => { shown.delete(j.id); o.open?.() })
+    const made = finder && j.state === 'done' ? j.outputs?.[0]?.full : null
+    n.on?.('click', () => { shown.delete(j.id); if (made && o.reveal) o.reveal(made); else o.open?.() })
     n.on?.('close', () => shown.delete(j.id))
     shown.set(j.id, n)
     try { n.show() } catch { /* no notifications here */ }
@@ -80,8 +88,9 @@ function create(o = {}) {
       if (!st || typeof st !== 'object') return
       running = Array.isArray(st.running) ? st.running : []
       const ended = Array.isArray(st.ended) ? st.ended : []
-      // (The first word, as the app starts or the server comes back: what had ended is old news.)
-      if (seen === null) seen = new Set(ended.map((j) => j.id))
+      // (The first word, as the app starts or the server comes back: what had ended is old news, but
+      // for a Quick Action's that ended just now, as the app was opening for it.)
+      if (seen === null) seen = new Set(ended.filter((j) => !(j.door === 'finder' && Date.now() - Date.parse(j.ended || 0) < FINDER_MS)).map((j) => j.id))
       for (const j of ended) if (!seen.has(j.id)) { seen.add(j.id); tell(j) }
       paint()
     },
@@ -104,4 +113,4 @@ async function keepForms(windows = [], { ms = KEEP_MS } = {}) {
   try { return await Promise.race([Promise.all(asks), late]) } finally { clearTimeout(timer) }
 }
 
-module.exports = { create, fractionOf, sayEnd, keepForms, LONG_MS }
+module.exports = { create, fractionOf, sayEnd, keepForms, LONG_MS, FINDER_MS }

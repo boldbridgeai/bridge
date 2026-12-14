@@ -10,6 +10,7 @@ import { BetaSwitch, useFeatureSwitch } from './Beta.jsx'
 import { useKept, clearKept } from '../tools/toolsapi.js'
 import { api } from '../../api.js'
 import Icon from '../Icon.jsx'
+import { ago } from '../Machines.jsx'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
@@ -136,38 +137,79 @@ function MenuBar({ on, save }) {
   )
 }
 
-// On This Mac (server/macapp.js): Bridge AI beyond its own windows. Open PDFs in Bridge AI: Bridge AI
-// as the app that opens every PDF you double-click, only once you turn it on (here, or on your phone,
-// where it's this computer's setting), with the app before it back as you turn it off. Whether it's
-// on is macOS's own answer each time, so a change made in Finder's Get Info shows here too. What
-// can't be turned on here says why. A computer that isn't a Mac has one line saying it's a Mac's.
+// On This Mac (server/macapp.js, server/quickactions.js): Bridge AI beyond its own windows, each only
+// once you turn it on (here, or on your phone, where it's this computer's setting), and taken back as
+// you turn it off. Open PDFs in Bridge AI: Bridge AI as the app that opens every PDF you
+// double-click, with the app before it back as you turn it off; whether it's on is macOS's own answer
+// each time, so a change made in Finder's Get Info shows here too. Quick Actions in Finder: the tools
+// in Finder's right-click menu, which ones, any taken out since (Add Them Again), and the last one
+// used. What can't be turned on here says why. A computer that isn't a Mac has one line saying
+// they're a Mac's.
 function OnThisMac() {
   const [st, setSt] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(null)
   useEffect(() => { api('/mac').then(setSt, () => setSt(null)) }, [])
   if (!st) return null
   if (!st.mac) {
     return (
       <section className="st-sec st-mac">
-        <p className="muted small">{t('Opening your PDFs in Bridge AI is for a Mac, with Finder. Not on Windows or Linux yet.')}</p>
+        <p className="muted small">{t("Opening your PDFs in Bridge AI, and its tools in Finder's right-click menu, are for a Mac. Not on Windows or Linux yet.")}</p>
       </section>
     )
   }
-  const pdf = st.pdf
-  const set = async (on) => {
+  return (
+    <>
+      <OpenPdfs pdf={st.pdf} onSaid={setSt} />
+      {st.quick && <QuickActions quick={st.quick} onSaid={setSt} />}
+    </>
+  )
+}
+
+// What a switch here asks the server, and how it went: [busy, error, ask].
+function useAsk(onSaid) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const ask = async (p, body) => {
     setBusy(true)
     setErr(null)
-    try { setSt(await api('/mac/pdf', { method: 'POST', body: { on } })) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    try { onSaid(await api(p, { method: 'POST', body })) } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
+  return [busy, err, ask]
+}
+
+function OpenPdfs({ pdf, onSaid }) {
+  const [busy, err, ask] = useAsk(onSaid)
   const said = err || pdf.error
   return (
     <section className="st-sec st-mac" data-setting="open-pdfs">
       <p className="st-mac-head small"><b>{t('On This Mac')}</b></p>
-      <label className="st-check"><input type="checkbox" checked={!!pdf.on} disabled={!pdf.can || busy} onChange={(e) => set(e.target.checked)} />
+      <label className="st-check"><input type="checkbox" checked={!!pdf.on} disabled={!pdf.can || busy} onChange={(e) => ask('/mac/pdf', { on: e.target.checked })} />
         <span><b>{t('Open PDFs in Bridge AI')}</b> <span className="muted small">{t('Double-click a PDF to read it here, find in it and sign it, with the PDF tools a click away.')} <More>{t("Bridge AI becomes the app that opens PDFs on this Mac, as if you'd picked it in Finder's Get Info. Turned off, the app that opened them before opens them again. Finder's Open With › Bridge AI, and a PDF dropped on Bridge AI in the Dock, open in Studio either way.")}</More></span></span></label>
       {!pdf.can && pdf.why && <p className="st-mac-line muted small">{pdf.why}</p>}
       {pdf.can && <p className="st-mac-line muted small">{pdf.on ? (pdf.was ? t('Bridge AI opens your PDFs. Turned off, {app} opens them again.', { app: pdf.was.name }) : t('Bridge AI opens your PDFs.')) : pdf.now ? t('{app} opens your PDFs now.', { app: pdf.now.name }) : t('No app opens your PDFs now.')}</p>}
+      {said && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {said}</p>}
+    </section>
+  )
+}
+
+function QuickActions({ quick, onSaid }) {
+  const [busy, err, ask] = useAsk(onSaid)
+  const said = err || quick.error
+  const names = quick.list.map((x) => t(x.name))
+  const last = quick.last
+  return (
+    <section className="st-sec st-mac" data-setting="quick-actions">
+      <label className="st-check"><input type="checkbox" checked={!!quick.on} disabled={busy || (!quick.on && !quick.tools)} onChange={(e) => ask('/mac/quick', { on: e.target.checked })} />
+        <span><b>{t('Quick Actions in Finder')}</b> <span className="muted small">{t("Right-click files in Finder: Bridge AI's tools for them are under Quick Actions, what they make saved beside them.")} <More>{t("Each one shows for the files it takes, and runs on the files you picked, with a notification when it's done; one with … opens its form here first. Turned off, they're taken out of Finder. In Shortcuts, Run Shell Script with bridge-ai tool run and a tool's name runs it as a step, as in Terminal (Settings › Agents & Models › MCP Servers › Bridge AI as an MCP Server: Add the Command, and Tools They Can Run).")}</More></span></span></label>
+      {!quick.tools && <p className="st-mac-line muted small">{t('Turn on Tools first, above: these are its tools.')}</p>}
+      {quick.on && quick.list.length > 0 && <p className="st-mac-line muted small st-mac-names">{t('In Finder: {names}.', { names: names.join(', ') })}</p>}
+      {quick.on && !quick.app && <p className="st-mac-line muted small">{t('Run from Bridge AI\'s code, they work while Bridge AI is running.')}</p>}
+      {quick.on && quick.missing > 0 && (
+        <p className="st-mac-line muted small">
+          {quick.missing === 1 ? t("1 of them isn't in Finder any more.") : t("{n} of them aren't in Finder any more.", { n: quick.missing })}
+          {' '}<button type="button" className="link-btn" disabled={busy} onClick={() => ask('/mac/quick', { on: true, again: true })}>{t('Add Them Again')}</button>
+        </p>
+      )}
+      {quick.on && last && <p className="st-mac-line muted small" data-last="">{last.error ? t("Last: {name} couldn't start, {when}. {why}", { name: t(last.name), when: ago(last.at), why: last.error }) : last.form ? t('Last: {name}, its form opened here, {when}.', { name: t(last.name), when: ago(last.at) }) : last.files === 1 ? t('Last: {name} on 1 file, {when}.', { name: t(last.name), when: ago(last.at) }) : t('Last: {name} on {n} files, {when}.', { name: t(last.name), n: last.files, when: ago(last.at) })}</p>}
       {said && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {said}</p>}
     </section>
   )

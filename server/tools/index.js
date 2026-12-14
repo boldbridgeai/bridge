@@ -63,7 +63,9 @@ const RUN = {
   'net-speed': machine.netSpeed, space: machine.space, battery: machine.battery, 'disk-speed': machine.diskSpeed, 'space-recs': space.recommend,
   'pq-check': (c) => security.pqCheck(c, { keep: (r) => machine.keep('pq-check', r), person: c.person }),
 }
-export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli']
+// (finder: a Quick Action in Finder's right-click menu, quickactions.js: a note any program running
+// as you could leave, so never a person, and never a tool only a person starts.)
+export const DOORS = ['menu', 'drop', 'palette', 'page', 'chief', 'mcp', 'say', 'cli', 'finder']
 // The doors other AI apps come in by: only the tools you let them run (appMay).
 export const APP_DOORS = new Set(['mcp', 'cli'])
 // The options that let a run fetch from the web (docpdf.js): never from another app (APP_DOORS).
@@ -307,11 +309,13 @@ export function outFile(id, n) {
 // Runs a tool: { tool, inputs, opts, door, here, phone, person }. Settles with the job once it's done,
 // or after wait ms (a window asks again for the rest). person: who asked, as index.js proved it
 // ('window': this computer's own app window; 'phone': a phone of yours, through the relay), else null.
-export async function run({ tool: id, inputs = [], opts = {}, door = 'page', here = true, phone = false, out = null, person = null }, { wait = 1500 } = {}) {
+// apps: whoever asked isn't a person (index.js: not this computer's own window nor a phone of yours),
+// so only the tools you let AI apps and Terminal run, whatever door it names.
+export async function run({ tool: id, inputs = [], opts = {}, door = 'page', here = true, phone = false, out = null, person = null, apps = false }, { wait = 1500 } = {}) {
   const t = await toolOf(id)
   if (!t) throw why(TOOLS.some((x) => x.id === id) ? 'That tool can\'t run on this computer.' : 'There\'s no tool by that name.', null)
   if (t.person && (!person || APP_DOORS.has(door) || door === 'chief')) throw Object.assign(why(`${t.name} runs only when you start it yourself: in Bridge AI on this computer, or on your phone.`, null), { code: 'person' })
-  if (APP_DOORS.has(door) && deps.appMay && !deps.appMay(t)) throw Object.assign(why(`${t.name} is turned off for AI apps and Terminal.`, `You can turn it on in Bridge AI: ${placeEn('mcp-server')} › Tools They Can Run.`), { code: 'toolOff' })
+  if ((APP_DOORS.has(door) || apps || door === 'finder') && deps.appMay && !deps.appMay(t)) throw Object.assign(why(`${t.name} is turned off for AI apps and Terminal.`, `You can turn it on in Bridge AI: ${placeEn('mcp-server')} › Tools They Can Run.`), { code: 'toolOff' })
   if (t.link) throw why(`${t.name} opens in its own place in Bridge AI.`, null)
   if (!RUN[t.id]) throw why(`${t.name} works in its form in Bridge AI, as you type or paste: it takes no file.`, null)
   if (t.note?.blocked) throw why(t.note.text, t.note.fix || null)

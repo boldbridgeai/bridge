@@ -45,6 +45,7 @@ setInterval(() => {}, 1000)
 `
 let pushed = null
 const kit = await startKit('tools-keep', {
+  window: true,
   env: ({ bin, home }) => {
     const h = path.join(bin, 'bridgetools')
     fs.writeFileSync(h, `#!/bin/sh\nsleep "$(cat "${path.join(bin, 'slow-s')}" 2>/dev/null || echo 0)"\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
@@ -217,6 +218,21 @@ try {
     front = false
     p.update({ running: [], ended: [job({ id: 'j3', state: 'stopped', ended: new Date().toISOString() }), job({ id: 'j4', state: 'done', at: new Date(Date.now() - 2000).toISOString(), ended: new Date().toISOString() })] })
     ok(shown.length === 1, 'none while a Bridge AI window is in front, none for one you stopped, none for a quick one', shown.length)
+    // A Quick Action's (from Finder, door finder): said however quick, a window in front or not, one
+    // that ended as the app opened for it too; a click shows what it made in Finder.
+    const revealed = []
+    const fsays = []
+    class FN extends N { show() { fsays.push(this) } }
+    const fp = tp.create({ app: {}, BrowserWindow: { getAllWindows: () => [W] }, Notification: FN, platform: 'darwin', focused: () => true, open: () => opened++, reveal: (x) => revealed.push(x) })
+    const quick = (o) => job({ door: 'finder', state: 'done', at: new Date(Date.now() - 900).toISOString(), ended: new Date(Date.now() - 400).toISOString(), outputs: [{ name: 'Deck (compressed).pdf', where: '~/Downloads', full: '/Volumes/Work/Downloads/Deck (compressed).pdf' }], ...o })
+    fp.update({ running: [], ended: [quick({ id: 'f-old', ended: new Date(Date.now() - 10 * 60000).toISOString() }), quick({ id: 'f-now' })] })
+    ok(fsays.length === 1 && fsays[0].o.title === 'Compress PDF finished' && fsays[0].o.body === 'Deck (compressed).pdf, in ~/Downloads', 'from Finder: the one that ended as the app opened for it said (one from long before isn\'t), a window in front and quick as it was', fsays.map((n) => n.o))
+    fsays[0].h.click()
+    ok(revealed[0] === '/Volumes/Work/Downloads/Deck (compressed).pdf', 'clicking it shows what it made in Finder', revealed)
+    fp.update({ running: [], ended: [quick({ id: 'f-now' }), quick({ id: 'f-bad', state: 'failed', outputs: [], error: { why: 'Merge PDFs needs at least 2 files.', fix: 'Add another.' } })] })
+    const was = opened
+    fsays.at(-1).h.click()
+    ok(fsays.length === 2 && fsays[1].o.title === 'Compress PDF couldn\'t finish' && /needs at least 2 files\. Add another\./.test(fsays[1].o.body) && opened === was + 1, 'one that couldn\'t: why, and a click opens Tools', fsays.map((n) => n.o))
     const win = tp.create({ app: {}, BrowserWindow: { getAllWindows: () => [W] }, platform: 'win32' })
     win.update({ running: [job()], ended: [] })
     ok(win.badge() === '' && bars.at(-1) === 0.25, 'Windows and Linux: the taskbar\'s bar, no badge text (theirs takes a number)', win.badge())
@@ -287,8 +303,11 @@ try {
     ok(mr.isError && /Rotate Pages is turned off for AI apps: the user can turn it on in Bridge AI, Settings › Agents & Models › MCP Servers › Bridge AI as an MCP Server › Tools They Can Run\./.test(mr.text) && !fs.existsSync(path.join(kit.home, 'Projects', 'Plan (rotated).pdf')), 'MCP: one turned off is refused, saying where to turn it on, and nothing made', mr.text)
     const api = await raw('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'cli' })
     ok(api.status === 403 && api.j.code === 'toolOff' && /turned off for AI apps and Terminal/.test(api.j.error), 'the API refuses it for Terminal\'s door too, whatever the command says', api)
-    const mine = await raw('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'page', wait: 20000 })
-    ok(mine.status === 200 && mine.j.state === 'done', 'in Bridge AI itself it runs as ever (the switch is for AI apps and Terminal)', mine.j.state)
+    // (The door is the asker's word: with the key, whatever door it names, it's held to the switch.)
+    const said = await raw('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'page', wait: 20000 })
+    ok(said.status === 403 && said.j.code === 'toolOff' && !fs.existsSync(path.join(kit.home, 'Projects', 'Plan (rotated).pdf')), 'the key naming Bridge AI\'s own door (page): held to the switch all the same, nothing made', said)
+    const mine = await kit.app('/tools/run', { tool: 'pdf-rotate', inputs: [{ file: path.join(kit.home, 'Projects', 'Plan.pdf') }], door: 'page', wait: 20000 })
+    ok(mine.state === 'done', 'in Bridge AI itself (its own window) it runs as ever (the switch is for AI apps and Terminal)', mine.state)
   })
 
   await part('bridge-ai tool', async () => {
