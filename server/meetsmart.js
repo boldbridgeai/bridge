@@ -351,12 +351,17 @@ const MANY_MOST = meetings.MANY
 // Which meetings: the ones picked, or a folder's (not archived nor recording), in the order they happened.
 export function manyOf({ ids = null, folder = null } = {}) {
   const f = folder ? one(folder, 60) : null
+  // (Each meeting as it's kept, its meeting.json, which is all that's needed here: not as a meeting's
+  // page has it, meetings.get, which reads its whole transcript. Twenty long meetings read that way
+  // held the server for as long as they took, an export's plan asking among them.)
+  const all = meetings.list()
   const list = f
-    ? meetings.list().filter((m) => m.folder === f && !m.archived && !m.parts && !['recording', 'paused'].includes(m.status)).map((m) => m.id)
+    ? all.filter((m) => m.folder === f && !m.archived && !m.parts && !['recording', 'paused'].includes(m.status)).map((m) => m.id)
     : [...new Set([].concat(ids || []).map(String).filter(Boolean))]
   if (!list.length) throw fail(f ? `There are no meetings in ${f} to summarize.` : 'Select the meetings first', 'none', 400)
   if (list.length > MANY_MOST) throw fail(`Up to ${MANY_MOST} meetings go in one Smart Summary, and ${list.length} are ${f ? `in ${f}` : 'selected'}.`, 'many', 400)
-  const ms = list.map((id) => meetings.get(id)).sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt))
+  const byId = new Map(all.map((m) => [m.id, m]))
+  const ms = list.map((id) => byId.get(id) || meetings.get(id)).sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt))
   return { folder: f, ms, key: f ? `folder:${f}` : `ids:${ms.map((m) => m.id).sort().join(',')}` }
 }
 const manyFile = (key) => path.join(MANY_DIR, `${hash(key)}.json`)
