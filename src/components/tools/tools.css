@@ -264,8 +264,9 @@
   .tl-card { padding: 6px 6px 8px 10px; gap: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / .16); }
   .tl-card .btn.small { min-height: 44px; padding: 0 12px; }
   .tl-card .win-btn { width: 44px; height: 44px; }
-  /* (A card a line or two: what it made beside Done, not under it.) */
-  .tl-card .tl-out-list { display: none; }
+  /* (A card a line or two: what it made beside Done, not under it. A job's of the computer's keeps
+     its rows, as they have Save and Share; its head doesn't say them again.) */
+  .tl-card > .tl-out-list { display: none; }
   .tl-card-made { display: inline; }
   .tl-tray-more { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; }
   /* (The line said at the top of a phone's screen, where the tray and the tabs aren't.) */
@@ -289,6 +290,9 @@
 }
 /* A phone's tab bar, with room kept above it for the tray (JobTray.jsx sets how much). */
 .app.narrow > .tabbar { margin-top: var(--tl-tray-h, 0px); }
+/* More's sheet over the tray, as over the rest of the page: the tray waits under it, its places free
+   to tap (the sheet is in the app's own layer, the tray on the page's). */
+body:has(.more-back) .tl-tray { visibility: hidden; }
 /* A phone's header for an open file has room for Versions and Share; its tools are a long press in
    Studio's folders, or the Tools tab. */
 .app.narrow .sd-file .pane-head .sd-tools-btn { display: none; }

@@ -426,8 +426,14 @@ try {
       ok(pl.r.meetings?.length === 16 && pl.most <= most, `planning sixteen long meetings, the server goes on answering (the longest wait ${pl.most} ms; two of them: ${two.most} ms)`, { most: pl.most, two: two.most, limit: most, error: pl.r.error })
       const big = await made('Longest meeting', 1)
       fs.appendFileSync(path.join(dirOf(big.id), 'transcript.jsonl'), lines(20000))
-      const pj = await held(async () => ended((await job({ ids: [big.id], format: 'pdf', parts: { summary: false, notes: false, pictures: false, videos: false } })).id, 120000))
-      ok(pj.r?.state === 'done' && pj.most < 200, `a PDF of a 20,000-line transcript is made while the server goes on answering (the longest wait ${pj.most} ms)`, { most: pj.most, state: pj.r?.state, error: pj.r?.error })
+      // (Against the same as Markdown, made on this computer now: the same reading in a turn of the
+      // server's, without the pages. Laid out in the worker they add next to nothing; on the server's
+      // own thread, the best part of a second. A slower computer is no excuse and no failure.)
+      const asMd = async (parts) => { const r = await held(async () => ended((await job({ ids: [big.id], format: 'md', parts })).id, 120000)); if (r.r?.name) fs.rmSync(path.join(notes, r.r.name), { force: true }); return r.most }
+      const transcriptOnly = { summary: false, notes: false, pictures: false, videos: false }
+      const mdMost = await asMd(transcriptOnly)
+      const pj = await held(async () => ended((await job({ ids: [big.id], format: 'pdf', parts: transcriptOnly })).id, 120000))
+      ok(pj.r?.state === 'done' && pj.most <= Math.max(200, 3 * mdMost), `a PDF of a 20,000-line transcript is made while the server goes on answering (the longest wait ${pj.most} ms; as Markdown: ${mdMost} ms)`, { most: pj.most, md: mdMost, state: pj.r?.state, error: pj.r?.error })
       if (pj.r?.name) {
         const z = await unzip(path.join(notes, pj.r.name))
         const pdf = Object.entries(z).find(([n]) => n.endsWith('Transcript.pdf'))?.[1]?.data
@@ -436,8 +442,10 @@ try {
       }
       // And as Word, its notes beside it (each made in a Word worker: meetsmart.js docxFile).
       fs.writeFileSync(path.join(dirOf(big.id), 'notes.md'), Array.from({ length: 6000 }, (_, i) => `- a note about item ${i}, with **bold** and a [link](https://example.com/${i})`).join('\n'))
-      const wj = await held(async () => ended((await job({ ids: [big.id], format: 'docx', parts: { summary: false, notes: true, transcript: false, pictures: false, videos: false } })).id, 120000))
-      ok(wj.r?.state === 'done' && wj.most < 200, `a Word file of 6,000 notes is made while the server goes on answering (the longest wait ${wj.most} ms)`, { most: wj.most, state: wj.r?.state, error: wj.r?.error })
+      const notesOnly = { summary: false, notes: true, transcript: false, pictures: false, videos: false }
+      const notesMd = await asMd(notesOnly)
+      const wj = await held(async () => ended((await job({ ids: [big.id], format: 'docx', parts: notesOnly })).id, 120000))
+      ok(wj.r?.state === 'done' && wj.most <= Math.max(200, 3 * notesMd), `a Word file of 6,000 notes is made while the server goes on answering (the longest wait ${wj.most} ms; as Markdown: ${notesMd} ms)`, { most: wj.most, md: notesMd, state: wj.r?.state, error: wj.r?.error })
       if (wj.r?.name) fs.rmSync(path.join(notes, wj.r.name), { force: true })
       // Notes made to be slow to read as Markdown ("*a" fifty thousand times: marked takes over a
       // second): read in the worker too.
