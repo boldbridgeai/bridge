@@ -94,6 +94,8 @@ const PATHS = {
   'a:mate': { phone: 'Chief', shows: '.mate-hero, .console' },
   'a:view': { none: 'The live Herdr view needs a wide screen; a phone has every terminal in Terminals (Search › Terminals)' },
   'a:rail': { none: 'The sidebar is the desktop\'s; on a phone its rows are the tabs and More' },
+  // (⌘K's opens it for the computer the app runs on; a phone works a computer's screen in Remote Screen.)
+  'a:screen-pilot': { none: 'Screen Pilot works the screen of the computer it\'s opened on; from a phone it\'s Pilot in Remote Screen, on that computer\'s screen' },
   'a:appearance': { phone: 'More › Settings › You' },
   'a:topbar': { none: 'What\'s pinned to the desktop\'s top bar; a phone\'s bar keeps to what needs you now, the rest in Today and a line under it' },
   'a:theme': { phone: 'Search › Color mode' },

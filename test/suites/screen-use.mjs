@@ -457,6 +457,44 @@ try {
     ok(!(await T.call('screenshot')).error, 'unlocked: it sees it again')
   })
 
+  await part('the computer tool: Screen Pilot\'s lines', async () => {
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const n = lines(inputs).length
+    const c = await T.call('computer', { commands: 'say Looking at the notes\nclick 500,500\ntype hello\npress cmd+a' })
+    const got = lines(inputs).slice(n)
+    const down = got.find((x) => x.t === 'down')
+    ok(!c.error && /✓ say Looking at the notes\n✓ click 500,500\n✓ type hello → 5 characters\n✓ press cmd\+a/.test(c.text) && !!c.image && /Held: nothing/.test(c.text) && /Ran so far:/.test(c.text) && /Displays: 1\. /.test(c.text), 'computer: each line ✓, a screenshot once the screen settled, and the context header', c.text)
+    ok(down?.x === 640 && down?.y === 400 && got.some((x) => x.t === 'text' && x.s === 'hello'), 'its click at the middle of the grid is the middle of the screen', down)
+    ok((await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'what it says shows on the cards and the badge', (await agentSessions())[0]?.agent)
+    const n2 = lines(inputs).length
+    const f = await T.call('computer', { commands: 'hold shift\nclick 2000,10\ntype never' })
+    const after = lines(inputs).slice(n2)
+    ok(f.error === false && /✓ hold shift/.test(f.text) && /✗ click 2000,10 → That point is off the screenshot/.test(f.text) && /✗ type never → skipped/.test(f.text) && /anything held was let go of/.test(f.text), 'the first line that fails skips the rest, saying so', f.text)
+    ok(after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && x.down) && after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && !x.down) && !after.some((x) => x.t === 'text'), 'and shift, held, is let go of; nothing more typed', after)
+    const secret = ['sk', 'proj', 'abc1234567890abcdef123456'].join('-')
+    const n3 = lines(inputs).length
+    const bl = await T.call('computer', { commands: `type ${secret}` })
+    ok(bl.error && /blocked: Looks like an API key/.test(bl.text) && !lines(inputs).slice(n3).some((x) => x.t === 'text'), 'a secret: never typed', bl.text)
+    // A high-risk line: a countdown on the cards first, which Cancel stops.
+    const n4 = lines(inputs).length
+    const going = T.call('computer', { commands: 'press cmd+q -- Quit the app' })
+    const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    ok(!!cd && /Press cmd\+q \(Quit the app\)/.test(cd.text) && Date.parse(cd.until) > Date.now(), 'a high-risk line: a countdown on every card first, saying what it\'s about to do', cd)
+    const cancel = await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd.id })
+    const q = await going
+    ok(cancel.ok && /✗ press cmd\+q -- Quit the app → The person cancelled this step/.test(q.text) && !lines(inputs).slice(n4).some((x) => x.code === 'KeyQ'), 'Cancel on a card: that step never happens, and the agent is told', q.text)
+    // The badge, where the app says it is: not the agent's to click (it isn't in its screenshot).
+    const prog = await studio.api('/remote/badge-at', { at: { x: 0, y: 0, width: 1280, height: 800 } }).catch((e) => e)
+    await appCall('/remote/badge-at', { at: { x: 380, y: 10, width: 520, height: 58 } })
+    const n5 = lines(inputs).length
+    const cov = await T.call('computer', { commands: 'click 500,40' })
+    ok(prog.status === 403 && cov.error && /under Bridge AI's own bar with Stop/.test(cov.text) && !lines(inputs).slice(n5).some((x) => x.t === 'down'), 'a click under the badge: refused, nothing pressed (and only the app here says where the badge is)', [prog.status, cov.text])
+    await appCall('/remote/badge-at', { at: null })
+    const free = await T.call('computer', { commands: 'click 500,40' })
+    ok(!free.error && /✓ click 500,40/.test(free.text), 'the badge gone: that point is the agent\'s again', free.text)
+  })
+
   // ---------- widening access while an agent has the screen ----------
   await part('what widens access waits for someone at Studio', async () => {
     await sleep(LOCAL_WAIT)
@@ -557,13 +595,38 @@ try {
     holdNext(A)
   })
 
+  await part('Esc twice at Studio stops it', async () => {
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen one last look' })
+    ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again')
+    fs.appendFileSync(`${inputs}.esc`, 'esc\n')
+    await sleep(300)
+    ok(await grantedTo(A.pane), 'Esc once: it only pauses (as any key does)')
+    fs.appendFileSync(`${inputs}.esc`, 'esc\n')
+    ok(!!(await ended(A.pane)), 'Esc again within a second: its use of the screen ends')
+    const e = (await logOf())[0]
+    ok(e?.end === 'stopped' && e.stoppedBy === 'Esc Esc at Studio', 'Screen Activity: stopped, by Esc twice at Studio', e)
+    const t = await T.call('screenshot')
+    ok(t.error && /Esc Esc at Studio stopped your use of Studio's screen/.test(t.text), 'its tools say who stopped it', t.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+  })
+
   // ---------- the app here closing ----------
   await part('the Bridge AI app at Studio closing ends it', async () => {
     const ac = new AbortController()
-    const feed = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { for await (const _ of r.body) { /* read */ } }).catch(() => {})
+    // (What the app is told: its companion over the screen among it.)
+    let heard = ''
+    const feed = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { const dec = new TextDecoder(); for await (const c of r.body) heard += dec.decode(c, { stream: true }) }).catch(() => {})
     await sleep(500)
     await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen while the app is open' })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given, the app open at Studio')
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    await T.call('computer', { commands: 'move 250,250\nlabel 500,500 blue id here : Here it is\nsay Showing you' })
+    const comp = await until(() => heard.split('\n').filter((l) => l.startsWith('data:') && l.includes('"t":"companion"')).map((l) => JSON.parse(l.slice(5))).find((m) => m.list?.[0]?.ink?.length && m.list[0].caption), 5000, 100)
+    const c0 = comp?.list?.[0]
+    ok(c0?.state === 'working' && c0.caption === 'Showing you' && c0.at?.x === Math.round(0.25 * 1279) && c0.ink[0]?.shape === 'label' && c0.ink[0].text === 'Here it is' && c0.ink[0].color === 'blue' && c0.ink[0].pts[0]?.x === Math.round(0.5 * 1279), 'the app is told its companion: where its pointer is, its words and the drawing, in the screen\'s own points', c0)
     ac.abort()
     await feed
     ok(!!(await ended(A.pane)), 'the app closed (its feed gone): its use ends, as nothing there shows it or its Stop')
