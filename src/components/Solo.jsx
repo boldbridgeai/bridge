@@ -3,8 +3,9 @@
 // The windows talk over a BroadcastChannel, so this works in the desktop app and in a browser.
 // Also an agent on another of your devices, in a tab of a window on this one (embedded): there
 // it's not a window, so it says nothing to the others and has nothing to close.
-import { useEffect, useRef } from 'react'
-import Console from './Console.jsx'
+import { useEffect, useRef, useState } from 'react'
+import Console, { carryAgentView } from './Console.jsx'
+import { carryDraft } from './Composer.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import Icon from './Icon.jsx'
 import { useFleet, usePoll, machineId, embedded } from '../api.js'
@@ -28,7 +29,9 @@ export function popOut(agent) {
   if (!w) window.alert(t('Your browser blocked the new window. Allow pop-ups for this page, then try again.'))
 }
 
-export default function Solo({ paneId }) {
+export default function Solo({ paneId: initialPaneId }) {
+  const [paneId, setPaneId] = useState(initialPaneId)
+  useEffect(() => { setPaneId(initialPaneId) }, [initialPaneId])
   const { fleet } = useFleet()
   // The herdr session it was opened in: another session's pane with the same id is another agent.
   const home = useRef(undefined)
@@ -36,6 +39,32 @@ export default function Solo({ paneId }) {
   const away = !!fleet && home.current !== undefined && (fleet.session || '') !== home.current
   const agent = away ? null : fleet?.agents?.find((a) => a.paneId === paneId)
   const conf = usePoll('/config', 10 * 60 * 1000).data
+
+  // Follow in-place restarts (model switch, account switch, move folder) inside this popped-out window.
+  useEffect(() => {
+    const swap = (next) => {
+      if (!next || next === paneId) return
+      carryDraft(paneId, next)
+      carryAgentView(paneId, next)
+      setPaneId(next)
+      if (!embedded) {
+        try {
+          const u = new URL(window.location.href)
+          if (u.searchParams.has('window')) { u.searchParams.set('window', next); window.history.replaceState(null, '', u.toString()) }
+        } catch { /* non-standard url */ }
+      }
+    }
+    const rep = fleet?.replaced
+    if (rep && !away && !fleet?.agents?.some((a) => a.paneId === paneId)) {
+      let cur = paneId
+      const seen = new Set([cur])
+      while (rep[cur] && !seen.has(rep[cur])) { cur = rep[cur]; seen.add(cur) }
+      if (cur !== paneId && fleet?.agents?.some((a) => a.paneId === cur)) swap(cur)
+    }
+    const on = (e) => { if (e.detail?.replace === paneId && e.detail?.paneId) swap(e.detail.paneId) }
+    window.addEventListener('bridge-open-agent', on)
+    return () => window.removeEventListener('bridge-open-agent', on)
+  }, [fleet, paneId, away])
 
   useEffect(() => {
     if (embedded) return
