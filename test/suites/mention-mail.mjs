@@ -14,7 +14,7 @@
 // threads after the meetings, above the files; one picked puts in an @path of its file, and Desk
 // Mac's a copy of its file here. Mail Bridge AI may not read (no Full Disk Access) still shows Mail,
 // and the list says what's needed; with no mail anywhere, there's no Mail row. On a phone, the same,
-// each row a whole 40 px, with nothing past the screen's edge. Mail is a Mac's: elsewhere, @ has no
+// each row a whole 44 px, with nothing past the screen's edge. Mail is a Mac's: elsewhere, @ has no
 // Mail row and the server says there's none.
 import fs from 'node:fs'
 // (The menu's Screen row, @screen, where this computer offers it, is screen-use's: left out of the rows here.)
@@ -75,8 +75,9 @@ try {
     await box.waitFor({ timeout: 20000 })
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
-    const labels = await until(async () => { const x = await p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x }, 10000, 100) || []
-    ok(labels[0]?.trim() === 'Meetings' && !labels.some((l) => l.trim() === 'Mail'), 'not a Mac: "@" has Meetings and the files, and no Mail', labels)
+    const labels = (await until(async () => { const x = await p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x.some((l) => l.trim() === 'Meetings') && x }, 10000, 100) || []).map((l) => l.trim())
+    ok(labels[0] === 'launch-checklist.md' && labels.indexOf('Meetings') > labels.indexOf('notes.md') && !labels.includes('Mail'), 'not a Mac: "@" has the files first, Meetings below them, and no Mail', labels)
+    ok(JSON.stringify((await p.locator('.mention-menu .mention-scope').allInnerTexts()).map((l) => l.trim())) === '["Files","Meetings"]', 'and its tabs are Files and Meetings, no Mail', await p.locator('.mention-menu .mention-scope').allInnerTexts())
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
   } else {
@@ -168,11 +169,11 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     const clear = async () => { await box.fill(''); await p.keyboard.press('Escape'); await p.waitForTimeout(400) }
 
     await type('@')
-    let r = await settle((x) => x.some((y) => y.label === 'notes.md') && x[1]?.label === 'Mail')
-    ok(r[0]?.label === 'Meetings' && r[1]?.kind === 'jump' && r[1].label === 'Mail' && r[1].desc === 'Your email threads, from Mail on your Macs' && r[1].icon && r.slice(2).every((x) => x.kind === 'file'), '"@" alone: Meetings, then Mail, with the mail icon and what it is, then the files', r.slice(0, 3))
+    let r = await settle((x) => x.some((y) => y.label === 'notes.md') && x.some((y) => y.label === 'Mail'))
+    const mailJump = r.find((x) => x.kind === 'jump' && x.label === 'Mail')
+    ok(r[0]?.kind === 'file' && !!mailJump && mailJump.desc === 'Your email threads, from Mail on your Macs' && mailJump.icon && r.some((x) => x.label === 'Meetings'), '"@" alone: current-folder files come first, then Meetings and Mail below (with scope tabs at top)', r.map((x) => `${x.kind}:${x.label}`))
     ok(/^Files, meetings and mail ?launch\/$/.test(await title()), 'the title says files, meetings and mail', await title())
-    await p.keyboard.press('ArrowDown')
-    await p.keyboard.press('Enter')
+    await menu.locator('.mention-scope', { hasText: 'Mail' }).click()
     r = await settle((x) => x.length === 5 && x.every((y) => y.kind === 'mail'))
     ok(r[0]?.label === 'Offsite agenda' && /Kim Ito · .+ · Desk Mac$/.test(r[0].desc) && r.every((x) => x.badge === 'email' && x.icon), 'picked: the latest threads from both Macs, newest first, each with the email badge, who it\'s from, when, and its computer when it isn\'t this one', r)
     ok(r.slice(1).every((x) => !/Desk Mac$/.test(x.desc)), 'a thread both Macs have, once: this one\'s', r.map((x) => x.desc))
@@ -189,14 +190,15 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     ok(r.every((x) => x.kind !== 'jump') && r.filter((x) => x.kind === 'mail').length === 1 && await box.inputValue() === '@budget', 'Esc goes back: with a word after @, the threads matching it (and files, of which none match)', r.map((x) => `${x.kind}:${x.label}`))
     await clear()
 
-    // A word after @: the threads after the meetings, above the files; one picked goes in as its file.
+    // A word after @: matching files in the current folder come first, then matching threads below.
     await type('@launch')
-    // (While the answer for "launch" is on its way, the last answer's threads that match it show.)
-    r = await settle((x) => x.some((y) => y.label === 'launch-checklist.md') && /^You · /.test(x[0]?.desc || ''))
+    r = await settle((x) => x.some((y) => y.label === 'launch-checklist.md') && x.some((y) => y.kind === 'mail' && /^You · /.test(y.desc || '')))
     const kinds = r.map((x) => x.kind)
-    ok(kinds.indexOf('mail') < kinds.indexOf('file') && r[0]?.kind === 'mail' && /^You · /.test(r[0].desc) && r.filter((x) => x.kind === 'mail').length === 1, 'a word after @: the thread with it, once (your reply is the newest, and Desk Mac has it too), then the files', r.map((x) => `${x.kind}:${x.label}:${x.desc}`))
+    const mailHit = r.find((x) => x.kind === 'mail')
+    ok(kinds.indexOf('file') < kinds.indexOf('mail') && r[0]?.kind === 'file' && !!mailHit && /^You · /.test(mailHit.desc) && r.filter((x) => x.kind === 'mail').length === 1, 'a word after @: matching files come first, then the thread with it once (your reply is the newest, and Desk Mac has it too)', r.map((x) => `${x.kind}:${x.label}:${x.desc}`))
     ok(await title() === 'Files and mail matching "launch"', 'the title says files and mail', await title())
-    ok((await tickable())[0] === 'mail:false' && (await tickable()).slice(1).every((x) => x === 'other:true'), 'the files with it can be ticked; the thread can\'t', await tickable())
+    const ticks = await tickable()
+    ok(ticks.filter((x) => x.startsWith('mail:')).every((x) => x === 'mail:false') && ticks.filter((x) => x.startsWith('other:')).every((x) => x === 'other:true'), 'the files with it can be ticked; the thread can\'t', ticks)
     // ⌘/Ctrl-click on a thread picks it, as a click does: mail is never ticked.
     await menu.locator('.slash-item.k-mail').first().click({ modifiers: ['ControlOrMeta'] })
     const put = await until(async () => { const v = await box.inputValue(); return /^@"[^"]+" $/.test(v) && v }, 15000, 200)
@@ -222,11 +224,13 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     await pbox.focus()
     await pbox.pressSequentially('@', { delay: 30 })
     const prow = () => ph.p.evaluate(`[...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: (${kindOf})(e), label: e.querySelector('b').innerText.trim(), h: Math.round(e.getBoundingClientRect().height) }))`)
-    let pr = await until(async () => { const x = await prow(); return x.some((y) => y.label === 'notes.md') && x[1]?.label === 'Mail' && x }, 10000, 100) || await prow()
-    ok(pr[1]?.label === 'Mail' && pr.every((x) => x.h >= 40), 'on a phone: Mail after Meetings, each row a whole 40 px', pr)
-    await ph.p.locator('.mention-menu .slash-item.k-jump', { hasText: 'Mail' }).tap()
+    let pr = await until(async () => { const x = await prow(); return x.some((y) => y.label === 'notes.md') && x.some((y) => y.label === 'Mail') && x }, 10000, 100) || await prow()
+    ok(pr[0]?.kind === 'file' && pr.some((x) => x.label === 'Mail') && pr.every((x) => x.h >= 44), 'on a phone: files first, Mail below, each row a whole 44 px', pr)
+    const tabs = await ph.p.$$eval('.mention-menu .mention-scope', (xs) => xs.map((x) => ({ text: x.innerText.trim(), h: Math.round(x.getBoundingClientRect().height) })))
+    ok(tabs.map((x) => x.text).join() === 'Files,Meetings,Mail' && tabs.every((x) => x.h >= 44), 'and its tabs over the list, Files, Meetings and Mail, each a whole 44 px', tabs)
+    await ph.p.locator('.mention-menu .mention-scope', { hasText: 'Mail' }).tap()
     pr = await until(async () => { const x = await prow(); return x.length === 5 && x.every((y) => y.kind === 'mail') && x }, 10000, 100) || await prow()
-    ok(pr.length === 5 && pr.every((x) => x.h >= 40), 'tapped: the threads, each a whole 40 px', pr)
+    ok(pr.length === 5 && pr.every((x) => x.h >= 44), 'tapped: the threads, each a whole 44 px', pr)
     ok(!(await ph.p.locator('.mention-menu .slash-item.k-mail .slash-tick').count()) && !(await ph.p.locator('.mention-menu .slash-add').count()), 'no box to tick a thread on a phone either')
     const back = ph.p.locator('.mention-menu .mention-jump', { hasText: 'Files, meetings and mail' })
     ok(await back.count() === 1, 'and a way back to the files, for a phone with no Esc')
@@ -260,7 +264,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
       await kbox.pressSequentially('@', { delay: 30 })
       const klabels = async () => (await k.p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts()).map((l) => l.trim())
       const kl = await until(async () => { const x = await klabels(); return x.includes('notes.md') && x.includes('Mail') && x }, 10000, 100) || await klabels()
-      ok(kl[1] === 'Mail', 'Mail is still offered', kl)
+      ok(kl.includes('Mail'), 'Mail is still offered', kl)
       await k.p.locator('.mention-menu .slash-item.k-jump', { hasText: 'Mail' }).click()
       const empty = k.p.locator('.mention-menu .slash-empty')
       ok(!!(await until(async () => /Full Disk Access/.test(await empty.innerText().catch(() => '')), 8000, 100)), 'picked: it says Bridge AI needs Full Disk Access to read Mail', await empty.innerText().catch(() => ''))
@@ -287,7 +291,7 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
       await k.p.waitForTimeout(MENTION_WAIT)
       const kl = await klabels()
       const ktitle = (await k.p.locator('.mention-menu .slash-title').innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
-      ok(kl[0] === 'Meetings' && !kl.includes('Mail') && /^Files and meetings/.test(ktitle), 'no mail on Studio and none from Desk Mac: no Mail row', [kl, ktitle])
+      ok(kl.includes('Meetings') && !kl.includes('Mail') && /^Files and meetings/.test(ktitle), 'no mail on Studio and none from Desk Mac: no Mail row', [kl, ktitle])
       await kbox.fill('')
       await k.p.waitForTimeout(400)
       await k.ctx.close()
