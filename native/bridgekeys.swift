@@ -665,6 +665,15 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //     {"t":"wheel","dx":…,"dy":…}             scrolled, in pixels
 //     {"t":"key","k":<virtual key code>,"down":true|false}
 //     {"t":"text","s":"…"}                    typed as it is (a phone's keyboard)
+//     "agent":true on text or a key           an agent's (Screen Pilot, @screen): never typed, nor ⌘V
+//                                             pressed, while macOS's Secure Input is on or a password
+//                                             field has focus; said {"refused":"secure"} instead
+//     {"t":"ax","id":n,"x":…,"y":…}           the control at that point (Accessibility): says
+//                                             {"axid":n,"title":"…","role":"AXButton"} (title "" when
+//                                             it has none), within a fifth of a second
+//   And {"secure":true|false} as it starts and whenever macOS's Secure Input turns on or off (a
+//   password field, Terminal's Secure Keyboard Entry), when the watch can't hear keys: the server
+//   holds an agent's input then.
 //   It says {"ready":true} ({"ready":true,"watch":false} when its watch couldn't start; later,
 //   {"watch":false} when macOS turned it off and it wouldn't come back on), or
 //   {"error":"accessibility"} and exits, then {"local":<ms>} whenever someone at this Mac moves the
@@ -741,10 +750,52 @@ func control() -> Never {
       post(e)
     }
   }
+  // A password being typed: macOS's Secure Input on, or a secure text field with focus.
+  let system = AXUIElementCreateSystemWide()
+  AXUIElementSetMessagingTimeout(system, 0.2)
+  func attr(_ e: AXUIElement, _ name: String) -> String? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success, let s = v as? String else { return nil }
+    return s
+  }
+  func secureNow() -> Bool {
+    if IsSecureEventInputEnabled() { return true }
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &v) == .success, let f = v, CFGetTypeID(f) == AXUIElementGetTypeID() else { return false }
+    return attr(f as! AXUIElement, kAXSubroleAttribute) == "AXSecureTextField"
+  }
+  // The control at a point: its title, or what it says, up to two levels out (a label inside a button).
+  func control(at p: CGPoint) -> (String, String) {
+    var el: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &el) == .success, var e = el else { return ("", "") }
+    for _ in 0..<3 {
+      let role = attr(e, kAXRoleAttribute) ?? ""
+      let title = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].lazy.compactMap { attr(e, $0) }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+      if !title.isEmpty && role != "AXStaticText" || ["AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton"].contains(role) { return (String(title.prefix(80)), role) }
+      var parent: CFTypeRef?
+      guard AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &parent) == .success, let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { return (String(title.prefix(80)), role) }
+      e = up as! AXUIElement
+    }
+    return ("", "")
+  }
+  func quote(_ s: String) -> String { String(data: (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8), encoding: .utf8)!.dropFirst().dropLast().description }
   func act(_ d: [String: Any]) {
     let t = d["t"] as? String ?? ""
     let x = num(d, "x"), y = num(d, "y")
+    let agent = (d["agent"] as? Bool) == true
+    // (An agent's text, or its ⌘V, where a password goes: never.)
+    // (⌘V: the V key's code, 9, compared as the number it came as, never made an Int unchecked.)
+    if agent && (t == "text" || (t == "key" && (d["down"] as? Bool) == true && num(d, "k") == 9 && flags.contains(.maskCommand))) && secureNow() {
+      say("{\"refused\":\"secure\"}")
+      return
+    }
     switch t {
+    case "ax":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      guard x.isFinite && y.isFinite else { say("{\"axid\":\(id),\"title\":\"\",\"role\":\"\"}"); break }
+      let (title, role) = control(at: CGPoint(x: x, y: y))
+      say("{\"axid\":\(id),\"title\":\(quote(title)),\"role\":\(quote(role))}")
     case "move":
       guard x.isFinite && y.isFinite else { break }
       let p = CGPoint(x: x, y: y)
@@ -827,6 +878,15 @@ func control() -> Never {
     sigSources.append(s)
   }
   say(tap == nil ? "{\"ready\":true,\"watch\":false}" : "{\"ready\":true}")
+  // Secure Input: said as it starts and as it changes (the watch hears no keys while it's on).
+  var secureSaid: Bool? = nil
+  let secureWatch = DispatchSource.makeTimerSource(queue: .main)
+  secureWatch.schedule(deadline: .now(), repeating: 0.5)
+  secureWatch.setEventHandler {
+    let on = IsSecureEventInputEnabled()
+    if on != secureSaid { secureSaid = on; say("{\"secure\":\(on)}") }
+  }
+  secureWatch.resume()
   Thread {
     while let line = readLine() {
       guard let data = line.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
@@ -844,6 +904,7 @@ func control() -> Never {
   watch.setEventHandler { if getppid() != parent { releaseAll(); exit(0) } }
   watch.resume()
   _ = sigSources
+  _ = secureWatch
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.run()
   exit(0)

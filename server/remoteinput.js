@@ -72,18 +72,33 @@ const askHelper = (args) => new Promise((resolve, reject) => execTool('bridgekey
 }))
 
 // ---------- pressing ----------
-// start({ onLocal, onError, onWatch }): a sink for one or more sessions; onWatch(true | false |
-// 'pointer'): whether it sees someone at the computer (pointer: only the pointer's moves, X11). send(ev, bounds): ev as
+// start({ onLocal, onError, onWatch, onSecure, onRefused }): a sink for one or more sessions; onWatch(true | false |
+// 'pointer'): whether it sees someone at the computer (pointer: only the pointer's moves, X11). send(ev, bounds, { agent }): ev as
 // shared/remote.js cleanInput gives it, bounds the screen it's on ({ x, y, width, height } in the
-// system's own points: on Windows its pixels, px). releaseAll(): every key and button let go.
-export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => {} } = {}) {
+// system's own points: on Windows its pixels, px); agent: an agent's (Screen Pilot, @screen), whose
+// text and ⌘V the Mac's helper refuses where a password goes (onRefused). releaseAll(): every key and
+// button let go. onSecure(on): macOS's Secure Input on or off (a Mac's helper only). ax(point): the
+// control at a point of the desktop, { title, role } or null (a Mac's helper only, a fifth of a
+// second at most).
+export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => {}, onSecure = () => {}, onRefused = () => {} } = {}) {
   const held = { keys: new Set(), buttons: new Set() }
   const at = (ev, b) => {
     const r = b?.px || b || { x: 0, y: 0, width: 1, height: 1 }
     return { x: Math.round(r.x + ev.x * Math.max(1, r.width - 1)), y: Math.round(r.y + ev.y * Math.max(1, r.height - 1)) }
   }
   const os = TEST_INPUT ? 'test' : IS_MAC ? 'mac' : IS_WIN ? 'windows' : 'linux'
-  const out = os === 'test' ? testWriter(onLocal, onWatch) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
+  const pending = new Map() // a look at a control: its id -> what takes the answer
+  let axN = 0
+  const onAx = (j) => { const f = pending.get(j.axid); if (f) { pending.delete(j.axid); f({ title: String(j.title || '').slice(0, 80), role: String(j.role || '').slice(0, 40) }) } }
+  const hooks = { onSecure, onRefused, onAx }
+  const out = os === 'test' ? testWriter(onLocal, onWatch, hooks) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch, hooks) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
+  const ax = (pt) => new Promise((resolve) => {
+    if (!out.ask || !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return resolve(null)
+    const id = ++axN
+    const tm = setTimeout(() => { pending.delete(id); resolve(null) }, 250)
+    pending.set(id, (v) => { clearTimeout(tm); resolve(v) })
+    out.ask({ t: 'ax', id, x: Math.round(pt.x), y: Math.round(pt.y) })
+  })
   // One action, in that system's own words.
   const word = (ev, b) => {
     if (ev.t === 'move') return { t: 'move', ...at(ev, b) }
@@ -93,9 +108,10 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     if (ev.t === 'text') return { t: 'text', s: ev.s }
     return null
   }
-  const send = (ev, b) => {
-    const w = word(ev, b)
-    if (!w) return
+  const send = (ev, b, { agent = false } = {}) => {
+    const w0 = word(ev, b)
+    if (!w0) return
+    const w = agent && (ev.t === 'text' || ev.t === 'key') ? { ...w0, agent: true } : w0
     if (ev.t === 'key') { if (ev.down) held.keys.add(ev.code); else held.keys.delete(ev.code) }
     if (ev.t === 'down') held.buttons.add(ev.b)
     if (ev.t === 'up') held.buttons.delete(ev.b)
@@ -112,17 +128,23 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     held.buttons.clear()
     return n
   }
-  return { send, releaseAll, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
+  return { send, releaseAll, ax, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
 // The tests' stand-in: each action a line in the file; <file>.local touched is someone here, and
 // <file>.esc their Esc key (a line written there each time it's pressed).
 // (BRIDGE_TEST_INPUT_NOWATCH: one whose watch didn't start.)
-function testWriter(onLocal, onWatch = () => {}) {
+// <file>.secure there is Secure Input on (an agent's text and ⌘V refused then, as the Mac's helper
+// does), and <file>.ax, a JSON list of { x, y, width, height, title, role } on the desktop, the
+// controls a look at a point finds.
+function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
   let stopped = false
   setTimeout(() => onWatch(process.env.BRIDGE_TEST_INPUT_NOWATCH !== '1'), 0)
   const local = `${TEST_INPUT}.local`
   const esc = `${TEST_INPUT}.esc`
+  const secure = () => fs.existsSync(`${TEST_INPUT}.secure`)
+  let secureSaid = null
+  let cmdDown = false
   let seen = (() => { try { return fs.statSync(local).mtimeMs } catch { return 0 } })()
   let escs = (() => { try { return fs.readFileSync(esc, 'utf8').split('\n').filter(Boolean).length } catch { return 0 } })()
   const timer = setInterval(() => {
@@ -132,17 +154,30 @@ function testWriter(onLocal, onWatch = () => {}) {
     let n = escs
     try { n = fs.readFileSync(esc, 'utf8').split('\n').filter(Boolean).length } catch { /* none yet */ }
     for (; escs < n; escs++) onLocal({ esc: true })
+    const sec = secure()
+    if (sec !== secureSaid) { secureSaid = sec; hooks.onSecure?.(sec) }
   }, 100)
   timer.unref?.()
   return {
-    write: (w) => { if (!stopped) fs.appendFileSync(TEST_INPUT, `${JSON.stringify({ ...w, at: Date.now() })}\n`) },
+    write: (w) => {
+      if (stopped) return
+      if (w.t === 'key' && w.code === 'MetaLeft') cmdDown = !!w.down
+      if (w.agent && (w.t === 'text' || (w.t === 'key' && w.down && w.code === 'KeyV' && cmdDown)) && secure()) { hooks.onRefused?.('secure'); return }
+      fs.appendFileSync(TEST_INPUT, `${JSON.stringify({ ...w, at: Date.now() })}\n`)
+    },
+    ask: (w) => {
+      let list = []
+      try { list = JSON.parse(fs.readFileSync(`${TEST_INPUT}.ax`, 'utf8')) } catch { /* none */ }
+      const hit = list.find((r) => w.x >= r.x && w.y >= r.y && w.x < r.x + r.width && w.y < r.y + r.height)
+      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '' }), 5)
+    },
     stop: () => { stopped = true; clearInterval(timer) },
   }
 }
 
 // A helper that reads actions on stdin (bridgekeys control, or PowerShell's), started once and kept
 // while anything controls this computer.
-function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}) {
+function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}, hooks = {}) {
   let p = null
   let buf = ''
   let dead = false
@@ -158,6 +193,9 @@ function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}
         try { j = JSON.parse(line) } catch { continue }
         // (esc: the person's own Esc key, for Esc twice: remote.js.)
         if (j.local) onLocal({ esc: j.esc === true })
+        else if (j.axid != null) hooks.onAx?.(j)
+        else if (typeof j.secure === 'boolean') hooks.onSecure?.(j.secure)
+        else if (j.refused) hooks.onRefused?.(String(j.refused))
         // (A helper from before it said: taken as watching, as it did then.)
         else if (j.ready) onWatch(j.watch !== false)
         // (Its watch gone later: macOS turned it off, and it wouldn't come back on.)
@@ -177,6 +215,8 @@ function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}
       if (w.x != null) self.last = { x: w.x, y: w.y }
       try { p.stdin.write(`${JSON.stringify(w)}\n`) } catch { /* restarting */ }
     },
+    // (A look at a control: not where the pointer is.)
+    ask: (w) => { if (!p) begin(); try { p.stdin.write(`${JSON.stringify(w)}\n`) } catch { /* restarting */ } },
     stop: () => { dead = true; try { p?.stdin.end() } catch { /* gone */ } setTimeout(() => { try { p?.kill() } catch { /* gone */ } }, 500) },
   }
   return self
