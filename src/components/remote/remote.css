@@ -33,7 +33,11 @@
 
 /* The stage: a dark letterbox around the picture, in light and dark alike. Fit shows it whole;
    Actual Size and a pinch make it bigger than the room, scrolled (or dragged) about. */
-.rs-stage { --letterbox: #0b0c0f; position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--letterbox); outline: none; touch-action: pan-x pan-y; }
+.rs-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: row; overflow: hidden; }
+.rs-view.phone .rs-body { flex-direction: column; }
+.rs-pilot { white-space: nowrap; gap: 5px; }
+.rs-view.phone .rs-pilot { height: 40px; min-width: 40px; padding: 0 10px; }
+.rs-stage { --letterbox: #0b0c0f; position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; background: var(--letterbox); outline: none; touch-action: pan-x pan-y; }
 .rs-stage.scrolls { overflow: auto; cursor: grab; }
 .rs-stage.scrolls:active { cursor: grabbing; }
 .rs-stage.controlling { cursor: default; touch-action: none; box-shadow: inset 0 0 0 2px var(--accent); }

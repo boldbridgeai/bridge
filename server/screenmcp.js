@@ -68,6 +68,45 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { seconds: { type: 'number', minimum: 0.1, maximum: 10 } }, required: ['seconds'], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'act_batch', title: 'Run several screen actions together',
+    description: `Execute 1 to 8 sequential screen actions (click, move, drag, type, key, scroll, wait) in a single fast round-trip, stopping immediately if someone uses the mouse/keyboard or the grant ends, and optionally returning a fresh screenshot right after (screenshotAfter: true by default). ${AT} ${ONLY}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        actions: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 8,
+          items: {
+            type: 'object',
+            properties: {
+              do: { type: 'string', enum: ['click', 'move', 'drag', 'type', 'key', 'scroll', 'wait'] },
+              ...point,
+              button: BUTTON,
+              clicks: { type: 'integer', minimum: 1, maximum: 3 },
+              from_x: { type: 'integer', minimum: 0 },
+              from_y: { type: 'integer', minimum: 0 },
+              to_x: { type: 'integer', minimum: 0 },
+              to_y: { type: 'integer', minimum: 0 },
+              text: { type: 'string', minLength: 1, maxLength: 2000 },
+              keys: { type: 'string', minLength: 1, maxLength: 60 },
+              repeat: { type: 'integer', minimum: 1, maximum: 20 },
+              direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+              amount: { type: 'integer', minimum: 1, maximum: 20 },
+              seconds: { type: 'number', minimum: 0.1, maximum: 10 },
+            },
+            required: ['do'],
+            additionalProperties: false,
+          },
+        },
+        screenshotAfter: { type: 'boolean', description: 'Capture and return a fresh screenshot right after the batch finishes (default true)' },
+      },
+      required: ['actions'],
+      additionalProperties: false,
+    },
+    annotations: act,
+  },
 ]
 
 // One call, asked of Bridge AI: its words, and a picture for a screenshot.

@@ -15,7 +15,7 @@ import Board from './components/Board.jsx'
 import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView } from './components/Console.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -459,6 +459,7 @@ function App() {
   const [settings, setSettings] = useState(null) // null = closed, else where it opens: 'all' (Settings itself) or a section
   const [manual, setManual] = useState(null) // Help, Bridge AI's manual: null = closed, else { at: a part of it }
   const [screenOf, setScreenOf] = useState(null) // another computer's screen, seen here: { machine, name } (remote/ScreenView.jsx)
+  const [pilotOpen, setPilotOpen] = useState(false)
   const [L, setL] = usePersisted('cc-layout', LAYOUT)
   const [W, setW] = usePersisted('cc-ws', WS)
   const [primary, setPrimary] = useShared('cc-primary', 'claude')
@@ -913,6 +914,12 @@ function App() {
     window.addEventListener('bridge-view-screen', on)
     return () => window.removeEventListener('bridge-view-screen', on)
   }, [])
+  // Standalone Screen Pilot dialog (command palette / dry-run preview).
+  useEffect(() => {
+    const on = () => { setSettings(null); setPilotOpen(true) }
+    window.addEventListener('bridge-open-screen-pilot', on)
+    return () => window.removeEventListener('bridge-open-screen-pilot', on)
+  }, [])
   // Back from a restart to apply a permission: Settings where it was asked for, to see it's on (the
   // agent you had open comes back by itself).
   useEffect(() => { const r = takeReturn(); if (r?.section) setSettings(r.section) }, [])
@@ -1193,6 +1200,7 @@ function App() {
     // On a phone, both open its Usage tab: plan usage first, then the stats.
     { id: 'a:usage', label: t('Show usage'), icon: 'gauge', keywords: 'quota tokens cost', run: () => (wide ? showCard('gauge') : phoneUsage()) },
     { id: 'a:stats', label: t('Usage stats and history'), icon: 'gauge', keywords: 'stats heatmap tokens cost models projects', run: () => (wide ? openToday('usage') : phoneUsage()) },
+    { id: 'a:screen-pilot', label: t('Open Screen Pilot'), sub: t('Dry-run, Safe, or Drive screen control'), icon: 'wand', keywords: 'screen pilot skydive freefall dry run drive automate click voice steer', run: () => setPilotOpen(true) },
     { id: 'a:tour', label: t('Take the tour'), icon: 'sparkle', keywords: 'help guide walkthrough intro getting started how', run: takeTour },
     { id: 'a:help', label: t('Help'), sub: t('Bridge AI\'s manual'), icon: 'help', keywords: 'help manual how do i where is guide docs documentation question faq shortcut keyboard setting explain', run: () => setManual({}) },
   ].filter(Boolean)
@@ -1217,6 +1225,7 @@ function App() {
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
+      {pilotOpen && <ErrorBoundary name="Screen Pilot"><ScreenPilot standalone phone={!wide} name={fleet?.computer || 'This computer'} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}

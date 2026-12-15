@@ -29,6 +29,7 @@ import { newer } from '../../../shared/version.js'
 import { SWAP, swapsKeys, RATE, ACCESS, LOCKED_WAIT_MINUTES, fitIn } from '../../../shared/remote.js'
 import { where } from '../settings/search.js'
 import { HandToAgent } from '../ScreenUse.jsx'
+import ScreenPilot, { PilotOverlays } from '../ScreenPilot.jsx'
 import ControlQuestion from './ControlQuestion.jsx'
 import { heldHere } from '../screenWords.js'
 import './remote.css'
@@ -121,6 +122,8 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   const [choose, setChoose] = useState(null) // Which screen? up: 'start' (as the session starts) | 'pick'
   const [thumbs, setThumbs] = useState({}) // a still of each screen: id -> picture
   const [locked, setLocked] = useState(null) // that computer's screen locked: { os }
+  const [pilotOpen, setPilotOpen] = useState(false)
+  const [pilotOverlays, setPilotOverlays] = useState([])
   const [, tick] = useState(0)
   const root = useRef(null)
   const bar = useRef(null)
@@ -383,7 +386,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   // screen: it leaves that).
   useEffect(() => {
     const key = (e) => {
-      if (e.key !== 'Escape' || controlling || e.target.closest?.('input, select')) return
+      if (e.key !== 'Escape' || controlling || pilotOpen || e.target.closest?.('input, select, textarea')) return
       if (choose) { setChoose(null); return }
       if (full) { toggleFull(); return }
       if (!windowed) onClose()
@@ -740,6 +743,18 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
               this session may control that screen (that computer gives it as it would this). In a
               window of its own (the desktop app), this stays open to watch it work. */}
           {live && allowed && st?.agents && <HandToAgent base={base} machine={machine} name={name} phone={phone} hand={hello?.hand || null} onOpened={windowed ? undefined : onClose} />}
+          {live && (
+            <button
+              type="button"
+              className={`btn small rs-pilot${pilotOpen ? ' primary' : ''}`}
+              aria-pressed={pilotOpen}
+              onClick={() => setPilotOpen((v) => !v)}
+              title={t('Screen Pilot: preview or steer multi-model screen actions')}
+              aria-label={t('Screen Pilot')}
+            >
+              <Icon name="wand" size={12} /> {!phone && <span>{t('Pilot')}</span>}
+            </button>
+          )}
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>
         </div>
       </header>
@@ -753,14 +768,28 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
               : <><Icon name="info" size={12} /> <span>{ctlWhy}</span></>}
         </div>
       )}
-      <div className={`rs-stage${controlling && allowed ? ' controlling' : ''}${scrolls ? ' scrolls' : ''}${actual ? ' actual' : ''}`} ref={stage} tabIndex={0} data-mode={actual ? 'actual' : zoom > 1.01 ? 'zoom' : 'fit'}
-        onPointerDown={pointer('down')} onPointerUp={pointer('up')} onPointerMove={pointer('move')} onPointerCancel={pointer('cancel')}
-        onKeyDown={key(true)} onKeyUp={key(false)} onBlur={releaseAll} onContextMenu={(e) => { if (controlling) e.preventDefault() }}>
-        <div className="rs-canvas" ref={canvas} hidden={!viewing} style={{ width: `${Math.round(shown.w)}px`, height: `${Math.round(shown.h)}px` }}>
-          <video ref={video} className="rs-media" muted playsInline autoPlay hidden={sess.mode !== 'p2p'} />
-          <img ref={img} className="rs-media" alt="" hidden={sess.mode === 'p2p'} draggable={false} />
+      <div className="rs-body">
+        <div className={`rs-stage${controlling && allowed ? ' controlling' : ''}${scrolls ? ' scrolls' : ''}${actual ? ' actual' : ''}`} ref={stage} tabIndex={0} data-mode={actual ? 'actual' : zoom > 1.01 ? 'zoom' : 'fit'}
+          onPointerDown={pointer('down')} onPointerUp={pointer('up')} onPointerMove={pointer('move')} onPointerCancel={pointer('cancel')}
+          onKeyDown={key(true)} onKeyUp={key(false)} onBlur={releaseAll} onContextMenu={(e) => { if (controlling) e.preventDefault() }}>
+          <div className="rs-canvas" ref={canvas} hidden={!viewing} style={{ width: `${Math.round(shown.w)}px`, height: `${Math.round(shown.h)}px` }}>
+            <video ref={video} className="rs-media" muted playsInline autoPlay hidden={sess.mode !== 'p2p'} />
+            <img ref={img} className="rs-media" alt="" hidden={sess.mode === 'p2p'} draggable={false} />
+            {pilotOpen && <PilotOverlays overlays={pilotOverlays} />}
+          </div>
+          {card && <div className={`rs-over${(choose || locked) && viewing ? ' dim' : ''}`}>{card}</div>}
         </div>
-        {card && <div className={`rs-over${(choose || locked) && viewing ? ' dim' : ''}`}>{card}</div>}
+        {pilotOpen && (
+          <ScreenPilot
+            base={base}
+            name={name}
+            screenId={cur?.id || null}
+            hand={hello?.hand || null}
+            phone={phone}
+            onOverlaysChange={setPilotOverlays}
+            onClose={() => setPilotOpen(false)}
+          />
+        )}
       </div>
       {phone && live && allowed && controlling && (
         <div className="rs-type">

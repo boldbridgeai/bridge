@@ -82,6 +82,8 @@ export const StudioPage = studio && wrap(studio, 'StudioPage')
 // Remote Screen and Tools dialogs load on demand when opened, keeping initial phone loads light.
 const screenView = () => import('./components/remote/ScreenView.jsx')
 export const ScreenView = wrap(screenView)
+const screenPilot = () => import('./components/ScreenPilot.jsx')
+export const ScreenPilot = wrap(screenPilot)
 const toolDialog = () => import('./components/tools/ToolDialog.jsx')
 export const ToolDialog = wrap(toolDialog)
 export const ToolPicker = wrap(toolDialog, 'ToolPicker')

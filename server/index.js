@@ -218,6 +218,7 @@ import * as manual from './manual.js'
 import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
+import { makeScreenPilot } from './screenpilot.js'
 import { makeTidy } from './compact.js'
 
 ownDataFolder()
@@ -371,7 +372,7 @@ const remote = makeRemote({
   onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
-  onAgentEnd: (x) => screenUse.onRemoteEnd(x),
+  onAgentEnd: (x) => { screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x) },
 })
 // @screen (screenuse.js): an agent given this computer's screen for one task, by a person's message
 // with @screen in it: from one of the app's own windows here (windowkey.js), or from one of your
@@ -382,6 +383,12 @@ const screenUse = makeScreenUse({
   remote, tools: screenTools, thisName: () => relay.thisName(), findAgent, os: machines.OS, label: (kind) => adapter(kind).label,
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker,
   page: (req) => guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie), builtin: () => rt.name === 'builtin',
+})
+// Screen Pilot (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
+// live mid-task steering, Esc×2 kill-switch, and command-level risk gating.
+const screenPilot = makeScreenPilot({
+  remote, chatModels, thisName: () => relay.thisName(),
+  fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker, os: machines.OS,
 })
 // A person here asked what goes on to another of your computers (machines.js personOf): this app's
 // own window (its proof over the request), never while an agent has this screen with nobody at it
@@ -5811,6 +5818,14 @@ app.post('/api/screen-use/act', wrap((req) => {
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
 app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoProven(req))))
+// ---------- Screen Pilot: multi-model fast screen control (screenpilot.js) ----------
+app.get('/api/screen-pilot/models', wrap(async () => ({ models: await screenPilot.models() })))
+app.get('/api/screen-pilot/sessions', wrap(() => ({ sessions: screenPilot.list() })))
+app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id)))
+app.post('/api/screen-pilot/start', wrap((req) => screenPilot.start(req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/steer', wrap((req) => screenPilot.steer(req.params.id, req.body || {})))
+app.post('/api/screen-pilot/sessions/:id/confirm', wrap((req) => screenPilot.confirm(req.params.id, req.body || {})))
+app.post('/api/screen-pilot/sessions/:id/stop', wrap((req) => screenPilot.stop(req.params.id, req.body || {})))
 // An agent started before it could have the screen tools (before this version, or before Remote
 // Screen and Preview was on): started again in its conversation, with them. As restarting on another
 // model is (models.js): not while it works or waits on you, nor with other panes in its tab.

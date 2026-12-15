@@ -1262,6 +1262,77 @@ export function createDemo({ everything = true } = {}) {
   // @screen: the demo has no screen of yours to give an agent, so the @ menu has no Screen row.
   on('GET', '/screen-use/status', () => ({ show: false }))
   on('POST', '/screen-use/ready', () => needs('Giving an agent your screen'))
+  // Screen Pilot demo: zero-key interactive dry-run & Safe confirmation preview.
+  const pilotSessions = new Map()
+  on('GET', '/screen-pilot/models', () => ({
+    models: [
+      { id: 'demo', label: 'Demo (dry-run, no key)', provider: 'Bridge AI', via: 'demo', sees: true },
+      { id: 'openai:gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'OpenAI', via: 'key', sees: true },
+      { id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'Anthropic', via: 'key', sees: true },
+      { id: 'gemini:gemini-4-neon', label: 'Gemini 4 Neon', provider: 'Google', via: 'key', sees: true },
+    ],
+  }))
+  on('GET', '/screen-pilot/sessions', () => ({ sessions: [...pilotSessions.values()] }))
+  on('GET', '/screen-pilot/sessions/:id', ({ p }) => pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404))
+  on('POST', '/screen-pilot/start', ({ body }) => {
+    const prompt = String(body?.prompt || '').trim() || fail('Tell Screen Pilot what to do.')
+    const mode = ['dry-run', 'safe', 'drive'].includes(body?.mode) ? body.mode : 'dry-run'
+    const model = String(body?.model || 'demo')
+    const id = `sp-${uid()}`
+    const now = iso()
+    const steps = [
+      { id: 'st-1', turn: 1, label: 'Search bar', description: 'Highlight Search bar at 333, 112', risk: 'low', riskReason: 'Non-destructive observation.', status: 'planned', at: now },
+      { id: 'st-2', turn: 1, label: 'Search bar', description: 'Click at 333, 112 (Search bar)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-3', turn: 1, label: 'Goal input', description: `Type "${prompt.slice(0, 48)}" (Goal input)`, risk: 'medium', riskReason: 'Types text into the focused field.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-4', turn: 1, label: 'Primary action', description: 'Click at 972, 176 (Primary action)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+    ]
+    const overlays = [
+      { id: 'st-1', x: 333, y: 112, norm: { x: 260, y: 140 }, label: 'Search bar', kind: 'annotate', risk: 'low', status: 'planned' },
+      { id: 'st-4', x: 972, y: 176, norm: { x: 760, y: 220 }, label: 'Primary action', kind: 'click', risk: 'medium', status: mode === 'dry-run' ? 'planned' : 'executed' },
+    ]
+    const needsConfirm = mode === 'safe'
+    if (needsConfirm) {
+      steps.push({ id: 'st-5', turn: 1, label: 'Close current tab', description: 'Press cmd+w (Close current tab)', risk: 'high', riskReason: 'Shortcut "cmd+w" can close apps or delete items.', status: 'confirm', at: now })
+    }
+    const sess = {
+      id, prompt, mode, model, computer: 'Demo Mac',
+      state: needsConfirm ? 'confirm' : 'done',
+      turn: 1, maxTurns: 6, screenSize: { w: 1280, h: 800 },
+      steps, overlays, steers: [],
+      pendingConfirm: needsConfirm ? { stepId: 'st-5', description: 'Press cmd+w (Close current tab)', risk: 'high', reason: 'Shortcut "cmd+w" can close apps or delete items.' } : null,
+      summary: needsConfirm ? null : 'Dry-run plan ready — no real clicks or keys were sent.',
+      stopReason: null, error: null, createdAt: now, updatedAt: now, endedAt: needsConfirm ? null : now,
+    }
+    pilotSessions.set(id, sess)
+    return sess
+  })
+  on('POST', '/screen-pilot/sessions/:id/steer', ({ p, body }) => {
+    const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
+    s.steers.push({ text: String(body?.text || '').trim(), at: iso() })
+    s.updatedAt = iso()
+    return s
+  })
+  on('POST', '/screen-pilot/sessions/:id/confirm', ({ p, body }) => {
+    const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
+    const st = s.steps.find((x) => x.id === s.pendingConfirm?.stepId)
+    if (st) st.status = body?.approve ? 'executed' : 'rejected'
+    s.pendingConfirm = null
+    s.state = 'done'
+    s.summary = body?.approve ? 'Approved step completed in demo preview.' : 'High-risk step skipped safely.'
+    s.endedAt = iso()
+    s.updatedAt = s.endedAt
+    return s
+  })
+  on('POST', '/screen-pilot/sessions/:id/stop', ({ p, body }) => {
+    const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
+    s.state = 'stopped'
+    s.pendingConfirm = null
+    s.stopReason = body?.reason || 'stopped'
+    s.summary = s.stopReason === 'esc-double' ? 'Stopped immediately via Esc×2.' : 'Stopped by user.'
+    s.endedAt = iso()
+    s.updatedAt = s.endedAt
+    return s
+  })
   on('POST', '/mail/rules', () => ok)
   on('POST', '/mail/triage', () => needs('Mail triage'))
   on('POST', '/mail/:id/agent', () => needs('Working on your mail'))
