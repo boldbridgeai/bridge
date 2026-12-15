@@ -4147,7 +4147,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .msg-by svg { flex: none; margin-top: 2px; color: var(--accent); }
 .msg-by.instead svg { color: var(--warn, #d97706); }
 
-/* Cross-provider multi-model subagents (SubagentModelsPicker.jsx & Subagents.jsx). */
+/* Subagents on your other agents (SubagentModelsPicker.jsx, Subagents.jsx). */
 .sm-chip-wrap { position: relative; display: inline-flex; min-width: 0; }
 .sm-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; max-width: 220px; min-width: 0; margin-left: 4px; padding: 0 7px 0 8px; border-radius: 8px; border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; flex: 0 1 auto; }
 .sm-chip:hover, .sm-chip.on { background: var(--pane-3); color: var(--ink); }
@@ -4174,6 +4174,27 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .sm-model { width: 100%; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 500 12px var(--font); }
 .sm-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); font-size: 12px; }
 .sm-status.ok { display: inline-flex; align-items: center; gap: 4px; color: var(--good); font-weight: 550; }
+.sm-row.off { background: transparent; }
+.sm-row.off .sm-check { cursor: default; }
+.sm-row.off .sm-name b { color: var(--ink-2); }
+.sm-why { margin: 0 0 0 24px; font-size: 11.5px; line-height: 1.4; color: var(--ink-2); }
+.sm-why.muted { color: var(--ink-3); }
+.sm-cant { margin: 0; line-height: 1.4; }
+.sm-panel { display: grid; gap: 10px; padding: 10px 12px; overflow-y: auto; }
+.mc-subagents .acct-main { display: grid; gap: 1px; }
+.mc-subagents > svg:last-child { color: var(--ink-3); }
+/* A subagent waiting on you: its check, in full, or its changes, with what to do. */
+.sa-ask { display: grid; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--warning, #d9822b) 7%, var(--pane)); font-size: 12.5px; }
+.sa-ask-q { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+.sa-ask-q > :first-child { flex: none; margin-top: 2px; }
+.sa-ask-cmd { max-height: 120px; }
+.sa-ask .sa-note { margin: 0; }
+.sa-ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sa-qbadge:not(.ok):not(.bad) { background: var(--pane-3); color: var(--ink-2); }
+.sa-qbadge { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.sa-name > .agent-mark, .sa-name > .pv-tile { margin-right: 6px; vertical-align: -3px; }
+/* (With a tall tray over an empty chat, what the chat says gives way rather than drawing over it.) */
+.chat-empty:not(.firstrun-wrap) { min-height: 0; overflow: hidden; }
 .home-chip.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--ink); background: var(--pane-2); }
 .na-subagents-toggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .na-subagents-toggle:hover { border-color: var(--line-2); }
@@ -4190,6 +4211,12 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .sa-qbadge.bad { background: color-mix(in srgb, var(--critical) 14%, transparent); color: var(--critical); }
 .sa-qstat { font-size: 11px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .app.narrow .sm-pop { position: fixed; left: 12px; right: 12px; bottom: calc(68px + var(--safe-bottom)); width: auto; max-width: none; }
-.app.narrow .sm-model { height: 40px; font-size: 16px; }
-.app.narrow .sm-check { min-height: 36px; }
-.app.narrow .na-subagents-toggle { min-height: 40px; }
+/* A phone: every tap target a whole 44 px. */
+.app.narrow .sm-model { height: 44px; font-size: 16px; }
+.app.narrow .sm-check { min-height: 44px; }
+.app.narrow .sm-why { margin-left: 0; }
+.app.narrow .na-subagents-toggle { min-height: 44px; }
+.app.narrow .sm-foot .link-btn, .app.narrow .sm-foot .btn { min-height: 44px; }
+.app.narrow .sm-panel .ho-back { width: 44px; height: 44px; }
+.app.narrow .sa-ask-acts .btn, .app.narrow .sa-xp-bar .btn { min-height: 44px; min-width: 44px; padding-inline: 14px; }
+.app.narrow .sa-detail .sa-brief summary { display: flex; align-items: center; min-height: 44px; }

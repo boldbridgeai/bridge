@@ -93,8 +93,9 @@ const setupFor = (main, folder) => (load().repos[main]?.setup ? { command: load(
 
 // Ignored files the repo lists in .worktreeinclude (gitignore patterns, the convention Claude
 // Code uses), such as .env: git leaves them out of a new checkout, so they're copied in. A file
-// has to match a pattern and be ignored by git, so nothing tracked is ever overwritten.
-async function copyIncluded(from, to) {
+// has to match a pattern and be ignored by git, so nothing tracked is ever overwritten. (A subagent's
+// own copy of the folder gets them too: multisubagent.js.)
+export async function copyIncluded(from, to) {
   const list = path.join(from, '.worktreeinclude')
   if (!(await exists(list))) return 0
   const match = await git(from, ['ls-files', '--others', '--ignored', `--exclude-from=${list}`, '-z'])

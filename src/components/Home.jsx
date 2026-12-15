@@ -134,8 +134,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const project = noProject ? null : projects.find((p) => p.path === pref.project) || projects[0] || null
   const choices = [...(kinds || []), ANY]
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
-  const canSubagents = !!project && kind !== 'chat' && (kinds || []).length > 1
-  const subProviders = useSubagentProviders(canSubagents && (open === 'subagents' || subWorkers.length > 0))
+  // Subagents: only for a main agent that can take their tools (Claude Code, Antigravity CLI, Codex).
+  const subProviders = useSubagentProviders(!!project && kind !== 'chat')
+  const canSubagents = !!project && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
   const agent = choices.find((k) => k.kind === kind) || ANY
   const effortOn = !!agent.effort
   const hasModels = kind !== 'chat' && !!agent.modelFlag && (agent.models?.length > 0 || (agentModels[kind]?.models?.length > 0))
@@ -329,7 +330,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             {canSubagents && (
               <span className="home-chip-wrap home-chip-subagents">
                 <button type="button" className={`home-chip${subWorkers.length ? ' on' : ''}`} onClick={() => setOpen(open === 'subagents' ? null : 'subagents')} aria-haspopup="menu" aria-expanded={open === 'subagents'}
-                  title={subWorkers.length ? t('Subagents enabled: {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Optionally delegate subtasks to your other model subscriptions')}>
+                  title={subWorkers.length ? t('Subagents: {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Hand parts of the job to your other agents')}>
                   <Icon name="layers" size={13} /><span>{subWorkers.length ? t('Subagents · {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Subagents')}</span><Icon name="down" size={11} />
                 </button>
                 <Pop open={open === 'subagents'} onClose={() => setOpen(null)} className="home-pop-subagents" portal>

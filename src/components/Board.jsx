@@ -37,9 +37,13 @@ export function SubagentRows({ s, className = 'tile-subs' }) {
   if (!s) return null
   const items = Array.isArray(s.items) ? s.items : []
   const more = (s.running || 0) - items.length
+  // (Waiting on you, all of them: subagents whose check or changes need your OK, multisubagent.js.)
+  const asks = s.waiting && s.waiting === s.running
+  const head = asks ? (s.waiting === 1 ? t('1 subagent needs your OK') : t('{n} subagents need your OK', { n: s.waiting }))
+    : s.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: s.running })
   return (
-    <span className={className} role="list" aria-label={s.running === 1 ? t('{n} subagent running', { n: 1 }) : s.running ? t('{n} subagents running', { n: s.running }) : t('Subagents')}>
-      {s.running > 0 && <span className="ts-head" role="listitem"><span className="sa-dot s-running" aria-hidden="true" />{s.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: s.running })}</span>}
+    <span className={className} role="list" aria-label={s.running ? head : t('Subagents')}>
+      {s.running > 0 && <span className="ts-head" role="listitem"><span className={`sa-dot ${asks ? 's-waiting' : 's-running'}`} aria-hidden="true" />{head}</span>}
       {items.map((i) => (
         <span key={i.id} className="ts-row" role="listitem">
           {i.type && <b>{i.type}</b>}<span className="ts-title">{i.title}</span>

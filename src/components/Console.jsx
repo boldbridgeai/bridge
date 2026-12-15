@@ -1157,7 +1157,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               commandsUrl={agent.caps?.commands ? `/agents/${encodeURIComponent(agent.paneId)}/commands` : null}
               filesUrl={`/agents/${encodeURIComponent(agent.paneId)}/mentions`}
               historyUrl={agent.caps?.chat ? `/agents/${encodeURIComponent(agent.paneId)}/transcript` : null}
-              tools={<><ModelChip agent={agent} account={account} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
+              tools={<><ModelChip agent={agent} account={account} phone={variant === 'mobile'} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
                 // (Its own model list: its command sent as a message is, or its keys pressed.)
                 if (pk.keys) { try { await api(`/agents/${pid}/keys`, { method: 'POST', body: { keys: pk.keys } }) } catch (e) { setFlash(e.message); return } } else if ((await send(pk.command)) === false) return
                 setView('terminal'); setTermFocus(Date.now())

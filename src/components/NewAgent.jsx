@@ -40,8 +40,9 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // Cross-provider subagents: optional worker models the orchestrator can delegate subtasks to.
   const [subWorkers, setSubWorkers] = useState([])
   const [subOpen, setSubOpen] = useState(false)
-  const canSubagents = mode === 'project' && kind !== 'chat' && (kinds || []).length > 1
-  const subProviders = useSubagentProviders(canSubagents && (subOpen || subWorkers.length > 0))
+  // (Only for a main agent that can take their tools: Claude Code, Antigravity CLI, Codex.)
+  const subProviders = useSubagentProviders(mode === 'project' && kind !== 'chat')
+  const canSubagents = mode === 'project' && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
   const [dirs, setDirs] = useState({ dirs: [], exists: true })
   const [dirsVer, setDirsVer] = useState(0) // look at the folder again (after Allow access)
   const [showDirs, setShowDirs] = useState(false)
@@ -377,7 +378,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
           <div className="na-field na-subagents">
             <button type="button" className="na-subagents-toggle" aria-expanded={subOpen} onClick={() => setSubOpen(!subOpen)}>
               <Icon name="layers" size={13} />
-              <span className="na-label">{t('Subagent models')} <i>{t('optional')}</i></span>
+              <span className="na-label">{t('Subagents')} <i>{t('optional')}</i></span>
               {subWorkers.length > 0 && <span className="na-subagents-badge">{summarizeWorkers(subWorkers, subProviders || [])}</span>}
               <Icon name="chevron" size={12} className={subOpen ? 'rot90' : ''} />
             </button>

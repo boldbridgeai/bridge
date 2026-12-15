@@ -1,0 +1,235 @@
+// Subagents in the app and over HTTP (server/index.js, multisubagent.js, src/components/Subagents.jsx,
+// SubagentModelsPicker.jsx, ModelChip.jsx), in the browser named by BRIDGE_TEST_BROWSER, with a
+// stand-in Claude Code as the main agent and its worker, and stand-ins for Codex (not signed in) and
+// Antigravity CLI (which can't be a worker). No real agent and no provider.
+//   A person's, as widening a bot's reach is: workers picked as an agent starts, workers added, the
+//   agent started again with them, a check run and changes applied over HTTP; a program with the key
+//   is refused each, saying where it's done, and may only narrow (turn off, discard, stop). Turned
+//   off, the agent's tools' key no longer works.
+//   The main agent's first message is the person's own words (how to use its tools is in their MCP
+//   server's instructions), and Claude Code starts with only list_worker_models and get_subagent
+//   allowed without asking.
+//   The tray, on a computer (1440 px, light and dark): a subagent's check waits on a card that shows
+//   it in full, with Run check and Skip; once run, it says what it ran ("Your check: … passed"); the
+//   agent's apply waits on a card with Apply and Don't apply. In a browser tab the card says where to
+//   OK it, with no button that would fail.
+//   The picker: the workers that can be, one not signed in shown off with how to sign in, and the
+//   one that can't be a worker named with why.
+//   A phone (390 and 320 px, light and dark): the model menu has Subagents, which opens the picker in
+//   its place; the tray's card; every tap target a whole 44 px.
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { startKit, checks, until, browser, page, shot, solid, asWindow, TEST, IS_WIN } from '../lib/harness.mjs'
+
+const { ok, skip, done } = checks('multi-subagents-ui')
+const kit = await startKit('multi-subagents-ui', { window: true, env: { CLAUDE_STAND_IN: 'fresh' } })
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const win = (ctx) => asWindow(ctx, kit.windowSecret)
+const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, HOME: kit.home, GIT_CONFIG_NOSYSTEM: '1' } }); return (r.stdout || '').trim() }
+const tryApi = (p, body, method) => kit.api(p, body, method).catch((e) => ({ error: e.message, code: e.j?.code, status: e.status }))
+const tryApp = (p, body, method) => kit.app(p, body, method).catch((e) => ({ error: e.message, code: e.j?.code, status: e.status }))
+const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+
+kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+// Codex, installed but not signed in (no ~/.codex/auth.json); Antigravity CLI, which can't be a worker.
+kit.program('codex', 'process.exit(0)')
+kit.program('agy', 'process.exit(0)')
+fs.mkdirSync(path.join(kit.home, '.claude'), { recursive: true })
+fs.writeFileSync(path.join(kit.home, '.claude', '.credentials.json'), '{}')
+const SHOP = path.join(kit.home, 'code', 'shop')
+fs.mkdirSync(SHOP, { recursive: true })
+git(SHOP, 'init', '-q', '-b', 'main')
+git(SHOP, 'config', 'user.name', 'Tester')
+git(SHOP, 'config', 'user.email', 'tester@example.com')
+fs.writeFileSync(path.join(SHOP, 'hello.txt'), 'hello\n')
+git(SHOP, 'add', '-A')
+git(SHOP, 'commit', '-q', '-m', 'First')
+const CHECK = 'grep -q verified hello.txt'
+const started = () => read(path.join(kit.home, 'claude-started.log')).split('\n').filter(Boolean).map((l) => JSON.parse(l))
+const mcp = (paneId, action, body = {}) => {
+  const f = path.join(kit.data, 'subagent-tools', `${paneId.replace(/[^\w.-]+/g, '-')}.json`)
+  const key = (() => { try { return JSON.parse(read(f)).key } catch { return null } })()
+  return fetch(`${kit.url}/api/subagents/mcp/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-bridge-subagent-pane': paneId }, body: JSON.stringify(body) })
+    .then(async (r) => ({ ...(await r.json().catch(() => ({}))), http: r.status }))
+}
+const openAgent = async (p, paneId) => {
+  await until(async () => {
+    if (await p.locator('.model-chip').first().isVisible().catch(() => false)) return true
+    await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), paneId)
+    return p.locator('.model-chip').first().waitFor({ timeout: 2500 }).then(() => true, () => false)
+  }, 20000, 0)
+}
+// The tap targets in a part of a phone's page under a whole 44 px.
+const small = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(`${s} button, ${s} select, ${s} summary, ${s} label:has(input)`)]
+  .filter((e) => e.getBoundingClientRect().height > 0)
+  .map((e) => ({ what: (e.getAttribute('aria-label') || e.innerText || e.tagName).trim().slice(0, 30), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
+  .filter((x) => x.h < 44 || x.w < 44), sel)
+const SHOTS = []
+const snap = async (p, name) => { await shot(p, `${tag}${name}`); SHOTS.push(`${tag}${name}`) }
+
+try {
+  await kit.api('/setup', { name: 'Tester' })
+  await kit.api('/projects', { paths: [SHOP] })
+  await kit.api('/subscriptions?refresh=1') // (Claude Code signed in, Codex not, as written above)
+  const kinds = (await kit.api('/agents/catalog')).filter((a) => a.installed).map((a) => a.kind)
+  ok(['claude', 'codex', 'agy'].every((k) => kinds.includes(k)), 'the stand-ins are found', kinds)
+
+  let paneId = null
+  await part('a person\'s, over HTTP', async () => {
+    const body = { kind: 'claude', cwd: SHOP, label: 'Shop', newSpace: 'Shop', prompt: 'Fix the greeting', subagentModels: [{ kind: 'claude' }] }
+    const byProgram = await tryApi('/agents/launch', body)
+    ok(byProgram.status === 403 && byProgram.code === 'person' && /own window/.test(byProgram.error), 'an agent started with subagents by a program with the key: refused, saying where it\'s done', byProgram)
+    const out = await kit.app('/agents/launch', body)
+    paneId = out.paneId
+    const a = await until(async () => (await kit.api('/fleet')).agents.find((x) => x.paneId === paneId && x.hasSubagentTools), 30000, 300)
+    ok(a?.subagentModels?.[0]?.kind === 'claude' && a.canSubagentModels, 'from the app\'s window it starts, with its subagent tools', a && { subagentModels: a.subagentModels, has: a.hasSubagentTools })
+    const args = await until(() => started().find((x) => x.some((y) => String(y).startsWith('--mcp-config='))), 20000, 200)
+    ok(args?.includes('--allowedTools=mcp__bridge_subagents__list_worker_models,mcp__bridge_subagents__get_subagent'), 'Claude Code starts with only list_worker_models and get_subagent allowed without asking', args)
+    ok(args?.at(-1) === 'Fix the greeting' && !args.some((x) => /Multi-model subagents|orchestrator/i.test(String(x))), 'its first message is the person\'s own words: how to use its tools isn\'t in it', args?.at(-1))
+    const pid = encodeURIComponent(paneId)
+    const listed = await mcp(paneId, 'list_worker_models')
+    ok(listed.http === 200 && listed.workers?.length === 1 && listed.workers[0].kind === 'claude' && listed.workers[0].modes.join() === 'readonly,worktree', 'its tools list only the workers the person picked, with what each can do', listed)
+    const add = await tryApi(`/agents/${pid}/subagent-models`, { workers: [{ kind: 'claude' }, { kind: 'codex' }] }, 'PUT')
+    ok(add.status === 403 && add.code === 'person', 'a worker added by a program: refused', add)
+    const restart = await tryApi(`/agents/${pid}/subagent-models`, { workers: [{ kind: 'claude' }], restart: true }, 'PUT')
+    ok(restart.status === 403 && restart.code === 'person', 'started again with them by a program: refused', restart)
+    const offNow = await tryApi(`/agents/${pid}/subagent-models`, { workers: [] }, 'PUT')
+    const after = await mcp(paneId, 'list_worker_models')
+    ok(Array.isArray(offNow.workers) && !offNow.workers.length && after.http === 403, 'turned off (anyone may narrow it): the tools\' key no longer works', { offNow, after })
+    const on = await tryApp(`/agents/${pid}/subagent-models`, { workers: [{ kind: 'claude' }] }, 'PUT')
+    const back = await mcp(paneId, 'list_worker_models')
+    ok(on.workers?.length === 1 && back.http === 200, 'on again from the app\'s window: a new key, and its tools work again', { on, back: back.http })
+    const apply = await tryApi(`/agents/${pid}/subagents/ms-none/apply`, {})
+    const verify = await tryApi(`/agents/${pid}/subagents/ms-none/verify`, { ok: true })
+    ok(apply.status === 403 && apply.code === 'person' && verify.status === 403 && verify.code === 'person', 'a check run and changes applied over HTTP by a program: refused', { apply, verify })
+    const asApp = await tryApp(`/agents/${pid}/subagents/ms-none/apply`, {})
+    ok(asApp.status === 404, 'from the app\'s window, the same is let through (and finds no such subagent)', asApp)
+  })
+  if (!paneId) throw new Error('no agent to go on with')
+  const pid = encodeURIComponent(paneId)
+
+  // A subagent's change, its check waiting on the person.
+  const run = async (role) => {
+    const r = await mcp(paneId, 'run_subagent', { kind: 'claude', role, prompt: 'write hello.txt: hello verified world', mode: 'worktree', verifyCommand: CHECK })
+    ok(r.http === 200 && r.status === 'waiting' && r.quality?.check?.state === 'waiting', `${role}: its check waits for the person`, r)
+    return r.id
+  }
+
+  for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
+    await part(`computer, ${mode}`, async () => {
+      const id = await run(`Fix the greeting (${mode})`)
+      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, before: win })
+      await openAgent(p, paneId)
+      const ask = p.locator('.sa-ask[data-subagent-ask="verify"]').first()
+      await ask.waitFor({ timeout: 20000 })
+      const said = await ask.innerText()
+      ok(said.includes(CHECK) && /Run its check in its own copy of your folder/.test(said) && /Nothing runs until you say so/.test(said), `${mode}: the card shows the check in full, where it runs, and that nothing runs until you say so`, said)
+      ok(await ask.locator('button', { hasText: 'Run check' }).count() === 1 && await ask.locator('button', { hasText: 'Skip' }).count() === 1, `${mode}: with Run check and Skip`)
+      await snap(p, `subagents-ok-card-${mode}-1440`)
+      await ask.locator('button', { hasText: 'Run check' }).click()
+      await until(async () => (await kit.api(`/agents/${pid}/subagents`)).items.find((x) => x.id === id)?.check?.state === 'passed', 20000, 300)
+      const asked = await mcp(paneId, 'apply_subagent', { id })
+      ok(asked.waiting === true, `${mode}: on Ask first the agent's apply waits for the person`, asked)
+      const apply = p.locator('.sa-ask[data-subagent-ask="apply"]').first()
+      await apply.waitFor({ timeout: 20000 })
+      ok(/Apply its changes to your folder\? 1 file \(\+1 -1\)/.test(await apply.innerText()), `${mode}: a card asks to apply, with how much changes`, await apply.innerText())
+      await snap(p, `subagents-apply-card-${mode}-1440`)
+      await p.locator('.sa-row', { hasText: `Fix the greeting (${mode})` }).first().click()
+      const badge = p.locator('.sa-qbadge').first()
+      await badge.waitFor({ timeout: 10000 })
+      ok((await badge.innerText()) === `Your check: ${CHECK} passed`, `${mode}: its badge says what it ran`, await badge.innerText())
+      if (mode === 'light') {
+        await apply.locator('button', { hasText: /^Apply$/ }).click()
+        ok(await until(() => read(path.join(SHOP, 'hello.txt')) === 'hello verified world\n', 15000, 200), 'Apply: its changes are in your folder', read(path.join(SHOP, 'hello.txt')))
+        git(SHOP, 'checkout', '-q', '--', '.')
+      } else {
+        await apply.locator('button', { hasText: "Don't apply" }).click()
+        await until(async () => !(await kit.api(`/agents/${pid}/subagents`)).items.find((x) => x.id === id)?.needs, 10000, 200)
+        ok(read(path.join(SHOP, 'hello.txt')) === 'hello\n', 'Don\'t apply: your folder as it was')
+        await tryApi(`/agents/${pid}/subagents/${id}/apply`, { discard: true })
+      }
+      // The picker, from the chip beside the model.
+      await p.locator('.sm-chip').click()
+      const pop = p.locator('.sm-pop')
+      await pop.waitFor({ timeout: 10000 })
+      await until(async () => /Codex/.test(await pop.innerText()), 10000, 200)
+      const text = await pop.innerText()
+      ok(/Claude Code\s+same as main/.test(text) && !/Claude Code[^\n]*\n[^\n]*Not signed in/.test(text) && /Codex[\s\S]*Not signed in here\./.test(text) && await pop.locator('.sm-row.off input[disabled]').count() === 1, `${mode}: the picker shows Codex off, saying it isn't signed in and how to (not "install another")`, text)
+      ok(/Antigravity CLI can't be a subagent: it has no mode that keeps it read-only or to its own copy of your folder/.test(text) && !/Install another/.test(text), `${mode}: and Antigravity CLI named, with why it can't be one`, text)
+      await solid(p, '.sm-pop')
+      await snap(p, `subagents-picker-${mode}-1440`)
+      await p.keyboard.press('Escape')
+      await snap(p, `subagents-entry-${mode}-1440`)
+      ok(errors.length === 0, `${mode}: no page errors`, errors)
+      await ctx.close()
+    })
+  }
+
+  await part('a browser tab', async () => {
+    const id = await run('Tab check')
+    const { ctx, p, errors } = await page(b, kit.url)
+    await openAgent(p, paneId)
+    const ask = p.locator('.sa-ask[data-subagent-ask="verify"]').first()
+    await ask.waitFor({ timeout: 20000 })
+    const text = await ask.innerText()
+    ok(/OK it in Bridge AI's own window on this computer, or on a phone paired with it/.test(text) && await ask.locator('button').count() === 0, 'in a browser tab the card says where to OK it, with no button that would fail', text)
+    ok(errors.length === 0, 'browser tab: no page errors', errors)
+    await ctx.close()
+    await tryApi(`/agents/${pid}/subagents/${id}/apply`, { discard: true })
+  })
+
+  for (const w of [390, 320]) {
+    for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
+      await part(`phone ${w}, ${mode}`, async () => {
+        const id = await run(`Phone ${w} ${mode}`)
+        const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone: true, before: win })
+        if (w !== 390) await p.setViewportSize({ width: w, height: 700 })
+        await p.locator('.tabbar').waitFor({ timeout: 15000 })
+        await openAgent(p, paneId)
+        const ask = p.locator('.sa-ask[data-subagent-ask="verify"]').first()
+        await ask.waitFor({ timeout: 20000 })
+        ok(ask && (await ask.innerText()).includes(CHECK), `${w} px ${mode}: the card shows the check in full`)
+        let tiny = await small(p, '.sa-ask')
+        ok(!tiny.length, `${w} px ${mode}: the card's buttons are a whole 44 px`, tiny)
+        await snap(p, `subagents-ok-card-${mode}-${w}`)
+        // The model menu's Subagents row, and the picker in its place.
+        await p.locator('.model-chip').first().click()
+        const row = p.locator('.model-pop .mc-subagents')
+        await row.waitFor({ timeout: 10000 })
+        const sec = await p.locator('.model-pop .acct-sec', { hasText: 'Subagents' }).count()
+        ok(sec === 1 && (await row.innerText()).trim() === 'Claude Code' && (await row.boundingBox()).height >= 44, `${w} px ${mode}: the model menu has Subagents, saying which`, await row.innerText())
+        await row.scrollIntoViewIfNeeded()
+        await solid(p, '.model-pop')
+        await snap(p, `subagents-phone-entry-${mode}-${w}`)
+        await row.click()
+        const panel = p.locator('.sm-panel')
+        await panel.waitFor({ timeout: 10000 })
+        await until(async () => /Codex/.test(await panel.innerText()), 10000, 200)
+        ok(/Claude Code/.test(await panel.innerText()) && /Codex[\s\S]*Not signed in here/.test(await panel.innerText()), `${w} px ${mode}: Subagents opens the picker`, await panel.innerText())
+        await solid(p, '.sm-panel')
+        tiny = await small(p, '.sm-panel')
+        ok(!tiny.length, `${w} px ${mode}: every tap target in it is a whole 44 px`, tiny)
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+        ok(wide <= 1, `${w} px ${mode}: nothing off the side of the screen`, wide)
+        await snap(p, `subagents-picker-${mode}-${w}`)
+        await panel.locator('.ho-back').click()
+        await p.locator('.model-pop .mc-subagents').waitFor({ timeout: 5000 })
+        ok(true, `${w} px ${mode}: Back returns to the model menu`)
+        ok(errors.length === 0, `${w} px ${mode}: no page errors`, errors)
+        await ctx.close()
+        await tryApi(`/agents/${pid}/subagents/${id}/apply`, { discard: true })
+      })
+    }
+  }
+  if (IS_WIN) skip('nothing Windows-only here')
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+} finally {
+  if (SHOTS.length) console.log(`shots: ${SHOTS.join(', ')}`)
+  await b.close().catch(() => {})
+  await kit.stop()
+}
+process.exit(done().fail ? 1 : 0)

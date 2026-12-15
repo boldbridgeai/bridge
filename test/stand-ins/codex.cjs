@@ -38,6 +38,10 @@
 //                               says it was in, it asks which of the two to work in first, as Codex does
 //                               (codex-rs/tui/src/cwd_prompt.rs: 1 or Esc, the session's; 2, this one).
 //                               Where it works is noted in ~/codex-cwd.log ({ session, cwd })
+//   codex exec --json ... [-o <file>] <prompt>   answers once, as Codex's one-shot run does: its
+//                               events as JSON lines (a reply, a turn's usage: 5 in, 7 out) and the
+//                               reply written to <file>; its folder and arguments noted in
+//                               ~/codex-exec.log ({ cwd, args, out })
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -99,6 +103,16 @@ const waitForDevice = (then) => { const t = setInterval(() => { if (fs.existsSyn
 
 const VERSION = flagged('codex-old-format') ? '0.160.0' : '0.174.0'
 if (args.includes('--version')) { console.log(`codex-cli ${VERSION}`); process.exit(0) }
+if (args[0] === 'exec') {
+  const o = args.indexOf('-o')
+  const out = o >= 0 ? args[o + 1] : null
+  const said = 'Codex read it.'
+  fs.appendFileSync(path.join(os.homedir(), 'codex-exec.log'), JSON.stringify({ cwd: process.cwd(), args: args.slice(0, -1), out }) + '\n')
+  if (out) fs.writeFileSync(out, `${said}\n`)
+  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: said } }))
+  console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 7, cached_input_tokens: 0 } }))
+  process.exit(0)
+}
 if (args[0] === 'logout') { fs.rmSync(auth, { force: true }); console.log('Successfully logged out'); process.exit(0) }
 if (args[0] === 'login' && args[1] === 'status') { if (isIn()) { console.log('Logged in using ChatGPT'); process.exit(0) } console.log('Not logged in'); process.exit(1) }
 if (args[0] === 'login' && args.includes('--device-auth')) {

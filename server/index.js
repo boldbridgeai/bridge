@@ -269,15 +269,18 @@ pointers.useCli(agentNote.CLI)
 screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() })
 screenTools.resetKeys()
 multiSubagent.configure({
-  key: localKey,
   url: () => `http://127.0.0.1:${cfg.port || 7420}`,
-  findAgent: (id) => findAgent(id),
+  // (With how much it may do without asking, as started: Edit freely isn't in the fleet's own.)
+  findAgent: async (id) => { const a = await findAgent(id); return { ...a, level: rt.accessOf?.(id) || (a.free ? 'full' : null) } },
   modelsFor: async (kind) => {
     const { models, labels } = await modelsFor(kind)
     return { models, labels, defaultModel: cfg.agents?.[kind]?.model || null }
   },
   onUpdate: () => pushFleet(),
 })
+// (Each attachment's key back from its file; the copies left from before gone.)
+multiSubagent.resetKeys()
+multiSubagent.sweep().catch((e) => console.log(`Subagent copies: ${e.message}`))
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
 agentNote.writeFiles()
@@ -714,6 +717,7 @@ async function fleetView() {
     if (nativeSub && crossSub) {
       a.subagents = {
         running: (nativeSub.running || 0) + (crossSub.running || 0),
+        waiting: crossSub.waiting || 0,
         items: [...(crossSub.items || []), ...(nativeSub.items || [])].slice(0, 6),
         done: [...(crossSub.done || []), ...(nativeSub.done || [])].slice(0, 4),
       }
@@ -873,11 +877,19 @@ app.get('/api/agents/:pane/subagents', wrap(async (req) => {
     ? await listSubagents(a.sessionId ? locate(a.kind, a.sessionId, a.cwd) : null, () => rt.read(req.params.pane, 60).catch(() => ''), a.kind)
     : { items: [], tasks: [], running: 0 }
   const items = [...cross, ...(native.items || [])]
-  const running = cross.filter((x) => x.status === 'running').length + (native.running || 0)
-  return { ...native, items, running }
+  const running = cross.filter((x) => x.status === 'running' || x.status === 'waiting').length + (native.running || 0)
+  // (canOk: whether a subagent's check or changes can be OK'd from here: this computer's app window,
+  // or a phone paired with it.)
+  return { ...native, items, running, ...(cross.length ? { canOk: !!personOf(req, { look: true }) } : {}) }
 }))
 
-// Cross-provider multi-model subagent APIs (multisubagent.js + subagentmcp.js)
+// ---------- Subagents on your other models (multisubagent.js, subagentmcp.js) ----------
+// What widens an agent's reach, as a bot's does (personOf): workers added, the agent started again
+// with them, a subagent's check run and its changes applied. Narrowing it (turning off, fewer
+// workers, Stop, Discard) is anyone's.
+const subagentPerson = (req, what) => {
+  if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
+}
 app.get('/api/subagents/providers', wrap(() => multiSubagent.availableProviders()))
 app.get('/api/agents/:pane/subagent-models', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
@@ -885,41 +897,63 @@ app.get('/api/agents/:pane/subagent-models', wrap(async (req) => {
     workers: multiSubagent.getWorkers(a.paneId),
     canHaveMcp: multiSubagent.canHaveMcp(a.kind, a.access),
     attached: !!a.subagentTools,
+    canOk: !!personOf(req, { look: true }),
   }
 }))
 app.put('/api/agents/:pane/subagent-models', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
-  const workers = multiSubagent.setWorkers(a.paneId, req.body?.workers)
   const canHaveMcp = multiSubagent.canHaveMcp(a.kind, a.access)
-  const restart = !!req.body?.restart && workers.length > 0 && canHaveMcp && !a.subagentTools && !!a.sessionId && rt.name === 'builtin'
+  const next = multiSubagent.sanitizeWorkers(req.body?.workers)
+  const restart = !!req.body?.restart && next.length > 0 && canHaveMcp && !a.subagentTools && !!a.sessionId && rt.name === 'builtin'
+  if (multiSubagent.widens(multiSubagent.getWorkers(a.paneId), next) || req.body?.restart) subagentPerson(req, 'Subagents are picked')
+  const workers = multiSubagent.setWorkers(a.paneId, next)
   if (restart) {
     const out = await restartAgent(a, { subagentModels: workers })
     return { workers, canHaveMcp, attached: true, restarted: true, paneId: out.paneId }
   }
   return { workers, canHaveMcp, attached: !!a.subagentTools, needsRestart: workers.length > 0 && canHaveMcp && !a.subagentTools }
 }))
+// From the Subagents card: apply (anyway: without a passing check, or over what changed since; a
+// person's), not apply (decline), or discard.
 app.post('/api/agents/:pane/subagents/:id/apply', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
-  return multiSubagent.applySubagent(a.paneId, req.params.id, { discard: !!req.body?.discard })
+  const b = req.body || {}
+  if (b.discard) return multiSubagent.applySubagent(a.paneId, req.params.id, { discard: true })
+  if (b.decline) return multiSubagent.applySubagent(a.paneId, req.params.id, { decline: true })
+  subagentPerson(req, "A subagent's changes are applied")
+  return multiSubagent.applySubagent(a.paneId, req.params.id, { by: 'person', anyway: !!b.anyway })
+}))
+// ...run its check (a person's OK), or skip it.
+app.post('/api/agents/:pane/subagents/:id/verify', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const ok = req.body?.ok === true
+  if (ok) subagentPerson(req, "A subagent's check is run")
+  return multiSubagent.answerCheck(a.paneId, req.params.id, { ok })
 }))
 app.post('/api/agents/:pane/subagents/:id/cancel', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return multiSubagent.cancelSubagent(a.paneId, req.params.id)
 }))
+// The agent's own tools (subagentmcp.js), with its attachment's key (apiauth.js): its pane's only.
 app.post('/api/subagents/mcp/:action', wrap(async (req) => {
   const pane = req.subagentPane
   if (!pane) throw Object.assign(new Error('Unauthorized subagent MCP call'), { status: 403 })
   const action = String(req.params.action || '')
   const b = req.body || {}
   if (action === 'list_worker_models') {
-    const [providers, enabled] = await Promise.all([multiSubagent.availableProviders(), Promise.resolve(multiSubagent.getWorkers(pane))])
-    return { enabled, available: providers.map((p) => ({ kind: p.kind, label: p.label, signedIn: p.signedIn, defaultModel: p.defaultModel, models: p.models.slice(0, 12) })) }
+    const workers = multiSubagent.getWorkers(pane)
+    if (!workers.length) throw Object.assign(new Error('Subagents are off for this session. The person turns them on in its Subagents menu.'), { status: 403 })
+    const have = new Map((await multiSubagent.availableProviders()).map((p) => [p.kind, p]))
+    return {
+      workers: workers.map((w) => ({ kind: w.kind, label: adapter(w.kind).label, model: w.model || have.get(w.kind)?.defaultModel || 'default', modes: multiSubagent.modesOf(w.kind), installed: have.has(w.kind), ...(have.get(w.kind)?.signedIn === false ? { signedIn: false } : {}) })),
+      limits: { perSession: multiSubagent.MAX_PER_PANE, inAll: multiSubagent.MAX_ALL },
+    }
   }
   if (action === 'run_subagent') return multiSubagent.runSubagent(pane, b)
   if (action === 'get_subagent') return multiSubagent.getSubagent(pane, b.id, { wait: !!b.wait })
-  if (action === 'apply_subagent') return multiSubagent.applySubagent(pane, b.id, { discard: !!b.discard })
+  if (action === 'apply_subagent') return multiSubagent.applySubagent(pane, b.id, { discard: !!b.discard, by: 'agent' })
   if (action === 'cancel_subagent') return multiSubagent.cancelSubagent(pane, b.id)
-  throw Object.assign(new Error(`Unknown subagent action: ${action}`), { status: 400 })
+  throw Object.assign(new Error(`Unknown subagent action: ${action.slice(0, 40)}`), { status: 400 })
 }))
 // (With Bridge AI's own notes on it among its messages: tidied while you were idle, or why not, compact.js.)
 const withTidy = (t, a) => (tidy && a?.sessionId ? tidy.withNotes(t, a.sessionId) : t)
@@ -2389,6 +2423,8 @@ app.post('/api/agents/launch', wrap(async (req) => {
   const b = req.body || {}
   // (Full Access, while an agent has this screen: with someone at it.)
   if (b.access === 'full') agentHold(req)
+  // (Subagents picked as it starts: a person's, as adding them later is.)
+  if (multiSubagent.sanitizeWorkers(b.subagentModels).length) subagentPerson(req, 'Subagents are picked')
   const out = await launchFrom(b)
   if (isPhone(req)) counts.add('phone.agentsStarted')
   if (b.typed && b.prompt) noteTyped({ typed: b.typed, text: b.prompt }, { kind: b.kind || cfg.defaultAgent || 'claude', title: b.label, cwd: await places.resolveDir(b.cwd).catch(() => String(b.cwd || '')), paneId: out?.paneId })
@@ -2424,10 +2460,9 @@ async function launchFrom(body) {
   const start = (o, tree) => launchAgent({ ...o, access: level, cwd: tree?.cwd || dir, setup: tree?.setup || undefined }).catch(async (e) => { if (tree) await worktrees.tidy(tree.folder); throw e })
   // New space: the workspace takes the space name and its first tab the agent's name.
   if (kind !== 'shell' && dir !== path.join(DATA, 'chats')) projects.used(dir).catch(() => {})
-  const rawPrompt = String(prompt || '').trim() || undefined
-  const launchPrompt = workers.length && rawPrompt ? multiSubagent.orchestratorPrompt(rawPrompt, workers) : rawPrompt
-  // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor).
-  const out = await start({ kind, label: name, workspaceId: space ? null : workspaceId || null, newSpace: space || (workspaceId ? undefined : name), prompt: launchPrompt, ...(rawPrompt && launchPrompt !== rawPrompt ? { noteAs: rawPrompt } : {}), ...(workers.length ? { subagentModels: workers } : {}), account: account ? String(account) : undefined, effort: typeof effort === 'string' ? effort : undefined, ...chatEnv }, own)
+  // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor). subagentModels: the
+  // workers it may hand subtasks to (its tools tell it how: subagentmcp.js).
+  const out = await start({ kind, label: name, workspaceId: space ? null : workspaceId || null, newSpace: space || (workspaceId ? undefined : name), prompt: String(prompt || '').trim() || undefined, ...(workers.length ? { subagentModels: workers } : {}), account: account ? String(account) : undefined, effort: typeof effort === 'string' ? effort : undefined, ...chatEnv }, own)
   if (workers.length && out?.paneId) multiSubagent.setWorkers(out.paneId, workers)
   if (kind !== 'chat' && pickedModel && out?.paneId) rememberModel({ kind, paneId: out.paneId }, pickedModel)
   if (own) { out.worktree = { branch: own.branch, base: own.base, folder: own.folder, copied: own.copied }; counts.add('agents.ownBranch') }
@@ -2466,7 +2501,9 @@ app.post('/api/tabs/:tab/close', wrap(async (req) => {
   const match = (a) => a.tabId === req.params.tab
   const trees = await treesWhere(match)
   await archiveWhere(match).catch(() => {})
+  const gone = ((await rt.fleet()).panes || []).filter(match).map((p) => p.paneId)
   await rt.closeTab(req.params.tab)
+  multiSubagent.closed(gone).catch(() => {}) // (its subagents stopped, their copies gone)
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
   return { ok: true, ...(await tidyTrees(trees)) }
@@ -2613,6 +2650,7 @@ async function restartAgent(a, o = {}) {
     if (tab && still && place >= 0) await rt.moveTab(tab, place).catch(() => {})
     if (tab && named) nameTab(tab)
     if (out?.paneId && out.paneId !== a.paneId) {
+      multiSubagent.movePane(a.paneId, out.paneId)
       replaced.set(a.paneId, { to: out.paneId, at: Date.now() })
       pruneReplaced()
     }
@@ -5650,13 +5688,16 @@ async function kindGoes(kind, model, feature = 'agent', cwd = null) {
 // An agent by its pane (a cloud agent's: cloud:<provider>:<id>); the Chief of Staff as itself.
 // (The agents' list not answering throws: from a phone, nothing is sent then, PHONE_GATES' use.)
 const paneOf = async (paneId) => (await rt.fleet())?.agents?.find((x) => x.paneId === String(paneId || '')) || null
+// (And each worker it may hand a subtask to, with what it's given: subagentGoes.)
 async function paneGoes(paneId, feature = 'agent') {
   const id = String(paneId || '')
   const cloud = /^cloud:([a-z]+):/.exec(id)
   if (cloud) return { provider: aiConsent.ofCloud(cloud[1]), feature: 'cloud' }
   const a = await paneOf(id)
-  return a ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : feature, a.cwd) : null
+  return a ? [await kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : feature, a.cwd), ...(await subagentGoes(multiSubagent.getWorkers(id)))] : null
 }
+// An agent's workers, picked or already its (multisubagent.js): each one's provider.
+const subagentGoes = (workers) => Promise.all(multiSubagent.sanitizeWorkers(workers).map((w) => kindGoes(w.kind, w.model || null, 'subagent')))
 // What a chat is on now: its log's newest (a /model typed in its terminal too, Auto's included),
 // else what it started on.
 const modelNow = (a) => { if (a.kind !== 'chat') return a.model; try { return loggedModel(a)?.reply?.model || a.model } catch { return a.model } }
@@ -5704,7 +5745,9 @@ const PHONE_GATES = [
   }],
   // Starting one with something to do: a new agent (and the one it's compared with), a chat, Ask an
   // agent in Studio, a handoff to another kind, an email or the day's calendar to an agent.
-  [/^POST \/api\/agents\/launch$/, async (req) => (String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model, 'agent', req.body?.cwd), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : null)],
+  [/^POST \/api\/agents\/launch$/, async (req) => [...(String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model, 'agent', req.body?.cwd), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : []), ...(await subagentGoes(req.body?.subagentModels))]],
+  // Workers picked for an agent (its Subagents menu): each one's provider, before any of it goes there.
+  [/^PUT \/api\/agents\/([^/]+)\/subagent-models$/, (req) => subagentGoes(req.body?.workers)],
   [/^POST \/api\/chats$/, (req) => (String(req.body?.prompt || '').trim() ? kindGoes(kindOr(req.body?.kind), req.body?.model) : null)],
   [/^POST \/api\/studio\/ask$/, (req) => (req.body?.pane ? paneGoes(req.body.pane, 'studio') : kindGoes(kindOr(req.body?.agent), null, 'studio'))],
   [/^POST \/api\/agents\/([^/]+)\/handoff$/, (req) => kindGoes(String(req.body?.to || ''), req.body?.model)],

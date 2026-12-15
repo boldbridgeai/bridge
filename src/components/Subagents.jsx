@@ -34,16 +34,25 @@ function doing(it) {
   if (!last) return { text: t('Starting…') }
   return last.kind === 'tool' ? { tool: last.tool, text: last.hint, code: true } : { text: last.text.split('\n')[0] }
 }
+// A subagent's check (multisubagent.js), said as what it ran: "Your check: npm test passed".
+const CHECK = { passed: tx('Your check: {cmd} passed'), failed: tx('Your check: {cmd} failed (exit code {code})'), timeout: tx('Your check: {cmd} took too long'), skipped: tx('Your check: {cmd}, skipped'), running: tx('Your check: {cmd}, running'), waiting: tx('Your check: {cmd}, waiting for your OK') }
+const filesLine = (q) => (q.filesChanged.length === 1 ? t('1 file (+{ins} -{del})', { ins: q.insertions || 0, del: q.deletions || 0 }) : t('{n} files (+{ins} -{del})', { n: q.filesChanged.length, ins: q.insertions || 0, del: q.deletions || 0 }))
+const shortCmd = (c) => { const s = String(c || '').replace(/\s+/g, ' ').trim(); return s.length > 60 ? `${s.slice(0, 59)}…` : s }
+export const checkSays = (c) => (c && CHECK[c.state] ? t(CHECK[c.state], { cmd: shortCmd(c.command), code: c.exitCode ?? '?' }) : null)
 function finished(it) {
   const code = exitCode(it.summary)
   if (it.crossProvider) {
     const q = it.quality
+    const c = it.check
     const bits = [label(it.status)]
     if (it.applied === 'applied') bits.push(t('Applied'))
     else if (it.applied === 'discarded') bits.push(t('Discarded'))
-    else if (q?.verifyOk === true && q.verifyCommand) bits.push(t('Verified'))
-    else if (q?.verifyOk === false) bits.push(t('Check failed'))
-    if (q?.filesChanged?.length) bits.push(t('{n} files (+{ins} -{del})', { n: q.filesChanged.length, ins: q.insertions || 0, del: q.deletions || 0 }))
+    else if (it.blocked) bits.push(t("Can't be applied"))
+    else if (c?.state === 'passed') bits.push(t('Check passed'))
+    else if (c?.state === 'failed' || c?.state === 'timeout') bits.push(t('Check failed'))
+    else if (c?.state === 'skipped') bits.push(t('Check skipped'))
+    else if (it.mode === 'worktree' && q?.filesChanged?.length && !c) bits.push(t('No check'))
+    if (q?.filesChanged?.length) bits.push(filesLine(q))
     return bits.join(' · ')
   }
   if (it.kind === 'agent') return `${label(it.status)} · ${t('{n} steps', { n: it.tools })}`
@@ -64,7 +73,55 @@ function Step({ s }) {
     : <li className="sa-step say"><span className="sa-say">{s.text}</span><time>{ago(s.ts)}</time></li>
 }
 
-function Detail({ it, Rich, paneId, onRefresh, onNote }) {
+// What a subagent asks of you (multisubagent.js): its check to run, or its changes to apply. Shown
+// over the list, folded or not, until it's answered; from here (canOk) or said where it can be.
+const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.') }
+function Ask({ it, paneId, canOk, onRefresh, onNote }) {
+  const [busy, setBusy] = useState(null)
+  const act = async (what, endpoint, body) => {
+    setBusy(what)
+    try {
+      const r = await api(`/agents/${encodeURIComponent(paneId)}/subagents/${encodeURIComponent(it.id)}/${endpoint}`, { method: 'POST', body })
+      if (r?.message) onNote?.(r.message)
+      onRefresh?.()
+    } catch (e) {
+      onNote?.(e.message)
+      onRefresh?.()
+    } finally {
+      setBusy(null)
+    }
+  }
+  const q = it.quality
+  const verify = it.needs === 'verify'
+  const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap'
+  const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
+  return (
+    <div className="sa-ask" role="group" aria-label={verify ? t('Run its check?') : t('Apply its changes?')} data-subagent-ask={it.needs}>
+      <p className="sa-ask-q">
+        <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
+        <span><b>{it.description}</b> · {verify
+          ? t('{agent} finished. Run its check in its own copy of your folder?', { agent: it.providerLabel })
+          : t('Apply its changes to your folder? {files}.', { files: q?.filesChanged?.length ? filesLine(q) : t('No files') })}</span>
+      </p>
+      {verify && <pre className="sa-out sa-ask-cmd">{it.check?.command}</pre>}
+      {verify && <p className="sa-note">{t('It runs on this computer as you, with what your agents may reach. Nothing runs until you say so.')}</p>}
+      {!verify && WHY[it.applyWhy] && <p className="sa-note">{t(WHY[it.applyWhy])}</p>}
+      {!canOk ? where : (
+        <div className="sa-ask-acts">
+          {verify ? <>
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('run', 'verify', { ok: true })}>{busy === 'run' ? t('Starting…') : t('Run check')}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('skip', 'verify', { ok: false })}>{t('Skip')}</button>
+          </> : <>
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('apply', 'apply', { anyway })}>{busy === 'apply' ? t('Applying…') : anyway ? t('Apply anyway') : t('Apply')}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('decline', 'apply', { decline: true })}>{t("Don't apply")}</button>
+          </>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
   const [actBusy, setActBusy] = useState(null)
   const runAct = async (endpoint, body, msg) => {
     setActBusy(endpoint)
@@ -74,6 +131,7 @@ function Detail({ it, Rich, paneId, onRefresh, onNote }) {
       onRefresh?.()
     } catch (e) {
       onNote?.(e.message)
+      onRefresh?.()
     } finally {
       setActBusy(null)
     }
@@ -108,49 +166,54 @@ function Detail({ it, Rich, paneId, onRefresh, onNote }) {
     )
   }
   const q = it.quality
+  const c = it.check
+  const active = it.status === 'running' || it.status === 'waiting'
+  const kept = it.mode === 'worktree' && !it.applied && !active && it.status !== 'stopped' && (it.canApply || it.blocked)
   return (
     <div className="sa-detail">
       {it.crossProvider && (
         <div className="sa-xp-bar">
           <span className="sa-xp-pill">{it.type}</span>
-          <span className="sa-xp-pill muted">{it.mode === 'worktree' ? t('Isolated branch') : t('Read-only')}</span>
-          {it.status === 'running' && (
+          <span className="sa-xp-pill muted">{it.mode === 'worktree' ? t('Own copy of your folder') : t('Read-only')}</span>
+          {active && (
             <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('cancel', {}, t('Subagent stopped.'))}>
               <Icon name="stop" size={11} /> {t('Stop')}
             </button>
           )}
-          {it.canApply && (
-            <>
-              <button type="button" className="btn small primary" disabled={!!actBusy} onClick={() => runAct('apply', { discard: false }, t('Applied subagent changes.'))}>
-                <Icon name="check" size={11} /> {actBusy === 'apply' ? t('Applying…') : t('Apply changes')}
-              </button>
-              <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded subagent changes.'))}>
-                {t('Discard')}
-              </button>
-            </>
+          {it.canApply && !it.needs && canOk && (
+            <button type="button" className="btn small primary" disabled={!!actBusy} onClick={() => runAct('apply', { anyway: it.applyAs === 'anyway' }, t('Applied its changes.'))}>
+              <Icon name="check" size={11} /> {actBusy === 'apply' ? t('Applying…') : it.applyAs === 'anyway' ? t('Apply anyway') : t('Apply changes')}
+            </button>
+          )}
+          {(kept || (it.needs && it.mode === 'worktree')) && (
+            <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded its changes.'))}>
+              {t('Discard')}
+            </button>
           )}
         </div>
       )}
+      {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
+      {it.crossProvider && it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{c?.state === 'failed' || c?.state === 'timeout' ? t("Its check didn't pass. Apply anyway only if you've looked at its changes.") : t("It has no passing check. Apply anyway only if you've looked at its changes.")}</p>}
       {it.error && <p className="sa-note error-text">{it.error}</p>}
-      {q && (q.filesChanged?.length > 0 || q.verifyCommand || q.warnings?.length > 0) && (
+      {it.blocked && <p className="sa-note error-text">{it.blocked}</p>}
+      {q && (q.filesChanged?.length > 0 || c || q.warnings?.length > 0) && (
         <section className="sa-quality">
           <h5>
-            {t('Quality check')}
-            {q.verifyOk === true && q.verifyCommand && <span className="sa-qbadge ok">{t('Passed')}</span>}
-            {q.verifyOk === false && <span className="sa-qbadge bad">{t('Failed')}</span>}
+            {t('Its changes')}
+            {c && <span className={`sa-qbadge ${c.state === 'passed' ? 'ok' : c.state === 'failed' || c.state === 'timeout' ? 'bad' : ''}`} title={c.command}>{checkSays(c)}</span>}
             {q.filesChanged?.length > 0 && <span className="sa-qstat">+{q.insertions || 0} -{q.deletions || 0} · {t('{n} files', { n: q.filesChanged.length })}</span>}
           </h5>
           {q.warnings?.map((w, i) => <p key={i} className="sa-note">{w}</p>)}
           {q.diffStat && <pre className="sa-out">{q.diffStat}</pre>}
-          {q.verifyOutput && (
-            <details className="sa-brief" open={q.verifyOk === false}>
-              <summary>{t('Verification: {cmd}', { cmd: q.verifyCommand })}</summary>
-              <pre className="sa-out">{q.verifyOutput}</pre>
+          {c?.output && (
+            <details className="sa-brief" open={c.state === 'failed'}>
+              <summary>{t("Your check's output")}</summary>
+              <pre className="sa-out">{c.output}</pre>
             </details>
           )}
           {it.patchPreview && (
             <details className="sa-brief">
-              <summary>{t('View diff preview')}</summary>
+              <summary>{t('Its changes, line by line')}</summary>
               <pre className="sa-out">{it.patchPreview}</pre>
             </details>
           )}
@@ -188,8 +251,11 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
   // (Idle with nothing running, less often while that stays so: quiet.)
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(paneId)}/subagents`, working || busy ? 2500 : 15000, { quiet: working || busy ? 0 : 60000 })
   useEffect(() => setBusy(!!data?.running || !!data?.approval), [data?.running, data?.approval])
+  // (A subagent waiting on you is kept up with too.)
   const items = [...(data?.items || []).map((i) => ({ ...i, kind: 'agent' })), ...(data?.tasks || [])]
   const approval = data?.approval || null
+  const asks = items.filter((i) => i.crossProvider && i.needs)
+  const canOk = data?.canOk !== false
   // The tray grows upward into the chat; cap it so some of the conversation stays visible (on a
   // phone, where it took most of the screen, at a third of it).
   const trayRef = useRef(null)
@@ -202,7 +268,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [openId, collapsed, items.length, !!approval])
+  }, [openId, collapsed, items.length, !!approval, asks.length])
 
   if (!items.length && !approval) return null
   const isActive = (i) => i.status === 'running' || i.status === 'waiting'
@@ -231,11 +297,12 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
     )
   }
 
-  const summary = running.length
-    ? `${t('{list} running', { list: tally(running) })}${recentDone.length ? ` · ${t('{n} just finished', { n: recentDone.length })}` : ''}`
-    : t('Approval waiting')
+  const atWork = running.filter((i) => !(i.crossProvider && i.needs))
+  const summary = atWork.length
+    ? `${t('{list} running', { list: tally(atWork) })}${asks.length ? ` · ${t('{n} need your OK', { n: asks.length })}` : ''}${recentDone.length ? ` · ${t('{n} just finished', { n: recentDone.length })}` : ''}`
+    : asks.length ? (asks.length === 1 ? t('1 needs your OK') : t('{n} need your OK', { n: asks.length })) : t('Approval waiting')
   return (
-    <div className={`sa-tray ${collapsed ? 'collapsed' : ''}${approval ? ' needs-approval' : ''}`} ref={trayRef}>
+    <div className={`sa-tray ${collapsed ? 'collapsed' : ''}${approval || asks.length ? ' needs-approval' : ''}`} ref={trayRef}>
       <div className="sa-head">
         <button className="sa-head-main" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
           <span className="sa-dots">{(running.length ? running : [{ id: 'appr', status: 'waiting' }]).slice(0, 5).map((r) => <span key={r.id} className={`sa-dot s-${r.status}`} />)}</span>
@@ -261,6 +328,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
           </span>
         </div>
       )}
+      {asks.map((it) => <Ask key={it.id} it={it} paneId={paneId} canOk={canOk} onRefresh={refresh} onNote={onNote} />)}
       {!collapsed && rows.length > 0 && (
         <ul className="sa-list" style={{ maxHeight: maxH }}>
           {rows.map((it) => {
@@ -280,13 +348,13 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
                   </span>
                   <span className="sa-now">
                     {isActive(it)
-                      ? <>{d.tool && !it.fromScreen && <b>{d.tool}</b>}<span className={d.code ? 'code' : 'prose'}>{it.status === 'waiting' && !it.fromScreen ? t('Waiting for approval') : d.text}</span></>
+                      ? <>{d.tool && !it.fromScreen && !it.needs && <b>{d.tool}</b>}<span className={d.code && !it.needs ? 'code' : 'prose'}>{it.crossProvider && it.needs ? (it.needs === 'verify' ? t('Needs your OK to run its check') : t('Needs your OK to apply')) : it.status === 'waiting' && !it.fromScreen ? t('Waiting for approval') : d.text}</span></>
                       : <span className={`sa-state s-${it.status}`}>{finished(it)}</span>}
                   </span>
                   <span className="sa-time">{it.fromScreen ? it.elapsed || '' : isActive(it) ? since(it.startedAt) : ago(it.updatedAt)}</span>
                   <Icon name="chevron" size={11} className={`sa-caret ${open ? 'rot90' : ''}`} />
                 </button>
-                {open && <Detail it={it} Rich={Rich} paneId={paneId} onRefresh={refresh} onNote={onNote} />}
+                {open && <Detail it={it} Rich={Rich} paneId={paneId} canOk={canOk} onRefresh={refresh} onNote={onNote} />}
               </li>
             )
           })}

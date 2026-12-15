@@ -1,27 +1,51 @@
-// Cross-provider multi-model subagents: lets an orchestrator session (e.g. Antigravity CLI on
-// Google Neon) delegate subtasks to other installed subscription CLIs (e.g. Claude Code, Codex,
-// Gemini CLI) using the user's existing sign-ins, with isolated git worktrees and a built-in
-// quality verification gate (diff summary, changed files, optional test/check command, and
-// orchestrator review before applying changes).
+// Subagents on your other models: an agent you started in Bridge AI (Claude Code, Codex or
+// Antigravity CLI, the orchestrator) gives part of its job to another agent CLI signed in here (a
+// worker), through Bridge AI's MCP server for it (subagentmcp.js), on that CLI's own sign-in. Each
+// worker runs once (claude -p, codex exec, gemini -p) in a copy of the folder of its own, and what
+// it changed comes back as a diff for the orchestrator to look at.
 //
-// Security model matches screentools.js:
-// - Each parent pane gets a per-pane HMAC key written to <data>/subagent-tools/<pane>.json (0o600).
-// - Only /api/subagents/mcp/* accepts that key (apiauth.js sets req.subagentPane).
-// - Spawned worker CLIs never inherit parent subagent MCP configs (preventing recursive loops).
-// - Code-writing workers run in isolated git worktrees (worktrees.js) and never mutate the parent
-//   checkout until explicitly applied after quality review.
+// What holds it:
+//   Who        Only the workers the person picked for that session (its lineup, the Subagents menu),
+//              checked here on every call: another kind or model is refused, and with none picked
+//              (turned off) everything is. Picking more, starting again with them, and applying over
+//              HTTP are a person's to do (index.js personOf), as widening a bot's reach is.
+//   The key    Each attachment of the tools has a random key of its own, in a file readable by you
+//              only (subagent-tools/<pane>.json, never on a command line), kept in memory here and
+//              read back from that file when the server starts again. Turning the session's
+//              subagents off takes it away: the file then says off, and its tools list nothing.
+//   Approval   Claude Code has list_worker_models and get_subagent allowed in advance; the rest ask
+//              as its access level says. Here too, by the pane's access level: on Ask first, applying
+//              waits for a person's OK on the Subagents card; a check (verifyCommand) waits for one on
+//              Ask first and Edit freely, and runs by itself only on Full access. A result without a
+//              passing check, or one that overlaps what changed in the folder since, is applied only
+//              by a person choosing to.
+//   Workers    Only kinds that can be held to it (WORKERS): read-only with a flag of their own that
+//              keeps them to reading, and in a copy only with a mode that keeps their edits in the
+//              folder they start in and runs no commands. Both run in a fresh worktree, never your
+//              checkout, started from your folder's tracked files as they are now (uncommitted
+//              changes too), on a branch of its own (bridge-subagent/<id>).
+//   Git        Run in a copy only with its git folder as recorded when it was made, core.fsmonitor
+//              off, no hooks, no external diff or textconv: nothing a worker writes in its copy (a
+//              .git file pointing elsewhere, a config of its own) is run by the server, and a copy
+//              whose .git changed is set aside. Applied after a merge check that touches nothing (git
+//              merge-tree --write-tree), with plain git apply (all or nothing, never conflict
+//              markers); a link that points out of the repository is refused.
+//   Cleanup    A copy and its branch go once it's applied, discarded or stopped (a read-only one
+//              once it has answered), and at start any left from before, by records kept beside the
+//              copies (never by what's in them).
+//   Processes  Each worker and check in a process group of its own: Stop and a timeout end all of
+//              it. At most 3 at once for a session and 6 in all, counted by what's really running.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { ROOT, NODE, IS_WIN, DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { installed, adapter } from './agents.js'
-import { providerEnv, subscriptions } from './providers.js'
+import { installed, adapter, loginPath } from './agents.js'
+import { providerEnv, subscriptions, HINTS } from './providers.js'
 import { agentEnv } from './runtime/spawn.js'
 import { launch as launchCli, isLimit } from './consult.js'
 import * as accounts from './accounts.js'
-import * as worktrees from './worktrees.js'
+import { copyIncluded } from './worktrees.js'
 import * as usagelog from './usagelog.js'
 import * as aiConsent from './aiconsent.js'
 
@@ -29,69 +53,83 @@ export const SERVER = 'bridge_subagents'
 export const DIR = dataFile('subagent-tools')
 export const SCRIPT = path.join(ROOT, 'server', 'subagentmcp.js')
 const CONFIG_FILE = path.join(DATA, 'subagents-config.json')
+// Each run's copy of the folder (<id>/) with its record beside it (<id>.json), and what a run writes
+// for a moment (Codex's answer, a git index): Bridge AI's own folders, not the shared temp folder.
+const TREES = dataFile('subagent-worktrees')
+const TMP = dataFile('subagent-tmp')
 const BOT_RUNS = new Set(['read', 'change', 'owner'])
 const VALID_MODEL = /^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/
-const MAX_CONCURRENT = 3
+export const MAX_PER_PANE = 3
+export const MAX_ALL = 6
 const MAX_HISTORY_PER_PANE = 20
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
 const MAX_TIMEOUT_MS = 10 * 60 * 1000
 const VERIFY_TIMEOUT_MS = 2 * 60 * 1000
+// (The tests' own, shorter, for a worker's and a check's time running out.)
+const testTimeout = () => Number(process.env.BRIDGE_TEST_SUBAGENT_TIMEOUT_MS) || 0
+const howLong = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)} seconds`)
 const MAX_PATCH_BYTES = 256 * 1024
 const PREVIEW_PATCH_CHARS = 12_000
+// How long get_subagent(wait) waits on a person's answer before it says it's still waiting.
+const PERSON_WAIT_MS = 5 * 60 * 1000
+// Claude Code's tools allowed without asking: the two that only look.
+export const PRE_APPROVED = ['list_worker_models', 'get_subagent']
+// Who the commits of a subagent's work and of your folder as it was are by (they stay on this
+// computer: never on a branch of yours, gone with the copy).
+const IDENT = { GIT_AUTHOR_NAME: 'Bridge AI', GIT_AUTHOR_EMAIL: 'subagent@bridge-ai.invalid', GIT_COMMITTER_NAME: 'Bridge AI', GIT_COMMITTER_EMAIL: 'subagent@bridge-ai.invalid' } // private-ok: a made-up address on a reserved domain, for commits that never leave this computer
 
-// Orchestrator CLIs that accept a session-scoped MCP server flag without modifying global settings.
+// Orchestrator CLIs that take an MCP server for one session without changing their settings.
 const MCP_KINDS = { claude: true, agy: true, codex: !IS_WIN }
 
-// Worker CLIs that can execute subtasks one-shot using the user's existing subscription sign-in.
-export const WORKER_CLI = {
-  claude: (prompt, model, mode) => [
-    '-p', prompt,
-    '--output-format', 'json',
-    ...(model ? ['--model', model] : []),
-    ...(mode === 'readonly'
-      ? ['--tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk']
-      : ['--permission-mode', 'acceptEdits']),
-  ],
-  codex: (prompt, model, mode, outFile) => [
-    'exec', '--json', '--skip-git-repo-check',
-    '-s', mode === 'readonly' ? 'read-only' : 'workspace-write',
-    ...(outFile ? ['-o', outFile] : []),
-    ...(model ? ['-m', model] : []),
-    prompt,
-  ],
-  agy: (prompt, model, mode) => [
-    '-p', prompt,
-    '--output-format', 'json',
-    ...(model ? ['--model', model] : []),
-    '--mode', mode === 'readonly' ? 'plan' : 'accept-edits',
-  ],
-  gemini: (prompt, model, mode) => [
-    '-p', prompt,
-    ...(model ? ['-m', model] : []),
-    ...(mode === 'readonly' ? [] : ['--approval-mode', 'auto_edit']),
-  ],
-  grok: (prompt, model) => ['-p', prompt, ...(model ? ['-m', model] : [])],
-  cursor: (prompt, model) => ['-p', prompt, '--output-format', 'text', ...(model ? ['--model', model] : [])],
-  opencode: (prompt, model) => ['run', ...(model ? ['-m', model] : []), prompt],
-  copilot: (prompt) => ['-p', prompt],
-  qwen: (prompt) => ['-p', prompt],
+// Worker CLIs, by what each can be held to (only flags from each CLI's docs; agents.js has the
+// same ones for its access levels):
+//   readonly  reads and answers, nothing else: Claude Code's tools only Read, Grep and Glob, the rest
+//             refused (dontAsk) and none of your MCP servers; Codex's read-only sandbox.
+//   worktree  edits held to the folder it starts in, and no commands: Claude Code with only its
+//             file tools, edits accepted in its folder (anywhere else would ask, which one-shot is a
+//             refusal); Codex's workspace-write sandbox; Gemini CLI's auto_edit, whose file tools
+//             stay in its workspace and which leaves its shell out when it runs one-shot.
+// The others (Antigravity CLI, Grok, Cursor Agent, OpenCode, Copilot, Qwen Code) have neither, so
+// they aren't offered as workers.
+const withModel = (flag, model) => (model ? [flag, model] : [])
+export const WORKERS = {
+  claude: {
+    readonly: (prompt, model) => ['-p', prompt, '--output-format', 'json', ...withModel('--model', model), '--tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk', '--strict-mcp-config'],
+    worktree: (prompt, model) => ['-p', prompt, '--output-format', 'json', ...withModel('--model', model), '--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', '--strict-mcp-config'],
+  },
+  codex: {
+    readonly: (prompt, model, outFile) => ['exec', '--json', '--skip-git-repo-check', '-s', 'read-only', '-o', outFile, ...withModel('-m', model), prompt],
+    worktree: (prompt, model, outFile) => ['exec', '--json', '--skip-git-repo-check', '-s', 'workspace-write', '-o', outFile, ...withModel('-m', model), prompt],
+  },
+  gemini: {
+    worktree: (prompt, model) => ['-p', prompt, ...withModel('-m', model), '--approval-mode', 'auto_edit'],
+  },
 }
+export const modesOf = (kind) => Object.keys(WORKERS[kind] || {})
+const MODE_NAME = { readonly: 'read-only', worktree: 'in its own copy of the folder' }
 
-let token = () => null
 let reach = () => null
 let findAgentFn = async () => null
 let modelsForFn = async () => ({ models: [], labels: {}, defaultModel: null })
 let notifyFleet = () => {}
 
-export function configure({ key, url, findAgent, modelsFor, onUpdate } = {}) {
-  if (key) token = key
+// (key: Bridge AI's own, no longer used here: each attachment has a key of its own.)
+export function configure({ url, findAgent, modelsFor, onUpdate } = {}) {
   if (url) reach = url
   if (findAgent) findAgentFn = findAgent
   if (modelsFor) modelsForFn = modelsFor
   if (onUpdate) notifyFleet = onUpdate
 }
 
-// ---------- Per-pane worker lineup persistence ----------
+// What the pane may do without asking, as it was started: 'full', 'edits' or 'ask' (its level from
+// the runtime, index.js; else what the fleet says).
+export function levelOf(agent) {
+  const l = agent?.level ?? (agent?.free ? 'full' : agent?.access)
+  return l === 'full' ? 'full' : l === 'edits' ? 'edits' : 'ask'
+}
+const plain = (message, code = null, status = null) => Object.assign(new Error(message), code ? { code } : {}, status ? { status } : {})
+
+// ---------- Each session's lineup ----------
 
 let savedConfigs = null
 function loadConfigs() {
@@ -109,10 +147,10 @@ function persistConfigs() {
     ensureDir(DATA)
     const entries = Object.entries(loadConfigs()).slice(-200)
     writeFileAtomic(CONFIG_FILE, `${JSON.stringify(Object.fromEntries(entries), null, 2)}\n`, { mode: 0o600 })
-  } catch { /* non-fatal */ }
+  } catch { /* kept in memory until the next change */ }
 }
 
-// Normalize a worker lineup: [{ kind, model?, account? }]
+// A lineup as kept: [{ kind, model?, account? }], only kinds that can be workers.
 export function sanitizeWorkers(list) {
   if (!Array.isArray(list)) return []
   const seen = new Set()
@@ -120,7 +158,7 @@ export function sanitizeWorkers(list) {
   for (const item of list) {
     if (!item || typeof item !== 'object') continue
     const kind = typeof item.kind === 'string' ? item.kind.trim().toLowerCase() : ''
-    if (!kind || !WORKER_CLI[kind]) continue
+    if (!kind || !WORKERS[kind]) continue
     const rawModel = typeof item.model === 'string' ? item.model.trim() : ''
     const model = rawModel && rawModel !== 'default' && VALID_MODEL.test(rawModel) ? rawModel : ''
     const account = typeof item.account === 'string' && item.account.trim() ? item.account.trim().slice(0, 80) : ''
@@ -138,42 +176,79 @@ export function getWorkers(paneId) {
   return sanitizeWorkers(loadConfigs()[String(paneId)] || [])
 }
 
+// Whether `next` has a worker (kind and model) that `prev` hasn't: a person's to add.
+export function widens(prev, next) {
+  const had = new Set(sanitizeWorkers(prev).map((w) => `${w.kind}:${w.model || ''}`))
+  return sanitizeWorkers(next).some((w) => !had.has(`${w.kind}:${w.model || ''}`))
+}
+
 export function setWorkers(paneId, workers) {
   if (!paneId) return []
+  const pane = String(paneId)
   const clean = sanitizeWorkers(workers)
   const all = loadConfigs()
-  if (clean.length) all[String(paneId)] = clean
-  else delete all[String(paneId)]
+  if (clean.length) all[pane] = clean
+  else delete all[pane]
   persistConfigs()
+  // Off: its key goes, and its tools say so. On again with its tools still attached: a new key.
+  if (!clean.length) disarm(pane)
+  else { off.delete(pane); if (!keys.has(pane) && fs.existsSync(keyFile(pane))) arm(pane) }
   notifyFleet()
   return clean
 }
 
-export function copyWorkers(fromPane, toPane) {
-  if (!fromPane || !toPane) return []
-  const w = getWorkers(fromPane)
-  if (w.length) return setWorkers(toPane, w)
-  return []
-}
-
-// ---------- Per-pane MCP auth & CLI flags ----------
+// ---------- Each attachment's key, and the CLI flags ----------
 
 export const canHaveMcp = (kind, access = null) => !!MCP_KINDS[kind] && !BOT_RUNS.has(access)
-export const paneKey = (pane) => crypto.createHmac('sha256', String(token() || '')).update(`bridge-ai subagents\n${pane}`).digest('base64url')
 
-export function keyOk(pane, key) {
-  if (typeof pane !== 'string' || !pane || pane.length > 200) return false
-  if (typeof key !== 'string' || !key || !token()) return false
-  const expected = paneKey(pane)
-  const a = Buffer.from(key)
-  const b = Buffer.from(expected)
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
-}
-
+const keys = new Map() // pane -> its attachment's random key
+const off = new Set() // panes whose subagents were turned off: no key until they're on again
 const safe = (pane) => String(pane).replace(/[^\w.-]+/g, '-').slice(0, 80)
 const keyFile = (pane) => path.join(DIR, `${safe(pane)}.json`)
 const mcpConfigFile = (pane) => path.join(DIR, `${safe(pane)}.mcp.json`)
 const agySettingsFile = (pane) => path.join(DIR, `${safe(pane)}.agy-settings.json`)
+const writeKey = (pane, body) => writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, ...body })}\n`, { mode: 0o600 })
+
+function arm(pane) {
+  const key = crypto.randomBytes(32).toString('base64url')
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
+  writeKey(pane, { key })
+  keys.set(pane, key)
+  off.delete(pane)
+  return key
+}
+function disarm(pane) {
+  keys.delete(pane)
+  off.add(pane)
+  try { if (fs.existsSync(keyFile(pane))) writeKey(pane, { off: true }) } catch { /* its key is gone from memory all the same */ }
+}
+// The pane's key now (made if it has none, unless its subagents were turned off: then none).
+export const paneKey = (pane) => (off.has(String(pane)) ? '' : keys.get(String(pane)) || arm(String(pane)))
+
+export function keyOk(pane, key) {
+  if (typeof pane !== 'string' || !pane || pane.length > 200) return false
+  const want = keys.get(pane)
+  if (typeof key !== 'string' || !key || !want) return false
+  const a = Buffer.from(key)
+  const b = Buffer.from(want)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+// As the server starts: each pane's key from its file, while its subagents are on; the others' files
+// say off.
+export function resetKeys() {
+  let names = []
+  try { names = fs.readdirSync(DIR) } catch { return }
+  for (const f of names) {
+    if (!f.endsWith('.json') || f.endsWith('.mcp.json') || f.endsWith('.agy-settings.json')) continue
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'))
+      if (typeof j?.pane !== 'string' || keyFile(j.pane) !== path.join(DIR, f)) continue
+      if (typeof j.key === 'string' && j.key.length >= 32 && getWorkers(j.pane).length) keys.set(j.pane, j.key)
+      else if (!j.off) writeKey(j.pane, { off: true })
+    } catch { /* not one of these */ }
+  }
+}
 
 const serverSpec = (pane) => ({
   type: 'stdio',
@@ -188,20 +263,21 @@ const toml = (v) => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(String(x
 
 function writeFiles(pane) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 })
-  writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, key: paneKey(pane) })}\n`, { mode: 0o600 })
+  arm(pane)
   const spec = serverSpec(pane)
   writeFileAtomic(mcpConfigFile(pane), `${JSON.stringify({ mcpServers: { [SERVER]: spec } }, null, 2)}\n`, { mode: 0o600 })
-  // agy --settings accepts a JSON file of settings.json keys (mcpServers).
+  // agy --settings takes a JSON file of settings.json keys (mcpServers).
   writeFileAtomic(agySettingsFile(pane), `${JSON.stringify({ mcpServers: { [SERVER]: { command: spec.command, args: spec.args, ...(Object.keys(spec.env).length ? { env: spec.env } : {}) } } }, null, 2)}\n`, { mode: 0o600 })
 }
 
-// Arguments to attach the subagent MCP server for one orchestrator pane.
-// Attached whenever the user selected subagent worker models for this session (or force=true).
+// The arguments that attach the subagent tools to one orchestrator's start (a new key each time):
+// [] when it has no workers picked or can't have them.
 export function flags({ kind, access = null, paneId, workers = null } = {}) {
   const list = sanitizeWorkers(workers || getWorkers(paneId))
-  if (!paneId || !list.length || !canHaveMcp(kind, access) || !token() || !reach()) return []
-  try { writeFiles(paneId) } catch (e) { console.log(`Subagent tools for ${paneId}: ${e.message}`); return [] }
-  if (kind === 'claude') return [`--mcp-config=${mcpConfigFile(paneId)}`, `--allowedTools=mcp__${SERVER}`]
+  if (!paneId || !list.length || !canHaveMcp(kind, access) || !reach()) return []
+  try { writeFiles(String(paneId)) } catch (e) { console.log(`Subagent tools for ${paneId}: ${e.message}`); return [] }
+  // (Each as one argument, so nothing reads either as the opening message.)
+  if (kind === 'claude') return [`--mcp-config=${mcpConfigFile(paneId)}`, `--allowedTools=${PRE_APPROVED.map((n) => `mcp__${SERVER}__${n}`).join(',')}`]
   if (kind === 'agy') return ['--settings', agySettingsFile(paneId)]
   if (kind === 'codex') {
     const s = serverSpec(paneId)
@@ -214,88 +290,305 @@ export function flags({ kind, access = null, paneId, workers = null } = {}) {
   return []
 }
 
-// Concise orchestrator guidance prepended to the opening prompt when subagent models are selected.
-export function orchestratorPrompt(prompt, workers) {
-  const list = sanitizeWorkers(workers)
-  if (!list.length) return prompt
-  const names = list.map((w) => {
-    const lbl = adapter(w.kind)?.label || w.kind
-    return w.model ? `${lbl} (${w.model})` : lbl
-  }).join(', ')
-  const guide = [
-    `[Multi-model subagents enabled: ${names}]`,
-    `You are the main orchestrator for this job. You have the "${SERVER}" MCP tools (list_worker_models, run_subagent, get_subagent, apply_subagent, cancel_subagent) to delegate well-scoped subtasks to the user's other model subscriptions above.`,
-    `Quality standard: give each worker clear scope and acceptance criteria; use mode="worktree" with a verifyCommand for code edits so changes run in an isolated git branch; inspect the returned diff and verification output carefully before calling apply_subagent; never accept low-quality or unverified changes.`,
-  ].join('\n')
-  const trimmed = String(prompt || '').trim()
-  return trimmed ? `${guide}\n\n${trimmed}` : guide
-}
+// ---------- The CLIs that can be workers, for the picker and list_worker_models ----------
 
-// ---------- Available subscription providers for UI & MCP ----------
-
+// Each installed agent CLI: whether it can be a worker (modes) and why not, whether it can be the
+// main agent with these tools (leads), whether it's signed in (false: not, with how to; null: can't
+// tell), and its models.
 export async function availableProviders() {
   const have = await installed()
   const subs = await subscriptions().catch(() => [])
   const subByKind = new Map(subs.map((s) => [s.kind, s]))
-  const eligible = have.filter((a) => !!WORKER_CLI[a.kind])
-  const out = await Promise.all(eligible.map(async (a) => {
+  return Promise.all(have.filter((a) => a.kind !== 'shell' && a.kind !== 'chat').map(async (a) => {
+    const modes = modesOf(a.kind)
     const sub = subByKind.get(a.kind)
-    const info = await modelsForFn(a.kind).catch(() => ({ models: a.models || [], labels: {}, defaultModel: null }))
+    const info = modes.length ? await modelsForFn(a.kind).catch(() => null) : null
     return {
       kind: a.kind,
       label: a.label,
-      signedIn: sub ? sub.signedIn !== false : true,
+      modes,
+      leads: canHaveMcp(a.kind),
+      ...(modes.length ? {} : { why: `${a.label} has no mode that keeps it read-only or to its own copy of your folder, so it can't be a subagent.` }),
+      signedIn: sub ? (sub.signedIn === false ? false : sub.signedIn === true ? true : null) : null,
+      ...(sub?.signedIn === false ? { signIn: HINTS[a.kind] || null } : {}),
       defaultModel: info?.defaultModel || null,
       models: info?.models || a.models || [],
       labels: info?.labels || {},
     }
   }))
-  return out
 }
 
-// ---------- Subagent Run Store ----------
+// ---------- Runs ----------
 
-const runsByPane = new Map() // paneId -> Map<id, runRecord>
-const activeProcs = new Map() // id -> { proc, aborted, promise }
+const runsByPane = new Map() // paneId -> Map<id, run>
+const procs = new Map() // run id -> its worker's or check's process, while it runs
+const holding = new Set() // run ids at work (making its copy, a worker or a check running): the limits
+const waiters = new Map() // run id -> [resolve], for get_subagent(wait)
 
 const paneRuns = (paneId) => {
   const key = String(paneId)
   if (!runsByPane.has(key)) runsByPane.set(key, new Map())
   return runsByPane.get(key)
 }
-
+const findRun = (paneId, id) => {
+  const run = paneRuns(paneId).get(String(id || ''))
+  if (!run) throw plain(`There's no subagent "${String(id || '').slice(0, 80)}" in this session.`, 'notFound', 404)
+  return run
+}
 function trimHistory(paneId) {
   const m = paneRuns(paneId)
   if (m.size <= MAX_HISTORY_PER_PANE) return
-  const done = [...m.values()].filter((r) => r.status !== 'running').sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
-  while (m.size > MAX_HISTORY_PER_PANE && done.length) m.delete(done.shift().id)
+  const old = [...m.values()].filter((r) => ['done', 'failed', 'stopped'].includes(r.status) && !r.tree).sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
+  while (m.size > MAX_HISTORY_PER_PANE && old.length) m.delete(old.shift().id)
+}
+const now = () => new Date().toISOString()
+// A step in the run's list, and everyone told (the tray, get_subagent waiting on it).
+function note(run, step = null) {
+  if (step) run.steps.push({ ts: now(), ...step })
+  run.updatedAt = now()
+  const w = waiters.get(run.id)
+  if (w) { waiters.delete(run.id); for (const r of w) r() }
+  notifyFleet()
+}
+const changed = (run, ms) => new Promise((resolve) => {
+  const list = waiters.get(run.id) || []
+  list.push(resolve)
+  waiters.set(run.id, list)
+  if (ms) setTimeout(resolve, ms).unref?.()
+})
+const busyIn = (paneId) => [...holding].filter((id) => paneRuns(paneId).has(id)).length
+function hold(paneId, id) {
+  if (busyIn(paneId) >= MAX_PER_PANE) throw plain(`${MAX_PER_PANE} subagents are already at work for this session. Wait for one to finish, or stop one.`, 'limit', 429)
+  if (holding.size >= MAX_ALL) throw plain(`${MAX_ALL} subagents are already at work across your sessions. Wait for one to finish, or stop one.`, 'limit', 429)
+  holding.add(id)
 }
 
-// ---------- Git & Verification Helpers ----------
+// ---------- git ----------
 
-const gitExec = (cwd, args, input = '') => new Promise((resolve) => {
-  const p = execFile('git', ['-C', cwd, ...args], { timeout: 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-    resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || err?.message || '').trim() })
+// git in your checkout, as you'd run it there: { ok, code, out, err }.
+const git = (cwd, args, { input = '', env = null, timeout = 60_000 } = {}) => new Promise((resolve) => {
+  const p = execFile('git', ['-C', cwd, ...args], { timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) }, (err, stdout, stderr) => {
+    resolve({ ok: !err, code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, out: String(stdout || ''), err: String(stderr || err?.message || '').trim() })
   })
   p.stdin.on('error', () => {})
-  if (input) p.stdin.end(input)
-  else p.stdin.end()
+  p.stdin.end(input || '')
 })
+// ...and in a subagent's copy: never by what's in it (its .git file, a config of its own), nothing of
+// it run (an fsmonitor, a hook, an external diff or textconv).
+const NO_RUN = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${IS_WIN ? 'NUL' : '/dev/null'}`, '-c', 'diff.external=']
+const gitIn = (t, args, o) => git(t.folder, [`--git-dir=${t.admin}`, `--work-tree=${t.folder}`, ...NO_RUN, ...args], o)
 
-const runVerifyCommand = (cwd, command) => new Promise((resolve) => {
-  const shell = IS_WIN ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh'
-  const args = IS_WIN ? ['/d', '/s', '/c', command] : ['-lc', command]
-  execFile(shell, args, { cwd, timeout: VERIFY_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, CI: '1' } }, (err, stdout, stderr) => {
-    const combined = [stdout, stderr].filter(Boolean).join('\n').trim()
-    const exitCode = err ? (typeof err.code === 'number' ? err.code : 1) : 0
-    resolve({
-      command,
-      ok: !err,
-      exitCode,
-      output: combined.slice(-6000),
-    })
+const tmpFile = (what) => { fs.mkdirSync(TMP, { recursive: true, mode: 0o700 }); return path.join(TMP, `${what}-${crypto.randomBytes(6).toString('hex')}`) }
+const inside = (p, root) => path.resolve(p).startsWith(path.resolve(root) + path.sep)
+
+// Your folder's tracked files as they are now, uncommitted changes too, as a commit (HEAD itself
+// when nothing changed), made with an index of its own: your checkout and its index untouched.
+async function snapshot(top) {
+  const head = await git(top, ['rev-parse', '--verify', '-q', 'HEAD^{commit}'])
+  if (!head.ok) throw plain("This folder's repository has no commits yet, so a subagent has nothing to start from.", 'noCommit')
+  const h = head.out.trim()
+  const idx = tmpFile('index')
+  try {
+    const own = await git(top, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
+    try { if (own.ok) fs.copyFileSync(own.out.trim(), idx) } catch { /* none yet */ }
+    const env = { GIT_INDEX_FILE: idx }
+    if (!(await git(top, ['add', '-u'], { env })).ok) return h
+    const tree = (await git(top, ['write-tree'], { env })).out.trim()
+    if (!tree || tree === (await git(top, ['rev-parse', `${h}^{tree}`])).out.trim()) return h
+    const c = await git(top, ['commit-tree', tree, '-p', h, '-m', 'Your folder as it was (Bridge AI subagent)'], { env: IDENT })
+    return c.ok ? c.out.trim() : h
+  } finally {
+    fs.rmSync(idx, { force: true })
+  }
+}
+
+// A subagent's own copy of the folder: a worktree from your folder as it is now, on
+// bridge-subagent/<id>, in Bridge AI's data folder, with its record beside it (for the sweep).
+async function makeCopy(run, cwd, { includes = false } = {}) {
+  const top0 = await git(cwd, ['rev-parse', '--show-toplevel'])
+  if (!top0.ok) throw plain('A subagent works in a copy of a git repository, and this folder is not in one.', 'noRepo')
+  const top = path.resolve(top0.out.trim())
+  const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+  const common = real((await git(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).out.trim())
+  const base = await snapshot(top)
+  const root = fs.realpathSync(ensureDir(TREES))
+  fs.chmodSync(root, 0o700)
+  const folder = path.join(root, run.id)
+  const branch = `bridge-subagent/${run.id}`
+  const record = path.join(root, `${run.id}.json`)
+  // (Written first: a server stopped midway leaves what the sweep needs to tidy it.)
+  writeFileAtomic(record, `${JSON.stringify({ top, common, folder, branch, admin: null })}\n`, { mode: 0o600 })
+  const add = await git(top, ['worktree', 'add', '--no-track', '-b', branch, folder, base])
+  if (!add.ok) {
+    console.log(`Subagent ${run.id}: git worktree add: ${add.err}`)
+    await removeCopy({ top, common, folder, branch, admin: null, record })
+    throw plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
+  }
+  let dotgit = ''
+  try { dotgit = fs.readFileSync(path.join(folder, '.git'), 'utf8') } catch { /* below */ }
+  const admin = /^gitdir: (.+)$/m.exec(dotgit)?.[1]?.trim()
+  const t = { top, common, folder, branch, base, record, dotgit, admin: admin ? real(path.resolve(folder, admin)) : null }
+  writeFileAtomic(record, `${JSON.stringify({ top, common, folder, branch, admin: t.admin })}\n`, { mode: 0o600 })
+  if (!t.admin || !inside(t.admin, path.join(common, 'worktrees'))) {
+    await removeCopy(t)
+    throw plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
+  }
+  if (includes) await copyIncluded(top, folder).catch(() => 0)
+  const sub = path.join(folder, path.relative(top, real(cwd)))
+  t.cwd = fs.existsSync(sub) && inside(sub, folder) ? sub : folder
+  return t
+}
+// Its .git file as it was made (a worker rewriting it is set aside).
+const unchanged = (t) => {
+  try { return fs.lstatSync(path.join(t.folder, '.git')).isFile() && fs.readFileSync(path.join(t.folder, '.git'), 'utf8') === t.dotgit } catch { return false }
+}
+// The copy, its worktree entry and its branch, gone: by its record, never by its .git file.
+async function removeCopy(t) {
+  if (!t) return
+  const root = (() => { try { return fs.realpathSync(TREES) } catch { return path.resolve(TREES) } })()
+  if (t.folder && inside(t.folder, root)) await fs.promises.rm(t.folder, { recursive: true, force: true }).catch(() => {})
+  if (t.admin && t.common && inside(t.admin, path.join(t.common, 'worktrees'))) await fs.promises.rm(t.admin, { recursive: true, force: true }).catch(() => {})
+  if (t.branch?.startsWith('bridge-subagent/') && t.common && fs.existsSync(t.common)) await git(t.common, ['--git-dir=.', 'branch', '-D', t.branch])
+  const record = t.record || (t.folder ? `${t.folder}.json` : null)
+  if (record && inside(record, root)) fs.rmSync(record, { force: true })
+}
+// At start: the copies left from before (a run is kept in memory only, so none is in use).
+export async function sweep() {
+  let names = []
+  try { names = await fs.promises.readdir(TREES) } catch { return 0 }
+  const root = fs.realpathSync(TREES)
+  let n = 0
+  for (const f of names.filter((x) => /^ms-[\w-]+\.json$/.test(x))) {
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'))
+      const id = f.slice(0, -5)
+      // (Only what the record says of itself: its own folder, entry and branch.)
+      if (r.folder !== path.join(root, id) || r.branch !== `bridge-subagent/${id}`) { fs.rmSync(path.join(root, f), { force: true }); continue }
+      await removeCopy({ ...r, record: path.join(root, f) })
+      n++
+    } catch { fs.rmSync(path.join(root, f), { force: true }) }
+  }
+  for (const d of await fs.promises.readdir(root).catch(() => [])) if (/^ms-[\w-]+$/.test(d)) await fs.promises.rm(path.join(root, d), { recursive: true, force: true }).catch(() => {})
+  return n
+}
+
+// What the worker made, as a commit on its branch from where it started (built with an index of its
+// own, nothing of the copy run); null when it changed nothing.
+async function commitOf(t, role) {
+  const idx = tmpFile('index')
+  try {
+    const env = { GIT_INDEX_FILE: idx }
+    if (!(await gitIn(t, ['read-tree', t.base], { env })).ok) throw plain("Git couldn't read what the subagent changed.", 'git')
+    if (!(await gitIn(t, ['add', '-A', '--', '.'], { env, timeout: 120_000 })).ok) throw plain("Git couldn't read what the subagent changed.", 'git')
+    const tree = (await gitIn(t, ['write-tree'], { env })).out.trim()
+    if (!tree) throw plain("Git couldn't read what the subagent changed.", 'git')
+    if (tree === (await gitIn(t, ['rev-parse', `${t.base}^{tree}`])).out.trim()) return null
+    const c = await gitIn(t, ['commit-tree', tree, '-p', t.base, '-m', `Subagent: ${role}`], { env: IDENT })
+    if (!c.ok) throw plain("Git couldn't keep what the subagent changed.", 'git')
+    return c.out.trim()
+  } finally {
+    fs.rmSync(idx, { force: true })
+  }
+}
+
+// Links it adds or changes that point out of the repository, and repositories put inside it: never
+// applied.
+async function outsideLinks(t, commit) {
+  const raw = await gitIn(t, ['diff', '--raw', '-z', '--no-abbrev', '--no-renames', t.base, commit])
+  const parts = raw.out.split('\0')
+  const bad = []
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const m = /^:\d+ (\d+) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/.exec(parts[i])
+    const file = parts[i + 1]
+    if (!m || m[3] === 'D') continue
+    if (m[1] === '160000') { bad.push(file); continue }
+    if (m[1] !== '120000') continue
+    const to = (await gitIn(t, ['cat-file', 'blob', m[2]])).out
+    const at = path.posix.normalize(path.posix.join(path.posix.dirname(file), to.replace(/\\/g, '/')))
+    if (!to || path.posix.isAbsolute(to) || /^[A-Za-z]:/.test(to) || at === '..' || at.startsWith('../')) bad.push(file)
+  }
+  return bad
+}
+
+// Whether it still fits your folder: git merge-tree against your folder as it is now, from where it
+// started (nothing touched). { clean, files }; clean with checked false where git can't tell (before
+// 2.40), and git apply --check is all there is.
+async function overlap(run) {
+  const t = run.tree
+  const head = await snapshot(t.top).catch(() => null)
+  if (!head) return { clean: true, checked: false, files: [] }
+  const r = await git(t.top, ['merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${t.base}`, head, run.commit])
+  if (r.code === 0) return { clean: true, checked: true, files: [] }
+  if (r.code === 1) return { clean: false, checked: true, files: r.out.split('\n').slice(1).map((l) => l.trim()).filter(Boolean).slice(0, 20) }
+  return { clean: true, checked: false, files: [] }
+}
+
+// ---------- Processes ----------
+
+// A process group's end: Stop, a timeout, the pane closed, and what a finished one left behind.
+function killGroup(proc, signal = 'SIGTERM') {
+  if (!proc?.pid) return
+  if (IS_WIN) {
+    if (proc.exitCode === null) execFile('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {})
+    return
+  }
+  try { process.kill(-proc.pid, signal) } catch { /* gone */ }
+}
+function stopProc(id) {
+  const proc = procs.get(id)
+  if (!proc) return
+  killGroup(proc, 'SIGTERM')
+  setTimeout(() => killGroup(proc, 'SIGKILL'), 1500).unref?.()
+}
+// A program in a process group of its own (POSIX; execFile can't start one), its output kept up to
+// maxBuffer. Once it has exited, what it left running in its group goes too (a check's background
+// job, a worker's shell), which also lets its output end. done(err, stdout, stderr).
+function spawnGroup(file, args, { cwd, env, maxBuffer }, done) {
+  const proc = spawn(file, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const out = []
+  const err = []
+  let size = 0
+  let over = false
+  let ended = false
+  const take = (into) => (d) => {
+    size += d.length
+    if (size <= maxBuffer) into.push(d)
+    else if (!over) { over = true; killGroup(proc, 'SIGKILL') }
+  }
+  const finish = (e) => { if (!ended) { ended = true; done(e, Buffer.concat(out).toString(), Buffer.concat(err).toString()) } }
+  proc.stdout.on('data', take(out))
+  proc.stderr.on('data', take(err))
+  proc.on('error', (e) => finish(e))
+  proc.on('exit', () => killGroup(proc, 'SIGKILL'))
+  proc.on('close', (code, signal) => finish(code === 0 && !over ? null : Object.assign(new Error(over ? 'Its output was too long' : `Exited with ${code ?? signal}`), { code: typeof code === 'number' ? code : null, signal, killed: !!signal })))
+  return proc
+}
+// Run a program in a group of its own: { err, stdout, stderr, timedOut }.
+function runGroup(id, file, args, { cwd, env, timeoutMs, maxBuffer = 16 * 1024 * 1024 }) {
+  return new Promise((resolve) => {
+    let timedOut = false
+    let proc = null
+    const timer = setTimeout(() => { timedOut = true; stopProc(id) }, timeoutMs)
+    const done = (err, stdout, stderr) => {
+      clearTimeout(timer)
+      procs.delete(id)
+      resolve({ err, stdout: String(stdout || ''), stderr: String(stderr || ''), timedOut })
+    }
+    try {
+      proc = IS_WIN ? launchCli(file, args, { cwd, env, maxBuffer, windowsHide: true }, done) : spawnGroup(file, args, { cwd, env, maxBuffer }, done)
+    } catch (e) {
+      clearTimeout(timer)
+      return resolve({ err: e, stdout: '', stderr: '', timedOut: false })
+    }
+    procs.set(id, proc)
+    proc.stdin?.on('error', () => {})
+    proc.stdin?.end()
   })
-})
+}
+// Bridge AI quitting: no worker or check outlives it.
+process.once('exit', () => { for (const p of procs.values()) killGroup(p, 'SIGKILL') })
+
+// ---------- A worker's run ----------
 
 function parseWorkerOutput(kind, stdout, fromFile) {
   const out = String(stdout || '')
@@ -329,25 +622,6 @@ function parseWorkerOutput(kind, stdout, fromFile) {
     const usage = turns.length ? { in: add('input_tokens'), out: add('output_tokens'), cached: add('cached_input_tokens'), written: 0, model: null } : null
     return { text: fromFile ?? (events.length ? said.at(-1) || '' : out), usage, model: null }
   }
-  if (kind === 'agy') {
-    let j = null
-    try {
-      const start = out.indexOf('{'), end = out.lastIndexOf('}')
-      if (start >= 0 && end > start) j = JSON.parse(out.slice(start, end + 1))
-    } catch { /* plain text */ }
-    if (!j || typeof j.response !== 'string') return { text: fromFile ?? out, usage: null, model: null }
-    const u = j.usage || {}
-    const cached = Number(u.cache_read_tokens) || 0
-    const hasUsage = u.input_tokens != null || u.output_tokens != null || u.total_tokens != null
-    const usage = hasUsage ? {
-      in: (Number(u.input_tokens) || 0) + cached,
-      out: (Number(u.output_tokens) || 0) + (Number(u.thinking_tokens) || 0),
-      cached,
-      written: 0,
-      model: null,
-    } : null
-    return { text: j.response, usage, model: j.model || null }
-  }
   return { text: fromFile ?? out, usage: null, model: null }
 }
 
@@ -372,364 +646,387 @@ function workerPromptWithGuardrails(prompt, { role, mode, verifyCommand }) {
     `Role: ${role}`,
     mode === 'readonly'
       ? 'Mode: READ-ONLY. Do not modify files. Return a concise, concrete, high-signal technical response with exact file paths and line numbers.'
-      : 'Mode: ISOLATED WORKTREE. Make only the scoped changes required for this subtask. Keep code clean, idiomatic, and well-tested. Do not touch unrelated files or git remotes.',
-    verifyCommand ? `Verification check to pass: ${verifyCommand}` : null,
+      : 'Mode: ISOLATED WORKTREE. Make only the scoped changes required for this subtask. Keep code clean, idiomatic, and well-tested. Do not touch unrelated files or git remotes. You cannot run commands here.',
+    verifyCommand ? `After you finish, this check will be run on your changes (once the person allows it): ${verifyCommand}` : null,
     'In your final response, summarize: (1) what you did, (2) files touched or inspected, and (3) any edge cases or follow-ups the orchestrator should review.',
   ].filter(Boolean).join('\n')
   return `${rules}\n\nTask:\n${prompt}`
 }
 
-async function execWorkerOnce({ id, kind, bin, prompt, model, mode, cwd, extraEnv, timeoutMs }) {
-  const outFile = kind === 'codex' ? path.join(os.tmpdir(), `bridge-sub-${id}.txt`) : null
-  const args = WORKER_CLI[kind](prompt, model || null, mode, outFile)
-  const cleanEnv = agentEnv(undefined, { ...providerEnv(), ...extraEnv })
-  // Strip parent subagent env so workers never recursively spawn subagents.
-  delete cleanEnv.BRIDGE_SUBAGENT_CONFIG
-  delete cleanEnv.BRIDGE_PANE
+// A worker's message, for the tray: its first line, no paths.
+const said = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean)?.replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/:'"]+){2,}[\\/]?/g, '…').slice(0, 200) || ''
 
-  return new Promise((resolve, reject) => {
-    const proc = launchCli(bin, args, { cwd, env: cleanEnv, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-      const state = activeProcs.get(id)
-      if (state) state.proc = null
-      let fromFile = null
-      if (outFile) {
-        try { fromFile = fs.readFileSync(outFile, 'utf8') } catch { /* not written */ }
-        fs.rmSync(outFile, { force: true })
-      }
-      if (state?.aborted) {
-        return reject(Object.assign(new Error('Subagent stopped'), { code: 'aborted' }))
-      }
-      const parsed = parseWorkerOutput(kind, stdout, fromFile)
-      const text = String(parsed.text || '').trim()
-      if (isLimit(text) || isLimit(stderr)) {
-        return reject(Object.assign(new Error(`${adapter(kind).label} hit its usage limit`), { code: 'limit', said: (text || String(stderr || '')).slice(0, 200) }))
-      }
-      if (err) {
-        const detail = String(stderr || text || err.message || 'Worker failed').trim().slice(0, 600)
-        return reject(Object.assign(new Error(detail), { code: err.killed ? 'timeout' : 'exit' }))
-      }
-      resolve({ text: text || '(no output)', usage: parsed.usage, model: parsed.model })
-    })
-    const state = activeProcs.get(id)
-    if (state) state.proc = proc
-    proc.stdin?.end()
-  })
+async function execWorkerOnce(run, { bin, prompt, model, cwd, extraEnv, timeoutMs }) {
+  const kind = run.provider
+  const outFile = kind === 'codex' ? tmpFile(`codex-${run.id}`) : null
+  const args = WORKERS[kind][run.mode](prompt, model || null, outFile)
+  const env = agentEnv(await loginPath(), { ...providerEnv(), ...extraEnv })
+  const r = await runGroup(run.id, bin, args, { cwd, env, timeoutMs })
+  let fromFile = null
+  if (outFile) {
+    try { fromFile = fs.readFileSync(outFile, 'utf8') } catch { /* not written */ }
+    fs.rmSync(outFile, { force: true })
+  }
+  if (run.aborted) throw plain('Stopped.', 'aborted')
+  const parsed = parseWorkerOutput(kind, r.stdout, fromFile)
+  const text = String(parsed.text || '').trim()
+  if (isLimit(text) || isLimit(r.stderr)) throw Object.assign(plain(`${adapter(kind).label} is at its usage limit.`, 'limit'), { said: (text || r.stderr).slice(0, 200) })
+  if (r.timedOut) throw plain(`${adapter(kind).label} took longer than ${howLong(timeoutMs)}, so it was stopped.`, 'timeout')
+  if (r.err) {
+    const why = said(r.stderr) || said(text)
+    throw Object.assign(plain(why ? `${adapter(kind).label} stopped with an error: ${why}` : `${adapter(kind).label} stopped with an error.`, 'exit'), { detail: String(r.stderr || text || '').trim().slice(0, 600) })
+  }
+  return { text: text || '(no output)', usage: parsed.usage, model: parsed.model }
 }
 
-async function runWorkerWithFailover(opts) {
-  const { kind, account } = opts
-  aiConsent.needAgent(kind, 'subagents')
-  const ids = account
-    ? [account]
-    : accounts.supports(kind)
-      ? accounts.forRun(kind)
-      : [null]
+// The pane's own account for a worker of its own kind; else the one new agents start on, then the
+// next with room at a limit.
+async function runWorker(run, opts) {
+  aiConsent.needAgent(run.provider, 'subagent')
+  const ids = opts.account ? [opts.account] : accounts.supports(run.provider) ? accounts.forRun(run.provider) : [null]
   let lastErr = null
   for (const acctId of ids) {
     try {
-      return await execWorkerOnce({ ...opts, extraEnv: acctId ? accounts.envFor(kind, acctId) : {} })
+      return await execWorkerOnce(run, { ...opts, extraEnv: acctId ? accounts.envFor(run.provider, acctId) : {} })
     } catch (e) {
       if (e.code !== 'limit') throw e
       lastErr = e
     }
   }
-  throw lastErr || new Error(`${adapter(kind).label} is at its usage limit`)
+  throw lastErr || plain(`${adapter(run.provider).label} is at its usage limit.`, 'limit')
 }
 
-// ---------- Core Actions ----------
-
-export async function runSubagent(paneId, input = {}, { cwdOverride = null } = {}) {
-  const agent = cwdOverride ? { paneId, cwd: cwdOverride } : await findAgentFn(String(paneId)).catch(() => null)
-  if (!agent?.cwd) throw new Error('Parent agent session was not found.')
-
-  const configured = getWorkers(paneId)
-  const rawKind = typeof input.kind === 'string' ? input.kind.trim().toLowerCase() : ''
-  const pickedCfg = rawKind
-    ? configured.find((w) => w.kind === rawKind)
-    : configured[0] || null
-  const kind = rawKind || pickedCfg?.kind || ''
-  if (!kind || !WORKER_CLI[kind]) {
-    const names = configured.map((w) => w.kind).join(', ')
-    throw new Error(names ? `Unknown worker provider "${rawKind}". Enabled providers: ${names}.` : 'Specify a valid worker provider (e.g. claude, codex, agy, gemini).')
-  }
-
-  const have = await installed()
-  const found = have.find((a) => a.kind === kind)
-  if (!found) throw new Error(`${adapter(kind).label} is not installed on this computer.`)
-
+// Which of the person's workers a call means: by kind and model, only from the lineup.
+function pickWorker(lineup, input) {
+  const names = lineup.map((w) => (w.model ? `${w.kind} (${w.model})` : w.kind)).join(', ')
+  const kind = typeof input.kind === 'string' ? input.kind.trim().toLowerCase() : ''
+  const ofKind = kind ? lineup.filter((w) => w.kind === kind) : lineup
+  if (!ofKind.length) throw plain(`"${kind.slice(0, 40)}" isn't one of the workers the person picked for this session. You can use: ${names}.`, 'notPicked', 403)
   const rawModel = typeof input.model === 'string' ? input.model.trim() : ''
-  const model = rawModel && rawModel !== 'default'
-    ? (VALID_MODEL.test(rawModel) ? rawModel : (() => { throw new Error('Invalid model name.') })())
-    : (pickedCfg?.model || '')
-  const role = String(input.role || `${adapter(kind).label} subtask`).trim().slice(0, 80)
-  const prompt = String(input.prompt || '').trim().slice(0, 32_000)
-  if (!prompt) throw new Error('Subagent prompt is required.')
+  if (!rawModel || rawModel === 'default') return ofKind[0]
+  if (!VALID_MODEL.test(rawModel)) throw plain('That model name isn\'t one a worker takes.', 'badModel', 400)
+  const w = ofKind.find((x) => x.model === rawModel)
+  if (!w) throw plain(`The person picked ${ofKind.map((x) => `${x.kind} on ${x.model || 'its default model'}`).join(', ')} for this session, not ${rawModel}. You can use: ${names}.`, 'notPicked', 403)
+  return w
+}
 
+export async function runSubagent(paneId, input = {}) {
+  const agent = await findAgentFn(String(paneId)).catch(() => null)
+  if (!agent?.cwd) throw plain('This session was not found in Bridge AI.', 'notFound', 404)
+  const lineup = getWorkers(paneId)
+  if (!lineup.length) throw plain('Subagents are off for this session. The person turns them on in its Subagents menu.', 'off', 403)
+  const w = pickWorker(lineup, input || {})
+  const kind = w.kind
+  const label = adapter(kind).label
   const mode = input.mode === 'worktree' ? 'worktree' : 'readonly'
-  const verifyCommand = typeof input.verifyCommand === 'string' ? input.verifyCommand.trim().slice(0, 500) : ''
-  const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(30_000, Number(input.timeoutSeconds || 0) * 1000 || DEFAULT_TIMEOUT_MS))
-  const background = !!input.background
-
-  const map = paneRuns(paneId)
-  const activeCount = [...map.values()].filter((r) => r.status === 'running').length
-  if (activeCount >= MAX_CONCURRENT) {
-    throw new Error(`Already running ${MAX_CONCURRENT} subagents for this session. Wait for one to finish before starting another.`)
+  if (!WORKERS[kind][mode]) {
+    const can = lineup.filter((x) => WORKERS[x.kind][mode]).map((x) => x.kind)
+    throw plain(`${label} can't work ${MODE_NAME[mode]}: it has no mode that holds it to that.${can.length ? ` Use ${[...new Set(can)].join(' or ')} for that.` : ''}`, 'mode', 400)
   }
+  const found = (await installed()).find((a) => a.kind === kind)
+  if (!found) throw plain(`${label} isn't installed on this computer any more.`, 'notInstalled', 400)
+  const role = String(input.role || `${label} subtask`).replace(/\s+/g, ' ').trim().slice(0, 80)
+  const prompt = String(input.prompt || '').trim().slice(0, 32_000)
+  if (!prompt) throw plain('Give the subagent a prompt: what it should do.', 'prompt', 400)
+  const verifyCommand = mode === 'worktree' && typeof input.verifyCommand === 'string' ? input.verifyCommand.trim().slice(0, 500) : ''
+  const timeoutMs = testTimeout() || Math.min(MAX_TIMEOUT_MS, Math.max(30_000, Number(input.timeoutSeconds || 0) * 1000 || DEFAULT_TIMEOUT_MS))
 
   const id = `ms-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`
-  const nowIso = new Date().toISOString()
+  const map = paneRuns(paneId)
+  // (Counted by what's at work, so one stopped but still ending holds its place until it has.)
+  hold(paneId, id)
   const run = {
     id,
     paneId: String(paneId),
-    parentCwd: agent.cwd,
     provider: kind,
-    providerLabel: adapter(kind).label,
-    model: model || null,
+    providerLabel: label,
+    model: w.model || null,
     role,
     mode,
     brief: prompt.slice(0, 1200),
     verifyCommand: verifyCommand || null,
     status: 'running',
-    startedAt: nowIso,
-    updatedAt: nowIso,
-    steps: [{ kind: 'text', text: mode === 'worktree' ? `Starting ${adapter(kind).label}${model ? ` (${model})` : ''} in an isolated git branch…` : `Starting ${adapter(kind).label}${model ? ` (${model})` : ''} (read-only)…`, ts: nowIso }],
+    needs: null,
+    startedAt: now(),
+    updatedAt: now(),
+    steps: [{ kind: 'text', text: mode === 'worktree' ? `Starting ${label}${w.model ? ` (${w.model})` : ''} in its own copy of your folder…` : `Starting ${label}${w.model ? ` (${w.model})` : ''}, read-only…`, ts: now() }],
     result: null,
     usage: null,
     error: null,
-    worktree: null,
-    baseSha: null,
+    detail: null,
+    tree: null,
+    commit: null,
     patch: null,
     patchPreview: null,
     quality: null,
+    check: null,
+    blocked: null,
     applied: null,
+    aborted: false,
   }
   map.set(id, run)
   trimHistory(paneId)
   notifyFleet()
 
-  const execPromise = (async () => {
-    let workCwd = agent.cwd
+  const work = (async () => {
     try {
-      if (mode === 'worktree') {
-        const tree = await worktrees.create(agent.cwd, { label: `sub-${kind}-${role.slice(0, 24)}`, noTrack: true })
-        run.worktree = { folder: tree.folder, branch: tree.branch, base: tree.base, cwd: tree.cwd }
-        const head = await gitExec(tree.folder, ['rev-parse', 'HEAD'])
-        run.baseSha = head.ok ? head.out.trim() : null
-        workCwd = tree.cwd
-        run.steps.push({ kind: 'tool', tool: 'Worktree', hint: tree.branch, ts: new Date().toISOString() })
-        run.updatedAt = new Date().toISOString()
-        notifyFleet()
-      }
-
-      const fullPrompt = workerPromptWithGuardrails(prompt, { role, mode, verifyCommand })
-      const res = await runWorkerWithFailover({
-        id,
-        kind,
+      run.tree = await makeCopy(run, agent.cwd, { includes: mode === 'worktree' })
+      if (run.aborted) throw plain('Stopped.', 'aborted')
+      note(run, { kind: 'tool', tool: mode === 'worktree' ? 'Copy' : 'Read-only copy', hint: 'Your folder as it is now' })
+      const res = await runWorker(run, {
         bin: found.path,
-        prompt: fullPrompt,
-        model,
-        mode,
-        cwd: workCwd,
-        account: pickedCfg?.account || null,
+        prompt: workerPromptWithGuardrails(prompt, { role, mode, verifyCommand }),
+        model: w.model,
+        cwd: run.tree.cwd,
+        account: w.account || (kind === agent.kind && agent.accountId ? agent.accountId : null),
         timeoutMs,
       })
-
+      if (run.aborted) throw plain('Stopped.', 'aborted')
       run.result = res.text.slice(0, 16_000)
       run.usage = res.usage || null
       if (res.model) run.model = res.model
       if (res.usage) {
-        try { usagelog.record({ id: `${kind}:${res.model || model || 'default'}`, feature: 'consult', usage: res.usage, ms: Date.now() - Date.parse(run.startedAt) }) } catch { /* non-fatal */ }
+        try { usagelog.record({ id: `${kind}:${res.model || w.model || 'default'}`, feature: 'subagent', usage: res.usage, ms: Date.now() - Date.parse(run.startedAt) }) } catch { /* not counted */ }
       }
-
-      // Quality verification gate for isolated worktree runs.
-      if (mode === 'worktree' && run.worktree) {
-        const folder = run.worktree.folder
-        // Include untracked files in git diff without losing them.
-        await gitExec(folder, ['add', '-N', '.'])
-        const baseRef = run.baseSha || 'HEAD'
-        const [statRes, numRes, diffRes] = await Promise.all([
-          gitExec(folder, ['diff', '--stat', baseRef]),
-          gitExec(folder, ['diff', '--numstat', baseRef]),
-          gitExec(folder, ['diff', '--binary', baseRef]),
-        ])
-        const { files, insertions, deletions } = parseDiffNumstat(numRes.out)
-        const patch = diffRes.ok ? diffRes.out : ''
-        const patchTruncated = Buffer.byteLength(patch, 'utf8') > MAX_PATCH_BYTES
-        run.patch = patchTruncated ? null : patch
-        run.patchPreview = patch ? patch.slice(0, PREVIEW_PATCH_CHARS) : null
-
-        let verify = null
-        if (verifyCommand) {
-          run.steps.push({ kind: 'tool', tool: 'Verify', hint: verifyCommand.slice(0, 120), ts: new Date().toISOString() })
-          run.updatedAt = new Date().toISOString()
-          notifyFleet()
-          verify = await runVerifyCommand(workCwd, verifyCommand)
-        }
-
-        const warnings = []
-        if (files.length === 0) warnings.push('Worker completed without changing any files.')
-        if (patchTruncated) warnings.push('Diff exceeded 256 KB; inspect the worktree branch directly before merging.')
-        if (verify && !verify.ok) warnings.push(`Verification command failed with exit code ${verify.exitCode}.`)
-
-        run.quality = {
-          status: verify && !verify.ok ? 'failed' : files.length === 0 ? 'empty' : verify?.ok ? 'verified' : 'ready',
-          filesChanged: files,
-          insertions,
-          deletions,
-          diffStat: statRes.out.trim().slice(0, 2000),
-          verifyCommand: verify?.command || null,
-          verifyOk: verify ? verify.ok : null,
-          verifyExitCode: verify ? verify.exitCode : null,
-          verifyOutput: verify ? verify.output : null,
-          warnings,
-        }
-        // If no files changed, clean up empty worktree right away.
-        if (files.length === 0) {
-          await worktrees.tidy(folder).catch(() => {})
-          run.worktree = null
-        }
-      } else {
-        run.quality = {
-          status: 'verified',
-          filesChanged: [],
-          insertions: 0,
-          deletions: 0,
-          diffStat: '',
-          verifyCommand: null,
-          verifyOk: true,
-          verifyExitCode: 0,
-          verifyOutput: null,
-          warnings: [],
-        }
+      if (mode === 'readonly') {
+        await removeCopy(run.tree)
+        run.tree = null
+        return settle(run, 'done', 'Answered, read-only.')
       }
-
-      run.status = run.quality?.status === 'failed' ? 'failed' : 'done'
-      run.steps.push({
-        kind: 'text',
-        text: run.quality?.status === 'failed'
-          ? `Finished with verification failure (${run.quality.filesChanged.length} files changed).`
-          : mode === 'worktree'
-            ? `Finished: ${run.quality.filesChanged.length} files (+${run.quality.insertions} -${run.quality.deletions})${run.quality.verifyOk === true ? ' · verified' : ''}.`
-            : 'Completed read-only review.',
-        ts: new Date().toISOString(),
-      })
-      run.updatedAt = new Date().toISOString()
-      notifyFleet()
-      return formatPacket(run)
+      await collect(run)
+      if (run.aborted) throw plain('Stopped.', 'aborted')
+      if (!run.commit) {
+        await removeCopy(run.tree)
+        run.tree = null
+        return settle(run, 'done', 'Finished without changing any files.')
+      }
+      if (!verifyCommand) return settle(run, 'done', `Finished: ${changedLine(run)}. No check was given.`)
+      run.check = { command: verifyCommand, state: 'waiting', exitCode: null, output: null }
+      // (On Full access it runs now, in the place this run holds; else it waits for a person.)
+      if (levelOf(await findAgentFn(String(paneId)).catch(() => agent)) === 'full') return await verify(run)
+      if (run.aborted) throw plain('Stopped.', 'aborted')
+      run.status = 'waiting'
+      run.needs = 'verify'
+      note(run, { kind: 'text', text: `Finished: ${changedLine(run)}. Its check waits for your OK.` })
+      return packet(run)
     } catch (e) {
-      run.status = e.code === 'aborted' ? 'stopped' : 'failed'
-      run.error = e.message || String(e)
-      run.steps.push({ kind: 'text', text: `Error: ${run.error.slice(0, 240)}`, ts: new Date().toISOString() })
-      run.updatedAt = new Date().toISOString()
-      if (run.worktree?.folder) {
-        await worktrees.tidy(run.worktree.folder).catch(() => {})
-        run.worktree = null
-      }
-      notifyFleet()
-      return formatPacket(run)
+      return failed(run, e)
     } finally {
-      activeProcs.delete(id)
+      holding.delete(id)
     }
   })()
-
-  activeProcs.set(id, { proc: null, aborted: false, promise: execPromise })
-
-  if (background) {
+  run.work = work
+  if (input.background) {
     return {
       id,
       status: 'running',
       provider: kind,
-      providerLabel: run.providerLabel,
+      providerLabel: label,
       model: run.model,
       role,
       mode,
-      message: `Subagent "${role}" started in background on ${run.providerLabel}${run.model ? ` (${run.model})` : ''}. Call get_subagent with id="${id}" and wait=true to review its output.`,
+      message: `Subagent "${role}" started in the background on ${label}${run.model ? ` (${run.model})` : ''}. Call get_subagent with id="${id}" and wait=true for its result.`,
     }
   }
-  return execPromise
+  return work
+}
+
+// A run's end, unless it was stopped meanwhile (Stop's word stands).
+function settle(run, status, text) {
+  if (run.aborted) return failed(run, plain('Stopped.', 'aborted'))
+  run.status = status
+  note(run, { kind: 'text', text })
+  return packet(run)
+}
+const filesSaid = (n) => `${n} file${n === 1 ? '' : 's'}`
+const changedLine = (run) => `${filesSaid(run.quality?.filesChanged?.length || 0)} (+${run.quality?.insertions || 0} -${run.quality?.deletions || 0})`
+
+// What a worker changed, from its copy: the commit, the diff, and whether it can be applied at all.
+async function collect(run) {
+  const t = run.tree
+  if (!unchanged(t)) {
+    run.blocked = 'The subagent changed its copy\'s own git settings, so its work was set aside.'
+    throw plain(run.blocked, 'tampered')
+  }
+  run.commit = await commitOf(t, run.role)
+  if (!run.commit) { run.quality = { filesChanged: [], insertions: 0, deletions: 0, diffStat: '', warnings: [] }; return }
+  const range = [t.base, run.commit]
+  const NO_PROG = ['--no-ext-diff', '--no-textconv', '--no-color']
+  const [statRes, numRes, diffRes] = await Promise.all([
+    gitIn(t, ['diff', ...NO_PROG, '--stat', ...range]),
+    gitIn(t, ['diff', ...NO_PROG, '--numstat', ...range]),
+    gitIn(t, ['diff', ...NO_PROG, '--binary', ...range]),
+  ])
+  const { files, insertions, deletions } = parseDiffNumstat(numRes.out)
+  const patch = diffRes.ok ? diffRes.out : ''
+  const big = Buffer.byteLength(patch, 'utf8') > MAX_PATCH_BYTES
+  run.patch = big ? null : patch
+  run.patchPreview = patch ? patch.slice(0, PREVIEW_PATCH_CHARS) : null
+  const warnings = []
+  if (big) warnings.push('Its changes are over 256 KB, too large to apply from here.')
+  const links = await outsideLinks(t, run.commit)
+  if (links.length) run.blocked = `It adds a link to somewhere outside your project (${links.slice(0, 3).join(', ')}), so it can't be applied.`
+  else if (big) run.blocked = 'Its changes are over 256 KB, too large to apply from here.'
+  run.quality = { filesChanged: files, insertions, deletions, diffStat: statRes.out.trim().slice(0, 2000), warnings }
+}
+
+async function failed(run, e) {
+  if (run.aborted || e.code === 'aborted') {
+    run.status = 'stopped'
+    run.needs = null
+    if (!run.steps.some((s) => s.text === 'Stopped.')) run.steps.push({ kind: 'text', text: 'Stopped.', ts: now() })
+  } else {
+    run.status = 'failed'
+    run.needs = null
+    run.error = e.message || String(e)
+    run.detail = e.detail || null
+    if (!['notFound', 'off', 'notPicked', 'mode', 'limit', 'timeout', 'exit', 'tampered', 'noRepo', 'noCommit', 'copy', 'git'].includes(e.code)) console.log(`Subagent ${run.id}: ${e.stack || e.message}`)
+    run.steps.push({ kind: 'text', text: `Error: ${run.error.slice(0, 240)}`, ts: now() })
+  }
+  if (run.tree) { await removeCopy(run.tree); run.tree = null }
+  note(run)
+  return packet(run)
+}
+
+// The check, in the copy (its cwd, the agents' environment, a group of its own): after a person's
+// OK, or by itself on Full access. Its caller holds its place (hold).
+async function verify(run) {
+  try {
+    run.status = 'running'
+    run.needs = null
+    run.check = { ...run.check, state: 'running' }
+    note(run, { kind: 'tool', tool: 'Check', hint: run.check.command })
+    const shell = IS_WIN ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh'
+    const args = IS_WIN ? ['/d', '/s', '/c', run.check.command] : ['-c', run.check.command]
+    const timeoutMs = testTimeout() || VERIFY_TIMEOUT_MS
+    const r = await runGroup(run.id, shell, args, { cwd: run.tree.cwd, env: agentEnv(await loginPath(), { CI: '1' }), timeoutMs, maxBuffer: 4 * 1024 * 1024 })
+    if (run.aborted) throw plain('Stopped.', 'aborted')
+    const exitCode = r.err ? (typeof r.err.code === 'number' ? r.err.code : 1) : 0
+    const output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim().slice(-6000)
+    run.check = { ...run.check, state: r.timedOut ? 'timeout' : r.err ? 'failed' : 'passed', exitCode, output }
+    run.status = r.err ? 'failed' : 'done'
+    note(run, { kind: 'text', text: r.timedOut ? `Your check took longer than ${howLong(timeoutMs)}, so it was stopped.` : r.err ? `Your check failed (exit code ${exitCode}).` : 'Your check passed.' })
+    return packet(run)
+  } catch (e) {
+    return failed(run, e)
+  } finally {
+    holding.delete(run.id)
+  }
+}
+
+// A person's answer on the Subagents card: run the check (ok) or skip it.
+export async function answerCheck(paneId, id, { ok }) {
+  const run = findRun(paneId, id)
+  if (run.needs !== 'verify' || run.status !== 'waiting') throw plain('This check isn\'t waiting for an answer any more.', 'stale', 409)
+  if (!ok) {
+    run.check = { ...run.check, state: 'skipped' }
+    run.needs = null
+    run.status = 'done'
+    note(run, { kind: 'text', text: 'You skipped its check.' })
+    return { id: run.id, check: 'skipped', message: 'Check skipped.' }
+  }
+  if (!run.tree || !unchanged(run.tree)) throw plain('Its copy of the folder is gone, so the check can\'t run.', 'gone', 409)
+  hold(paneId, run.id) // (room for it now, or the person is told why not)
+  run.work = verify(run)
+  return { id: run.id, check: 'running', message: 'Running its check.' }
 }
 
 export async function getSubagent(paneId, id, { wait = false } = {}) {
-  const run = paneRuns(paneId).get(String(id || ''))
-  if (!run) throw new Error(`Subagent "${id}" not found for this session.`)
-  if (wait && run.status === 'running') {
-    const active = activeProcs.get(run.id)
-    if (active?.promise) await active.promise
+  const run = findRun(paneId, id)
+  if (wait) {
+    const until = Date.now() + PERSON_WAIT_MS
+    while (run.status === 'running' || (run.status === 'waiting' && Date.now() < until)) {
+      await changed(run, run.status === 'waiting' ? Math.max(0, until - Date.now()) : 0)
+    }
   }
-  return formatPacket(run)
+  return packet(run)
 }
 
-export async function applySubagent(paneId, id, { discard = false } = {}) {
-  const run = paneRuns(paneId).get(String(id || ''))
-  if (!run) throw new Error(`Subagent "${id}" not found for this session.`)
-  if (run.status === 'running') throw new Error('Wait for the subagent to finish before applying or discarding its changes.')
-  if (run.mode !== 'worktree') throw new Error('Read-only subagents have no file changes to apply.')
+// Apply or discard. by: 'agent' (apply_subagent) or 'person' (the card, over HTTP); anyway: the
+// person chose to apply one without a passing check, or that overlaps; decline: the person said no.
+export async function applySubagent(paneId, id, { discard = false, by = 'agent', anyway = false, decline = false } = {}) {
+  const run = findRun(paneId, id)
+  if (run.status === 'running') throw plain('Wait for the subagent to finish before applying or discarding its changes.', 'running', 409)
+  if (run.status === 'stopped' && !discard) throw plain('This subagent was stopped, so it has nothing to apply.', 'stopped', 409)
+  if (run.mode !== 'worktree') throw plain('A read-only subagent has no changes to apply.', 'readonly', 400)
   if (run.applied) return { id: run.id, applied: run.applied, message: `Already ${run.applied}.` }
-
   if (discard) {
-    if (run.worktree?.folder) {
-      await worktrees.tidy(run.worktree.folder).catch(() => {})
-      run.worktree = null
-    }
+    if (run.tree) { await removeCopy(run.tree); run.tree = null }
     run.applied = 'discarded'
-    run.updatedAt = new Date().toISOString()
-    notifyFleet()
-    return { id: run.id, applied: 'discarded', message: 'Discarded subagent worktree changes.' }
+    run.needs = null
+    if (run.status === 'waiting') run.status = 'done'
+    note(run, { kind: 'text', text: 'Its changes were discarded.' })
+    return { id: run.id, applied: 'discarded', message: 'Discarded its changes.' }
   }
-
-  if (!run.patch || !run.patch.trim()) {
-    throw new Error(run.worktree?.folder
-      ? `No patch available to auto-apply (worktree kept at ${run.worktree.folder} on branch ${run.worktree.branch}).`
-      : 'This subagent made no file changes to apply.')
+  if (decline) {
+    if (run.needs !== 'apply') throw plain('Nothing is waiting for your OK here.', 'stale', 409)
+    run.needs = null
+    run.declined = true
+    run.status = run.check?.state === 'failed' ? 'failed' : 'done'
+    note(run, { kind: 'text', text: 'You chose not to apply its changes.' })
+    return { id: run.id, applied: null, declined: true, message: 'Not applied.' }
   }
-
-  // Verify the patch applies cleanly before mutating the parent working directory.
-  const check = await gitExec(run.parentCwd, ['apply', '--check', '--3way'], run.patch)
+  if (!run.commit || !run.patch?.trim()) throw plain(run.blocked || 'This subagent made no changes to apply.', 'empty', 409)
+  if (run.blocked) throw plain(run.blocked, 'blocked', 409)
+  if (!run.tree) throw plain('Its copy of the folder is gone, so there is nothing to apply.', 'gone', 409)
+  const passed = run.check?.state === 'passed'
+  const agent = by === 'agent' ? await findAgentFn(String(paneId)).catch(() => null) : null
+  const asks = by === 'agent' && (levelOf(agent) === 'ask' || !passed)
+  const fit = asks ? { clean: true, files: [] } : await overlap(run)
+  if (by === 'agent') {
+    const why = levelOf(agent) === 'ask' ? 'ask'
+      : !passed ? (run.check ? 'check' : 'nocheck')
+        : !fit.clean ? 'overlap' : null
+    if (why) {
+      run.needs = 'apply'
+      run.applyWhy = why
+      run.status = 'waiting'
+      note(run, { kind: 'text', text: 'Applying waits for your OK.' })
+      return { id: run.id, applied: null, waiting: true, message: `Waiting for the person's OK on the Subagents card${why === 'ask' ? '' : why === 'overlap' ? ': its changes overlap what changed in the folder since it started' : why === 'check' ? ': its check did not pass' : ': it has no passing check'}. Call get_subagent with wait=true to hear when they answer.` }
+    }
+  } else if ((!passed || !fit.clean) && !anyway) {
+    throw plain(!fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
+  }
+  const check = await git(run.tree.top, ['apply', '--check'], { input: run.patch })
   if (!check.ok) {
-    throw new Error(`Patch does not apply cleanly to ${run.parentCwd}: ${check.err || 'merge conflict'}. Inspect worktree at ${run.worktree?.folder || 'branch'}.`)
+    console.log(`Subagent ${run.id}: git apply --check: ${check.err}`)
+    run.blocked = `Lines it changes were changed in your folder since it started${fit.files.length ? ` (${fit.files.slice(0, 3).join(', ')})` : ''}, so it can't be applied. Discard it, or ask for it again.`
+    run.needs = null
+    if (run.status === 'waiting') run.status = 'done'
+    note(run, { kind: 'text', text: 'It no longer fits your folder.' })
+    throw plain(run.blocked, 'conflict', 409)
   }
-  const applied = await gitExec(run.parentCwd, ['apply', '--3way'], run.patch)
+  const applied = await git(run.tree.top, ['apply'], { input: run.patch })
   if (!applied.ok) {
-    throw new Error(`Failed to apply patch: ${applied.err}`)
+    console.log(`Subagent ${run.id}: git apply: ${applied.err}`)
+    throw plain("Git couldn't apply its changes, so nothing in your folder changed.", 'apply', 409)
   }
-  if (run.worktree?.folder) {
-    await worktrees.tidy(run.worktree.folder).catch(() => {})
-    run.worktree = null
-  }
+  await removeCopy(run.tree)
+  run.tree = null
   run.applied = 'applied'
-  run.steps.push({ kind: 'text', text: `Applied ${run.quality?.filesChanged?.length || 0} changed file(s) to workspace.`, ts: new Date().toISOString() })
-  run.updatedAt = new Date().toISOString()
-  notifyFleet()
-  return {
-    id: run.id,
-    applied: 'applied',
-    filesChanged: run.quality?.filesChanged || [],
-    message: `Applied ${run.quality?.filesChanged?.length || 0} file(s) cleanly and cleaned up temporary worktree.`,
-  }
+  run.needs = null
+  if (run.status === 'waiting') run.status = run.check?.state === 'failed' ? 'failed' : 'done'
+  note(run, { kind: 'text', text: `Applied ${filesSaid(run.quality?.filesChanged?.length || 0)} to your folder.` })
+  return { id: run.id, applied: 'applied', filesChanged: run.quality?.filesChanged || [], message: `Applied ${filesSaid(run.quality?.filesChanged?.length || 0)}.` }
 }
 
 export async function cancelSubagent(paneId, id) {
-  const run = paneRuns(paneId).get(String(id || ''))
-  if (!run) throw new Error(`Subagent "${id}" not found for this session.`)
-  const active = activeProcs.get(run.id)
-  if (active) {
-    active.aborted = true
-    try { active.proc?.kill('SIGTERM') } catch { /* already exited */ }
-    setTimeout(() => { try { active.proc?.kill('SIGKILL') } catch { /* gone */ } }, 1500).unref?.()
-  }
-  if (run.status === 'running') {
+  const run = findRun(paneId, id)
+  if (run.status !== 'running' && run.status !== 'waiting') return { id: run.id, status: run.status }
+  run.aborted = true
+  // Waiting on a person: nothing runs, its copy goes now. Else its process group is ended, and its
+  // copy goes once it has (or at its next step, between them); its place is held until then.
+  if (run.status === 'waiting') await failed(run, plain('Stopped.', 'aborted'))
+  else {
+    stopProc(run.id)
     run.status = 'stopped'
-    run.updatedAt = new Date().toISOString()
-    if (run.worktree?.folder) {
-      await worktrees.tidy(run.worktree.folder).catch(() => {})
-      run.worktree = null
-    }
-    notifyFleet()
+    note(run)
   }
-  return { id: run.id, status: run.status }
+  return { id: run.id, status: 'stopped' }
 }
 
-function formatPacket(run) {
+function packet(run) {
+  const q = run.quality
   return {
     id: run.id,
     status: run.status,
@@ -742,21 +1039,29 @@ function formatPacket(run) {
     updatedAt: run.updatedAt,
     result: run.result,
     error: run.error,
+    ...(run.detail ? { detail: run.detail } : {}),
     usage: run.usage,
-    quality: run.quality,
+    quality: q ? { ...q, check: run.check } : run.check ? { check: run.check } : null,
     patchPreview: run.patchPreview,
     applied: run.applied,
-    worktreeBranch: run.worktree?.branch || null,
+    ...(run.blocked ? { blocked: run.blocked } : {}),
+    ...(run.needs ? { waitingFor: run.needs === 'verify' ? `the person's OK to run your check: ${run.check?.command}` : "the person's OK to apply" } : {}),
+    ...(run.needs === 'verify' ? { message: 'Its changes are ready. Your check runs once the person OKs it on the Subagents card (it never runs by itself on this access level). Look at its diff meanwhile.' } : {}),
   }
 }
 
-// ---------- UI / Fleet Projections ----------
+// ---------- For the tray, the fleet and the pane's life ----------
+
+// How a person can apply it: 'apply', 'anyway' (no passing check), or null (they can't: nothing to
+// apply, or it can't be).
+const applyAs = (r) => (r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.tree || !r.commit || !r.patch?.trim() ? null : r.check?.state === 'passed' ? 'apply' : 'anyway')
 
 export function listForPane(paneId) {
   const map = runsByPane.get(String(paneId))
   if (!map || !map.size) return []
+  const active = (s) => s === 'running' || s === 'waiting'
   return [...map.values()]
-    .sort((a, b) => (a.status === 'running' ? -1 : b.status === 'running' ? 1 : Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
+    .sort((a, b) => (active(a.status) && !active(b.status) ? -1 : active(b.status) && !active(a.status) ? 1 : Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
     .map((r) => ({
       id: r.id,
       description: r.role,
@@ -767,6 +1072,8 @@ export function listForPane(paneId) {
       mode: r.mode,
       crossProvider: true,
       status: r.status,
+      needs: r.needs,
+      ...(r.needs === 'apply' ? { applyWhy: r.applyWhy || null } : {}),
       startedAt: r.startedAt,
       updatedAt: r.updatedAt,
       tools: r.quality?.filesChanged?.length || 0,
@@ -776,47 +1083,66 @@ export function listForPane(paneId) {
       error: r.error,
       usage: r.usage,
       quality: r.quality,
+      check: r.check,
+      blocked: r.blocked,
       patchPreview: r.patchPreview,
       applied: r.applied,
-      canApply: r.mode === 'worktree' && r.status !== 'running' && !r.applied && !!(r.patch && r.patch.trim()),
+      applyAs: applyAs(r),
+      canApply: !!applyAs(r),
     }))
 }
 
 export function summaryFor(paneId) {
   const items = listForPane(paneId)
   if (!items.length) return null
-  const now = Date.now()
-  const on = items.filter((i) => i.status === 'running')
-  const just = items.filter((i) => i.status !== 'running' && now - Date.parse(i.updatedAt) < 3 * 60 * 1000)
+  const at = Date.now()
+  const on = items.filter((i) => i.status === 'running' || i.status === 'waiting')
+  const just = items.filter((i) => !on.includes(i) && at - Date.parse(i.updatedAt) < 3 * 60 * 1000)
   if (!on.length && !just.length) return null
   return {
     running: on.length,
-    items: on.slice(0, 4).map((i) => ({ id: i.id, title: i.description, type: i.type, doing: i.steps.at(-1)?.text || null, since: i.startedAt })),
+    waiting: on.filter((i) => i.needs).length,
+    items: on.slice(0, 4).map((i) => ({ id: i.id, title: i.description, type: i.type, doing: i.needs ? 'Waiting for your OK' : i.steps.at(-1)?.text || null, since: i.startedAt })),
     done: just.slice(0, 3).map((i) => ({ id: i.id, title: i.description, type: i.type, status: i.status, at: i.updatedAt })),
   }
 }
 
+// A pane started again (another model, the tools connected): its runs go with it.
+export function movePane(from, to) {
+  if (!from || !to || from === to || !runsByPane.has(String(from))) return
+  const map = runsByPane.get(String(from))
+  runsByPane.delete(String(from))
+  for (const r of map.values()) r.paneId = String(to)
+  runsByPane.set(String(to), map)
+}
+
+// Panes that have closed: their runs stopped and their copies gone, their files and lineups too.
 export async function prune(livePaneIds) {
   const keep = new Set([...livePaneIds].map(String))
   const safeKeep = new Set([...livePaneIds].map(safe))
-  // Clean up stale MCP files
   const names = await fs.promises.readdir(DIR).catch(() => [])
   for (const n of names) {
     const base = n.replace(/\.agy-settings\.json$|\.mcp\.json$|\.json$/, '')
     if (base !== n && !safeKeep.has(base)) await fs.promises.rm(path.join(DIR, n), { force: true }).catch(() => {})
   }
-  // Clean up closed panes' configs and any leftover temporary worktrees
   const all = loadConfigs()
-  let changed = false
+  let gone = false
   for (const pid of Object.keys(all)) {
-    if (!keep.has(pid)) { delete all[pid]; changed = true }
+    if (!keep.has(pid)) { delete all[pid]; gone = true }
   }
-  if (changed) persistConfigs()
-  for (const [pid, map] of runsByPane) {
-    if (keep.has(pid)) continue
+  if (gone) persistConfigs()
+  for (const pane of [...keys.keys()]) if (!keep.has(pane)) keys.delete(pane)
+  await closed([...runsByPane.keys()].filter((pid) => !keep.has(pid)))
+}
+// ...now (its tab closed): stopped, its copies gone.
+export async function closed(paneIds) {
+  for (const pid of paneIds.map(String)) {
+    const map = runsByPane.get(pid)
+    if (!map) continue
     for (const r of map.values()) {
-      if (r.worktree?.folder) await worktrees.tidy(r.worktree.folder).catch(() => {})
+      if (r.status === 'running' || r.status === 'waiting') await cancelSubagent(pid, r.id).catch(() => {})
+      if (r.tree && !procs.has(r.id)) { await removeCopy(r.tree); r.tree = null }
     }
-    runsByPane.delete(pid)
+    if (![...map.values()].some((r) => procs.has(r.id))) runsByPane.delete(pid)
   }
 }

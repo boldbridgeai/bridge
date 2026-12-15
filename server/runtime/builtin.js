@@ -142,12 +142,12 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
     const tools = screenTools.flags({ kind, access, paneId })
     if (tools.length) { args = [...tools, ...args]; screen = true }
-    // Cross-provider multi-model subagent MCP server (multisubagent.js), attached when worker models are enabled.
+    // Its subagent tools (multisubagent.js), when workers are picked for it: a new key for each start.
     const workers = multiSubagent.sanitizeWorkers(subagentModels || multiSubagent.getWorkers(paneId))
     if (workers.length) {
-      multiSubagent.setWorkers(paneId, workers)
       const sFlags = multiSubagent.flags({ kind, access, paneId, workers })
       if (sFlags.length) { args = [...sFlags, ...args]; subTools = true }
+      multiSubagent.setWorkers(paneId, workers)
     }
   }
   // (A bot's run that changes files, on Windows: its terminal takes Windows' backup and restore
