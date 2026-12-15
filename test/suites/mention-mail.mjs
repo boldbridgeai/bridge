@@ -75,8 +75,9 @@ try {
     await box.waitFor({ timeout: 20000 })
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
-    const labels = await until(async () => { const x = await p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x }, 10000, 100) || []
-    ok(labels[0]?.trim() === 'Meetings' && !labels.some((l) => l.trim() === 'Mail'), 'not a Mac: "@" has Meetings and the files, and no Mail', labels)
+    const labels = (await until(async () => { const x = await p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x.some((l) => l.trim() === 'Meetings') && x }, 10000, 100) || []).map((l) => l.trim())
+    ok(labels[0] === 'launch-checklist.md' && labels.indexOf('Meetings') > labels.indexOf('notes.md') && !labels.includes('Mail'), 'not a Mac: "@" has the files first, Meetings below them, and no Mail', labels)
+    ok(JSON.stringify((await p.locator('.mention-menu .mention-scope').allInnerTexts()).map((l) => l.trim())) === '["Files","Meetings"]', 'and its tabs are Files and Meetings, no Mail', await p.locator('.mention-menu .mention-scope').allInnerTexts())
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
   } else {
