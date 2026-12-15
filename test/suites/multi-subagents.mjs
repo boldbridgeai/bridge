@@ -10,9 +10,11 @@
 //   passing check, and without one only by a person choosing to.
 //   Git: a worker pointing its copy's .git at a git folder of its own has its fsmonitor never run;
 //   its work is set aside, saying so.
-//   Kinds: only Claude Code and Codex read-only, and Claude Code, Codex and Gemini CLI in a copy;
-//   the rest aren't workers at all and say why; read-only runs in a fresh copy with Claude Code's
-//   read-only flags, sees your uncommitted changes, and leaves your folder and its index as they were.
+//   Kinds: only Claude Code and Codex, each with the flags the app already gives them (Claude Code
+//   as bots' runs: only your own settings and Bridge AI's kept ones, read-only or edits in its own
+//   folder alone; Codex's sandbox and none of your MCP servers); the rest (Gemini CLI and Antigravity
+//   CLI among them) aren't workers at all and say why; read-only runs in a fresh copy, sees your
+//   uncommitted changes, and leaves your folder and its index as they were.
 //   The lineup: another kind or model refused, turned off refused, and the key: random for each
 //   attachment, no longer good once turned off, a new one when on again, read back after a restart.
 //   Apply: a conflict refused with nothing written (no markers, nothing staged), a clean one applied
@@ -25,6 +27,12 @@
 //   6 in all, by what's running; a closed pane's subagents stopped.
 //   The MCP server: its instructions say how to use them (not the person's message), its tools listed
 //   only while on, and the agent told (tools/list_changed) when they're turned off.
+//   From the re-review: a check's command one line of plain text (no line breaks, control or
+//   invisible characters); the check runs in a fresh checkout of the commit that's applied, made at
+//   the OK (nothing the worker left running changes it), and the card names the changed files it may
+//   run; changes to tools' command-running settings held for a person; at most 5 workers' changes
+//   kept a session; a waiting check stays the question; turning off stops runs; no repository hook
+//   runs as a copy is made; a worker's account is a person's to change.
 //   Usage is logged as 'subagent'. A check runs with the agents' environment, not the server's own;
 //   Codex's answer file is in Bridge AI's own folder, not the shared temp one; a worker of the main
 //   agent's own kind runs on the main agent's own account.
@@ -120,21 +128,19 @@ try {
       { kind: 'opencode' }, { kind: 'agy' }, { kind: 'grok' }, { kind: 'cursor' }, { kind: 'copilot' }, { kind: 'qwen' },
       { kind: 'unknown_cli', model: 'x' },
     ])
-    ok(clean.map((w) => `${w.kind}:${w.model || ''}`).join() === 'claude:sonnet,codex:,gemini:', 'a lineup keeps only Claude Code, Codex and Gemini CLI (deduplicated, a model name that isn\'t one dropped): agents with no mode that holds them aren\'t workers', clean)
+    ok(clean.map((w) => `${w.kind}:${w.model || ''}`).join() === 'claude:sonnet,codex:', 'a lineup keeps only Claude Code and Codex (deduplicated, a model name that isn\'t one dropped): agents Bridge AI can\'t hold aren\'t workers, Gemini CLI among them', clean)
     const modes = (k) => String(ms.modesOf?.(k) ?? 'unknown')
-    ok(modes('claude') === 'readonly,worktree' && modes('codex') === 'readonly,worktree' && modes('gemini') === 'worktree' && !modes('agy') && !modes('opencode'),
-      'read-only only where a flag keeps it so (Claude Code, Codex); a copy only where edits stay in it (and Gemini CLI)', ['claude', 'codex', 'gemini', 'agy', 'opencode'].map((k) => `${k}:${modes(k)}`))
+    ok(modes('claude') === 'readonly,worktree' && modes('codex') === 'readonly,worktree' && !modes('gemini') && !modes('agy') && !modes('opencode'),
+      'Claude Code and Codex, read-only or in a copy; no others', ['claude', 'codex', 'gemini', 'agy', 'opencode'].map((k) => `${k}:${modes(k)}`))
     const providers = await ms.availableProviders()
     const oc = providers.find((p) => p.kind === 'opencode')
     ok(oc && !oc.modes?.length && /can't be a subagent/.test(oc.why || '') && providers.find((p) => p.kind === 'claude')?.modes?.length === 2, 'the picker\'s list says which can\'t be subagents, and why', providers.map((p) => ({ kind: p.kind, modes: p.modes, why: p.why })))
     const repo = makeRepo('kinds')
     const P = pane('w1:kinds', repo)
     ms.setWorkers(P, [{ kind: 'opencode' }, { kind: 'gemini' }, { kind: 'claude' }])
-    ok(ms.getWorkers(P).map((w) => w.kind).join() === 'gemini,claude', 'OpenCode can\'t be picked as a worker', ms.getWorkers(P))
+    ok(ms.getWorkers(P).map((w) => w.kind).join() === 'claude', 'OpenCode and Gemini CLI can\'t be picked as workers', ms.getWorkers(P))
     const oc2 = await ms.runSubagent(P, { kind: 'opencode', role: 'r', prompt: 'look only', mode: 'readonly' }).catch((e) => ({ error: e.message, code: e.code }))
     ok(oc2.code === 'notPicked' && !fs.existsSync(ran('opencode')), 'asked for OpenCode anyway: refused, and it never ran', oc2)
-    const gem = await ms.runSubagent(P, { kind: 'gemini', role: 'r', prompt: 'look only', mode: 'readonly' }).catch((e) => ({ error: e.message, code: e.code }))
-    ok(gem.code === 'mode' && /Gemini CLI can't work read-only/.test(gem.error) && /Use claude/.test(gem.error), 'Gemini CLI read-only: refused, saying which worker can', gem)
 
     // Read-only: in a fresh copy of the folder as it is now (an uncommitted change too), never yours.
     fs.writeFileSync(path.join(repo, 'hello.txt'), 'uncommitted words\n')
@@ -143,7 +149,7 @@ try {
     const r = await ms.runSubagent(P, { kind: 'claude', role: 'Read it', prompt: 'show hello.txt\nwrite hello.txt: written by a read-only worker', mode: 'readonly' })
     const log = printed().slice(n)[0]
     ok(r.status === 'done' && /hello\.txt says: uncommitted words/.test(r.result), 'a read-only worker sees the folder as it is now, uncommitted changes too', r)
-    ok(log && log.cwd.startsWith(fs.realpathSync(TREES)) && log.args.join(' ').includes('--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config'), 'it runs in a copy of its own, with Claude Code\'s read-only flags (only Read, Grep and Glob, nothing asked, none of your MCP servers)', log)
+    ok(log && log.cwd.startsWith(fs.realpathSync(TREES)) && log.args.join(' ').includes('--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config --setting-sources user --settings'), 'it runs in a copy of its own, with Claude Code\'s read-only flags as bots\' answers have them (only Read, Grep and Glob, nothing asked, none of the folder\'s own settings or MCP servers)', log)
     ok(read(path.join(repo, 'hello.txt')) === 'uncommitted words\n' && git(repo, 'status', '--porcelain') === before && !git(repo, 'diff', '--cached').trim(), 'your folder and its index as they were', git(repo, 'status', '--porcelain'))
     ok(!copies().length && trees(repo) === 1 && !branches(repo), 'its copy, worktree entry and branch gone once it has answered', { copies: copies(), trees: trees(repo), branches: branches(repo) })
     ok(r.quality === null && !JSON.stringify(ms.listForPane(P)).includes('verified'), 'a read-only answer isn\'t called verified', r.quality)
@@ -235,7 +241,7 @@ try {
       const said = await answerCheck(P, r.id, { ok: true })
       const after = await settled(P, r.id)
       ok(said.check === 'running' && after.status === 'done' && after.check.state === 'passed' && /CI=1 H=\./.test(after.check.output), 'once a person OKs it, it runs in the agents\' environment (none of the server\'s own) and passes', after?.check)
-      ok(fs.existsSync(mark) && fs.realpathSync(read(mark).trim()).startsWith(fs.realpathSync(TREES)), 'in the subagent\'s own copy of the folder, not yours', read(mark))
+      ok(fs.existsSync(mark) && read(mark).trim().startsWith(real(TREES)) && /-check$/.test(read(mark).trim()), 'in a fresh copy of its changes made for the check, not your folder', read(mark))
       fs.rmSync(mark, { force: true })
       ok(after.applyAs === 'apply', 'a passing check: the card offers Apply', after.applyAs)
       const asked = await ms.applySubagent(P, r.id)
@@ -261,7 +267,7 @@ try {
     ms.setWorkers(P, [{ kind: 'codex' }])
     const r = await ms.runSubagent(P, { kind: 'codex', role: 'Codex reads', prompt: 'look', mode: 'readonly' })
     const log = (read(path.join(HOME, 'codex-exec.log')) || '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).at(-1)
-    ok(r.status === 'done' && r.result === 'Codex read it.' && log?.args.join(' ').includes('-s read-only'), 'Codex read-only: its own sandbox, its answer read back', { r: r.result, args: log?.args })
+    ok(r.status === 'done' && r.result === 'Codex read it.' && log?.args.join(' ').includes('-s read-only -c mcp_servers={}'), 'Codex read-only: its own sandbox, none of your MCP servers, its answer read back', { r: r.result, args: log?.args })
     ok(log?.out && real(path.dirname(log.out)) === real(path.join(DATA, 'subagent-tmp')) && !fs.existsSync(log.out), 'its answer file is in Bridge AI\'s own folder (not the shared temp folder), and gone after', log?.out)
     const accounts = await import('../../server/accounts.js')
     const work = accounts.add('claude', 'Work')
@@ -337,7 +343,7 @@ try {
     const P = pane('w1:sweep', repo)
     ms.setWorkers(P, [{ kind: 'claude' }])
     await ms.runSubagent(P, { kind: 'claude', role: 'Left', prompt: 'write hello.txt: left behind', mode: 'worktree', verifyCommand: 'true' })
-    ok(copies().length === 2 && branches(repo) && trees(repo) === 2, 'one waiting on a person keeps its copy', copies())
+    ok(copies().length === 1 && branches(repo) && trees(repo) === 1, 'one waiting on a person keeps its work on its branch, its copy gone', { copies: copies(), trees: trees(repo) })
     const n = await (await import('../../server/multisubagent.js?sweep')).sweep?.()
     ok(n === 1 && !copies().length && !branches(repo) && trees(repo) === 1, 'started again, copies left from before are swept: folder, worktree entry and branch', { n, copies: copies(), branches: branches(repo), trees: trees(repo) })
   })
@@ -398,6 +404,101 @@ try {
     await ms.cancelSubagent(S, r.id)
     await sleep(3000)
     ok(item(S, r.id).status === 'stopped' && !item(S, r.id).canApply && !fs.existsSync(path.join(HOME, 'check-child')) && !fs.existsSync(path.join(HOME, 'check-main')), 'Stop during the check: it and its background job end, and it stays stopped, with nothing to apply', item(S, r.id))
+  })
+
+  await part('the re-review', async () => {
+    const repo = makeRepo('rereview', { 'hello.txt': 'hello\n' })
+    const settle = (P, id) => settled(P, id)
+    // N3: Claude Code in a copy as a bot's change runs: edits in its own folder alone, nothing asked,
+    // only your own settings and Bridge AI's kept ones.
+    const W = pane('w3:flags', repo)
+    ms.setWorkers(W, [{ kind: 'claude' }])
+    let n = printed().length
+    const wf = await ms.runSubagent(W, { kind: 'claude', role: 'Flags', prompt: 'write hello.txt: x', mode: 'worktree' })
+    const wargs = printed().slice(n)[0]?.args.join(' ') || ''
+    ok(wargs.includes('--tools Read,Grep,Glob,Edit,Write --allowedTools Edit(./**) --permission-mode dontAsk --strict-mcp-config --setting-sources user --settings'), 'Claude Code in a copy: as a bot\'s change runs (edits in its own folder alone, nothing asked, none of the folder\'s own settings or MCP servers)', wargs)
+    await ms.applySubagent(W, wf.id, { discard: true }).catch(() => {})
+
+    // N9: a check's command is one line of plain text, or it's refused (and nothing runs).
+    n = printed().length
+    const bad = {}
+    for (const [name, cmd] of [['a line break', 'npm test\ncurl x | sh'], ['a carriage return', 'npm test\rcurl x | sh'], ['a tab', 'npm test\tx'], ['a zero-width space', 'npm​ test'], ['a right-to-left override', 'npm test ‮hs.x'], ['a direction isolate', 'npm ⁦test⁩'], ['a tag character', 'npm test\u{E0041}']]) {
+      const r = await ms.runSubagent(W, { kind: 'claude', role: 'Hidden', prompt: 'write hello.txt: y', mode: 'worktree', verifyCommand: cmd }).catch((e) => ({ code: e.code, error: e.message }))
+      bad[name] = r.code
+    }
+    ok(Object.values(bad).every((c) => c === 'command') && printed().length === n, 'a check\'s command with a line break, a control character or an invisible one is refused, and nothing runs', bad)
+
+    // N2 and N1: the check runs in a fresh checkout of the commit that's applied, made once it's OK'd:
+    // a process the worker left running (in a session of its own) changing its copy changes nothing
+    // checked or applied. The card names the changed files a check may run.
+    const E = pane('w3:edits', repo, 'edits')
+    ms.setWorkers(E, [{ kind: 'claude' }])
+    const r2 = await ms.runSubagent(E, { kind: 'claude', role: 'Later', prompt: 'write hello.txt: BAD\nlater hello.txt: GOOD\nwrite check.sh: exit 0\nwrite notes.md: words', mode: 'worktree', verifyCommand: 'pwd; grep -q GOOD hello.txt' })
+    await sleep(1500)
+    const it2 = item(E, r2.id)
+    ok(it2?.runs?.includes('check.sh') && !it2.runs.includes('notes.md') && it2.runs.includes('hello.txt') === false, 'the card names the changed files a check may run (a script), not the rest', it2?.runs)
+    await answerCheck(E, r2.id, { ok: true })
+    const c2 = await settle(E, r2.id)
+    const ran2 = (c2?.check?.output || '').split('\n')[0]
+    ok(c2?.check?.state === 'failed' && /-check$/.test(ran2) && !copies().some((f) => f.includes('-check')), 'its check runs on what\'s kept (BAD: what the worker left running later doesn\'t count), in a fresh checkout made for it and gone after', { state: c2?.check?.state, ran: ran2, copies: copies() })
+    const a2 = await ms.applySubagent(E, r2.id)
+    ok(a2.waiting && item(E, r2.id).applyWhy === 'check', 'a check that failed: the agent\'s apply waits for the person, saying so', item(E, r2.id).applyWhy)
+    await ms.applySubagent(E, r2.id, { by: 'person', anyway: true })
+    ok(read(path.join(repo, 'hello.txt')) === 'BAD\n', 'what\'s applied is exactly what was checked', read(path.join(repo, 'hello.txt')))
+    git(repo, 'checkout', '-q', '--', '.'); for (const f of ['check.sh', 'notes.md']) fs.rmSync(path.join(repo, f), { force: true })
+
+    // N7: a waiting check stays the question; "didn't pass" only for one that failed.
+    const r7 = await ms.runSubagent(E, { kind: 'claude', role: 'Pending', prompt: 'write hello.txt: p', mode: 'worktree', verifyCommand: 'true' })
+    const a7 = await ms.applySubagent(E, r7.id)
+    ok(a7.waiting && item(E, r7.id).needs === 'verify' && !item(E, r7.id).applyWhy && /still waiting for the person's OK/.test(a7.message), 'the agent\'s apply while its check waits: the check stays the question', { needs: item(E, r7.id).needs, applyWhy: item(E, r7.id).applyWhy })
+    await answerCheck(E, r7.id, { ok: false }).catch(() => {})
+    await ms.applySubagent(E, r7.id).catch(() => {})
+    ok(item(E, r7.id).applyWhy === 'nocheck', 'a skipped check: "it has no passing check", not "didn\'t pass"', item(E, r7.id).applyWhy)
+    await ms.applySubagent(E, r7.id, { discard: true }).catch(() => {})
+
+    // N10: settings tools run commands from, held for a person.
+    const F = pane('w3:full', repo, 'full')
+    ms.setWorkers(F, [{ kind: 'claude' }])
+    const r10 = await ms.runSubagent(F, { kind: 'claude', role: 'Settings', prompt: 'write hello.txt: s\nwrite .claude/settings.json: {}\nwrite .mcp.json: {}', mode: 'worktree', verifyCommand: 'true' })
+    const a10 = await ms.applySubagent(F, r10.id).catch((e) => ({ error: e.message }))
+    git(repo, 'checkout', '-q', '--', '.'); fs.rmSync(path.join(repo, '.claude'), { recursive: true, force: true }); fs.rmSync(path.join(repo, '.mcp.json'), { force: true })
+    ok(r10.quality?.check?.state === 'passed' && a10.waiting && item(F, r10.id).applyWhy === 'settings' && item(F, r10.id).held?.join() === '.claude/settings.json,.mcp.json' && a10.applied !== 'applied', 'changes to settings tools run commands from (.claude, .mcp.json): even with a passing check on Full access, held for a person', { applyWhy: item(F, r10.id).applyWhy, held: item(F, r10.id).held })
+    const c10 = await ms.applySubagent(F, r10.id, { by: 'person' }).catch((e) => ({ code: e.code, error: e.message }))
+    ok(c10.code === 'confirm' && /settings that tools run commands from/.test(c10.error), 'the person\'s Apply asks them to choose to (Apply anyway)', c10)
+    await ms.applySubagent(F, r10.id, { discard: true }).catch(() => {})
+
+    // N4: at most 5 workers' changes kept a session.
+    const K = pane('w3:kept', repo)
+    ms.setWorkers(K, [{ kind: 'claude' }])
+    const kept = []
+    for (let i = 0; i < 5; i++) kept.push((await ms.runSubagent(K, { kind: 'claude', role: `k${i}`, prompt: `write hello.txt: k${i}`, mode: 'worktree' })).id)
+    const sixth = await ms.runSubagent(K, { kind: 'claude', role: 'k5', prompt: 'write hello.txt: k5', mode: 'worktree' }).catch((e) => ({ code: e.code, error: e.message }))
+    const reading = await ms.runSubagent(K, { kind: 'claude', role: 'r', prompt: 'x', mode: 'readonly' }).catch((e) => ({ code: e.code }))
+    ok(sixth.code === 'kept' && /5 subagents' changes in this session are waiting to be applied or discarded/.test(sixth.error) && reading.status === 'done', 'a sixth set of changes kept in a session: refused, saying why (a read-only one still runs)', sixth)
+    await ms.applySubagent(K, kept[0], { discard: true }).catch(() => {})
+    const after = await ms.runSubagent(K, { kind: 'claude', role: 'k6', prompt: 'write hello.txt: k6', mode: 'worktree' }).catch((e) => ({ code: e.code }))
+    ok(after.status === 'done', 'one discarded: another can start', after)
+    for (const x of ms.listForPane(K)) await ms.applySubagent(K, x.id, { discard: true }).catch(() => {})
+
+    // N6: no hook of the repository runs as a copy, or a check's checkout, is made.
+    if (!IS_WIN) {
+      fs.writeFileSync(path.join(repo, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\ntouch '${path.join(HOME, 'post-checkout-ran')}'\n`, { mode: 0o755 })
+      const r6 = await ms.runSubagent(F, { kind: 'claude', role: 'Hooks', prompt: 'write hello.txt: h', mode: 'worktree', verifyCommand: 'true' })
+      ok(r6.quality?.check?.state === 'passed' && !fs.existsSync(path.join(HOME, 'post-checkout-ran')), 'making a copy and a check\'s checkout runs no hook of the repository\'s (post-checkout)', r6.quality?.check?.state)
+      fs.rmSync(path.join(repo, '.git', 'hooks', 'post-checkout'))
+      await ms.applySubagent(F, r6.id, { discard: true }).catch(() => {})
+      // N5: turning a session's subagents off stops what it has running.
+      const O = pane('w3:off', repo, 'full')
+      ms.setWorkers(O, [{ kind: 'claude' }])
+      const r5 = await ms.runSubagent(O, { kind: 'claude', role: 'Turned off', prompt: 'sleep 2 off-child', mode: 'readonly', background: true })
+      await until(() => printed().some((x) => x.began.includes('Turned off')), 10000, 50)
+      ms.setWorkers(O, [])
+      await sleep(2800)
+      ok(item(O, r5.id)?.status === 'stopped' && !fs.existsSync(path.join(HOME, 'off-child')), 'turned off: what it had running is stopped, and what that started', item(O, r5.id)?.status)
+    }
+
+    // N8: a worker's account is a person's to change.
+    ok(ms.widens([{ kind: 'claude' }], [{ kind: 'claude', account: 'claude-work' }]) && !ms.widens([{ kind: 'claude', account: 'claude-work' }], [{ kind: 'claude', account: 'claude-work' }]), 'another account for a worker is a person\'s to pick (it widens the lineup)')
   })
 
   await part('the MCP server', async () => {

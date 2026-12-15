@@ -10,7 +10,8 @@
 //   server's instructions), and Claude Code starts with only list_worker_models and get_subagent
 //   allowed without asking.
 //   The tray, on a computer (1440 px, light and dark): a subagent's check waits on a card that shows
-//   it in full, with Run check and Skip; once run, it says what it ran ("Your check: … passed"); the
+//   it whole (nothing cut off or scrolled away), says it runs with your rights and names the changed
+//   files it may run, with Run check and Skip; once run, it says what it ran ("Your check: … passed"); the
 //   agent's apply waits on a card with Apply and Don't apply. In a browser tab the card says where to
 //   OK it, with no button that would fail.
 //   The picker: the workers that can be, one not signed in shown off with how to sign in, and the
@@ -48,6 +49,8 @@ fs.writeFileSync(path.join(SHOP, 'hello.txt'), 'hello\n')
 git(SHOP, 'add', '-A')
 git(SHOP, 'commit', '-q', '-m', 'First')
 const CHECK = 'grep -q verified hello.txt'
+// (One long line, as an agent may give: on a phone it runs to many lines, all shown.)
+const LONG = Array.from({ length: 10 }, () => CHECK).join(' && ')
 const started = () => read(path.join(kit.home, 'claude-started.log')).split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const mcp = (paneId, action, body = {}) => {
   const f = path.join(kit.data, 'subagent-tools', `${paneId.replace(/[^\w.-]+/g, '-')}.json`)
@@ -112,8 +115,8 @@ try {
   const pid = encodeURIComponent(paneId)
 
   // A subagent's change, its check waiting on the person.
-  const run = async (role) => {
-    const r = await mcp(paneId, 'run_subagent', { kind: 'claude', role, prompt: 'write hello.txt: hello verified world', mode: 'worktree', verifyCommand: CHECK })
+  const run = async (role, check = CHECK) => {
+    const r = await mcp(paneId, 'run_subagent', { kind: 'claude', role, prompt: 'write hello.txt: hello verified world\nwrite greeting.test.js: // checks the greeting', mode: 'worktree', verifyCommand: check })
     ok(r.http === 200 && r.status === 'waiting' && r.quality?.check?.state === 'waiting', `${role}: its check waits for the person`, r)
     return r.id
   }
@@ -127,6 +130,9 @@ try {
       await ask.waitFor({ timeout: 20000 })
       const said = await ask.innerText()
       ok(said.includes(CHECK) && /Run its check in its own copy of your folder/.test(said) && /Nothing runs until you say so/.test(said), `${mode}: the card shows the check in full, where it runs, and that nothing runs until you say so`, said)
+      const whole = await ask.locator('.sa-ask-cmd').evaluate((e) => ({ text: e.textContent, clipped: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }))
+      ok(whole.text === CHECK && !whole.clipped, `${mode}: the command whole, nothing cut off or scrolled away`, whole)
+      ok(/on this computer with your rights, so it can run what Claude Code wrote/.test(said) && /greeting\.test\.js/.test(said) && !/hello\.txt/.test(said.split('which a check may run:')[1] || ''), `${mode}: and says it runs with your rights, naming the changed files it may run (a test, not a text file)`, said)
       ok(await ask.locator('button', { hasText: 'Run check' }).count() === 1 && await ask.locator('button', { hasText: 'Skip' }).count() === 1, `${mode}: with Run check and Skip`)
       await snap(p, `subagents-ok-card-${mode}-1440`)
       await ask.locator('button', { hasText: 'Run check' }).click()
@@ -135,7 +141,7 @@ try {
       ok(asked.waiting === true, `${mode}: on Ask first the agent's apply waits for the person`, asked)
       const apply = p.locator('.sa-ask[data-subagent-ask="apply"]').first()
       await apply.waitFor({ timeout: 20000 })
-      ok(/Apply its changes to your folder\? 1 file \(\+1 -1\)/.test(await apply.innerText()), `${mode}: a card asks to apply, with how much changes`, await apply.innerText())
+      ok(/Apply its changes to your folder\? 2 files \(\+2 -1\)/.test(await apply.innerText()), `${mode}: a card asks to apply, with how much changes`, await apply.innerText())
       await snap(p, `subagents-apply-card-${mode}-1440`)
       await p.locator('.sa-row', { hasText: `Fix the greeting (${mode})` }).first().click()
       const badge = p.locator('.sa-qbadge').first()
@@ -145,6 +151,7 @@ try {
         await apply.locator('button', { hasText: /^Apply$/ }).click()
         ok(await until(() => read(path.join(SHOP, 'hello.txt')) === 'hello verified world\n', 15000, 200), 'Apply: its changes are in your folder', read(path.join(SHOP, 'hello.txt')))
         git(SHOP, 'checkout', '-q', '--', '.')
+        fs.rmSync(path.join(SHOP, 'greeting.test.js'), { force: true })
       } else {
         await apply.locator('button', { hasText: "Don't apply" }).click()
         await until(async () => !(await kit.api(`/agents/${pid}/subagents`)).items.find((x) => x.id === id)?.needs, 10000, 200)
@@ -158,7 +165,7 @@ try {
       await until(async () => /Codex/.test(await pop.innerText()), 10000, 200)
       const text = await pop.innerText()
       ok(/Claude Code\s+same as main/.test(text) && !/Claude Code[^\n]*\n[^\n]*Not signed in/.test(text) && /Codex[\s\S]*Not signed in here\./.test(text) && await pop.locator('.sm-row.off input[disabled]').count() === 1, `${mode}: the picker shows Codex off, saying it isn't signed in and how to (not "install another")`, text)
-      ok(/Antigravity CLI can't be a subagent: it has no mode that keeps it read-only or to its own copy of your folder/.test(text) && !/Install another/.test(text), `${mode}: and Antigravity CLI named, with why it can't be one`, text)
+      ok(/Antigravity CLI can't be a subagent yet: Bridge AI can't hold it to read-only, or to its own copy of your folder/.test(text) && !/Install another/.test(text), `${mode}: and Antigravity CLI named, with why it can't be one`, text)
       await solid(p, '.sm-pop')
       await snap(p, `subagents-picker-${mode}-1440`)
       await p.keyboard.press('Escape')
@@ -184,14 +191,15 @@ try {
   for (const w of [390, 320]) {
     for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
       await part(`phone ${w}, ${mode}`, async () => {
-        const id = await run(`Phone ${w} ${mode}`)
+        const id = await run(`Phone ${w} ${mode}`, LONG)
         const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone: true, before: win })
         if (w !== 390) await p.setViewportSize({ width: w, height: 700 })
         await p.locator('.tabbar').waitFor({ timeout: 15000 })
         await openAgent(p, paneId)
         const ask = p.locator('.sa-ask[data-subagent-ask="verify"]').first()
         await ask.waitFor({ timeout: 20000 })
-        ok(ask && (await ask.innerText()).includes(CHECK), `${w} px ${mode}: the card shows the check in full`)
+        const whole = await ask.locator('.sa-ask-cmd').evaluate((e) => ({ text: e.textContent, clipped: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, h: e.clientHeight }))
+        ok(whole.text === LONG && !whole.clipped && whole.h > 120, `${w} px ${mode}: the card shows a long check whole, nothing cut off or scrolled away`, whole)
         let tiny = await small(p, '.sa-ask')
         ok(!tiny.length, `${w} px ${mode}: the card's buttons are a whole 44 px`, tiny)
         await snap(p, `subagents-ok-card-${mode}-${w}`)

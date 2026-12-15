@@ -74,14 +74,18 @@
 //                                           the folder it ran in and its other arguments).
 //                                           A subagent's task (multisubagent.js), by lines in it, in the
 //                                           folder it's run in (its copy of the folder): "write <file>:
-//                                           <words>" writes those words to that file, as its edit would;
+//                                           <words>" writes those words to that file (in folders under
+//                                           it too), as its edit would;
 //                                           "link <name>: <target>" makes a link there; "show <file>"
 //                                           answers with what the file says; "swap git" points its .git
 //                                           at a git folder it makes beside it, whose config runs
 //                                           `touch <home>/swapped-git-ran` as its fsmonitor (only files
 //                                           written, as an edit-only worker can); "sleep <s> <name>"
 //                                           leaves a shell running (its child, in its group) that writes
-//                                           ~/<name> after <s> seconds, and answers after them itself
+//                                           ~/<name> after <s> seconds, and answers after them itself;
+//                                           "later <file>: <words>" leaves a process in a session of
+//                                           its own (out of its group) that writes them there 0.8 s
+//                                           after it has answered
 //   claude auth status --json | login | logout
 //                                           the sign-in of the config folder it's run for
 //                                           (CLAUDE_CONFIG_DIR, else ~/.claude): signed in until
@@ -185,9 +189,11 @@ if (args.includes('-p')) {
   if (sleep) require('node:child_process').spawn('/bin/sh', ['-c', `sleep ${sleep[1]}; touch "${path.join(os.homedir(), sleep[2])}"`], { stdio: 'ignore' })
   const finish = () => {
     let said = ''
+    const later = /^later ([\w.-]+): (.*)$/m.exec(prompt)
+    if (later) require('node:child_process').spawn(process.execPath, ['-e', `setTimeout(() => { try { require('fs').writeFileSync(${JSON.stringify(path.join(here, later[1]))}, ${JSON.stringify(`${later[2]}\n`)}) } catch {} }, 800)`], { detached: true, stdio: 'ignore' }).unref()
     const show = /^show ([\w.-]+)$/m.exec(prompt)
     if (show) said += `${show[1]} says: ${fs.readFileSync(path.join(here, show[1]), 'utf8').trim()}. `
-    for (const m of prompt.matchAll(/^write ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^write ((?:[\w.-]+\/)*[\w.-]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[1])), { recursive: true }); fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
     for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
     if (/^swap git$/m.test(prompt)) {
       fs.mkdirSync(path.join(here, '.w', 'objects'), { recursive: true })

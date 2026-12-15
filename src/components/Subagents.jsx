@@ -75,7 +75,17 @@ function Step({ s }) {
 
 // What a subagent asks of you (multisubagent.js): its check to run, or its changes to apply. Shown
 // over the list, folded or not, until it's answered; from here (canOk) or said where it can be.
-const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.') }
+const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.'), settings: tx('It changes settings that tools run commands from by themselves:') }
+// Files, as code: the first few, and how many more.
+function Files({ list, max = 6 }) {
+  if (!list?.length) return null
+  return (
+    <ul className="sa-ask-files">
+      {list.slice(0, max).map((f) => <li key={f}><code>{f}</code></li>)}
+      {list.length > max && <li className="muted">{t('and {n} more', { n: list.length - max })}</li>}
+    </ul>
+  )
+}
 function Ask({ it, paneId, canOk, onRefresh, onNote }) {
   const [busy, setBusy] = useState(null)
   const act = async (what, endpoint, body) => {
@@ -93,7 +103,7 @@ function Ask({ it, paneId, canOk, onRefresh, onNote }) {
   }
   const q = it.quality
   const verify = it.needs === 'verify'
-  const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap'
+  const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap' || !!it.held
   const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
   return (
     <div className="sa-ask" role="group" aria-label={verify ? t('Run its check?') : t('Apply its changes?')} data-subagent-ask={it.needs}>
@@ -103,9 +113,13 @@ function Ask({ it, paneId, canOk, onRefresh, onNote }) {
           ? t('{agent} finished. Run its check in its own copy of your folder?', { agent: it.providerLabel })
           : t('Apply its changes to your folder? {files}.', { files: q?.filesChanged?.length ? filesLine(q) : t('No files') })}</span>
       </p>
-      {verify && <pre className="sa-out sa-ask-cmd">{it.check?.command}</pre>}
-      {verify && <p className="sa-note">{t('It runs on this computer as you, with what your agents may reach. Nothing runs until you say so.')}</p>}
+      {verify && <pre className="sa-out sa-ask-cmd" data-command>{it.check?.command}</pre>}
+      {verify && (it.runs?.length
+        ? <><p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights, so it can run what {agent} wrote. It changed these, which a check may run:', { agent: it.providerLabel })}</p><Files list={it.runs} /></>
+        : <p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights.')}</p>)}
+      {verify && <p className="sa-note">{t('Nothing runs until you say so.')}</p>}
       {!verify && WHY[it.applyWhy] && <p className="sa-note">{t(WHY[it.applyWhy])}</p>}
+      {!verify && it.applyWhy === 'settings' && <Files list={it.held} />}
       {!canOk ? where : (
         <div className="sa-ask-acts">
           {verify ? <>
@@ -168,7 +182,6 @@ function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
   const q = it.quality
   const c = it.check
   const active = it.status === 'running' || it.status === 'waiting'
-  const kept = it.mode === 'worktree' && !it.applied && !active && it.status !== 'stopped' && (it.canApply || it.blocked)
   return (
     <div className="sa-detail">
       {it.crossProvider && (
@@ -185,7 +198,7 @@ function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
               <Icon name="check" size={11} /> {actBusy === 'apply' ? t('Applying…') : it.applyAs === 'anyway' ? t('Apply anyway') : t('Apply changes')}
             </button>
           )}
-          {(kept || (it.needs && it.mode === 'worktree')) && (
+          {it.canDiscard && (
             <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded its changes.'))}>
               {t('Discard')}
             </button>
@@ -193,7 +206,8 @@ function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
         </div>
       )}
       {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
-      {it.crossProvider && it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{c?.state === 'failed' || c?.state === 'timeout' ? t("Its check didn't pass. Apply anyway only if you've looked at its changes.") : t("It has no passing check. Apply anyway only if you've looked at its changes.")}</p>}
+      {it.crossProvider && it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{it.held ? t("It changes settings that tools run commands from by themselves. Apply anyway only if you've read them.") : c?.state === 'failed' || c?.state === 'timeout' ? t("Its check didn't pass. Apply anyway only if you've looked at its changes.") : t("It has no passing check. Apply anyway only if you've looked at its changes.")}</p>}
+      {it.crossProvider && it.held && !it.needs && !it.applied && <Files list={it.held} />}
       {it.error && <p className="sa-note error-text">{it.error}</p>}
       {it.blocked && <p className="sa-note error-text">{it.blocked}</p>}
       {q && (q.filesChanged?.length > 0 || c || q.warnings?.length > 0) && (

@@ -46,12 +46,12 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', description: 'The worker\'s kind, as list_worker_models gives it (claude, codex or gemini). Optional: the first worker the person picked otherwise.' },
+        kind: { type: 'string', description: 'The worker\'s kind, as list_worker_models gives it (claude or codex). Optional: the first worker the person picked otherwise.' },
         model: { type: 'string', description: 'The worker\'s model, as list_worker_models gives it. Optional: the one the person picked otherwise.' },
         role: { type: 'string', minLength: 1, maxLength: 80, description: 'Short 2-6 word label for what this subagent is doing (shown in the Bridge AI Subagents UI).' },
         prompt: { type: 'string', minLength: 1, maxLength: 32000, description: 'Clear, self-contained task brief with exact file paths, constraints, and acceptance criteria.' },
         mode: { type: 'string', enum: ['readonly', 'worktree'], description: 'readonly (default) for analysis/review; worktree for code changes in an isolated git branch.' },
-        verifyCommand: { type: 'string', maxLength: 500, description: 'Optional shell command to check a worktree worker\'s changes in its copy (e.g. unit tests or a build). Shown to the person in full; runs once they OK it, unless this session has Full access.' },
+        verifyCommand: { type: 'string', maxLength: 500, description: 'Optional shell command, one line of plain text, to check a worktree worker\'s changes in a fresh copy of them (e.g. unit tests or a build). Shown to the person in full; runs once they OK it, unless this session has Full access.' },
         background: { type: 'boolean', description: 'If true, returns immediately with the subagent ID so you can run multiple workers in parallel and call get_subagent(wait=true) later.' },
         timeoutSeconds: { type: 'integer', minimum: 30, maximum: 600, description: 'Optional timeout in seconds (default 300).' },
       },

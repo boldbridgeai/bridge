@@ -68,8 +68,8 @@ export function SubagentModelsMenu({ providers, value = [], onChange, primaryKin
         <p className="muted small sm-empty">{t('Looking for your agents…')}</p>
       ) : !can.length ? (
         <p className="muted small sm-empty">{cant.length
-          ? t('{list} can\'t be subagents: none of them can be kept read-only or to its own copy of your folder. Install Claude Code, Codex or Gemini CLI to hand parts of the job to.', { list: listed(cant.map((p) => p.label)) })
-          : t('Install Claude Code, Codex or Gemini CLI to hand parts of the job to them.')}</p>
+          ? t('{list} can\'t be subagents yet: Bridge AI can\'t hold them to read-only, or to their own copy of your folder. Install Claude Code or Codex to hand parts of the job to.', { list: listed(cant.map((p) => p.label)) })
+          : t('Install Claude Code or Codex to hand parts of the job to them.')}</p>
       ) : (
         <ul className="sm-list">
           {can.map((p) => {
@@ -109,8 +109,8 @@ export function SubagentModelsMenu({ providers, value = [], onChange, primaryKin
       )}
       {can.length > 0 && cant.length > 0 && (
         <p className="muted small sm-cant">{cant.length === 1
-          ? t('{name} can\'t be a subagent: it has no mode that keeps it read-only or to its own copy of your folder.', { name: cant[0].label })
-          : t('{list} can\'t be subagents: they have no mode that keeps them read-only or to their own copy of your folder.', { list: listed(cant.map((p) => p.label)) })}</p>
+          ? t('{name} can\'t be a subagent yet: Bridge AI can\'t hold it to read-only, or to its own copy of your folder.', { name: cant[0].label })
+          : t('{list} can\'t be subagents yet: Bridge AI can\'t hold them to read-only, or to their own copy of your folder.', { list: listed(cant.map((p) => p.label)) })}</p>
       )}
       {locked && <p className="muted small sm-cant">{t('Subagents are picked in Bridge AI\'s own window on this computer, or on a phone paired with it.')}</p>}
       {value?.length > 0 ? (
@@ -220,7 +220,7 @@ export function SubagentModelsChip({ agent, onNote, phone = false }) {
 }
 
 // A phone's way to them: a row in the model menu, and this panel in its place, as Hand off has.
-const WORKER_LABELS = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
+const WORKER_LABELS = { claude: 'Claude Code', codex: 'Codex' }
 export function subagentsRow(agent) {
   if (!canPickSubagents(agent)) return null
   const list = (agent.subagentModels || []).map((w) => ({ kind: w.kind, label: WORKER_LABELS[w.kind] || w.kind }))

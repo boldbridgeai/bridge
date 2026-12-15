@@ -4187,7 +4187,12 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .sa-ask { display: grid; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--warning, #d9822b) 7%, var(--pane)); font-size: 12.5px; }
 .sa-ask-q { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
 .sa-ask-q > :first-child { flex: none; margin-top: 2px; }
-.sa-ask-cmd { max-height: 120px; }
+/* The check, whole: one line of plain text (the server takes no other), wrapped, never cut off. */
+.sa-ask-cmd { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sa-ask-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.sa-ask-files code { font: 11.5px var(--font-mono); padding: 1px 6px; border-radius: 5px; background: var(--pane-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.sa-ask-files .muted { font-size: 11.5px; align-self: center; }
+.sa-detail > .sa-ask-files { margin-top: -4px; }
 .sa-ask .sa-note { margin: 0; }
 .sa-ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sa-qbadge:not(.ok):not(.bad) { background: var(--pane-3); color: var(--ink-2); }
