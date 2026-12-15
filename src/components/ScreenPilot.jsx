@@ -217,7 +217,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       ) : (
         <form className="sp-form sp-live-form" onSubmit={steer}>
           <div className="sp-steer-row">
-            <input ref={steerRef} className="sp-steer-input" value={steerText} onChange={(e) => setSteerText(e.target.value)} placeholder={t('Tell it something while it works…')} aria-label={t('Steer Screen Pilot')} />
+            <input ref={steerRef} className="sp-steer-input" value={steerText} onChange={(e) => setSteerText(e.target.value)} placeholder={t('Tell it more…')} aria-label={t('Steer Screen Pilot')} />
             <Mic field={steerRef} label={t('Say it')} onListening={listening} onWords={() => { const v = steerRef.current?.value?.trim(); if (v) steer(null, v) }} />
             <button type="submit" className="btn small" disabled={!steerText.trim()}>{t('Steer')}</button>
           </div>

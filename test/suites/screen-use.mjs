@@ -480,10 +480,15 @@ try {
     const n4 = lines(inputs).length
     const going = T.call('computer', { commands: 'press cmd+q -- Quit the app' })
     const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
-    ok(!!cd && /Press cmd\+q \(Quit the app\)/.test(cd.text) && Date.parse(cd.until) > Date.now(), 'a high-risk line: a countdown on every card first, saying what it\'s about to do', cd)
+    ok(!!cd && cd.text === 'Press cmd+q (Quit the app)' && Date.parse(cd.until) > Date.now(), 'a high-risk line: a countdown on every card first, saying what it\'s about to do', cd)
     const cancel = await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd.id })
     const q = await going
     ok(cancel.ok && /✗ press cmd\+q -- Quit the app → The person cancelled this step/.test(q.text) && !lines(inputs).slice(n4).some((x) => x.code === 'KeyQ'), 'Cancel on a card: that step never happens, and the agent is told', q.text)
+    const going2 = T.call('computer', { commands: 'click 500,500 -- Delete workspace' })
+    const cd2 = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd2?.id })
+    await going2
+    ok(cd2?.text === 'Click Delete workspace', 'a high-risk click\'s countdown says what it\'s about to click, never where on the grid', cd2)
     // The badge, where the app says it is: not the agent's to click (it isn't in its screenshot).
     const prog = await studio.api('/remote/badge-at', { at: { x: 0, y: 0, width: 1280, height: 800 } }).catch((e) => e)
     await appCall('/remote/badge-at', { at: { x: 380, y: 10, width: 520, height: 58 } })

@@ -1282,10 +1282,10 @@ export function createDemo({ everything = true } = {}) {
     const id = `sp-${uid()}`
     const now = iso()
     const steps = [
-      { id: 'st-1', turn: 1, label: 'Search bar', description: 'Note for you: Search bar', risk: 'low', riskReason: 'Non-destructive observation.', status: 'planned', at: now },
-      { id: 'st-2', turn: 1, label: 'Search bar', description: 'Click at 260, 140 (Search bar)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
-      { id: 'st-3', turn: 1, label: 'Goal input', description: `Type "${prompt.slice(0, 48)}" (Goal input)`, risk: 'medium', riskReason: 'Types text into the focused field.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
-      { id: 'st-4', turn: 1, label: 'Primary action', description: 'Click at 760, 220 (Primary action)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-1', turn: 1, label: 'Search bar', description: 'Point out Search bar', risk: 'low', riskReason: 'Non-destructive observation.', status: 'planned', at: now },
+      { id: 'st-2', turn: 1, label: 'Search bar', description: 'Click Search bar', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-3', turn: 1, label: 'Goal input', description: `Type "${prompt.slice(0, 48)}" into Goal input`, risk: 'medium', riskReason: 'Types text into the focused field.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-4', turn: 1, label: 'Primary action', description: 'Click Primary action', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
     ]
     const overlays = [
       { id: 'st-1', x: 333, y: 112, norm: { x: 260, y: 140 }, label: 'Search bar', kind: 'annotate', risk: 'low', status: 'planned' },

@@ -34,7 +34,7 @@ import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { checks, ROOT, IS_MAC } from '../lib/harness.mjs'
 import { readPng } from '../lib/bgdecks.mjs'
-import { toPixels, toNorm1000, parseLine, LineParser, classifyAction, shouldGateAction, KillSwitch, InputArbiter, frameChanged, lookChange, regionAround, contextHeader, linesOf, COMPUTER_TOOL } from '../../shared/screenpilot.js'
+import { toPixels, toNorm1000, parseLine, LineParser, classifyAction, shouldGateAction, KillSwitch, InputArbiter, frameChanged, lookChange, regionAround, contextHeader, linesOf, describeCommand, COMPUTER_TOOL } from '../../shared/screenpilot.js'
 
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-screen-pilot-'))
 process.env.BRIDGE_HOME = tmpHome
@@ -100,6 +100,9 @@ try {
   ok(s1.length === 0 && s2.length === 3 && s2[0].do === 'annotate' && s2[2].button === 'right' && s2[2].label === 'Context', 'lines as a model\'s words come in, a JSON line too', s2)
   ok(linesOf('click 1,1\\ntype x').length === 2 && linesOf('a\nb').length === 2, 'a tool call\'s commands as lines (a written \\n is a line break)')
   ok(COMPUTER_TOOL.name === 'computer' && /0-1000 grid/.test(COMPUTER_TOOL.description), 'the model\'s one tool: computer(commands)')
+  const say = (l) => describeCommand(p(l).cmd)
+  const said0 = ['click 212,88 -- Search', 'doubleclick 430,246 -- Invoice 1182', 'click 5,5', 'drag 1,1 900,900', 'move 3,3', 'scroll 5,5 down 2 -- Inbox', 'annotate 260 140 Search bar', 'confirm 3000 500,400 Send it'].map(say)
+  ok(said0.join('|') === 'Click Search|Double-click Invoice 1182|Click|Drag|Move the pointer|Scroll down in Inbox|Point out Search bar|Ask before: Send it', 'a step in words for the person: what it does and to what, never where on the grid (the pin shows where)', said0)
 
   // ---------- risk, and the modes ----------
   const risk = (l) => classifyAction(p(l).cmd).risk
@@ -312,6 +315,7 @@ try {
   await pilot.waitFor(live.id)
   const liveEnd = pilot.get(live.id, window)
   ok(liveEnd.state === 'done' && liveEnd.summary === 'Opened the report.' && remote.pressed.some((x) => x.t === 'text' && x.s === 'quarterly report') && remote.pressed.some((x) => x.code === 'Enter'), 'Drive: its lines run until done', liveEnd)
+  ok(liveEnd.steps.some((x) => x.description === 'Click Safari') && liveEnd.steps.every((x) => !/\d+\s*,\s*\d+/.test(x.description)) && liveEnd.overlays.every((o) => !/\d+\s*,\s*\d+/.test(o.label)), 'its steps and pins say what they\'re for, with no grid numbers', liveEnd.steps.map((x) => x.description))
   ok(asked[0].tools?.[0]?.name === 'computer' && asked[0].images[0]?.startsWith('data:image/jpeg;base64,') && /The person's task: Open the quarterly report/.test(asked[0].text) && /Time: /.test(asked[0].text) && /Displays: 1\. Built-in \(this screenshot\), 2\. LG/.test(asked[0].text), 'the model gets the task, the screenshot, the context header and its one tool', asked[0].text)
   ok(/Result of your last batch:\n✓ say Opening Safari\n✓ click 500,500 -- Safari\n✓ type quarterly report/.test(asked[1].text) && /Ran so far: \n {2}say Opening Safari\n {2}click 500,500 -- Safari/.test(asked[1].text), 'the next turn: what each line did, and what ran so far', asked[1].text)
   ok(asked.slice(1).some((a) => /The person says: use the second window — follow this from now on\./.test(a.text)) && steerDenied === 403 && !asked.some((a) => /type my password/.test(a.text)), 'steering from the person reaches it; from a program it\'s refused and never reaches it', { steerDenied })

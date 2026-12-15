@@ -104,8 +104,8 @@ export function Badge() {
     <main className={`rs-badge${cd ? ' counting' : ''}`} role="status">
       <span className="rs-dot on" aria-hidden="true" />
       <span className="rs-badge-text">
-        <b>{cd ? agentSay.aboutTo(cd.text, left(cd.until)) : list.length === 1 ? (s.kind === 'agent' ? usingText(s) : s.waiting ? t('{who} is connecting to this screen', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen', { who: whoOf(s) }) : t('{who} is viewing this screen', { who: whoOf(s) })) : list.some((x) => x.kind === 'agent') ? agentSay.usingMany(list.length) : t('{n} of your devices are viewing this screen', { n: list.length })}</b>
-        <small>{err || (cd ? usingText(s) : small)}</small>
+        <b>{cd ? t('About to: {step}', { step: plainName(cd.text, 120) }) : list.length === 1 ? (s.kind === 'agent' ? usingText(s) : s.waiting ? t('{who} is connecting to this screen', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen', { who: whoOf(s) }) : t('{who} is viewing this screen', { who: whoOf(s) })) : list.some((x) => x.kind === 'agent') ? agentSay.usingMany(list.length) : t('{n} of your devices are viewing this screen', { n: list.length })}</b>
+        <small>{err || (cd ? `${t('{n} s to cancel', { n: left(cd.until) })} · ${usingText(s)}` : small)}</small>
       </span>
       {cd && <button type="button" className="btn small primary" onClick={() => act('/countdown-cancel', { id: cd.id })}>{t('Cancel')}</button>}
       <button type="button" className="btn small danger" onClick={() => act('/stop')}>{t('Stop')}</button>

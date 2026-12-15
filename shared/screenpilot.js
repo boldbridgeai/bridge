@@ -536,17 +536,20 @@ export const COMPUTER_TOOL = {
 }
 
 // ---------- the plan, as the app shows it ----------
+// A line in words for the person: what it does, and to what (its label, after --), never where on the
+// grid (that's the model's: the pin on the screen shows where). "Click Search", "Drag", "Type "hi"
+// into Name". Shown in the Pilot box, a countdown on every card and on the companion.
 export function describeCommand(cmd) {
   if (!cmd) return ''
-  const tag = cmd.label ? ` (${cmd.label})` : ''
-  const at = cmd.here ? 'where the pointer is' : `${cmd.gx ?? cmd.x}, ${cmd.gy ?? cmd.y}`
+  const what = cmd.label ? String(cmd.label).trim() : ''
+  const on = (verb) => (what ? `${verb} ${what}` : verb)
   switch (cmd.do) {
-    case 'click': return `${cmd.clicks === 2 ? 'Double-click' : cmd.clicks === 3 ? 'Triple-click' : cmd.button === 'right' ? 'Right-click' : cmd.button === 'middle' ? 'Middle-click' : 'Click'} at ${at}${tag}`
-    case 'move': return cmd.by ? `Move the pointer by ${cmd.by.dx}, ${cmd.by.dy}` : `Move the pointer to ${at}${tag}`
-    case 'drag': return `Drag from ${cmd.from?.gx ?? cmd.from_x}, ${cmd.from?.gy ?? cmd.from_y} to ${cmd.to?.gx ?? cmd.to_x}, ${cmd.to?.gy ?? cmd.to_y}${tag}`
-    case 'type': return `Type "${String(cmd.text || '').slice(0, 60)}"${tag}`
-    case 'key': return `Press ${cmd.keys}${cmd.repeat > 1 ? ` ×${cmd.repeat}` : ''}${tag}`
-    case 'scroll': return cmd.here ? `Scroll ${cmd.dy > 0 ? 'down' : 'up'} where the pointer is` : `Scroll ${cmd.direction} (${cmd.amount || 3}) at ${at}`
+    case 'click': return on(cmd.clicks === 2 ? 'Double-click' : cmd.clicks === 3 ? 'Triple-click' : cmd.button === 'right' ? 'Right-click' : cmd.button === 'middle' ? 'Middle-click' : 'Click')
+    case 'move': return what ? `Point at ${what}` : 'Move the pointer'
+    case 'drag': return on('Drag')
+    case 'type': return `Type "${String(cmd.text || '').slice(0, 60)}"${what ? ` into ${what}` : ''}`
+    case 'key': return `Press ${cmd.keys}${cmd.repeat > 1 ? ` ×${cmd.repeat}` : ''}${what ? ` (${what})` : ''}`
+    case 'scroll': return `Scroll ${cmd.here ? (cmd.dy < 0 ? 'up' : cmd.dy > 0 ? 'down' : cmd.dx < 0 ? 'left' : 'right') : cmd.direction}${what ? ` in ${what}` : ''}`
     case 'wait': return `Wait ${Math.round((cmd.ms ?? (cmd.seconds || 1) * 1000) / 100) / 10}s`
     case 'hold': return `Hold ${cmd.what}`
     case 'release': return 'Let go of everything held'
@@ -556,9 +559,9 @@ export function describeCommand(cmd) {
     case 'confirm': return `Ask before: ${cmd.text}`
     case 'draw': return cmd.shape === 'label' ? `Note for you: ${cmd.text}` : `Draw a ${cmd.shape} for you`
     case 'clear': return cmd.id ? `Clear the drawing ${cmd.id}` : 'Clear the drawings'
-    case 'annotate': return `Highlight ${cmd.label || 'target'} at ${at}`
+    case 'annotate': return what ? `Point out ${what}` : 'Point something out'
     case 'say': return cmd.text
     case 'done': return cmd.summary || 'Done'
-    default: return `${cmd.do || 'Action'}${tag}`
+    default: return on(String(cmd.do || 'Act'))
   }
 }
