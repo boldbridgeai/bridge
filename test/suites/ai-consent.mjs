@@ -105,7 +105,7 @@ try {
     ['POST', '/api/agents/launch', { kind: 'claude', cwd: dir, label: 'Phone agent', prompt: 'Start on the refunds' }, 'anthropic', 'agent', 'a new agent started with something to do'],
     ['POST', '/api/agents/launch', { kind: 'chat', model: 'openai:gpt-5', cwd: dir, prompt: 'Hello there' }, 'openai', 'chat', 'a chat with a model (its own provider)'],
     // Subagents (multisubagent.js): each worker's provider, picked as an agent starts or added after.
-    ['POST', '/api/agents/launch', { kind: 'claude', cwd: dir, label: 'Phone agent', subagentModels: [{ kind: 'gemini' }] }, 'google', 'subagent', 'a new agent with a subagent picked (Gemini CLI: Google)'],
+    ['POST', '/api/agents/launch', { kind: 'claude', cwd: dir, label: 'Phone agent', subagentModels: [{ kind: 'codex' }] }, 'openai', 'subagent', 'a new agent with a subagent picked (Codex: OpenAI)'],
     ['PUT', `/api/agents/${pane}/subagent-models`, { workers: [{ kind: 'codex' }] }, 'openai', 'subagent', 'a subagent picked for an agent (Codex: OpenAI)'],
     ['POST', '/api/agents/launch', { kind: 'chat', model: 'auto', cwd: dir, prompt: 'Hello Auto' }, 'openai', 'chat', 'a chat on Auto (each provider it may go to, the first in its order first)'],
     ['POST', '/api/chats', { kind: 'claude', prompt: 'A chat from the phone' }, 'anthropic', 'agent', 'a new chat'],
