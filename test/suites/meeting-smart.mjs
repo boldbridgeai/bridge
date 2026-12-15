@@ -41,7 +41,7 @@ import path from 'node:path'
 import JSZip from 'jszip'
 import { marked } from 'marked'
 import { spawn, spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, spills, noServiceWorker, sleep, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
 
@@ -335,6 +335,35 @@ try {
     const plain = await until(async () => { const x = await p.locator('.sm-said').innerText().catch(() => ''); return /Saved to .+\.docx/.test(x) && x }, 60000, 200)
     ok(!!plain, 'and that saves the summary as a Word file, well formed', plain)
     ok(!errors.length, 'no page errors', errors)
+  })
+
+  // Every language at 320 px (3.28.0's packs): the Summary halves, the Smart Summary's buttons (Write
+  // again, Edit and Copy; Save as Word and PDF) and an out-of-date one's Write again, each one's words
+  // whole inside its own box (wrapped, never past it) and nothing off the screen; that link a whole
+  // 44 px to tap, though its words are short.
+  await part('every language at 320 px', async () => {
+    const S = await meeting('Pricing in every language', { lines: LINES, summary: SUMMARY })
+    await api(`/meetings/${S}/smart`, {})
+    await written(S)
+    said(S, [['them', 40, 'One more thing about the launch.']])
+    await until(async () => (await smart(S)).stale, 8000, 200)
+    const langs = ['en', ...fs.readdirSync(path.join(ROOT, 'src', 'i18n')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))]
+    const bad = {}
+    for (const l of langs) {
+      const ph = await open({ phone: true, store: { 'cc-lang': l } })
+      await ph.p.setViewportSize({ width: 320, height: 700 })
+      await openMeeting(ph.p, S)
+      await smartTab(ph.p)
+      await ph.p.waitForSelector('.sm-view .mt-stale .link-btn', { timeout: 15000 })
+      await ph.p.evaluate(() => document.fonts.ready)
+      const link = await ph.p.locator('.sm-view .mt-stale .link-btn').boundingBox()
+      const f = await phoneFaults(ph.p, '.sm-view')
+      const seen = { spill: [...await spills(ph.p, '.sm-halves'), ...await spills(ph.p, '.sm-view')], faults: f, link: link && [Math.round(link.width), Math.round(link.height)] }
+      if (seen.spill.length || f.wider || f.sideways?.length || f.small?.length || f.cut?.length || !link || link.width < 44 || link.height < 44) bad[l] = seen
+      if (l === 'de' || l === 'es') await shot(ph.p, `${tag}smart-phone-320-${l}`)
+      await ph.ctx.close()
+    }
+    ok(!Object.keys(bad).length, '320 px, in every language: the halves and the Smart Summary\'s buttons each hold their words, nothing off the screen, and Write again on the out-of-date line a whole 44 px to tap', bad)
   })
 
   await part('several, and a folder', async () => {
