@@ -11,7 +11,8 @@
 //   as text; checked again, the earlier one a click away; what it's said in words, never codes.
 //   In a browser tab: what was found is shown, Check is off, and it says where it works. On the
 //   phone: the computer's last check, that it's checked from the computer, a check started there and
-//   run on the computer, nothing wider than the screen.
+//   run on the computer, nothing wider than the screen. Minimized while it checks: in the tray, then
+//   said by the window, and Open brings its screen back with what it found.
 //   Password Generator beside it, as the design has it: how strong on a bar, Length on a slider; Copy
 //   in the window puts it on the computer's clipboard (a stand-in's: BRIDGE_TEST_CLIPBOARD) marked as
 //   a password (a Mac's Concealed type; Windows' formats that keep it out of clipboard history and the
@@ -38,6 +39,8 @@ const P = {
   mx: await pq.smtp({ hybrid: 'X25519MLKEM768' }),
   mx2: await pq.smtp({ starttls: false }),
   ssh: await pq.ssh({ kex: ['mlkem768x25519-sha256', 'curve25519-sha256'] }),
+  // (One that never answers: a check of it takes a while.)
+  quiet: await pq.silent(),
 }
 const A = (n) => `203.0.113.${n}`
 const CFG = path.join(DIR, 'pq.json')
@@ -46,8 +49,9 @@ fs.writeFileSync(CFG, JSON.stringify({
     'example.test': { a: [A(10)], mx: [{ exchange: 'mx.example.test', priority: 10 }, { exchange: 'mx2.example.test', priority: 20 }] },
     'www.example.test': { a: [A(11)] }, 'api.example.test': { a: [A(12)] }, 'pay.example.test': { a: [A(13)] }, 'login.example.test': { a: ['10.1.2.3'] },
     'mx.example.test': { a: [A(20)] }, 'mx2.example.test': { a: [A(21)] }, 'shop.example.test': { a: [A(14)] },
+    'slow.example.test': { a: [A(30)] },
   },
-  connect: { [`${A(10)}:443`]: P.web, [`${A(11)}:443`]: P.www, [`${A(12)}:443`]: P.api, [`${A(13)}:443`]: P.pay, [`${A(20)}:25`]: P.mx, [`${A(21)}:25`]: P.mx2, [`${A(10)}:22`]: P.ssh, [`${A(14)}:443`]: P.web, [`${A(10)}:8443`]: P.web },
+  connect: { [`${A(10)}:443`]: P.web, [`${A(11)}:443`]: P.www, [`${A(12)}:443`]: P.api, [`${A(13)}:443`]: P.pay, [`${A(20)}:25`]: P.mx, [`${A(21)}:25`]: P.mx2, [`${A(10)}:22`]: P.ssh, [`${A(14)}:443`]: P.web, [`${A(10)}:8443`]: P.web, [`${A(30)}:443`]: P.quiet },
   ca: pq.ca, perMinute: 100, ms: { connect: 1500, answer: 3000, mail: 3000 },
 }))
 
@@ -290,6 +294,28 @@ try {
       await ph.ctx.close()
     })
   }
+
+  // Minimized while it checks (last: it's the latest check after it).
+  await part('minimized while it checks', async () => {
+    await toTools(p)
+    const d = await openPq(p)
+    await d.locator('.pq-host input').fill('slow.example.test')
+    await d.locator('.pq-in .btn.primary').click()
+    await until(async () => (await d.getAttribute('data-state')) === 'running', 5000, 50)
+    ok(await d.locator('.modal-head button[aria-label="Minimize"]').isVisible() && await d.locator('.pq-in .btn', { hasText: 'Minimize' }).isVisible(), 'checking: Minimize in its head beside Close, and beside Stop')
+    await d.locator('.pq-in .btn', { hasText: 'Minimize' }).click()
+    await d.waitFor({ state: 'detached', timeout: 5000 })
+    const c = p.locator('.tl-tray .tl-card', { hasText: 'Post-Quantum Check' })
+    ok(await c.getAttribute('data-state') === 'running' && !(await p.locator('.modal-backdrop').count()), 'minimized: the screen gone, the check going on in the tray')
+    ok(!!(await until(async () => (await c.getAttribute('data-state')) === 'done', 30000, 150)) && /Post-Quantum Check is done\./.test(await p.locator('.tl-toast').innerText().catch(() => '')), 'it finishes, and the window says so', await c.innerText())
+    await c.locator('.btn', { hasText: 'Open' }).click()
+    const back = p.locator('.tl-screen[data-tool="pq-check"]')
+    await back.waitFor({ timeout: 5000 })
+    await until(async () => (await back.getAttribute('data-state')) === 'done' && (await back.locator('.pq-rows').count()) > 0, 5000, 100)
+    ok(await back.getAttribute('data-state') === 'done' && /slow\.example\.test/.test(await back.locator('.pq-rows').innerText().catch(() => '')), 'Open: its screen again, with what it found', await back.innerText())
+    await back.locator('.modal-head button[aria-label="Close"]').click()
+    ok(!(await p.locator('.tl-tray .tl-card', { hasText: 'Post-Quantum Check' }).count()), 'closed: seen, out of the tray')
+  })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))

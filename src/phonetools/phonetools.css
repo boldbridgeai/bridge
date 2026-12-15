@@ -25,4 +25,5 @@
 /* The narrowest phones: what the page is says it whole, on two lines if it must. */
 @media (max-width: 360px) { .pt-title .small { white-space: normal; } }
 .pt-app .tl-page { min-height: 0; }
-.pt-app .tl-body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+/* (With room at the foot for the tray, JobTray.jsx, while a tool is minimized.) */
+.pt-app .tl-body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px + var(--tl-tray-h, 0px)); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }

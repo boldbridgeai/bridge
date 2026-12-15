@@ -5,7 +5,7 @@ import { api, apiOn, viaRelay, onThisComputer } from '../../api.js'
 import { t, currentLang } from '../../i18n/index.js'
 import { STUDIO_OPENS } from '../files/fsapi.js'
 import { toPhone, download as saveHere, canDownload } from '../../download.js'
-import { runTool, stopJob, useJobs, jobOf, forget, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, keepNow, clearKept } from './toolsapi.js'
+import { runTool, stopJob, useJobs, jobOf, forget, minimize, keepsGoing, outputUrl, extOf, fits, groupName, groupColor, filesLabel, toolsFor, asksFor, askChief, atOnce, keptFor, keepWork, keepNow, clearKept } from './toolsapi.js'
 import { ago } from '../Machines.jsx'
 import { defaults, shows, starts, PICTURES, TOOLS } from '../../tools.js'
 import { Field, FolderField, PathsField, pathsOk } from './fields.jsx'
@@ -13,12 +13,16 @@ import Instant, { Found } from './Instant.jsx'
 import ShareOut from '../../share/ShareOut.jsx'
 import { canShareOut, typeOf } from '../../share/out.js'
 import { tildePath } from '../Rail.jsx'
+import { MinimizeButton, MinimizeAct } from './JobTray.jsx'
 
 // The one options form every tool has (src/tools.js opts), from wherever it's opened: its files
 // (picked where it was opened, added from this device or, for a tool that joins them, from the same
 // folder), its options, then Run; how far it's got, with Stop; and what it made, each to open, show
-// in Finder or bring to this device, or why it couldn't, with what would fix it. Closed while it
-// runs, it carries on, in the tray (JobTray). A local tool with no file is worked out as you type
+// in Finder or bring to this device, or why it couldn't, with what would fix it. While it runs,
+// Minimize (beside Close, and beside Stop) puts it in the tray (JobTray.jsx) and the rest of the
+// window is yours; closed while it runs (Close, Esc, a click outside it), it does the same, and says
+// so the first time. Its card there brings the form back as it was (job, opts: ToolHost.jsx), how
+// far it's got or what it made. A local tool with no file is worked out as you type
 // (Instant.jsx); with one, it runs as any tool does, and one that only reads it (Hash a File) runs
 // as the form opens. A job for Chief of Staff has a form of the same look (AskForm).
 // What you leave in it is kept (server/tools/kept.js: its files, options and typed text, never a
@@ -87,25 +91,38 @@ function problem(tool, files, v) {
   return null
 }
 
-export default function ToolDialog({ cat, tool, files: given = [], door = 'page', machine = null, onClose, onJob }) {
+export default function ToolDialog({ cat, tool, files: given = [], door = 'page', machine = null, job: back = null, opts: backOpts = null, onClose, onJob }) {
   const [files, setFiles] = useState(() => given.map((f) => ({ ...f, key: keyOf(f) })))
-  const [v, setV] = useState(() => defaults(tool))
-  const [jobId, setJobId] = useState(null)
+  const [v, setV] = useState(() => ({ ...defaults(tool), ...backOpts }))
+  const [jobId, setJobId] = useState(back)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const [near, setNear] = useState(null) // the same folder's files, to add (a tool that joins them)
   const [typed, setTyped] = useState(() => starts(tool)) // a local tool's fields, with no file
   const [kept, setKept] = useState(null) // the work it was left with, once it's back
   const ready = useRef(false) // what was kept has been looked for (so an empty form doesn't write over it)
-  const touched = useRef(false) // changed by you (then what was kept doesn't come back over it)
+  const touched = useRef(!!back) // changed by you, or brought back from the tray (then what was kept doesn't come back over it)
   const opened = useRef({ files, v, typed }) // the form as it opened
   const fromKept = useRef(false) // its files came back with what was kept (not given, nor added)
   const [wide, setWide] = useState(() => { try { return localStorage.getItem(WIDE_KEY) === '1' } catch { return false } })
   const toggleWide = () => setWide((w) => { try { localStorage.setItem(WIDE_KEY, w ? '0' : '1') } catch { /* no storage: this time only */ } return !w })
   const jobs = useJobs()
   const job = jobOf(jobs, jobId)
-  // Closed: what it finished in the form has been seen, and doesn't come up again in the tray.
-  const close = () => { if (job && job.state !== 'running') forget(job.id); onClose() }
+  const running = job?.state === 'running'
+  // Minimized: the form goes, the job keeps going, in the tray.
+  const mini = () => { minimize(job); onClose() }
+  // Closed: what it finished in the form has been seen, and doesn't come up again in the tray. Closed
+  // while it runs: minimized, said the first time.
+  const close = () => {
+    if (running) { mini(); keepsGoing(t(tool.name)); return }
+    if (job) forget(job.id)
+    onClose()
+  }
+  // (Gone while it runs, another form opened in its place: it's in the tray too.)
+  const jobRef = useRef(job)
+  jobRef.current = job
+  useEffect(() => () => { if (jobRef.current?.state === 'running') minimize(jobRef.current) }, [])
+  useEffect(() => { onJob?.(jobId) }, [jobId]) // eslint-disable-line react-hooks/exhaustive-deps
   const pickRef = useRef(null)
   const box = useRef(null)
   const langs = useMemo(() => (tool.opts || []).some((o) => o.type === 'language') ? langList() : [], [tool])
@@ -166,7 +183,6 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
     try {
       const j = await runTool({ id: tool.id, files, opts: v, door, machine: files.find((f) => f.machine)?.machine || machine })
       setJobId(j.id)
-      onJob?.(j.id)
     } catch (e) { setErr({ why: e.message, fix: e.data?.fix || null }) } finally { setBusy(false) }
   }
   const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !(tool.local && !files.length)) { e.preventDefault(); run() } }
@@ -187,7 +203,9 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           <span className="tl-head-group muted small">{groupName(cat, tool.group)}</span>
-          <button type="button" className="win-btn tl-wide-btn" onClick={toggleWide} aria-pressed={wide} aria-label={wide ? t('Narrower') : t('Wider')} title={wide ? t('Narrower') : t('Wider')}><Icon name={wide ? 'shrink' : 'maximize'} size={13} /></button>
+          {/* (Not beside Minimize while it runs or shows what it made: there are no options to widen then.) */}
+          {!job && <button type="button" className="win-btn tl-wide-btn" onClick={toggleWide} aria-pressed={wide} aria-label={wide ? t('Narrower') : t('Wider')} title={wide ? t('Narrower') : t('Wider')}><Icon name={wide ? 'shrink' : 'maximize'} size={13} /></button>}
+          {running && <MinimizeButton onClick={mini} />}
           <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         <p className="tl-about muted">{t(tool.about)}</p>
@@ -244,15 +262,15 @@ export default function ToolDialog({ cat, tool, files: given = [], door = 'page'
             </footer>
           </>
         )}
-        {job && <JobView job={job} here={here} onBack={() => { setJobId(null); if (tool.local && tool.reads) { setFiles([]); ran.current = false } }} onClose={close} />}
+        {job && <JobView job={job} here={here} onBack={() => { forget(job.id); setJobId(null); if (tool.local && tool.reads) { setFiles([]); ran.current = false } }} onClose={close} onMinimize={mini} />}
       </div>
     </div>,
     document.body,
   )
 }
 
-// A job, as the form and the tray show it: how far it's got, then what it made or why not.
-export function JobView({ job, here, onBack = null, onClose = null, compact = false }) {
+// A job, as the form shows it: how far it's got, with Minimize and Stop, then what it made or why not.
+export function JobView({ job, here, onBack = null, onClose = null, onMinimize = null, compact = false }) {
   const [said, setSaid] = useState(null)
   const [sharingOut, setSharingOut] = useState(null) // Share, on a phone: one it made, to the phone's share sheet
   const say = (x) => { setSaid(x); setTimeout(() => setSaid((y) => (y === x ? null : y)), 2600) }
@@ -266,7 +284,10 @@ export function JobView({ job, here, onBack = null, onClose = null, compact = fa
         <span className={`tl-bar${frac == null ? ' busy' : ''}`}><i style={frac == null ? undefined : { width: `${Math.round(frac * 100)}%` }} /></span>
         <div className="tl-job-line">
           <span className="muted small">{job.total > 1 ? t('{done} of {n}…', { done: job.done, n: job.total }) : t('Working on it…')}</span>
-          <button type="button" className="btn small" onClick={() => stopJob(job)}>{t('Stop')}</button>
+          <span className="tl-job-acts">
+            {onMinimize && <MinimizeAct onClick={onMinimize} />}
+            <button type="button" className="btn small" onClick={() => stopJob(job)}>{t('Stop')}</button>
+          </span>
         </div>
         {slow && <p className="muted small tl-done-note">{t('The first time, this computer gets its reader of words and pictures ready, which can take a minute or two.')}</p>}
       </div>
@@ -458,37 +479,6 @@ export function ToolPicker({ cat, files, door = 'menu', onPick, onClose }) {
           {item({ kind: 'chief' }, t('Ask Chief of Staff…'), files.length === 1 ? t('With {name}, and what you need', { name: files[0].name }) : t('With these files, and what you need'), 'helm')}
         </div>
       </div>
-    </div>,
-    document.body,
-  )
-}
-
-// The jobs this window started that aren't in a form now: in a corner, quiet, each with what it made
-// (or why not) until you close it; a finished one goes by itself after a while.
-export function JobTray({ hidden }) {
-  const jobs = useJobs()
-  const [gone, setGone] = useState(() => new Set())
-  const here = onThisComputer()
-  const shown = jobs.filter((j) => !gone.has(j.id) && !hidden.has(j.id)).slice(-3)
-  useEffect(() => {
-    const done = shown.filter((j) => j.state === 'done' && !j.error)
-    if (!done.length) return undefined
-    const timer = setTimeout(() => setGone((g) => new Set([...g, ...done.map((j) => j.id)])), 15000)
-    return () => clearTimeout(timer)
-  }, [shown.map((j) => `${j.id}:${j.state}`).join()]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shown.length) return null
-  return createPortal(
-    <div className="tl-tray" aria-label={t('Tools')}>
-      {shown.map((j) => (
-        <div key={j.id} className={`tl-card s-${j.state}`} data-job={j.id}>
-          <div className="tl-card-head">
-            <b>{t(j.name)}</b>
-            <span className="muted small">{j.state === 'running' ? t('Working…') : j.state === 'done' ? t('Done') : j.state === 'stopped' ? t('Stopped') : t('Couldn\'t finish')}</span>
-            <button type="button" className="win-btn" onClick={() => setGone((g) => new Set([...g, j.id]))} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
-          </div>
-          <JobView job={j} here={here} compact />
-        </div>
-      ))}
     </div>,
     document.body,
   )
