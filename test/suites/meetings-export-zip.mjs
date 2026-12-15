@@ -48,7 +48,7 @@ import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { execFileSync } from 'node:child_process'
 import JSZip from 'jszip'
-import { startKit, startRelay, startModel, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, noServiceWorker, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, startRelay, startModel, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, spills, phoneNotes, phoneSaw, browserNotice, noServiceWorker, TEST, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { problems as wordProblems } from '../lib/docxcheck.mjs'
@@ -846,6 +846,45 @@ try {
     await dark.ctx.close()
   })
 
+  // Every language at 320 px (3.28.0's packs), on a phone of this computer's: the dialog's rows,
+  // choices and buttons each hold their words (Spanish's Resumen combinado beside Preview), nothing
+  // runs off the side or is cut short (where it goes wraps), and Preview is a whole 44 px to tap.
+  await part('every language at 320 px', async () => {
+    const langs = ['en', ...fs.readdirSync(path.join(ROOT, 'src', 'i18n')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))]
+    const bad = {}
+    for (const l of langs) {
+      const ph = await page(b, kit.url, { phone: true, store: { 'cc-lang': l }, before: noServiceWorker })
+      await ph.p.setViewportSize({ width: 320, height: 700 })
+      await ph.p.locator('.tabbar [role="tab"][data-tab="meetings"]').click({ timeout: 15000 })
+      await ph.p.waitForSelector('.mt-home .mt-row', { timeout: 15000 })
+      if (await ph.p.locator('.aic-back .aic-yes').isVisible().catch(() => false)) await ph.p.locator('.aic-back .aic-yes').click()
+      await ph.p.locator('.mt-places button[data-folder="Design workshop, December"]').click({ timeout: 5000 })
+      await ph.p.locator('.mt-folder-row .mt-folder-export').click({ timeout: 5000 })
+      await ph.p.locator('.mt-dialog .mt-x-parts').waitFor({ timeout: 15000 })
+      await ph.p.evaluate(() => document.fonts.ready)
+      // (What's on the screen at the top, then scrolled to the end: phoneFaults looks only at what shows.)
+      const look = async () => {
+        const at = async () => { const f = await phoneFaults(ph.p, '.mt-dialog'); return Object.fromEntries(['wider', 'sideways', 'cut', 'small'].filter((k) => f[k]).map((k) => [k, f[k]])) }
+        const top = await at()
+        await ph.p.$eval('.mt-dialog', (d) => { d.scrollTop = d.scrollHeight })
+        await sleep(150)
+        const end = await at()
+        await ph.p.$eval('.mt-dialog', (d) => { d.scrollTop = 0 })
+        const pv = await ph.p.locator('.mt-dialog .mt-x-preview-btn').boundingBox()
+        return { spill: await spills(ph.p, '.mt-dialog'), sideways: await ph.p.$eval('.mt-dialog', (d) => d.scrollWidth - d.clientWidth), top, end, preview: pv && [Math.round(pv.width), Math.round(pv.height)] }
+      }
+      for (const pkg of ['zip', 'doc']) {
+        await ph.p.locator(`.mt-dialog button[data-pkg="${pkg}"]`).click()
+        await sleep(200)
+        const x = await look()
+        if (x.spill.length || x.sideways > 1 || Object.keys(x.top).length || Object.keys(x.end).length || !x.preview || x.preview[0] < 44 || x.preview[1] < 44) bad[`${l} ${pkg}`] = x
+      }
+      if (l === 'es' || l === 'de') await shot(ph.p, `${tag}export-phone-320-${l}`)
+      await ph.ctx.close()
+    }
+    ok(!Object.keys(bad).length, '320 px, in every language: the dialog holds its words, nothing off the side or cut short, Preview a whole 44 px', bad)
+  })
+
   // ---------- On a phone ----------
   ok(!!(await until(async () => (await api('/relay')).online, 20000)), 'Studio is connected to its relay')
   const origin = new URL(relay.url).origin
@@ -894,6 +933,14 @@ try {
       ok(!Object.keys(df).length && /^Share…$/.test((await pd.locator('.mt-x-go').innerText()).trim()), `${mode} phone: the same dialog, fitting the phone, with Share…`, df)
       await shot(pp, `${tag}export-phone-dialog-${mode}`)
       if (mode === 'light') {
+        // At 320 px: where it's made is said whole (it wraps), and nothing spills.
+        await pp.setViewportSize({ width: 320, height: 700 })
+        await f.evaluate(() => document.querySelector('.mt-x-where')?.scrollIntoView({ block: 'center' }))
+        await sleep(200)
+        const where = await f.$eval('.mt-x-where span', (e) => ({ text: e.textContent, over: e.scrollWidth - e.clientWidth }))
+        const sp = await spills(f, '.mt-dialog')
+        ok(where.text === 'Made on your computer, then sent to this phone' && where.over <= 1 && !sp.length, '320 px phone: where it\'s made said whole, wrapped rather than cut short, nothing spilling', { where, sp })
+        await pp.setViewportSize({ width: 390, height: 844 })
         await pd.locator('.mt-x-go').click()
         const ready = await until(async () => { const s = await f.locator('.so-said').innerText().catch(() => ''); return /^Ready\. Tap Share/.test(s) && s }, 90000, 150)
         ok(!!ready && /Design workshop.*\.zip/.test(ready), 'phone: the zip is made on the computer, comes to the phone, then waits for a tap', ready || await f.locator('.so-sheet').innerText().catch(() => ''))

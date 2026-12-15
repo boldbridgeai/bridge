@@ -1114,9 +1114,10 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .btn.small { padding: 0 12px; font-size: 13px; }
 .app.narrow .mt-view .ghost-btn { min-height: 40px; min-width: 40px; justify-content: center; }
 .app.narrow .mt-view .menu .menu-item { height: 40px; font-size: 14px; }
-/* A link in a line of text: a 40px target that keeps the line's height (the room above and below
-   reaches over the lines around it, which aren't tapped). */
-.app.narrow .mt-view .link-btn { display: inline-block; min-height: 40px; padding: 11px 0; margin: -11px 0; line-height: 18px; vertical-align: baseline; }
+/* A link in a line of text: a 44px target that keeps the line's height (the room above and below
+   reaches over the lines around it, which aren't tapped), and as wide however short its words are in
+   a language (再作成), the words in the middle of it. */
+.app.narrow .mt-view .link-btn { display: inline-block; min-height: 44px; min-width: 44px; padding: 13px 0; margin: -13px 0; line-height: 18px; vertical-align: baseline; text-align: center; }
 .app.narrow .mt-view .mt-start-told summary { padding: 11px 0; line-height: 18px; }
 .app.narrow .mt-view .mt-places button { padding: 0 14px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-tagbar button { height: auto; min-height: 40px; padding: 0 14px; font-size: 13.5px; }
@@ -1162,10 +1163,12 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .app.narrow .mt-view .mt-tool.lead { margin-bottom: 0; }
   .app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 0; }
 }
-/* A Smart Summary's (smart.jsx): each box one row, its buttons side by side. */
-.app.narrow .mt-view .sm-view .mt-tools { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+/* A Smart Summary's (smart.jsx): each box one row, its buttons side by side, the same width. In a
+   language whose words are longer (Als Word speichern), a button's words wrap inside it; it's never
+   narrower than its longest word, and one that still has no room goes onto a second row. */
+.app.narrow .mt-view .sm-view .mt-tools { display: flex; flex-wrap: wrap; gap: 3px; }
 .app.narrow .mt-view .sm-view .mt-tool.lead { margin-bottom: 0; }
-.app.narrow .mt-view .sm-view .mt-tools > .mt-tool { padding: 0 8px; }
+.app.narrow .mt-view .sm-view .mt-tools > .mt-tool { flex: 1 1 0; min-width: min-content; height: auto; padding: 4px; white-space: normal; text-align: center; line-height: 1.2; }
 .app.narrow .mt-view .mt-phead > .ghost-btn { align-self: start; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .ghost-btn { align-self: center; min-height: 44px; padding: 0 12px; gap: 6px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow + .ghost-btn { margin-left: 4px; } /* its icon under the box's words */
@@ -1305,9 +1308,11 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-x-smart > svg { flex: none; margin-top: 2px; color: var(--ink-3); }
 .mt-x-smart.mt-x-warn { color: var(--warning, #b7791f); }
 .mt-x-total { margin: 0; overflow-wrap: anywhere; }
-.mt-x-where { display: flex; align-items: center; gap: 6px; margin: -8px 0 0; min-width: 0; }
-.mt-x-where > svg { flex: none; }
-.mt-x-where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-x-where { display: flex; align-items: flex-start; gap: 6px; margin: -8px 0 0; min-width: 0; line-height: 1.45; }
+.mt-x-where > svg { flex: none; margin-top: 3px; }
+/* (Said whole, wrapping onto a second line rather than cut short: a phone's "made on your computer,
+   then sent to this phone" at 320 px, a long folder's path.) */
+.mt-x-where span { min-width: 0; overflow-wrap: anywhere; }
 .mt-x-ask { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); }
 .mt-x-ask p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
 .mt-x-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
@@ -1320,10 +1325,16 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .mt-x-pick-label { width: auto; flex-basis: 100%; }
   .mt-x-seg { display: flex; width: 100%; }
   .mt-x-seg button { flex: 1 1 0; justify-content: center; min-height: 40px; }
-  .mt-x-row { min-height: 44px; align-items: stretch; }
-  .mt-x-tick { min-height: 44px; }
-  .mt-x-size { align-self: center; }
-  .mt-x-preview-btn { align-self: center; min-height: 40px; padding: 0 4px; }
+  /* A part's row: its name and what's in it, its size at the right, and the combined summary's
+     Preview under its words, so the name has the row's width in any language (Spanish's Resumen
+     combinado was squeezed past its box beside Preview at 320 px). */
+  .mt-x-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; min-height: 44px; align-items: stretch; }
+  .mt-x-tick { grid-column: 1; grid-row: 1; min-height: 44px; }
+  .mt-x-size { grid-column: 2; grid-row: 1; align-self: center; }
+  .mt-x-preview-btn { grid-column: 1; grid-row: 2; justify-self: start; min-height: 44px; min-width: 44px; margin: -10px 0 0 48px; padding: 0 4px; }
+  /* A link in the dialog's words (Write again on an out-of-date one, Show in Finder): a 44px target
+     that keeps the line's height, as on the meeting's page. */
+  .mt-dialog :is(.mt-stale, .sm-said, .mt-x-said) .link-btn { display: inline-block; min-height: 44px; min-width: 44px; padding: 13px 0; margin: -13px 0; line-height: 18px; text-align: center; }
   .mt-x-tick input { width: 18px; height: 18px; }
   .mt-x-list li span.muted { display: block; margin: 0; white-space: normal; }
   .mt-x-preview { margin-left: 0; }
