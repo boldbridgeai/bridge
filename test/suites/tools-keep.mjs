@@ -12,7 +12,8 @@
 //   phone too), with what it made; a quick one, none.
 //   The Dock and the notification on the computer (desktop/toolprogress.js, Electron stood in for):
 //   the progress bar and the badge's percent as it moves, gone after; one notification with what it
-//   made, none while a window is in front, none for a job you stopped. Each window's tool forms
+//   made (its click: that job's form, as it was), none while a window is in front, none for a job you
+//   stopped. Each window's tool forms
 //   kept at once as the app quits or a window closes (keepForms), waited for up to a moment.
 //   Tools They Can Run: each tool's switch for AI apps and Terminal, on unless a tool touches files
 //   besides making new ones (appsMay); turned off, refused through MCP (listed as off) and through
@@ -198,7 +199,8 @@ try {
     const W = { isDestroyed: () => false, setProgressBar: (v) => bars.push(v) }
     class N { constructor(o) { this.o = o; this.h = {} } on(e, f) { this.h[e] = f } show() { shown.push(this) } close() {} }
     let opened = 0
-    const p = tp.create({ app: {}, BrowserWindow: { getAllWindows: () => [W] }, Notification: N, platform: 'darwin', repaint: () => painted++, focused: () => front, open: () => opened++ })
+    let openedFor = null
+    const p = tp.create({ app: {}, BrowserWindow: { getAllWindows: () => [W] }, Notification: N, platform: 'darwin', repaint: () => painted++, focused: () => front, open: (j) => { opened++; openedFor = j?.id || null } })
     const job = (o) => ({ id: 'j1', name: 'Compress PDF', state: 'running', at: new Date(Date.now() - 30000).toISOString(), total: 4, done: 1, fraction: null, outputs: [], notes: [], files: ['Deck.pdf'], ...o })
     p.update({ running: [], ended: [{ ...job({ id: 'old', state: 'done', ended: new Date().toISOString() }) }] })
     ok(!shown.length && bars.at(-1) === -1 && p.badge() === '', 'as the app starts, what had ended already is no news; no bar, no badge', { shown: shown.length, bars })
@@ -210,7 +212,7 @@ try {
     p.update({ running: [], ended: [fin] })
     ok(bars.at(-1) === -1 && p.badge() === '' && shown.length === 1 && shown[0].o.title === 'Compress PDF finished' && shown[0].o.body === 'Deck (compressed).pdf, in ~/Documents', 'as it ends: the bar and badge gone, and a notification with what it made', shown.map((n) => n.o))
     shown[0].h.click()
-    ok(opened === 1, 'clicking it opens Tools')
+    ok(opened === 1 && openedFor === 'j1', 'clicking it opens what it made: that job\'s form in the window, as it was', openedFor)
     p.update({ running: [], ended: [fin] })
     ok(shown.length === 1, 'said once')
     front = true

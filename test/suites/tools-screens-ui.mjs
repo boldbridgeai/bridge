@@ -18,7 +18,8 @@
 //   folders, opened one inside another, Show in Finder; measured again in the folder picked, with
 //   what macOS would ask about first named and left alone. Their old names as Chief of Staff's jobs
 //   open them; ⌘K finds them; Chief of Staff's `bridge tool run` says what it found. No battery:
-//   Battery Health isn't anywhere.
+//   Battery Health isn't anywhere. Network Speed minimized while it tests: in the tray, then what it
+//   found there and said by the window, and Open brings its screen back with it.
 //   On a phone, for the computer it shows (the relay's page stood in for): the same screens with the
 //   computer's results, started from the phone and run there, nothing wider than the screen, no
 //   Show in Finder (read-only), a folder macOS would ask about refused with why.
@@ -153,6 +154,28 @@ try {
     ok(await calls.getAttribute('data-calls') === 'smooth' && /Calls will be smooth/.test(await calls.innerText()) && /Jitter\s*1\.5 ms/.test(await d.innerText()) && !/relay answers/.test(await d.innerText()), 'what it means: calls will be smooth, and the jitter (no relay set up here: nothing said of one)', await d.locator('.tl-reading').innerText())
     await shot(p, `${tag}tools-screens-net-calls`)
     await close(d)
+  })
+
+  await part('Network Speed, minimized', async () => {
+    const d = await open(p, 'net-speed')
+    await d.locator('.btn.primary').click()
+    await until(async () => (await d.getAttribute('data-state')) === 'running', 5000, 80)
+    const head = d.locator('.modal-head button[aria-label="Minimize"]')
+    ok(await head.isVisible() && await d.locator('.modal-foot .btn', { hasText: 'Minimize' }).isVisible(), 'running: Minimize in its head beside Close, and beside Stop')
+    await head.click()
+    await d.waitFor({ state: 'detached', timeout: 5000 })
+    const c = p.locator('.tl-tray .tl-card', { hasText: 'Network Speed' })
+    ok(await c.isVisible() && await c.getAttribute('data-state') === 'running' && !(await p.locator('.modal-backdrop').count()), 'minimized: the screen gone, nothing over the window, the test going on in the tray')
+    ok(!!(await until(async () => (await c.getAttribute('data-state')) === 'done', 15000, 150)), 'it finishes, minimized')
+    ok(/412 Mbps down/.test(await c.innerText()) && /Network Speed is done\./.test(await p.locator('.tl-toast').innerText().catch(() => '')), 'its card says what it found, and the window says so', await c.innerText())
+    await shot(p, `${tag}tools-screens-net-minimized`)
+    await c.locator('.btn', { hasText: 'Open' }).click()
+    const back = p.locator('.tl-screen[data-tool="net-speed"]')
+    await back.waitFor({ timeout: 5000 })
+    await until(async () => (await back.getAttribute('data-state')) === 'done', 5000, 100)
+    ok(await back.getAttribute('data-state') === 'done' && (await dial(back)).num === '412' && !(await c.count()), 'Open: its screen again, with what it found (not in the tray while it\'s open)')
+    await close(back)
+    ok(!(await p.locator('.tl-tray .tl-card', { hasText: 'Network Speed' }).count()), 'closed: seen, out of the tray')
   })
 
   await part('Battery Health', async () => {

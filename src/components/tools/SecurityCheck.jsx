@@ -6,7 +6,8 @@ import { t, tx, locale } from '../../i18n/index.js'
 import { copyText } from '../../copy.js'
 import { useScreen, when } from './MachineTool.jsx'
 import SecurityLocal from './SecurityLocal.jsx'
-import { groupColor } from './toolsapi.js'
+import { groupColor, minimize, forget, keepsGoing } from './toolsapi.js'
+import { MinimizeButton, MinimizeAct } from './JobTray.jsx'
 
 // Post-Quantum Check, two tabs: A Website, and This Computer (SecurityLocal.jsx: where the computer it
 // shows still starts with classical key exchange, and the two fixes). tab: the one to open at.
@@ -19,7 +20,8 @@ import { groupColor } from './toolsapi.js'
 // the computer, from there or from your phone (which says so), the last few checks are kept there,
 // and a run going now shows its rows as they come in, with Stop. Only a person starts it: this
 // computer's own app window, or your phone (s.person); a browser tab is told where it works.
-// Copy Report: the result as plain text.
+// Copy Report: the result as plain text. While a check runs, Minimize (beside Close, and beside
+// Stop) puts it in the tray (JobTray.jsx), as a tool's form does; closed while it runs, the same.
 
 const ROLE = { website: tx('Website'), signin: tx('Sign-in'), api: tx('API'), payment: tx('Payment'), mail: tx('Mail'), ssh: tx('SSH'), server: tx('Server') }
 const and = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} ${t('and')} ${l.at(-1)}`)
@@ -113,10 +115,21 @@ export default function SecurityCheck({ tool, door = 'page', tab: at = null, onC
   const [pick, setPick] = useState(null) // an earlier check, shown instead of the last
   const inputRef = useRef(null)
   const here = onThisComputer()
-  useEscape(onClose)
 
   const job = s?.job || null
   const running = job?.state === 'running'
+  // Minimized while it checks: in the tray, the screen gone; closed while it checks, the same. Closed
+  // after, what it found has been seen.
+  const mini = () => { minimize(job, { screen: tool.id, tab: 'site' }); onClose() }
+  const close = () => {
+    if (running) { mini(); keepsGoing(t(tool.name)); return }
+    if (job) forget(job.id)
+    onClose()
+  }
+  useEscape(close)
+  const gone = useRef(null)
+  gone.current = running ? () => minimize(job, { screen: tool.id, tab: 'site' }) : null
+  useEffect(() => () => gone.current?.(), [])
   const kept = s?.kept || []
   const latest = (job?.state === 'done' && job.data) || kept[0] || null
   const last = pick != null && kept[pick] ? kept[pick] : latest
@@ -147,13 +160,14 @@ export default function SecurityCheck({ tool, door = 'page', tab: at = null, onC
   const earlier = kept.map((k, i) => ({ k, i })).filter(({ k }) => k.at !== last?.at).slice(0, 4)
 
   return createPortal(
-    <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="modal tl-dialog tl-screen pq-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-tab={tab} data-state={running ? 'running' : last ? 'done' : 'new'} data-at={running ? undefined : last?.at}>
         <header className="modal-head">
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           {s?.computer && <span className="tl-head-group muted small" title={t('The computer this runs on')}>{s.computer}</span>}
-          <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
+          {running && <MinimizeButton onClick={mini} />}
+          <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         <div className="seg tl-tabs" role="tablist" aria-label={t(tool.name)}>
           {[['site', t('A Website')], ['here', t('This Computer')]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} data-tab={id} onClick={() => setTab(id)}>{label}</button>)}
@@ -170,7 +184,7 @@ export default function SecurityCheck({ tool, door = 'page', tab: at = null, onC
                   spellCheck="false" autoCapitalize="off" autoCorrect="off" autoComplete="off" inputMode="url" enterKeyHint="go" disabled={running} />
               </label>
               {running
-                ? <button type="button" className="btn small" onClick={stop}>{t('Stop')}</button>
+                ? <><MinimizeAct onClick={mini} /><button type="button" className="btn small" onClick={stop}>{t('Stop')}</button></>
                 : <button type="submit" className="btn small primary" disabled={busy || !person || !!wait || !String(host || '').trim()}>{busy ? t('Starting…') : t('Check')}</button>}
             </form>
             {!person

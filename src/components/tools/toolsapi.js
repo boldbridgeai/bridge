@@ -120,26 +120,39 @@ export async function runTool({ id, files, opts = {}, door = 'page', machine = n
     else inputs.push({ root: f.root, path: f.path })
   }
   const j = await apiOn(machine, '/tools/run', { method: 'POST', body: { tool: id, inputs, opts, door } })
-  remember(j, machine)
+  // (What it was run on, kept in this window, so its form comes back as it was from the tray.)
+  remember(j, machine, { form: { files, opts, door } })
   return j
 }
 export const stopJob = (j) => apiOn(j.machine || null, `/tools/jobs/${j.id}/stop`, { method: 'POST' }).catch(() => {})
 
 // ---------- Jobs ----------
 // The jobs this window started (each with the computer it ran on), as they move: asked again when
-// the computer says tools changed (its live feed), and every second while one is running.
+// the computer says tools changed (its live feed), and every second while one is running. Each also
+// has, in this window only: form (what it was run on: { files, opts, door }), screen and tab (a tool
+// with a screen of its own, and the part of it, that shows it), and mini (minimized: put in the
+// tray from its form or screen while it ran, so its end is news).
 const mine = new Map() // id -> job
 const subs = new Set()
 const told = () => { for (const f of subs) f([...mine.values()]) }
 // A job that's done says so to the window, so the folders open there show what it made.
-function remember(j, machine = null) {
+function remember(j, machine = null, more = {}) {
   if (!j?.id) return
   const was = mine.get(j.id)
-  mine.set(j.id, { ...was, ...j, machine })
+  mine.set(j.id, { ...was, ...j, machine, ...more })
   if (j.state !== 'running' && was?.state !== j.state && j.outputs?.length) window.dispatchEvent(new CustomEvent('bridge-tools-made', { detail: { id: j.id } }))
   told()
+  if (j.state === 'running') tick()
 }
-export function forget(id) { mine.delete(id); told() }
+export function forget(id) { if (mine.delete(id)) told() }
+// Minimized: its form or screen gone while it runs, the job in the tray (JobTray.jsx) until it's
+// opened again or, once it's ended, its card is closed. A screen's job (MachineTool.jsx) is put in
+// this window's jobs as it's minimized, with the screen that shows it.
+export function minimize(j, more = {}) {
+  if (!j?.id) return
+  remember(j, mine.get(j.id)?.machine ?? j.machine ?? null, { ...more, mini: true })
+}
+export const jobNow = (id) => mine.get(id) || null
 async function look() {
   const running = [...mine.values()].filter((j) => j.state === 'running')
   for (const j of running) { const x = await apiOn(j.machine, `/tools/jobs/${j.id}`).catch(() => null); if (x) remember(x, j.machine) }
@@ -159,6 +172,44 @@ export function useJobs() {
 export const jobOf = (list, id) => list.find((j) => j.id === id) || null
 // How far a job has got, 0 to 1, or null when it can't say.
 export const fractionOf = (j) => (j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null)
+// A job's form or screen, opened again from the tray, a notification or the toast that it ended
+// (ToolHost.jsx): as it was, while it runs, or with what it made.
+export const openJob = (id) => window.dispatchEvent(new CustomEvent('bridge-tool-job', { detail: { id } }))
+
+// ---------- The tray ----------
+// What runs in this window itself and was minimized (a tool the phone runs, PhoneTool.jsx): its card
+// in the tray beside the computer's jobs, as it says it is ({ key, name, icon, color, state: running,
+// done, failed or stopped, line, why, fix, frac, at, open(), stop(), close() }).
+const works = new Map()
+const workSubs = new Set()
+const workTold = () => { for (const f of workSubs) f([...works.values()]) }
+export function putWork(key, x) { works.set(key, { at: works.get(key)?.at || Date.now(), ...x, key }); workTold() }
+export function dropWork(key) { if (works.delete(key)) workTold() }
+export const workRunning = () => [...works.values()].some((x) => x.state === 'running')
+export function useWorks() {
+  const [list, setList] = useState(() => [...works.values()])
+  useEffect(() => { workSubs.add(setList); setList([...works.values()]); return () => workSubs.delete(setList) }, [])
+  return list
+}
+// A line at the foot of the window (the tray's, JobTray.jsx): { text, tone, act: { label, run }, ms }.
+let note = null
+const noteSubs = new Set()
+export function sayNote(text, more = {}) {
+  note = text ? { text, at: Date.now(), ...more } : null
+  for (const f of noteSubs) f(note)
+}
+export function useNote() {
+  const [n, setN] = useState(note)
+  useEffect(() => { noteSubs.add(setN); setN(note); return () => noteSubs.delete(setN) }, [])
+  return n
+}
+// Closed while it runs: it keeps going, in the tray, said the first time (in this browser) and not
+// again.
+const SAID_KEY = 'bridge-tools-said-keeps'
+export function keepsGoing(name) {
+  try { if (localStorage.getItem(SAID_KEY) === '1') return; localStorage.setItem(SAID_KEY, '1') } catch { /* no storage: said each time */ }
+  sayNote(t('{name} keeps going in the corner. Open it there when you want it.', { name }), { ms: 6000 })
+}
 
 // ---------- Every job on the computer ----------
 // The jobs running on this computer, and the ones that ended in the last few minutes, wherever they
