@@ -29,7 +29,8 @@
 //   --exclude <window id,…>, with thumbs, shot and stream: those windows left out of the picture, as if
 //     they weren't there (Bridge AI's own companion over the screen and its badge: desktop/remote.js),
 //     whatever their level or sharing type. A stream takes a line "exclude <window id,…>" on stdin too
-//     (the list now, all of it), and says {"excluded":[…]} once it's taken; its ready line says it too.
+//     (the list now, all of it), and says {"excluded":[…],"matched":[…]} once it's taken (matched: the
+//     ones it found, shown yet or not); its ready line says both too.
 // --test, with any of them: made-up screens and pictures, without ScreenCaptureKit or any permission
 // (the tests' own; it never looks at the screen then). Window 77 is a made-up companion over Test
 // Display (a magenta block at 100,100, 200 x 100 points), drawn unless it's excluded.
@@ -56,10 +57,21 @@ let args: [String] = {
   return a
 }()
 let test = CommandLine.arguments.contains("--test")
-// A screen's picture without the windows asked to be left out.
-func filterFor(_ d: SCDisplay, _ c: SCShareableContent) -> SCContentFilter {
-  SCContentFilter(display: d, excludingWindows: c.windows.filter { excluded.contains($0.windowID) })
+// A screen's picture without the windows asked to be left out: found among every window, on screen
+// or not yet (one made but not shown when the stream starts is left out once it shows).
+var matched: [UInt32] = []
+func leftOut() async -> [SCWindow] {
+  if excluded.isEmpty { matched = []; return [] }
+  guard let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { matched = []; return [] }
+  let list = all.windows.filter { excluded.contains($0.windowID) }
+  matched = list.map { $0.windowID }.sorted()
+  return list
 }
+func filterFor(_ d: SCDisplay, _ c: SCShareableContent) async -> SCContentFilter {
+  SCContentFilter(display: d, excludingWindows: await leftOut())
+}
+// (The tests' build: window 77, the made-up companion, on screen; 78 made but not shown yet.)
+func testMatched() -> [UInt32] { excluded.intersection([FAKE_COMPANION, 78]).sorted() }
 
 func json(_ obj: Any) -> String {
   guard let d = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return "{}" }
@@ -199,7 +211,7 @@ func thumbs(_ px: Int) async {
       cfg.width = w
       cfg.height = h
       cfg.showsCursor = false
-      guard let img = try? await SCScreenshotManager.captureImage(contentFilter: filterFor(d, c), configuration: cfg), let data = jpeg(img, 0.7) else { continue }
+      guard let img = try? await SCScreenshotManager.captureImage(contentFilter: await filterFor(d, c), configuration: cfg), let data = jpeg(img, 0.7) else { continue }
       list.append(["id": "screen:\(d.displayID)", "data": "data:image/jpeg;base64,\(data.base64EncodedString())"])
     }
     out(list)
@@ -226,7 +238,7 @@ func shot(_ id: String) async {
     let filter: SCContentFilter
     let cfg = SCStreamConfiguration()
     if id.hasPrefix("screen:"), let did = UInt32(id.dropFirst(7)), let d = c.displays.first(where: { $0.displayID == did }) {
-      filter = filterFor(d, c)
+      filter = await filterFor(d, c)
       let info = screenInfo(d)
       cfg.width = info["w"] as? Int ?? d.width
       cfg.height = info["h"] as? Int ?? d.height
@@ -364,10 +376,10 @@ var streamDisplay: SCDisplay?
 // without them.
 func excludeNow(_ ids: Set<UInt32>) {
   excluded = ids
-  if test { note(["excluded": excluded.sorted()]); return }
+  if test { note(["excluded": excluded.sorted(), "matched": testMatched()]); return }
   Task {
-    guard let d = streamDisplay, let s = running, let c = try? await content() else { note(["excluded": excluded.sorted()]); return }
-    do { try await s.updateContentFilter(filterFor(d, c)); note(["excluded": excluded.sorted()]) } catch { note(["error": "exclude", "why": String(describing: error).prefix(200)]) }
+    guard let d = streamDisplay, let s = running, let c = try? await content() else { note(["excluded": excluded.sorted(), "matched": [UInt32]()]); return }
+    do { try await s.updateContentFilter(await filterFor(d, c)); note(["excluded": excluded.sorted(), "matched": matched]) } catch { note(["error": "exclude", "why": String(describing: error).prefix(200)]) }
   }
 }
 // A made-up screen for the tests (and for measuring): text-like lines that scroll, a box that moves.
@@ -396,7 +408,7 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     // (Made up at the size asked, up to a 4K screen's: 3840 x 2400.)
     let (w, h) = fit(3840, 2400, maxW, maxH)
     encoder = useH264 ? encoderFor(w, h, fps) : nil
-    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted()])
+    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": testMatched()])
     var n = 0
     let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bridgecapture.test"))
     t.schedule(deadline: .now(), repeating: 1 / Double(max(1, fps)))
@@ -417,7 +429,7 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     let filter: SCContentFilter
     var size: (Int, Int)
     if id.hasPrefix("screen:"), let did = UInt32(id.dropFirst(7)), let d = c.displays.first(where: { $0.displayID == did }) {
-      filter = filterFor(d, c)
+      filter = await filterFor(d, c)
       streamDisplay = d
       let info = screenInfo(d)
       size = (info["w"] as? Int ?? d.width, info["h"] as? Int ?? d.height)
@@ -446,7 +458,7 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     try await s.startCapture()
     running = s
     sink = k
-    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted()])
+    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": matched])
   } catch {
     note(["error": "failed", "why": String(describing: error).prefix(200)])
     exit(4)
