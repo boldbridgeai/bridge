@@ -14,7 +14,7 @@
 // threads after the meetings, above the files; one picked puts in an @path of its file, and Desk
 // Mac's a copy of its file here. Mail Bridge AI may not read (no Full Disk Access) still shows Mail,
 // and the list says what's needed; with no mail anywhere, there's no Mail row. On a phone, the same,
-// each row a whole 40 px, with nothing past the screen's edge. Mail is a Mac's: elsewhere, @ has no
+// each row a whole 44 px, with nothing past the screen's edge. Mail is a Mac's: elsewhere, @ has no
 // Mail row and the server says there's none.
 import fs from 'node:fs'
 // (The menu's Screen row, @screen, where this computer offers it, is screen-use's: left out of the rows here.)
@@ -225,10 +225,12 @@ INSERT INTO attachments (message, attachment_id, name) VALUES (160, '2', 'Agenda
     await pbox.pressSequentially('@', { delay: 30 })
     const prow = () => ph.p.evaluate(`[...document.querySelectorAll('.mention-menu .slash-item:not(.k-screen)')].map((e) => ({ kind: (${kindOf})(e), label: e.querySelector('b').innerText.trim(), h: Math.round(e.getBoundingClientRect().height) }))`)
     let pr = await until(async () => { const x = await prow(); return x.some((y) => y.label === 'notes.md') && x.some((y) => y.label === 'Mail') && x }, 10000, 100) || await prow()
-    ok(pr[0]?.kind === 'file' && pr.some((x) => x.label === 'Mail') && pr.every((x) => x.h >= 40), 'on a phone: files first, Mail below (and scope tab at top), each row a whole 40 px', pr)
+    ok(pr[0]?.kind === 'file' && pr.some((x) => x.label === 'Mail') && pr.every((x) => x.h >= 44), 'on a phone: files first, Mail below, each row a whole 44 px', pr)
+    const tabs = await ph.p.$$eval('.mention-menu .mention-scope', (xs) => xs.map((x) => ({ text: x.innerText.trim(), h: Math.round(x.getBoundingClientRect().height) })))
+    ok(tabs.map((x) => x.text).join() === 'Files,Meetings,Mail' && tabs.every((x) => x.h >= 44), 'and its tabs over the list, Files, Meetings and Mail, each a whole 44 px', tabs)
     await ph.p.locator('.mention-menu .mention-scope', { hasText: 'Mail' }).tap()
     pr = await until(async () => { const x = await prow(); return x.length === 5 && x.every((y) => y.kind === 'mail') && x }, 10000, 100) || await prow()
-    ok(pr.length === 5 && pr.every((x) => x.h >= 40), 'tapped: the threads, each a whole 40 px', pr)
+    ok(pr.length === 5 && pr.every((x) => x.h >= 44), 'tapped: the threads, each a whole 44 px', pr)
     ok(!(await ph.p.locator('.mention-menu .slash-item.k-mail .slash-tick').count()) && !(await ph.p.locator('.mention-menu .slash-add').count()), 'no box to tick a thread on a phone either')
     const back = ph.p.locator('.mention-menu .mention-jump', { hasText: 'Files, meetings and mail' })
     ok(await back.count() === 1, 'and a way back to the files, for a phone with no Esc')

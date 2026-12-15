@@ -97,6 +97,10 @@ try {
       ok(cols === 2, `${width}: two across`, cols)
       const top = await p.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(); return { add: r('.hm-add'), edit: r('.hm-edit-btn'), big: r('.hm-big'), date: r('.hm-date') } })
       ok(top.add.height >= 40 && top.add.width >= 40 && top.edit.height >= 40 && top.date.bottom <= top.big.top + 2 && top.add.bottom <= top.date.top + 2, `${width}: Add and Edit as round buttons at the top, then the date over a large Home`, top)
+      // The bar over the tiles (#505's): its six categories in one calm box, two rows of three, and
+      // each of them and the bar's button and menu a whole 44 px, none past the screen's edge.
+      const hbar = await p.evaluate(() => [...document.querySelectorAll('.hm-bar :is(.hm-cat, .btn, select)')].filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { t: e.innerText.trim().slice(0, 16), h: Math.round(r.height), l: Math.round(r.left), r: Math.round(r.right) } }))
+      ok(hbar.filter((x) => x.t && ['All', 'Agents', 'Meetings', 'Studio', 'Tools', 'Devices'].includes(x.t)).length === 6 && hbar.every((x) => x.h >= 44 && x.l >= 0 && x.r <= width), `${width}: the bar's categories, See Everything and its menu each a whole 44 px, all on the screen`, hbar)
       // The tab bar: Home first with the count of what needs you (Meetings' red dot while this window
       // records is phone-meetings' to check).
       const tabs = await p.$$eval('.tabbar [role="tab"]', (xs) => xs.map((x) => ({ name: x.querySelector('.tab-label')?.textContent.trim(), count: x.querySelector('.badge:not(.rec)')?.textContent.trim() || '' })))

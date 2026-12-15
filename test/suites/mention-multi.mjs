@@ -8,7 +8,7 @@
 // picking them one by one, which the agent gets as it was sent; ticking one again unticks it; one
 // already in the message isn't put in twice; Esc drops the ticks; at most 10 meetings and 20 files,
 // the list saying so when that's reached; folders, Meetings and the way up can't be ticked. On a
-// phone: each meeting and file has a box to tap, a whole 40 px, and an Add button, with nothing
+// phone: each meeting and file has a box to tap, a whole 44 px, and an Add button, with nothing
 // past the screen's edge. A word four meetings share (one the newest of all): @ and the word lists
 // every one, the first one held too, to tick and add together, at a desk and on a phone; with
 // seven, the latest four and a row for the 3 more, which opens Meetings with the word kept and
@@ -289,7 +289,7 @@ try {
     const prow = (label) => pmenu.locator('.slash-item', { has: ph.p.locator('b', { hasText: new RegExp(`^${label}$`) }) })
     let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === 'notes.md') && x }, 10000, 100) || await rowsOf(ph.p)
     const tickBox = await prow('notes.md').locator('.slash-tick').boundingBox()
-    ok(pr.find((x) => x.label === 'notes.md')?.box && tickBox && tickBox.width >= 40 && tickBox.height >= 40 && await prow('notes.md').locator('.slash-tick').isVisible(), `${look.mode} phone: each file has a box, shown, a whole 40 px to tap`, tickBox)
+    ok(pr.find((x) => x.label === 'notes.md')?.box && tickBox && tickBox.width >= 44 && tickBox.height >= 44 && await prow('notes.md').locator('.slash-tick').isVisible(), `${look.mode} phone: each file has a box, shown, a whole 44 px to tap`, tickBox)
     await pmenu.locator('.mention-scope', { hasText: 'Meetings' }).tap()
     pr = await until(async () => { const x = await rowsOf(ph.p); return x.length === 11 && x }, 10000, 100) || await rowsOf(ph.p)
     await prow('Roadmap walk-through').locator('.slash-tick').tap()
@@ -297,7 +297,7 @@ try {
     pr = await until(async () => { const x = await rowsOf(ph.p); return x.filter((y) => y.ticked).length === 2 && x }, 5000, 100) || await rowsOf(ph.p)
     const padd = pmenu.locator('.slash-add')
     const addBox = await padd.boundingBox().catch(() => null)
-    ok(pr.filter((x) => x.ticked).map((x) => x.label).join() === 'Roadmap walk-through,Pricing call' && await padd.innerText() === 'Add 2 meetings' && addBox?.height >= 40 && (await pbox.inputValue()) === '@', `${look.mode} phone: two boxes tapped, ticked, with Add 2 meetings a whole 40 px`, [pr.map((x) => `${x.label}:${x.ticked}`), addBox])
+    ok(pr.filter((x) => x.ticked).map((x) => x.label).join() === 'Roadmap walk-through,Pricing call' && await padd.innerText() === 'Add 2 meetings' && addBox?.height >= 44 && (await pbox.inputValue()) === '@', `${look.mode} phone: two boxes tapped, ticked, with Add 2 meetings a whole 44 px`, [pr.map((x) => `${x.label}:${x.ticked}`), addBox])
     const pf = await phoneFaults(ph.p, '.mention-menu')
     ok(!Object.keys(pf).length, `${look.mode} phone: the list fits (nothing past its edge, sideways or cut off; each target 40 px and uncovered)`, pf)
     await shot(ph.p, `${tag}mention-multi-phone-${look.mode}`)
@@ -350,7 +350,8 @@ try {
     const arow = (label) => amenu.locator('.slash-item', { has: ap.locator('b', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
     await abox.focus()
     await abox.pressSequentially('@acme', { delay: 30 })
-    r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.some((y) => y.label === 'acme-brief.md'))
+    // (Settled once the files are the ones with the word: until their answer comes, the folder's show.)
+    r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.filter((y) => y.kind === 'file').map((y) => y.label).join() === 'acme-brief.md')
     const firstMeeting = r.findIndex((x) => x.kind === 'meeting')
     ok(meetingsIn(r).join() === ACME.join() && !r.some((x) => x.kind === 'jump') && r[0]?.label === 'acme-brief.md' && r.slice(0, firstMeeting).every((x) => x.kind === 'file'), '@acme: the file with it first, then all four meetings with it, the newest first and the first one held too', r.map((x) => `${x.kind}:${x.label}`))
     await ap.keyboard.press('ArrowDown')
@@ -458,7 +459,7 @@ try {
     const pmenu = ph.p.locator('.mention-menu')
     let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === '3 more meetings') && x }, 10000, 100) || await rowsOf(ph.p)
     const moreH = await pmenu.locator('.slash-item.k-jump').boundingBox().then((x) => x?.height || 0, () => 0)
-    ok(pr[0]?.kind === 'file' && meetingsIn(pr).join() === ACME.join() && pr.some((x) => x.kind === 'jump' && x.label === '3 more meetings') && moreH >= 40, 'phone, seven with it: matching files first, then the latest four meetings and the row for the 3 more, a whole 40 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
+    ok(pr[0]?.kind === 'file' && meetingsIn(pr).join() === ACME.join() && pr.some((x) => x.kind === 'jump' && x.label === '3 more meetings') && moreH >= 44, 'phone, seven with it: matching files first, then the latest four meetings and the row for the 3 more, a whole 44 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
     let pf = await phoneFaults(ph.p, '.mention-menu')
     ok(!Object.keys(pf).length, 'phone: the list fits, the row too', pf)
     await shot(ph.p, `${tag}mention-multi-word-more-phone`)
