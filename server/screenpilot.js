@@ -17,14 +17,20 @@
 // pause for someone at the computer and the companion over the screen all hold for it.
 // Its log lines say timings, verbs and errors only: never what's on the screen, what's typed or the task.
 import crypto from 'node:crypto'
-import { plainName } from '../shared/remote.js'
-import { PILOT_MODES, PILOT_SYSTEM_PROMPT, PILOT_TEXT_ONLY, COMPUTER_TOOL, linesOf } from '../shared/screenpilot.js'
+import { plainName, SCREEN_USE_MINUTES } from '../shared/remote.js'
+import { PILOT_MODES, PILOT_SYSTEM_PROMPT, PILOT_TEXT_ONLY, COMPUTER_TOOL, linesOf, parseLine } from '../shared/screenpilot.js'
 import { makeExecutor } from './screenexec.js'
 
 const MAX_SESSIONS = 20
 const TURNS = 25
 const MAX_TURNS_CAP = 60
 const QUIET_WAIT_MS = 60000 // someone at the computer: how long it waits for them before giving it back
+// The most one task gets, Resume included, as an agent's @screen; Approve not given in time is Skip.
+const CAP_MS = Number(process.env.BRIDGE_PILOT_CAP_MS) || SCREEN_USE_MINUTES * 60000
+const APPROVE_MS = Number(process.env.BRIDGE_PILOT_APPROVE_MS) || 120000
+// A sign-in's one-shot mode (cli:*): never with its own tools, and its answer taken only when every
+// line of it is a command.
+const plainOnly = (id) => /^cli:/.test(String(id || ''))
 const HISTORY = 6 // the last turns' lines and results the model is reminded of
 const ENDED = ['done', 'stopped', 'error']
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms) })
@@ -61,6 +67,21 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     if (req && fromWindow(req)) return { who: null, here: true }
     throw err(403, `Screen Pilot is used from the Bridge AI app on ${thisName()}, or from a phone or computer paired with it.`, 'window')
   }
+  // A session's, for this request: the app's window here (and, for what changes anything while an agent
+  // has the screen, someone at the computer: remote.js widen), the device that started it (still let
+  // in as it was then), or another device with a session of its own that controls this screen now
+  // (hand). Past the guardrails each time: the password changed, Ask Here First turned on, the device
+  // unticked or locked out, and it's refused.
+  const handOf = (req) => { const h = req?.headers?.['x-bridge-hand'] ?? req?.body?.hand; return typeof h === 'string' ? h.slice(0, 100) : null }
+  function mayUse(s, req, { change = false } = {}) {
+    const { who, here } = person(req)
+    if (here) { if (change) remote.widen?.(); return }
+    const still = s.from ? remote.agentStillMay?.(s.from) : null
+    const mine = !!s.ownerKey && remote.deviceKey?.(who) === s.ownerKey
+    if (mine && !still) return
+    if (remote.agentMay?.(who, { hand: handOf(req) })) return
+    throw err(403, still || `This session was started from ${s.startedBy}. From another device, open ${thisName()}'s screen in Remote Screen first.`, still ? 'changed' : 'password')
+  }
   const find = (id) => { const s = sessions.get(String(id || '')); if (!s) throw err(404, 'That Screen Pilot session has ended.'); return s }
 
   function prune() {
@@ -71,7 +92,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     return {
       id: s.id, prompt: s.prompt, mode: s.mode, model: s.model, computer: thisName(), state: s.state, turn: s.turn, maxTurns: s.maxTurns,
       screenSize: s.screenSize, steps: s.steps.map(({ cmd, ...st }) => ({ ...st, gx: cmd?.gx ?? cmd?.from?.gx ?? null, gy: cmd?.gy ?? cmd?.from?.gy ?? null, kind: cmd?.do || null })), overlays: s.overlays, drawings: s.drawings,
-      steers: s.steers, said: s.said.slice(-6), listening: s.listening, pendingConfirm: s.pendingConfirm, countdown: s.countdown ? { text: s.countdown.text, until: new Date(s.countdown.until).toISOString() } : null,
+      steers: s.steers, said: s.said.slice(-6), listening: s.listening, pendingConfirm: s.pendingConfirm, countdown: s.countdown ? { text: s.countdown.text, ...(s.countdown.words ? { words: s.countdown.words } : {}), until: new Date(s.countdown.until).toISOString(), ...(s.countdown.needs ? { needs: s.countdown.needs } : {}) } : null,
+      stopKey: remote.stopKey ? remote.stopKey() : null, until: new Date(s.deadline).toISOString(),
       summary: s.summary, stopReason: s.stopReason, error: s.error, canResume: ENDED.includes(s.state) && s.mode !== 'dry-run' && s.model !== 'demo',
       createdAt: new Date(s.createdAt).toISOString(), updatedAt: new Date(s.updatedAt).toISOString(), endedAt: s.endedAt ? new Date(s.endedAt).toISOString() : null,
     }
@@ -89,7 +111,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     if (!chatModels?.models) return list
     const all = await chatModels.models().catch(() => [])
     const seen = await Promise.all(all.map(async (m) => ({ m, sees: chatModels.canSee ? await chatModels.canSee(m.id).catch(() => false) : false })))
-    for (const { m, sees } of seen) if (sees) list.push({ id: m.id, label: m.label, provider: m.provider, via: m.via, sees: true })
+    for (const { m, sees } of seen) if (sees) list.push({ id: m.id, label: m.label, provider: m.provider, via: m.via, sees: true, ...(plainOnly(m.id) ? { plain: true } : {}) })
     return list
   }
 
@@ -146,19 +168,22 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     ].join('\n\n')
     const messages = [{ role: 'user', text, ...(shot.image?.data ? { images: [`data:${shot.image.type || 'image/jpeg'};base64,${shot.image.data}`] } : {}) }]
     const t0 = Date.now()
-    let res
-    try {
-      res = await chatModels.reply(s.model, messages, { system: PILOT_SYSTEM_PROMPT, tools: [COMPUTER_TOOL], signal: s.abort.signal, feature: 'screen-pilot' })
-    } catch (e) {
-      // (A sign-in's one-shot mode, or a model without tools: the same, as plain lines.)
-      if (s.abort.signal.aborted) throw e
-      res = await chatModels.reply(s.model, messages, { system: `${PILOT_SYSTEM_PROMPT}\n${PILOT_TEXT_ONLY}`, signal: s.abort.signal, noTools: true, feature: 'screen-pilot' })
-    }
+    // (A sign-in's one-shot mode, cli:*: its own tools off on every call, the first too; it answers in
+    // lines. Every other model calls the computer tool.)
+    const plain = plainOnly(s.model)
+    const res = plain
+      ? await chatModels.reply(s.model, messages, { system: `${PILOT_SYSTEM_PROMPT}\n${PILOT_TEXT_ONLY}`, signal: s.abort.signal, noTools: true, feature: 'screen-pilot' })
+      : await chatModels.reply(s.model, messages, { system: PILOT_SYSTEM_PROMPT, tools: [COMPUTER_TOOL], signal: s.abort.signal, feature: 'screen-pilot' })
     s.modelMs = Date.now() - t0
-    const call = (res?.calls || []).find((c) => c?.name === 'computer')
-    if (call) return { lines: linesOf(call.args?.commands), words: String(res?.text || '').trim() }
     const words = String(res?.text || '').trim()
-    return { lines: linesOf(words), words, plain: true }
+    const call = (res?.calls || []).find((c) => c?.name === 'computer')
+    if (call) return { lines: linesOf(call.args?.commands), words }
+    // Never words run as commands: a model in lines' answer only when every line of it is one.
+    if (plain) {
+      const ls = linesOf(words.replace(/^```\w*\n?|```\s*$/g, '')).filter((l) => l.trim())
+      if (ls.length && ls.every((l) => parseLine(l)?.cmd)) return { lines: ls, words: '' }
+    }
+    return { lines: [], words, prose: true }
   }
 
   async function run(s) {
@@ -168,12 +193,18 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       let shot = await ex.look({ touched: false })
       s.screenSize = { w: shot.w, h: shot.h }
       let report = null
+      const late = () => Date.now() > s.deadline
+      const capped = () => finish(s, 'stopped', { stopReason: 'cap', summary: `Stopped after ${Math.round(CAP_MS / 60000)} minutes, the most one task gets (Resume included).` })
       while (s.turn < s.maxTurns) {
         if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
+        if (late()) return capped()
+        // (The person dictating to it: it waits for what they say before its next step.)
+        for (const until = Date.now() + APPROVE_MS; s.listening && Date.now() < until && !s.abort.signal.aborted;) await sleep(150)
         s.turn += 1
         setState(s, 'thinking')
         let lines
         let words = ''
+        let prose = false
         if (s.model === 'demo') {
           if (stepDelayMs > 0) await sleep(stepDelayMs)
           lines = demoScript(s.prompt, s.mode)
@@ -181,11 +212,16 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
           const a = await ask(s, shot, report)
           lines = a.lines
           words = a.words
+          prose = !!a.prose
         }
         if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
+        if (late()) return capped()
         const real = lines.filter((l) => String(l).trim() && !/^\s*(#|```|\/\/)/.test(l))
-        // (Words and no lines: what it says is its answer.)
-        if (!real.length) return finish(s, 'done', { summary: plainName(words, 400) || 'Nothing more to do.' })
+        // (No steps: never its words run as commands. What it said shows, and it stops, saying why.)
+        if (!real.length) {
+          if (words) { s.said.push(plainName(words, 300)); face(s, { caption: plainName(words, 300) }) }
+          return finish(s, prose ? 'stopped' : 'done', prose ? { stopReason: 'words', summary: 'It answered in words, not steps, so nothing more was done. What it said is above.' } : { summary: 'Nothing more to do.' })
+        }
         setState(s, 'acting')
         const t0 = Date.now()
         const batch = await ex.runLines(real)
@@ -196,6 +232,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         if (batch.ended) return finish(s, 'stopped', { stopReason: 'ended', summary: 'The screen was taken back.' })
         log(`Screen Pilot ${s.id}: turn ${s.turn}, ${batch.results.length} line(s) (${batch.results.map((r) => r.cmd?.do || '?').join(', ')}), ${batch.results.filter((r) => r.ok).length} ran, ${batch.results.filter((r) => !r.ok).length} not, model ${s.modelMs ?? 0} ms, ran ${ranMs} ms${ex.state.settledMs != null ? `, settled ${ex.state.settledMs} ms` : ''}`)
         if (batch.finished != null) return finish(s, 'done', { summary: batch.finished || 'Done.' })
+        if (late()) return capped()
         if (s.mode === 'dry-run') return finish(s, 'done', { summary: 'Dry-run: here is the first batch it would run, pinned on the screen. Nothing was pressed.' })
         if (s.model === 'demo') return finish(s, 'done', { summary: 'Demo finished: nothing was clicked or typed on this computer.' })
         // Someone at the computer: it waits until they've stopped, then looks again.
@@ -209,7 +246,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
             await sleep(250)
           }
           if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
-          if (remote.agentState?.(s.sid)?.paused) return finish(s, 'stopped', { stopReason: 'user-input', summary: `You took over at ${thisName()}. Resume to carry on from here.` })
+          const st = remote.agentState?.(s.sid)
+          if (st?.paused) return finish(s, 'stopped', { stopReason: st.secure ? 'secure' : 'user-input', summary: st.secure ? `Secure typing stayed on at ${thisName()} (a password field), so it stopped. Resume once that's done.` : `You took over at ${thisName()}. Resume to carry on from here.` })
           ex.state.stale = true
         }
         setState(s, 'thinking')
@@ -230,10 +268,15 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     const { who, here } = person(req)
     const mode = PILOT_MODES.includes(body.mode) ? body.mode : 'dry-run'
     const model = String(body.model || 'demo').trim().slice(0, 120) || 'demo'
+    // (Only a model that can see pictures, from the list the box shows.)
+    if (model !== 'demo' && !(await models()).some((m) => m.id === model)) throw err(400, 'Pick a model that can see pictures: the box lists them.', 'model')
+    if (here && resumeOf) remote.widen?.()
+    if (resumeOf && Date.now() > resumeOf.startedAt + CAP_MS) throw err(409, `It's had ${Math.round(CAP_MS / 60000)} minutes, the most one task gets. Start it again as a new task.`, 'cap')
     const maxTurns = Math.min(MAX_TURNS_CAP, Math.max(1, Math.round(Number(body.maxTurns) || TURNS)))
     const screen = typeof body.screen === 'string' && body.screen ? body.screen.slice(0, 80) : null
     const demo = model === 'demo'
     let sid = null
+    let lastFrom = null
     if (!demo) {
       let from
       if (here) {
@@ -259,6 +302,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         }
       }
       sid = remote.agentBegin({ pane: `pilot:${crypto.randomBytes(6).toString('hex')}`, name: 'Screen Pilot', task: plainName(resumeOf ? resumeOf.prompt : prompt, 160), from })
+      lastFrom = from
     }
     const id = `sp-${crypto.randomBytes(6).toString('hex')}`
     const now = Date.now()
@@ -266,6 +310,9 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       id, prompt: resumeOf ? resumeOf.prompt : prompt, mode, model, screen, sid, maxTurns, turn: 0, seq: 0, state: 'starting', screenSize: { w: 1280, h: 800 },
       steps: [], overlays: [], drawings: [], steers: [], pendingSteers: [], said: [], caption: null, listening: false, history: resumeOf ? [`(Before Resume) ${resumeOf.note}`] : [],
       pendingConfirm: null, resolveConfirm: null, countdown: null, summary: null, stopReason: null, error: null,
+      // Whose it is: here, or the device that started it (and what it got past then).
+      from: sid ? lastFrom : null, ownerKey: who ? remote.deviceKey?.(who) || null : null, startedBy: here ? thisName() : plainName(who?.dev?.name, 60) || 'another device',
+      startedAt: resumeOf?.startedAt || now, deadline: (resumeOf?.startedAt || now) + CAP_MS,
       abort: new AbortController(), createdAt: now, updatedAt: now, endedAt: null, done: null, ex: null,
     }
     // (Its countdowns, said in the session too, for Cancel in the box and on the phone.)
@@ -278,10 +325,17 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     }
     s.ex = makeExecutor({
       remote: rem, sid: sid || 'demo', thisName, os, mode, screen,
-      approve: (step) => new Promise((resolve) => { s.pendingConfirm = { stepId: step.id, description: step.description, risk: step.risk, reason: step.riskReason }; s.resolveConfirm = (v) => { s.pendingConfirm = null; resolve(v) }; touch(s) }),
+      // (A whole batch, or one step; no answer in two minutes is Skip.)
+      approve: (what) => new Promise((resolve) => {
+        const tm = setTimeout(() => { if (s.resolveConfirm) { const fn = s.resolveConfirm; s.resolveConfirm = null; fn(false) } }, APPROVE_MS)
+        s.pendingConfirm = what.batch ? { batch: what.batch.map((x) => ({ description: x.description, risk: x.risk })), description: what.description, risk: what.risk, reason: what.risk === 'high' ? 'It includes a step that can send, delete, buy or close something.' : 'It clicks or types on the screen.', until: new Date(Date.now() + APPROVE_MS).toISOString() } : { stepId: what.id, description: what.description, risk: what.risk, reason: what.riskReason, until: new Date(Date.now() + APPROVE_MS).toISOString() }
+        s.resolveConfirm = (v) => { clearTimeout(tm); s.pendingConfirm = null; resolve(v) }
+        touch(s)
+      }),
       onLine: (step) => onLine(s, step),
     })
     if (resumeOf) s.ex.state.ran.push(...resumeOf.ran)
+    void lastFrom
     sessions.set(id, s)
     prune()
     log(`Screen Pilot ${id}: started (${mode}, ${demo ? 'demo' : 'a model of yours'}${resumeOf ? ', resumed' : ''}) from ${here ? 'this computer' : 'a device'}`)
@@ -295,11 +349,15 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     if (who) return who.person ? (await remote.agentNeeds?.(who)) || null : null
     return req && fromWindow(req) ? (await remote.agentNeeds?.(null)) || null : null
   }
-  function get(id, req) { person(req); return snapshot(find(id)) }
-  function list(req) { person(req); return [...sessions.values()].sort((a, b) => b.createdAt - a.createdAt).map(snapshot) }
-  function steer(id, { text } = {}, req = null) {
+  function get(id, req) { const s = find(id); mayUse(s, req); return snapshot(s) }
+  // (Only the sessions this asker may see.)
+  function list(req) {
     person(req)
+    return [...sessions.values()].sort((a, b) => b.createdAt - a.createdAt).filter((s) => { try { mayUse(s, req); return true } catch { return false } }).map(snapshot)
+  }
+  function steer(id, { text } = {}, req = null) {
     const s = find(id)
+    mayUse(s, req, { change: true })
     const clean = String(text || '').trim().slice(0, 600)
     if (!clean) throw err(400, 'Say what to change.')
     if (ENDED.includes(s.state)) throw err(409, 'This Screen Pilot session has ended: Resume it, or start another.')
@@ -311,8 +369,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   }
   // The person dictating to it (the Pilot box's mic): the companion says Listening meanwhile.
   function listening(id, { on } = {}, req = null) {
-    person(req)
     const s = find(id)
+    mayUse(s, req, { change: true })
     if (ENDED.includes(s.state)) return snapshot(s)
     s.listening = on === true
     face(s, { state: s.listening ? 'listening' : s.state === 'confirm' ? 'confirm' : 'working' })
@@ -320,13 +378,20 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     return snapshot(s)
   }
   function confirm(id, { approve } = {}, req = null) {
-    person(req)
     const s = find(id)
+    mayUse(s, req, { change: approve === true })
     if (s.state !== 'confirm' || !s.resolveConfirm) throw err(409, 'No step is waiting for you.')
     const fn = s.resolveConfirm
     s.resolveConfirm = null
     fn(approve === true)
     return snapshot(s)
+  }
+  // Approve a step that waits for one (nobody at the computer lately): a person who may use this
+  // session, and from the window here, someone at the computer.
+  function approveStep(id, req) {
+    const s = find(id)
+    mayUse(s, req, { change: true })
+    return { ...snapshot(s), approved: s.sid ? !!remote.approveAgentCountdown?.(s.sid, 'Screen Pilot') : false }
   }
   // Cancel a countdown (anyone: it only narrows).
   function cancel(id) {
@@ -345,11 +410,12 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   // task, from the screen as it is now, told what already ran so it isn't done twice.
   async function resume(id, body = {}, req = null) {
     const old = find(id)
+    mayUse(old, req, { change: true })
     if (!ENDED.includes(old.state)) throw err(409, 'It\'s still going.')
     if (old.model === 'demo' || old.mode === 'dry-run') throw err(409, 'Start it again in Safe or Drive instead.')
     const ran = old.ex?.state.ran || []
     const note = `The person stopped you partway through this task and now wants you to carry on. Look at the screen as it is, skip what is already done, and go on from there.${ran.length ? ` Commands that already ran:\n${ran.join('\n')}` : ''}`
-    return start({ ...body, prompt: old.prompt, mode: PILOT_MODES.includes(body.mode) ? body.mode : old.mode, model: body.model || old.model, screen: old.screen }, req, { resumeOf: { prompt: old.prompt, ran, note } })
+    return start({ ...body, hand: handOf(req) || body.hand, prompt: old.prompt, mode: PILOT_MODES.includes(body.mode) ? body.mode : old.mode, model: body.model || old.model, screen: old.screen }, req, { resumeOf: { prompt: old.prompt, ran, note, startedAt: old.startedAt } })
   }
   // Its screen session ended at remote.js's end (Stop on a card, Esc twice, a guardrail).
   function onRemoteEnd({ id, why, by } = {}) {
@@ -364,5 +430,5 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   }
   const waitFor = (id) => sessions.get(String(id || ''))?.done || Promise.resolve()
 
-  return { models, needs, start, get, list, steer, listening, confirm, cancel, stop, resume, onRemoteEnd, waitFor, OS }
+  return { models, needs, start, get, list, steer, listening, confirm, approveStep, cancel, stop, resume, onRemoteEnd, waitFor, OS }
 }
