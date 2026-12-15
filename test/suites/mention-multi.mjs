@@ -8,7 +8,7 @@
 // picking them one by one, which the agent gets as it was sent; ticking one again unticks it; one
 // already in the message isn't put in twice; Esc drops the ticks; at most 10 meetings and 20 files,
 // the list saying so when that's reached; folders, Meetings and the way up can't be ticked. On a
-// phone: each meeting and file has a box to tap, a whole 40 px, and an Add button, with nothing
+// phone: each meeting and file has a box to tap, a whole 44 px, and an Add button, with nothing
 // past the screen's edge. A word four meetings share (one the newest of all): @ and the word lists
 // every one, the first one held too, to tick and add together, at a desk and on a phone; with
 // seven, the latest four and a row for the 3 more, which opens Meetings with the word kept and
@@ -89,8 +89,9 @@ try {
 
   // A single pick, as it was: Enter puts in the one and closes the list.
   await type('@')
-  let r = await settle((x) => x[0]?.label === 'Meetings' && x.some((y) => y.label === 'notes.md'))
-  ok(r[0]?.kind === 'jump' && !r[0].box && r.find((x) => x.label === 'src/')?.box === false && r.find((x) => x.label === 'notes.md')?.box === true, 'Meetings and folders have no box to tick; files do', r.map((x) => `${x.label}:${x.box}`))
+  let r = await settle((x) => x.some((y) => y.label === 'Meetings') && x.some((y) => y.label === 'notes.md'))
+  const meetRow = r.find((x) => x.label === 'Meetings')
+  ok(r[0]?.kind === 'file' && meetRow?.kind === 'jump' && !meetRow.box && r.find((x) => x.label === 'src/')?.box === false && r.find((x) => x.label === 'notes.md')?.box === true, 'Files first; Meetings and folders have no box to tick; files do', r.map((x) => `${x.label}:${x.box}`))
   ok(/(⌘|Ctrl)-click tick several/.test(await foot()) && !await add.count(), 'the foot says ⌘/Ctrl-click ticks several; nothing ticked, no Add', await foot())
   await box.fill('')
   await type('@notes')
@@ -167,8 +168,8 @@ try {
 
   // ---------- meetings by keyboard ----------
   await type('@')
-  await settle((x) => x[0]?.label === 'Meetings')
-  await p.keyboard.press('Enter')
+  await settle((x) => x.some((y) => y.label === 'Meetings'))
+  await menu.locator('.mention-scope', { hasText: 'Meetings' }).click()
   r = await settle((x) => x.length === 11 && x.every((y) => y.kind === 'meeting'))
   ok(r.every((x) => x.box) && r[0].label === 'Roadmap walk-through', 'Meetings: each with a box to tick', r.map((x) => x.label))
   ok(/Space tick several/.test(await foot()), 'Meetings picked: Space ticks straight away', await foot())
@@ -188,8 +189,8 @@ try {
   await clear()
   for (const t of ['Roadmap', 'Retro']) {
     await type('@')
-    await settle((x) => x[0]?.label === 'Meetings')
-    await p.keyboard.press('Enter')
+    await settle((x) => x.some((y) => y.label === 'Meetings'))
+    await menu.locator('.mention-scope', { hasText: 'Meetings' }).click()
     await settle((x) => x.length === 11)
     await type(t)
     await settle((x) => x[0]?.label.startsWith(t))
@@ -201,8 +202,8 @@ try {
 
   // Not twice: ticking one the message has already, and another, puts in only the other.
   await type('@')
-  await settle((x) => x[0]?.label === 'Meetings')
-  await p.keyboard.press('Enter')
+  await settle((x) => x.some((y) => y.label === 'Meetings'))
+  await menu.locator('.mention-scope', { hasText: 'Meetings' }).click()
   await settle((x) => x.length === 11)
   await p.keyboard.press('Space')
   await moveTo('Board prep')
@@ -223,8 +224,8 @@ try {
 
   // ---------- at most 10 meetings, 20 files ----------
   await type('@')
-  await settle((x) => x[0]?.label === 'Meetings')
-  await p.keyboard.press('Enter')
+  await settle((x) => x.some((y) => y.label === 'Meetings'))
+  await menu.locator('.mention-scope', { hasText: 'Meetings' }).click()
   await settle((x) => x.length === 11)
   for (let i = 0; i < 11; i++) { await p.keyboard.press('Space'); await p.keyboard.press('ArrowDown') }
   r = await settle((x) => x.filter((y) => y.ticked).length === 10)
@@ -256,8 +257,8 @@ try {
     await dbox.waitFor({ timeout: 20000 })
     await dbox.focus()
     await dbox.pressSequentially('@', { delay: 30 })
-    await until(async () => (await rowsOf(dk.p))[0]?.label === 'Meetings', 8000, 100)
-    await dk.p.keyboard.press('Enter')
+    await until(async () => (await rowsOf(dk.p)).some((y) => y.label === 'Meetings'), 8000, 100)
+    await dk.p.locator('.mention-menu .mention-scope', { hasText: 'Meetings' }).click()
     await until(async () => (await rowsOf(dk.p)).length === 11, 8000, 100)
     await dk.p.keyboard.press('Space')
     await dk.p.keyboard.press('ArrowDown')
@@ -288,15 +289,15 @@ try {
     const prow = (label) => pmenu.locator('.slash-item', { has: ph.p.locator('b', { hasText: new RegExp(`^${label}$`) }) })
     let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === 'notes.md') && x }, 10000, 100) || await rowsOf(ph.p)
     const tickBox = await prow('notes.md').locator('.slash-tick').boundingBox()
-    ok(pr.find((x) => x.label === 'notes.md')?.box && tickBox && tickBox.width >= 40 && tickBox.height >= 40 && await prow('notes.md').locator('.slash-tick').isVisible(), `${look.mode} phone: each file has a box, shown, a whole 40 px to tap`, tickBox)
-    await pmenu.locator('.slash-item.k-jump').first().tap()
+    ok(pr.find((x) => x.label === 'notes.md')?.box && tickBox && tickBox.width >= 44 && tickBox.height >= 44 && await prow('notes.md').locator('.slash-tick').isVisible(), `${look.mode} phone: each file has a box, shown, a whole 44 px to tap`, tickBox)
+    await pmenu.locator('.mention-scope', { hasText: 'Meetings' }).tap()
     pr = await until(async () => { const x = await rowsOf(ph.p); return x.length === 11 && x }, 10000, 100) || await rowsOf(ph.p)
     await prow('Roadmap walk-through').locator('.slash-tick').tap()
     await prow('Pricing call').locator('.slash-tick').tap()
     pr = await until(async () => { const x = await rowsOf(ph.p); return x.filter((y) => y.ticked).length === 2 && x }, 5000, 100) || await rowsOf(ph.p)
     const padd = pmenu.locator('.slash-add')
     const addBox = await padd.boundingBox().catch(() => null)
-    ok(pr.filter((x) => x.ticked).map((x) => x.label).join() === 'Roadmap walk-through,Pricing call' && await padd.innerText() === 'Add 2 meetings' && addBox?.height >= 40 && (await pbox.inputValue()) === '@', `${look.mode} phone: two boxes tapped, ticked, with Add 2 meetings a whole 40 px`, [pr.map((x) => `${x.label}:${x.ticked}`), addBox])
+    ok(pr.filter((x) => x.ticked).map((x) => x.label).join() === 'Roadmap walk-through,Pricing call' && await padd.innerText() === 'Add 2 meetings' && addBox?.height >= 44 && (await pbox.inputValue()) === '@', `${look.mode} phone: two boxes tapped, ticked, with Add 2 meetings a whole 44 px`, [pr.map((x) => `${x.label}:${x.ticked}`), addBox])
     const pf = await phoneFaults(ph.p, '.mention-menu')
     ok(!Object.keys(pf).length, `${look.mode} phone: the list fits (nothing past its edge, sideways or cut off; each target 40 px and uncovered)`, pf)
     await shot(ph.p, `${tag}mention-multi-phone-${look.mode}`)
@@ -349,10 +350,13 @@ try {
     const arow = (label) => amenu.locator('.slash-item', { has: ap.locator('b', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
     await abox.focus()
     await abox.pressSequentially('@acme', { delay: 30 })
-    r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.some((y) => y.label === 'acme-brief.md'))
-    ok(meetingsIn(r).join() === ACME.join() && !r.some((x) => x.kind === 'jump') && r.slice(4).every((x) => x.kind === 'file'), '@acme: all four meetings with it, the newest first and the first one held too, then the files', r.map((x) => `${x.kind}:${x.label}`))
+    // (Settled once the files are the ones with the word: until their answer comes, the folder's show.)
+    r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.filter((y) => y.kind === 'file').map((y) => y.label).join() === 'acme-brief.md')
+    const firstMeeting = r.findIndex((x) => x.kind === 'meeting')
+    ok(meetingsIn(r).join() === ACME.join() && !r.some((x) => x.kind === 'jump') && r[0]?.label === 'acme-brief.md' && r.slice(0, firstMeeting).every((x) => x.kind === 'file'), '@acme: the file with it first, then all four meetings with it, the newest first and the first one held too', r.map((x) => `${x.kind}:${x.label}`))
     await ap.keyboard.press('ArrowDown')
     await ap.keyboard.press('ArrowUp')
+    for (let i = 0; i < firstMeeting; i++) await ap.keyboard.press('ArrowDown')
     for (let i = 0; i < 4; i++) { await ap.keyboard.press('Space'); await ap.keyboard.press('ArrowDown') }
     r = await asettle((x) => x.filter((y) => y.ticked).length === 4)
     ok(r.filter((x) => x.ticked).map((x) => x.label).join() === ACME.join() && await amenu.locator('.slash-add').innerText() === 'Add 4 meetings', 'each ticked, Add 4 meetings', [r.map((x) => `${x.label}:${x.ticked}`), await amenu.locator('.slash-add').innerText().catch(() => '')])
@@ -401,7 +405,7 @@ try {
     await abox.pressSequentially('@acme', { delay: 30 })
     r = await asettle((x) => x.some((y) => y.kind === 'jump') && x.some((y) => y.label === 'acme-brief.md'))
     const more = r.find((x) => x.kind === 'jump')
-    ok(meetingsIn(r).join() === ACME.join() && r.findIndex((x) => x.kind === 'jump') === 4 && more?.label === '3 more meetings' && r.slice(5).every((x) => x.kind === 'file'), 'seven with it: the latest four, a row for the 3 more, then the files', r.map((x) => `${x.kind}:${x.label}`))
+    ok(r[0]?.kind === 'file' && meetingsIn(r).join() === ACME.join() && more?.label === '3 more meetings' && r.indexOf(more) > r.findIndex((x) => x.label === 'acme-brief.md'), 'seven with it: matching files first, then the latest four meetings and a row for the 3 more', r.map((x) => `${x.kind}:${x.label}`))
     const moreDesc = await amenu.locator('.slash-item.k-jump .slash-desc').innerText().catch(() => '')
     ok(moreDesc === 'Every meeting matching "acme"', 'the row says what it opens', moreDesc)
     await shot(ap, `${tag}mention-multi-word-more`)
@@ -427,8 +431,8 @@ try {
     ok((await kit.api('/meetings/mentions?n=30')).meetings.length === 21, 'twenty-one meetings now')
     await abox.focus()
     await abox.pressSequentially('@', { delay: 30 })
-    await asettle((x) => x[0]?.label === 'Meetings')
-    await ap.keyboard.press('Enter')
+    await asettle((x) => x.some((y) => y.label === 'Meetings'))
+    await amenu.locator('.mention-scope', { hasText: 'Meetings' }).click()
     r = await asettle((x) => x.length === 20 && x.every((y) => y.kind === 'meeting'))
     const end = () => amenu.locator('.slash-more').innerText().catch(() => '')
     ok(r.length === 20 && r[0].label === 'Acme weekly' && !r.some((x) => x.label === 'Sprint 1') && await end() === 'These are the latest 20. Type more of a name to find an older one.', 'Meetings: the latest 20, and at its end how to find an older one', [r.length, r.at(-1)?.label, await end()])
@@ -453,9 +457,9 @@ try {
     await pbox.focus()
     await pbox.pressSequentially('@acme', { delay: 30 })
     const pmenu = ph.p.locator('.mention-menu')
-    let pr = await until(async () => { const x = await rowsOf(ph.p); return x[4]?.label === '3 more meetings' && x }, 10000, 100) || await rowsOf(ph.p)
+    let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === '3 more meetings') && x }, 10000, 100) || await rowsOf(ph.p)
     const moreH = await pmenu.locator('.slash-item.k-jump').boundingBox().then((x) => x?.height || 0, () => 0)
-    ok(meetingsIn(pr).join() === ACME.join() && pr[4]?.kind === 'jump' && moreH >= 40, 'phone, seven with it: the latest four and the row for the 3 more, a whole 40 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
+    ok(pr[0]?.kind === 'file' && meetingsIn(pr).join() === ACME.join() && pr.some((x) => x.kind === 'jump' && x.label === '3 more meetings') && moreH >= 44, 'phone, seven with it: matching files first, then the latest four meetings and the row for the 3 more, a whole 44 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
     let pf = await phoneFaults(ph.p, '.mention-menu')
     ok(!Object.keys(pf).length, 'phone: the list fits, the row too', pf)
     await shot(ph.p, `${tag}mention-multi-word-more-phone`)
@@ -465,8 +469,8 @@ try {
     await pmenu.locator('.mention-jump', { hasText: 'Files and meetings' }).tap()
     await pbox.fill('')
     await pbox.pressSequentially('@', { delay: 30 })
-    await until(async () => (await rowsOf(ph.p))[0]?.label === 'Meetings', 10000, 100)
-    await pmenu.locator('.slash-item.k-jump').first().tap()
+    await until(async () => (await rowsOf(ph.p)).some((y) => y.label === 'Meetings'), 10000, 100)
+    await pmenu.locator('.mention-scope', { hasText: 'Meetings' }).tap()
     pr = await until(async () => { const x = await rowsOf(ph.p); return x.length === 20 && x }, 10000, 100) || await rowsOf(ph.p)
     const pend = pmenu.locator('.slash-more')
     await pend.scrollIntoViewIfNeeded().catch(() => {})
