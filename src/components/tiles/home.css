@@ -350,7 +350,7 @@ button.ht-n:hover { color: var(--accent); }
    words around it, so it doesn't stand out from them; the bar's order and computer menus show their
    words at the bar's size instead (needshome.css, styles.css .pick-face). */
 .hm.phone .ht form, .hm.phone .ht label:has(input) { font-size: 16px; }
-.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 40px; }
+.hm.phone .hm-bar .btn, .hm.phone .hm-pick select { height: 44px; }
 .hm.phone .ht input:not([type="checkbox"]), .hm.phone .ht textarea, .hm.phone .ht select { font-size: 16px; }
 
 /* On a phone, every control a whole 40 px target (the tile's name and menu, a row, a tick, Send). */
@@ -399,7 +399,7 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone .hm-bar-right { width: 100%; margin-left: 0; }
 .hm.phone .hm-tools { flex: 1 1 160px; }
 .hm.phone .hm-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; width: 100%; box-sizing: border-box; }
-.hm.phone .hm-cat { min-height: 40px; min-width: 0; padding: 0 6px; font-size: 12.5px; }
+.hm.phone .hm-cat { min-height: 44px; min-width: 0; padding: 0 6px; font-size: 13px; }
 
 .hm-cat-view { display: grid; gap: 18px; min-width: 0; }
 .hm-cat-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; min-width: 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
