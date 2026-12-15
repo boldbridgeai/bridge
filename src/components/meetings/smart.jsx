@@ -77,9 +77,14 @@ export function SmartPreview({ markdown, pics = [], meeting = null, className = 
 // put back as they were with the caption you gave; one whose line you took out is out. (Each
 // pattern takes at most a line's worth at each place: quick on anything pasted in.)
 const PIC = /!\[([^[\]\n]{0,300})\]\(pic:(p\d{1,3})\)/g
+// And as you typed it: what cleanSmart (shared/meetdoc.js) kept as words, "<" as &lt; (and, when
+// it couldn't read a part, "![" as &#33;[ and a "[x]:" line as &#91;x]:), back as those characters.
+// Saved, it's made words again the same way: so opened and saved again it's the same, never &amp;lt;.
+// (The box shows text, never HTML: nothing in it is drawn.)
+const typed = (md) => md.replace(/&lt;/g, '<').replace(/&#33;\[/g, '![').replace(/^( {0,3})&#91;/gm, '$1[')
 function editable(md, pics) {
   const n = new Map(pics.map((p, i) => [p.id, i + 1]))
-  return String(md || '').replace(PIC, (all, cap, id) => (n.has(id) ? `![${cap}](${n.get(id)})` : ''))
+  return typed(String(md || '')).replace(PIC, (all, cap, id) => (n.has(id) ? `![${cap}](${n.get(id)})` : ''))
 }
 const fromEditable = (text, pics) => text.replace(/!\[([^[\]\n]{0,300})\]\((\d{1,3})\)/g, (all, cap, k) => { const p = pics[Number(k) - 1]; return p ? `![${cap}](pic:${p.id})` : '' })
 function Editor({ markdown, pics, onSave, onCancel, busy }) {
