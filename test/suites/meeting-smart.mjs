@@ -20,7 +20,7 @@
 //   no ids), kept and said; Write again asks before replacing your changes; Save as Word and PDF
 //   beside the note. On a phone it fits, and Write again works from there. At the model's limit it
 //   says why, offers another model, and saves the summary as it is as Word meanwhile. Several
-//   selected › ⋯ › Smart Summary…, and a folder's, each its document and Save as Word.
+//   selected › ⋯ › Combined summary…, and a folder's (its row's Combined summary), each its document and Save as Word.
 //   From the security review of #517: by Meeting notes' setting, never a meeting's own pick; an edit
 //   made to trip the picture pattern kept in moments (the server answering meanwhile), 400,000
 //   characters refused; no remote picture kept (HTML or by reference); one across a folder kept with
@@ -246,6 +246,33 @@ try {
     await p.locator('.sm-ask .ghost-btn').click()
     ok(!(await p.locator('.sm-ask').count()) && (await api(`/meetings/${U}/smart`)).edited, 'Keep my changes: nothing written over')
 
+    // HTML typed in: kept as words (escaped, drawn as text, never loaded), and in Edit as you typed
+    // it; saved again unchanged, the same, never escaped twice.
+    const away = []
+    await p.route('https://attacker.example/**', (r) => { away.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }) })
+    const mine = 'Typed by me: <b>bold</b> & a < b, then <img src="https://attacker.example/x.png"> too.'
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const before = await box.inputValue()
+    await box.fill(`${before}\n\n${mine}`)
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-doc :text("Typed by me")', { timeout: 10000 })
+    const once = (await api(`/meetings/${U}/smart`)).markdown
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const shown = await box.inputValue()
+    ok(shown.includes(mine) && !/&lt;|&amp;/.test(shown), 'Edit: HTML you typed shows as you typed it, not as &lt;', shown.slice(shown.indexOf('Typed by me') - 5, shown.indexOf('Typed by me') + 120))
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-edit', { state: 'detached', timeout: 10000 })
+    const twice = await until(async () => { const v = (await api(`/meetings/${U}/smart`)).markdown; return v === once && v }, 5000, 100)
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const again = await box.inputValue()
+    ok(/&lt;b>bold&lt;\/b>/.test(once) && !/&amp;lt;/.test(once) && twice === once && again === shown, 'opened and saved again unchanged: the same text, never escaped twice', { once: once.slice(once.indexOf('Typed by me'), once.indexOf('Typed by me') + 140), same: twice === once, reopened: again === shown })
+    await p.locator('.sm-edit button', { hasText: 'Cancel' }).click()
+    await sleep(500)
+    const drawn = await p.locator('.sm-doc').innerText()
+    const made = await p.locator('.sm-doc').evaluate((d) => [...d.querySelectorAll('b, strong, img')].filter((e) => e.textContent === 'bold' || /attacker/.test(e.getAttribute('src') || '')).length)
+    ok(drawn.includes('<b>bold</b>') && !made && !away.length, 'and drawn as the words you typed: no HTML made of them, no picture fetched', { away, made })
+    await p.unroute('https://attacker.example/**')
+
     // Save as Word and PDF, beside the note.
     for (const f of ['docx', 'pdf']) {
       await p.locator(`.sm-view [data-format="${f}"]`).click()
@@ -318,7 +345,7 @@ try {
     await home.locator('.mt-pickbar .mt-select').click()
     for (const title of ['Workshop day 1', 'Workshop day 2', 'Workshop day 3']) await home.locator('.mt-row', { hasText: title }).first().locator('.mt-pick').check()
     await home.locator('.mt-bulk-more').click()
-    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Smart Summary…' }).click()
+    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Combined summary…' }).click()
     await p.waitForSelector('.sm-many .sm-doc', { timeout: 10000 })
     ok((await p.locator('.mt-dialog header b').innerText()) === 'Combined summary of 3 meetings', 'its title: Combined summary of 3 meetings')
     // Out of date since a line was said in the third: written again, from the one meeting's own.
@@ -336,20 +363,24 @@ try {
     await p.locator('.sm-many').locator('..').locator('header .ghost-btn').click()
     // Export… of the same three: their Smart Summary across them at the top, its contents linked to
     // where each meeting starts, then each meeting on a page of its own.
+    // (The export dialog, meetings-export-zip's: One document, as Word, named by the series and its dates.)
     await home.locator('.mt-bulk-export').click()
-    await p.locator('.mt-many button[data-format="docx"]').click()
+    await p.locator('.mt-x .mt-x-parts').waitFor({ timeout: 15000 })
+    await p.locator('.mt-x button[data-pkg="doc"]').click()
+    await p.locator('.mt-x button[data-format="docx"]').click()
+    await p.locator('.mt-x .mt-x-go').click()
     const ex = await until(async () => { const x = await p.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to .+\.docx/.test(x) && x }, 60000, 200)
-    const exFile = path.join(kit.home, 'Meeting notes', 'Meetings 2026-12-07 to 2026-12-09 (3).docx')
+    const exFile = path.join(kit.home, 'Meeting notes', 'Workshop (7–9 Dec 2026).docx')
     if (ex && fs.existsSync(exFile)) {
       const xml = await (await JSZip.loadAsync(fs.readFileSync(exFile))).file('word/document.xml').async('string')
       const words = docText(xml)
       const at = ['3 meetings, 7 to 9 December 2026', 'Contents', 'Themes', 'Decision', 'Workshop day 1\n', 'Workshop day 2\n', 'Workshop day 3\n'].map((w) => words.indexOf(w))
       ok(at.every((i, k) => i >= 0 && (k === 0 || i > at[k - 1])) && /<w:hyperlink [^>]*w:anchor="m1"/.test(xml) && /<w:bookmarkStart [^>]*w:name="m1"/.test(xml) && (xml.match(/<w:pageBreakBefore\/>/g) || []).length === 3, 'Export… of them: their Smart Summary at the top, its contents linked to each meeting, each on a page of its own', at)
     } else ok(false, 'Export… of them as Word', ex)
-    await p.locator('.mt-many').locator('..').locator('header .ghost-btn').click()
+    await p.locator('.mt-x').locator('..').locator('header .ghost-btn').click()
     await home.locator('.mt-bulk-x').click()
     await home.locator('.mt-places [role="tab"]', { hasText: 'Workshop' }).click()
-    await home.locator('.mt-folder-smart .btn').click()
+    await home.locator('.mt-folder-row .mt-folder-combined').click()
     await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 20000 })
     ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()) && (await p.locator('.mt-dialog header b').innerText()) === 'Combined summary of Workshop', "a folder's: Combined summary of the folder, across its meetings")
     await shot(p, `${tag}smart-folder`)

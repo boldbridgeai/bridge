@@ -9,24 +9,27 @@
 //   On the computer, the Meetings page: right-click › Select, Shift-click for a run, ⌘/Ctrl-click to
 //   take one out and put it back; a row's box shows only where the pointer is until you're
 //   selecting, then on every row; the list's Select, Select all; the bar says how many are selected,
-//   with Export…, Send to Chief of Staff, ⋯ (the rest: Combine and the others) and Clear selection; Esc clears,
+//   with Export…, Move to a folder, Send to Chief of Staff, ⋯ (the rest: Combine, New folder from these and
+//   the others) and Clear selection; Esc clears,
 //   unless a dialog has it. The sidebar: right-click › Select and ⌘-click, its own bar.
-//   Export… lists them in the order they happened and says how far it's got (Cancel stops it and
-//   saves nothing). As PDF (its words in order: the title and contents, then each meeting on a page
+//   Export… (the export dialog, exportall.jsx: its zip is meetings-export-zip's) lists them in the
+//   order they happened; as One document it says how far it's got (Cancel stops it and saves
+//   nothing). As PDF (its words in order: the title and contents, then each meeting on a page
 //   of its own, its summary, action items, decisions, transcript and the screenshot's caption where
 //   it was taken), Word (the same order, each meeting from a new page, a picture in word/media for
 //   each screenshot) and Markdown (the same, its pictures in a folder beside it, each linked where it
-//   was taken), each in the notes folder, named by its dates, with Show in Finder. Open in Studio
-//   makes it a Word document in Studio's folder and opens it there. Past 20: it says so, and nothing
-//   can be made.
+//   was taken), each in the notes folder, named by its topic and dates, with Show in Finder, the
+//   combined summary at the top. Open in Studio makes it a Word document in Studio's folder and
+//   opens it there. Past 20 in one document: it says so, and nothing can be made.
 //   Send to Chief of Staff starts it (it wasn't running) and puts exactly the selected meetings in its
 //   message box as @mentions, in the order they happened, the files @ gives an agent; nothing is sent
 //   until Send, and then it gets the question with each meeting. Twelve: it says that's more than it
 //   takes one by one and attaches one document of them instead (a contents list, then each meeting),
 //   still sending nothing. Past 20: it says so.
 //   On a phone, paired through a relay (stand-ins/relay.mjs): no boxes on the rows until ⋯ › Select,
-//   then a tap selects a row; the bar above the tab bar, every target a whole 40 px; Export… goes to
-//   the phone's share sheet (its Web Share stood in for), a PDF of the two made on the phone; Send to
+//   then a tap selects a row; the bar above the tab bar, every target a whole 40 px; Export… as One
+//   document goes to the phone's share sheet (its Web Share stood in for), a PDF of the two made on
+//   the phone; Send to
 //   Chief of Staff fills Chief's message box there, sending nothing.
 //   Screenshots light and dark, at a desk and on a phone.
 import fs from 'node:fs'
@@ -46,6 +49,9 @@ let kit = null
 const ats = (v) => [...String(v || '').matchAll(/@"([^"]+)"|@(\S+)/g)].map((m) => m[1] || m[2])
 const pad = (n) => String(n).padStart(2, '0')
 const ymd = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
+// An export's dates, as meetexport.js names it: "10–12 Dec 2026", "30 Nov – 2 Dec 2026".
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const datesOf = (a0, z0) => { const a = new Date(a0), z = new Date(z0); return ymd(a0) === ymd(z0) ? `${z.getDate()} ${MON[z.getMonth()]} ${z.getFullYear()}` : a.getFullYear() === z.getFullYear() && a.getMonth() === z.getMonth() ? `${a.getDate()}–${z.getDate()} ${MON[z.getMonth()]} ${z.getFullYear()}` : a.getFullYear() === z.getFullYear() ? `${a.getDate()} ${MON[a.getMonth()]} – ${z.getDate()} ${MON[z.getMonth()]} ${z.getFullYear()}` : `${a.getDate()} ${MON[a.getMonth()]} ${a.getFullYear()} – ${z.getDate()} ${MON[z.getMonth()]} ${z.getFullYear()}` }
 // Each in turn, after the one before: [what, where] for each that isn't.
 const inOrder = (text, words) => { let at = -1; const out = []; for (const w of words) { const i = text.indexOf(w, at + 1); if (i < 0 || i <= at) out.push([w, i]); else at = i } return out }
 const pdfPages = async (bytes) => {
@@ -112,7 +118,8 @@ try {
     fillers.push({ id, title: `Weekly sync ${i + 1}`, startedAt: at.toISOString() })
   }
   const three = [A, B, C]
-  const stem = `Meetings ${ymd(A.startedAt)} to ${ymd(C.startedAt)} (3)`
+  const stem = `Meetings ${ymd(A.startedAt)} to ${ymd(C.startedAt)} (3)` // (for agents, and Studio)
+  const named = `Meetings (${datesOf(A.startedAt, C.startedAt)})` // (the export dialog's)
 
   // ---------- The server ----------
   const x = await api('/meetings/many/export', { ids: [C.id, A.id, B.id] })
@@ -157,7 +164,7 @@ try {
   ok(!(await boxShows('Design review')) && !(await bar.count()), 'before anything is selected: no box on a row the pointer isn\'t on, and no bar')
   await mrow('Design review').hover()
   ok(await boxShows('Design review'), 'the box shows on the row the pointer is on')
-  ok(/Select a few to export them as one document or send them to Chief of Staff\./.test(await home.locator('.mt-pickbar').innerText()) && await home.locator('.mt-pickbar .mt-select').isVisible(), 'the list\'s head: Select, and what selecting is for')
+  ok(/Select a few to export them, put them in a folder or send them to Chief of Staff\./.test(await home.locator('.mt-pickbar').innerText()) && await home.locator('.mt-pickbar .mt-select').isVisible(), 'the list\'s head: Select, and what selecting is for')
   await shot(p, `${tag}several-list`)
 
   // Right-click › Select.
@@ -169,7 +176,7 @@ try {
   ok(!!(await settle(async () => (await barSays()) === '1 meeting selected')) && (await picked()).join() === 'Launch decision', 'Select: that one, and the bar says so', [await barSays(), await picked()])
   ok(await boxShows('Weekly sync 3'), 'while selecting, every row shows its box')
   const barItems = await bar.locator('button').allInnerTexts()
-  ok(barItems.map((s) => s.trim()).join('|') === 'Export…|Send to Chief of Staff||Clear selection' && await bar.locator('.mt-bulk-more[aria-label="More"]').isVisible(), 'the bar: Export…, Send to Chief of Staff, ⋯ and Clear selection', barItems)
+  ok(barItems.map((s) => s.trim()).join('|') === 'Export…|Move to a folder|Send to Chief of Staff||Clear selection' && await bar.locator('.mt-bulk-more[aria-label="More"]').isVisible(), 'the bar: Export…, Move to a folder, Send to Chief of Staff, ⋯ and Clear selection', barItems)
   // Shift-click: the run from it.
   await mrow('Kickoff').locator('.mt-row-open').click({ modifiers: ['Shift'] })
   ok(!!(await settle(async () => (await barSays()) === '3 meetings selected')) && (await picked()).join() === 'Launch decision,Design review,Kickoff', 'Shift-click: the run from the one selected to this one', [await barSays(), await picked()])
@@ -182,7 +189,7 @@ try {
   await bar.locator('.mt-bulk-more').click()
   await p.waitForSelector('.ctx-menu.mt-bulk-menu', { timeout: 4000 }).catch(() => {})
   const rest = await p.locator('.ctx-menu.mt-bulk-menu button').allInnerTexts()
-  ok(['Save as notes', 'Send action items to Chief of Staff', 'Summarize again', 'Combine', 'Transcribe again', 'Move to a folder', 'Archive', 'Delete'].every((s) => rest.includes(s)), '⋯: save, their action items to Chief of Staff, summarize again, combine, transcribe again, a folder, archive, delete', rest)
+  ok(['Save as notes', 'Send action items to Chief of Staff', 'Summarize again', 'Combine', 'Transcribe again', 'New folder from these…', 'Archive', 'Delete'].every((s) => rest.includes(s)), '⋯: save, their action items to Chief of Staff, summarize again, combine, transcribe again, a new folder of them, archive, delete', rest)
   const menuBox = await p.locator('.ctx-menu.mt-bulk-menu').boundingBox()
   const moreBox = await bar.locator('.mt-bulk-more').boundingBox()
   ok(menuBox && moreBox && menuBox.y + menuBox.height <= moreBox.y + 2, 'opened above the bar, not over it', { menuBox, moreBox })
@@ -206,21 +213,29 @@ try {
   await home.locator('.mt-pickbar .mt-select').click()
   for (const m of three) await mrow(m.title).locator('.mt-pick').check()
   await bar.locator('.mt-bulk-export').click()
-  const dlg = p.locator('.mt-dialog .mt-many')
+  const dlg = p.locator('.mt-dialog .mt-x')
   await dlg.waitFor({ timeout: 5000 })
-  const listed = await dlg.locator('.mt-many-list li b').allInnerTexts()
+  await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+  const listed = await dlg.locator('.mt-x-list li .mt-x-mtitle').allInnerTexts()
   ok(listed.join() === 'Kickoff,Design review,Launch decision' && /^Export 3 meetings/.test(await p.locator('.mt-dialog header').innerText()), 'Export…: the three, in the order they happened', listed)
-  ok((await dlg.locator('.mt-many-acts button').allInnerTexts()).map((s) => s.trim()).join() === 'PDF,Word,Markdown' && await dlg.locator('button[data-format="studio"]').isVisible(), 'Save as PDF, Word or Markdown, and Open in Studio', await dlg.locator('button').allInnerTexts())
+  // One document: as PDF, Word or Markdown, and Open in Studio.
+  const asDoc = async (format) => {
+    await dlg.locator('button[data-pkg="doc"]').click()
+    await dlg.locator(`button[data-format="${format}"]`).click()
+  }
+  await asDoc('docx')
+  ok((await dlg.locator('button[data-format]:not([data-format="studio"])').allInnerTexts()).map((s) => s.trim()).join() === 'Word,PDF,Markdown' && await dlg.locator('button[data-format="studio"]').isVisible() && /^Save as Word$/.test((await dlg.locator('.mt-x-go').innerText()).trim()), 'One document: Word, PDF or Markdown, and Open in Studio', await dlg.locator('button').allInnerTexts())
   await shot(p, `${tag}several-export`)
   // Esc here closes the dialog only.
   await p.keyboard.press('Escape')
   ok(!!(await settle(async () => !(await dlg.count()))) && (await barSays()) === '3 meetings selected', 'Esc closes Export…, and the three stay selected')
   await bar.locator('.mt-bulk-export').click()
-  await dlg.waitFor({ timeout: 5000 })
+  await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+  await asDoc('pdf')
   // How far it's got, and Cancel, while the computer's answer is held.
   const letRead = hold('export')
   const asked = answered.length
-  await dlg.locator('button[data-format="pdf"]').click()
+  await dlg.locator('.mt-x-go').click()
   const reading = await settle(async () => (await dlg.locator('.mt-many-job').isVisible()) && /Reading 3 meetings…/.test(await dlg.locator('.mt-many-job').innerText()) && (await dlg.locator('.mt-many-bar').getAttribute('aria-valuenow')))
   ok(!!reading && await dlg.locator('button[data-format="docx"]').isDisabled(), 'making it: how far it\'s got (Reading 3 meetings…, a bar), the other formats waiting', reading)
   await shot(p, `${tag}several-export-progress`)
@@ -230,41 +245,43 @@ try {
   letRead()
   ok(!!(await until(() => answered.length > asked, 8000, 50)), 'the computer\'s answer, let go after it')
   await settle(async () => !(await dlg.locator('.mt-many-job').count()), 2000)
-  ok(!keeps.length && !fs.existsSync(path.join(notes, `${stem}.pdf`)) && /^Stopped\. Nothing was saved\.$/.test(await dlg.locator('.mt-many-said').innerText().catch(() => '')), 'and when it comes, nothing is made or saved, and it still says so', { keeps, said: await dlg.locator('.mt-many-said').innerText().catch(() => '') })
+  ok(!keeps.length && !fs.existsSync(path.join(notes, `${named}.pdf`)) && /^Stopped\. Nothing was saved\.$/.test(await dlg.locator('.mt-many-said').innerText().catch(() => '')), 'and when it comes, nothing is made or saved, and it still says so', { keeps, said: await dlg.locator('.mt-many-said').innerText().catch(() => '') })
   // PDF.
-  await dlg.locator('button[data-format="pdf"]').click()
+  await dlg.locator('.mt-x-go').click()
   const savedPdf = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to /.test(s) && s }, 60000)
-  const pdfFile = path.join(notes, `${stem}.pdf`)
-  ok(!!savedPdf && savedPdf.includes(`${stem}.pdf`) && fs.existsSync(pdfFile), 'Save as PDF: in the notes folder, named by its dates, and it says where', savedPdf)
+  const pdfFile = path.join(notes, `${named}.pdf`)
+  ok(!!savedPdf && savedPdf.includes(`${named}.pdf`) && fs.existsSync(pdfFile), 'Save as PDF: in the notes folder, named by its topic and dates, and it says where', savedPdf)
   if (fs.existsSync(pdfFile)) {
     const pages = await pdfPages(fs.readFileSync(pdfFile))
     const words = pages.join(' ')
-    const order = [x.title, 'Contents', 'Kickoff', 'Design review', 'Launch decision',
+    // (Its combined summary first: their summaries together, after the contents.)
+    const order = ['Meetings', `3 meetings, ${datesOf(A.startedAt, C.startedAt)}`, 'Contents', 'Kickoff', 'Design review', 'Launch decision', 'Kickoff summary point', 'Design review summary point', 'Launch summary point',
       'Kickoff', 'People: Tester, Priya Shah, Dan Ruiz', 'Kickoff summary point', 'Kickoff note of mine.', 'Kickoff action', 'Kickoff decision', 'Transcript', 'Kickoff line one', 'Kickoff line two', 'Screenshot 0:12 Plan slide', 'Kickoff line three',
       'Design review', 'Design review summary point', 'Design review decision', 'Design review line one', 'Design review line two',
       'Launch decision', 'Launch summary point', 'Launch action', 'Launch line one', 'Launch line two', 'Screenshot 0:15 Go board', 'Launch line three']
     const wrong = inOrder(words, order)
     ok(!wrong.length, 'the PDF: the title and contents, then each meeting\'s summary, notes, action items, decisions and transcript, each screenshot\'s caption where it was taken, in the order they happened', { wrong, words: words.slice(0, 1500) })
     const starts = three.map((m) => pages.findIndex((pg) => pg.startsWith(m.title)))
-    ok(starts.every((i, k) => i > 0 && (!k || i > starts[k - 1])) && /^3 meetings,/.test(pages[0]), 'the contents on the first page, each meeting on a page of its own', pages.map((pg) => pg.slice(0, 60)))
+    ok(starts.every((i, k) => i > 0 && (!k || i > starts[k - 1])) && /^Meetings 3 meetings,/.test(pages[0]), 'the contents on the first page, each meeting on a page of its own', pages.map((pg) => pg.slice(0, 60)))
   }
   // Show in Finder (BRIDGE_FIX_DRYRUN: what it would run).
   const reveal = p.waitForResponse((r) => /\/many\/reveal$/.test(r.url()), { timeout: 8000 }).catch(() => null)
-  await dlg.locator('.mt-many-said .link-btn').click({ timeout: 4000 }).catch(() => {})
+  await dlg.locator('.mt-many-said .link-btn').first().click({ timeout: 4000 }).catch(() => {})
   const shown = await (await reveal)?.json().catch(() => null)
   const slash = (s) => String(s || '').replace(/\\/g, '/')
   ok((shown?.dry || []).includes(pdfFile) || (shown?.dry || []).some((a) => slash(a) === `/select,${slash(pdfFile)}`) || (shown?.dry?.[0] === 'xdg-open' && slash(shown.dry[1]) === slash(notes)), 'Show in Finder beside it shows the PDF', shown)
   await shot(p, `${tag}several-export-saved`)
   // Word.
   await dlg.locator('button[data-format="docx"]').click()
+  await dlg.locator('.mt-x-go').click()
   const savedDocx = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to .*\.docx/.test(s) && s }, 60000)
-  const docxFile = path.join(notes, `${stem}.docx`)
+  const docxFile = path.join(notes, `${named}.docx`)
   ok(!!savedDocx && fs.existsSync(docxFile), 'Save as Word: in the notes folder too', savedDocx)
   if (fs.existsSync(docxFile)) {
     const zip = await JSZip.loadAsync(fs.readFileSync(docxFile))
     const xml = (await zip.file('word/document.xml')?.async('string')) || ''
     const text = xml.replace(/<w:tab\/>/g, ' ').replace(/<[^>]+>/g, '')
-    const wrong = inOrder(text, [x.title, 'Contents', 'Kickoff, ', 'Design review, ', 'Launch decision, ', 'Kickoff', 'Kickoff summary point', 'Kickoff note of mine.', 'Kickoff action', 'Kickoff decision', 'Kickoff line one', 'Screenshot  0:12  Plan slide', 'Kickoff line three', 'Design review summary point', 'Design review line two', 'Launch summary point', 'Launch line two', 'Screenshot  0:15  Go board', 'Launch line three'])
+    const wrong = inOrder(text, ['Meetings', 'Contents', 'Kickoff, ', 'Design review, ', 'Launch decision, ', 'Kickoff', 'Kickoff summary point', 'Kickoff note of mine.', 'Kickoff action', 'Kickoff decision', 'Kickoff line one', 'Screenshot  0:12  Plan slide', 'Kickoff line three', 'Design review summary point', 'Design review line two', 'Launch summary point', 'Launch line two', 'Screenshot  0:15  Go board', 'Launch line three'])
     ok(!wrong.length, 'the Word file: the same order', { wrong, text: text.slice(0, 1500) })
     const media = Object.keys(zip.files).filter((f) => /^word\/media\//.test(f))
     ok((xml.match(/<w:pageBreakBefore\/>/g) || []).length === 3 && media.length === 2, 'each meeting from a new page, and a picture in it for each screenshot', { breaks: (xml.match(/<w:pageBreakBefore\/>/g) || []).length, media })
@@ -279,11 +296,12 @@ try {
   // Cancel (a file it was asked to write is written, and said).
   const letMd = hold('markdown')
   await dlg.locator('button[data-format="md"]').click()
+  await dlg.locator('.mt-x-go').click()
   const writing = await settle(async () => /^Saving…/.test(await dlg.locator('.mt-many-step').innerText().catch(() => '')) && await dlg.locator('.mt-many-job button', { hasText: 'Cancel' }).isDisabled().catch(() => false), 8000)
   ok(!!writing, 'Save as Markdown: Saving…, with Cancel not offered while the computer writes it', await dlg.locator('.mt-many-job').innerText().catch(() => ''))
   letMd()
   const savedMd = await settle(async () => { const s = await dlg.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to .*\.md/.test(s) && s }, 30000)
-  const mdFile = path.join(notes, `${stem}.md`)
+  const mdFile = path.join(notes, `${named}.md`)
   ok(!!savedMd && /Its 2 pictures are in a folder beside it\./.test(savedMd) && fs.existsSync(mdFile), 'Save as Markdown: in the notes folder, and it says its pictures are beside it', savedMd)
   if (fs.existsSync(mdFile)) {
     const md = fs.readFileSync(mdFile, 'utf8')
@@ -292,6 +310,7 @@ try {
     ok(links.length === 2 && links.every((l) => fs.existsSync(path.join(notes, l)) && fs.statSync(path.join(notes, l)).size > 100), 'each screenshot linked where it was taken, its picture in the folder beside it', links)
   }
   // Open in Studio.
+  await dlg.locator('button[data-format="docx"]').click()
   await dlg.locator('button[data-format="studio"]').click()
   const studioFiles = () => { const d = path.join(kit.data, 'studio', 'files'); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.docx')) : [] }
   const inStudio = await settle(async () => studioFiles().includes(`${stem}.docx`) && !(await dlg.count()) && (await p.locator('.sd-file .pane-head h2', { hasText: stem }).count()) > 0, 30000)
@@ -355,8 +374,10 @@ try {
   await home.locator('.mt-pickbar .mt-select-all').click()
   ok(!!(await settle(async () => (await barSays()) === '21 meetings selected')), 'Select all: 21')
   await bar.locator('.mt-bulk-export').click()
-  await dlg.waitFor({ timeout: 5000 })
-  ok(/Up to 20 meetings go in one document, and 21 are selected\. Clear a few, or export them in two goes\./.test(await dlg.innerText()) && await dlg.locator('button[data-format="pdf"]').isDisabled() && await dlg.locator('button[data-format="studio"]').isDisabled(), 'Export… past 20: it says so, and nothing can be made', await dlg.innerText())
+  await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+  ok(await dlg.locator('button[data-pkg="zip"][aria-checked="true"]').count() === 1 && await dlg.locator('.mt-x-go').isEnabled(), 'Export… of 21: a zip with everything (any number, up to 200)')
+  await asDoc('pdf')
+  ok(/Up to 20 meetings go in one document, and 21 are selected\. Make a zip instead, or export them in two goes\./.test(await dlg.innerText()) && await dlg.locator('.mt-x-go').isDisabled(), 'One document past 20: it says so, and nothing can be made', await dlg.innerText())
   await shot(p, `${tag}several-export-cap`)
   await p.keyboard.press('Escape')
   await bar.locator('.mt-bulk-chief').click()
@@ -376,8 +397,8 @@ try {
   ok(!!(await settle(async () => /2 meetings selected/.test(await rbar.innerText().catch(() => '')))), 'and ⌘/Ctrl-click adds one')
   await shot(p, `${tag}several-sidebar`)
   await rbar.locator('.mt-bulk-export').click()
-  await dlg.waitFor({ timeout: 5000 })
-  ok((await dlg.locator('.mt-many-list li b').allInnerTexts()).join() === 'Design review,Launch decision', 'its Export… has the two, in the order they happened')
+  await dlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+  ok((await dlg.locator('.mt-x-list li .mt-x-mtitle').allInnerTexts()).join() === 'Design review,Launch decision', 'its Export… has the two, in the order they happened')
   await p.keyboard.press('Escape')
   await rrow('Design review').focus()
   await p.keyboard.press('Escape')
@@ -392,6 +413,7 @@ try {
   for (const m of three) await dark.p.locator('.mt-home .mt-row', { hasText: m.title }).first().locator('.mt-pick').check()
   await shot(dark.p, `${tag}several-bar-dark`)
   await dark.p.locator('.mt-home .mt-bulk-export').click()
+  await dark.p.locator('.mt-dialog .mt-x-parts').waitFor({ timeout: 15000 }).catch(() => {})
   await sleep(300)
   await shot(dark.p, `${tag}several-export-dark`)
   ok(!dark.errors.length, 'no page errors in dark', dark.errors)
@@ -449,22 +471,24 @@ try {
     await shot(pp, `${tag}several-phone-bar-${mode}`)
     // Export… to the phone's share sheet.
     await pbar.locator('.mt-bulk-export').click()
-    const pdlg = f.locator('.mt-dialog .mt-many')
-    await pdlg.waitFor({ timeout: 5000 })
-    ok(/Share as/.test(await pdlg.innerText()) && (await pdlg.locator('.mt-many-list li b').allInnerTexts()).join() === 'Design review,Launch decision', `${mode} phone: Export… shares, the two in the order they happened`, await pdlg.innerText())
+    const pdlg = f.locator('.mt-dialog .mt-x')
+    await pdlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+    ok(/^Share…$/.test((await pdlg.locator('.mt-x-go').innerText()).trim()) && (await pdlg.locator('.mt-x-list li .mt-x-mtitle').allInnerTexts()).join() === 'Design review,Launch decision', `${mode} phone: Export… shares, the two in the order they happened`, await pdlg.innerText())
     const dfaults = await phoneFaults(f, '.mt-dialog')
     ok(!Object.keys(dfaults).length, `${mode} phone: Export… fits the phone`, dfaults)
     await shot(pp, `${tag}several-phone-export-${mode}`)
     if (mode === 'light') {
+      await pdlg.locator('button[data-pkg="doc"]').click()
       await pdlg.locator('button[data-format="pdf"]').click()
-      const pname = `Meetings ${ymd(B.startedAt)} to ${ymd(C.startedAt)} (2).pdf`
+      await pdlg.locator('.mt-x-go').click()
+      const pname = `Meetings (${datesOf(B.startedAt, C.startedAt)}).pdf`
       const ready = await until(async () => { const s = await f.locator('.so-said').innerText().catch(() => ''); return /^Ready\. Tap Share/.test(s) && s }, 60000, 150)
       ok(!!ready && ready.includes(pname), 'phone: the PDF of the two is made on the phone, then waits for a tap to share', ready)
       await f.locator('.so-ready button').click()
       const s1 = await until(async () => (await f.evaluate(() => window.__shared))[0], 10000, 150)
       ok(s1?.name === pname && s1.type === 'application/pdf' && s1.head === '%PDF-' && s1.size > 1000, 'phone: and reaches the share sheet as one PDF, named by its dates', s1)
       await f.locator('.so-x').click()
-      await pdlg.locator('.mt-dialog-acts button', { hasText: 'Close' }).click().catch(() => {})
+      await f.locator('.mt-dialog > header button[aria-label="Close"]').click().catch(() => {})
       // Send to Chief of Staff, from the phone: its message box there, nothing sent.
       const before = chiefGot().length
       await pbar.locator('.mt-bulk-chief').click()
@@ -481,7 +505,9 @@ try {
       await prow('Kickoff').locator('.mt-row-open').click()
       await prow('Design review').locator('.mt-row-open').click()
       await pbar.locator('.mt-bulk-export').click()
-      await pdlg.waitFor({ timeout: 5000 })
+      await pdlg.locator('.mt-x-parts').waitFor({ timeout: 15000 })
+      await pdlg.locator('button[data-pkg="doc"]').click()
+      await pdlg.locator('button[data-format="docx"]').click()
       await pdlg.locator('button[data-format="studio"]').click()
       const pstem = `Meetings ${ymd(A.startedAt)} to ${ymd(B.startedAt)} (2)`
       const opened2 = await until(async () => (await f.locator('.sd-file .pane-head', { hasText: pstem }).count()) > 0 && !(await pdlg.count()), 30000, 200)

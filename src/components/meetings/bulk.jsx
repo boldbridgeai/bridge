@@ -4,14 +4,19 @@ import { api, refetch } from '../../api.js'
 import { Menu } from '../FileExtras.jsx'
 import { TranscribeAgain } from './tools.jsx'
 import { ConfirmDelete, FolderPick, foldersOf, chiefSaid } from './actions.jsx'
-import { ExportMany, ChiefMany, toChief, chiefPut, AT_MAX } from './several.jsx'
+import { ChiefMany, toChief, chiefPut, AT_MAX } from './several.jsx'
+import ExportDialog from './exportall.jsx'
+import { seriesOf } from '../../../shared/meetseries.js'
 import { SmartMany } from './smart.jsx'
 import { t, locale } from '../../i18n/index.js'
 
 // Lists of meetings, in the sidebar and on the Meetings page: grouped by day, and several selected
 // at once (⌘ or Ctrl-click, Shift-click for a run, Select in a meeting's right-click menu, the list's
 // Select, or on a phone ⋯ › Select and the boxes) for what can be done to all of them together:
-// Export… and Send to Chief of Staff (several.jsx), and the rest under ⋯.
+// Export… (exportall.jsx), Move to a folder, Send to Chief of Staff (several.jsx), and the rest under
+// ⋯. Picked meetings that look like one series (the same calendar series, or a name that differs only
+// at its end: shared/meetseries.js) are offered a folder of that name, a workshop over three days
+// kept together.
 
 export const day = (iso) => {
   const d = new Date(iso)
@@ -84,23 +89,39 @@ function said(action, r) {
   return n ? `${ok}${bad}` : bad.trim()
 }
 
-// The bar for the selected meetings, under the list: how many, Export… and Send to Chief of Staff,
-// the rest under ⋯ (save, send their action items, summarize again, combine, transcribe again, a
-// folder, archive, delete), and Clear selection. list: every meeting (the selected ones, and the folders in
-// use). compact: the sidebar's, its buttons by their icons.
+// The bar for the selected meetings, under the list: how many, Export…, Move to a folder and Send to
+// Chief of Staff, the rest under ⋯ (save, send their action items, summarize again, combine,
+// transcribe again, a new folder of them, archive, delete), and Clear selection; and a folder offered
+// for a series. list: every meeting (the selected ones, and the folders in use). compact: the
+// sidebar's, its buttons by their icons.
 export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = [] }) {
   const { sel, clear, selecting } = selection
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [again, setAgain] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'delete' | 'folder' | 'export' | 'chief' | 'smart'
+  const [dialog, setDialog] = useState(null) // 'delete' | 'folder' | 'new' | 'export' | 'chief' | 'smart'
   const [more, setMore] = useState(null) // where ⋯'s menu opens: { x, y }
+  const [notSeries, setNotSeries] = useState('') // the selection a series' folder was put away for
   const moreRef = useRef(null)
   useEscClears(selection)
   if (!selecting && !msg) return null
   const n = sel.size
   const picked = [...sel].map((id) => list.find((x) => x.id === id) || { id, title: t('Meeting') })
   const allArchived = picked.length > 0 && picked.every((x) => x.archived)
+  // A series among them, and not all in its folder already: a folder of its name, offered.
+  const key = [...sel].sort().join(',')
+  const series = n > 1 && !busy && notSeries !== key ? seriesOf(picked) : null
+  const offer = series && !picked.every((x) => x.folder === series.name) ? series : null
+  const toFolder = async (folder) => {
+    setBusy('folder'); setMsg(null)
+    try {
+      const r = await api('/meetings/bulk', { method: 'POST', body: { ids: [...sel], action: 'folder', folder } })
+      if (!r.done.length) throw new Error(r.failed[0]?.error || t("Couldn't"))
+      refetch('/meetings')
+      clear()
+      setMsg({ text: t('In {folder}.', { folder }) })
+    } catch (e) { setMsg({ text: e.message, error: true }) } finally { setBusy(null) }
+  }
   const run = async (action) => {
     const ids = [...sel]
     setBusy(action); setMsg(null)
@@ -132,12 +153,12 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
   const rest = [
     { icon: 'download', label: t('Save as notes'), run: () => run('save') },
     { icon: 'helm', label: t('Send action items to Chief of Staff'), run: () => run('chief') },
-    n > 1 && { icon: 'doc', label: t('Smart Summary…'), title: t('One document across them, to send as it is'), run: () => setDialog('smart') },
+    n > 1 && { icon: 'layers', label: t('Combined summary…'), title: t('One document across them, to send as it is'), run: () => setDialog('smart') },
     { icon: 'wand', label: t('Summarize again'), run: () => run('summarize') },
     n > 1 && { icon: 'layers', label: t('Combine'), title: t('Combine them into one meeting with a summary across them. Each one stays as it is.'), run: combine },
     { icon: 'refresh', label: t('Transcribe again'), run: () => setAgain(true) },
     'sep',
-    { icon: 'folder', label: t('Move to a folder'), run: () => setDialog('folder') },
+    { icon: 'folder', label: t('New folder from these…'), run: () => setDialog('new') },
     allArchived ? { icon: 'archive', label: t('Unarchive'), run: () => run('unarchive') } : { icon: 'archive', label: t('Archive'), run: () => run('archive') },
     { icon: 'trash', label: t('Delete'), danger: true, run: () => setDialog('delete') },
   ].filter(Boolean)
@@ -158,19 +179,28 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
         <b className="mt-bulk-n" aria-live="polite">{n === 0 ? t('Select meetings to export or send') : n === 1 ? t('1 meeting selected') : t('{n} meetings selected', { n })}</b>
         <span className="mt-bulk-acts">
           <button type="button" className={`${cls} mt-bulk-export`} onClick={() => setDialog('export')} disabled={!!busy || !n} title={t('Export…')} aria-label={t('Export…')}>{busyIcon('export', 'export')}{label(t('Export…'))}</button>
+          <button type="button" className={`${cls} mt-bulk-folder`} onClick={() => setDialog('folder')} disabled={!!busy || !n} title={t('Move to a folder')} aria-label={t('Move to a folder')}>{busyIcon('folder', 'folder')}{label(t('Move to a folder'))}</button>
           <button type="button" className={`${cls} mt-bulk-chief`} onClick={() => chief()} disabled={!!busy || !n} title={t('Send to Chief of Staff')} aria-label={t('Send to Chief of Staff')}>{busyIcon('send', 'helm')}{label(t('Send to Chief of Staff'))}</button>
-          <button type="button" ref={moreRef} className={`${cls} mt-bulk-more`} onClick={openMore} disabled={!!busy || !n} title={t('More')} aria-label={t('More')} aria-haspopup="menu" aria-expanded={!!more}>{busy && !['send', 'export'].includes(busy) ? busyIcon(busy, 'more') : <Icon name="more" size={12} />}</button>
+          <button type="button" ref={moreRef} className={`${cls} mt-bulk-more`} onClick={openMore} disabled={!!busy || !n} title={t('More')} aria-label={t('More')} aria-haspopup="menu" aria-expanded={!!more}>{busy && !['send', 'export', 'folder'].includes(busy) ? busyIcon(busy, 'more') : <Icon name="more" size={12} />}</button>
         </span>
         <button type="button" className={`${compact ? 'ghost-btn' : 'ghost-btn small'} mt-bulk-x`} onClick={() => { clear(); setMsg(null) }} title={n ? t('Clear selection') : t('Done')} aria-label={n ? t('Clear selection') : t('Done')}>{compact ? <Icon name="x" size={12} /> : n ? t('Clear selection') : t('Done')}</button>
+        {offer && (
+          <p className="mt-bulk-series small" role="note">
+            <Icon name="folder" size={12} />
+            <span>{t('These look like one series: put them in a folder named "{name}"?', { name: offer.name })}</span>
+            <button type="button" className="link-btn mt-bulk-series-yes" onClick={() => toFolder(offer.name)}>{t('Make the folder')}</button>
+            <button type="button" className="ghost-btn mt-bulk-series-no" onClick={() => setNotSeries(key)} title={t('Not now')} aria-label={t('Not now')}><Icon name="x" size={11} /></button>
+          </p>
+        )}
       </>}
       {more && <Menu x={more.x} y={more.y} className="mt-bulk-menu" items={rest} onClose={() => setMore(null)} />}
       {again && <TranscribeAgain ids={[...sel]} onClose={() => setAgain(false)} onDone={(text) => setMsg({ text })} />}
-      {dialog === 'export' && <ExportMany items={picked} onClose={() => setDialog(null)} />}
+      {dialog === 'export' && <ExportDialog items={picked} onClose={() => setDialog(null)} />}
       {dialog === 'smart' && <SmartMany items={picked} onClose={() => setDialog(null)} />}
       {dialog === 'chief' && <ChiefMany items={picked} onClose={() => setDialog(null)} onSend={() => chief(true)} />}
       {dialog === 'delete' && <ConfirmDelete items={picked} onClose={() => setDialog(null)} onDone={(action, r) => { setMsg({ text: said(action, r), error: !r.done.length }); if (action === 'delete') onDeleted?.(r.done); clear() }} />}
-      {dialog === 'folder' && <FolderPick items={picked} folders={foldersOf(list)} onClose={() => setDialog(null)} onDone={(text) => { setMsg({ text }); clear() }} />}
-      {msg && <p className={`small mt-bulk-msg ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}{!n && <button type="button" className="link-btn" onClick={() => setMsg(null)}>{` ${t('OK')}`}</button>}</p>}
+      {(dialog === 'folder' || dialog === 'new') && <FolderPick items={picked} folders={foldersOf(list)} fresh={dialog === 'new'} name={dialog === 'new' ? seriesOf(picked)?.name || '' : ''} onClose={() => setDialog(null)} onDone={(text) => { setMsg({ text }); clear() }} />}
+      {msg && <p className={`small mt-bulk-msg ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}{!n && <> <button type="button" className="link-btn" onClick={() => setMsg(null)}>{t('OK')}</button></>}</p>}
     </div>
   )
 }
