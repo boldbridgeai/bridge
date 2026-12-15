@@ -457,7 +457,9 @@ try {
     await pbox.focus()
     await pbox.pressSequentially('@acme', { delay: 30 })
     const pmenu = ph.p.locator('.mention-menu')
-    let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === '3 more meetings') && x }, 10000, 100) || await rowsOf(ph.p)
+    // (As a person would: until the file with the word is in too. The meetings' answer can come first,
+    // and the list then fills in above them.)
+    let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === '3 more meetings') && x.some((y) => y.label === 'acme-brief.md') && x }, 15000, 100) || await rowsOf(ph.p)
     const moreH = await pmenu.locator('.slash-item.k-jump').boundingBox().then((x) => x?.height || 0, () => 0)
     ok(pr[0]?.kind === 'file' && meetingsIn(pr).join() === ACME.join() && pr.some((x) => x.kind === 'jump' && x.label === '3 more meetings') && moreH >= 44, 'phone, seven with it: matching files first, then the latest four meetings and the row for the 3 more, a whole 44 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
     let pf = await phoneFaults(ph.p, '.mention-menu')

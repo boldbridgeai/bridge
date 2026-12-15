@@ -726,13 +726,13 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const mentionItems = mentionQ != null && found && !onlyList ? found.filter((f) => !isJump(f)).map(toItem) : []
   const mentionJumps = mentionQ != null && found && !onlyList ? found.filter(isJump).map(toItem) : []
   // Meetings, mentioned with the meeting key (Settings › Voice & Meetings). With @ and nothing after it, the
-  // first row is Meetings, which makes the menu your meetings, the latest first and then those that
-  // match what you type (Esc, or Backspace with nothing typed, goes back to the files); with a word
-  // after @, the meetings whose name has it come first, every one of them, then the files (with more
-  // than MEETINGS_AMONG, the latest and a row that opens Meetings with the word, so none is left out
-  // without a word). With another key, only meetings. Meetings lists the latest MEETINGS_N, its end
-  // saying when there are older ones. Each from this computer or one linked to it, which this one
-  // asks (useMeetingMentions).
+  // Meetings row (under the files, and a tab over them) makes the menu your meetings, the latest first
+  // and then those that match what you type (Esc, or Backspace with nothing typed, goes back to the
+  // files); with a word after @, the meetings whose name has it come under the files with it (first
+  // when no file has it), every one of them (with more than MEETINGS_AMONG, the latest and a row that
+  // opens Meetings with the word, so none is left out without a word). With another key, only
+  // meetings. Meetings lists the latest MEETINGS_N, its end saying when there are older ones. Each
+  // from this computer or one linked to it, which this one asks (useMeetingMentions).
   // A meeting goes in as @ and the file the agent reads (forAgents on the server): its summary, your
   // notes, the transcript; one on another computer, as a copy of that file here.
   const conf = usePoll('/config', 10 * 60 * 1000).data
