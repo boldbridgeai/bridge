@@ -99,7 +99,9 @@ function displayFor(screens, displays, primary) {
 // views this screen, so the capture page takes it (main.js: macOS's picker for Watch a screen isn't
 // used after that, until the app restarts). powerMonitor: Electron's, for whether the screen is
 // locked (none in tests: then it isn't known, as on Linux).
-function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {}, onControlAnswer = () => {}, globalShortcut = null, lingerMs = DONE_LINGER_MS }) {
+// appWindows(): the app's own windows on screen (the companion draws nothing over them); notify(title,
+// body): a notification of the system's (the Stop key's request failing).
+function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {}, onControlAnswer = () => {}, globalShortcut = null, lingerMs = DONE_LINGER_MS, appWindows = () => [], notify = () => {} }) {
   const MAC = platform === 'darwin'
   // A Mac's screen, through Bridge AI Screen (screenhelper.js): never Chromium's capture in this app.
   const H = MAC && helper ? helper : null
@@ -367,6 +369,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
           said = said.slice(i + 1)
           let j = null
           try { j = JSON.parse(line) } catch { continue }
+          // (What it left out, and found: one not found yet, told again a moment later.)
+          if (Array.isArray(j.matched)) heardMatched(st, j)
           if (j.ready) { clearTimeout(t); answer({ sid, w: Number(j.w) || 0, h: Number(j.h) || 0, codec: j.codec === 'h264' ? 'h264' : 'jpeg' }) } else if (j.error) {
             if (j.error === 'not-allowed') helperScreen = false
             clearTimeout(t)
@@ -456,11 +460,16 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     displayAwake()
   }
   // While anyone sees this screen, or asks to (Ask Here First, answered on it).
+  // While an agent has this screen the badge stays where it is (it can't be dragged over what the
+  // agent clicks, nor away from where the server refuses clicks).
+  const pin = () => { try { badge?.setMovable?.(!agentLive) } catch { /* gone */ } }
+  let agentLive = false
   function sessions(list, asks) {
     viewing(Array.isArray(list) && list.length > 0)
+    agentLive = Array.isArray(list) && list.some((x) => x?.kind === 'agent')
     const any = (Array.isArray(list) && list.length > 0) || (Array.isArray(asks) && asks.length > 0)
     if (!any) { if (badge && !badge.isDestroyed()) badge.destroy(); badge = null; return }
-    if (badge && !badge.isDestroyed()) { if (asks?.length) badge.showInactive?.(); return }
+    if (badge && !badge.isDestroyed()) { pin(); if (asks?.length) badge.showInactive?.(); return }
     const wa = screen.getPrimaryDisplay().workArea
     const W = 520
     badge = new BrowserWindow({
@@ -470,14 +479,15 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1e25' : '#ffffff',
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
-    badge.setAlwaysOnTop(true, 'screen-saver')
+    // (Above the companion, always: nothing an agent draws covers it.)
+    badge.setAlwaysOnTop(true, 'screen-saver', 1)
     try { badge.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
     // (Out of every picture of the screen: Windows' capture too.)
     try { badge.setContentProtection(true) } catch { /* not here */ }
     badge.on('page-title-updated', (e) => e.preventDefault())
     badge.on('closed', () => { badge = null; badgePlace(null); excludeNow() })
     badge.on('moved', () => badgePlace(badge))
-    badge.once('ready-to-show', () => { badge?.showInactive(); badgePlace(badge); excludeNow() })
+    badge.once('ready-to-show', () => { badge?.showInactive(); pin(); badgePlace(badge); excludeNow(true) })
     badge.loadURL(`${URL_BASE}/?remote=badge`).catch(() => {})
   }
   // Where it is, for the server: an agent's click there is refused (the badge isn't in its screenshot).
@@ -499,11 +509,20 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   let lingerTimer = null
   let stopKey = false
   const companionPage = () => `${URL_BASE}/?remote=companion`
+  // Where the companion draws nothing: the badge and the app's own windows (the Pilot box, its
+  // Approve), so nothing an agent draws covers what you read there.
+  function avoidRects() {
+    const list = []
+    for (const w of [badge, ...(() => { try { return appWindows() || [] } catch { return [] } })()]) {
+      try { if (w && !w.isDestroyed() && (w.isVisible?.() ?? true)) list.push(w.getBounds()) } catch { /* gone */ }
+    }
+    return list.slice(0, 20)
+  }
   function tellCompanions() {
     for (const [id, w] of companions) {
       if (w.isDestroyed()) continue
       const d = screen.getAllDisplays().find((x) => String(x.id) === id)
-      try { w.webContents.send('bridge:companion', { list: companionList, display: d ? d.bounds : null }) } catch { /* loading */ }
+      try { w.webContents.send('bridge:companion', { list: companionList, display: d ? d.bounds : null, avoid: avoidRects() }) } catch { /* loading */ }
     }
   }
   function companionWindow(d) {
@@ -514,14 +533,15 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       ...(MAC ? { type: 'panel' } : {}),
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
-    w.setAlwaysOnTop(true, 'screen-saver')
+    // (Over other apps, below the badge.)
+    w.setAlwaysOnTop(true, 'pop-up-menu')
     try { w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
     w.setIgnoreMouseEvents(true)
     try { w.setContentProtection(true) } catch { /* not here */ }
     w.on('page-title-updated', (e) => e.preventDefault())
     w.on('closed', () => { if (companions.get(String(d.id)) === w) companions.delete(String(d.id)); excludeNow() })
     w.webContents.on('did-finish-load', () => tellCompanions())
-    w.once('ready-to-show', () => { excludeNow(); w.showInactive() })
+    w.once('ready-to-show', () => { excludeNow(true); w.showInactive(); excludeNow(true) })
     w.loadURL(companionPage()).catch(() => {})
     return w
   }
@@ -541,7 +561,10 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       return
     }
     const ds = screen.getAllDisplays()
-    for (const d of ds) if (!companions.has(String(d.id)) || companions.get(String(d.id)).isDestroyed()) companions.set(String(d.id), companionWindow(d))
+    let made = false
+    for (const d of ds) if (!companions.has(String(d.id)) || companions.get(String(d.id)).isDestroyed()) { companions.set(String(d.id), companionWindow(d)); made = true }
+    // (Left out of the stream as they're made, before anything shows in them; again once shown.)
+    if (made) excludeNow()
     for (const [id, w] of companions) {
       const d = ds.find((x) => String(x.id) === id)
       if (!d) { if (!w.isDestroyed()) w.destroy(); companions.delete(id) } else if (!w.isDestroyed()) { const b = w.getBounds(); if (b.x !== d.bounds.x || b.y !== d.bounds.y || b.width !== d.bounds.width || b.height !== d.bounds.height) w.setBounds(d.bounds) }
@@ -550,21 +573,44 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   }
   // The windows left out of every picture of the screen: the companion's and the badge.
   function leftOut() { return [...companions.values(), badge].filter((w) => w && !w.isDestroyed()).map(windowId).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b) }
-  function excludeNow() {
+  // Told to every stream going, each time (shown since, or not found by the helper yet: again).
+  function excludeNow(again = false) {
     const ids = leftOut().join(',')
     for (const st of streams.values()) {
-      if (st.out === ids) continue
+      if (st.out === ids && !again) continue
       st.out = ids
+      st.tries = 0
       try { st.child.stdin.write(`exclude ${ids}\n`) } catch { /* gone */ }
     }
   }
+  // A stream said what it found of what it was asked to leave out: one it didn't find yet (the
+  // window not on the system's list yet) is asked for again, a few times, a moment apart.
+  function heardMatched(st, j) {
+    const want = String(st.out || '').split(',').filter(Boolean).map(Number)
+    const found = new Set(j.matched.map(Number))
+    st.matched = [...found]
+    if (!want.length || want.every((x) => found.has(x)) || (st.tries || 0) >= 4 || st.ended) return
+    st.tries = (st.tries || 0) + 1
+    setTimeout(() => { if (!st.ended) { try { st.child.stdin.write(`exclude ${st.out}\n`) } catch { /* gone */ } } }, 250).unref?.()
+  }
   // The Stop key: while an agent has this screen only.
+  // (Whether it took is told to the server, so Screen Pilot and Settings say Esc twice alone when
+  // another app holds it; a stop that doesn't reach the server is tried again, then said.)
+  const post = (pathname, body) => Promise.resolve(fetch(`${URL_BASE}${pathname}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+  async function stopNow() {
+    for (let i = 0; i < 2; i++) {
+      try { const r = await post('/api/remote/stop-agents', {}); if (!r || r.status < 400) return } catch { /* again */ }
+    }
+    try { notify('Bridge AI couldn\'t stop the agent', 'Press Esc twice, or Stop on the bar at the top of the screen.') } catch { /* none */ }
+  }
   function setStopKey(on) {
     if (!globalShortcut || on === stopKey) return
     stopKey = on
+    let ok = null
     try {
-      if (on) { if (!globalShortcut.register(STOP_KEY, () => { try { Promise.resolve(fetch(`${URL_BASE}/api/remote/stop-agents`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).catch(() => {}) } catch { /* gone */ } })) stopKey = false } else globalShortcut.unregister(STOP_KEY)
-    } catch { stopKey = false }
+      if (on) { ok = !!globalShortcut.register(STOP_KEY, () => { stopNow() }); if (!ok) stopKey = false } else globalShortcut.unregister(STOP_KEY)
+    } catch { stopKey = false; ok = false }
+    if (on) post('/api/remote/stop-key', { ok }).catch(() => {})
   }
 
   // ---------- a project's app, drawn off screen ----------

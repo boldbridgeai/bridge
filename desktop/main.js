@@ -2398,8 +2398,10 @@ app.whenReady().then(async () => {
     controlKept: IS_MAC && BUNDLED && !SECOND_COPY ? { get: () => { const st = appState(); return !st || st.damaged ? false : !st.trusted ? false : st.get('control') }, set: (on) => appState()?.set('control', !!on) } : null,
     onControlAsk: () => askControl(),
     onControlAnswer: (ev) => phoneAnsweredControl(ev),
-    // (The Stop key, while an agent has this screen.)
+    // (The Stop key, while an agent has this screen; the app's windows the companion keeps clear of.)
     globalShortcut,
+    appWindows: () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible() && !remote?.companions().includes(w) && w.getTitle() !== 'Bridge AI screen sharing'),
+    notify: (title, body) => { try { new Notification({ title, body }).show() } catch { /* none */ } },
   })
   // Screenshot Studio's captures (screenshot.js): Bridge AI Screen's pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
