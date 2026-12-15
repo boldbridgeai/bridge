@@ -237,7 +237,7 @@ const SOURCE_LABEL = { skill: tx('skill'), plugin: tx('plugin'), project: tx('pr
 // ticks: the rows ticked to add together (a row with tick can be: a meeting or a file), by key;
 // onTick ticks or unticks one (⌘/Ctrl-click, its box, or any click once one is ticked); add: the
 // button that adds them ({ label, run }); tickKey: what ticks a row, said in the foot.
-function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], empty = null, end = null, back = false, note = '', warn = false, ticks = null, onTick = null, add = null, tickKey = null }) {
+function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], scopes = [], empty = null, end = null, back = false, note = '', warn = false, ticks = null, onTick = null, add = null, tickKey = null }) {
   const ref = useRef(null)
   useEffect(() => { ref.current?.querySelector('.slash-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
   // Only a pointer that moved over the list chooses a row: Safari sends a mousemove as the list
@@ -249,13 +249,22 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
     if (pointer.current && at !== pointer.current) onHover(i)
     pointer.current = at
   }
-  if (!items.length && !jumps.length && !empty && !add) return null
+  if (!items.length && !jumps.length && !scopes.length && !empty && !add) return null
   const ticking = !!ticks?.size
   const click = (e, it) => (it.tick && onTick && (e.metaKey || e.ctrlKey || ticking || e.target.closest?.('.slash-tick')) ? onTick(it) : onPick(it))
   return (
     <div className={`slash-menu ${mention ? 'mention-menu' : ''} ${ticking ? 'ticking' : ''}`} role="listbox" aria-multiselectable={onTick ? true : undefined} onMouseDown={(e) => e.preventDefault()}>
       {/* What's in it scrolls on its own, so the foot is never over a row (a tap there would be the foot's). */}
       <div className="slash-list" ref={ref}>
+        {scopes.length > 0 && (
+          <div className="mention-scopes" role="tablist" aria-label={t('Filter mentions')}>
+            {scopes.map((s) => (
+              <button key={s.key} type="button" role="tab" aria-selected={!!s.active} className={`mention-scope${s.active ? ' on' : ''}`} onClick={s.run}>
+                {s.icon && <Icon name={s.icon} size={11} />}{s.label}
+              </button>
+            ))}
+          </div>
+        )}
         {jumps.length > 0 && (
           <div className="mention-jumps">
             <span>{t('Go to')}</span>
@@ -264,12 +273,15 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], em
         )}
         {title && <div className="slash-title">{title}</div>}
         {items.map((it, i) => (
-          <button key={it.key} role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
-            <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
-            <span className="slash-desc">{it.description}</span>
-            {it.badge && <span className="slash-badge">{it.badge}</span>}
-            {it.kind === 'jump' && <Icon name="chevron" size={12} className="slash-go" />}
-          </button>
+          <div key={it.key} className="slash-row-wrap">
+            {it.group && <div className="slash-group" aria-hidden="true">{it.group}</div>}
+            <button role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
+              <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
+              <span className="slash-desc">{it.description}</span>
+              {it.badge && <span className="slash-badge">{it.badge}</span>}
+              {it.kind === 'jump' && <Icon name="chevron" size={12} className="slash-go" />}
+            </button>
+          </div>
         ))}
         {!items.length && empty && <div className="slash-empty" role="status">{empty}</div>}
         {items.length > 0 && end && <div className="slash-empty slash-more" role="status">{end}</div>}
@@ -713,7 +725,9 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const meetKey = conf?.meetingKey || '@'
   const keyAt = meetKey !== '@' && filesUrl && !slashItems.length ? new RegExp(`(^|\\s)${meetKey.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}([^\\s]*)$`).exec(before) : null
   const keyStart = keyAt ? keyAt.index + keyAt[1].length : -1
-  const meetQ = meetKey !== '@' ? (keyAt && mentionOff !== keyStart ? keyAt[2] : null) : mentionQ == null || onlyMail ? null : onlyMeet || !/[/~."\\]/.test(mentionQ) ? mentionQ : null
+  // Queries that look like a path or filename extension (e.g. src/app.js, notes.md) stay pure files.
+  const looksLikeFile = (q) => /[/~."\\]/.test(q) || /\.[a-z0-9]{1,8}$/i.test(q)
+  const meetQ = meetKey !== '@' ? (keyAt && mentionOff !== keyStart ? keyAt[2] : null) : mentionQ == null || onlyMail ? null : onlyMeet || !looksLikeFile(mentionQ) ? mentionQ : null
   const meetFound = useMeetingMentions(meetQ)
   const meetsOnly = !!keyAt || onlyMeet
   const meetHits = meetQ != null && meetFound ? meetFound.meetings : []
@@ -726,16 +740,9 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const toMeetings = { key: 'meetings', kind: 'jump', icon: 'mic', label: t('Meetings'), description: t('Your recorded meetings, on every computer'), toMeetings: true }
   const meetRest = Math.min(meetHits.length, MEETINGS_N) - meetItems.length
   const meetMore = !meetsOnly && meetRest > 0 ? [{ key: 'meetings-more', kind: 'jump', icon: 'mic', label: t('{n} more meetings', { n: meetOlder ? `${meetRest}+` : meetRest }), description: t('Every meeting matching "{query}"', { query: meetQ }), toMeetings: true }] : []
-  // Mail, mentioned with @ (Apple Mail, on this computer or a Mac linked to it): with @ and nothing
-  // after it, Mail is the row after Meetings, which makes the menu your latest mail and then the
-  // threads that match what you type (Esc, or Backspace with nothing typed, goes back); with a word
-  // after @, the threads whose subject or sender has it come after the meetings, above the files.
-  // The row is there when this computer has mail to mention, or would once Bridge AI may read it
-  // (Full Disk Access, which the list then says), or a linked Mac answered with some. A thread goes
-  // in as @ and the file the agent reads (forAgents on the server): each message in it as text, its
-  // attachments beside it; one on another computer, as a copy of that file here.
+  // Mail, mentioned with @ (Apple Mail, on this computer or a Mac linked to it).
   const mailHere = usePoll(filesUrl ? '/mail/mentions?here=1&n=1' : null, 10 * 60 * 1000).data
-  const mailQ = mentionQ == null || onlyMeet ? null : onlyMail || !/[/~."\\]/.test(mentionQ) ? mentionQ : null
+  const mailQ = mentionQ == null || onlyMeet ? null : onlyMail || !looksLikeFile(mentionQ) ? mentionQ : null
   const mailFound = useMailMentions(mailQ)
   const hasMail = !!(mailHere?.available || mailHere?.reason === 'noAccess' || mailFound?.available)
   const mailItems = (mailQ != null && mailFound ? mailFound.messages : []).slice(0, onlyMail ? MAIL_N : 3).map((m) => ({
@@ -743,22 +750,29 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     description: [m.mine ? t('You') : m.from, mailWhen(m), m.device].filter(Boolean).join(' · '),
   }))
   const toMail = { key: 'mail', kind: 'jump', icon: 'mail', label: t('Mail'), description: t('Your email threads, from Mail on your Macs'), toMail: true }
-  // The screen (@screen, ScreenUse.jsx; server/screenuse.js): this agent may see and use the screen of
-  // the computer it runs on for the task in this message. The row after Mail, with @ and nothing after
-  // it, or first for a word after @ that starts "screen"; only where it can work on that computer
-  // (that computer says: an agent that can have the tools, a desktop it can control). When something
-  // is needed first (the Beta Feature, Accessibility, Screen Recording, the agent started again with
-  // the tools), the row says what, with what one click does as its badge; picked, it does that. Ready,
-  // picking it puts @screen in.
-  // Typed out (@scr, @screen), the row is first whatever that computer says: while it's asked, and
-  // where it can't be given, saying why (screenAside), never only files whose names match.
   const screenRow = useScreenRow(id, mentionQ != null && !onlyList && !keyAt)
   const typedScreen = mentionQ?.length >= 3 && 'screen'.startsWith(mentionQ.toLowerCase())
   const screenAt = screenItem(screenRow.st) || (typedScreen ? screenAside(screenRow) : null)
   const screenHit = !!screenAt && (mentionQ === '' || typedScreen)
+  // Smart ordering: current-folder files ALWAYS come first when browsing "@" or typing a filename,
+  // so meetings/email/screen never bury files in the current folder. Scope tabs at the top give
+  // one-tap access to Meetings and Mail, and non-file matches sit cleanly below files (or rise to
+  // the top automatically when no files match). Typed "@scr"/"@screen" keeps Screen first.
+  const withGroup = (list, label) => (list.length ? [{ ...list[0], group: label }, ...list.slice(1)] : [])
+  const otherJumps = [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : [])]
+  const otherMatches = [...meetItems, ...meetMore, ...mailItems]
+  const otherLabel = meetItems.length && mailItems.length ? t('Meetings and mail') : meetItems.length ? t('Meetings') : mailItems.length ? t('Mail') : t('Also mention')
   const atItems = meetsOnly ? meetItems : onlyMail ? mailItems
-    : mentionQ === '' ? [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : []), ...mentionItems]
-      : [...(screenHit ? [screenAt] : []), ...meetItems, ...meetMore, ...mailItems, ...mentionItems]
+    : mentionQ === ''
+      ? [...mentionItems, ...(mentionItems.length ? withGroup(otherJumps, t('Also mention')) : otherJumps)]
+      : typedScreen
+        ? [...(screenHit ? [screenAt] : []), ...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
+        : [...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
+  const mentionScopes = !keyAt && (meetKey === '@' || hasMail) ? [
+    { key: 'files', icon: 'folder', label: t('Files'), active: !onlyList, run: () => { setMeetAt(-1); setMailAt(-1); taRef.current?.focus() } },
+    ...(meetKey === '@' ? [{ key: 'meetings', icon: 'mic', label: t('Meetings'), active: onlyMeet, run: () => { setMailAt(-1); setMeetAt(atStart); setArmed(true); taRef.current?.focus() } }] : []),
+    ...(hasMail ? [{ key: 'mail', icon: 'mail', label: t('Mail'), active: onlyMail, run: () => { setMeetAt(-1); setMailAt(atStart); taRef.current?.focus() } }] : []),
+  ] : []
   const menuOpen = keyAt ? meetQ != null : mentionQ != null
   const menuStart = keyAt ? keyStart : atStart
   useEffect(() => { setMentionSel(0) }, [meetQ])
@@ -994,7 +1008,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       )}
       <SlashMenu items={slashItems} sel={slashSel} onHover={setSlashSel} onPick={pickSlash} title={slashTitle} empty={slashEmpty} />
       {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} end={meetEnd} back={onlyList}
-        jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention
+        scopes={mentionScopes} jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
