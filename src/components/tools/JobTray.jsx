@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
-import { viaRelay } from '../../api.js'
+import { viaRelay, onThisComputer } from '../../api.js'
+import { JobView } from '../../lazy.jsx'
 import { useJobs, useWorks, useNote, sayNote, stopJob, forget, openJob, fractionOf, groupColor, TOOLS } from './toolsapi.js'
 
 // The tray: the tools at work in this window that aren't in a form now (minimized, closed while
@@ -142,7 +143,7 @@ function Card({ c }) {
         <span className="tl-card-ico" data-c={c.color}><Icon name={c.icon} size={13} /></span>
         <span className="tl-card-text">
           <b title={c.name}>{c.name}</b>
-          <span className="muted small">{running ? c.going : t(STATE[c.state])}{c.state === 'done' && c.outs[0] && <span className="tl-card-made"> · {c.outs.length > 1 ? t('{name} and {n} more', { name: c.outs[0].name, n: c.outs.length - 1 }) : c.outs[0].name}</span>}</span>
+          <span className="muted small">{running ? c.going : t(STATE[c.state])}{c.state === 'done' && c.outs[0] && !c.job && <span className="tl-card-made"> · {c.outs.length > 1 ? t('{name} and {n} more', { name: c.outs[0].name, n: c.outs.length - 1 }) : c.outs[0].name}</span>}</span>
         </span>
         <span className="tl-card-acts">
           {running && (c.job || c.work.stop) && <button type="button" className="btn small" onClick={stop}>{t('Stop')}</button>}
@@ -153,7 +154,10 @@ function Card({ c }) {
       {running && <span className={`tl-bar${c.frac == null ? ' busy' : ''}`}><i style={c.frac == null ? undefined : { width: `${Math.round(c.frac * 100)}%` }} /></span>}
       {c.state === 'failed' && <p className="tl-card-why small"><b>{c.why || t('It stopped before it finished.')}</b>{c.fix && <span className="muted"> {c.fix}</span>}</p>}
       {c.state === 'stopped' && <p className="tl-card-why muted small">{t('Stopped. Nothing was made.')}</p>}
-      {c.state === 'done' && c.outs.length > 0 && (
+      {/* (A job's, with what each needs beside it as its form has them: Open and Show here, Save and
+          Share on a phone; JobView, compact.) */}
+      {c.state === 'done' && c.outs.length > 0 && c.job && <JobView job={c.job} here={onThisComputer()} compact />}
+      {c.state === 'done' && c.outs.length > 0 && !c.job && (
         <ul className="tl-out-list" aria-label={t('Made')}>
           {c.outs.slice(0, 2).map((o, i) => (
             <li key={o.n ?? i} className="tl-out">
