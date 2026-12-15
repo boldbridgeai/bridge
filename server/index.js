@@ -722,6 +722,8 @@ async function fleetView() {
     }
     const workers = multiSubagent.getWorkers(a.paneId)
     if (workers.length) a.subagentModels = workers
+    // (Whether its subagent tools can be attached at all: Bridge AI's own terminals only, spawnPane.)
+    if (rt.name === 'builtin' && multiSubagent.canHaveMcp(a.kind, a.access)) a.canSubagentModels = true
     if (a.subagentTools) a.hasSubagentTools = true
   }
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))

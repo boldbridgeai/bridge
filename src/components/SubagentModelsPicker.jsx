@@ -109,8 +109,11 @@ export function SubagentModelsMenu({ providers, value = [], onChange, primaryKin
   )
 }
 
-// In-session chip rendered beside ModelChip in the Chat composer footer.
-export function SubagentModelsChip({ agent, onNote }) {
+// In-session chip rendered beside ModelChip in the Chat composer footer: only for an agent its
+// tools can be attached to (agent.canSubagentModels, from the server: Claude Code, Antigravity and
+// Codex in Bridge AI's own terminals, never a bot's run), not Chief of Staff, and not in a phone's
+// row (+, the mic, the model and send), which has no room for it.
+export function SubagentModelsChip({ agent, onNote, phone = false }) {
   const [open, setOpen] = useState(false)
   const [info, setInfo] = useState(null) // { workers, canHaveMcp, attached }
   const [saving, setSaving] = useState(false)
@@ -130,7 +133,7 @@ export function SubagentModelsChip({ agent, onNote }) {
     return () => { alive = false; document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [open, pid])
 
-  if (!agent || agent.kind === 'shell' || agent.kind === 'chat' || agent.cloud) return null
+  if (!agent || phone || agent.chief || !agent.canSubagentModels || agent.cloud) return null
   const workers = info ? info.workers : (agent.subagentModels || [])
   const attached = info ? info.attached : !!agent.hasSubagentTools
   const canHaveMcp = info ? info.canHaveMcp : true
@@ -165,7 +168,7 @@ export function SubagentModelsChip({ agent, onNote }) {
     <span className="sm-chip-wrap" ref={wrap}>
       <button
         type="button"
-        className={`model-chip sm-chip${open ? ' on' : ''}${workers.length ? ' active' : ''}`}
+        className={`sm-chip${open ? ' on' : ''}${workers.length ? ' active' : ''}`}
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -174,8 +177,8 @@ export function SubagentModelsChip({ agent, onNote }) {
           : t('Delegate subtasks to your other model subscriptions')}
       >
         <Icon name="layers" size={12} />
-        <span className="mc-name">{workers.length ? t('Subagents · {list}', { list: summary }) : t('Subagents')}</span>
-        <Icon name="down" size={10} className="mc-caret" />
+        <span className="sm-chip-name">{workers.length ? t('Subagents · {list}', { list: summary }) : t('Subagents')}</span>
+        <Icon name="down" size={10} />
       </button>
       {open && (
         <div className="sm-pop" role="menu">

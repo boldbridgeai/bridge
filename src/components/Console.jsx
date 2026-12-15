@@ -1161,7 +1161,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 // (Its own model list: its command sent as a message is, or its keys pressed.)
                 if (pk.keys) { try { await api(`/agents/${pid}/keys`, { method: 'POST', body: { keys: pk.keys } }) } catch (e) { setFlash(e.message); return } } else if ((await send(pk.command)) === false) return
                 setView('terminal'); setTermFocus(Date.now())
-              }} /><SubagentModelsChip agent={agent} onNote={setFlash} /></>}
+              }} /><SubagentModelsChip agent={agent} onNote={setFlash} phone={variant === 'mobile'} /></>}
               onInteractive={() => { setView('terminal'); setTermFocus(Date.now()) }} phone={variant === 'mobile'} />
           </div>
               </>

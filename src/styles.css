@@ -4149,6 +4149,11 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 
 /* Cross-provider multi-model subagents (SubagentModelsPicker.jsx & Subagents.jsx). */
 .sm-chip-wrap { position: relative; display: inline-flex; min-width: 0; }
+.sm-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; max-width: 220px; min-width: 0; margin-left: 4px; padding: 0 7px 0 8px; border-radius: 8px; border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; flex: 0 1 auto; }
+.sm-chip:hover, .sm-chip.on { background: var(--pane-3); color: var(--ink); }
+.sm-chip:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sm-chip svg { color: var(--ink-3); flex: none; }
+.sm-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sm-chip.active { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); color: var(--ink); }
 .sm-chip.active svg { color: var(--accent); }
 .sm-pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 45; width: min(360px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--root-pane, var(--pane)); color: var(--root-ink, var(--ink)); box-shadow: var(--shadow-lg); }
