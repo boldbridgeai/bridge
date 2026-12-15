@@ -40,9 +40,12 @@ export function toNorm1000({ x, y, width, height }) {
 }
 
 // ---------- risk ----------
-// A payment card's number (13 to 19 digits that pass Luhn's check), so other long numbers aren't taken for one.
+// From the line itself, what was held, what was typed lately and the control under the point (the
+// helper reads its Accessibility title): never from the model's own words alone. Its label after --
+// may raise a line's risk, never lower it.
+// A payment card's number (13 to 19 digits, spaces, dots or dashes between, that pass Luhn's check).
 function looksLikeCardNumber(text) {
-  const matches = String(text || '').match(/(?:\d[ -]?){13,19}/g)
+  const matches = String(text || '').match(/(?:\d[ .\-]?){13,19}/g)
   if (!matches) return false
   for (const raw of matches) {
     const digits = raw.replace(/\D/g, '')
@@ -60,64 +63,102 @@ function looksLikeCardNumber(text) {
   return false
 }
 const SECRET_PATTERNS = [
-  { re: /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}\b/, reason: 'Looks like an API key or secret token.' },
-  { re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/, reason: 'Looks like a GitHub access token.' },
-  { re: /\bAIza[0-9A-Za-z_-]{20,}\b/, reason: 'Looks like a Google API key.' },
+  { re: /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}/, reason: 'Looks like an API key or secret token.' },
+  { re: /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/, reason: 'Looks like a GitHub access token.' },
+  { re: /\bAIza[0-9A-Za-z_-]{20,}/, reason: 'Looks like a Google API key.' },
   { re: /\bAKIA[0-9A-Z]{16}\b/, reason: 'Looks like an AWS access key.' },
-  { re: /\bxox[baprs]-[A-Za-z0-9-]{12,}\b/, reason: 'Looks like a Slack token.' },
+  { re: /\bxox[baprs]-[A-Za-z0-9-]{12,}/, reason: 'Looks like a Slack token.' },
   { re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, reason: 'Contains a private key block.' },
-  { re: /\b(?:password|passcode|pin|cvv|cvc|secret_key|api_key)\s*[:=]\s*\S+/i, reason: 'Looks like a password, passcode, or secret credential.' },
+  { re: /\b(?:password|passwd|passcode|pin|cvv|cvc|secret_key|api_key|apikey|token)\s*[:=]\s*\S+/i, reason: 'Looks like a password, passcode, or secret credential.' },
 ]
-const BLOCKED_SHELL_RE = /(?:^|\s)(?:sudo\s+rm\s+-rf|rm\s+-rf\s+\/|mkfs\.|dd\s+if=|diskutil\s+erase)/i
-const HIGH_RISK_SHELL_RE = /(?:^|\s)(?:rm\s+-r|rm\s+-f|git\s+push\s+(?:--force|-f)\b|drop\s+table\b|delete\s+from\b|truncate\s+table\b)/i
-const HIGH_RISK_LABEL_RE = /\b(?:delete|erase|remove|uninstall|wipe|format|pay\b|purchase|buy\b|checkout|transfer|wire|send\s+(?:email|mail|money|payment)|confirm\s+order|place\s+order|submit\s+payment|reset\s+settings|factory\s+reset)\b/i
+// (Shell lines, spaces made single first.)
+const RM = String.raw`(?:^|[\s;&|(\x60])(?:sudo\s+)?(?:\S*\/)?rm\s+`
+const BLOCKED_SHELL = [
+  new RegExp(`${RM}(?:-{1,2}[\\w-]+\\s+)*(?:\\/|~|\\$HOME|\\/\\*|~\\/\\*?|\\/Users\\/?\\S*)\\s*$`, 'i'),
+  new RegExp(`${RM}(?:-{1,2}[\\w-]+\\s+)*(?:\\/|~|\\$HOME)(?:\\s|$)`, 'i'),
+  /(?:^|[\s;&|])sudo\s+(?:\S*\/)?rm\s+-\w*[rR]/i, /(?:^|\s)mkfs\./i, /(?:^|\s)dd\s+if=/i, /\bdiskutil\s+(?:erase|zero|secureErase)/i, /:\(\)\s*\{\s*:\|:&\s*\};:/,
+]
+const HIGH_SHELL = [
+  new RegExp(`${RM}`, 'i'), /\bfind\b.*\s-(?:delete|exec\s+rm)\b/i, /\|\s*(?:sudo\s+)?(?:sh|bash|zsh|fish|dash|python3?|perl|ruby|node|osascript)\b/i,
+  /\b(?:curl|wget)\b[^\n]*(?:\||>\s*\S)/i, /\bsudo\b/i, /\bchmod\s+(?:-R\s+)?[0-7]*7[0-7]*\b/i, /\bchown\s+-R\b/i, /\b(?:shred|srm)\b/i,
+  /\bgit\s+(?:push\s+(?:--force|-f)\b|reset\s+--hard|clean\s+-\w*f)/i, /\b(?:drop\s+(?:table|database)|delete\s+from|truncate\s+table)\b/i,
+  /\b(?:osascript|launchctl|defaults\s+write|security\s+(?:delete|dump|find)|tccutil|csrutil|spctl|killall|pkill)\b/i, /\beval\b|\$\(curl/i,
+]
+const HIGH_LABEL_RE = /\b(?:delete|erase|remove|uninstall|wipe|format|reset|discard|don'?t save|empty trash|move to (?:the )?trash|pay|purchase|buy|order|checkout|check out|transfer|wire|send|submit|post|publish|sign out|log ?out|allow|approve|authori[sz]e|grant|install|accept|agree|unlock|share|invite|confirm|merge|deploy|close account|cancel subscription|unsubscribe)\b/i
+// Keys together that send, delete, quit, close or hide: modifiers in this order (cmd, ctrl, alt,
+// shift), then the key. Return and Enter are "enter"; Delete and Backspace "backspace".
 const HIGH_RISK_SHORTCUTS = new Set([
-  'cmd+q', 'cmd+w', 'cmd+backspace', 'cmd+delete', 'cmd+shift+backspace', 'cmd+shift+delete', 'cmd+alt+backspace', 'cmd+alt+delete',
-  'alt+f4', 'ctrl+w', 'ctrl+q', 'shift+delete', 'ctrl+alt+delete', 'ctrl+alt+del', 'cmd+alt+escape', 'cmd+alt+esc',
+  'cmd+q', 'cmd+w', 'cmd+alt+w', 'cmd+shift+w', 'cmd+backspace', 'cmd+shift+backspace', 'cmd+alt+backspace', 'cmd+alt+shift+backspace',
+  'cmd+shift+q', 'cmd+alt+shift+q', 'cmd+ctrl+q', 'cmd+enter', 'cmd+shift+enter', 'cmd+alt+enter', 'cmd+shift+d', 'cmd+d', 'cmd+alt+h', 'cmd+alt+escape',
+  'cmd+shift+i', 'cmd+r', 'cmd+alt+shift+escape', 'ctrl+enter', 'ctrl+shift+enter', 'ctrl+w', 'ctrl+q', 'ctrl+alt+backspace', 'ctrl+alt+delete', 'ctrl+shift+backspace',
+  'alt+f4', 'alt+s', 'shift+backspace', 'ctrl+d',
 ])
-const LOW_RISK_KEYS = new Set(['tab', 'up', 'down', 'left', 'right', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pageup', 'pagedown', 'home', 'end', 'escape', 'esc', 'shift+tab'])
-// Only a web address goes in a browser's address bar: never a script, a file or the browser's own pages.
-const BAD_URL = /^\s*(?:javascript|data|file|vbscript|blob|chrome|edge|about|view-source|ftp):/i
-
-export function normalizeKeyCombo(keys) {
-  return String(keys || '').trim().toLowerCase().split(/\s*\+\s*/).filter(Boolean)
-    .map((k) => (k === 'option' || k === 'opt' ? 'alt' : k === 'command' || k === 'meta' ? 'cmd' : k === 'control' ? 'ctrl' : k === 'return' ? 'enter' : k))
-    .join('+')
+const LOW_RISK_KEYS = new Set(['tab', 'up', 'down', 'left', 'right', 'pageup', 'pagedown', 'home', 'end', 'escape', 'shift+tab', 'space'])
+const MOD_ORDER = ['cmd', 'ctrl', 'alt', 'shift']
+const KEY_ALIAS = { option: 'alt', opt: 'alt', command: 'cmd', meta: 'cmd', super: 'cmd', win: 'cmd', control: 'ctrl', return: 'enter', del: 'backspace', delete: 'backspace', esc: 'escape', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' }
+// Keys together, as one: held modifiers too (hold cmd, then press q, is cmd+q), sorted.
+export function normalizeKeyCombo(keys, held = []) {
+  const parts = [...held, ...String(keys || '').trim().toLowerCase().split(/\s*\+\s*/)].map((k) => KEY_ALIAS[String(k).toLowerCase()] || String(k).toLowerCase()).filter(Boolean)
+  const mods = MOD_ORDER.filter((m) => parts.includes(m))
+  const rest = [...new Set(parts.filter((k) => !MOD_ORDER.includes(k)))]
+  return [...mods, ...rest].join('+')
 }
+// A web address, as a browser's address bar takes it: http or https, or a plain host.
+const WEB = /^\s*(?:https?:\/\/[^\s]+|(?![a-z][\w+.-]*:)[^\s:/]+(?:\.[^\s:/]+)+(?::\d+)?(?:[/?#][^\s]*)?|localhost(?::\d+)?(?:[/?#][^\s]*)?)\s*$/i
+const SCHEME = /^\s*([a-z][\w+.-]*):/i
+const nfkc = (t) => String(t || '').normalize('NFKC')
+const RISK = { low: 0, medium: 1, high: 2, blocked: 3 }
+const most = (...r) => r.filter(Boolean).sort((a, b) => RISK[b.risk] - RISK[a.risk])[0]
 
-export function classifyAction(cmd) {
+// cmd: a parsed line. ctx: { held: ['cmd'], typed: what was typed lately in this session, title:
+// the control under the point (Accessibility), addressBar: the last keys focused a browser's address bar }.
+export function classifyAction(cmd, ctx = {}) {
   if (!cmd || typeof cmd !== 'object') return { risk: 'low', reason: 'Nothing to do.' }
   const action = String(cmd.do || cmd.action || '').toLowerCase()
-  const label = String(cmd.label || cmd.note || '')
+  const label = nfkc(cmd.label || cmd.note || '')
+  const title = nfkc(ctx.title || '')
+  // What the model said it's for, and what the control itself says: either can raise it.
+  const named = [title && HIGH_LABEL_RE.test(title) ? { risk: 'high', reason: `The control there says "${title.slice(0, 60)}".` } : null, label && HIGH_LABEL_RE.test(label) ? { risk: 'high', reason: `High-impact target (${label.slice(0, 60)}).` } : null]
   if (action === 'type') {
-    const text = String(cmd.text || '')
-    for (const p of SECRET_PATTERNS) if (p.re.test(text)) return { risk: 'blocked', reason: `${p.reason} Screen Pilot never types secrets or credentials.` }
-    if (looksLikeCardNumber(text)) return { risk: 'blocked', reason: 'Looks like a payment card number. Screen Pilot never types payment details.' }
-    if (BLOCKED_SHELL_RE.test(text)) return { risk: 'blocked', reason: 'Destructive system command blocked by Screen Pilot safety guardrails.' }
-    if (HIGH_RISK_SHELL_RE.test(text)) return { risk: 'high', reason: 'Potentially destructive command text.' }
-    if (HIGH_RISK_LABEL_RE.test(label)) return { risk: 'high', reason: `High-impact input (${label.slice(0, 60)}).` }
-    return { risk: 'medium', reason: 'Types text into the focused field.' }
+    const text = nfkc(cmd.text)
+    // (Across what was typed lately too: a key in two halves is still a key.)
+    const seen = `${nfkc(ctx.typed).slice(-400)}${text}`
+    for (const p of SECRET_PATTERNS) if (p.re.test(text) || p.re.test(seen)) return { risk: 'blocked', reason: `${p.reason} Screen Pilot never types secrets or credentials.` }
+    if (looksLikeCardNumber(text) || looksLikeCardNumber(seen.slice(-60))) return { risk: 'blocked', reason: 'Looks like a payment card number. Screen Pilot never types payment details.' }
+    const sh = text.replace(/[ \t]+/g, ' ')
+    if (BLOCKED_SHELL.some((re) => re.test(sh))) return { risk: 'blocked', reason: 'Destructive system command blocked by Screen Pilot safety guardrails.' }
+    const scheme = SCHEME.exec(text)?.[1]?.toLowerCase()
+    if (ctx.addressBar && scheme && !['http', 'https'].includes(scheme)) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
+    if (HIGH_SHELL.some((re) => re.test(sh))) return most({ risk: 'high', reason: 'Potentially destructive command text.' }, ...named)
+    // (A line break typed is Return: in a terminal, it runs.)
+    if (/[\r\n]/.test(text)) return most({ risk: 'high', reason: 'Types a line break, which sends or runs what\'s there.' }, ...named)
+    return most({ risk: 'medium', reason: 'Types text into the focused field.' }, ...named)
   }
   if (action === 'key') {
-    const combo = normalizeKeyCombo(cmd.keys)
-    if (HIGH_RISK_SHORTCUTS.has(combo)) return { risk: 'high', reason: `Shortcut "${cmd.keys}" can close apps or delete items.` }
-    if (LOW_RISK_KEYS.has(combo)) return { risk: 'low', reason: `Navigation key "${cmd.keys}".` }
-    if (combo === 'enter') return HIGH_RISK_LABEL_RE.test(label) ? { risk: 'high', reason: `Confirms a high-impact action (${label.slice(0, 60)}).` } : { risk: 'medium', reason: 'Submits or confirms the focused control.' }
-    return { risk: 'medium', reason: `Presses "${cmd.keys}".` }
+    const combo = normalizeKeyCombo(cmd.keys, ctx.held || [])
+    const key = combo.split('+').at(-1)
+    if (HIGH_RISK_SHORTCUTS.has(combo)) return { risk: 'high', reason: `"${combo}" can send, quit, close, hide or delete.` }
+    if (combo === 'cmd+v' || combo === 'ctrl+v') return most({ risk: 'medium', reason: 'Pastes what\'s on the clipboard.' }, ...named)
+    if (LOW_RISK_KEYS.has(combo)) return most({ risk: 'low', reason: `Navigation key "${combo}".` }, ...named)
+    if (key === 'enter') return most({ risk: 'medium', reason: 'Submits or confirms the focused control.' }, ...named)
+    return most({ risk: 'medium', reason: `Presses "${combo}".` }, ...named)
   }
-  if (action === 'click' || action === 'drag') {
-    if (HIGH_RISK_LABEL_RE.test(label)) return { risk: 'high', reason: `High-impact ${action === 'drag' ? 'drag' : 'click target'} (${label.slice(0, 60)}).` }
-    return { risk: 'medium', reason: action === 'drag' ? 'Drags on screen.' : 'Clicks a UI target.' }
-  }
+  if (action === 'click' || action === 'drag') return most({ risk: 'medium', reason: action === 'drag' ? 'Drags on screen.' : 'Clicks a UI target.' }, ...named)
   if (action === 'url') {
-    if (BAD_URL.test(String(cmd.address || ''))) return { risk: 'blocked', reason: 'Only a web address (https://…) goes in a browser\'s address bar: never a script, a file or the browser\'s own pages.' }
+    if (!WEB.test(nfkc(cmd.address))) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
     return { risk: 'medium', reason: 'Opens a web address in the browser in front.' }
   }
-  if (action === 'open') return { risk: 'medium', reason: 'Opens an app.' }
+  if (action === 'open') return most({ risk: 'medium', reason: 'Opens an app.' }, /^(?:terminal|iterm2?|warp|script editor|automator|shortcuts|system settings|system preferences|keychain access|disk utility|activity monitor|console)$/i.test(String(cmd.app || '').trim()) ? { risk: 'high', reason: `${String(cmd.app).trim()} can change the computer itself.` } : null)
   if (action === 'hold') return { risk: 'medium', reason: `Holds ${cmd.what || 'a key'} down until release.` }
-  if (['move', 'scroll', 'wait', 'annotate', 'done', 'screenshot', 'release', 'display', 'say', 'confirm', 'draw', 'clear'].includes(action)) return { risk: 'low', reason: 'Looks, points or waits: nothing is changed.' }
+  if (action === 'release') return { risk: 'medium', reason: 'Lets go of what\'s held (a drag ends there).' }
+  if (['move', 'scroll', 'wait', 'annotate', 'done', 'screenshot', 'display', 'say', 'confirm', 'draw', 'clear'].includes(action)) return { risk: 'low', reason: 'Looks, points or waits: nothing is changed.' }
   return { risk: 'medium', reason: `Action "${action || 'unknown'}".` }
 }
+// Lines that change nothing, which Safe mode lets run without asking: looking, pointing, scrolling,
+// waiting, drawing, words.
+export const FREE = new Set(['move', 'scroll', 'wait', 'annotate', 'done', 'screenshot', 'display', 'say', 'confirm', 'draw', 'clear'])
+// The keys that focus a browser's address bar (url's own, and the model's).
+export const ADDRESS_KEYS = new Set(['cmd+l', 'ctrl+l', 'alt+d', 'f6'])
 
 // What a mode does with a line of that risk. block: never (any mode). preview: Dry-run plans it,
 // nothing pressed. confirm: Safe mode waits for Approve or Skip. countdown: an agent's @screen use, a
@@ -141,8 +182,8 @@ export const COMMAND_REFERENCE = [
   'open APP                            open an app by its name',
   'url ADDRESS                         in the browser in front: its address bar, the address, Enter',
   'wait MS                             wait (at most 10000)',
-  'display N                           the next screenshot is display N (listed with each screenshot)',
-  'confirm MS X,Y TEXT                 before a step that can\'t be undone: TEXT shown to the person at X,Y for MS (1000-10000) to cancel',
+  'display N                           the next screenshot is display N (how many there are comes with each screenshot)',
+  'confirm MS X,Y TEXT                 before a step that can\'t be undone: TEXT shown to the person at X,Y for MS (3000-10000) to cancel',
   'rect X1,Y1 X2,Y2 [COLOR] [id NAME]  draw for the person only (also line and arrow X1,Y1 X2,Y2, circle X,Y,R);   label X,Y [COLOR] : TEXT;   clear [NAME]',
   'say TEXT                            a few words for the person',
   'done TEXT                           finished: TEXT is the answer or what was done',
@@ -330,7 +371,7 @@ export function parseLine(rawLine, { width = 1280, height = 800, defaultSpace = 
     if (!Number.isFinite(ms) || !p) return bad('confirm takes MS X,Y TEXT: confirm 3000 500,400 Send the email.')
     if (p.off) return bad(OFF)
     const text = toks.slice(1 + p.used).join(' ').trim()
-    return out({ do: 'confirm', ms: Math.round(clamp(ms, 1000, 10000)), gx: p.gx, gy: p.gy, x: p.x, y: p.y, norm: { x: p.gx, y: p.gy }, text: (text || 'The next step').slice(0, 160) }, raw)
+    return out({ do: 'confirm', ms: Math.round(clamp(ms, 3000, 10000)), gx: p.gx, gy: p.gy, x: p.x, y: p.y, norm: { x: p.gx, y: p.gy }, text: (text || 'The next step').slice(0, 160) }, raw)
   }
   if (verb === 'rect' || verb === 'line' || verb === 'arrow') {
     const a = pointOf(toks, 0, o)
@@ -491,15 +532,17 @@ export function frameChanged(prev, next, { threshold = 0.012, samples = 512 } = 
 }
 
 // ---------- what each screenshot comes with ----------
-// now: a Date; held: ['cmd', 'left']; ran: the lines that ran, newest last; displays: their names,
-// the one shown (n, from 1); pointer: { gx, gy } or null.
-export function contextHeader({ now = new Date(), held = [], ran = [], displays = [], shown = 1, pointer = null, computer = '', os = '' } = {}) {
-  const when = now.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })
+// now: a Date; held: ['cmd']; ran: the lines that ran, newest last; displays: how many; shown: the
+// one in this screenshot (from 1); pointer: { gx, gy } or null. Nothing names the computer, its
+// displays or where it is (SECURITY.md: what goes to the model).
+export function contextHeader({ now = new Date(), held = [], ran = [], displays = 1, shown = 1, pointer = null } = {}) {
+  const when = now.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const n = Array.isArray(displays) ? displays.length : Math.max(1, Number(displays) || 1)
   return [
-    `Time: ${when}${computer ? ` on ${computer}${os ? ` (${os})` : ''}` : ''}`,
+    `Time: ${when}`,
     `Held: ${held.length ? held.join(', ') : 'nothing'}`,
     `Ran so far: ${ran.length ? `\n${ran.slice(-12).map((l) => `  ${l}`).join('\n')}` : 'nothing yet'}`,
-    `Displays: ${displays.length ? displays.map((d, i) => `${i + 1}. ${d}${i + 1 === shown ? ' (this screenshot)' : ''}`).join(', ') : '1 (this screenshot)'}`,
+    `Displays: ${n === 1 ? '1' : `${n} (this screenshot is display ${shown})`}`,
     ...(pointer ? [`Pointer: ${pointer.gx},${pointer.gy}`] : []),
   ].join('\n')
 }
@@ -522,7 +565,8 @@ export const PILOT_SYSTEM_PROMPT = [
   '- Drawings (rect, circle, line, arrow, label) are seen by the person only, never in your screenshots: use them to show where something is, and clear them when done.',
   '- Anything held stays held across batches until release.',
   '- The person may write while you work: it comes as "The person says: …". Follow it from then on.',
-  '- Each screenshot comes with what ran so far, what is held, the time and the displays.',
+  '- Each screenshot comes with what ran so far, what is held, the time and how many displays there are.',
+  '- In Safe mode the person approves each batch that changes anything before it runs; if they skip it, ask what they want instead.',
   '- Never change Bridge AI\'s own settings or its security.',
 ].join('\n')
 // For a model that can't call tools: the same lines as its answer.

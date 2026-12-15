@@ -5,9 +5,15 @@
 // agent: the screen locked, someone at the computer, Stop, the Bridge AI Screen helper's permissions.
 //
 //   runLines(lines)   each line in order: ✓ ran, ✗ failed (why) or skipped. The first to fail skips the
-//                     rest and lets go of anything held. A mode gates each by its risk (Dry-run plans
-//                     only; Safe asks Approve or Skip for a high-risk one; an agent's @screen gives the
-//                     person a few seconds' countdown to cancel one); a blocked one never runs.
+//                     rest and lets go of anything held. A mode gates each by its risk, from the line,
+//                     what's held, what was typed lately and the control under its point (its
+//                     Accessibility title, through the helper: it names the step too), never from the
+//                     model's words alone: Dry-run plans only; Safe asks Approve or Skip once for a batch
+//                     that can change anything (looking, pointing, scrolling, waiting and drawing are
+//                     free), and stops if the screen changed so a step would now do something riskier
+//                     than what was approved; an agent's @screen gives the person a few seconds'
+//                     countdown before a high-risk one (an Approve, when nobody's at the computer:
+//                     remote.js); a blocked one never runs.
 //   look()            the screenshot after a batch, once the part of the screen it touched has
 //                     settled (opendive's way: small grey pictures of that part, ~90 ms apart, until two
 //                     barely differ, at most about a second), with the context header: the time, what's
@@ -15,7 +21,7 @@
 // Drawings, say and confirm's countdown go to the companion on this computer (remote.js
 // agentCompanion: the desktop app draws them over the screen, left out of every capture) and to the
 // person's Screen Pilot and phone.
-import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo } from '../shared/screenpilot.js'
+import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, FREE, ADDRESS_KEYS } from '../shared/screenpilot.js'
 import { KEYS, plainName } from '../shared/remote.js'
 
 const SETTLE_MS = Number(process.env.BRIDGE_PILOT_SETTLE_MS) || 1000
@@ -51,8 +57,12 @@ const textSteps = (s) => [...String(s).matchAll(/[\s\S]{1,24}/gu)].map((m) => ({
 // remote: remote.js's. sid: its agent session. mode: 'dry-run' | 'safe' | 'drive' | 'agent'.
 // approve(step): Safe mode's Approve or Skip (true to go on). os: 'mac' | 'windows' | 'linux'.
 // onLine(step): each line as it goes (the plan the person sees). screen: the display to start on.
-export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null }) {
+// typed: { text } shared with the session's other tools (what was typed lately: a key in two halves
+// is still a key).
+export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '' } }) {
   const ex = {
+    typed,
+    addressBar: false, // the last keys focused a browser's address bar
     mode,
     held: [], // { code } | { b }: what's down now, in the order it went down
     focus: null, // { gx, gy }: where the pointer is, on the grid
@@ -61,8 +71,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     last: null, // the latest screenshot: { w, h, screens, n }
     stale: true, // a display was picked since: a screenshot before pointing
   }
-  const name = () => thisName()
-  const OS = os === 'mac' ? 'macOS' : os === 'windows' ? 'Windows' : 'Linux'
+  void thisName
   const cmdKey = os === 'mac' ? 'cmd' : 'ctrl'
 
   async function still() {
@@ -88,7 +97,9 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       if (before && (before.w !== ex.last.w || before.h !== ex.last.h)) throw fail('The screen changed size: look again before pointing.')
       r = await remote.agentInput(sid, steps)
     }
-    if (r?.paused != null) throw Object.assign(fail(`Paused: someone at ${name()} is using the mouse or keyboard, so nothing ${r.partial ? 'more ' : ''}was pressed.`), { paused: r.paused })
+    if (r?.secure) throw Object.assign(fail(`Paused: secure typing is on at the computer (a password field), so its keys can't be heard. Nothing ${r.partial ? 'more ' : ''}was pressed; it goes on once that's done.`), { paused: r.paused || 1000 })
+    if (r?.paused != null) throw Object.assign(fail(`Paused: someone at the computer is using the mouse or keyboard, so nothing ${r.partial ? 'more ' : ''}was pressed.`), { paused: r.paused })
+    if (r?.refused) throw fail('Not typed: that\'s a password field (secure typing is on). Ask the person to type it themselves.')
     if (r?.ended) throw Object.assign(fail('The screen was taken back: Stop, or Remote Access changed.'), { ended: true })
   }
   async function letGo() {
@@ -103,6 +114,30 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     try { await remote.agentInput(sid, steps) } catch { /* remote.js lets go of all of it as a session ends */ }
   }
   const heldNames = () => ex.held.map((h) => h.name)
+  // The control under a line's point (Accessibility), by the latest screenshot's pixels: { title } or null.
+  const pointOf = (c) => (c.do === 'click' && !c.here ? { gx: c.gx, gy: c.gy } : c.do === 'click' && c.here ? ex.focus : c.do === 'drag' ? c.from : null)
+  async function titleAt(c) {
+    const g = pointOf(c)
+    if (!g || !remote.agentAxAt) return null
+    await sure()
+    const r = await remote.agentAxAt(sid, toPx(g.gx, g.gy)).catch(() => null)
+    return r?.title ? String(r.title).trim().slice(0, 80) : null
+  }
+  // What a line is classified with: what's held, typed lately, the address bar, the control there.
+  async function ctxOf(c, sim = null) {
+    const title = await titleAt(c)
+    return { held: sim ? sim.held : heldNames(), typed: sim ? sim.typed : ex.typed.text, addressBar: sim ? sim.addressBar : ex.addressBar, title }
+  }
+  // A line named by its control's own title where there is one (the model's label kept for risk).
+  const named = (c, title) => (title ? { ...c, label: title, said: c.label || null } : c)
+  // What a line leaves behind for the next: held keys, the address bar, what was typed.
+  function after(c, st) {
+    if (c.do === 'hold') { if (!['left', 'right', 'middle'].includes(c.what)) st.held = [...st.held, normalizeKeyCombo(c.what)] }
+    else if (c.do === 'release') st.held = []
+    else if (c.do === 'key') st.addressBar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, st.held))
+    else if (c.do === 'type') st.typed = `${st.typed}${c.text}`.slice(-400)
+    else if (['click', 'open', 'url', 'drag'].includes(c.do)) st.addressBar = false
+  }
 
   // One line, run. Its note for the result, or throws why (fail).
   async function run(c) {
@@ -171,6 +206,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       }
       case 'type':
         await send(textSteps(c.text))
+        ex.typed.text = `${ex.typed.text}${c.text}`.slice(-400)
         return `${c.text.length} character${c.text.length === 1 ? '' : 's'}`
       case 'key': {
         const codes = keyCodesOf(c.keys)
@@ -216,7 +252,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const list = ex.last?.screens || []
         const d = String(c.display)
         const n = /^\d+$/.test(d) ? Number(d) : list.findIndex((x) => x.toLowerCase().includes(d.toLowerCase())) + 1
-        if (list.length && !(n >= 1 && n <= list.length)) throw fail(`There's no display ${plainName(d, 20)}: ${list.map((x, i) => `${i + 1}. ${x}`).join(', ')}.`)
+        if (list.length && !(n >= 1 && n <= list.length)) throw fail(`There's no display ${plainName(d, 20)}: there ${list.length === 1 ? 'is 1' : `are ${list.length}`}.`)
         ex.screen = String(n || d)
         ex.stale = true
         ex.focus = null
@@ -226,7 +262,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         if (!remote.agentCountdown) return 'nobody to ask here; going on'
         // (Placed on the screen as the latest screenshot has it.)
         await sure()
-        const go = await remote.agentCountdown(sid, { ms: c.ms, text: c.text, gx: c.gx, gy: c.gy })
+        const go = await remote.agentCountdown(sid, { ms: c.ms, text: c.next || 'The next step', words: c.text, gx: c.gx, gy: c.gy })
         if (!go) throw fail(`The person cancelled: ${c.text}. Don't do it; ask them what they want instead.`)
         return 'the person didn\'t cancel'
       }
@@ -249,26 +285,76 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
 
   // The lines of one batch. { results: [{ line, ok, note, status, cmd? }], finished, said, touched,
   // paused, ended, report }.
+  const RANK = { low: 0, medium: 1, high: 2, blocked: 3 }
   async function runLines(lines) {
     const batch = { results: [], finished: null, said: [], touched: false, paused: null, ended: false }
     let skipping = false
     const skipRest = async () => { skipping = true; await letGo() }
-    let n = 0
+    // Every line first (8 at most), so Safe mode can show the whole batch, and confirm the step after it.
+    const items = []
     for (const raw of lines) {
       const line = String(raw ?? '').trim()
       const parsed = parseLine(line, { width: ex.last?.w || 1280, height: ex.last?.h || 800 })
       if (!parsed) continue
-      if (++n > 8) { batch.results.push({ line, ok: false, note: 'skipped: 8 lines a batch at most', status: 'skipped' }); continue }
-      if (skipping) { const st = { line, cmd: parsed.cmd || null, description: parsed.cmd ? describeCommand(parsed.cmd) : line, ok: false, note: 'skipped', status: 'skipped' }; batch.results.push(st); onLine(st); continue }
+      items.push({ line, parsed, over: items.filter((x) => !x.over).length >= 8 })
+    }
+    // Safe mode: one Approve or Skip for a batch that can change anything, each line in words (named
+    // by its control where the helper can read it) with its risk.
+    let approved = null
+    if (ex.mode === 'safe') {
+      const sim = { held: heldNames(), typed: ex.typed.text, addressBar: ex.addressBar }
+      const plan = []
+      for (const it of items) {
+        if (it.over || it.parsed.error) continue
+        const ctx = await ctxOf(it.parsed.cmd, sim)
+        const c = named(it.parsed.cmd, ctx.title)
+        const cls = classifyAction(c, ctx)
+        plan.push({ it, c, cls })
+        after(c, sim)
+      }
+      if (plan.some((p) => !FREE.has(p.c.do) && p.cls.risk !== 'blocked')) {
+        const steps = plan.map((p) => ({ line: p.it.line, cmd: p.c, description: describeCommand(p.c), risk: p.cls.risk, riskReason: p.cls.reason, status: 'confirm', ok: true, note: null }))
+        for (const st of steps) onLine(st)
+        const go = await approve({ batch: steps, description: steps.map((x) => x.description).join(', '), risk: steps.some((x) => x.risk === 'high') ? 'high' : 'medium' })
+        if (!go) {
+          for (const st of steps) { Object.assign(st, { ok: false, status: 'rejected', note: 'The person skipped this batch.' }); batch.results.push(st); onLine(st) }
+          batch.skipped = true
+          batch.report = report(batch)
+          return batch
+        }
+        approved = new Map(plan.map((p, i) => [p.it, { risk: p.cls.risk, step: steps[i] }]))
+      }
+    }
+    for (const [i, it] of items.entries()) {
+      const { line, parsed } = it
+      if (it.over) { batch.results.push({ line, ok: false, note: 'skipped: 8 lines a batch at most', status: 'skipped' }); continue }
+      const was = approved?.get(it)?.step
+      if (skipping) { const st = was || { line, cmd: parsed.cmd || null, description: parsed.cmd ? describeCommand(parsed.cmd) : line }; Object.assign(st, { ok: false, note: 'skipped', status: 'skipped' }); batch.results.push(st); onLine(st); continue }
       if (parsed.error) { batch.results.push({ line, ok: false, note: parsed.error, status: 'failed' }); await skipRest(); continue }
-      const c = parsed.cmd
-      const cls = classifyAction(c)
-      const gate = shouldGateAction(ex.mode, cls)
-      const step = { line, cmd: c, description: describeCommand(c), risk: cls.risk, riskReason: cls.reason, status: 'acting', ok: true, note: null }
+      const ctx = await ctxOf(parsed.cmd)
+      const c = named(parsed.cmd, ctx.title)
+      const cls = classifyAction(c, ctx)
+      const gate = shouldGateAction(ex.mode === 'safe' ? 'drive' : ex.mode, cls)
+      const step = was || { line, cmd: c, ok: true, note: null }
+      Object.assign(step, { cmd: c, description: describeCommand(c), risk: cls.risk, riskReason: cls.reason, status: 'acting' })
       onLine(step)
       if (c.do === 'done') { step.status = 'done'; batch.finished = c.summary; batch.results.push(step); onLine(step); break }
       if (c.do === 'say') batch.said.push(c.text)
       if (gate === 'block') { Object.assign(step, { ok: false, status: 'blocked', note: `blocked: ${cls.reason}` }); batch.results.push(step); onLine(step); await skipRest(); continue }
+      // (Approved, then the screen changed under it: riskier now than what the person saw. Asked again.)
+      if (approved && cls.risk === 'high' && RANK[approved.get(it)?.risk ?? 'low'] < RANK.high) {
+        Object.assign(step, { ok: false, status: 'rejected', note: `The screen changed since this batch was approved: this would now ${step.description}. Not done; it's asked again.` })
+        batch.results.push(step)
+        onLine(step)
+        await skipRest()
+        continue
+      }
+      if (c.do === 'confirm') {
+        // (The step it's for, in our words where we can tell; the model's own words quoted beside them.)
+        const next = items[i + 1]?.parsed?.cmd
+        const nextCtx = next ? await ctxOf(next) : null
+        c.next = next ? describeCommand(named(next, nextCtx.title)) : null
+      }
       if (gate === 'preview') {
         // (Dry-run: drawings and words still show; nothing is pressed.)
         if (['draw', 'annotate', 'clear', 'say'].includes(c.do)) await run(c).catch(() => {})
@@ -280,13 +366,16 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       if (gate === 'confirm' || gate === 'countdown') {
         step.status = 'confirm'
         onLine(step)
-        const go = gate === 'confirm' ? await approve(step) : remote.agentCountdown ? await remote.agentCountdown(sid, { ms: 3000, text: step.description, gx: c.gx ?? c.from?.gx ?? 500, gy: c.gy ?? c.from?.gy ?? 500 }) : true
-        if (!go) { Object.assign(step, { ok: false, status: 'rejected', note: gate === 'confirm' ? 'The person skipped this step.' : 'The person cancelled this step.' }); batch.results.push(step); onLine(step); await skipRest(); continue }
+        const p = pointOf(c)
+        const go = gate === 'confirm' ? await approve(step) : remote.agentCountdown ? await remote.agentCountdown(sid, { ms: 3000, text: step.description, gx: p?.gx ?? 500, gy: p?.gy ?? 500 }) : true
+        if (!go) { Object.assign(step, { ok: false, status: 'rejected', note: gate === 'confirm' ? 'The person skipped this step.' : 'The person cancelled this step, or didn\'t approve it in time.' }); batch.results.push(step); onLine(step); await skipRest(); continue }
         step.status = 'acting'
       }
       const t0 = Date.now()
       try {
         step.note = await run(c)
+        if (c.do === 'key') ex.addressBar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, heldNames()))
+        else if (['click', 'open', 'url', 'drag'].includes(c.do)) ex.addressBar = false
         step.status = 'executed'
         step.ms = Date.now() - t0
         if (touches(c)) batch.touched = true
@@ -332,7 +421,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     return { image: { type: r.type, data: r.data }, w: r.w, h: r.h, screens: r.screens || [], header: header() }
   }
   function header() {
-    return contextHeader({ now: new Date(), held: heldNames(), ran: ex.ran, displays: ex.last?.screens || [], shown: ex.last?.n || 1, pointer: ex.focus, computer: name(), os: OS })
+    return contextHeader({ now: new Date(), held: heldNames(), ran: ex.ran, displays: ex.last?.screens?.length || 1, shown: ex.last?.n || 1, pointer: ex.focus })
   }
 
   return { runLines, look, header, still, letGo, state: ex }
