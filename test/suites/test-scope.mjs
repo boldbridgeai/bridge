@@ -100,10 +100,11 @@ ok(has(appCore, opensApp) && !appCore.includes('bots-sessions') && !appCore.incl
 ok(picked(['src/api.js']).length === appCore.length, 'and src/api.js the same')
 
 // A language pack: the tests that show other languages (and the few that read every file in src/:
-// class-names, smart-enter, usage-counts; and tools-local and ask, which find their words in every
+// class-names, smart-enter, usage-counts; tools-local and ask, which find their words in every
+// pack; and home-phone, meeting-smart and meetings-export-zip, which fit a 320 px phone in every
 // pack), not the whole app's.
 const pack = picked(['src/i18n/de.json'])
-ok(has(pack, ['i18n-ui', 'float-card-window', 'update-channel', 'calendar']) && none(pack, ['app-ui', 'dead-clicks', 'dead-clicks-settings', 'perf']) && pack.length <= 10, 'a language pack alone: i18n-ui and the few in other languages', pack)
+ok(has(pack, ['i18n-ui', 'float-card-window', 'update-channel', 'calendar', 'home-phone', 'meeting-smart', 'meetings-export-zip']) && none(pack, ['app-ui', 'dead-clicks', 'dead-clicks-settings', 'perf']) && pack.length <= 15, 'a language pack alone: i18n-ui and the few in other languages', pack)
 
 // styles.css by its rules: one for a part, the tests of what shows it; :root's colours, every test
 // that opens the app.

@@ -40,7 +40,6 @@ Meetings leave Bridge AI with everything in them: pick several meetings or a fol
 
 ### Fixes
 
-- **Model Catalog Sync** opens its pull request again.
 - **No "Bridge AI Screen stopped" notification after every update.**
 - **A menu never runs off a phone**: a long item wraps instead of being cut off, in every language.
 - **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
