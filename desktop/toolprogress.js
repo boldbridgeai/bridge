@@ -8,13 +8,14 @@
 //   The Dock's badge (a Mac): the jobs' percent while they run, unless something needs you (main.js's
 //   count goes first: badge()), so it shows with the window closed too.
 //   As a job that ran 10 seconds or more ends (one you stopped aside): a notification with what it
-//   made or why it couldn't, unless a Bridge AI window is in front; clicking it opens Tools.
+//   made or why it couldn't, unless a Bridge AI window is in front; clicking it opens what it made
+//   in the window that started it, its form as it was (or Tools, where that window doesn't have it).
 //   One started from Finder (a Quick Action, door finder: server/quickactions.js) says so however
 //   quick it was, a window in front or not (Finder is where you were), and one that ended as the app
 //   was opening for it too; clicking it shows what it made in Finder.
 //
 // create({ app, BrowserWindow, Notification, platform, open, reveal, repaint, focused }): Electron's
-// (a test's stand-ins); open(): Tools in the main window, shown; reveal(path): a file shown in
+// (a test's stand-ins); open(job): the job's form in the main window, shown, or Tools; reveal(path): a file shown in
 // Finder; repaint(): main.js sets the Dock's badge again (badge() is part of it); focused(): a
 // Bridge AI window is in front.
 // Returns { update(state), badge(), state(), stop() }.
@@ -76,7 +77,7 @@ function create(o = {}) {
     let n
     try { n = new Notification({ title, body, silent: j.state === 'done' }) } catch { return }
     const made = finder && j.state === 'done' ? j.outputs?.[0]?.full : null
-    n.on?.('click', () => { shown.delete(j.id); if (made && o.reveal) o.reveal(made); else o.open?.() })
+    n.on?.('click', () => { shown.delete(j.id); if (made && o.reveal) o.reveal(made); else o.open?.(j) })
     n.on?.('close', () => shown.delete(j.id))
     shown.set(j.id, n)
     try { n.show() } catch { /* no notifications here */ }

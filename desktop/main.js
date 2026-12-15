@@ -1458,8 +1458,10 @@ const toolProgress = toolProgressDesk.create({
   app, BrowserWindow, Notification,
   repaint: () => paintBadge(),
   focused: () => !!(win && !win.isDestroyed() && win.isFocused() && win.isVisible()),
-  open: () => {
-    tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
+  // (The job's form as it was, ToolHost.jsx bridge-tool-job; Tools where the window doesn't have it.)
+  open: (j) => {
+    const id = /^[\w-]{1,40}$/.test(j?.id || '') ? j.id : null
+    tellMain(id ? `window.dispatchEvent(new CustomEvent('bridge-tool-job', { detail: { id: ${JSON.stringify(id)} } }))` : `window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {})
   },
   // (What a Quick Action made, from the app's own server: shown in Finder, where it was picked.)
   reveal: (p) => { if (typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)) shell.showItemInFolder(p) },

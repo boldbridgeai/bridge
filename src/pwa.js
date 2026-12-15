@@ -30,8 +30,9 @@ function screenDraft(pane) {
 // needs-you inbox instead, at that agent's question; &file=<path>: its Files at that file, a video
 // it made, say, which plays there); ?card=<id> shows a Today card; ?settings=<section> opens Settings
 // there; ?meeting=<id> opens that meeting; ?sign=<id> the pad your computer asked this phone to sign
-// on (Sign on Phone); ?issues=<repo>#<n> Issues at that pull request; ?tools=<job> Tools, where a
-// long job that ended is. Used by notifications.
+// on (Sign on Phone); ?issues=<repo>#<n> Issues at that pull request; ?tools=<job> what a long job
+// that ended made, its form as it was in the window that started it, else Tools, where it is. Used by
+// notifications.
 // &screen=1 with ?agent: that agent's message box with @screen in it (Remote Screen's Hand to an
 // agent, from another of your devices).
 export function openLink(href = location.href) {
@@ -57,9 +58,11 @@ export function openLink(href = location.href) {
   // ?issues=<repo>#<n>: Issues, at that pull request (a ready card).
   const issues = url.searchParams.get('issues')
   if (issues != null && /^([\w.-]+\/[\w.-]+\/[\w.-]+#\d+)?$/.test(issues)) window.dispatchEvent(new CustomEvent('bridge-open-issues', { detail: { pr: issues || null } }))
-  // ?tools=<job>: Tools, where a long job that ended is (a notification of one).
+  // ?tools=<job>: what a long job that ended made (a notification of one): its form, as it was, in the
+  // window that started it (ToolHost.jsx), else Tools, where it is.
   const tools = url.searchParams.get('tools')
-  if (tools != null && /^[\w-]{0,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))
+  if (tools && /^[\w-]{1,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-tool-job', { detail: { id: tools } }))
+  else if (tools != null && /^[\w-]{0,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))
   // (What history keeps for this page stays: Back and Forward's step, src/backForward.js.)
   if (agent || card || settings || meeting || sign || issues != null || tools != null) history.replaceState(history.state, '', url.pathname)
 }

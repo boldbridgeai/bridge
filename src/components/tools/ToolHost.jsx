@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, Suspense } from 'react'
+import { useCallback, useEffect, useRef, useState, Suspense } from 'react'
 import { lazyRetry } from '../../lazyRetry.js'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
-import { ToolDialog, ToolPicker, JobTray, AskForm, MachineTool, SecurityCheck, ScreenshotStudio } from '../../lazy.jsx'
-import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER } from './toolsapi.js'
+import { ToolDialog, ToolPicker, AskForm, MachineTool, SecurityCheck, ScreenshotStudio } from '../../lazy.jsx'
+import JobTray from './JobTray.jsx'
+import { useTools, useJobs, toolsFor, runTool, atOnce, askChief, sendUp, extOf, OTHER, jobNow, minimize, sayNote } from './toolsapi.js'
 import { api, refetch, viaRelay, phoneApp } from '../../api.js'
 import { fmtSize } from '../files/fsapi.js'
 import { MEDIA, asksFirst, TOOLS } from '../../tools.js'
@@ -27,7 +28,9 @@ const PhoneHost = viaRelay ? lazyRetry(() => import('../../phonetools/PhoneHost.
 // Health, Disk Speed: MachineTool.jsx; tab: the part of it to open at, What's Using Space's
 // Recommendations or Overview), also when it's asked for by its old name as a job for Chief of
 // Staff, and Post-Quantum Check (SecurityCheck.jsx); Screenshot Studio, with the picture it was
-// opened for (ScreenshotStudio.jsx); and the tray of jobs run from this window.
+// opened for (ScreenshotStudio.jsx); and the tray of jobs run from this window (JobTray.jsx), each
+// one's form or screen opened again from its card, as it was (openJob: the card, the line that says
+// it ended, a notification of it), the one open now minimized first while its job runs.
 // A PDF opened from Finder (Open With, or as the app that opens PDFs) or dropped on the Dock icon
 // alone (the desktop app's opened) opens in Studio, its pages to read, find in and sign, with the
 // tools a click away there; one Studio can't reach (on no disk Bridge AI reads), and several at
@@ -45,11 +48,11 @@ const forTools = (dt) => [...(dt?.types || [])].includes('Files') && [...(dt?.it
 export default function ToolHost() {
   const cat = useTools()
   const jobs = useJobs()
-  const [open, setOpen] = useState(null) // { tool, files, door }, { ask, files, door }, { screen, door }, { studio, files, door } or { pick: files, door }
+  const [open, setOpen] = useState(null) // { tool, files, door, job, opts, machine }, { ask, files, door }, { screen, door, tab }, { studio, files, door } or { pick: files, door }
+  const openRef = useRef(open)
+  openRef.current = open
   const [over, setOver] = useState(false)
-  const [inForm, setInForm] = useState(() => new Set()) // jobs a form is showing (not the tray)
-  const [note, setNote] = useState(null)
-  const say = (x) => { setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 4000) }
+  const say = (x) => sayNote(x, { tone: 'warn' })
 
   const start = useCallback(async (tool, files, door) => {
     if (tool.link === 'screenshot') { setOpen({ studio: tool, files, door }); return }
@@ -98,6 +101,21 @@ export default function ToolHost() {
     return () => window.removeEventListener('bridge-tool', on)
   }, [cat, start])
 
+  // A job's form or screen again (openJob): as it was, while it runs or with what it made; the form
+  // open now minimized first while its own job runs. One this window doesn't have: the Tools page.
+  useEffect(() => {
+    const on = (e) => {
+      const j = jobNow(e.detail?.id)
+      const tool = j && cat?.tools.find((x) => x.id === (j.screen || j.tool))
+      if (!tool) { window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } })); return }
+      const now = openRef.current?.tool && jobNow(openRef.current.job)
+      if (now?.state === 'running' && now.id !== j.id) minimize(now)
+      setOpen(j.screen ? { screen: tool, door: 'page', tab: j.tab || null } : { tool, files: j.form?.files || [], door: j.form?.door || 'page', job: j.id, opts: j.form?.opts || null, machine: j.machine || null })
+    }
+    window.addEventListener('bridge-tool-job', on)
+    return () => window.removeEventListener('bridge-tool-job', on)
+  }, [cat])
+
   // Something moved to this computer's Trash from a phone (What's Using Space's Recommendations):
   // every window here says so, naming the phone, as a screen session's card does.
   useEffect(() => {
@@ -105,7 +123,7 @@ export default function ToolHost() {
       if (e.detail !== 'space-moved') return
       refetch('/tools')
       const last = (await api('/tools').catch(() => null))?.freed?.last
-      if (last?.by) { const x = t('{size} moved to the Trash on this computer from {name}, in What\'s Using Space.', { size: fmtSize(last.bytes), name: last.by.name }); setNote(x); setTimeout(() => setNote((y) => (y === x ? null : y)), 12000) }
+      if (last?.by) sayNote(t('{size} moved to the Trash on this computer from {name}, in What\'s Using Space.', { size: fmtSize(last.bytes), name: last.by.name }), { ms: 12000 })
     }
     window.addEventListener('bridge-changed', on)
     return () => window.removeEventListener('bridge-changed', on)
@@ -136,7 +154,10 @@ export default function ToolHost() {
   }, [cat])
 
   const phoneHost = PhoneHost && <Suspense fallback={null}><PhoneHost pair={phoneApp?.start || null} /></Suspense>
-  if (!cat) return phoneHost
+  // (The jobs a form or a screen shows now aren't in the tray too.)
+  const hidden = new Set(open?.tool ? [open.job] : open?.screen ? jobs.filter((j) => j.screen === open.screen.id).map((j) => j.id) : [])
+  const tray = <JobTray hidden={hidden} />
+  if (!cat) return <>{phoneHost}{tray}</>
   const picked = async (row) => {
     const files = open.pick
     const door = open.door
@@ -152,15 +173,14 @@ export default function ToolHost() {
   return (
     <>
       {over && createPortal(<div className="tf-over tl-over" aria-hidden="true"><div><Icon name="toolbox" size={22} /><b>{t('Drop for tools')}</b><span className="small">{t('PDFs, pictures and documents')}</span></div></div>, document.body)}
-      {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} onClose={() => setOpen(null)} onJob={(id) => setInForm((s) => new Set([...s, id]))} />}
+      {open?.tool && <ToolDialog cat={cat} tool={open.tool} files={open.files} door={open.door} job={open.job || null} opts={open.opts || null} machine={open.machine || null} onClose={() => setOpen(null)} onJob={(id) => setOpen((o) => (o?.tool && o.job !== id ? { ...o, job: id } : o))} />}
       {open?.ask && <AskForm cat={cat} ask={open.ask} files={open.files} onClose={() => setOpen(null)} />}
       {open?.screen && (open.screen.id === 'pq-check'
         ? <SecurityCheck key={`${open.screen.id}:${open.tab || ''}`} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />
         : <MachineTool key={`${open.screen.id}:${open.tab || ''}`} cat={cat} tool={open.screen} door={open.door} tab={open.tab} onClose={() => setOpen(null)} />)}
       {open?.studio && <ScreenshotStudio tool={open.studio} files={open.files} onClose={() => setOpen(null)} />}
       {open?.pick && <ToolPicker cat={cat} files={open.pick} door={open.door} onPick={picked} onClose={() => setOpen(null)} />}
-      {jobs.length > 0 && <JobTray hidden={open?.tool ? inForm : new Set()} />}
-      {note && createPortal(<div className="tl-toast" role="alert">{note}</div>, document.body)}
+      {tray}
       {phoneHost}
     </>
   )

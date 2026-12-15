@@ -15,24 +15,43 @@ const ScreenshotStudio = lazyRetry(() => import('../components/tools/ScreenshotS
 // of tools bundled in the apps, main.jsx): a phone tool's form when one is asked for
 // (openTool(id, files, door, { where: 'phone' })), and, with no computer, what a tool that needs one
 // would do and how to pair one ({ where: 'away' }). pair: back to the start screen, to pair.
+// A tool's form minimized while it runs stays here, out of sight, its work going on in this page
+// (the phone's tools run in it): its card in the tray (JobTray.jsx) until it's opened again or, once
+// it's done, closed. Another form opened over one that runs minimizes it.
 export default function PhoneHost({ pair = null }) {
-  const [open, setOpen] = useState(null) // { tool, files } or { away }
+  const [open, setOpen] = useState(null) // { studio, files } or { away }
+  const [forms, setForms] = useState([]) // [{ key, tool, files, mini }]: the one open, and the ones minimized
+  const states = useRef(new Map()) // key -> each form's state (form, running, done)
   const [caps, setCaps] = useState(null)
   useEffect(() => { appCaps().then(setCaps) }, [])
+  // (The one open now, minimized while it runs, else gone.)
+  const aside = (fs, but = null) => fs.filter((f) => f.key !== but && (f.mini || states.current.get(f.key) === 'running')).map((f) => (f.mini ? f : { ...f, mini: true }))
   useEffect(() => {
     if (!caps) return undefined
     const on = (e) => {
       const d = e.detail || {}
-      if (d.where === 'phone') { const tool = phoneToolOf(d.id, caps); if (tool) setOpen({ tool, files: (d.files || []).filter((f) => f instanceof Blob) }) }
-      else if (d.where === 'away') { const tool = computerOnly().find((x) => x.id === d.id); if (tool) setOpen({ away: tool }) }
+      if (d.where === 'phone') {
+        const tool = phoneToolOf(d.id, caps)
+        if (!tool) return
+        const files = (d.files || []).filter((f) => f instanceof Blob)
+        if (tool.link === 'screenshot') setOpen({ studio: tool, files })
+        else setForms((fs) => [...aside(fs), { key: `${tool.id}:${Date.now()}`, tool, files, mini: false }])
+      } else if (d.where === 'away') { const tool = computerOnly().find((x) => x.id === d.id); if (tool) setOpen({ away: tool }) }
     }
     window.addEventListener('bridge-tool', on)
     return () => window.removeEventListener('bridge-tool', on)
   }, [caps])
-  if (open?.tool?.link === 'screenshot') return <Suspense fallback={null}><ScreenshotStudio tool={open.tool} files={open.files} onClose={() => setOpen(null)} /></Suspense>
-  if (open?.tool) return <PhoneTool key={open.tool.id} tool={open.tool} caps={caps} files={open.files} onClose={() => setOpen(null)} />
-  if (open?.away) return <Away tool={open.away} pair={pair} onClose={() => setOpen(null)} />
-  return null
+  const close = (key) => { states.current.delete(key); setForms((fs) => fs.filter((f) => f.key !== key)) }
+  const minimize = (key) => setForms((fs) => fs.map((f) => (f.key === key ? { ...f, mini: true } : f)))
+  const restore = (key) => setForms((fs) => { const f = fs.find((x) => x.key === key); return f ? [...aside(fs, key), { ...f, mini: false }] : fs })
+  return (
+    <>
+      {forms.map((f) => <PhoneTool key={f.key} tool={f.tool} caps={caps} files={f.files} mini={f.mini} onState={(st) => states.current.set(f.key, st)}
+        onMinimize={() => minimize(f.key)} onOpen={() => restore(f.key)} onClose={() => close(f.key)} />)}
+      {open?.studio && <Suspense fallback={null}><ScreenshotStudio tool={open.studio} files={open.files} onClose={() => setOpen(null)} /></Suspense>}
+      {open?.away && <Away tool={open.away} pair={pair} onClose={() => setOpen(null)} />}
+    </>
+  )
 }
 
 // A tool that runs on a computer, asked for with none paired: what it does, and the way to pair one.

@@ -19,6 +19,17 @@
 //   and isn't there on a window too narrow for it. A tool that only reads its files (Hash a File)
 //   resumed with its kept file waits to be run. Light and dark, computer and phone, each screenshot
 //   looked at.
+//   Minimize while it runs (in its head beside Close, and beside Stop): the form goes, nothing dims
+//   or holds the window (Meetings opens, Home's box takes typing), the job in the tray with Stop and
+//   Open; done, its card stays and says what it made, and the window says so with Open; the card
+//   brings back the form with what it made (Open, Show in its folder), or how far it's got while it
+//   runs; one that couldn't finish says why, in its card and the window; Stop from the tray; Close
+//   while it runs keeps it going, said the first time only; past three cards, "and 1 more"; a
+//   finished one still there long after. In the background, the system's notification, its click
+//   the form with what it made. On a phone (390 and 320 px): the tray just above the tab bar, never
+//   over it nor over the page, nothing wider than the screen, each button 44 px. The form running
+//   with Minimize, the tray with a running and a finished job, and a job brought back: 1440, 390 and
+//   320 px, light and dark.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, withoutCutOff, TEST, tapPlace } from '../lib/harness.mjs'
@@ -31,7 +42,8 @@ const kit = await startKit('tools-keep-ui', {
   config: { home: { on: true } },
   env: ({ bin }) => {
     const h = path.join(bin, 'bridgetools')
-    fs.writeFileSync(h, `#!/bin/sh\nsleep "$(cat "${path.join(bin, 'slow-s')}" 2>/dev/null || echo 0)"\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
+    // (While the file fail-msg is there, it fails after its wait, saying what the file says.)
+    fs.writeFileSync(h, `#!/bin/sh\nsleep "$(cat "${path.join(bin, 'slow-s')}" 2>/dev/null || echo 0)"\nif [ -f "${path.join(bin, 'fail-msg')}" ]; then cat "${path.join(bin, 'fail-msg')}" >&2; exit 1; fi\nexec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'bridgetools.cjs')}" "$@"\n`, { mode: 0o755 })
     pushed = path.join(bin, 'pushed.jsonl')
     return { BRIDGE_TOOLS_HELPER: h, BRIDGE_TEST_PUSH: pushed }
   },
@@ -39,6 +51,7 @@ const kit = await startKit('tools-keep-ui', {
 for (const n of ['caffeinate', 'systemd-inhibit']) kit.program(n, 'setInterval(() => {}, 1000); process.on("SIGTERM", () => process.exit(0))\n')
 const bin = path.join(path.dirname(kit.home), 'bin')
 const slow = (s) => fs.writeFileSync(path.join(bin, 'slow-s'), String(s))
+const failing = (msg) => { const f = path.join(bin, 'fail-msg'); if (msg) fs.writeFileSync(f, `${msg}\n`); else fs.rmSync(f, { force: true }) }
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const docs = path.join(kit.home, 'Documents')
@@ -325,6 +338,205 @@ try {
       ok(!withoutCutOff(ph.errors).length, `(${mode}) no page errors on the phone`, ph.errors)
       await ph.ctx.close()
     }
+  })
+
+  // ---------- Minimize ----------
+  // Blur Faces on one of the pictures, a few seconds a picture (the helper's wait): its form, from
+  // wherever a tool is asked for.
+  const pic = (n) => ({ root: 'home', path: `Documents/Team ${n}.png`, name: `Team ${n}.png` })
+  // (Asked again until the window has this computer's tools: a window just opened may not yet.)
+  const faces = async (p, n = 'A') => {
+    const d = p.locator('.tl-dialog[data-tool="img-faces"]')
+    for (let i = 0; i < 20 && !(await d.count()); i++) {
+      await p.evaluate((f) => window.dispatchEvent(new CustomEvent('bridge-tool', { detail: { id: 'img-faces', files: [f], door: 'page' } })), pic(n))
+      await d.waitFor({ timeout: 1000 }).catch(() => {})
+    }
+    await d.waitFor({ timeout: 2000 })
+    await until(async () => (await d.locator('.tl-file').count()) === 1, 5000)
+    return d
+  }
+  const run = async (d) => {
+    const before = new Set((await kit.api('/tools/jobs')).running.map((x) => x.id))
+    await d.locator('.modal-foot .btn.primary').click()
+    await d.locator('.tl-job.running').waitFor({ timeout: 8000 })
+    return until(async () => (await kit.api('/tools/jobs')).running.find((x) => !before.has(x.id)), 5000)
+  }
+  const cardOf = (p, j) => p.locator(`.tl-tray .tl-card[data-job="${j.id}"]`)
+  const ended = (p, j, state = 'done', ms = 30000) => until(async () => (await cardOf(p, j).getAttribute('data-state').catch(() => null)) === state, ms, 150)
+  // Nothing wider than the screen, every button in the tray big enough to tap, and the tray above
+  // the tab bar, over neither it nor the page.
+  const phoneFits = (p) => p.evaluate(() => {
+    const tray = document.querySelector('.tl-tray')?.getBoundingClientRect()
+    const bar = document.querySelector('.tabbar')?.getBoundingClientRect()
+    const body = document.querySelector('.m-body')?.getBoundingClientRect()
+    const small = [...document.querySelectorAll('.tl-tray button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44) }).map((e) => e.textContent || e.getAttribute('aria-label'))
+    return { wide: document.documentElement.scrollWidth > window.innerWidth + 1, small, tray: tray && { top: Math.round(tray.top), bottom: Math.round(tray.bottom), left: Math.round(tray.left), right: Math.round(tray.right) }, bar: bar && Math.round(bar.top), body: body && Math.round(body.bottom), w: window.innerWidth }
+  })
+
+  await part('Minimize: the form running, the tray, a job brought back (1440, 390, 320 px, light and dark)', async () => {
+    for (const [mode, width] of [['light', 1440], ['dark', 1440], ['light', 390], ['dark', 390], ['light', 320], ['dark', 320]]) {
+      const phone = width < 760
+      const { ctx, p, errors } = await page(b, kit.url, { mode, phone })
+      if (width === 320) await p.setViewportSize({ width: 320, height: 640 })
+      const at = `${width}-${mode}`
+      slow(3)
+      if (phone) await p.locator('.tabbar [role="tab"]').first().waitFor({ timeout: 20000 })
+      else await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+      let d = await faces(p, 'A')
+      const a = await run(d)
+      const head = d.locator('.modal-head button[aria-label="Minimize"]')
+      const beside = d.locator('.tl-job-line .btn', { hasText: 'Minimize' })
+      ok(await head.isVisible() && await beside.isVisible() && (await d.locator('.modal-head .win-btn').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')))).slice(-2).join() === 'Minimize,Close', `(${at}) running: Minimize in its head beside Close, and beside Stop`)
+      await snap(p, `tools-min-form-${at}`)
+      await head.click()
+      await d.waitFor({ state: 'detached', timeout: 5000 })
+      ok(!(await p.locator('.modal-backdrop').count()) && await cardOf(p, a).isVisible(), `(${at}) minimized: the form gone, nothing over the window, the job in the tray`)
+      await ended(p, a)
+      // (Long enough to be running still once the rest is looked at.)
+      slow(8)
+      d = await faces(p, 'B')
+      const bj = await run(d)
+      await beside.click()
+      await d.waitFor({ state: 'detached', timeout: 5000 })
+      await cardOf(p, bj).waitFor({ timeout: 5000 })
+      ok(await cardOf(p, a).getAttribute('data-state') === 'done' && await cardOf(p, bj).getAttribute('data-state') === 'running', `(${at}) the tray: one done, one running`)
+      if (phone) {
+        // (The room kept for it follows the tray's height as a card comes.)
+        const f = await until(async () => { const x = await phoneFits(p); return x.tray && x.body <= x.tray.top + 1 ? x : null }, 3000, 100) || await phoneFits(p)
+        ok(!f.wide && !f.small.length && f.tray && f.tray.bottom <= f.bar && f.body <= f.tray.top + 1 && f.tray.left >= 0 && f.tray.right <= f.w, `(${at}) the tray just above the tab bar, over neither it nor the page, nothing wider than the screen, each button 44 px`, f)
+      }
+      await snap(p, `tools-min-tray-${at}`)
+      await cardOf(p, a).locator('.tl-card-head b').click()
+      d = p.locator('.tl-dialog[data-tool="img-faces"]')
+      await d.locator('.tl-out').waitFor({ timeout: 5000 })
+      ok(/Team A \(faces blurred\)/.test(await d.locator('.tl-out').first().innerText()) && !(await cardOf(p, a).count()), `(${at}) a card brings back its form, with what it made (not in the tray while it's open)`)
+      await snap(p, `tools-min-restored-${at}`)
+      await d.locator('.modal-head button[aria-label="Close"]').click()
+      ok(!!(await until(async () => !(await cardOf(p, a).count()), 3000)), `(${at}) closed: seen, out of the tray`)
+      await cardOf(p, bj).locator('.btn', { hasText: 'Stop' }).click()
+      await ended(p, bj, 'stopped', 15000)
+      await cardOf(p, bj).locator('button[aria-label="Close"]').click()
+      ok(!withoutCutOff(errors).length, `(${at}) no page errors`, errors)
+      await ctx.close()
+    }
+    slow(0)
+  })
+
+  await part('Minimize: keep working, then what it made, why not, Stop, Close', async () => {
+    slow(3)
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    // Minimized: the window is yours while it runs.
+    let d = await faces(p, 'A')
+    const a = await run(d)
+    await d.locator('.modal-head button[aria-label="Minimize"]').click()
+    await d.waitFor({ state: 'detached', timeout: 5000 })
+    const c = cardOf(p, a)
+    ok(await c.getAttribute('data-state') === 'running' && await c.locator('.btn', { hasText: 'Stop' }).isVisible() && await c.locator('.btn', { hasText: 'Open' }).isVisible() && !(await c.locator('button[aria-label="Close"]').count()), 'in the tray as it runs: how far it\'s got, Stop and Open (no Close: it\'s still working)', await c.innerText())
+    await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
+    ok(!!(await until(() => p.locator('.mt-view .pane-head').first().isVisible(), 10000)), 'Meetings opens meanwhile')
+    await p.locator('.rail-nav-btn', { hasText: 'Home' }).first().click()
+    const box = p.locator('.home-box textarea').first()
+    await box.click({ timeout: 10000 })
+    await p.keyboard.type('Plan the week')
+    ok((await box.inputValue()) === 'Plan the week', 'and Home\'s box takes typing, with the job going on')
+    ok(await ended(p, a), 'it finishes, minimized')
+    const said = p.locator('.tl-toast', { hasText: 'Blur Faces is done.' })
+    ok(await said.isVisible() && await said.locator('.btn', { hasText: 'Open' }).isVisible(), 'the window says so, with Open', await p.locator('.tl-toast').innerText().catch(() => ''))
+    ok(/Done/.test(await c.locator('.tl-card-text').innerText()) && /Team A \(faces blurred\)( \d+)?\.png/.test(await c.locator('.tl-out').innerText()) && await c.locator('button[aria-label="Close"]').isVisible(), 'its card: Done, and what it made, until it\'s closed', await c.innerText())
+    const doneAt = Date.now()
+    // Brought back while it runs: how far it's got.
+    slow(6)
+    d = await faces(p, 'B')
+    const bj = await run(d)
+    await d.locator('.tl-job-line .btn', { hasText: 'Minimize' }).click()
+    await d.waitFor({ state: 'detached', timeout: 5000 })
+    await cardOf(p, bj).locator('.btn', { hasText: 'Open' }).click()
+    d = p.locator('.tl-dialog[data-tool="img-faces"]')
+    await d.waitFor({ timeout: 5000 })
+    ok(await d.locator('.tl-job.running').isVisible() && await d.locator('.modal-head button[aria-label="Minimize"]').isVisible() && (await d.locator('.tl-file').count()) === 0, 'Open while it runs: its form as it was, how far it\'s got, Minimize again')
+    await d.locator('.modal-head button[aria-label="Minimize"]').click()
+    // Stop, from the tray.
+    await cardOf(p, bj).locator('.btn', { hasText: 'Stop' }).click()
+    ok(await ended(p, bj, 'stopped', 15000) && /Stopped\. Nothing was made\./.test(await cardOf(p, bj).innerText()), 'Stop in the tray: stopped, and said', await cardOf(p, bj).innerText())
+    ok(!(await p.locator('.tl-toast', { hasText: 'Blur Faces couldn\'t finish' }).count()), 'stopped by you: no news of it')
+    await cardOf(p, bj).locator('button[aria-label="Close"]').click()
+    // One that couldn't finish, minimized: why, in its card and the window.
+    slow(3)
+    failing('This picture couldn\'t be read.')
+    d = await faces(p, 'C')
+    const cj = await run(d)
+    await d.locator('.modal-head button[aria-label="Minimize"]').click()
+    ok(await ended(p, cj, 'failed'), 'one that couldn\'t finish, minimized')
+    failing(null)
+    ok(/Couldn't finish/.test(await cardOf(p, cj).innerText()) && /This picture couldn't be read\./.test(await cardOf(p, cj).innerText()), 'its card says why', await cardOf(p, cj).innerText())
+    const bad = p.locator('.tl-toast[role="alert"]')
+    ok(/Blur Faces couldn't finish: This picture couldn't be read\./.test(await bad.innerText().catch(() => '')), 'and the window says so, why too', await bad.innerText().catch(() => ''))
+    await snap(p, 'tools-min-failed-light')
+    // Closed while it runs: it keeps going, said once.
+    d = await faces(p, 'A')
+    const ej = await run(d)
+    await d.locator('.modal-head button[aria-label="Close"]').click()
+    await d.waitFor({ state: 'detached', timeout: 5000 })
+    ok(await cardOf(p, ej).isVisible() && /Blur Faces keeps going in the corner/.test(await p.locator('.tl-toast').innerText().catch(() => '')), 'Close while it runs: it keeps going, in the tray, and the window says so', await p.locator('.tl-toast').innerText().catch(() => ''))
+    await until(async () => !(await p.locator('.tl-toast', { hasText: 'keeps going' }).count()), 9000)
+    d = await faces(p, 'B')
+    const fj = await run(d)
+    await p.keyboard.press('Escape')
+    await d.waitFor({ state: 'detached', timeout: 5000 })
+    await sleep(300)
+    ok(await cardOf(p, fj).isVisible() && !(await p.locator('.tl-toast', { hasText: 'keeps going' }).count()) && (await kit.api(`/tools/jobs/${fj.id}`)).state === 'running', 'Esc while another runs: the same, not said again', await p.locator('.tl-toast').innerText().catch(() => ''))
+    // Past three: "and 1 more".
+    const more = p.locator('.tl-tray-more')
+    ok((await p.locator('.tl-tray .tl-card').count()) === 3 && (await more.innerText()) === 'and 1 more', 'four in the tray: the newest three, and "and 1 more"', await p.locator('.tl-tray').innerText())
+    await more.click()
+    ok((await p.locator('.tl-tray .tl-card').count()) === 4 && (await more.innerText()) === 'Show fewer', 'and 1 more: all of them')
+    await snap(p, 'tools-min-tray-all-light')
+    await ended(p, ej)
+    await ended(p, fj)
+    // Long after, what it made is still waiting (the oldest, so behind "and 1 more" until that's open).
+    await sleep(Math.max(0, 16000 - (Date.now() - doneAt)))
+    ok(await c.isVisible() && await c.getAttribute('data-state') === 'done', 'a finished one waits in the tray until it\'s opened or closed (not gone by itself)')
+    await c.locator('.tl-card-head .tl-card-text').click()
+    d = p.locator('.tl-dialog[data-tool="img-faces"]')
+    await d.locator('.tl-out').first().waitFor({ timeout: 5000 })
+    ok(await d.locator('.tl-out .btn', { hasText: 'Open' }).count() >= 1 && await d.locator('.tl-out button[aria-label^="Show"]').count() >= 1 && await d.locator('.btn', { hasText: 'Run again' }).isVisible(), 'the card brings back the form, what it made each to open or show in its folder, and Run again', await d.innerText())
+    await d.locator('.btn', { hasText: 'Run again' }).click()
+    ok((await d.locator('.tl-file-name').allInnerTexts()).join() === 'Team A.png', 'Run again: its form, with the file it ran on')
+    await d.locator('.modal-head button[aria-label="Close"]').click()
+    ok(!(await c.count()), 'seen: out of the tray')
+    const shut = p.locator('.tl-tray .tl-card button[aria-label="Close"]')
+    for (let i = 0; i < 8 && await shut.count(); i++) await shut.first().click()
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
+    await ctx.close()
+    slow(0)
+  })
+
+  await part('Minimize: the system\'s notification, in the background', async () => {
+    slow(2)
+    const { ctx, p, errors } = await page(b, kit.url, {
+      mode: 'light',
+      // (A browser's notifications, granted, stood in for; the window in the background.)
+      before: (c) => c.addInitScript(() => {
+        window.__notes = []
+        window.Notification = class { constructor(title, o) { this.title = title; this.o = o || {}; window.__notes.push(this) } close() { this.closed = true } static get permission() { return 'granted' } static requestPermission() { return Promise.resolve('granted') } }
+        Document.prototype.hasFocus = () => false
+      }),
+    })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    const d = await faces(p, 'A')
+    const j = await run(d)
+    await d.locator('.modal-head button[aria-label="Minimize"]').click()
+    await ended(p, j)
+    const notes = await until(() => p.evaluate(() => window.__notes.map((n) => ({ title: n.title, body: n.o.body }))).then((l) => l.length && l), 5000)
+    ok(notes?.length === 1 && notes[0].title === 'Blur Faces finished' && /Team A \(faces blurred\)( \d+)?\.png/.test(notes[0].body), 'with the window in the background: the system\'s notification, with what it made', notes)
+    await p.evaluate(() => window.__notes[0].onclick())
+    const back = p.locator('.tl-dialog[data-tool="img-faces"]')
+    await back.locator('.tl-out').waitFor({ timeout: 5000 })
+    ok(/Team A \(faces blurred\)/.test(await back.innerText()), 'its click: the form, with what it made')
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
+    await ctx.close()
+    slow(0)
   })
 
   await part('Settings', async () => {
