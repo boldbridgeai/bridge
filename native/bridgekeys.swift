@@ -669,7 +669,8 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //   {"watch":false} when macOS turned it off and it wouldn't come back on), or
 //   {"error":"accessibility"} and exits, then {"local":<ms>} whenever someone at this Mac moves the
 //   mouse, clicks, scrolls or presses a key (a listen-only event tap, which Accessibility allows), so
-//   the server holds remote input back a moment. Only the hardware's own events count: one a program
+//   the server holds remote input back a moment ({"local":<ms>,"esc":true} for the Esc key itself, each
+//   press, so Esc twice stops an agent: no other key is ever named). Only the hardware's own events count: one a program
 //   posted (this helper's, marked; or another's, an agent's osascript, say: its source has a
 //   process) isn't someone here. It exits when stdin closes or the process that started it goes.
 let MARK: Int64 = 0x4252_4944 // "BRID": an event posted here
@@ -804,7 +805,10 @@ func control() -> Never {
     }
     if event.getIntegerValueField(.eventSourceUserData) != MARK && event.getIntegerValueField(.eventSourceUnixProcessID) == 0 {
       let t = now()
-      if t - lastLocalAt > 250 { lastLocalAt = t; say("{\"local\":\(t)}") }
+      // (Esc, from the keyboard itself: said each time, for Esc twice stopping an agent. Its code
+      // only; no other key is ever named.)
+      if type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == 53 && event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { lastLocalAt = t; say("{\"local\":\(t),\"esc\":true}") }
+      else if t - lastLocalAt > 250 { lastLocalAt = t; say("{\"local\":\(t)}") }
     }
     return Unmanaged.passUnretained(event)
   }, userInfo: nil)

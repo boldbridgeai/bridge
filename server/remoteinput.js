@@ -115,17 +115,23 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
   return { send, releaseAll, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
-// The tests' stand-in: each action a line in the file; <file>.local touched is someone here.
+// The tests' stand-in: each action a line in the file; <file>.local touched is someone here, and
+// <file>.esc their Esc key (a line written there each time it's pressed).
 // (BRIDGE_TEST_INPUT_NOWATCH: one whose watch didn't start.)
 function testWriter(onLocal, onWatch = () => {}) {
   let stopped = false
   setTimeout(() => onWatch(process.env.BRIDGE_TEST_INPUT_NOWATCH !== '1'), 0)
   const local = `${TEST_INPUT}.local`
+  const esc = `${TEST_INPUT}.esc`
   let seen = (() => { try { return fs.statSync(local).mtimeMs } catch { return 0 } })()
+  let escs = (() => { try { return fs.readFileSync(esc, 'utf8').split('\n').filter(Boolean).length } catch { return 0 } })()
   const timer = setInterval(() => {
     let m = 0
-    try { m = fs.statSync(local).mtimeMs } catch { return }
-    if (m > seen) { seen = m; onLocal() }
+    try { m = fs.statSync(local).mtimeMs } catch { m = 0 }
+    if (m > seen) { seen = m; onLocal({}) }
+    let n = escs
+    try { n = fs.readFileSync(esc, 'utf8').split('\n').filter(Boolean).length } catch { /* none yet */ }
+    for (; escs < n; escs++) onLocal({ esc: true })
   }, 100)
   timer.unref?.()
   return {
@@ -150,7 +156,8 @@ function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}
         buf = buf.slice(i + 1)
         let j
         try { j = JSON.parse(line) } catch { continue }
-        if (j.local) onLocal()
+        // (esc: the person's own Esc key, for Esc twice: remote.js.)
+        if (j.local) onLocal({ esc: j.esc === true })
         // (A helper from before it said: taken as watching, as it did then.)
         else if (j.ready) onWatch(j.watch !== false)
         // (Its watch gone later: macOS turned it off, and it wouldn't come back on.)

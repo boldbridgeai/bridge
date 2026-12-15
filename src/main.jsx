@@ -25,14 +25,15 @@ watchScrolling()
 // ?dictate=1: its dictation window (dictation/Hud.jsx). ?anywhere=1: Ask From Any App's window over other
 // apps (ask/Ask.jsx). ?remote=capture and ?remote=badge: Remote
 // Screen and Preview's window that takes the screen (never shown) and its badge, while this screen is
-// seen from another of your devices; ?remote=view&machine=<id>&name=<name>: another computer's
+// seen from another of your devices; ?remote=companion: an agent's companion over each display while
+// it has this screen (remote/Companion.jsx); ?remote=view&machine=<id>&name=<name>: another computer's
 // screen in a window of its own (desktop/remote.js). ?shot=bar: Screenshot Studio's bar over
 // everything while it captures a scrolling page (desktop/screenshot.js).
 const solo = new URLSearchParams(location.search).get('window')
 const float = new URLSearchParams(location.search).get('float') === '1'
 const hud = new URLSearchParams(location.search).get('dictate') === '1'
 const ask = new URLSearchParams(location.search).get('anywhere') === '1'
-const remoteWin = /^(capture|badge|view)$/.exec(new URLSearchParams(location.search).get('remote') || '')?.[1] || null
+const remoteWin = /^(capture|badge|view|companion)$/.exec(new URLSearchParams(location.search).get('remote') || '')?.[1] || null
 const shotBar = new URLSearchParams(location.search).get('shot') === 'bar'
 const viewOf = () => { const q = new URLSearchParams(location.search); return { machine: q.get('machine') || null, name: q.get('name') || '' } }
 if (float) document.documentElement.classList.add('is-float')
@@ -58,6 +59,7 @@ function TestCrash() {
 
 // Desktop overlay and secondary windows load on demand so the main window and phones never fetch them.
 const subLoader = remoteWin === 'capture' ? () => import('./components/remote/Capture.jsx')
+  : remoteWin === 'companion' ? () => import('./components/remote/Companion.jsx')
   : remoteWin === 'view' ? () => import('./components/remote/ScreenView.jsx')
   : float ? () => import('./components/meetings/FloatCard.jsx')
   : hud ? () => import('./dictation/Hud.jsx')
@@ -79,7 +81,7 @@ Promise.all([loadLang().catch(() => {}), subLoader ? subLoader().then((m) => m.d
       <TestCrash />
       {/* A device the computer it shows hasn't let in: one card for the whole window (NotLetIn.jsx). */}
       <NotLetIn>
-        {remoteWin === 'capture' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : shotBar ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
+        {remoteWin === 'capture' || remoteWin === 'companion' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : shotBar ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
       </NotLetIn>
     </ErrorBoundary>
     <Drawn />

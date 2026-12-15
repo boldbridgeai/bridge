@@ -97,13 +97,17 @@ export function Badge() {
   }
   if (!list.length) return <main className="rs-badge"><span className="rs-dot" /> <span>{t('Nobody is viewing this screen.')}</span></main>
   const s = list[0]
+  // An agent at it: what it's doing, its words, and a countdown before a step, with Cancel.
+  const cd = s.kind === 'agent' && list.length === 1 && s.agent?.countdown && left(s.agent.countdown.until) > 0 ? s.agent.countdown : null
+  const small = s.kind === 'agent' && list.length === 1 ? [s.agent?.caption || (s.agent?.state ? agentSay.stateWord(s.agent.state) : null), givenBy(s), sinceNow(s.started)].filter(Boolean).join(' · ') : sinceNow(s.started)
   return (
-    <main className="rs-badge" role="status">
+    <main className={`rs-badge${cd ? ' counting' : ''}`} role="status">
       <span className="rs-dot on" aria-hidden="true" />
       <span className="rs-badge-text">
-        <b>{list.length === 1 ? (s.kind === 'agent' ? usingText(s) : s.waiting ? t('{who} is connecting to this screen', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen', { who: whoOf(s) }) : t('{who} is viewing this screen', { who: whoOf(s) })) : list.some((x) => x.kind === 'agent') ? agentSay.usingMany(list.length) : t('{n} of your devices are viewing this screen', { n: list.length })}</b>
-        <small>{err || (s.kind === 'agent' && list.length === 1 ? `${givenBy(s)} · ${sinceNow(s.started)}` : sinceNow(s.started))}</small>
+        <b>{cd ? agentSay.aboutTo(cd.text, left(cd.until)) : list.length === 1 ? (s.kind === 'agent' ? usingText(s) : s.waiting ? t('{who} is connecting to this screen', { who: whoOf(s) }) : s.controlled ? t('{who} is controlling this screen', { who: whoOf(s) }) : t('{who} is viewing this screen', { who: whoOf(s) })) : list.some((x) => x.kind === 'agent') ? agentSay.usingMany(list.length) : t('{n} of your devices are viewing this screen', { n: list.length })}</b>
+        <small>{err || (cd ? usingText(s) : small)}</small>
       </span>
+      {cd && <button type="button" className="btn small primary" onClick={() => act('/countdown-cancel', { id: cd.id })}>{t('Cancel')}</button>}
       <button type="button" className="btn small danger" onClick={() => act('/stop')}>{t('Stop')}</button>
     </main>
   )
@@ -206,6 +210,9 @@ export function ScreenLive() {
       setMsg({ text: block ? blockText(x) : x.ask ? t('Denied.') : t('Stopped.') })
     } catch (e) { setMsg({ text: e.message, bad: true }) } finally { setBusy(null) }
   }
+  const cancelStep = async (x) => {
+    try { await remoteDo(BASE, '/live/countdown-cancel', { machine: x.machine, id: x.agent.countdown.id }); setMsg({ text: t('Cancelled: that step won\'t happen.') }) } catch (e) { setMsg({ text: e.message, bad: true }) }
+  }
   return (
     <div className="ask-banner rs-live" role="status">
       {shown.map((x) => {
@@ -223,8 +230,10 @@ export function ScreenLive() {
         return (
           <div key={k} className={`ask-row${x.agent ? ' rs-agent' : ''}`}>
             <i className="rs-dot on" aria-hidden="true" />
-            <span><b>{text}</b> <span className="muted">· {x.ask ? t('{n} seconds left', { n: left(x.until) }) : x.agent ? `${agentSay.givenThere(x, computer, who)} · ${sinceNow(x.started)}` : sinceNow(x.started)}</span>{x.agent?.noWatch && <span className="muted"> {agentSay.noWatch()}</span>}</span>
+            <span><b>{text}</b> <span className="muted">· {x.ask ? t('{n} seconds left', { n: left(x.until) }) : x.agent ? [x.agent.caption || (x.agent.state ? agentSay.stateWord(x.agent.state) : null), agentSay.givenThere(x, computer, who), sinceNow(x.started)].filter(Boolean).join(' · ') : sinceNow(x.started)}</span>{x.agent?.noWatch && <span className="muted"> {agentSay.noWatch()}</span>}
+              {x.agent?.countdown && left(x.agent.countdown.until) > 0 && <span className="rs-countdown"><b>{agentSay.aboutTo(x.agent.countdown.text, left(x.agent.countdown.until))}</b></span>}</span>
             <span className="ask-btns">
+              {x.agent?.countdown && left(x.agent.countdown.until) > 0 && <button type="button" className="btn small primary" disabled={busy === k} onClick={() => cancelStep(x)}>{t('Cancel')}</button>}
               <button type="button" className="btn small danger" disabled={busy === k} onClick={() => act(x, false)}>{x.ask ? t('Deny') : t('Stop')}</button>
               {blockable && <button type="button" className="btn small" disabled={busy === k} onClick={() => act(x, true)} title={x.for ? t('{device} can\'t connect through {name} until it\'s let back in at {name} itself.', { device: plainName(x.for), name: nameOf(x) }) : t('{who} can\'t connect to {computer} until it\'s let back in at {computer} itself.', { who: nameOf(x), computer })}><Icon name="ban" size={12} /> {t('Block This Device')}</button>}
             </span>

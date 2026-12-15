@@ -34,3 +34,7 @@ export const usedIt = (e) => (e.controlled ? t('used it') : t('only looked'))
 export const toldAgent = () => t('An agent using it')
 // The input helper can't see someone at the computer: an agent is pressed nothing (remote.js).
 export const noWatch = () => t('Nothing is pressed for it: Bridge AI can\'t see when someone here uses the mouse or keyboard.')
+// What an agent at the screen is doing now (the companion's words too: remote/Companion.jsx).
+export const stateWord = (st) => (st === 'connecting' ? t('Connecting…') : st === 'listening' ? t('Listening') : st === 'paused' ? t('Paused while you use the computer') : st === 'confirm' ? t('Waiting for you') : st === 'done' ? t('Done') : st === 'stopped' ? t('Stopped') : t('Working'))
+// A countdown before a step the person may cancel (remote.js agentCountdown).
+export const aboutTo = (text, n) => t('About to: {step} · {n} s to cancel', { step: plainName(text, 120), n })

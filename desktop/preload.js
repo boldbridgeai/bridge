@@ -78,6 +78,13 @@ if (!own) {
   // (the capture page), and Accessibility asked for when control is turned on here; another
   // computer's screen in a window of its own, and that window fitted to its shape.
   remote: {
+    // The companion over the screen (?remote=companion): what an agent at it shows, each time it
+    // changes ({ list, display }). Returns the way to stop hearing it.
+    onCompanion: (fn) => {
+      const heard = (_e, m) => fn(m && typeof m === 'object' ? m : { list: [], display: null })
+      ipcRenderer.on('bridge:companion', heard)
+      return () => ipcRenderer.removeListener('bridge:companion', heard)
+    },
     sources: () => ipcRenderer.invoke('bridge:remote-sources'),
     thumbs: () => ipcRenderer.invoke('bridge:remote-thumbs'),
     controlAsk: () => ipcRenderer.invoke('bridge:remote-control-ask'),
