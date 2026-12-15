@@ -123,7 +123,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   const [thumbs, setThumbs] = useState({}) // a still of each screen: id -> picture
   const [locked, setLocked] = useState(null) // that computer's screen locked: { os }
   const [pilotOpen, setPilotOpen] = useState(false)
-  const [pilotOverlays, setPilotOverlays] = useState([])
+  const [pilotMarks, setPilotMarks] = useState({ overlays: [], drawings: [] })
   const [, tick] = useState(0)
   const root = useRef(null)
   const bar = useRef(null)
@@ -749,7 +749,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
               className={`btn small rs-pilot${pilotOpen ? ' primary' : ''}`}
               aria-pressed={pilotOpen}
               onClick={() => setPilotOpen((v) => !v)}
-              title={t('Screen Pilot: preview or steer multi-model screen actions')}
+              title={t('Screen Pilot: a model of yours works this screen for a task')}
               aria-label={t('Screen Pilot')}
             >
               <Icon name="wand" size={12} /> {!phone && <span>{t('Pilot')}</span>}
@@ -775,7 +775,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
           <div className="rs-canvas" ref={canvas} hidden={!viewing} style={{ width: `${Math.round(shown.w)}px`, height: `${Math.round(shown.h)}px` }}>
             <video ref={video} className="rs-media" muted playsInline autoPlay hidden={sess.mode !== 'p2p'} />
             <img ref={img} className="rs-media" alt="" hidden={sess.mode === 'p2p'} draggable={false} />
-            {pilotOpen && <PilotOverlays overlays={pilotOverlays} />}
+            {pilotOpen && <PilotOverlays {...pilotMarks} />}
           </div>
           {card && <div className={`rs-over${(choose || locked) && viewing ? ' dim' : ''}`}>{card}</div>}
         </div>
@@ -786,7 +786,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
             screenId={cur?.id || null}
             hand={hello?.hand || null}
             phone={phone}
-            onOverlaysChange={setPilotOverlays}
+            onOverlaysChange={setPilotMarks}
             onClose={() => setPilotOpen(false)}
           />
         )}

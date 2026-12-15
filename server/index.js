@@ -4060,7 +4060,7 @@ app.get('/api/calls', wrap(() => {
     menuBar: cfg.desktop?.menuBar !== false,
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
     // set; heard: whether the app has said what came of them since this server started.
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -4895,8 +4895,11 @@ let quickError = null
 // The Tools key and the menu bar only (desktop/macmode.js, whose TOOLS_KEYS these are): as set, and
 // what the app said came of them (macSaid: the key another app holds, said; null until it says).
 const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
+// The Screen Pilot key: the first unless another is picked, or 'off' (desktop/macmode.js PILOT_KEYS).
+const PILOT_KEYS = ['Control+Alt+Command+P', 'Shift+Alt+Command+P', 'Control+Shift+Command+P']
+const pilotKey = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
 let macSaid = null
-const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotKey(), pilotKeys: PILOT_KEYS, dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
 const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
@@ -4936,6 +4939,14 @@ app.post('/api/mac/quick', wrap(async (req) => {
 const macAsk = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' }) }
 app.post('/api/mac/keys', wrap(async (req) => {
   if (!IS_MAC) throw Object.assign(new Error('The Tools key is a Mac\'s.'), { status: 400 })
+  // The Screen Pilot key: picked by a person, turned off by anyone.
+  if (req.body && 'pilotKey' in req.body) {
+    const pk = req.body.pilotKey == null ? null : String(req.body.pilotKey)
+    if (pk !== null && !PILOT_KEYS.includes(pk)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
+    if (pk) macAsk(req, 'The Screen Pilot key is picked')
+    afterChange(settings.patch({ desktop: { pilotKey: pk || 'off' } }))
+    return macStatus()
+  }
   const key = req.body?.toolsKey == null ? null : String(req.body.toolsKey)
   if (key !== null && !TOOLS_KEYS.includes(key)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
   if (key) macAsk(req, 'The Tools key is picked')
@@ -4956,7 +4967,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -5879,6 +5890,14 @@ app.post('/api/remote/live/end', async (req, res) => {
     res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
+// Cancel an agent's countdown from a card (here, or another of your computers'), as Stop is.
+app.post('/api/remote/live/countdown-cancel', async (req, res) => {
+  try {
+    const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
+    if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
+    res.json(await screenTell.cancel({ machine, id: String(req.body?.id || '').slice(0, 40) }, whoProven(req), onBehalf(req)))
+  } catch (e) { sayErr(res, e) }
+})
 // ---------- @screen: an agent on this computer's screen, for one task (screenuse.js) ----------
 // The @ menu's Screen row for an agent: whether it's offered there, and what's needed first, with
 // what one click does about it; the steps before a device's message gives it (the password, Ask
@@ -5893,14 +5912,27 @@ app.post('/api/screen-use/act', wrap((req) => {
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
 app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoProven(req))))
-// ---------- Screen Pilot: multi-model fast screen control (screenpilot.js) ----------
-app.get('/api/screen-pilot/models', wrap(async () => ({ models: await screenPilot.models() })))
-app.get('/api/screen-pilot/sessions', wrap(() => ({ sessions: screenPilot.list() })))
-app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id)))
+// ---------- Screen Pilot (screenpilot.js) ----------
+// A person's only (the app's own window here, or a device marked as a person's): starting, steering,
+// approving, resuming and reading a session; Stop and Cancel from anything that may ask (they only
+// narrow). Nothing a bot, a routine or an agent holding the key sends starts one.
+app.get('/api/screen-pilot/models', wrap(async (req) => { const n = await screenPilot.needs(req).catch(() => null); return { models: await screenPilot.models(), here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null } }))
+app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
+app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
 app.post('/api/screen-pilot/start', wrap((req) => screenPilot.start(req.body || {}, req)))
-app.post('/api/screen-pilot/sessions/:id/steer', wrap((req) => screenPilot.steer(req.params.id, req.body || {})))
-app.post('/api/screen-pilot/sessions/:id/confirm', wrap((req) => screenPilot.confirm(req.params.id, req.body || {})))
+app.post('/api/screen-pilot/sessions/:id/steer', wrap((req) => screenPilot.steer(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/listening', wrap((req) => screenPilot.listening(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/confirm', wrap((req) => screenPilot.confirm(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/resume', wrap((req) => screenPilot.resume(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/cancel', wrap((req) => screenPilot.cancel(req.params.id)))
 app.post('/api/screen-pilot/sessions/:id/stop', wrap((req) => screenPilot.stop(req.params.id, req.body || {})))
+// An agent's countdown before a step (confirm, or a high-risk line): Cancel from the badge, a card in
+// any window or your phone (it only narrows).
+app.post('/api/remote/countdown-cancel', wrap((req) => ({ ok: remote.cancelCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req)) })))
+// The app here: where its badge is (an agent's click there is refused: it isn't in its screenshot),
+// and its Stop key (every agent's use of this screen ends).
+app.post('/api/remote/badge-at', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setBadgeAt(req.body?.at || null) }) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/stop-agents', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ stopped: remote.stopAgents(`the Stop key at ${relay.thisName()}`) }) } catch (e) { sayErr(res, e) } })
 // An agent started before it could have the screen tools (before this version, or before Remote
 // Screen and Preview was on): started again in its conversation, with them. As restarting on another
 // model is (models.js): not while it works or waits on you, nor with other panes in its tab.
@@ -6855,7 +6887,7 @@ const screenKept = (req, next) => {
 // On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
 // settings, as their own routes are (/api/mac/*). Turned off by anyone.
-const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'dockHidden']]
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -6884,7 +6916,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {

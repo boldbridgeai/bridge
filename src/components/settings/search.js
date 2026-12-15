@@ -27,6 +27,7 @@ export const SETTINGS = [
     ['open-pdfs', tx('Open PDFs in Bridge AI'), 'pdf pdfs open default app viewer preview double click finder get info open with dock studio on this mac', { when: 'mac', near: 'tools' }],
     ['quick-actions', tx('Quick Actions in Finder'), 'finder right click right-click context menu quick actions services compress merge extract text remove background convert password shortcuts automator on this mac', { when: 'mac', near: 'tools' }],
     ['tools-key', tx('Tools Key'), 'tools key keyboard shortcut hotkey global shortcut any app open tools on this mac', { when: 'mac', near: 'tools' }],
+    ['pilot-key', tx('Screen Pilot Key'), 'screen pilot key keyboard shortcut hotkey global shortcut any app computer use control the screen stop esc', { when: 'mac', near: 'tools' }],
     ['menu-bar-only', tx('Menu Bar Only'), 'menu bar only dock icon hide dock no dock icon accessory status bar on this mac', { when: 'mac', near: 'tools' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
     ['color-mode', tx('Color Mode'), 'dark light system mode appearance'],

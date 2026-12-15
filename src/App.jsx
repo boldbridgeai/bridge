@@ -980,7 +980,7 @@ function App() {
     window.addEventListener('bridge-view-screen', on)
     return () => window.removeEventListener('bridge-view-screen', on)
   }, [])
-  // Standalone Screen Pilot dialog (command palette / dry-run preview).
+  // Screen Pilot's box (screenpilot.js): from ⌘K, or its key from any app (desktop/macmode.js).
   useEffect(() => {
     const on = () => { setSettings(null); setPilotOpen(true) }
     window.addEventListener('bridge-open-screen-pilot', on)
@@ -1266,7 +1266,8 @@ function App() {
     // On a phone, both open its Usage tab: plan usage first, then the stats.
     { id: 'a:usage', label: t('Show usage'), icon: 'gauge', keywords: 'quota tokens cost', run: () => (wide ? showCard('gauge') : phoneUsage()) },
     { id: 'a:stats', label: t('Usage stats and history'), icon: 'gauge', keywords: 'stats heatmap tokens cost models projects', run: () => (wide ? openToday('usage') : phoneUsage()) },
-    { id: 'a:screen-pilot', label: t('Open Screen Pilot'), sub: t('Dry-run, Safe, or Drive screen control'), icon: 'wand', keywords: 'screen pilot skydive freefall dry run drive automate click voice steer', run: () => setPilotOpen(true) },
+    // (Where the app runs on this computer: from a phone, it's Pilot in Remote Screen.)
+    window.bridgeApp?.desktop && { id: 'a:screen-pilot', label: t('Open Screen Pilot'), sub: t('A model of yours works the screen for a task'), icon: 'wand', keywords: 'screen pilot computer use control automate click type do it for me drive dry run voice steer', run: () => setPilotOpen(true) },
     { id: 'a:tour', label: t('Take the tour'), icon: 'sparkle', keywords: 'help guide walkthrough intro getting started how', run: takeTour },
     { id: 'a:help', label: t('Help'), sub: t('Bridge AI\'s manual'), icon: 'help', keywords: 'help manual how do i where is guide docs documentation question faq shortcut keyboard setting explain', run: () => setManual({}) },
   ].filter(Boolean)
@@ -1291,7 +1292,7 @@ function App() {
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
-      {pilotOpen && <ErrorBoundary name="Screen Pilot"><ScreenPilot standalone phone={!wide} name={fleet?.computer || 'This computer'} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
+      {pilotOpen && <ErrorBoundary name="Screen Pilot"><ScreenPilot standalone phone={!wide} name={fleet?.computer || ''} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}

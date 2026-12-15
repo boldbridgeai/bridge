@@ -163,6 +163,7 @@ function OnThisMac() {
       <OpenPdfs pdf={st.pdf} onSaid={setSt} />
       {st.quick && <QuickActions quick={st.quick} onSaid={setSt} />}
       {st.app && <ToolsKey app={st.app} onSaid={setSt} />}
+      {st.app?.pilotKeys && <PilotKey app={st.app} onSaid={setSt} />}
       {st.app && <MenuBarOnly app={st.app} onSaid={setSt} />}
     </>
   )
@@ -238,6 +239,27 @@ function ToolsKey({ app, onSaid }) {
       </Line>
       {app.toolsKey && !held && <p className="st-mac-line muted small">{said?.toolsKey === app.toolsKey && said.toolsKeyOk ? t('Press {key} in any app: Bridge AI comes forward at Tools.', { key: keyLabel(app.toolsKey) }) : t("Bridge AI's app takes {key} as it opens.", { key: keyLabel(app.toolsKey) })}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.toolsKey) })}</p>}
+      {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
+    </section>
+  )
+}
+
+// The Screen Pilot key: the Screen Pilot box from any app (on unless turned off; desktop/macmode.js).
+function PilotKey({ app, onSaid }) {
+  const [busy, err, ask] = useAsk(onSaid)
+  const said = app.said
+  const held = said && said.pilotKey === app.pilotKey && app.pilotKey && said.pilotKeyOk === false
+  return (
+    <section className="st-sec st-mac" data-setting="pilot-key">
+      <Line label={t('Screen Pilot Key')} hint={t('The Screen Pilot box from any app. It only opens the box: nothing starts until you say what to do.')}>
+        <div className="seg ap-seg" role="radiogroup" aria-label={t('Screen Pilot Key')}>
+          {[null, ...app.pilotKeys].map((k) => (
+            <button key={k || 'off'} type="button" role="radio" aria-checked={app.pilotKey === k} className={app.pilotKey === k ? 'on' : ''} disabled={busy} onClick={() => ask('/mac/keys', { pilotKey: k })}>{k ? keyLabel(k) : t('Off')}</button>
+          ))}
+        </div>
+      </Line>
+      {app.pilotKey && !held && <p className="st-mac-line muted small">{t('While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
+      {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.pilotKey) })}</p>}
       {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
     </section>
   )

@@ -1265,6 +1265,7 @@ export function createDemo({ everything = true } = {}) {
   // Screen Pilot demo: zero-key interactive dry-run & Safe confirmation preview.
   const pilotSessions = new Map()
   on('GET', '/screen-pilot/models', () => ({
+    here: null,
     models: [
       { id: 'demo', label: 'Demo (dry-run, no key)', provider: 'Bridge AI', via: 'demo', sees: true },
       { id: 'openai:gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'OpenAI', via: 'key', sees: true },
@@ -1281,10 +1282,10 @@ export function createDemo({ everything = true } = {}) {
     const id = `sp-${uid()}`
     const now = iso()
     const steps = [
-      { id: 'st-1', turn: 1, label: 'Search bar', description: 'Highlight Search bar at 333, 112', risk: 'low', riskReason: 'Non-destructive observation.', status: 'planned', at: now },
-      { id: 'st-2', turn: 1, label: 'Search bar', description: 'Click at 333, 112 (Search bar)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-1', turn: 1, label: 'Search bar', description: 'Note for you: Search bar', risk: 'low', riskReason: 'Non-destructive observation.', status: 'planned', at: now },
+      { id: 'st-2', turn: 1, label: 'Search bar', description: 'Click at 260, 140 (Search bar)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
       { id: 'st-3', turn: 1, label: 'Goal input', description: `Type "${prompt.slice(0, 48)}" (Goal input)`, risk: 'medium', riskReason: 'Types text into the focused field.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
-      { id: 'st-4', turn: 1, label: 'Primary action', description: 'Click at 972, 176 (Primary action)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-4', turn: 1, label: 'Primary action', description: 'Click at 760, 220 (Primary action)', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
     ]
     const overlays = [
       { id: 'st-1', x: 333, y: 112, norm: { x: 260, y: 140 }, label: 'Search bar', kind: 'annotate', risk: 'low', status: 'planned' },
@@ -1300,7 +1301,7 @@ export function createDemo({ everything = true } = {}) {
       turn: 1, maxTurns: 6, screenSize: { w: 1280, h: 800 },
       steps, overlays, steers: [],
       pendingConfirm: needsConfirm ? { stepId: 'st-5', description: 'Press cmd+w (Close current tab)', risk: 'high', reason: 'Shortcut "cmd+w" can close apps or delete items.' } : null,
-      summary: needsConfirm ? null : 'Dry-run plan ready — no real clicks or keys were sent.',
+      summary: needsConfirm ? null : 'Dry-run plan ready: nothing was clicked or typed.',
       stopReason: null, error: null, createdAt: now, updatedAt: now, endedAt: needsConfirm ? null : now,
     }
     pilotSessions.set(id, sess)
@@ -1318,17 +1319,20 @@ export function createDemo({ everything = true } = {}) {
     if (st) st.status = body?.approve ? 'executed' : 'rejected'
     s.pendingConfirm = null
     s.state = 'done'
-    s.summary = body?.approve ? 'Approved step completed in demo preview.' : 'High-risk step skipped safely.'
+    s.summary = body?.approve ? 'Demo finished: nothing was clicked or typed.' : 'Skipped: the rest of that batch didn\'t run.'
     s.endedAt = iso()
     s.updatedAt = s.endedAt
     return s
   })
+  on('POST', '/screen-pilot/sessions/:id/listening', ({ p }) => pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404))
+  on('POST', '/screen-pilot/sessions/:id/cancel', ({ p }) => pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404))
+  on('POST', '/screen-pilot/sessions/:id/resume', () => needs('Resuming Screen Pilot on your screen'))
   on('POST', '/screen-pilot/sessions/:id/stop', ({ p, body }) => {
     const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
     s.state = 'stopped'
     s.pendingConfirm = null
     s.stopReason = body?.reason || 'stopped'
-    s.summary = s.stopReason === 'esc-double' ? 'Stopped immediately via Esc×2.' : 'Stopped by user.'
+    s.summary = 'Stopped.'
     s.endedAt = iso()
     s.updatedAt = s.endedAt
     return s

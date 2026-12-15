@@ -1682,6 +1682,8 @@ const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true 
 const macMode = macModeDesk.create({
   app, globalShortcut,
   openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
+  // (The Screen Pilot box only: nothing starts until you say what to do in it.)
+  openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot'))`, true).catch(() => {}) },
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })
 
@@ -2396,6 +2398,8 @@ app.whenReady().then(async () => {
     controlKept: IS_MAC && BUNDLED && !SECOND_COPY ? { get: () => { const st = appState(); return !st || st.damaged ? false : !st.trusted ? false : st.get('control') }, set: (on) => appState()?.set('control', !!on) } : null,
     onControlAsk: () => askControl(),
     onControlAnswer: (ev) => phoneAnsweredControl(ev),
+    // (The Stop key, while an agent has this screen.)
+    globalShortcut,
   })
   // Screenshot Studio's captures (screenshot.js): Bridge AI Screen's pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a

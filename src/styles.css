@@ -2303,6 +2303,24 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-risk.r-medium { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
 .sp-risk.r-low { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
 .sp-empty { margin: 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+.sp-goal { display: flex; align-items: flex-start; gap: 6px; }
+.sp-goal .sp-input { flex: 1; min-width: 0; }
+.sp-speak.on { color: var(--accent); }
+.sp-need { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.sp-need svg { flex: none; color: var(--ink-3); }
+.sp-need span { flex: 1; min-width: 160px; }
+.sp-said { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.sp-said svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.sp-step-note { font-size: 11.5px; line-height: 1.35; color: var(--ink-3); overflow-wrap: anywhere; }
+.sp-step.st-failed, .sp-step.st-blocked, .sp-step.st-rejected { border-color: color-mix(in srgb, var(--critical) 30%, var(--line)); }
+.sp-step.st-failed .sp-step-idx, .sp-step.st-blocked .sp-step-idx, .sp-step.st-rejected .sp-step-idx { color: var(--critical); }
+.sp-step.st-executed .sp-step-idx, .sp-step.st-done .sp-step-idx { color: var(--good); }
+.sp-step.st-skipped { opacity: .65; }
+.sp-risk { justify-self: start; }
+.sp-count .sp-confirm-head { color: var(--ink); }
+.sp-ink-label { position: absolute; transform: translate(-4px, -50%); padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #1c2024; background: rgb(255 255 255 / .94); border: 2px solid var(--accent); white-space: nowrap; }
+.sp-ink-rect { position: absolute; border: 2px solid var(--accent); border-radius: 5px; }
+.sp-ink-circle { position: absolute; width: 36px; height: 36px; transform: translate(-50%, -50%); border: 2px solid var(--accent); border-radius: 50%; }
 
 /* Visual target pins overlaid on the Remote Screen canvas */
 .sp-overlays { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
