@@ -417,6 +417,30 @@ function answer(b) {
   }
   // Where a meeting's action items go (meetitems.js), as a model that can be fooled would say it.
   if (/^You place the action items from /.test(last)) return say(placeItems(last))
+  // A Smart Summary (server/meetsmart.js): its purpose, a summary, a topic with the first picture
+  // it was offered placed twice and pictures it wasn't (another id, a path, a file of the meeting's
+  // by name), which the server takes out; decisions, and the action items as a table, or as a
+  // checklist for a meeting whose notes say CHECKLIST-FOR-TEST (made a table). SLOW-FOR-TEST in the
+  // notes answers after 3 s; LIMIT-FOR-TEST, the usage limit's message instead; NEWLINES-FOR-TEST, two
+  // parts 100,000 blank lines apart.
+  if (/^Write a Smart Summary of this meeting/m.test(last)) {
+    if (/LIMIT-FOR-TEST/.test(last)) return say("You've hit your usage limit · resets 4am")
+    // An answer made of a long run of blank lines between its two parts (what the server's patterns
+    // must stay quick on).
+    if (/NEWLINES-FOR-TEST/.test(last)) return say(`## Summary\n- One.${'\n'.repeat(100000)}- Two.`)
+    const title = /^Meeting: (.*)$/m.exec(last)?.[1] || 'the meeting'
+    const ids = [...last.matchAll(/^(p\d+) \[/gm)].map((x) => x[1])
+    const pics = ids.length ? `\n\n![The pricing slide, as shown](pic:${ids[0]})\n\n![Again](pic:${ids[0]})\n![Not offered](pic:p999)\n![A path](../../../../etc/passwd)\n![A file](captures/x.png)${ids[1] ? `\n\n![](pic:${ids[1]})` : ''}` : ''
+    const items = /CHECKLIST-FOR-TEST/.test(last) ? '- [ ] Priya Shah: fix the login bug (Friday)\n- [ ] You: send the budget' : '| What | Who | When |\n|---|---|---|\n| Send the updated budget to finance | You | Friday |\n| Fix the login bug | Priya Shah | Before the beta |'
+    const text = `Purpose: To agree the price and the beta date for ${title}.\n\n## Summary\nThe beta ships on November third, and the price stays at **$12 a seat**.\n\n## Pricing\n- Pro stays at $12 a seat.\n- Teams get a discount over 20 seats.${pics}\n\n## Decisions\n- Ship the beta on November third.\n\n## Action items\n${items}\n\n## Open questions\n- Who writes the launch post?`
+    return /SLOW-FOR-TEST/.test(last) ? { slow: 3000, ...say(text) } : say(text)
+  }
+  // A Smart Summary across meetings: themes, decisions and action items by meeting, as tables.
+  if (/^Write one Smart Summary across all of them/m.test(last)) {
+    const meets = [...last.matchAll(/^### Meeting (\d+): ([^,\n]+), (.+)$/gm)].map((x) => ({ n: x[1], title: x[2], day: x[3] }))
+    const first = meets[0] || { title: 'the first', day: '' }
+    return say(`Purpose: A workshop over ${meets.length} days on pricing and the beta.\n\n## Summary\nAcross ${meets.length} meetings the team agreed the price and the beta date.\n\n## Themes\n### Pricing\nIt came up in ${meets.map((x) => x.title).join(', ')}.\n\n## Decisions\n| Decision | Meeting | Date |\n|---|---|---|\n| Ship the beta on November third | ${first.title} | ${first.day} |\n\n## Action items\n| What | Who | When | Meeting |\n|---|---|---|---|\n| Fix the login bug | Priya Shah | Friday | ${first.title} |\n\n## Open questions\n- Who writes the launch post?`)
+  }
   if (/Write meeting notes in Markdown/.test(last)) {
     // The action items a test wants (meeting-handoff), from a line of its notes: "ITEMS-FOR-TEST:
     // <JSON list>", written as they are, whatever they hold ([] for none).
@@ -621,7 +645,9 @@ http.createServer((req, res) => {
       const said = dictated(words([...(b.messages || [])].reverse().find((x) => x.role === 'user')?.content)) || ''
       if (/fail on purpose/i.test(said)) return j(500, { error: { message: 'The server had an error while processing your request.' } })
       const slow = /^(Request: |In the spreadsheet )[^\n]*\bslowly\b/.test(words([...(b.messages || [])].reverse().find((x) => x.role === 'user')?.content))
-      return setTimeout(() => j(200, answer(b)), /take your time/i.test(said) ? 8000 : slow ? 2500 : 300)
+      const a = answer(b)
+      const { slow: later, ...got } = a
+      return setTimeout(() => j(200, got), /take your time/i.test(said) ? 8000 : later || (slow ? 2500 : 300))
     }
     j(404, { error: { message: 'not found' } })
   })

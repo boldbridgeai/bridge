@@ -10,13 +10,22 @@
 // freeze it. A meeting's export (meetings/exporting.js) adds a few of its own, as docx.js takes them:
 // a muted mark (a time, in grey), a paragraph whose first two lines stay on one page (keep), a
 // picture's caption under it, on the same page, and a heading on a new page (newPage: each meeting
-// of several exported together). Returns { data: the PDF's bytes, pages, pictured: paragraphs that
+// of several exported together); its title (heading level 0) bigger still, the line of when and who
+// under it quieter (facts) and what it was for set apart (lead); and from the second page, its title
+// and date at the top (date). A table is a grid: its columns sized to what's in them, its header row
+// shaded and drawn again at the top of each page it goes on to (a row with letters Helvetica hasn't,
+// as before, a row to a line). Returns { data: the PDF's bytes, pages, pictured: paragraphs that
 // went in as pictures }.
 
 const PT = 0.75 // a CSS pixel (a picture's size is given in them) in points
 const BODY = 10.5
 const CAPTION = 9
 const HEADS = [20, 15, 12.5, 11, BODY, BODY]
+const TITLE = 24
+// A meeting's (meeting: true): its headings as its Word file has them (shared/meetdocx.js), smaller and in its deep blue.
+const MEETING_HEADS = [15, 12.5, 11, BODY, BODY, BODY]
+const MEETING_HEAD_INK = [31, 58, 95]
+const SHADE = [238, 241, 245]
 const LINE = 1.45
 const INDENT = 18
 const INK = [28, 28, 30]
@@ -103,7 +112,8 @@ function painter() {
   }
 }
 
-export async function pdfOf(json, { title = '' } = {}) {
+export async function pdfOf(json, { title = '', date = '', meeting = false } = {}) {
+  const heads = meeting ? MEETING_HEADS : HEADS
   const { jsPDF } = await import('jspdf')
   const letter = /-(US|CA|MX|PH)\b/i.test(navigator.language || '')
   const doc = new jsPDF({ unit: 'pt', format: letter ? 'letter' : 'a4', compress: true })
@@ -217,6 +227,52 @@ export async function pdfOf(json, { title = '' } = {}) {
     if (f.cap.runs.length) { y -= 2; para(f.cap.runs, { ind, size: CAPTION }); y += 10 }
   }
 
+  // A table as a grid, its columns by how much is in each, a cell's words wrapped in it; false (drawn
+  // a row to a line instead) when a cell has letters Helvetica hasn't.
+  const grid = (n, ind, base) => {
+    const rows = (n.content || []).map((r) => (r.content || []).map((cell) => ({ head: cell.type === 'tableHeader', runs: (cell.content || []).flatMap((p, k) => [...(k ? [{ br: true }] : []), ...runsOf(p.content, { ...base, size: BODY - 0.5, b: cell.type === 'tableHeader' })]) })))
+    if (!rows.length || rows.some((r) => r.some((cell) => cell.runs.some((x) => !x.br && !LATIN.test(x.text))))) return false
+    const cols = Math.max(...rows.map((r) => r.length))
+    const len = (cell) => (cell?.runs || []).map((x) => x.text || ' ').join('').length
+    const weight = Array.from({ length: cols }, (_, i) => Math.min(60, Math.max(8, ...rows.map((r) => len(r[i])))))
+    const all = weight.reduce((a, b) => a + b, 0)
+    const widths = weight.map((w) => (w / all) * (width - ind))
+    const pad = 5
+    const size = BODY - 0.5
+    const lh = size * LINE
+    const laid = (r) => Array.from({ length: cols }, (_, i) => layout(r[i]?.runs || [], widths[i] - 2 * pad, measure))
+    const height = (lines) => Math.max(1, ...lines.map((l) => l.length)) * lh + 2 * pad
+    const draw = (r, lines, h) => {
+      let x = left + ind
+      for (let i = 0; i < cols; i++) {
+        if (r[i]?.head) { doc.setFillColor(...SHADE); doc.rect(x, y, widths[i], h, 'F') }
+        doc.setDrawColor(...RULE); doc.setLineWidth(0.5); doc.rect(x, y, widths[i], h, 'S')
+        lines[i].forEach((line, k) => {
+          for (const p of line) {
+            font(p.st)
+            doc.text(p.text, x + pad + p.x, y + pad + k * lh + lh / 2 + size * 0.3)
+            if (p.st.href) doc.link(x + pad + p.x, y + pad + k * lh, p.w, lh, { url: p.st.href })
+          }
+        })
+        x += widths[i]
+      }
+      y += h
+    }
+    const head = rows[0].some((cell) => cell.head) ? rows[0] : null
+    const headLines = head && laid(head)
+    rows.forEach((r, k) => {
+      const lines = laid(r)
+      const h = Math.min(height(lines), bottom - top - 40)
+      if (y + h > bottom && y > top) {
+        doc.addPage(); y = top
+        if (head && k > 0) draw(head, headLines, height(headLines))
+      }
+      draw(r, lines, h)
+    })
+    y += 10
+    return true
+  }
+
   const blocks = async (nodes, c) => {
     for (const [i, n] of (nodes || []).entries()) {
       if (++count % 40 === 0) await new Promise((r) => setTimeout(r, 0))
@@ -224,16 +280,22 @@ export async function pdfOf(json, { title = '' } = {}) {
       const base = { size: BODY, color: c.quote ? MUTED : INK, b: false, i: !!c.quote }
       switch (n.type) {
         case 'heading': {
-          const size = HEADS[(n.attrs?.level || 1) - 1] || BODY
+          const size = n.attrs?.level === 0 ? TITLE : heads[(n.attrs?.level || 1) - 1] || BODY
           if (n.attrs?.newPage && y > top) { doc.addPage(); y = top }
           gap(size * 0.8)
           // On the page with what follows it: a picture, or a line or two.
           room(size * LINE + (nodes[i + 1]?.type === 'image' ? (fitted(nodes[i + 1], c.ind)?.all || 0) + 6 : BODY * LINE * 2))
-          para(runsOf(n.content, { ...base, size, b: true, i: false, color: INK }), { ind: c.ind, size, mark })
+          para(runsOf(n.content, { ...base, size, b: true, i: false, color: meeting && n.attrs?.level !== 0 && (n.attrs?.level || 1) <= 2 ? MEETING_HEAD_INK : INK }), { ind: c.ind, size, mark })
           y += 3
           break
         }
-        case 'paragraph': if (n.attrs?.keep) room(BODY * LINE * 2); para(runsOf(n.content, base), { ind: c.ind, mark }); y += c.list ? 2 : 6; break
+        case 'paragraph': {
+          if (n.attrs?.keep) room(BODY * LINE * 2)
+          const size = n.attrs?.facts ? CAPTION + 0.5 : n.attrs?.lead ? BODY + 1.5 : BODY
+          para(runsOf(n.content, { ...base, size, color: n.attrs?.facts ? MUTED : base.color }), { ind: c.ind, mark, size })
+          y += c.list ? 2 : n.attrs?.facts ? 14 : 6
+          break
+        }
         case 'bulletList': case 'orderedList': case 'taskList': {
           let k = Number(n.attrs?.start) || 1
           const depth = c.depth || 0
@@ -251,6 +313,7 @@ export async function pdfOf(json, { title = '' } = {}) {
         case 'horizontalRule': room(14); doc.setDrawColor(...RULE); doc.setLineWidth(0.8); doc.line(left + c.ind, y + 7, left + width, y + 7); y += 14; break
         case 'image': picture(n, c.ind); break
         case 'table': {
+          if (grid(n, c.ind, base)) break
           const sep = style({ size: BODY, color: MUTED, b: false, i: false, mono: false, s: false, href: null })
           for (const row of n.content || []) {
             const runs = []
@@ -278,6 +341,8 @@ export async function pdfOf(json, { title = '' } = {}) {
     font(foot)
     if (pages > 1) doc.text(`${p} / ${pages}`, W - M, H - M / 2, { align: 'right' })
     if (name && LATIN.test(name)) doc.text(name.length > 90 ? `${name.slice(0, 89)}…` : name, M, H - M / 2)
+    const top0 = [name, plain(date)].filter(Boolean).join('  ·  ')
+    if (date && p > 1 && LATIN.test(top0)) doc.text(top0.length > 110 ? `${top0.slice(0, 109)}…` : top0, W - M, M / 2 + 4, { align: 'right' })
   }
   return { data: new Uint8Array(doc.output('arraybuffer')), pages, pictured }
 }

@@ -2688,7 +2688,21 @@ function readCapture(id, cid) {
 export function captureFile(id, cid, { whole = false } = {}) {
   const c = (meta(id).captures || []).find((x) => x.id === String(cid))
   if (!c) throw new Error('No such picture')
-  return path.join(dirOf(id), whole ? c.crop?.whole || c.file : c.file)
+  const f = captureAt(id, whole ? c.crop?.whole || c.file : c.file)
+  if (!f) throw new Error('No such picture')
+  return f
+}
+// A meeting's picture only as Bridge AI writes one: named as KEEPS has it (captures/<name>.png…), and
+// inside that meeting's own folder once links are followed. meeting.json is a file like any other,
+// so one naming ../, a path elsewhere or a link out of the folder is refused: null.
+export function captureAt(id, rel) {
+  if (!KEEPS.test(String(rel || ''))) return null
+  try {
+    const dir = dirOf(id)
+    const root = fs.realpathSync(dir)
+    const real = fs.realpathSync(path.join(dir, rel))
+    return real.startsWith(`${root}${path.sep}`) ? real : null
+  } catch { return null }
 }
 
 // ---------- A picture of a call's window, cropped ----------
@@ -3118,9 +3132,11 @@ export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 // auto, own, passed, job }: anywhere, it may go to a model elsewhere when the one here can't run it
 // (Auto put it here; you didn't); auto: how pickFor chose; own: the job's own list, which a model in
 // it falls back along instead (passed: the ones in it passed over first, and why). Set to stay on
-// this computer, or a list none of which can run now: the error says why.
-async function choose(m, model, job, text, o = {}) {
-  const set = model || (job === 'notes' ? m?.summaryModelPick : null)
+// this computer, or a list none of which can run now: the error says why. settingOnly: by Meeting
+// notes' own setting and its fallbacks alone, never the meeting's own pick (a Smart Summary: set to
+// stay On this computer, nothing of it goes anywhere else).
+async function choose(m, model, job, text, { settingOnly = false, ...o } = {}) {
+  const set = model || (job === 'notes' && !settingOnly ? m?.summaryModelPick : null)
   const own = helpers.ownOf?.(job) || null
   if (set) return { id: set, anywhere: false, auto: null, own, fromRouter: false, passed: [], job }
   if (!helpers.pickFor) return { id: await helpers.pickModel(), anywhere: false, auto: null, own, fromRouter: false, passed: [], job }
@@ -3130,11 +3146,12 @@ async function choose(m, model, job, text, o = {}) {
 // The model a meeting's job would go to now (body: the one asked for), for a phone's request whose
 // work runs after it's answered: index.js asks for your OK for its provider up front (aiconsent.js).
 // id null: a job not tied to one meeting. null when there's none to write with.
-export async function modelFor(id, job, model = null) {
+// settingOnly: as write() picks it for a Smart Summary (by the transcript, Meeting notes' setting).
+export async function modelFor(id, job, model = null, { settingOnly = false } = {}) {
   let m = null
   try { m = id ? meta(id) : null } catch { /* gone */ }
-  const text = m && job === 'notes' ? `${transcriptText(id)}\n${readText(path.join(dirOf(id), 'notes.md'))}` : null
-  return (await choose(m, model, job, text).catch(() => null))?.id || null
+  const text = m && job === 'notes' ? (settingOnly ? transcriptText(id) : `${transcriptText(id)}\n${readText(path.join(dirOf(id), 'notes.md'))}`) : null
+  return (await choose(m, model, job, text, { settingOnly }).catch(() => null))?.id || null
 }
 // What replyAny goes on with from a pick.
 const how = (pick) => ({ anywhere: !!pick?.anywhere, own: pick?.own || null, fromRouter: !!pick?.fromRouter, passed: pick?.passed || [], job: pick?.job || null, picked: pick?.id || null })
@@ -3152,9 +3169,14 @@ const RETRY_MS = Number(process.env.BRIDGE_MODEL_RETRY_MS || 3000)
 const passing = (e) => /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|socket hang up|fetch failed|network|connection|overloaded|rate.?limit|too many requests|timed? ?out|\b(429|500|502|503|504|529)\b/i.test(String(e?.message || e))
 const isLocal = modelList.isLocal
 // o.feature: what's noted with what each answer took (usagelog.js): meeting notes unless said.
-export async function replyAny(use, msgs, { anywhere = false, own = null, fromRouter = false, passed = [], job = null, picked = null, ...o0 } = {}) {
+// only(id): whether a model may be asked at all (the providers a phone had allowed when it asked for
+// work that goes on after its request: aiconsent.js allowedNow); one it says no to isn't asked, the
+// first or any it would go on to.
+const notAllowed = (id) => Object.assign(new Error(`Not sent: ${id} isn't allowed from the phone this was asked from. Allow it there, or start it on the computer.`), { code: 'consent' })
+export async function replyAny(use, msgs, { anywhere = false, own = null, fromRouter = false, passed = [], job = null, picked = null, only = null, ...o0 } = {}) {
   const o = { feature: 'meetings', ...o0 }
   const once = async (id, more = {}, retries = 2) => {
+    if (only && !only(id)) throw notAllowed(id)
     for (let i = 0; ; i++) {
       // (A model its provider has retired: its current one answered, and is the one named.)
       try { const r = await helpers.reply(id, msgs, { ...o, ...more }); return { ...r, model: r.retired?.instead || id } } catch (e) {
@@ -3192,6 +3214,7 @@ export async function replyAny(use, msgs, { anywhere = false, own = null, fromRo
       }
       others = base
     }
+    if (only) others = others.filter(only)
     try {
       const r = await modelList.inTurn(others, (id) => once(id, { instead: { of: use, why: first.message } }, isOffline ? 0 : 2), { ready: all })
       ran({ model: r.model, passed: [...before, failed, ...r.passed] })
@@ -3501,14 +3524,19 @@ export async function decide(id, prompt) {
 // your notes filled in, the follow-up email): as replyAny goes on to another model when one can't
 // answer. build(room): the prompt, given how many characters of the transcript fit (a model on this
 // computer takes what its context holds). { text, model, local, fellBack }
-export async function write(id, build, { system, json = null, what = 'this' } = {}) {
+// signal: stops it (Cancel); onModel(id): the model it goes to, told before it's asked;
+// settingOnly: by Meeting notes' setting, not the meeting's pick (choose); only: the models it may
+// ask (replyAny).
+export async function write(id, build, { system, json = null, what = 'this', signal = null, onModel = null, settingOnly = false, only = null } = {}) {
   const m = meta(id)
   const sample = transcriptText(id)
-  const pick = await choose(m, null, 'notes', sample)
+  const pick = await choose(m, null, 'notes', sample, { settingOnly })
+  if (pick.id && only && !only(pick.id)) throw notAllowed(pick.id)
   if (!pick.id) throw noModel()
   if (isLocal(pick.id)) await roomy(pick.id, what)
   const room = Math.max(2000, Math.floor((await budget(pick.id, sample)) * 0.8))
-  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...how(pick) })
+  onModel?.(pick.id)
+  const r = await replyAny(pick.id, [{ role: 'user', text: build(room) }], { system, noTools: true, ...(json ? { json } : {}), ...(signal ? { signal } : {}), ...(only ? { only } : {}), ...how(pick) })
   const text = String(r.text || '').trim()
   if (!text) throw new Error('The model sent back nothing')
   if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
@@ -4745,16 +4773,24 @@ export function picture(id, name) {
 // recording, which stands still while it's paused (nowIn: the sound heard so far) and goes on from
 // where it got to when it's recorded again. A picture's at is the time of day it was taken, which a
 // pause puts later than its place in the transcript, so it isn't used here.
-const EXPORTS = { docx: (b) => b.subarray(0, 4).toString('latin1') === 'PK\x03\x04', pdf: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-' }
-const exportName = { docx: 'Word file', pdf: 'PDF' }
+// (smart-docx, smart-pdf: its Smart Summary alone (meetsmart.js), kept beside the note as "<its
+// name> Smart Summary.docx", the same way.)
+const isDocx = (b) => b.subarray(0, 4).toString('latin1') === 'PK\x03\x04'
+const isPdf = (b) => b.subarray(0, 5).toString('latin1') === '%PDF-'
+const EXPORTS = { docx: isDocx, pdf: isPdf, 'smart-docx': isDocx, 'smart-pdf': isPdf }
+const exportName = { docx: 'Word file', pdf: 'PDF', 'smart-docx': 'Word file', 'smart-pdf': 'PDF' }
 const exportable = (format) => Object.hasOwn(EXPORTS, String(format))
 // How an export is made: 2 since each screenshot went in the transcript where it was taken, named
-// and with its alt text (3.27). A file made another way is made again (exportsNow).
-const EXPORT_V = 2
+// and with its alt text (3.27); 3 since a Word file has Word's own structure (its title and headings
+// in Word's styles, real lists and tables, a header and page numbers: shared/meetdocx.js). A file
+// made another way is made again (exportsNow).
+const EXPORT_V = 3
 function exportFile(m, ext) {
   const o = saving()
   const t = target(m, o)
   const md = t.note || t.transcript || path.join(o.folder, fill(o.noteSub, m, { dir: true }), `${fill(o.noteName, m)}.md`)
+  const smart = /^smart-(\w+)$/.exec(ext)
+  if (smart) return path.join(path.dirname(md), `${fileSafe(m.title)} Smart Summary.${smart[1]}`)
   return md.replace(/\.md$/, `.${ext}`)
 }
 // Beside a file that may be yours: "Pricing review-summary (updated).docx", then (updated 2)….
@@ -4840,21 +4876,28 @@ function timelineOf(m, said, notes, label) {
   }
   return out.map(({ end, ...x }) => x)
 }
-export function exportOf(id) {
+// Its heading: when, how long (what was recorded, or as far as its transcript goes), who was there
+// (you when you spoke, whoever was invited, and the people named speaking) and its tags. [label,
+// value] each, in English as a file's words are (a Smart Summary's heading too: meetsmart.js).
+export function factsOf(id, said = null) {
   const m = meta(id)
-  const o = saving()
+  said ??= m.parts ? [] : transcript(id).filter((l) => l.text)
   const at = new Date(m.startedAt)
-  const label = (src) => (src === 'them' ? o.them : o.you)
-  const said = m.parts ? [] : transcript(id).filter((l) => l.text)
-  // Its heading: when, how long (what was recorded, or as far as its transcript goes), who was there
-  // (you when you spoke, whoever was invited, and the people named speaking) and its tags.
   const long = said.reduce((a, l) => Math.max(a, Number(l.t1) || Number(l.t0) || 0), Number(m.seconds) || 0)
   const me = String(cfg.name || '').trim()
   const people = [...(me && !m.file && said.some((l) => l.src === 'you' && !l.name) ? [me] : []), ...peopleOf(m, said)]
-  const facts = [
+  return [
     ['Date', `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}`],
     ['Length', long >= 1 ? lengthOf(long) : ''], ['People', people.join(', ')], ['Tags', tagsOf(m).join(', ')],
-  ].filter(([, v]) => v).map(([k, v]) => `**${k}:** ${mdText(v)}`).join('  \n')
+  ].filter(([, v]) => v)
+}
+export const factsText = (facts) => facts.map(([k, v]) => `**${k}:** ${mdText(v)}`).join('  \n')
+export function exportOf(id) {
+  const m = meta(id)
+  const o = saving()
+  const label = (src) => (src === 'them' ? o.them : o.you)
+  const said = m.parts ? [] : transcript(id).filter((l) => l.text)
+  const facts = factsText(factsOf(id, said))
   // Your notes, and the ones written at a time in the meeting, which go in the timeline when there's
   // a transcript or a picture to place them among.
   let withFill = null
@@ -4871,6 +4914,7 @@ export function exportOf(id) {
   const timeline = placed ? timelineOf(m, said, notes, label) : []
   const out = {
     title: m.title,
+    date: new Date(m.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
     name: path.basename(exportFile(m, 'md'), '.md'),
     markdown: [
       `# ${mdText(m.title)}`, facts, ...s.lead, mine ? `## My notes\n\n${mine}` : '', ...s.items.map((x) => ticked(x, m)), ...s.decisions, ...s.rest,
@@ -4923,7 +4967,7 @@ export async function exportsNow(id) {
   const ready = !['recording', 'paused', 'transcribing'].includes(m.status)
   const stale = []
   let rev = null
-  for (const format of Object.keys(EXPORTS)) {
+  for (const format of ['docx', 'pdf']) {
     const file = m.exported?.[format]
     if (!ready || !file || !(await exists(file))) continue
     rev ??= exportOf(id).rev
@@ -4960,7 +5004,7 @@ function manyOf(ids) {
 }
 const longDay = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 // "3 meetings, 9 December 2026", "3 meetings, 5 to 9 December 2026", "12 meetings, 28 November to 3 December 2026".
-function manyTitle(ms) {
+export function manyTitle(ms) {
   const a = new Date(ms[0].startedAt)
   const z = new Date(ms.at(-1).startedAt)
   const n = ms.length === 1 ? '1 meeting' : `${ms.length} meetings`
@@ -4972,19 +5016,17 @@ function manyTitle(ms) {
 // Its file's name, which sorts by date: "Meetings 2026-12-05 to 2026-12-09 (3)".
 const manyName = (ms) => { const a = dayOf(new Date(ms[0].startedAt)); const z = dayOf(new Date(ms.at(-1).startedAt)); return `Meetings ${a}${a === z ? '' : ` to ${z}`} (${ms.length})` }
 // A meeting in the contents: its name, when and how long.
-function contentsLine(m) {
-  const at = new Date(m.startedAt)
-  return `${mdText(m.title)}, ${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}`
-}
+const whenLine = (m) => { const at = new Date(m.startedAt); return `${at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${pad(at.getHours())}:${pad(at.getMinutes())}${Number(m.seconds) >= 1 ? `, ${lengthOf(Number(m.seconds))}` : ''}` }
+const contentsLine = (m) => `${mdText(m.title)}, ${whenLine(m)}`
 const contentsOf = (ms) => `## Contents\n\n${ms.map((m, i) => `${i + 1}. ${contentsLine(m)}`).join('\n')}`
 // Each heading a level down (a meeting's title under the document's).
 const levelDown = (md) => String(md).replace(/^(#{1,5}) /gm, '#$1 ')
 // What the page makes Word and PDF from: the document's title and contents (markdown), then each
-// meeting as exportOf has it, with its id for its pictures.
+// meeting as exportOf has it, with its id for its pictures and when it was (for the contents).
 export function exportMany(ids) {
   const ms = manyOf(ids)
   const title = manyTitle(ms)
-  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, ...exportOf(m.id) })) }
+  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, when: whenLine(m), ...exportOf(m.id) })) }
 }
 // The document as Markdown. at: on this computer, the folder beside it its pictures go in (by its
 // name), each where it was taken and with its time and note under it; without one, each is its time
@@ -5050,10 +5092,11 @@ export async function saveMarkdownMany(ids) {
   return { file, pictures: pics.length }
 }
 // Word or PDF, made by the page.
-export async function saveExportMany(ids, format, buf) {
-  if (!exportable(format)) throw new Error('Meetings are exported together as a Word file (docx), a PDF or Markdown (md)')
+// smart: their Smart Summary alone (meetsmart.js), "… Smart Summary.docx" beside it.
+export async function saveExportMany(ids, format, buf, { smart = false } = {}) {
+  if (!['docx', 'pdf'].includes(format)) throw new Error('Meetings are exported together as a Word file (docx), a PDF or Markdown (md)')
   if (!Buffer.isBuffer(buf) || !EXPORTS[format](buf)) throw new Error(`What came isn't a ${exportName[format]}`)
-  return { file: await keepMany(manyName(manyOf(ids)), format, (f) => writeWhole(f, buf)) }
+  return { file: await keepMany(`${manyName(manyOf(ids))}${smart ? ' Smart Summary' : ''}`, format, (f) => writeWhole(f, buf)) }
 }
 export function exportedMany(format) {
   const file = keptMany[String(format)]

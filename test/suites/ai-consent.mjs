@@ -10,7 +10,10 @@
 //   card at setup: its agent's and its models', not Ollama's. Allowed from the phone (kept with when
 //   and the phone's name), it goes; asked once per provider, whichever way it's reached; another
 //   provider is still asked; several allowed at once, as the card does; taken back, refused again;
-//   settings sent the usual way can't allow one.
+//   settings sent the usual way can't allow one. A Smart Summary (from the security review of #517):
+//   the gate holds whatever the route's case or a slash at its end; written by Meeting notes' setting
+//   alone, so with it on this computer nothing goes to the model a meeting's notes were once written
+//   with; and the providers allowed as the phone asked hold for all of it, a setting changed meanwhile.
 //   The computer's own window: nothing refused, and no card or line; ⌘K finds AI Providers in About &
 //   Updates, listing the providers with no Allow there.
 //   The phone page in the browser, through the relay: opened the first time, one card lists the
@@ -116,6 +119,8 @@ try {
     ['POST', '/api/meetings', { title: 'Phone meeting' }, 'openai', 'meetings', 'a meeting recorded (its notes, written by itself once it ends, go to OpenAI)'],
     ['POST', '/api/meetings/m1/summary', {}, 'openai', 'meetings', 'a meeting\'s notes'],
     ['POST', '/api/meetings/m1/voices', {}, 'openai', 'meetings', 'who said what'],
+    ['POST', '/api/meetings/m1/smart', {}, 'openai', 'meetings', 'a meeting\'s Smart Summary'],
+    ['POST', '/api/meetings/many/smart', { ids: ['m1'] }, 'openai', 'meetings', 'a Smart Summary across meetings'],
     ['POST', '/api/meetings/m1/transcribe', { engine: 'deepgram' }, 'deepgram', 'speech', 'a meeting transcribed again with a speech service'],
     ['POST', '/api/meetings/bulk', { action: 'summarize', ids: ['m1'] }, 'openai', 'meetings', 'notes for several meetings'],
     ['POST', '/api/meetings/m1/assist', { on: true }, 'openai', 'live', 'live suggestions turned on'],
@@ -177,6 +182,59 @@ try {
     await kit.api('/agents/catalog')
     await kit.api('/subscriptions?refresh=1')
     await kit.api('/chat/models?refresh=1')
+  }
+
+
+  {
+    // A Smart Summary from a phone (meetsmart.js; from the security review of #517). The gate holds
+    // however the route is written (Express routes "/api/Meetings/x/smart/" there too). Each is
+    // written by Meeting notes' setting alone: set to this computer (Ollama), one of a folder's
+    // meetings whose notes were once written by OpenAI isn't sent there. And the providers allowed as
+    // the phone asked hold for all of it: Meeting notes moved to OpenAI meanwhile, the rest isn't sent.
+    const dirOf = (id) => path.join(kit.data, 'meetings', id)
+    const mk = async (title, line, folder) => {
+      const M = await kit.api('/meetings', { title, call: false })
+      await kit.api(`/meetings/${M.id}/stop`, {})
+      fs.appendFileSync(path.join(dirOf(M.id), 'transcript.jsonl'), `${JSON.stringify({ src: 'you', t0: 1, t1: 4, text: `${line} Write meeting notes in Markdown.`, engine: 'test' })}\n`)
+      await kit.api(`/meetings/${M.id}`, { folder }, 'PATCH')
+      return M.id
+    }
+    const seen = []
+    for (const u of ['/api/meetings/m1/Smart', '/api/meetings/m1/smart/', '/api/Meetings/m1/summary', '/api/meetings/many/smart/', '/api/MEETINGS/many/Smart']) {
+      const r = await ask('POST', u, { ids: ['m1'] })
+      seen.push({ u, status: r.status, provider: r.json?.consent?.provider?.id })
+    }
+    ok(seen.every((x) => x.status === 409 && x.provider === 'openai'), 'from a phone, a route written with capitals or a slash at the end is held as it is (409, OpenAI)', seen)
+    const jobs = (notes) => kit.api('/settings', { jobModels: { notes, live: ['openai:gpt-5'], diagrams: ['openai:gpt-5'], tidy: ['openai:gpt-5'], assist: ['openai:gpt-5'] } }, 'PATCH')
+    await kit.api('/settings', { meetings: { autoSummary: false } }, 'PATCH')
+    await jobs(['ollama:llama3.2:3b'])
+    const A = await mk('Phone standup', 'Standup line.', 'Phone team')
+    const B = await mk('Phone board prep', 'PHONE-SMART-SECRET numbers.', 'Phone team')
+    const mf = path.join(dirOf(B), 'meeting.json')
+    fs.writeFileSync(mf, JSON.stringify({ ...JSON.parse(fs.readFileSync(mf, 'utf8')), summaryModelPick: 'openai:gpt-5' }))
+    const secret = () => model.asked(/PHONE-SMART-SECRET/).length
+    const before = secret()
+    const one = await ask('POST', `/api/meetings/${B}/smart`, {})
+    await until(async () => { const m = await kit.api(`/meetings/${B}`); return m.smart && !m.smart.working }, 30000, 300)
+    const mm = await ask('POST', '/api/meetings/many/smart', { folder: 'Phone team' })
+    await until(async () => !(await kit.api('/meetings/many/smart?folder=Phone%20team').catch((e) => e.j || {})).working, 60000, 300)
+    await sleep(500)
+    const bModel = JSON.parse(fs.readFileSync(path.join(dirOf(B), 'smart.json'), 'utf8')).model
+    ok(one.status === 200 && mm.status === 200 && secret() === before && /^ollama:/.test(bModel || ''), "Meeting notes on this computer: from a phone, a meeting's Smart Summary and its folder's are written here, not by the model its notes were once written with (OpenAI), and nothing is asked", { one: one.status, many: mm.status, sentToOpenAI: secret() - before, bModel })
+    void A
+    // The providers allowed as the phone asked, for all of it.
+    ollama.set([{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B', thinks: true }])
+    const C = await mk('Race one', 'Race line.', 'Phone race')
+    const D = await mk('Race two', 'RACE-SMART-SECRET numbers.', 'Phone race')
+    const race = await ask('POST', '/api/meetings/many/smart', { folder: 'Phone race' })
+    await jobs(['openai:gpt-5'])
+    await until(async () => !(await kit.api('/meetings/many/smart?folder=Phone%20race').catch((e) => e.j || {})).working, 60000, 300)
+    await sleep(500)
+    const failed = (await kit.api('/meetings/many/smart?folder=Phone%20race').catch((e) => e.j || {})).error
+    ok(race.status === 200 && model.asked(/RACE-SMART-SECRET/).length === 0, "a folder's Smart Summary started from a phone while Meeting notes was on this computer: moved to OpenAI meanwhile, the rest of it isn't sent there", { status: race.status, sentToOpenAI: model.asked(/RACE-SMART-SECRET/).length, failed })
+    void C; void D
+    ollama.set([{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B' }])
+    await kit.api('/settings', { meetings: { autoSummary: true } }, 'PATCH')
   }
 
   // Not sent, so not asked: typing with no Enter (the live mirror of what you write), a first-run

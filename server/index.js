@@ -113,6 +113,7 @@ import { makeMeetItems, clean as cleanSaid, quoted as quotedSaid, markOf } from 
 import * as meetInsights from './meetinsights.js'
 import * as meetPrep from './meetprep.js'
 import * as meetNotes from './meetnotes.js'
+import * as meetSmart from './meetsmart.js'
 import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
@@ -501,10 +502,16 @@ app.use(aiConsent.phoneScope((req) => isPhone(req)))
 // interrupted, no worktree made, no task added): the providers it would go to now, worked out as
 // the route will (PHONE_GATES, below). The rest are asked where the content goes (need() in
 // chatmodels.js, consult.js), while the request is answered.
+// (Matched as Express routes it: any case, a slash at the end or not. "/api/Meetings/x/smart/" is
+// the same route as "/api/meetings/x/smart", so it's the same gate.)
+const gateOf = (re) => new RegExp(re.source, re.flags.includes('i') ? re.flags : `${re.flags}i`)
 app.use(async (req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || !aiConsent.fromPhone()) return next()
-  const at = `${req.method} ${req.path}`
-  const gate = PHONE_GATES.find(([re]) => re.test(at))
+  let end = req.path.length
+  while (end > 1 && req.path[end - 1] === '/') end--
+  const at = `${req.method} ${req.path.slice(0, end)}`
+  const found = PHONE_GATES.find(([re]) => gateOf(re).test(at))
+  const gate = found && [gateOf(found[0]), found[1]]
   if (!gate) return next()
   let goes = []
   // Not worked out (the agents' list didn't answer, say): nothing goes from the phone, rather than
@@ -3739,7 +3746,7 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   if (action === 'delete') { deletePerson(req, 'meetings'); ids.sort((a, b) => whole(b) - whole(a)) }
   for (const id of ids) {
     try {
-      if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetShrink.forget(id); meetings.remove(id) }
+      if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetShrink.forget(id); meetSmart.forget(id); meetings.remove(id) }
       else if (action === 'save') await meetings.save(id)
       else if (action === 'summarize') { if (busy(id)) throw new Error('Still recording'); meetings.summarize(id).catch(() => {}) }
       else if (action === 'transcribe') await meetings.retranscribe(id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })
@@ -3758,7 +3765,7 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
 const manyIds = (req) => [].concat(req.body?.ids ?? String(req.query.ids || '').split(',')).map(String).filter(Boolean)
 app.post('/api/meetings/many/export', wrap((req) => meetings.exportMany(manyIds(req))))
 app.post('/api/meetings/many/markdown', wrap((req) => (req.body?.save ? meetings.saveMarkdownMany(manyIds(req)) : meetings.markdownMany(manyIds(req)))))
-app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body)))
+app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body, { smart: req.query.smart === '1' })))
 app.get('/api/meetings/many/kept/:format', (req, res) => {
   try {
     const file = meetings.exportedMany(req.params.format)
@@ -3769,6 +3776,14 @@ app.get('/api/meetings/many/kept/:format', (req, res) => {
 app.post('/api/meetings/many/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealMany(String(req.body?.format || '')) }))
 app.post('/api/meetings/many/studio', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.studioMany(manyIds(req), req.body)))
 app.post('/api/meetings/many/for-agents', wrap((req) => meetings.forAgentsMany(manyIds(req), path.join(UPLOADS, new Date().toLocaleDateString('en-CA')))))
+// A Smart Summary across several meetings (meetsmart.js), the ones picked (ids) or a folder's
+// (folder): what's kept (404 with how it's going when there's none yet), written (again: over the
+// one there is; replace: over your changes too), stopped, and your changes to it.
+const manySmart = (req) => ({ ids: req.body?.ids ?? (req.query.ids ? String(req.query.ids).split(',') : null), folder: req.body?.folder ?? (req.query.folder ? String(req.query.folder) : null) })
+app.get('/api/meetings/many/smart', wrap((req) => { const v = meetSmart.manyView(manySmart(req)); if (!v.markdown) throw Object.assign(new Error('No Smart Summary of these meetings yet'), { status: 404, code: 'none', data: v }); return v }))
+app.post('/api/meetings/many/smart', wrap((req) => meetSmart.startMany(manySmart(req), { again: !!req.body?.again, replace: !!req.body?.replace, allowed: aiConsent.allowedNow() })))
+app.post('/api/meetings/many/smart/stop', wrap((req) => meetSmart.stopMany(manySmart(req))))
+app.put('/api/meetings/many/smart', wrap((req) => meetSmart.editMany(manySmart(req), req.body?.markdown)))
 // Voices in a room (voices.js): whether it's offered here, the model, what's remembered; Forget
 // voices; Download (Settings › Voice & Meetings).
 app.get('/api/meetings/voices', wrap(() => voices.status()))
@@ -3827,6 +3842,7 @@ app.get('/api/meetings/people/:pid', wrap((req) => meetInsights.person(String(re
 app.get('/api/meetings/since', wrap((req) => meetWork.since({ title: String(req.query.title || '').slice(0, 200), attendees: [].concat(req.query.people || []).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean).slice(0, 50), start: String(req.query.start || '') || null })))
 // ---------- Your notes before a meeting, your templates (meetnotes.js) ----------
 meetNotes.configure(cfg)
+meetSmart.configure(cfg)
 app.get('/api/meetings/templates', wrap(() => ({ templates: meetNotes.templates(), starters: meetNotes.STARTERS })))
 app.put('/api/meetings/templates', wrap((req) => ({ templates: meetNotes.saveTemplates(req.body?.templates) })))
 // A calendar event's notes, before it's recorded: what's kept (POST, as the event is a whole object),
@@ -4124,7 +4140,7 @@ app.get('/api/meetings/:id', wrap(async (req) => {
   const known = (k) => (typeof req.query[k] === 'string' ? req.query[k].slice(0, 40) : undefined)
   const got = meetings.get(req.params.id, { tx: known('tx'), cx: known('cx') })
   // (Its template, your notes filled in, its History and its follow-up: meetnotes.js.)
-  const m = { ...got, ...meetNotes.extras(req.params.id, got), videos: meetVideo.list(req.params.id) }
+  const m = { ...got, ...meetNotes.extras(req.params.id, got), smart: meetSmart.brief(req.params.id, got), videos: meetVideo.list(req.params.id) }
   return trialOn('meeting-board') ? { ...m, liveBoard: await liveBoard(m) } : m
 }))
 app.post('/api/meetings/:id/audio', express.raw({ type: () => true, limit: '4mb' }), wrap((req) => meetings.audio(req.params.id, String(req.query.src || ''), req.body, req.query.seq)))
@@ -4283,6 +4299,28 @@ app.post('/api/meetings/:id/summary', wrap(async (req) => {
   await new Promise((r) => setTimeout(r, 50))
   return meetings.get(req.params.id)
 }))
+// A meeting's Smart Summary (meetsmart.js): what's kept, or 404 with what it would be written with
+// and how the last try went; written now (again; replace: over your changes too), stopped, changed.
+app.get('/api/meetings/:id/smart', wrap(async (req) => {
+  const v = meetSmart.view(req.params.id)
+  if (v) return v
+  const b = meetSmart.brief(req.params.id, meetings.get(req.params.id))
+  throw Object.assign(new Error('No Smart Summary yet'), { status: 404, code: 'none', data: { model: await meetSmart.modelNow(req.params.id), working: b?.working || null, failed: b?.error || null } })
+}))
+// (From a phone, only to the providers it has allowed: aiconsent.js allowedNow.)
+app.post('/api/meetings/:id/smart', wrap((req) => meetSmart.start(req.params.id, { again: !!req.body?.again, replace: !!req.body?.replace, allowed: aiConsent.allowedNow() })))
+app.post('/api/meetings/:id/smart/stop', wrap((req) => meetSmart.stop(req.params.id)))
+app.put('/api/meetings/:id/smart', wrap((req) => meetSmart.edit(req.params.id, req.body?.markdown)))
+// A meeting's summary (its Smart Summary, or the summary as it is) or transcript as a Word file made
+// here, with no browser (meetsmart.js summaryDocx, transcriptDocx): what a zip of meetings holds.
+app.get('/api/meetings/:id/docx/:what', async (req, res) => {
+  try {
+    const r = req.params.what === 'summary' ? await meetSmart.summaryDocx(req.params.id) : req.params.what === 'transcript' ? await meetSmart.transcriptDocx(req.params.id) : null
+    if (!r) return res.status(404).json({ error: 'A meeting\'s Word file is its summary or its transcript' })
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="${r.name}"`, 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'X-Bridge-Smart': r.smart ? '1' : '0', 'X-Bridge-Lost': String(r.lost || 0) })
+    res.send(r.data)
+  } catch (e) { res.status(e.status || (/No such meeting|no_meeting/i.test(`${e.code} ${e.message}`) ? 404 : 502)).json({ error: e.message }) }
+})
 app.post('/api/meetings/:id/ask', wrap((req) => meetings.ask(req.params.id, req.body?.question, { model: req.body?.model })))
 app.post('/api/meetings/:id/save', wrap((req) => meetings.save(req.params.id)))
 // Save as Word or PDF (meetings.js exportOf): what goes in, then the file the page made, kept beside
@@ -4489,7 +4527,7 @@ app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req
 app.get('/api/meetings/:id/suggest', wrap((req) => meetings.suggest(req.params.id, { ask: req.query.ask === '1' })))
 app.post('/api/meetings/:id/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealSaved(req.params.id, req.body?.format || null) }))
 // Deleted for good: a person's press only (deletePerson).
-app.delete('/api/meetings/:id', wrap((req) => { deletePerson(req, 'meetings'); meetShrink.forget(req.params.id); return meetings.remove(req.params.id) }))
+app.delete('/api/meetings/:id', wrap((req) => { deletePerson(req, 'meetings'); meetShrink.forget(req.params.id); meetSmart.forget(req.params.id); return meetings.remove(req.params.id) }))
 // The action items (all of them, or the ones given), on the chief of staff's task list, and the
 // chief told once about all of them. Each item keeps its task, to show what became of it.
 app.post('/api/meetings/:id/chief', wrap(async (req) => {
@@ -5513,7 +5551,7 @@ const jobGoes = async (job, feature, o = {}) => ({ provider: aiConsent.ofModel((
 // A widget's (the maker's, an Agent widget's runs): the model it's asked on, which for quick jobs set
 // to a sign-in that can't answer with its tools off is the next that can (widgetModel.pick).
 const widgetGoes = async () => ({ provider: aiConsent.ofModel((await widgetModel.pick(null).catch(() => null))?.id), feature: 'widgets' })
-const meetingGoes = async (id, job, feature, model = null) => ({ provider: aiConsent.ofModel(await meetings.modelFor(id, job, model)), feature })
+const meetingGoes = async (id, job, feature, model = null, o = {}) => ({ provider: aiConsent.ofModel(await meetings.modelFor(id, job, model, o)), feature })
 // A meeting's transcription with this engine (none: the one set), and what runs by itself once it's
 // transcribed (the cleanup and the summary, unless they're off).
 const speechGoes = (engine) => ({ provider: aiConsent.ofSpeech(engine || speech.engineOf(cfg)), feature: 'speech' })
@@ -5579,6 +5617,10 @@ const PHONE_GATES = [
   // the live board turned on, a file to transcribe.
   [/^POST \/api\/meetings$/, async () => [speechGoes(), ...(await afterGoes(null)), ...(cfg.meetings?.assist === true ? await liveGoes(null) : []), ...(cfg.meetings?.board === true ? [await boardGoes(null)] : [])]],
   [/^POST \/api\/meetings\/([^/]+)\/reopen$/, async (req, m) => [speechGoes(), ...(await afterGoes(decodeURIComponent(m[1])))]],
+  // A Smart Summary, of a meeting or across several (each one's own written first, where there's
+  // none): by Meeting notes' setting alone, as each will be written (meetsmart.js goesFor).
+  [/^POST \/api\/meetings\/many\/smart$/, async (req) => (await meetSmart.goesFor(manySmart(req), { again: !!req.body?.again })).map((id) => ({ provider: aiConsent.ofModel(id), feature: 'meetings' }))],
+  [/^POST \/api\/meetings\/([^/]+)\/smart$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', null, { settingOnly: true })],
   [/^POST \/api\/meetings\/([^/]+)\/(summary|voices)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
   // Your notes filled in, and the follow-up email: written by the model for its notes.
   [/^POST \/api\/meetings\/([^/]+)\/(fill|followup)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings')],
