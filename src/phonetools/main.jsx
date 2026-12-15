@@ -5,12 +5,15 @@
 // ?tool=<id>: that tool's form, open from the start (the apps' shortcuts). What was shared to Bridge AI
 // from another app, with no computer paired, opens here too, in a sheet of the tools that take it
 // (src/share/OnPhone.jsx).
+// A tool minimized while it runs is in the tray at the foot (JobTray.jsx), the rest of the page yours;
+// leaving for the start screen meanwhile would stop it (it runs in this page), so that asks first.
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
 import Icon from '../components/Icon.jsx'
 import { ToolsGrid } from '../components/tools/ToolsPage.jsx'
-import { openTool } from '../components/tools/toolsapi.js'
+import { openTool, workRunning } from '../components/tools/toolsapi.js'
+import JobTray from '../components/tools/JobTray.jsx'
 import { apply } from '../appearance.js'
 import { loadLang, t } from '../i18n/index.js'
 import { usePhoneTools, computerOnly, deviceName } from './catalog.js'
@@ -20,9 +23,10 @@ import '../styles.css'
 import './phonetools.css'
 
 // The apps' way back to their start screen, to pair a computer (none in a browser).
-const toStart = window.bridgeAndroid?.home ? () => window.bridgeAndroid.home()
+const home = window.bridgeAndroid?.home ? () => window.bridgeAndroid.home()
   : window.bridgeNative?.post ? () => window.bridgeNative.post({ type: 'home' })
     : null
+const toStart = home && (() => { if (!workRunning() || window.confirm(t('A tool is still working on this phone. Leave, and stop it?'))) home() })
 
 function PhoneTools() {
   const mine = usePhoneTools()
@@ -43,6 +47,7 @@ function PhoneTools() {
       </header>
       {mine ? <ToolsGrid mine={mine} away={away} phone /> : <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>}
       <PhoneHost pair={toStart} />
+      <JobTray />
       {/* What was shared to Bridge AI from another app, with no computer: the tools here that take it. */}
       <SharedOnPhone pair={toStart} />
     </div>

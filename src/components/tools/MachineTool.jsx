@@ -4,7 +4,8 @@ import Icon from '../Icon.jsx'
 import { api, onThisComputer } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { FolderField, Buttons } from './fields.jsx'
-import { groupName, groupColor, openTool } from './toolsapi.js'
+import { groupName, groupColor, openTool, minimize, forget, keepsGoing } from './toolsapi.js'
+import { MinimizeButton, MinimizeAct } from './JobTray.jsx'
 import SpaceRecs from './SpaceRecs.jsx'
 
 // A tool with a screen of its own (src/tools.js screen: server/tools/machine.js): Network Speed on
@@ -16,6 +17,9 @@ import SpaceRecs from './SpaceRecs.jsx'
 // says what to do about its reading: What's Using Space's Recommendations (SpaceRecs.jsx), what's
 // using the battery and the accessories' batteries, whether calls will be smooth and how quickly the
 // relay answers, and a nearly full disk that slows writing.
+// While one runs (not Battery Health, which reads at once), Minimize, beside Close and beside Stop,
+// puts it in the tray (JobTray.jsx), the screen gone and the rest of the window yours; closed while
+// it runs, it does the same, said the first time. Its card brings the screen back, at the same tab.
 
 // ---------- Numbers, as people read them ----------
 const nf = (n, d = 0) => (n == null || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString(locale(), { maximumFractionDigits: d, minimumFractionDigits: 0 }))
@@ -103,10 +107,27 @@ export default function MachineTool({ cat, tool, door = 'page', tab: firstTab = 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const here = onThisComputer()
-  useEscape(onClose)
 
   const job = s?.job || null
   const running = job?.state === 'running'
+  // Its runs going now (What's Using Space's Recommendations has one of its own, SpaceRecs.jsx), each
+  // minimized with the tab that shows it.
+  const [recsJob, setRecsJob] = useState(null)
+  const runs = tool.id === 'battery' ? [] : [[job, 'overview'], [recsJob, 'recs']].filter(([x]) => x?.state === 'running')
+  const going = runs.length > 0
+  const hide = () => { for (const [x, at] of runs) minimize(x, { screen: tool.id, tab: tool.id === 'space' ? at : null }) }
+  const mini = () => { hide(); onClose() }
+  // Closed: what it found has been seen (not in the tray any more); while it runs, minimized.
+  const close = () => {
+    if (going) { mini(); keepsGoing(t(tool.name)); return }
+    for (const x of [job, recsJob]) if (x) forget(x.id)
+    onClose()
+  }
+  useEscape(close)
+  // (Gone while it runs, another opened in its place: in the tray too.)
+  const gone = useRef(null)
+  gone.current = hide
+  useEffect(() => () => gone.current(), [])
   const kept = s?.kept || []
   // What's shown: the run that just finished, else the last one kept.
   const last = (job?.state === 'done' && job.data) || kept[0] || null
@@ -141,20 +162,21 @@ export default function MachineTool({ cat, tool, door = 'page', tab: firstTab = 
   const why = err || (failed && failed.state === 'failed' ? failed.error : null)
 
   return createPortal(
-    <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="modal-backdrop tl-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="modal tl-dialog tl-screen" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-tab={tool.id === 'space' ? tab : undefined} data-state={running ? 'running' : last ? 'done' : 'new'}>
         <header className="modal-head">
           <span className="tl-head-ico" data-c={tool.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
           <h3>{t(tool.name)}</h3>
           <span className="tl-head-group muted small" title={t('The computer this runs on')}>{s?.computer || groupName(cat, tool.group)}</span>
-          <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
+          {going && <MinimizeButton onClick={mini} />}
+          <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
         </header>
         {tool.id === 'space' && (
           <div className="seg tl-tabs" role="tablist" aria-label={t('What\'s Using Space')}>
             {[['recs', t('Recommendations')], ['overview', t('Overview')]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} data-tab={id} onClick={() => setTab(id)}>{label}</button>)}
           </div>
         )}
-        {recs && <SpaceRecs door={door} here={here} onOverview={() => setTab('overview')} />}
+        {recs && <SpaceRecs door={door} here={here} onOverview={() => setTab('overview')} onJob={setRecsJob} onMinimize={mini} />}
         {!recs && !s && !loadErr && <div className="skeleton-rows"><div /><div /></div>}
         {!recs && loadErr && !s && <div className="tl-error" role="alert"><b>{loadErr}</b></div>}
         {!recs && s && body}
@@ -164,7 +186,7 @@ export default function MachineTool({ cat, tool, door = 'page', tab: firstTab = 
           <footer className="modal-foot">
             <span className="muted small tl-where">{tool.id === 'net-speed' && s.note?.text ? <><Icon name="info" size={12} /> {t(s.note.text)}</> : tool.id === 'disk-speed' ? t('Its test file is deleted after, whatever happens.') : tool.id === 'space' ? t('It only reads sizes: nothing is moved or deleted.') : t('Read on the computer: nothing is sent anywhere.')}</span>
             {running
-              ? <button type="button" className="btn small" onClick={stop}>{t('Stop')}</button>
+              ? <span className="tl-foot-acts">{going && <MinimizeAct onClick={mini} />}<button type="button" className="btn small" onClick={stop}>{t('Stop')}</button></span>
               : <button type="button" className="btn small primary" disabled={busy || blocked} onClick={start}>{busy ? t('Starting…') : label}</button>}
           </footer>
         )}

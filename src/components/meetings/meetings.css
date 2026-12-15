@@ -1114,9 +1114,10 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .btn.small { padding: 0 12px; font-size: 13px; }
 .app.narrow .mt-view .ghost-btn { min-height: 40px; min-width: 40px; justify-content: center; }
 .app.narrow .mt-view .menu .menu-item { height: 40px; font-size: 14px; }
-/* A link in a line of text: a 40px target that keeps the line's height (the room above and below
-   reaches over the lines around it, which aren't tapped). */
-.app.narrow .mt-view .link-btn { display: inline-block; min-height: 40px; padding: 11px 0; margin: -11px 0; line-height: 18px; vertical-align: baseline; }
+/* A link in a line of text: a 44px target that keeps the line's height (the room above and below
+   reaches over the lines around it, which aren't tapped), and as wide however short its words are in
+   a language (再作成), the words in the middle of it. */
+.app.narrow .mt-view .link-btn { display: inline-block; min-height: 44px; min-width: 44px; padding: 13px 0; margin: -13px 0; line-height: 18px; vertical-align: baseline; text-align: center; }
 .app.narrow .mt-view .mt-start-told summary { padding: 11px 0; line-height: 18px; }
 .app.narrow .mt-view .mt-places button { padding: 0 14px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-tagbar button { height: auto; min-height: 40px; padding: 0 14px; font-size: 13.5px; }
@@ -1162,10 +1163,12 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .app.narrow .mt-view .mt-tool.lead { margin-bottom: 0; }
   .app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 0; }
 }
-/* A Smart Summary's (smart.jsx): each box one row, its buttons side by side. */
-.app.narrow .mt-view .sm-view .mt-tools { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+/* A Smart Summary's (smart.jsx): each box one row, its buttons side by side, the same width. In a
+   language whose words are longer (Als Word speichern), a button's words wrap inside it; it's never
+   narrower than its longest word, and one that still has no room goes onto a second row. */
+.app.narrow .mt-view .sm-view .mt-tools { display: flex; flex-wrap: wrap; gap: 3px; }
 .app.narrow .mt-view .sm-view .mt-tool.lead { margin-bottom: 0; }
-.app.narrow .mt-view .sm-view .mt-tools > .mt-tool { padding: 0 8px; }
+.app.narrow .mt-view .sm-view .mt-tools > .mt-tool { flex: 1 1 0; min-width: min-content; height: auto; padding: 4px; white-space: normal; text-align: center; line-height: 1.2; }
 .app.narrow .mt-view .mt-phead > .ghost-btn { align-self: start; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .ghost-btn { align-self: center; min-height: 44px; padding: 0 12px; gap: 6px; font-size: 13.5px; }
 .app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow + .ghost-btn { margin-left: 4px; } /* its icon under the box's words */
@@ -1241,6 +1244,11 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-bulk-acts { order: 2; flex: 1 0 100%; }
 .app.narrow .mt-view .mt-bulk-acts .btn.small { min-height: 44px; flex: 1 1 auto; justify-content: center; font-size: 13px; }
 .app.narrow .mt-view .mt-bulk-acts .mt-bulk-more { flex: none; width: 44px; padding: 0; }
+/* (Send to Chief of Staff by its icon, as ⋯ is, so Export… and Move to a folder have the room.) */
+.app.narrow .mt-view .mt-bulk-acts .btn.small:is(.mt-bulk-more, .mt-bulk-chief) { flex: none; width: 44px; padding: 0; }
+.app.narrow .mt-view .mt-bulk-acts .mt-bulk-chief .mt-bulk-word { display: none; }
+.app.narrow .mt-view .mt-bulk-series { order: 3; min-height: 40px; }
+.app.narrow .mt-view .mt-bulk-series .link-btn, .app.narrow .mt-view .mt-bulk-series .ghost-btn { min-height: 40px; min-width: 40px; }
 .app.narrow .mt-view .mt-pickbar .link-btn { min-height: 40px; }
 .app.narrow .call-prompt { top: calc(52px + var(--safe-top, 0px) + 8px); width: auto; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); max-width: none; transform: none; animation: none; }
 .app.narrow .call-prompt :is(.btn.small, .ghost-btn) { height: 40px; min-width: 40px; padding: 0 14px; font-size: 13px; }
@@ -1253,27 +1261,109 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .mt-dialog input:not([type="checkbox"], [type="radio"]), .mt-dialog select { min-height: 40px; }
   .mt-dialog :is(.mt-folder-opt, .mt-pick-opt) { min-height: 44px; }
 }
-/* Export… for several meetings (several.jsx): them in the order they go in, the formats, Studio,
-   and how far it's got. */
-.mt-folder-smart { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.mt-many-list { max-height: 220px; overflow: auto; margin: 0; padding: 0 0 0 22px; font-size: 13px; line-height: 1.45; }
-.mt-many-list li { padding: 2px 0; }
-.mt-many-list li b { font-weight: 600; }
-.mt-many-list li span { margin-left: 8px; white-space: nowrap; }
-.mt-many-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.mt-many-as { margin-right: 2px; }
-.mt-many-studio { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+/* Export… (exportall.jsx): one meeting, several or a folder's. What's in it, then the package and
+   the format, then each part with its size, the total and where it goes, how far it's got and how
+   it went. Calm: colour only on the bar and the primary button; the icons quiet. */
+.mt-dialog:has(.mt-x) { width: min(540px, 100%); gap: 14px; }
+.mt-x { gap: 14px; }
+.mt-x-wait { display: flex; align-items: center; gap: 6px; }
+.mt-x-head { display: grid; gap: 6px; }
+.mt-x-dates { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.mt-x-dates b { font-weight: 600; }
+.mt-x-list { max-height: 132px; overflow: auto; margin: 0; padding: 0 0 0 22px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.mt-x-list li { padding: 1px 0; }
+.mt-x-list li span.muted { margin-left: 8px; white-space: nowrap; }
+.mt-x-picks { display: grid; gap: 8px; }
+.mt-x-pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mt-x-pick-label { flex: none; width: 64px; color: var(--ink-3); }
+.mt-x-seg { min-width: 0; }
+.mt-x-seg button:disabled { opacity: .6; }
+.mt-x-parts { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.mt-x-row { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.mt-x-tick { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.mt-x-tick input { flex: none; margin: 0; }
+.mt-x-icon { flex: none; color: var(--ink-3); }
+.mt-x-row:not(.on) .mt-x-icon, .mt-x-row:not(.on) .mt-x-name { opacity: .6; }
+.mt-x-what { display: grid; min-width: 0; line-height: 1.35; }
+.mt-x-name { font-size: 13px; color: var(--ink); }
+.mt-x-what .small { overflow-wrap: anywhere; }
+.mt-x-size { flex: none; min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
+.mt-x-sub { padding-left: 26px; }
+.mt-x-preview-btn { flex: none; }
+.mt-x-preview { margin: 4px 0 6px 26px; padding: 10px 12px; max-height: 240px; overflow: auto; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.5; }
+.mt-x-preview-note { margin: 0 0 10px; }
+.mt-x-preview-body :is(h1, h2, h3, h4) { margin: 10px 0 4px; font-size: 13px; }
+.mt-x-preview-body h1 { font-size: 14.5px; margin-top: 0; }
+.mt-x-preview-body :is(p, ul, ol, table) { margin: 4px 0; }
+.mt-x-preview-body table { border-collapse: collapse; font-size: 12px; }
+.mt-x-preview-body :is(th, td) { padding: 3px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.mt-x-preview-body img { display: none; }
+/* (The Smart Summary's own view, smart.jsx SmartPreview, at the dialog's size: no card of its own in this one.) */
+.mt-x-preview .sm-doc.mt-x-preview-body { max-width: none; margin: 12px 0 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 12.5px; line-height: 1.5; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(h1, h1.sm-title) { margin: 0 0 4px; font-size: 14.5px; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(h2, h3, h4) { margin: 10px 0 4px; font-size: 13px; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(p, ul, ol, table) { margin: 4px 0; }
+.mt-x-preview .sm-doc.mt-x-preview-body :is(.sm-lead, .sm-facts) { margin-bottom: 6px; font-size: 12px; }
+.mt-x-smart { display: flex; align-items: flex-start; gap: 6px; margin: 0; line-height: 1.45; color: var(--ink-2); }
+.mt-x-smart > svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.mt-x-smart.mt-x-warn { color: var(--warning, #b7791f); }
+.mt-x-total { margin: 0; overflow-wrap: anywhere; }
+.mt-x-where { display: flex; align-items: flex-start; gap: 6px; margin: -8px 0 0; min-width: 0; line-height: 1.45; }
+.mt-x-where > svg { flex: none; margin-top: 3px; }
+/* (Said whole, wrapping onto a second line rather than cut short: a phone's "made on your computer,
+   then sent to this phone" at 320 px, a long folder's path.) */
+.mt-x-where span { min-width: 0; overflow-wrap: anywhere; }
+.mt-x-ask { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); border: 1px solid var(--line); }
+.mt-x-ask p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.mt-x-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.mt-x-notes { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; }
+.mt-x-studio { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: -4px; }
+.mt-x-acts { align-items: center; flex-wrap: wrap; }
+.mt-x-acts .mt-grow { flex: 1 1 auto; }
+@media (max-width: 899px) {
+  .mt-x-pick { flex-wrap: wrap; gap: 6px; }
+  .mt-x-pick-label { width: auto; flex-basis: 100%; }
+  .mt-x-seg { display: flex; width: 100%; }
+  .mt-x-seg button { flex: 1 1 0; justify-content: center; min-height: 40px; }
+  /* A part's row: its name and what's in it, its size at the right, and the combined summary's
+     Preview under its words, so the name has the row's width in any language (Spanish's Resumen
+     combinado was squeezed past its box beside Preview at 320 px). */
+  .mt-x-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; min-height: 44px; align-items: stretch; }
+  .mt-x-tick { grid-column: 1; grid-row: 1; min-height: 44px; }
+  .mt-x-size { grid-column: 2; grid-row: 1; align-self: center; }
+  .mt-x-preview-btn { grid-column: 1; grid-row: 2; justify-self: start; min-height: 44px; min-width: 44px; margin: -10px 0 0 48px; padding: 0 4px; }
+  /* A link in the dialog's words (Write again on an out-of-date one, Show in Finder): a 44px target
+     that keeps the line's height, as on the meeting's page. */
+  .mt-dialog :is(.mt-stale, .sm-said, .mt-x-said) .link-btn { display: inline-block; min-height: 44px; min-width: 44px; padding: 13px 0; margin: -13px 0; line-height: 18px; text-align: center; }
+  .mt-x-tick input { width: 18px; height: 18px; }
+  .mt-x-list li span.muted { display: block; margin: 0; white-space: normal; }
+  .mt-x-preview { margin-left: 0; }
+  .mt-x-studio .btn.small { min-height: 44px; }
+  .mt-x-acts .mt-grow { display: none; }
+  .mt-x-acts > button { flex: 1 1 0; min-height: 44px; }
+  .mt-x-ask .mt-dialog-acts { flex-direction: column-reverse; }
+  .mt-x-ask .mt-dialog-acts > button { min-height: 44px; }
+}
+/* The bar's offer of a folder for a series. */
+.mt-bulk-series { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; flex-basis: 100%; margin: 2px 0 0; padding: 6px 2px 0; border-top: 1px solid var(--line); color: var(--ink-2); }
+.mt-bulk-series > svg { flex: none; color: var(--ink-3); }
+.mt-bulk-series > span { flex: 1 1 220px; min-width: 0; }
+.mt-bulk.compact .mt-bulk-series { padding: 4px 6px 2px; font-size: 11.5px; }
+/* A folder picked: what it holds, its Combined summary and Export…, one row under the filters. */
+.mt-folder-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); }
+.mt-folder-what { display: flex; align-items: center; flex: 1 1 220px; min-width: 0; font-size: 13px; }
+.mt-folder-what > svg { flex: none; margin-right: 8px; color: var(--ink-3); }
+.mt-folder-what b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-folder-what .muted { flex: none; margin-left: 6px; white-space: nowrap; }
+.mt-folder-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.app.narrow .mt-view .mt-folder-acts { flex: 1 1 100%; }
+.app.narrow .mt-view .mt-folder-acts .btn.small { flex: 1 1 0; min-height: 44px; justify-content: center; }
+/* Export… for several meetings, as one document (exportall.jsx): how far it's got. */
 .mt-many-job { display: grid; gap: 6px; }
 .mt-many-bar { display: block; height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
 .mt-many-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .2s ease; }
 .mt-many-step { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .mt-many-said { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 899px) {
-  .mt-many-acts .btn.small { flex: 1 1 0; min-height: 44px; justify-content: center; }
-  .mt-many-as { flex-basis: 100%; }
-  .mt-many-studio .btn.small { min-height: 44px; }
-  .mt-many-list li span { display: block; margin: 0; white-space: normal; }
-}
 /* Who said it, on a touch screen: a list to pick from instead of a small menu at the finger. */
 .mt-pick-list { display: grid; gap: 2px; margin: 0 -6px; }
 .mt-pick-opt { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 10px; color: var(--ink); font: 15px var(--font); text-align: left; }
