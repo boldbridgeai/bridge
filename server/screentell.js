@@ -179,6 +179,13 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
     if (!linked().some((m) => m.id === machine)) throw Object.assign(new Error('That computer isn\'t linked to this one any more'), { status: 404 })
     return machines.callOn(machine, 'POST', '/api/remote/countdown-cancel', { id: String(id) }, 12000, h)
   }
+  // Approve a step that waits for one (nobody at that computer): here, or through another computer's
+  // link, as that computer checks it (remote.js approveCountdown).
+  async function approve({ machine = null, id, who = null, hand = null }, by, h = []) {
+    if (!machine) return { ok: remote().approveCountdown(String(id), by, { who, hand }) }
+    if (!linked().some((m) => m.id === machine)) throw Object.assign(new Error('That computer isn\'t linked to this one any more'), { status: 404 })
+    return machines.callOn(machine, 'POST', '/api/remote/countdown-approve', { id: String(id), ...(hand ? { hand } : {}) }, 12000, h)
+  }
   // Block This Device on a session that came through another of your computers (hop: that one, as a
   // device here): the device it came for is unticked there, so it reaches none of them through it.
   async function blockThere(hop, id) {
@@ -197,5 +204,5 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
     computers: linked().map((m) => ({ id: m.id, name: m.name, online: !!m.online, devices: m.notifies ?? null })),
   })
 
-  return { tell, heard, list, changed, end, cancel, notifyTo, blockThere }
+  return { tell, heard, list, changed, end, cancel, approve, notifyTo, blockThere }
 }

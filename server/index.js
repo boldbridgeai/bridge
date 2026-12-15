@@ -4899,7 +4899,7 @@ const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command
 const PILOT_KEYS = ['Control+Alt+Command+P', 'Shift+Alt+Command+P', 'Control+Shift+Command+P']
 const pilotKey = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
 let macSaid = null
-const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotKey(), pilotKeys: PILOT_KEYS, dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotKey(), pilotKeys: PILOT_KEYS, stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
 const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
@@ -5890,6 +5890,18 @@ app.post('/api/remote/live/end', async (req, res) => {
     res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
+// Approve a step from a card (here, or another of your computers'), as that computer checks it.
+app.post('/api/remote/live/countdown-approve', async (req, res) => {
+  try {
+    const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
+    if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
+    const who = screenAsker(req)
+    const here = !who && windowkey.fromWindow(req, atThisComputer(req))
+    if (!here && !who?.person) throw Object.assign(new Error(`Approve a step in the Bridge AI app, or on a phone paired with ${relay.thisName()}.`), { status: 403, code: 'person' })
+    if (!machine && here) { res.json({ ok: remote.approveCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req), { here: true }) }); return }
+    res.json(await screenTell.approve({ machine, id: String(req.body?.id || '').slice(0, 40), who, hand: typeof req.body?.hand === 'string' ? req.body.hand.slice(0, 100) : null }, whoProven(req), onBehalf(req)))
+  } catch (e) { sayErr(res, e) }
+})
 // Cancel an agent's countdown from a card (here, or another of your computers'), as Stop is.
 app.post('/api/remote/live/countdown-cancel', async (req, res) => {
   try {
@@ -5919,16 +5931,31 @@ app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.p
 app.get('/api/screen-pilot/models', wrap(async (req) => { const n = await screenPilot.needs(req).catch(() => null); return { models: await screenPilot.models(), here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null } }))
 app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
 app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
+// (The same, from a device that shows its Remote Screen session's proof: hand, in the body.)
+app.post('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
+app.post('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
 app.post('/api/screen-pilot/start', wrap((req) => screenPilot.start(req.body || {}, req)))
 app.post('/api/screen-pilot/sessions/:id/steer', wrap((req) => screenPilot.steer(req.params.id, req.body || {}, req)))
 app.post('/api/screen-pilot/sessions/:id/listening', wrap((req) => screenPilot.listening(req.params.id, req.body || {}, req)))
 app.post('/api/screen-pilot/sessions/:id/confirm', wrap((req) => screenPilot.confirm(req.params.id, req.body || {}, req)))
 app.post('/api/screen-pilot/sessions/:id/resume', wrap((req) => screenPilot.resume(req.params.id, req.body || {}, req)))
 app.post('/api/screen-pilot/sessions/:id/cancel', wrap((req) => screenPilot.cancel(req.params.id)))
+app.post('/api/screen-pilot/sessions/:id/approve-step', wrap((req) => screenPilot.approveStep(req.params.id, req)))
 app.post('/api/screen-pilot/sessions/:id/stop', wrap((req) => screenPilot.stop(req.params.id, req.body || {})))
 // An agent's countdown before a step (confirm, or a high-risk line): Cancel from the badge, a card in
 // any window or your phone (it only narrows).
 app.post('/api/remote/countdown-cancel', wrap((req) => ({ ok: remote.cancelCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req)) })))
+// Approve a step that waits for one (nobody at the computer): someone here (the app's window, their
+// own mouse or keyboard lately), or a person's device as remote.js approveCountdown takes it.
+app.post('/api/remote/countdown-approve', wrap((req) => {
+  const who = screenAsker(req)
+  const here = !who && windowkey.fromWindow(req, atThisComputer(req))
+  if (!here && !who?.person) throw Object.assign(new Error(`Approve a step at ${relay.thisName()} itself, or on a phone paired with it.`), { status: 403, code: 'person' })
+  const hand = typeof req.body?.hand === 'string' ? req.body.hand.slice(0, 100) : null
+  return { ok: remote.approveCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req), { who, here, hand }) }
+}))
+// The app's Stop key: registered, or held by another app (said where it's advertised).
+app.post('/api/remote/stop-key', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setStopKey(req.body?.ok) }) } catch (e) { sayErr(res, e) } })
 // The app here: where its badge is (an agent's click there is refused: it isn't in its screenshot),
 // and its Stop key (every agent's use of this screen ends).
 app.post('/api/remote/badge-at', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setBadgeAt(req.body?.at || null) }) } catch (e) { sayErr(res, e) } })

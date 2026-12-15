@@ -1272,7 +1272,7 @@ export const usePersonCheck = (fn, held = () => {}) => { personOf = fn; hold = h
 const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.message || 'held' } }
 // (Stopping something there is never held.)
 const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
-const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
+const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|screen-pilot\/(models|start|sessions(\/[^/]+(\/(steer|listening|confirm|resume|cancel|stop|approve-step))?)?)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
 const bodyOf = async (req) => {
