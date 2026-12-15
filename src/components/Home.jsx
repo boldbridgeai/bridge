@@ -13,6 +13,7 @@ import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import { SubagentModelsMenu, useSubagentProviders, summarizeWorkers } from './SubagentModelsPicker.jsx'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
@@ -125,6 +126,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const ownOf = useRef(null) // the project whose remembered choice own was set from
   const [cdOpen, setCdOpen] = useState(false)
   const [effort, setEffort] = useState(null) // the effort chip's pick for this message (null: as suggested)
+  const [subWorkers, setSubWorkers] = useState([]) // optional cross-provider subagent worker models
   const box = useRef(null)
   const pickFolder = window.bridgeApp?.pickFolder
 
@@ -132,6 +134,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const project = noProject ? null : projects.find((p) => p.path === pref.project) || projects[0] || null
   const choices = [...(kinds || []), ANY]
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
+  const canSubagents = !!project && kind !== 'chat' && (kinds || []).length > 1
+  const subProviders = useSubagentProviders(canSubagents && (open === 'subagents' || subWorkers.length > 0))
   const agent = choices.find((k) => k.kind === kind) || ANY
   const effortOn = !!agent.effort
   const hasModels = kind !== 'chat' && !!agent.modelFlag && (agent.models?.length > 0 || (agentModels[kind]?.models?.length > 0))
@@ -186,6 +190,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}),
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
+          ...(canSubagents && subWorkers.length ? { subagentModels: subWorkers } : {}),
         } })
         : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}) } })
       setText('')
@@ -321,6 +326,17 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               </button>
             )}
             {effortOn && <EffortChip kind={kind} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
+            {canSubagents && (
+              <span className="home-chip-wrap home-chip-subagents">
+                <button type="button" className={`home-chip${subWorkers.length ? ' on' : ''}`} onClick={() => setOpen(open === 'subagents' ? null : 'subagents')} aria-haspopup="menu" aria-expanded={open === 'subagents'}
+                  title={subWorkers.length ? t('Subagents enabled: {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Optionally delegate subtasks to your other model subscriptions')}>
+                  <Icon name="layers" size={13} /><span>{subWorkers.length ? t('Subagents · {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Subagents')}</span><Icon name="down" size={11} />
+                </button>
+                <Pop open={open === 'subagents'} onClose={() => setOpen(null)} className="home-pop-subagents" portal>
+                  <SubagentModelsMenu providers={subProviders} value={subWorkers} onChange={setSubWorkers} primaryKind={kind} compact />
+                </Pop>
+              </span>
+            )}
             <span className="home-grow" />
             <button type="submit" className="home-send" disabled={!text.trim() || busy} aria-label={t('Start')}><Icon name={busy ? 'refresh' : 'up'} size={15} className={busy ? 'spin' : ''} /></button>
           </div>
