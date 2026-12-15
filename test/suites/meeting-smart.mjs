@@ -40,7 +40,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
 import { marked } from 'marked'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
@@ -435,6 +435,23 @@ try {
     const e1 = await api(`/meetings/${H}/smart`, { markdown: `## Hi\n\nWords stay.${evil}` }, 'PUT')
     ok(!loads(e1.markdown).length && /ref/.test(e1.markdown), "a meeting's Smart Summary keeps no remote picture: no HTML, no picture by reference (its words stay)", loads(e1.markdown))
   })
+  // In a node of its own (as meet-zip's export calls meetsmart.js), on this kit's data: out (JSON).
+  // (Run beside this test, never holding it: a test held for seconds, as spawnSync holds it, finds
+  // its kept connection to the server closed under it, and its next request fails, "fetch failed".)
+  const inNode = (code, ms = 60000) => new Promise((resolve) => {
+    const f = path.join(kit.dir, `run-${Date.now()}.mjs`)
+    fs.writeFileSync(f, `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))})\nlet worst = 0, last = performance.now()\nconst tick = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n }, 20)\nconst out = await (async () => { ${code} })().catch((e) => ({ error: e.message, name: e.name }))\nclearInterval(tick)\nconsole.log(JSON.stringify({ ...out, worst: Math.round(worst) }))\nprocess.exit(0)\n`)
+    const child = spawn(process.execPath, [f], { env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => { out += d })
+    child.stderr.on('data', (d) => { err += d })
+    const late = setTimeout(() => child.kill(), ms)
+    child.on('close', () => {
+      clearTimeout(late)
+      try { resolve(JSON.parse(out.trim().split('\n').pop())) } catch { resolve({ stdout: out.slice(-300), stderr: err.slice(-500) }) }
+    })
+  })
   await part('a folder\'s, and your changes to it', async () => {
     const day = (d) => new Date(Date.parse('2026-11-02T09:00:00Z') + d * 864e5).toISOString()
 
@@ -469,9 +486,9 @@ try {
     // A folder renamed (meet-zip's rename calls renameFolder after moving its meetings): its Smart
     // Summary across them goes with it, by the new name, its title saying it.
     await api('/meetings/bulk', { ids: [F2, F3], action: 'folder', folder: 'Renamed set' })
-    const r0 = spawnSync(process.execPath, ['--input-type=module', '-e', `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))}); console.log(JSON.stringify(s.renameFolder('Edited set', 'Renamed set'))); process.exit(0)`], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, timeout: 30000 })
+    const r0 = await inNode("return s.renameFolder('Edited set', 'Renamed set')", 30000)
     const rn = await api('/meetings/many/smart?folder=Renamed%20set').catch((e) => e.j)
-    ok(/"moved":true/.test(r0.stdout) && /^# Renamed set: 2 meetings/.test(rn?.markdown || '') && rn.folder === 'Renamed set' && !rn.stale && rn.from.join() === [F2, F3].join(), 'a folder renamed: its Smart Summary across its meetings goes with it, by the new name', { out: r0.stdout.slice(-200), err: r0.stderr.slice(-300), title: rn?.markdown?.split('\n')[0], stale: rn?.stale })
+    ok(r0.moved === true && /^# Renamed set: 2 meetings/.test(rn?.markdown || '') && rn.folder === 'Renamed set' && !rn.stale && rn.from.join() === [F2, F3].join(), 'a folder renamed: its Smart Summary across its meetings goes with it, by the new name', { r0, title: rn?.markdown?.split('\n')[0], stale: rn?.stale })
   })
   await part('Cancel while another waits', async () => {
     // L7(d): a wait for a meeting's Smart Summary another asked for first is stopped by its own
@@ -513,13 +530,6 @@ try {
   })
 
   // ---------- Round 2 of the security review of #517 ----------
-  // In a node of its own (as meet-zip's export calls meetsmart.js), on this kit's data: out (JSON).
-  const inNode = (code, ms = 60000) => {
-    const f = path.join(kit.dir, `run-${Date.now()}.mjs`)
-    fs.writeFileSync(f, `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))})\nlet worst = 0, last = performance.now()\nconst tick = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n }, 20)\nconst out = await (async () => { ${code} })().catch((e) => ({ error: e.message, name: e.name }))\nclearInterval(tick)\nconsole.log(JSON.stringify({ ...out, worst: Math.round(worst) }))\nprocess.exit(0)\n`)
-    const r = spawnSync(process.execPath, [f], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, timeout: ms })
-    try { return JSON.parse(r.stdout.trim().split('\n').pop()) } catch { return { stdout: r.stdout.slice(-300), stderr: r.stderr.slice(-500) } }
-  }
   const healthWhile = async (p) => {
     let worst = 0
     let on = true
@@ -573,10 +583,10 @@ try {
     // made in (meet-zip's export calls combinedDocx).
     const f = await api('/meetings/many/smart?folder=Html%20title')
     await api('/meetings/many/smart', { folder: 'Html title', markdown: `${f.markdown.split('\n')[0]}\n\n## Summary\n${'['.repeat(99_000)}` }, 'PUT')
-    const c = inNode("const r = await s.combinedDocx({ folder: 'Html title' }); return { bytes: r?.data?.length || 0 }")
+    const c = await inNode("const r = await s.combinedDocx({ folder: 'Html title' }); return { bytes: r?.data?.length || 0 }")
     ok(c.bytes > 0 && c.worst < 600, 'one across meetings edited to 99,000 "[": its Word file made without holding the server', c)
     // (Anyone's Markdown read the same way: meet-zip's export, its notes and the rest.)
-    const n = inNode(`const nodes = await s.nodesFile({ kind: 'markdown', md: '# Notes\\n\\n' + '*a'.repeat(49990), title: true }); return { first: nodes[0]?.type, level: nodes[0]?.attrs?.level, count: nodes.length }`)
+    const n = await inNode(`const nodes = await s.nodesFile({ kind: 'markdown', md: '# Notes\\n\\n' + '*a'.repeat(49990), title: true }); return { first: nodes[0]?.type, level: nodes[0]?.attrs?.level, count: nodes.length }`)
     ok(n.first === 'heading' && n.level === 0 && n.worst < 600, "anyone's Markdown (50,000 \"*a\") read into a document in the worker, the node it's asked in carrying on", n)
   })
   await part('a folder renamed onto another', async () => {
@@ -595,7 +605,7 @@ try {
     const b = await api('/meetings/many/smart?folder=Beta')
     await api('/meetings/many/smart', { folder: 'Beta', markdown: `${b.markdown}\n\nBETA-EDIT-MARKER` }, 'PUT')
     await api('/meetings/bulk', { ids: ids.slice(0, 2), action: 'folder', folder: 'Beta' })
-    const r = inNode("return s.renameFolder('Alpha', 'Beta')")
+    const r = await inNode("return s.renameFolder('Alpha', 'Beta')")
     const now = await api('/meetings/many/smart?folder=Beta')
     const all = fs.readdirSync(path.join(kit.data, 'meeting-smart')).map((x) => fs.readFileSync(path.join(kit.data, 'meeting-smart', x), 'utf8')).join('\n')
     ok(/BETA-EDIT-MARKER/.test(now.markdown) && now.stale && /Alpha 1/.test(all), "renamed onto a folder with one of its own you changed: yours stays (out of date now), and the one that came is kept beside it", { r, stale: now.stale, edited: !!now.edited })
@@ -604,7 +614,7 @@ try {
     const P = await meeting('Many shots', { lines: LINES })
     for (let i = 0; i < 60; i++) await pic(P, chartPng(1600, 1000 + i), 'image/png', { kind: 'screen', t: i + 2 })
     // Cancel: stopped at once, between pictures or in the worker.
-    const c = inNode(`const ctl = new AbortController(); setTimeout(() => ctl.abort(), 150); const t = performance.now(); try { await s.transcriptDocx(${JSON.stringify(P)}, { signal: ctl.signal }); return { stopped: false, ms: Math.round(performance.now() - t) } } catch (e) { return { stopped: e.name === 'AbortError', ms: Math.round(performance.now() - t) } }`)
+    const c = await inNode(`const ctl = new AbortController(); setTimeout(() => ctl.abort(), 150); const t = performance.now(); try { await s.transcriptDocx(${JSON.stringify(P)}, { signal: ctl.signal }); return { stopped: false, ms: Math.round(performance.now() - t) } } catch (e) { return { stopped: e.name === 'AbortError', ms: Math.round(performance.now() - t) } }`)
     ok(c.stopped && c.ms < 1000, "a Word file of a transcript with 60 pictures, Cancelled: stopped at once", c)
     if (process.platform === 'win32') return
     const rss = () => Number(spawnSync('ps', ['-o', 'rss=', '-p', String(kit.pid)], { encoding: 'utf8' }).stdout.trim()) * 1024

@@ -226,7 +226,10 @@ try {
       if (again?.name) fs.rmSync(path.join(notes, again.name), { force: true })
       // Show in Finder and Open (BRIDGE_FIX_DRYRUN: what they'd run).
       const r = await api(`/meetings/export/${j0.id}/reveal`, {})
-      ok(r.dry?.includes(file) || r.dry?.some((a) => String(a).endsWith(zipName)), 'Show in Finder shows the zip', r)
+      // (On a Mac the zip itself, picked out in Finder; in Windows' Explorer the same; Linux's
+      // xdg-open can't pick out a file, so the folder the zip is in, opened.)
+      const shows = process.platform === 'darwin' ? ['open', '-R', file] : process.platform === 'win32' ? ['explorer.exe', `/select,"${file}"`] : ['xdg-open', path.dirname(file)]
+      ok(JSON.stringify(r.dry) === JSON.stringify(shows) && (process.platform === 'darwin' || process.platform === 'win32' || path.dirname(file) === notes), process.platform === 'linux' ? 'Show in Finder opens the folder the zip is in' : 'Show in Finder shows the zip', { got: r.dry, shows })
       fs.rmSync(file, { force: true })
     })
 
@@ -415,8 +418,12 @@ try {
       }
       const L = []
       for (let k = 0; k < 16; k++) { const m = await made(`Long meeting ${k + 1}`, 1); fs.appendFileSync(path.join(dirOf(m.id), 'transcript.jsonl'), lines(2000)); L.push(m) }
+      // (Against two of them planned on this computer now, so a slower one is no excuse and no
+      // failure: sixteen read in turns hold the server no longer than two do, all at once, about.)
+      const two = await held(() => api('/meetings/export/plan', { ids: L.slice(0, 2).map((m) => m.id) }))
       const pl = await held(() => api('/meetings/export/plan', { ids: L.map((m) => m.id) }))
-      ok(pl.r.meetings?.length === 16 && pl.most < 200, `planning sixteen long meetings, the server goes on answering (the longest wait ${pl.most} ms)`, { most: pl.most, error: pl.r.error })
+      const most = Math.max(60, 3 * two.most)
+      ok(pl.r.meetings?.length === 16 && pl.most <= most, `planning sixteen long meetings, the server goes on answering (the longest wait ${pl.most} ms; two of them: ${two.most} ms)`, { most: pl.most, two: two.most, limit: most, error: pl.r.error })
       const big = await made('Longest meeting', 1)
       fs.appendFileSync(path.join(dirOf(big.id), 'transcript.jsonl'), lines(20000))
       const pj = await held(async () => ended((await job({ ids: [big.id], format: 'pdf', parts: { summary: false, notes: false, pictures: false, videos: false } })).id, 120000))
