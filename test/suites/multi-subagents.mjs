@@ -4,45 +4,37 @@
 //   - Isolated git worktree execution using a stand-in CLI, built-in quality verification gate
 //     (diff capture + verifyCommand pass/fail), clean patch apply to parent checkout, and discard.
 //   - Stdio MCP server JSON-RPC handshake (initialize + tools/list).
+// No real agent is ever run: the worker is the stand-in Claude Code (stand-ins/claude.cjs), the only
+// program on PATH besides the system's own (as a kit's, harness.mjs), and this process's home and
+// data folder are its own while the server's modules run in it.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
-import { checks, OUT } from '../lib/harness.mjs'
+import { checks, OUT, TEST, IS_WIN, freePort } from '../lib/harness.mjs'
 
 const { ok, done } = checks('multi-subagents')
 const scratch = path.join(OUT, 'kits', `multi-subagents-${process.pid}`)
 fs.rmSync(scratch, { recursive: true, force: true })
-fs.mkdirSync(path.join(scratch, 'data'), { recursive: true })
-fs.mkdirSync(path.join(scratch, 'bin'), { recursive: true })
-fs.mkdirSync(path.join(scratch, 'repo'), { recursive: true })
+for (const d of ['data', 'home', 'bin', 'repo']) fs.mkdirSync(path.join(scratch, d), { recursive: true })
 
-// Point Bridge data & PATH at our isolated scratch dir BEFORE importing server modules.
-const origEnv = { BRIDGE_HOME: process.env.BRIDGE_HOME, BRIDGE_PATH: process.env.BRIDGE_PATH, PATH: process.env.PATH }
+// The stand-in Claude Code as `claude`, run by this Node (a .cmd beside it on Windows).
+const bin = path.join(scratch, 'bin')
+const standIn = path.join(TEST, 'stand-ins', 'claude.cjs')
+if (IS_WIN) fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${standIn}" %*\r\n`)
+else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${standIn}" "$@"\n`, { mode: 0o755 })
+const system = IS_WIN
+  ? [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), process.env.SystemRoot || 'C:\\Windows', ...String(process.env.PATH || '').split(path.delimiter).filter((d) => /[\\/]git[\\/]/i.test(d))]
+  : ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
+
+// Data, home and PATH this suite's own, BEFORE importing server modules.
+const origEnv = { BRIDGE_HOME: process.env.BRIDGE_HOME, BRIDGE_PATH: process.env.BRIDGE_PATH, PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
 process.env.BRIDGE_HOME = path.join(scratch, 'data')
-process.env.BRIDGE_PATH = `${path.join(scratch, 'bin')}${path.delimiter}${process.env.PATH || ''}`
+process.env.HOME = path.join(scratch, 'home')
+if (IS_WIN) process.env.USERPROFILE = process.env.HOME
+process.env.BRIDGE_PATH = [bin, ...system].join(path.delimiter)
 process.env.PATH = process.env.BRIDGE_PATH
-
-// Create a mock `claude` CLI in scratch/bin that edits hello.txt in its cwd and prints Claude JSON.
-const mockClaude = path.join(scratch, 'bin', 'claude')
-fs.writeFileSync(mockClaude, `#!/usr/bin/env node
-import fs from 'node:fs'
-import path from 'node:path'
-const args = process.argv.slice(2);
-const promptIdx = args.indexOf('-p');
-const prompt = promptIdx >= 0 ? args[promptIdx + 1] : '';
-if (prompt.includes('WRITE_GOOD')) {
-  fs.writeFileSync(path.join(process.cwd(), 'hello.txt'), 'hello verified world\\n');
-} else if (prompt.includes('WRITE_BAD')) {
-  fs.writeFileSync(path.join(process.cwd(), 'hello.txt'), 'broken output\\n');
-}
-console.log(JSON.stringify({
-  type: 'result',
-  result: prompt.includes('WRITE_BAD') ? 'Wrote broken output.' : 'Updated hello.txt with verified content.',
-  usage: { input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-  modelUsage: { 'claude-sonnet-4-6': { inputTokens: 120, outputTokens: 45 } },
-}));
-`, { mode: 0o755 })
+// (A port nothing listens on: the MCP server's key file names it, and nothing here calls it.)
+const port = await freePort()
 
 // Create a real local git repository in scratch/repo.
 const repoDir = path.join(scratch, 'repo')
@@ -57,12 +49,13 @@ try {
   const ms = await import('../../server/multisubagent.js')
   const agents = await import('../../server/agents.js')
 
-  // Refresh installed agents cache so our mock claude in scratch/bin is discovered.
-  await agents.installed(true)
+  // Only the stand-in, from this suite's PATH.
+  const found = (await agents.installed()).map((a) => `${a.kind}:${a.path}`)
+  ok(found.length === 1 && found[0] === `claude:${path.join(bin, IS_WIN ? 'claude.cmd' : 'claude')}`, 'the only agent found is the stand-in Claude Code', found)
 
   ms.configure({
     key: () => 'test-secret-token-for-subagents',
-    url: () => 'http://127.0.0.1:7420',
+    url: () => `http://127.0.0.1:${port}`,
     findAgent: async (id) => (id === 'w1:p1' ? { paneId: id, cwd: repoDir, kind: 'agy' } : null),
   })
 
@@ -105,7 +98,7 @@ try {
     kind: 'claude',
     model: 'sonnet',
     role: 'Write verified greeting',
-    prompt: 'WRITE_GOOD update hello.txt',
+    prompt: 'Update the greeting.\nwrite hello.txt: hello verified world',
     mode: 'worktree',
     verifyCommand: 'node -e "const fs=require(\'fs\'); if(!fs.readFileSync(\'hello.txt\',\'utf8\').includes(\'verified\')) process.exit(1)"',
   })
@@ -113,7 +106,7 @@ try {
     'worktree subagent passes verification gate and reports changed files + diff', { status: packet.status, quality: packet.quality })
   ok(fs.readFileSync(path.join(repoDir, 'hello.txt'), 'utf8') === 'initial\n',
     'parent checkout stays untouched until orchestrator reviews and applies patch')
-  ok(packet.usage?.in === 120 && packet.usage?.out === 45 && packet.model === 'claude-sonnet-4-6',
+  ok(packet.usage?.in === 2312 && packet.usage?.out === 150 && packet.usage?.cached === 2000 && packet.model === 'claude-opus-5-5',
     'parses worker CLI token usage and resolved model', { usage: packet.usage, model: packet.model })
 
   const uiList = ms.listForPane('w1:p1')
@@ -128,7 +121,7 @@ try {
   const badPacket = await ms.runSubagent('w1:p1', {
     kind: 'claude',
     role: 'Broken edit check',
-    prompt: 'WRITE_BAD break hello.txt',
+    prompt: 'Break the greeting.\nwrite hello.txt: broken output',
     mode: 'worktree',
     verifyCommand: 'node -e "const fs=require(\'fs\'); if(!fs.readFileSync(\'hello.txt\',\'utf8\').includes(\'verified\')) process.exit(1)"',
   })

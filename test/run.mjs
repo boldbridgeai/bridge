@@ -39,6 +39,10 @@ const SUITES = [
   // Conductor's setup, as it is (server/conductor.js): its files, the OK, setup, Run and archive with
   // stand-in scripts, the variables and ports, refusals, and its worktrees as spaces; and the app's side.
   { name: 'conductor', build: null, minutes: 4, covers: [/^server\/(conductor|worktrees|botenv|index)\.js$/, /^server\/runtime\/spawn\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
+  // Subagents on your other subscriptions (server/multisubagent.js, subagentmcp.js): the lineup, the
+  // per-pane key, each agent's MCP flags, a subtask in a worktree of its own with its check passing and
+  // failing, applied and discarded, with the stand-in Claude Code; and the MCP server's handshake.
+  { name: 'multi-subagents', build: null, covers: [/^server\/(multisubagent|subagentmcp|worktrees|apiauth)\.js$/, /^server\/runtime\/builtin\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'conductor-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/conductor\.js$/, /^src\/components\/(Conductor|Preview|Home|NewAgent|Rail|Console)\.jsx$/, /^src\/components\/conductor\.css$/, /^src\/App\.jsx$/] },
   { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },
   { name: 'meetings-api', build: null, covers: [/^server\/(meetings|meetwork|meetmemory|speech|calendar|doctext|index|pr|chieftasks|worktrees)\.js$/, /^test\/lib\/askers\.mjs$/] },

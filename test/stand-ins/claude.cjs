@@ -70,7 +70,10 @@
 //                                           object: result, usage (12 in, 300 written to the cache,
 //                                           2,000 read from it, 150 out) and modelUsage by model
 //                                           (claude-opus-5-5). Each run is noted in ~/claude-print.log
-//                                           (the folder, how it began, and whether it was asked for JSON)
+//                                           (the folder, how it began, and whether it was asked for JSON).
+//                                           A subagent's task with a line "write <file>: <words>" in it
+//                                           writes those words to that file in the folder it's run in
+//                                           (its worktree, multisubagent.js), as its edit would
 //   claude auth status --json | login | logout
 //                                           the sign-in of the config folder it's run for
 //                                           (CLAUDE_CONFIG_DIR, else ~/.claude): signed in until
@@ -169,6 +172,8 @@ if (args.includes('-p')) {
       modelUsage: { 'claude-opus-5-5': { inputTokens: 12, outputTokens: 150, cacheReadInputTokens: 2000, cacheCreationInputTokens: 300, webSearchRequests: 0, costUSD: 0.0123, contextWindow: 1000000 } } }) + '\n')
   }
   if (limited) { say('You\'ve hit your weekly limit · resets 4am (America/Los_Angeles)', true); process.exit(1) }
+  const write = /^write ([\w.-]+): (.*)$/m.exec(prompt)
+  if (write) { fs.writeFileSync(path.join(process.cwd(), write[1]), `${write[2]}\n`); say(`Wrote ${write[1]}.`); process.exit(0) }
   if (/This meeting is going on now/.test(prompt)) say(JSON.stringify({ items: [{ kind: 'question', text: 'Ask how they measured the savings.', why: 'At 0:02 they said fuel costs fell by a third.' }] }))
   else say('## Summary\n- The stand-in\'s notes of the meeting.')
   process.exit(0)
