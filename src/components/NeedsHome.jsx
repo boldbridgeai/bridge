@@ -773,6 +773,25 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const [read, markRead] = useRead()
   const [adding, setAdding] = useState(null) // Add to Home: {} or { edit: a widget }
   const [cat, setCat] = useState('all') // Top category bar: all, agents, meetings, studio, tools, devices
+  // On a phone each category has a third of the bar. Where a name doesn't fit beside its icon in this
+  // language (Spanish's Herramientas, Japanese's エージェント at 320 px), the bar goes without its
+  // icons and with less padding (.tight), rather than a name running past its third or cut short.
+  // Measured as the bar has it with its icons, so going tight doesn't undo itself.
+  const [catsEl, setCatsEl] = useState(null)
+  const [catsTight, setCatsTight] = useState(false)
+  useEffect(() => {
+    if (!phone || !catsEl) { setCatsTight(false); return undefined }
+    const fit = () => setCatsTight([...catsEl.querySelectorAll('.hm-cat')].some((b) => {
+      const name = b.querySelector(':scope > span')
+      // Its name, the icon (13 px) and the gap beside it, the padding with its icon (6 px a side) and its border.
+      return !!name && name.offsetWidth + 13 + (parseFloat(getComputedStyle(b).columnGap) || 0) + 12 + 2 > b.offsetWidth + 0.5
+    }))
+    fit()
+    document.fonts?.ready.then(fit).catch(() => {})
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null
+    ro?.observe(catsEl)
+    return () => ro?.disconnect()
+  }, [phone, catsEl, cat])
   const [dropOver, setDropOver] = useState(false)
   const [fromApps, setFromApps] = useState(false) // dictation from other apps here (Tidy What I Say's switch)
   const toolsCat = useTools()
@@ -1330,7 +1349,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {data && !arranging && (!cloudOnly || (cat === 'all' && (all.length > 0 || multi || phone))) && (
           <div className="hm-bar">
             {!cloudOnly && (
-              <div className="hm-cats" role="tablist" aria-label={t('Home categories')}>
+              <div ref={setCatsEl} className={`hm-cats${catsTight ? ' tight' : ''}`} role="tablist" aria-label={t('Home categories')}>
                 {HOME_CATS.map((c) => (
                   <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} className={`hm-cat${cat === c.id ? ' on' : ''}`} data-cat={c.id} onClick={() => setCat(c.id)}>
                     <Icon name={c.icon} size={13} />
