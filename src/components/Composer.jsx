@@ -839,7 +839,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     if (it.aside) { setNote(it.aside === 'checking' ? t('Still checking whether this agent can use the screen. Pick Screen again in a moment.') : it.description); return }
     const st = it.screen
     if (!st.ready) {
-      if (await fixScreen(st, id, { note: setNote, restarted: (pane) => { carryDraft(id, pane); setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: pane } })), 1200) } })) screenRow.refresh()
+      if (await fixScreen(st, id, { note: setNote, restarted: (pane) => { carryDraft(id, pane); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: pane, replace: id } })) } })) screenRow.refresh()
       return
     }
     const from = atStart
