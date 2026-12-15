@@ -229,7 +229,8 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], mini = f
             )}
             <footer className="modal-foot">
               <span className="muted small tl-where">{t('On {device}: nothing is sent anywhere.', { device })}</span>
-              <button type="button" className="btn small" onClick={onClose}>{t('Cancel')}</button>
+              {/* (Not while it runs: Stop stops it, Minimize puts it aside; Cancel would stop it unsaid.) */}
+              {!running && <button type="button" className="btn small" onClick={onClose}>{t('Cancel')}</button>}
               <button type="button" className="btn small primary" disabled={!!wrong || state === 'running'} title={wrong || undefined} onClick={run}>{state === 'running' ? t('Working…') : t(tool.name)}</button>
             </footer>
           </>
