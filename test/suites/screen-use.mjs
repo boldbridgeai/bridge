@@ -70,6 +70,8 @@ const LOCAL_MS = 6000
 const LOCAL_WAIT = LOCAL_MS + 600
 // (Past the pause someone at the computer gives what an agent presses: PAUSE_MS, 3 s.)
 const PAUSE_WAIT = 3300
+// (Nobody at Studio this long: an agent's high-risk step waits for an Approve, in this test.)
+const NOBODY_MS = 9000
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 const lines = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 
@@ -222,7 +224,7 @@ try {
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
-      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) }
+      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS), BRIDGE_REMOTE_NOBODY_MS: String(NOBODY_MS), BRIDGE_REMOTE_APPROVE_MS: '20000' }
     },
   })
   kits.push(studio)
@@ -464,7 +466,7 @@ try {
     const c = await T.call('computer', { commands: 'say Looking at the notes\nclick 500,500\ntype hello\npress cmd+a' })
     const got = lines(inputs).slice(n)
     const down = got.find((x) => x.t === 'down')
-    ok(!c.error && /✓ say Looking at the notes\n✓ click 500,500\n✓ type hello → 5 characters\n✓ press cmd\+a/.test(c.text) && !!c.image && /Held: nothing/.test(c.text) && /Ran so far:/.test(c.text) && /Displays: 1\. /.test(c.text), 'computer: each line ✓, a screenshot once the screen settled, and the context header', c.text)
+    ok(!c.error && /✓ say Looking at the notes\n✓ click 500,500\n✓ type hello → 5 characters\n✓ press cmd\+a/.test(c.text) && !!c.image && /Held: nothing/.test(c.text) && /Ran so far:/.test(c.text) && /Displays: \d/.test(c.text) && !/Built-in|Test screen|Portrait/.test(c.text.split('Displays:')[1] || ''), 'computer: each line ✓, a screenshot once the screen settled, and the context header (no display names)', c.text)
     ok(down?.x === 640 && down?.y === 400 && got.some((x) => x.t === 'text' && x.s === 'hello'), 'its click at the middle of the grid is the middle of the screen', down)
     ok((await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'what it says shows on the cards and the badge', (await agentSessions())[0]?.agent)
     const n2 = lines(inputs).length
@@ -495,9 +497,58 @@ try {
     const n5 = lines(inputs).length
     const cov = await T.call('computer', { commands: 'click 500,40' })
     ok(prog.status === 403 && cov.error && /under Bridge AI's own bar with Stop/.test(cov.text) && !lines(inputs).slice(n5).some((x) => x.t === 'down'), 'a click under the badge: refused, nothing pressed (and only the app here says where the badge is)', [prog.status, cov.text])
+    // Every pointer step, not only a click's own point (badge.mjs): a move there, a drag through it.
+    const n6 = lines(inputs).length
+    const mv = await T.call('computer', { commands: 'move 500,40' })
+    const dr = await T.call('computer', { commands: 'move 500,500\nhold left\nmove 500,40\nrelease' })
+    await T.call('screenshot', { screen: 'Test screen' })
+    const px = await T.call('drag', { from_x: 640, from_y: 30, to_x: 1200, to_y: 790 })
+    const got6 = lines(inputs).slice(n6)
+    ok(mv.error && /under Bridge AI's own bar/.test(mv.text) && /✗ move 500,40 → That point is under Bridge AI's own bar/.test(dr.text) && px.error && /under Bridge AI's own bar/.test(px.text) && !got6.some((x) => x.t === 'down' && x.y < 70), 'a move under the badge, a held drag through it, the pixel drag from it: refused, nothing pressed there', [mv.text, dr.text, px.text])
     await appCall('/remote/badge-at', { at: null })
     const free = await T.call('computer', { commands: 'click 500,40' })
     ok(!free.error && /✓ click 500,40/.test(free.text), 'the badge gone: that point is the agent\'s again', free.text)
+    // The pixel key tool through the same gate as a line (M1): a countdown, here an Approve (nobody here lately).
+    const pk = T.call('key', { keys: 'cmd+q' })
+    const cd3 = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd3?.id })
+    const pkr = await pk
+    ok(cd3?.text === 'Press cmd+q' && pkr.error && /cancelled/.test(pkr.text), 'the key tool\'s cmd+q: a countdown first; cancelled, nothing pressed', [cd3, pkr.text])
+    ok((await agentSessions())[0]?.agent?.state === 'working' && (await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'the cards: what it\'s doing always, its own words apart from it', (await agentSessions())[0]?.agent)
+  })
+
+  await part('nobody at Studio: a high-risk step waits for an Approve', async () => {
+    // (No one's own mouse or keyboard at Studio for NOBODY_MS.)
+    await sleep(NOBODY_MS + 500)
+    const n = lines(inputs).length
+    const going = T.call('computer', { commands: 'press cmd+w -- Close the window' })
+    const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await sleep(3500)
+    ok(cd?.needs === 'approve' && !lines(inputs).slice(n).some((x) => x.code === 'KeyW'), 'nobody at Studio lately: it doesn\'t go ahead by itself (no countdown), it waits for an Approve', cd)
+    const prog = await studio.api('/remote/countdown-approve', { id: cd.id }).catch((e) => e)
+    const unseen = await asApp('/remote/countdown-approve', { id: cd.id })
+    ok(prog.status === 403 && unseen.status === 403 && unseen.code === 'agentScreen', 'Approve from a program with the key, or from the window with nobody at Studio (an agent could click it): refused', [prog.status, unseen])
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await sleep(300)
+    const yes = await appCall('/remote/countdown-approve', { id: cd.id })
+    const r = await going
+    ok(yes.ok && !/cancelled/.test(r.text), 'someone at Studio (their own mouse or keyboard) approves it: it goes on', [yes, r.text])
+  })
+
+  await part('secure typing at Studio (a password field): agents wait, and every card says why', async () => {
+    await sleep(PAUSE_WAIT)
+    fs.writeFileSync(`${inputs}.secure`, '')
+    await until(async () => (await agentSessions())[0]?.agent?.paused === 'secure', 3000, 100)
+    const n = lines(inputs).length
+    const c = await T.call('computer', { commands: 'type hunter2' })
+    const ses = (await agentSessions())[0]
+    ok(/Paused: secure typing is on at the computer/.test(c.text) && !lines(inputs).slice(n).some((x) => x.t === 'text') && ses?.agent?.paused === 'secure' && ses.agent.state === 'paused', 'Secure Input on: nothing typed, the agent told why, the cards say it\'s paused for it', [c.text, ses?.agent])
+    const k = await T.call('type', { text: 'hunter2' })
+    ok(k.error && /secure typing is on/.test(k.text), 'the type tool too', k.text)
+    fs.rmSync(`${inputs}.secure`)
+    await until(async () => (await agentSessions())[0]?.agent?.paused !== 'secure', 3000, 100)
+    const ok2 = await T.call('computer', { commands: 'type fine now' })
+    ok(/✓ type fine now/.test(ok2.text), 'off again: it goes on', ok2.text)
   })
 
   // ---------- widening access while an agent has the screen ----------
