@@ -400,6 +400,10 @@ button.ht-n:hover { color: var(--accent); }
 .hm.phone .hm-tools { flex: 1 1 160px; }
 .hm.phone .hm-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; width: 100%; box-sizing: border-box; }
 .hm.phone .hm-cat { min-height: 44px; min-width: 0; padding: 0 6px; font-size: 13px; }
+/* A language whose names don't fit beside their icons in a third of the bar (NeedsHome.jsx's
+   catsTight): the names whole, without the icons and with less padding. */
+.hm.phone .hm-cats.tight .hm-cat { padding: 0 3px; }
+.hm.phone .hm-cats.tight .hm-cat .icon { display: none; }
 
 .hm-cat-view { display: grid; gap: 18px; min-width: 0; }
 .hm-cat-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; min-width: 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }

@@ -972,6 +972,44 @@ export const phoneFaults = (p, ...scopes) => p.evaluate((scopes) => {
   }
   return Object.fromEntries(Object.entries(out).filter(([k, v]) => (k === 'wider' ? v > 1 : v.length)))
 }, scopes)
+// What phoneFaults can't see from outside a control, within scope: words that spill past their own
+// button, tab, choice, link or label (a long word in another language, in a third of a bar), a
+// control past the box it's in (a row of buttons wider than its pane), and one that runs off the
+// screen, with no scroller to bring it back. Each as '"its words" +3px', 'past its box …' or 'off the
+// screen …'; [] when there's nothing.
+export const spills = (p, scope) => p.evaluate((scope) => {
+  const root = document.querySelector(scope)
+  if (!root) return [`no ${scope}`]
+  const out = []
+  const words = (e) => `"${(e.innerText || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`
+  for (const e of root.querySelectorAll('button, [role=tab], [role=radio], a[href], label')) {
+    const r = e.getBoundingClientRect()
+    if (!r.width || getComputedStyle(e).visibility !== 'visible') continue
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    let n, worst = 0
+    while ((n = walk.nextNode())) {
+      if (!n.textContent.trim() || !n.parentElement?.getClientRects().length) continue
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      for (const q of range.getClientRects()) if (q.width) worst = Math.max(worst, q.right - r.right, r.left - q.left)
+    }
+    if (worst > 1) out.push(`${words(e)} +${Math.round(worst)}px`)
+    // (Each box it's in, up to the first that's placed on its own (a menu's, over what opened it); a
+    // box with no size of its own, display: contents or an anchor, holds nothing.)
+    let scrolls = false
+    let placed = false
+    for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) {
+      const c = getComputedStyle(x)
+      if (/(auto|scroll)/.test(c.overflowX)) { scrolls = true; break }
+      if (placed || !root.contains(x)) continue
+      const q = x.getBoundingClientRect()
+      if (q.width >= 1 && (r.right > q.right + 1 || r.left < q.left - 1)) { out.push(`past its box ${words(e)} ${Math.round(r.left)}..${Math.round(r.right)}, its box ${Math.round(q.left)}..${Math.round(q.right)}`); placed = true }
+      if (/^(absolute|fixed)$/.test(c.position)) placed = true
+    }
+    if (!scrolls && (r.right > innerWidth + 1 || r.left < -1)) out.push(`off the screen ${words(e)} ${Math.round(r.left)}..${Math.round(r.right)}`)
+  }
+  return out
+}, scope)
 // A menu or pop-up is solid (not see-through over a coloured sidebar), once it's done fading in.
 // Opaque and fully shown. A menu fades in (.1s), which can start late on a busy machine (a CI Mac
 // running three lanes), so it's given up to 2 s to get there rather than one look at 250 ms.

@@ -12,7 +12,7 @@
 //   a word. An empty tile of two rows is one row, its whole size again while arranging.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, spills, TEST, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('home-phone')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -143,6 +143,29 @@ try {
       await ctx.close()
     })
   }
+
+  // The bar in every language at 320 px (3.28.0's packs): each category's name whole inside its third
+  // of the bar, none past it, off the screen or cut short, each a whole 44 px. Where a name doesn't
+  // fit beside its icon (Spanish's Herramientas, Japanese's エージェント), the bar goes without its
+  // icons; English, which fits, keeps them.
+  await part('every language at 320 px', async () => {
+    const langs = ['en', ...fs.readdirSync(path.join(ROOT, 'src', 'i18n')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))]
+    const bad = {}
+    const icons = {}
+    for (const l of langs) {
+      const { ctx, p } = await page(b, kit.url, { phone: true, store: { 'cc-lang': l } })
+      await p.setViewportSize({ width: 320, height: 700 })
+      await p.waitForSelector('.hm-bar .hm-cat', { timeout: 20000 })
+      await p.evaluate(() => document.fonts.ready)
+      const look = async () => ({ spill: await spills(p, '.hm-cats'), faults: await phoneFaults(p, '.hm-cats'), small: await p.$$eval('.hm-cats .hm-cat', (xs) => xs.map((x) => [x.innerText.trim(), Math.round(x.getBoundingClientRect().height)]).filter(([, h]) => h < 44)) })
+      const seen = (await until(async () => { const x = await look(); return !x.spill.length && !Object.keys(x.faults).length && !x.small.length && x }, 3000, 150)) || await look()
+      if (seen.spill.length || Object.keys(seen.faults).length || seen.small.length) bad[l] = seen
+      icons[l] = await p.$$eval('.hm-cats .hm-cat .icon', (xs) => xs.filter((x) => x.getClientRects().length).length)
+      await ctx.close()
+    }
+    ok(!Object.keys(bad).length, '320 px, in every language: each category\'s name whole in its third of the bar, none past it or cut short, each a whole 44 px', bad)
+    ok(icons.en === 6, '320 px in English: the six keep their icons, as they fit beside them', icons)
+  })
 
   await part('press and hold', async () => {
     const { ctx, p } = await page(b, kit.url, { phone: true })
