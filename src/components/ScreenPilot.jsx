@@ -17,7 +17,7 @@ import { where } from './settings/search.js'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
-  safe: { label: tx('Safe'), desc: tx('Works on its own, and waits for you before anything that can\'t be undone.') },
+  safe: { label: tx('Safe'), desc: tx('Shows you each batch of steps that clicks or types, and waits for your Approve.') },
   drive: { label: tx('Drive'), desc: tx('Works on its own until it\'s done. Your mouse or keyboard pauses it; Esc twice stops it.') },
 }
 const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting: tx('Working'), paused: tx('Paused'), confirm: tx('Waiting for you'), done: tx('Done'), stopped: tx('Stopped'), error: tx('Couldn\'t finish') }
@@ -26,8 +26,12 @@ const STEP_ICON = { executed: 'check', planned: 'dot', failed: 'x', blocked: 'ba
 const SPEAK_KEY = 'cc-pilot-speak'
 const secondsLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 1000))
 
-async function call(base, endpoint, { method = 'GET', body = null } = {}) {
-  const res = await fetch(`${base}/api/screen-pilot${endpoint}`, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
+// hand: a Remote Screen session's proof (another computer's screen, seen here): every ask about a
+// session carries it in its body, as that computer takes nothing else from a device that didn't start it.
+async function call(base, endpoint, { method = 'GET', body = null, hand = null } = {}) {
+  const m = hand && method === 'GET' ? 'POST' : method
+  const b = hand ? { ...(body || {}), hand } : body
+  const res = await fetch(`${base}/api/screen-pilot${endpoint}`, { method: m, headers: b ? { 'content-type': 'application/json' } : undefined, body: b ? JSON.stringify(b) : undefined })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(data?.error || `HTTP ${res.status}`), { code: data?.code })
   return data
@@ -109,15 +113,21 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     setModel((m) => (m === 'demo' && list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : m))
   }).catch(() => setModels([{ id: 'demo', label: 'Demo', via: 'demo' }]))
   useEffect(() => { load() }, [base]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened again while one works: back to it.
+  useEffect(() => {
+    let live = true
+    call(base, '/sessions', { hand }).then((d) => { const s = (d?.sessions || []).find((x) => ACTIVE.has(x.state)); if (live && s) setSession(s) }).catch(() => {})
+    return () => { live = false }
+  }, [base, hand])
 
   // While it works: looked at often (its steps, countdown, state).
   useEffect(() => {
     if (!session?.id || !ACTIVE.has(session.state)) return undefined
     let live = true
-    const tm = setInterval(() => { call(base, `/sessions/${encodeURIComponent(session.id)}`).then((s) => { if (live) setSession(s) }).catch(() => {}) }, 400)
+    const tm = setInterval(() => { call(base, `/sessions/${encodeURIComponent(session.id)}`, { hand }).then((s) => { if (live) setSession(s) }).catch(() => {}) }, 400)
     return () => { live = false; clearInterval(tm) }
-  }, [base, session?.id, session?.state])
-  useEffect(() => { if (!session?.countdown) return undefined; const tm = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(tm) }, [session?.countdown])
+  }, [base, session?.id, session?.state, hand])
+  useEffect(() => { if (!session?.countdown && !session?.pendingConfirm) return undefined; const tm = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(tm) }, [session?.countdown, session?.pendingConfirm])
   useEffect(() => { onOverlaysChange?.({ overlays: session?.overlays || [], drawings: session?.drawings || [] }) }, [session?.overlays, session?.drawings, onOverlaysChange])
   useEffect(() => () => onOverlaysChange?.({ overlays: [], drawings: [] }), [onOverlaysChange])
 
@@ -155,13 +165,14 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     e?.preventDefault?.()
     const text = (said ?? steerText).trim()
     if (!text || !session?.id) return
-    act(async () => { const s = await call(base, `/sessions/${encodeURIComponent(session.id)}/steer`, { method: 'POST', body: { text } }); setSteerText(''); return s })
+    act(async () => { const s = await call(base, `/sessions/${encodeURIComponent(session.id)}/steer`, { method: 'POST', body: { text }, hand }); setSteerText(''); return s })
   }
-  const listening = (on) => { if (session?.id && active) call(base, `/sessions/${encodeURIComponent(session.id)}/listening`, { method: 'POST', body: { on } }).catch(() => {}) }
-  const decide = (approve) => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/confirm`, { method: 'POST', body: { approve } }))
+  const listening = (on) => { if (session?.id && active) call(base, `/sessions/${encodeURIComponent(session.id)}/listening`, { method: 'POST', body: { on }, hand }).catch(() => {}) }
+  const decide = (approve) => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/confirm`, { method: 'POST', body: { approve }, hand }))
+  const approveStep = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/approve-step`, { method: 'POST', body: {}, hand }))
   const cancelStep = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/cancel`, { method: 'POST', body: {} }))
   const stop = (reason = 'stopped') => session?.id && act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/stop`, { method: 'POST', body: { reason } }))
-  const resume = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/resume`, { method: 'POST', body: { ...(hand ? { hand } : {}) } }))
+  const resume = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/resume`, { method: 'POST', body: {}, hand }))
   const fix = async () => { const ok = await fixScreen({ need }, null, { note: setErr, restarted: () => {} }); if (ok) load() }
 
   const st = session?.state || 'idle'
@@ -222,7 +233,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
             <button type="submit" className="btn small" disabled={!steerText.trim()}>{t('Steer')}</button>
           </div>
           <div className="sp-kill-row">
-            <span className="sp-kill-hint">{phone || base ? t('Stop it here, or with Esc twice at the computer.') : t('Esc twice, or ⌃⌥⌘. from any app, stops it.')}</span>
+            <span className="sp-kill-hint">{phone || base ? t('Stop it here, or with Esc twice at the computer.') : session?.stopKey === true ? t('Esc twice, or ⌃⌥⌘. from any app, stops it.') : t('Esc twice, from any app, stops it.')}</span>
             <button type="button" className="btn small danger sp-stop-btn" onClick={() => stop('stopped')}><Icon name="stop" size={12} /> <span>{t('Stop')}</span></button>
           </div>
         </form>
@@ -232,16 +243,22 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
 
       {cd && (
         <div className="sp-confirm sp-count" role="alertdialog" aria-label={t('About to do a step')}>
-          <div className="sp-confirm-head"><Icon name="clock" size={14} /> <b>{t('About to: {step}', { step: cd.text })}</b></div>
-          <p className="sp-confirm-why">{t('It goes ahead in {n} s unless you cancel.', { n: secondsLeft(cd.until) })}</p>
-          <div className="sp-confirm-btns"><button type="button" className="btn small primary" onClick={cancelStep}>{t('Cancel')}</button></div>
+          <div className="sp-confirm-head"><Icon name="clock" size={14} /> <b>{cd.needs === 'approve' ? t('Waiting for your Approve: {step}', { step: cd.text }) : t('About to: {step}', { step: cd.text })}</b></div>
+          {cd.words && <p className="sp-confirm-desc sp-words">“{cd.words}”</p>}
+          <p className="sp-confirm-why">{cd.needs === 'approve' ? t('Nobody has used this computer lately, so it waits for you ({n} s left).', { n: secondsLeft(cd.until) }) : t('It goes ahead in {n} s unless you cancel.', { n: secondsLeft(cd.until) })}</p>
+          <div className="sp-confirm-btns">
+            {cd.needs === 'approve' && <button type="button" className="btn small primary" onClick={approveStep}>{t('Approve')}</button>}
+            <button type="button" className={`btn small${cd.needs === 'approve' ? '' : ' primary'}`} onClick={cancelStep}>{t('Cancel')}</button>
+          </div>
         </div>
       )}
       {st === 'confirm' && session.pendingConfirm && (
         <div className="sp-confirm" role="alertdialog" aria-label={t('Approve this step')}>
-          <div className="sp-confirm-head"><Icon name="alert" size={14} /> <b>{t('Waiting for you')}</b></div>
-          <p className="sp-confirm-desc">{session.pendingConfirm.description}</p>
-          <p className="sp-confirm-why">{session.pendingConfirm.reason}</p>
+          <div className="sp-confirm-head"><Icon name="alert" size={14} /> <b>{session.pendingConfirm.batch ? t('Approve these steps?') : t('Waiting for you')}</b></div>
+          {session.pendingConfirm.batch ? (
+            <ol className="sp-batch">{session.pendingConfirm.batch.map((x, i) => <li key={i} className={x.risk === 'high' ? 'r-high' : undefined}>{x.description}{x.risk === 'high' && <span className="sp-risk r-high">{t('High risk')}</span>}</li>)}</ol>
+          ) : <p className="sp-confirm-desc">{session.pendingConfirm.description}</p>}
+          <p className="sp-confirm-why">{session.pendingConfirm.until ? t('No answer in {n} s is Skip.', { n: secondsLeft(session.pendingConfirm.until) }) : session.pendingConfirm.reason}</p>
           <div className="sp-confirm-btns">
             <button type="button" className="btn small" onClick={() => decide(false)}>{t('Skip')}</button>
             <button type="button" className="btn small primary" onClick={() => decide(true)}>{t('Approve')}</button>
@@ -273,6 +290,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     </aside>
   )
 
-  if (standalone) return <div className="sp-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}>{panel}</div>
+  // (Not closed by a click beside it while it works: only its own ×, and opening it again comes back to it.)
+  if (standalone) return <div className="sp-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget && !active) onClose?.() }}>{panel}</div>
   return panel
 }

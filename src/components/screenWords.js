@@ -38,3 +38,10 @@ export const noWatch = () => t('Nothing is pressed for it: Bridge AI can\'t see 
 export const stateWord = (st) => (st === 'connecting' ? t('Connecting…') : st === 'listening' ? t('Listening') : st === 'paused' ? t('Paused while you use the computer') : st === 'confirm' ? t('Waiting for you') : st === 'done' ? t('Done') : st === 'stopped' ? t('Stopped') : t('Working'))
 // A countdown before a step the person may cancel (remote.js agentCountdown).
 export const aboutTo = (text, n) => t('About to: {step} · {n} s to cancel', { step: plainName(text, 120), n })
+// A high-risk step with nobody at the computer: it waits for an Approve (remote.js agentCountdown).
+export const waitsFor = (text) => t('Waiting for your Approve: {step}', { step: plainName(text, 120) })
+// Secure Input on at the computer (a password field): the agent waits, as Esc twice can't be heard.
+export const secureWord = () => t('Paused: secure typing is on')
+export const secureWhy = () => t('Paused: a password field (secure typing) is on at the computer, so its keys can\'t be heard. It goes on once that\'s done.')
+// What the agent's doing, then its own words quoted: never its words in place of ours.
+export const doingAndSaid = (s) => [s?.agent?.paused === 'secure' ? secureWord() : stateWord(s?.agent?.state), s?.agent?.caption ? `“${plainName(s.agent.caption, 120)}”` : null].filter(Boolean).join(' · ')

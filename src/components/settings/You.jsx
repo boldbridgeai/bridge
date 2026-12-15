@@ -258,7 +258,7 @@ function PilotKey({ app, onSaid }) {
           ))}
         </div>
       </Line>
-      {app.pilotKey && !held && <p className="st-mac-line muted small">{t('While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
+      {app.pilotKey && !held && <p className="st-mac-line muted small">{app.stopKeyOk === false ? t('While it works, Esc twice stops it from any app (another app has ⌃⌥⌘.).') : t('While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.pilotKey) })}</p>}
       {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
     </section>
