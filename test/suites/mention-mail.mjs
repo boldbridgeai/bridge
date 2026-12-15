@@ -76,7 +76,7 @@ try {
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
     const labels = await until(async () => { const x = await p.locator('.mention-menu .slash-item:not(.k-screen) b').allInnerTexts(); return x.some((l) => l.trim() === 'notes.md') && x }, 10000, 100) || []
-    ok(labels[0]?.trim() === 'Meetings' && !labels.some((l) => l.trim() === 'Mail'), 'not a Mac: "@" has Meetings and the files, and no Mail', labels)
+    ok(labels[0]?.trim() === 'launch-checklist.md' && labels.some((l) => l.trim() === 'Meetings') && !labels.some((l) => l.trim() === 'Mail'), 'not a Mac: "@" has folder files first, then Meetings, and no Mail', labels)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
   } else {

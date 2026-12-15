@@ -351,9 +351,9 @@ try {
     await abox.focus()
     await abox.pressSequentially('@acme', { delay: 30 })
     r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.some((y) => y.label === 'acme-brief.md'))
-    ok(meetingsIn(r).join() === ACME.join() && !r.some((x) => x.kind === 'jump') && r.slice(4).every((x) => x.kind === 'file'), '@acme: all four meetings with it, the newest first and the first one held too, then the files', r.map((x) => `${x.kind}:${x.label}`))
-    await ap.keyboard.press('ArrowDown')
-    await ap.keyboard.press('ArrowUp')
+    const fileCount = r.filter((x) => x.kind === 'file').length
+    ok(r[0]?.kind === 'file' && meetingsIn(r).join() === ACME.join() && !r.some((x) => x.kind === 'jump') && r.slice(0, fileCount).every((x) => x.kind === 'file'), '@acme: matching folder files first, then all four meetings (newest first and the first one held too)', r.map((x) => `${x.kind}:${x.label}`))
+    for (let i = 0; i < fileCount; i++) await ap.keyboard.press('ArrowDown')
     for (let i = 0; i < 4; i++) { await ap.keyboard.press('Space'); await ap.keyboard.press('ArrowDown') }
     r = await asettle((x) => x.filter((y) => y.ticked).length === 4)
     ok(r.filter((x) => x.ticked).map((x) => x.label).join() === ACME.join() && await amenu.locator('.slash-add').innerText() === 'Add 4 meetings', 'each ticked, Add 4 meetings', [r.map((x) => `${x.label}:${x.ticked}`), await amenu.locator('.slash-add').innerText().catch(() => '')])
