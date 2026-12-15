@@ -283,6 +283,13 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
   }, [openId, collapsed, items.length, !!approval, asks.length])
+  // (While a card asks you something, the chat's own empty-state words give way to it: styles.css.)
+  const asking = asks.length > 0
+  useEffect(() => {
+    const body = trayRef.current?.closest('.console')?.querySelector('.console-body')
+    body?.classList.toggle('sa-asking', asking)
+    return () => body?.classList.remove('sa-asking')
+  }, [asking, !!trayRef.current])
 
   if (!items.length && !approval) return null
   const isActive = (i) => i.status === 'running' || i.status === 'waiting'

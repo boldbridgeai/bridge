@@ -4198,8 +4198,10 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .sa-qbadge:not(.ok):not(.bad) { background: var(--pane-3); color: var(--ink-2); }
 .sa-qbadge { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .sa-name > .agent-mark, .sa-name > .pv-tile { margin-right: 6px; vertical-align: -3px; }
-/* (With a tall tray over an empty chat, what the chat says gives way rather than drawing over it.) */
+/* (With a tall tray over an empty chat, what the chat says gives way rather than drawing over it;
+   and while a subagent's card asks you something, it's that card that says what to do.) */
 .chat-empty:not(.firstrun-wrap) { min-height: 0; overflow: hidden; }
+.console-body.sa-asking .chat-empty:not(.firstrun-wrap) { display: none; }
 .home-chip.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--ink); background: var(--pane-2); }
 .na-subagents-toggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .na-subagents-toggle:hover { border-color: var(--line-2); }

@@ -200,6 +200,7 @@ try {
         await ask.waitFor({ timeout: 20000 })
         const whole = await ask.locator('.sa-ask-cmd').evaluate((e) => ({ text: e.textContent, clipped: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, h: e.clientHeight }))
         ok(whole.text === LONG && !whole.clipped && whole.h > 120, `${w} px ${mode}: the card shows a long check whole, nothing cut off or scrolled away`, whole)
+        ok(!(await p.locator('.chat-empty').isVisible().catch(() => false)), `${w} px ${mode}: nothing of the empty chat drawn over the tray while it asks`)
         let tiny = await small(p, '.sa-ask')
         ok(!tiny.length, `${w} px ${mode}: the card's buttons are a whole 44 px`, tiny)
         await snap(p, `subagents-ok-card-${mode}-${w}`)
