@@ -7,11 +7,13 @@ import { exportAndSay } from './exporting.js'
 import ShareMeeting from './share.jsx'
 import { canShareOut } from '../../share/out.js'
 import { MergePick } from './merge.jsx'
+import ExportDialog from './exportall.jsx'
 import { t } from '../../i18n/index.js'
 
 // What can be done to a meeting from a list (right-click a meeting in the sidebar or on the
-// Meetings page), the same as its own ⋯ menu: save it (as Markdown, or as one file to share, Word or
-// PDF: exporting.js), fix a word, transcribe it again, merge it with another (merge.jsx), put it in a
+// Meetings page), the same as its own ⋯ menu: Export… (exportall.jsx: it, or the meetings selected
+// with it, as a zip with everything or one document), save it (as Markdown, or as one file to share,
+// Word or PDF: exporting.js), fix a word, transcribe it again, merge it with another (merge.jsx), put it in a
 // folder, archive it, delete it.
 // Deleting asks first, and offers the archive instead.
 
@@ -93,8 +95,9 @@ export function ConfirmDelete({ items, onClose, onDone }) {
 }
 
 // Put meetings in a folder: one already in use, or a new one. None: back to the list by day.
-export function FolderPick({ items, folders, onClose, onDone }) {
-  const [name, setName] = useState('')
+// fresh: New folder from these (the bar's ⋯), its name only (name: a series' own, to start with).
+export function FolderPick({ items, folders, onClose, onDone, fresh = false, name: start = '' }) {
+  const [name, setName] = useState(start)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const now = items.length === 1 ? items[0].folder || null : null
@@ -109,9 +112,9 @@ export function FolderPick({ items, folders, onClose, onDone }) {
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   return (
-    <Dialog title={items.length === 1 ? t('Move to a folder') : t('Move {n} meetings to a folder', { n: items.length })} onClose={onClose}>
+    <Dialog title={fresh ? (items.length === 1 ? t('New folder') : t('New folder from {n} meetings', { n: items.length })) : items.length === 1 ? t('Move to a folder') : t('Move {n} meetings to a folder', { n: items.length })} onClose={onClose}>
       <div className="mt-fix mt-folders">
-        {folders.length > 0 && (
+        {!fresh && folders.length > 0 && (
           <div className="mt-folder-list" role="list">
             {folders.map((f) => (
               <button key={f} type="button" role="listitem" className={`mt-folder-opt${f === now ? ' on' : ''}`} disabled={busy || f === now} onClick={() => go(f)}>
@@ -121,15 +124,41 @@ export function FolderPick({ items, folders, onClose, onDone }) {
           </div>
         )}
         <form className="mt-folder-new" onSubmit={(e) => { e.preventDefault(); if (name.trim()) go(name.trim()) }}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={folders.length ? t('Or a new folder') : t('A name for the folder')} aria-label={t('New folder')} autoFocus maxLength={60} />
-          <button type="submit" className="btn small primary" disabled={busy || !name.trim()}>{t('Move')}</button>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={folders.length && !fresh ? t('Or a new folder') : t('A name for the folder')} aria-label={t('New folder')} autoFocus maxLength={60} onFocus={(e) => e.target.select()} />
+          <button type="submit" className="btn small primary" disabled={busy || !name.trim()}>{fresh ? t('Make the folder') : t('Move')}</button>
         </form>
         {err && <p className="error-text small">{err}</p>}
         <div className="mt-dialog-acts">
-          {items.some((x) => x.folder) && <button type="button" className="ghost-btn" disabled={busy} onClick={() => go(null)}>{now ? t('Remove from "{folder}"', { folder: now }) : t('Remove from its folder')}</button>}
+          {!fresh && items.some((x) => x.folder) && <button type="button" className="ghost-btn" disabled={busy} onClick={() => go(null)}>{now ? t('Remove from "{folder}"', { folder: now }) : t('Remove from its folder')}</button>}
           <button type="button" className="ghost-btn" onClick={onClose}>{t('Cancel')}</button>
         </div>
       </div>
+    </Dialog>
+  )
+}
+
+// A folder renamed: every meeting in it, archived ones too (meetings.js renameFolder). onDone(name).
+export function FolderRename({ folder, onClose, onDone }) {
+  const [name, setName] = useState(folder)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const go = async (e) => {
+    e.preventDefault()
+    const to = name.trim()
+    if (!to || to === folder) { onClose(); return }
+    setBusy(true); setErr(null)
+    try { await api('/meetings/folders/rename', { method: 'POST', body: { from: folder, to } }); refetch('/meetings'); onDone?.(to); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  return (
+    <Dialog title={t('Rename "{folder}"', { folder })} onClose={onClose}>
+      <form className="mt-fix mt-folders" onSubmit={go}>
+        <input value={name} onChange={(e) => setName(e.target.value)} aria-label={t('Folder name')} autoFocus maxLength={60} onFocus={(e) => e.target.select()} />
+        {err && <p className="error-text small" role="alert">{err}</p>}
+        <div className="mt-dialog-acts">
+          <button type="button" className="ghost-btn" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn small primary" disabled={busy || !name.trim()}>{t('Rename')}</button>
+        </div>
+      </form>
     </Dialog>
   )
 }
@@ -149,12 +178,17 @@ export function useMeetingMenu({ list, onOpen, onGone, selection = null }) {
   const id = (m) => encodeURIComponent(m.id)
   // The combined meeting one is part of, while it's in the list.
   const wholeOf = (m) => (m.partOf ? (list || []).find((x) => x.id === m.partOf && x.parts?.includes(m.id)) : null)
+  // Export…: the ones selected, when it's one of them, else it.
+  const withSel = (m) => (selection?.sel.has(m.id) && selection.sel.size > 1 ? [...selection.sel].map((id) => (list || []).find((x) => x.id === id)).filter(Boolean) : [m])
   const items = (m) => [
     { icon: 'doc', label: t('Open'), run: () => onOpen(m.id) },
     selection && (selection.sel.has(m.id) ? { icon: 'x', label: t('Deselect'), run: () => selection.toggle(m.id) } : { icon: 'check', label: t('Select'), title: t('Select it, then others, to export them together or send them to Chief of Staff'), run: () => selection.add(m.id) }),
     wholeOf(m) && { icon: 'layers', label: t('Open "{title}", which it\'s part of', { title: wholeOf(m).title }), run: () => onOpen(m.partOf) },
     // Share, on a phone: its notes, sound or video to the phone's share sheet (share.jsx).
     canShareOut() && { icon: 'export', label: t('Share…'), run: () => setDialog({ kind: 'share', items: [m] }) },
+    withSel(m).length > 1
+      ? { icon: 'export', label: t('Export {n} selected…', { n: withSel(m).length }), run: () => setDialog({ kind: 'export', items: withSel(m) }) }
+      : { icon: 'export', label: t('Export…'), title: t('Its summary, transcript, notes, pictures and video, as a zip or one document'), run: () => setDialog({ kind: 'export', items: [m] }) },
     { icon: 'download', label: t('Save as Markdown'), run: () => run(async () => { const r = await api(`/meetings/${id(m)}/save`, { method: 'POST' }); refetch('/meetings'); say(t('Saved to {file}', { file: tilde(r.file) })) }) },
     { icon: 'doc', label: t('Save as Word (.docx)'), title: t('One file with its pictures in it, to share'), run: () => exportAndSay(m, 'docx', (x) => say(x.text, x.error, x)) },
     { icon: 'file', label: t('Save as PDF'), title: t('One file with its pictures in it, to share'), run: () => exportAndSay(m, 'pdf', (x) => say(x.text, x.error, x)) },
@@ -180,6 +214,7 @@ export function useMeetingMenu({ list, onOpen, onGone, selection = null }) {
   const node = (
     <>
       {menu && <Menu x={menu.x} y={menu.y} items={items(menu.m)} onClose={close} />}
+      {dialog?.kind === 'export' && <ExportDialog items={dialog.items} onClose={shut} />}
       {dialog?.kind === 'share' && <ShareMeeting id={dialog.items[0].id} title={dialog.items[0].title} onClose={shut} />}
       {dialog?.kind === 'fix' && <FixWord id={dialog.items[0].id} onClose={shut} onDone={(text) => { say(text); refetch('/meetings') }} />}
       {dialog?.kind === 'again' && <TranscribeAgain ids={dialog.items.map((x) => x.id)} onClose={shut} onDone={say} />}

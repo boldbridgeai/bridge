@@ -123,31 +123,35 @@ export async function makeSmartExport(id, s, format, { title, date } = {}) {
 }
 const fileName = (s) => String(s || 'Meeting').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Meeting'
 
-// Several meetings as one document (meetings.js exportMany; several.jsx asks for it): its title and
+// Several meetings as one document (meetings.js exportMany; exportall.jsx asks for it): its title and
 // contents, each linked to where its meeting starts; then their Smart Summary across them when
 // there's one kept for them and up to date (meetsmart.js); then each meeting in the order they
 // happened, on a page of its own, as its own export has it. Made, here, and kept nowhere yet, as
 // makeExport's. onProgress({ done, total, step }): 'reading' (asking the computer), 'meeting' (done
 // of total made, with their pictures), 'writing' (the file itself); signal stops it at once while
 // the computer's answer is on its way, else between meetings. smart: false leaves the summary across
-// them out.
+// them out. dialog: { folder, parts } from the export dialog: the parts ticked, each one's Smart
+// Summary, and its own top (server meetexport.js oneDocument: the combined summary when it's ticked,
+// else the title and contents), named by its topic; one meeting alone is itself, with nothing over
+// it (single).
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
-export async function makeExportMany(ids, format, { onProgress, signal, smart = true } = {}) {
+export async function makeExportMany(ids, format, { onProgress, signal, smart = true, dialog = null } = {}) {
   const say = (done, step, total = ids.length) => onProgress?.({ done, total, step })
   say(0, 'reading')
-  const x = await api('/meetings/many/export', { method: 'POST', body: { ids }, signal })
-  const across = smart ? await api(`/meetings/many/smart?ids=${idsQuery(x.meetings.map((m) => m.id))}`, { signal }).catch(() => null) : null
+  const x = await api('/meetings/many/export', { method: 'POST', body: { ids, ...(dialog ? { dialog: true, ...dialog } : {}) }, signal })
+  const across = smart && !dialog ? await api(`/meetings/many/smart?ids=${idsQuery(x.meetings.map((m) => m.id))}`, { signal }).catch(() => null) : null
   const total = x.meetings.length
   const { fromMarkdown, contentsNodes, smartNodes } = await shared()
   const when = (m) => m.when || m.date || ''
   const fresh = !!(across?.markdown && !across.stale)
-  const doc = fresh ? smartNodes({ markdown: across.markdown, pics: [] })
-    : [...fromMarkdown(`# ${x.title.replace(/^#+\s*/, '')}`, { title: true }), ...contentsNodes(x.meetings.map((m, i) => ({ anchor: `m${i + 1}`, title: m.title, when: when(m) })))]
+  const doc = dialog ? (x.single ? [] : smartNodes({ markdown: x.markdown, pics: [] }))
+    : fresh ? smartNodes({ markdown: across.markdown, pics: [] })
+      : [...fromMarkdown(`# ${x.title.replace(/^#+\s*/, '')}`, { title: true }), ...contentsNodes(x.meetings.map((m, i) => ({ anchor: `m${i + 1}`, title: m.title, when: when(m) })))]
   let lost = 0
   for (const [i, r] of x.meetings.entries()) {
     if (signal?.aborted) throw stopped()
     say(i, 'meeting', total)
-    const one = await docOf(r.id, r, { shift: 1, newPage: true, anchor: `m${i + 1}` })
+    const one = await docOf(r.id, r, x.single ? {} : { shift: 1, newPage: true, anchor: `m${i + 1}` })
     doc.push(...one.nodes)
     lost += one.lost
   }
@@ -167,9 +171,11 @@ export async function makeSmartManyExport(v, format) {
   return { data, name: `${fileName(title)} Smart Summary.${format}`, type: TYPES[format], lost: 0, pictured }
 }
 const idsQuery = (ids) => ids.map(encodeURIComponent).join(',')
-// Kept on the computer, in the notes folder: { file }, and url, where a phone takes it from.
-export async function keepExportMany(ids, format, data) {
-  const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&ids=${idsQuery(ids)}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
+// Kept on the computer, in the notes folder: { file }, and url, where a phone takes it from. dialog:
+// as makeExportMany's (named by its folder or topic, never over a file that's there).
+export async function keepExportMany(ids, format, data, { dialog = null } = {}) {
+  const more = dialog ? `&dialog=1${dialog.folder ? `&folder=${encodeURIComponent(dialog.folder)}` : ''}` : ''
+  const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&ids=${idsQuery(ids)}${more}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true })
   return { file: out.file, url: apiUrl(`/meetings/many/kept/${format}`) }

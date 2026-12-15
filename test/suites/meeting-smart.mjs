@@ -20,7 +20,7 @@
 //   no ids), kept and said; Write again asks before replacing your changes; Save as Word and PDF
 //   beside the note. On a phone it fits, and Write again works from there. At the model's limit it
 //   says why, offers another model, and saves the summary as it is as Word meanwhile. Several
-//   selected › ⋯ › Smart Summary…, and a folder's, each its document and Save as Word.
+//   selected › ⋯ › Combined summary…, and a folder's (its row's Combined summary), each its document and Save as Word.
 //   From the security review of #517: by Meeting notes' setting, never a meeting's own pick; an edit
 //   made to trip the picture pattern kept in moments (the server answering meanwhile), 400,000
 //   characters refused; no remote picture kept (HTML or by reference); one across a folder kept with
@@ -40,7 +40,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
 import { marked } from 'marked'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { startKit, startModel, checks, until, browser, page, shot, listening, phoneFaults, noServiceWorker, sleep, ROOT } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { problems as wordProblems, pictures as wordPictures } from '../lib/docxcheck.mjs'
@@ -246,6 +246,33 @@ try {
     await p.locator('.sm-ask .ghost-btn').click()
     ok(!(await p.locator('.sm-ask').count()) && (await api(`/meetings/${U}/smart`)).edited, 'Keep my changes: nothing written over')
 
+    // HTML typed in: kept as words (escaped, drawn as text, never loaded), and in Edit as you typed
+    // it; saved again unchanged, the same, never escaped twice.
+    const away = []
+    await p.route('https://attacker.example/**', (r) => { away.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }) })
+    const mine = 'Typed by me: <b>bold</b> & a < b, then <img src="https://attacker.example/x.png"> too.'
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const before = await box.inputValue()
+    await box.fill(`${before}\n\n${mine}`)
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-doc :text("Typed by me")', { timeout: 10000 })
+    const once = (await api(`/meetings/${U}/smart`)).markdown
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const shown = await box.inputValue()
+    ok(shown.includes(mine) && !/&lt;|&amp;/.test(shown), 'Edit: HTML you typed shows as you typed it, not as &lt;', shown.slice(shown.indexOf('Typed by me') - 5, shown.indexOf('Typed by me') + 120))
+    await p.locator('.sm-edit .btn.primary').click()
+    await p.waitForSelector('.sm-edit', { state: 'detached', timeout: 10000 })
+    const twice = await until(async () => { const v = (await api(`/meetings/${U}/smart`)).markdown; return v === once && v }, 5000, 100)
+    await p.locator('.sm-view .mt-tool', { hasText: 'Edit' }).click()
+    const again = await box.inputValue()
+    ok(/&lt;b>bold&lt;\/b>/.test(once) && !/&amp;lt;/.test(once) && twice === once && again === shown, 'opened and saved again unchanged: the same text, never escaped twice', { once: once.slice(once.indexOf('Typed by me'), once.indexOf('Typed by me') + 140), same: twice === once, reopened: again === shown })
+    await p.locator('.sm-edit button', { hasText: 'Cancel' }).click()
+    await sleep(500)
+    const drawn = await p.locator('.sm-doc').innerText()
+    const made = await p.locator('.sm-doc').evaluate((d) => [...d.querySelectorAll('b, strong, img')].filter((e) => e.textContent === 'bold' || /attacker/.test(e.getAttribute('src') || '')).length)
+    ok(drawn.includes('<b>bold</b>') && !made && !away.length, 'and drawn as the words you typed: no HTML made of them, no picture fetched', { away, made })
+    await p.unroute('https://attacker.example/**')
+
     // Save as Word and PDF, beside the note.
     for (const f of ['docx', 'pdf']) {
       await p.locator(`.sm-view [data-format="${f}"]`).click()
@@ -318,7 +345,7 @@ try {
     await home.locator('.mt-pickbar .mt-select').click()
     for (const title of ['Workshop day 1', 'Workshop day 2', 'Workshop day 3']) await home.locator('.mt-row', { hasText: title }).first().locator('.mt-pick').check()
     await home.locator('.mt-bulk-more').click()
-    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Smart Summary…' }).click()
+    await p.locator('.ctx-menu.mt-bulk-menu button', { hasText: 'Combined summary…' }).click()
     await p.waitForSelector('.sm-many .sm-doc', { timeout: 10000 })
     ok((await p.locator('.mt-dialog header b').innerText()) === 'Combined summary of 3 meetings', 'its title: Combined summary of 3 meetings')
     // Out of date since a line was said in the third: written again, from the one meeting's own.
@@ -336,20 +363,24 @@ try {
     await p.locator('.sm-many').locator('..').locator('header .ghost-btn').click()
     // Export… of the same three: their Smart Summary across them at the top, its contents linked to
     // where each meeting starts, then each meeting on a page of its own.
+    // (The export dialog, meetings-export-zip's: One document, as Word, named by the series and its dates.)
     await home.locator('.mt-bulk-export').click()
-    await p.locator('.mt-many button[data-format="docx"]').click()
+    await p.locator('.mt-x .mt-x-parts').waitFor({ timeout: 15000 })
+    await p.locator('.mt-x button[data-pkg="doc"]').click()
+    await p.locator('.mt-x button[data-format="docx"]').click()
+    await p.locator('.mt-x .mt-x-go').click()
     const ex = await until(async () => { const x = await p.locator('.mt-many-said').innerText().catch(() => ''); return /Saved to .+\.docx/.test(x) && x }, 60000, 200)
-    const exFile = path.join(kit.home, 'Meeting notes', 'Meetings 2026-12-07 to 2026-12-09 (3).docx')
+    const exFile = path.join(kit.home, 'Meeting notes', 'Workshop (7–9 Dec 2026).docx')
     if (ex && fs.existsSync(exFile)) {
       const xml = await (await JSZip.loadAsync(fs.readFileSync(exFile))).file('word/document.xml').async('string')
       const words = docText(xml)
       const at = ['3 meetings, 7 to 9 December 2026', 'Contents', 'Themes', 'Decision', 'Workshop day 1\n', 'Workshop day 2\n', 'Workshop day 3\n'].map((w) => words.indexOf(w))
       ok(at.every((i, k) => i >= 0 && (k === 0 || i > at[k - 1])) && /<w:hyperlink [^>]*w:anchor="m1"/.test(xml) && /<w:bookmarkStart [^>]*w:name="m1"/.test(xml) && (xml.match(/<w:pageBreakBefore\/>/g) || []).length === 3, 'Export… of them: their Smart Summary at the top, its contents linked to each meeting, each on a page of its own', at)
     } else ok(false, 'Export… of them as Word', ex)
-    await p.locator('.mt-many').locator('..').locator('header .ghost-btn').click()
+    await p.locator('.mt-x').locator('..').locator('header .ghost-btn').click()
     await home.locator('.mt-bulk-x').click()
     await home.locator('.mt-places [role="tab"]', { hasText: 'Workshop' }).click()
-    await home.locator('.mt-folder-smart .btn').click()
+    await home.locator('.mt-folder-row .mt-folder-combined').click()
     await p.waitForSelector('.sm-many .sm-doc h1', { timeout: 20000 })
     ok(/^Workshop: 2 meetings/.test(await p.locator('.sm-many .sm-doc h1').innerText()) && (await p.locator('.mt-dialog header b').innerText()) === 'Combined summary of Workshop', "a folder's: Combined summary of the folder, across its meetings")
     await shot(p, `${tag}smart-folder`)
@@ -404,6 +435,23 @@ try {
     const e1 = await api(`/meetings/${H}/smart`, { markdown: `## Hi\n\nWords stay.${evil}` }, 'PUT')
     ok(!loads(e1.markdown).length && /ref/.test(e1.markdown), "a meeting's Smart Summary keeps no remote picture: no HTML, no picture by reference (its words stay)", loads(e1.markdown))
   })
+  // In a node of its own (as meet-zip's export calls meetsmart.js), on this kit's data: out (JSON).
+  // (Run beside this test, never holding it: a test held for seconds, as spawnSync holds it, finds
+  // its kept connection to the server closed under it, and its next request fails, "fetch failed".)
+  const inNode = (code, ms = 60000) => new Promise((resolve) => {
+    const f = path.join(kit.dir, `run-${Date.now()}.mjs`)
+    fs.writeFileSync(f, `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))})\nlet worst = 0, last = performance.now()\nconst tick = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n }, 20)\nconst out = await (async () => { ${code} })().catch((e) => ({ error: e.message, name: e.name }))\nclearInterval(tick)\nconsole.log(JSON.stringify({ ...out, worst: Math.round(worst) }))\nprocess.exit(0)\n`)
+    const child = spawn(process.execPath, [f], { env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => { out += d })
+    child.stderr.on('data', (d) => { err += d })
+    const late = setTimeout(() => child.kill(), ms)
+    child.on('close', () => {
+      clearTimeout(late)
+      try { resolve(JSON.parse(out.trim().split('\n').pop())) } catch { resolve({ stdout: out.slice(-300), stderr: err.slice(-500) }) }
+    })
+  })
   await part('a folder\'s, and your changes to it', async () => {
     const day = (d) => new Date(Date.parse('2026-11-02T09:00:00Z') + d * 864e5).toISOString()
 
@@ -438,9 +486,9 @@ try {
     // A folder renamed (meet-zip's rename calls renameFolder after moving its meetings): its Smart
     // Summary across them goes with it, by the new name, its title saying it.
     await api('/meetings/bulk', { ids: [F2, F3], action: 'folder', folder: 'Renamed set' })
-    const r0 = spawnSync(process.execPath, ['--input-type=module', '-e', `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))}); console.log(JSON.stringify(s.renameFolder('Edited set', 'Renamed set'))); process.exit(0)`], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, timeout: 30000 })
+    const r0 = await inNode("return s.renameFolder('Edited set', 'Renamed set')", 30000)
     const rn = await api('/meetings/many/smart?folder=Renamed%20set').catch((e) => e.j)
-    ok(/"moved":true/.test(r0.stdout) && /^# Renamed set: 2 meetings/.test(rn?.markdown || '') && rn.folder === 'Renamed set' && !rn.stale && rn.from.join() === [F2, F3].join(), 'a folder renamed: its Smart Summary across its meetings goes with it, by the new name', { out: r0.stdout.slice(-200), err: r0.stderr.slice(-300), title: rn?.markdown?.split('\n')[0], stale: rn?.stale })
+    ok(r0.moved === true && /^# Renamed set: 2 meetings/.test(rn?.markdown || '') && rn.folder === 'Renamed set' && !rn.stale && rn.from.join() === [F2, F3].join(), 'a folder renamed: its Smart Summary across its meetings goes with it, by the new name', { r0, title: rn?.markdown?.split('\n')[0], stale: rn?.stale })
   })
   await part('Cancel while another waits', async () => {
     // L7(d): a wait for a meeting's Smart Summary another asked for first is stopped by its own
@@ -482,13 +530,6 @@ try {
   })
 
   // ---------- Round 2 of the security review of #517 ----------
-  // In a node of its own (as meet-zip's export calls meetsmart.js), on this kit's data: out (JSON).
-  const inNode = (code, ms = 60000) => {
-    const f = path.join(kit.dir, `run-${Date.now()}.mjs`)
-    fs.writeFileSync(f, `const s = await import(${JSON.stringify(path.join(ROOT, 'server', 'meetsmart.js'))})\nlet worst = 0, last = performance.now()\nconst tick = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last); last = n }, 20)\nconst out = await (async () => { ${code} })().catch((e) => ({ error: e.message, name: e.name }))\nclearInterval(tick)\nconsole.log(JSON.stringify({ ...out, worst: Math.round(worst) }))\nprocess.exit(0)\n`)
-    const r = spawnSync(process.execPath, [f], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data, HOME: kit.home }, timeout: ms })
-    try { return JSON.parse(r.stdout.trim().split('\n').pop()) } catch { return { stdout: r.stdout.slice(-300), stderr: r.stderr.slice(-500) } }
-  }
   const healthWhile = async (p) => {
     let worst = 0
     let on = true
@@ -542,10 +583,10 @@ try {
     // made in (meet-zip's export calls combinedDocx).
     const f = await api('/meetings/many/smart?folder=Html%20title')
     await api('/meetings/many/smart', { folder: 'Html title', markdown: `${f.markdown.split('\n')[0]}\n\n## Summary\n${'['.repeat(99_000)}` }, 'PUT')
-    const c = inNode("const r = await s.combinedDocx({ folder: 'Html title' }); return { bytes: r?.data?.length || 0 }")
+    const c = await inNode("const r = await s.combinedDocx({ folder: 'Html title' }); return { bytes: r?.data?.length || 0 }")
     ok(c.bytes > 0 && c.worst < 600, 'one across meetings edited to 99,000 "[": its Word file made without holding the server', c)
     // (Anyone's Markdown read the same way: meet-zip's export, its notes and the rest.)
-    const n = inNode(`const nodes = await s.nodesFile({ kind: 'markdown', md: '# Notes\\n\\n' + '*a'.repeat(49990), title: true }); return { first: nodes[0]?.type, level: nodes[0]?.attrs?.level, count: nodes.length }`)
+    const n = await inNode(`const nodes = await s.nodesFile({ kind: 'markdown', md: '# Notes\\n\\n' + '*a'.repeat(49990), title: true }); return { first: nodes[0]?.type, level: nodes[0]?.attrs?.level, count: nodes.length }`)
     ok(n.first === 'heading' && n.level === 0 && n.worst < 600, "anyone's Markdown (50,000 \"*a\") read into a document in the worker, the node it's asked in carrying on", n)
   })
   await part('a folder renamed onto another', async () => {
@@ -564,7 +605,7 @@ try {
     const b = await api('/meetings/many/smart?folder=Beta')
     await api('/meetings/many/smart', { folder: 'Beta', markdown: `${b.markdown}\n\nBETA-EDIT-MARKER` }, 'PUT')
     await api('/meetings/bulk', { ids: ids.slice(0, 2), action: 'folder', folder: 'Beta' })
-    const r = inNode("return s.renameFolder('Alpha', 'Beta')")
+    const r = await inNode("return s.renameFolder('Alpha', 'Beta')")
     const now = await api('/meetings/many/smart?folder=Beta')
     const all = fs.readdirSync(path.join(kit.data, 'meeting-smart')).map((x) => fs.readFileSync(path.join(kit.data, 'meeting-smart', x), 'utf8')).join('\n')
     ok(/BETA-EDIT-MARKER/.test(now.markdown) && now.stale && /Alpha 1/.test(all), "renamed onto a folder with one of its own you changed: yours stays (out of date now), and the one that came is kept beside it", { r, stale: now.stale, edited: !!now.edited })
@@ -573,7 +614,7 @@ try {
     const P = await meeting('Many shots', { lines: LINES })
     for (let i = 0; i < 60; i++) await pic(P, chartPng(1600, 1000 + i), 'image/png', { kind: 'screen', t: i + 2 })
     // Cancel: stopped at once, between pictures or in the worker.
-    const c = inNode(`const ctl = new AbortController(); setTimeout(() => ctl.abort(), 150); const t = performance.now(); try { await s.transcriptDocx(${JSON.stringify(P)}, { signal: ctl.signal }); return { stopped: false, ms: Math.round(performance.now() - t) } } catch (e) { return { stopped: e.name === 'AbortError', ms: Math.round(performance.now() - t) } }`)
+    const c = await inNode(`const ctl = new AbortController(); setTimeout(() => ctl.abort(), 150); const t = performance.now(); try { await s.transcriptDocx(${JSON.stringify(P)}, { signal: ctl.signal }); return { stopped: false, ms: Math.round(performance.now() - t) } } catch (e) { return { stopped: e.name === 'AbortError', ms: Math.round(performance.now() - t) } }`)
     ok(c.stopped && c.ms < 1000, "a Word file of a transcript with 60 pictures, Cancelled: stopped at once", c)
     if (process.platform === 'win32') return
     const rss = () => Number(spawnSync('ps', ['-o', 'rss=', '-p', String(kit.pid)], { encoding: 'utf8' }).stdout.trim()) * 1024

@@ -730,6 +730,8 @@ const addressesOf = (e) => {
 // kind: the kind of meeting (KINDS), for the summary; else the kind its name says. The call's sound
 // is recorded too unless it's turned off (Settings › Voice & Meetings) or this one asks not to. AI Assist is
 // on when you have it on for every meeting.
+// The time zone it's recorded in (its dates in an export are said in it).
+const zoneHere = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null } catch { return null } }
 export function start({ title, event, language, kind, call = true, callApps = [] } = {}) {
   // (None with no room left to record it in: said, rather than failing as it writes.)
   const room = roomToRecord()
@@ -739,7 +741,7 @@ export function start({ title, event, language, kind, call = true, callApps = []
     ...room,
     id, title: name, event: event ? eventOf(event) : null,
     links: inviteLinks(event),
-    startedAt: new Date().toISOString(), endedAt: null, status: 'recording', language: language || null, kind: KINDS[kind] ? kind : kindOf(`${name} ${event?.title || ''}`), ...(KINDS[kind] ? { kindPicked: true } : {}), seconds: 0, call: 'off',
+    startedAt: new Date().toISOString(), tz: zoneHere(), endedAt: null, status: 'recording', language: language || null, kind: KINDS[kind] ? kind : kindOf(`${name} ${event?.title || ''}`), ...(KINDS[kind] ? { kindPicked: true } : {}), seconds: 0, call: 'off',
     callApps: [...new Set([].concat(callApps || []).map(String))].slice(0, 5),
     assist: cfg.meetings?.assist === true,
     // Its live board, a beta feature (boardSoon): on when you have it on for every meeting.
@@ -1827,6 +1829,17 @@ export function removeSection(id, i) {
 export function setFolder(id, name) {
   const f = clean(name, 60)
   return patchMeta(id, { folder: f || null })
+}
+// A folder renamed: every meeting in it, archived ones too. -> { folder, n }.
+export function renameFolder(from, to) {
+  const was = clean(from, 60)
+  const now = clean(to, 60)
+  if (!was) throw new Error('Which folder?')
+  if (!now) throw new Error('Give the folder a name')
+  const ids = list().filter((m) => m.folder === was).map((m) => m.id)
+  if (!ids.length) throw Object.assign(new Error(`No meetings are in "${was}"`), { status: 404 })
+  for (const id of ids) patchMeta(id, { folder: now })
+  return { folder: now, n: ids.length }
 }
 export function archive(id, on = true) {
   const m = meta(id)
@@ -4892,7 +4905,19 @@ export function factsOf(id, said = null) {
   ].filter(([, v]) => v)
 }
 export const factsText = (facts) => facts.map(([k, v]) => `**${k}:** ${mdText(v)}`).join('  \n')
-export function exportOf(id) {
+// A meeting's export in its pieces, as exportOf puts them together and as a zip has them, a document
+// each (meetexport.js): its heading (facts), its summary's parts as the export orders them, your notes
+// (mine: without the ones written at a time when the timeline has them; all: every one), its combined
+// meeting's meetings and its files and links, and the timeline.
+// A meeting's own summary in its parts ({ lead, items, decisions, rest }), as exportPieces has it,
+// without reading its transcript (meetexport.js: each one's summary together, for many meetings).
+export function summaryOf(id, m = meta(id)) {
+  const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
+  // The title over its summary too, once is enough.
+  if (s.lead[0]) s.lead[0] = s.lead[0].replace(/^# [^\n]*\n*/, '')
+  return { lead: s.lead, items: s.items.map((x) => ticked(x, m)), decisions: s.decisions, rest: s.rest }
+}
+export function exportPieces(id) {
   const m = meta(id)
   const o = saving()
   const label = (src) => (src === 'them' ? o.them : o.you)
@@ -4907,20 +4932,35 @@ export function exportOf(id) {
   const placed = said.length || shots.length
   const notes = placed ? stampedIn(raw.split('\n').filter(timedNote).join('\n')).map((n) => ({ t: n.t, text: n.text.replace(/\*\*|__|`/g, '') })) : []
   const mine = withoutEmpty(placed ? (withoutEmpty(filled(untimed(raw), m.sections)) ? filled(untimed(withFill || raw), m.sections) : '') : withFill || raw)
-  const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
-  // The title over its summary too, once is enough.
-  if (s.lead[0]) s.lead[0] = s.lead[0].replace(/^# [^\n]*\n*/, '')
   const linkLine = (l) => (l.kind === 'url' ? `- [${mdText(l.name)}](<${l.url}>)` : l.kind === 'mail' ? `- Email: ${mdText(l.name)}${l.mail?.from ? `, from ${mdText(l.mail.from)}` : ''}` : `- ${mdText(l.name)}`)
-  const timeline = placed ? timelineOf(m, said, notes, label) : []
+  return {
+    m, title: m.title, facts, said: said.length > 0,
+    summary: summaryOf(id, m),
+    mine, all: withoutEmpty(withFill || raw),
+    meetings: m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${mdText(p.title)}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
+    links: (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
+    timeline: placed ? timelineOf(m, said, notes, label) : [],
+  }
+}
+// parts: what goes in ({ summary, notes, transcript }, all unless said); smart: a summary written
+// in place of the meeting's own (the Smart Summary), as Markdown.
+export function exportOf(id, { parts = null, smart = null } = {}) {
+  const x = exportPieces(id)
+  const { m } = x
+  const want = { summary: true, notes: true, transcript: true, ...(parts || {}) }
+  const s = x.summary
+  // Your notes written at a time go in the timeline with the transcript, else with the rest of them.
+  const mine = want.notes ? (want.transcript ? x.mine : x.all) : ''
+  const timeline = !want.transcript ? [] : want.notes ? x.timeline : x.timeline.filter((l) => l.kind !== 'note')
+  const lead = want.summary ? (smart != null ? [String(smart).trim().replace(/^# [^\n]*\n*/, '')] : s.lead) : []
   const out = {
     title: m.title,
     date: new Date(m.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
     name: path.basename(exportFile(m, 'md'), '.md'),
     markdown: [
-      `# ${mdText(m.title)}`, facts, ...s.lead, mine ? `## My notes\n\n${mine}` : '', ...s.items.map((x) => ticked(x, m)), ...s.decisions, ...s.rest,
-      m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${mdText(p.title)}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
-      (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
-      timeline.length ? (said.length ? '## Transcript' : '## From the screen') : '',
+      `# ${mdText(m.title)}`, x.facts, ...lead, mine ? `## My notes\n\n${mine}` : '', ...(want.summary && smart == null ? [...s.items, ...s.decisions, ...s.rest] : []),
+      x.meetings, x.links,
+      timeline.length ? (x.said ? '## Transcript' : '## From the screen') : '',
     ].filter(Boolean).join('\n\n'),
     timeline,
     pictures: Object.fromEntries((m.captures || []).map((c) => [c.file, { id: c.id, v: c.v || 0 }])),
@@ -4990,7 +5030,7 @@ export function exported(id, format) {
 }
 
 // ---------- Several meetings, together ----------
-// Selected in the list (src/components/meetings/several.jsx): one document of them all, in the order
+// Selected in the list (src/components/meetings/exportall.jsx, several.jsx): one document of them all, in the order
 // they happened, to share as Word, PDF or Markdown or open in Studio, or one file for an agent (Chief
 // of Staff, when there are too many to mention one by one). It opens with its title and a contents
 // list, then each meeting as its own export has it (exportOf), its headings a level down under its
@@ -5023,49 +5063,73 @@ const contentsOf = (ms) => `## Contents\n\n${ms.map((m, i) => `${i + 1}. ${conte
 const levelDown = (md) => String(md).replace(/^(#{1,5}) /gm, '#$1 ')
 // What the page makes Word and PDF from: the document's title and contents (markdown), then each
 // meeting as exportOf has it, with its id for its pictures and when it was (for the contents).
-export function exportMany(ids) {
+// parts and smart (by meeting): as exportOf takes them, for the export dialog's One document
+// (meetexport.js oneDocument).
+export function exportMany(ids, { parts = null, smart = null } = {}) {
   const ms = manyOf(ids)
   const title = manyTitle(ms)
-  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, when: whenLine(m), ...exportOf(m.id) })) }
+  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: ms.map((m) => ({ id: m.id, when: whenLine(m), ...exportOf(m.id, { parts, smart: smart?.[m.id] ?? null }) })) }
+}
+// As exportMany, giving way between meetings: each one's transcript is read in a turn of its own, so
+// twenty long meetings don't hold up the rest of Bridge AI while they're read.
+export async function exportManySoon(ids, { parts = null, smart = null } = {}) {
+  const ms = manyOf(ids)
+  const title = manyTitle(ms)
+  const each = []
+  for (const m of ms) {
+    await new Promise((r) => setImmediate(r))
+    each.push({ id: m.id, when: whenLine(m), ...exportOf(m.id, { parts, smart: smart?.[m.id] ?? null }) })
+  }
+  return { title, name: manyName(ms), markdown: [`# ${mdText(title)}`, contentsOf(ms)].join('\n\n'), meetings: each }
 }
 // The document as Markdown. at: on this computer, the folder beside it its pictures go in (by its
 // name), each where it was taken and with its time and note under it; without one, each is its time
 // and note, in words. Pictures: [{ from, name }] to put there.
 function manyMarkdown(x, at = null) {
   const pics = []
+  // (Only a picture of the meeting's own, in its folder: captureAt. One its notes or meeting.json
+  // name elsewhere is its words.)
   const picture = (m, i, file, caption) => {
-    const from = path.join(dirOf(m.id), file)
-    if (!at || !fs.existsSync(from)) return `*${caption}*`
+    const from = at ? captureAt(m.id, file) : null
+    if (!from) return `*${caption}*`
     const name = `${pad(i + 1)}-${String(pics.length + 1).padStart(3, '0')}${path.extname(file)}`
     pics.push({ from, name })
     return `![${caption.replace(/[[\]]/g, '')}](<${at}/${name}>)\n*${caption}*`
   }
-  const parts = [x.markdown]
+  const parts = x.markdown ? [x.markdown] : []
   x.meetings.forEach((r, i) => {
-    // A picture in your notes (pasted in), as the meeting's own note has it.
-    const md = levelDown(r.markdown).replace(/!\[([^\]]*)\]\(<?(captures\/[^)>\s]+)>?\)/g, (all, alt, file) => picture(r, i, file, `Picture${alt ? `: ${alt}` : ''}`))
+    // A picture in your notes (pasted in), as the meeting's own note has it. (One meeting alone, from
+    // the export dialog: its own headings, with no title and contents over it.)
+    const md = (x.single ? r.markdown : levelDown(r.markdown)).replace(/!\[([^\]\n]{0,500})\]\(<?(captures\/[\w.-]{1,200})>?\)/g, (all, alt, file) => picture(r, i, file, `Picture${alt ? `: ${alt}` : ''}`))
     const out = [md]
     for (const l of r.timeline || []) {
-      if (l.head != null) { out.push(`#### ${mdText(l.head) || 'Section'}`); continue }
+      if (l.head != null) { out.push(`${x.single ? '###' : '####'} ${mdText(l.head) || 'Section'}`); continue }
       if (l.kind === 'pic') { out.push(picture(r, i, l.pic, `Screenshot ${l.t}${l.text ? `: ${mdText(l.text)}` : ''}`)); continue }
       const head = `**${mdText(l.label)}**  ${l.t}`
       out.push(l.kind === 'note' ? `> ${head}  \n> ${mdText(l.text)}` : `${head}  \n${mdText(l.text)}`)
     }
-    parts.push('---', out.join('\n\n'))
+    parts.push(...(parts.length ? ['---'] : []), out.join('\n\n'))
   })
   return { text: `${parts.join('\n\n')}\n`, pics }
 }
 // To another device (a phone, a browser elsewhere): the Markdown alone.
-export function markdownMany(ids) {
-  const x = exportMany(ids)
+// doc: the document as the export dialog has it (meetexport.js oneDocument), named by its topic.
+export async function markdownMany(ids, { doc = null } = {}) {
+  const x = doc || await exportManySoon(ids)
   return { name: `${x.name}.md`, text: manyMarkdown(x).text }
 }
 // Saved on this computer: in the notes folder (Settings › Meetings & Voice › Meetings › Save notes), over
 // the one saved before under the same name. The one saved last of each kind is kept, for Show in
 // Finder and for an iPhone app to take it from here.
+// fresh: never over a file that's there ("… 2.docx" beside it), as the export dialog saves.
 const keptMany = {}
-async function keepMany(name, format, write) {
-  const file = path.join(saving().folder, `${fileSafe(name)}.${format}`)
+async function placeFor(name, format, fresh) {
+  let file = path.join(saving().folder, `${fileSafe(name)}.${format}`)
+  for (let n = 2; fresh && n < 1000 && await exists(file); n++) file = path.join(saving().folder, `${fileSafe(name)} ${n}.${format}`)
+  return file
+}
+async function keepMany(name, format, write, { fresh = false } = {}) {
+  const file = await placeFor(name, format, fresh)
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true })
     await write(file)
@@ -5073,11 +5137,13 @@ async function keepMany(name, format, write) {
   keptMany[format] = file
   return file
 }
-export async function saveMarkdownMany(ids) {
-  const x = exportMany(ids)
-  const at = `${fileSafe(x.name)} pictures`
+export async function saveMarkdownMany(ids, { doc = null } = {}) {
+  const x = doc || await exportManySoon(ids)
+  // (Its pictures' folder named as it is, "… 2 pictures" beside "… 2.md".)
+  const stem = path.basename(await placeFor(x.name, 'md', !!doc), '.md')
+  const at = `${stem} pictures`
   const { text, pics } = manyMarkdown(x, at)
-  const file = await keepMany(x.name, 'md', async (f) => {
+  const file = await keepMany(stem, 'md', async (f) => {
     if (pics.length) {
       const dir = path.join(path.dirname(f), at)
       await fs.promises.mkdir(dir, { recursive: true })
@@ -5092,11 +5158,12 @@ export async function saveMarkdownMany(ids) {
   return { file, pictures: pics.length }
 }
 // Word or PDF, made by the page.
-// smart: their Smart Summary alone (meetsmart.js), "… Smart Summary.docx" beside it.
-export async function saveExportMany(ids, format, buf, { smart = false } = {}) {
+// smart: their Smart Summary alone (meetsmart.js), "… Smart Summary.docx" beside it. name: the export
+// dialog's, by its topic (meetexport.js), never over a file that's there.
+export async function saveExportMany(ids, format, buf, { name = null, smart = false } = {}) {
   if (!['docx', 'pdf'].includes(format)) throw new Error('Meetings are exported together as a Word file (docx), a PDF or Markdown (md)')
   if (!Buffer.isBuffer(buf) || !EXPORTS[format](buf)) throw new Error(`What came isn't a ${exportName[format]}`)
-  return { file: await keepMany(`${manyName(manyOf(ids))}${smart ? ' Smart Summary' : ''}`, format, (f) => writeWhole(f, buf)) }
+  return { file: await keepMany(name || `${manyName(manyOf(ids))}${smart ? ' Smart Summary' : ''}`, format, (f) => writeWhole(f, buf), { fresh: !!name }) }
 }
 export function exportedMany(format) {
   const file = keptMany[String(format)]
