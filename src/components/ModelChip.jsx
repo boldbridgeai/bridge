@@ -324,7 +324,7 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
       )}
       {other != null && typed && !okName && <p className="model-note">{t('Letters, numbers and . _ - : / @ [ ] only.')}</p>}
       <p className="model-note muted">{restart
-        ? t("{agent} resumes this conversation on the new model right here in this window.", { agent: data.label })
+        ? t("{agent} can't switch while it runs, so it restarts on the model and picks up the same conversation.", { agent: data.label })
         : data.kind === 'claude' ? t('Sent as /model, like typing it in the terminal. Claude Code also keeps it as your default for new sessions.')
         : data.kind === 'aider' ? t('Sent as /model, like typing it in the terminal.') : t('Sent as its switch command, like typing it in the terminal.')}</p>
       </>}
