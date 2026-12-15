@@ -278,8 +278,10 @@ multiSubagent.configure({
   },
   onUpdate: () => pushFleet(),
 })
-// (Each attachment's key back from its file; the copies left from before gone.)
+// (Each attachment's key back from its file; what waited on you said to be set aside; the copies
+// left from before gone.)
 multiSubagent.resetKeys()
+multiSubagent.restoreSetAside()
 multiSubagent.sweep().catch((e) => console.log(`Subagent copies: ${e.message}`))
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
@@ -929,6 +931,13 @@ app.post('/api/agents/:pane/subagents/:id/verify', wrap(async (req) => {
   const ok = req.body?.ok === true
   if (ok) subagentPerson(req, "A subagent's check is run")
   return multiSubagent.answerCheck(a.paneId, req.params.id, { ok })
+}))
+// ...or "Keep going?" once a session has run its subagents so far: OK (a person's) allows more.
+app.post('/api/agents/:pane/subagents/:id/budget', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const ok = req.body?.ok === true
+  if (ok) subagentPerson(req, 'More subagent runs are allowed')
+  return multiSubagent.answerBudget(a.paneId, { ok })
 }))
 app.post('/api/agents/:pane/subagents/:id/cancel', wrap(async (req) => {
   const a = await findAgent(req.params.pane)

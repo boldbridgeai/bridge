@@ -9,7 +9,7 @@ import { t, tx } from '../i18n/index.js'
 // the same width: its subagents, the shells it left running and its monitors, one row each with
 // what it's doing now. Open a row for more: a subagent's steps, brief and report; a shell's
 // command and latest output; a monitor's latest news.
-const LABEL = { waiting: tx('Needs approval'), running: tx('Running'), done: tx('Done'), failed: tx('Failed'), killed: tx('Stopped'), stopped: tx('Stopped'), ended: tx('Ended') }
+const LABEL = { waiting: tx('Needs approval'), running: tx('Running'), done: tx('Done'), failed: tx('Failed'), killed: tx('Stopped'), stopped: tx('Stopped'), ended: tx('Ended'), setAside: tx('Set aside') }
 const label = (s) => (LABEL[s] ? t(LABEL[s]) : s)
 const KIND = { agent: [tx('{n} subagent'), tx('{n} subagents')], shell: [tx('{n} shell'), tx('{n} shells')], monitor: [tx('{n} monitor'), tx('{n} monitors')] }
 const ICON = { agent: 'layers', shell: 'terminal', monitor: 'eye' }
@@ -42,6 +42,7 @@ export const checkSays = (c) => (c && CHECK[c.state] ? t(CHECK[c.state], { cmd: 
 function finished(it) {
   const code = exitCode(it.summary)
   if (it.crossProvider) {
+    if (it.status === 'setAside') return t('Set aside when Bridge AI restarted')
     const q = it.quality
     const c = it.check
     const bits = [label(it.status)]
@@ -75,6 +76,8 @@ function Step({ s }) {
 
 // What a subagent asks of you (multisubagent.js): its check to run, or its changes to apply. Shown
 // over the list, folded or not, until it's answered; from here (canOk) or said where it can be.
+// A check worth a second look, said in plain words before Run check (server/multisubagent.js warningsOf).
+const WARN = { shell: tx('pipes text into a shell or a program that runs it'), decode: tx('decodes hidden text'), eval: tx('runs text as a command (eval)'), escape: tx("spells out characters in code ($'…')"), fetch: tx('downloads from the internet') }
 const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.'), settings: tx('It changes settings that tools run commands from by themselves:') }
 // Files, as code: the first few, and how many more.
 function Files({ list, max = 6 }) {
@@ -102,7 +105,24 @@ function Ask({ it, paneId, canOk, onRefresh, onNote }) {
     }
   }
   const q = it.quality
+  if (it.needs === 'budget') {
+    return (
+      <div className="sa-ask" role="group" aria-label={t('Keep going?')} data-subagent-ask="budget">
+        <p className="sa-ask-q">
+          <Icon name="layers" size={14} />
+          <span><b>{t('{n} subagent runs this session. Keep going?', { n: it.runsSoFar })}</b> {t('Your main agent wants to start another: {role}. An OK allows {more} more.', { role: it.description, more: it.runsMore })}</span>
+        </p>
+        {!canOk ? <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p> : (
+          <div className="sa-ask-acts">
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('more', 'budget', { ok: true })}>{busy === 'more' ? t('Starting…') : t('Keep going')}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('stop', 'budget', { ok: false })}>{t('Stop here')}</button>
+          </div>
+        )}
+      </div>
+    )
+  }
   const verify = it.needs === 'verify'
+  const warn = (it.check?.warn || []).filter((w) => WARN[w])
   const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap' || !!it.held
   const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
   return (
@@ -114,6 +134,7 @@ function Ask({ it, paneId, canOk, onRefresh, onNote }) {
           : t('Apply its changes to your folder? {files}.', { files: q?.filesChanged?.length ? filesLine(q) : t('No files') })}</span>
       </p>
       {verify && <pre className="sa-out sa-ask-cmd" data-command>{it.check?.command}</pre>}
+      {verify && warn.length > 0 && <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{t('Look closely: this command {list}.', { list: listed(warn.map((w) => t(WARN[w]))) })}</span></p>}
       {verify && (it.runs?.length
         ? <><p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights, so it can run what {agent} wrote. It changed these, which a check may run:', { agent: it.providerLabel })}</p><Files list={it.runs} /></>
         : <p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights.')}</p>)}
@@ -361,7 +382,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
                 <button className="sa-row" onClick={() => setOpenId(open ? null : key)} aria-expanded={open}>
                   <span className={`sa-dot s-${it.status}`} title={label(it.status)} />
                   <span className="sa-name">
-                    {it.crossProvider
+                    {it.crossProvider && it.provider
                       ? <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
                       : <Icon name={ICON[it.kind]} size={12} className="sa-kind" />}
                     {it.fromScreen ? it.type : it.description}
@@ -369,7 +390,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
                   </span>
                   <span className="sa-now">
                     {isActive(it)
-                      ? <>{d.tool && !it.fromScreen && !it.needs && <b>{d.tool}</b>}<span className={d.code && !it.needs ? 'code' : 'prose'}>{it.crossProvider && it.needs ? (it.needs === 'verify' ? t('Needs your OK to run its check') : t('Needs your OK to apply')) : it.status === 'waiting' && !it.fromScreen ? t('Waiting for approval') : d.text}</span></>
+                      ? <>{d.tool && !it.fromScreen && !it.needs && <b>{d.tool}</b>}<span className={d.code && !it.needs ? 'code' : 'prose'}>{it.crossProvider && it.needs ? (it.needs === 'verify' ? t('Needs your OK to run its check') : it.needs === 'budget' ? t('Waits for your OK to keep going') : t('Needs your OK to apply')) : it.status === 'waiting' && !it.fromScreen ? t('Waiting for approval') : d.text}</span></>
                       : <span className={`sa-state s-${it.status}`}>{finished(it)}</span>}
                   </span>
                   <span className="sa-time">{it.fromScreen ? it.elapsed || '' : isActive(it) ? since(it.startedAt) : ago(it.updatedAt)}</span>
