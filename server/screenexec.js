@@ -672,7 +672,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         step.ms = Date.now() - t0
         if (ctx.app && appLimit(ctx.app) && !FREE.has(c.do)) ex.warned.add(ctx.app)
         if (touches(c)) batch.touched = true
-        if (byGrid(c)) batch.usedGrid = true
+        if (byGrid(parsed.cmd)) batch.usedGrid = true
         ex.ran.push(line)
         if (ex.ran.length > RAN_KEPT) ex.ran.splice(0, ex.ran.length - RAN_KEPT)
       } catch (e) {
