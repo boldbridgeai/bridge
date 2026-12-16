@@ -217,6 +217,10 @@ try {
       const r = await kit.api('/fix/ask-here', { pane: 'microphone' })
       ok(r.told && !!(await until(() => /event: fix-ask\ndata: \{"pane":"microphone"/.test(heard.join('')), 4000, 100)), 'another device asks for the mic here: the desktop app\'s feed hears it, to show macOS\'s question', heard.join('').slice(-300))
       ok((await kit.api('/fix')).asked?.pane === 'microphone', 'and this computer\'s Settings can say it was asked')
+      // L1: not asked over and over (each ask can bring up macOS's question): four a minute at most.
+      const more = []
+      for (const pane of ['calendars', 'full-disk', 'automation', 'notifications']) more.push(await kit.api('/fix/ask-here', { pane }))
+      ok(more.slice(0, 3).every((x) => x.told) && more[3].told === false && more[3].wait === true, 'asked from elsewhere again and again: four asks a minute at most, then it waits', more)
     } else ok(await kit.api('/fix/ask-here', { pane: 'microphone' }).then(() => false, (e) => /Nothing to allow/.test(e.message)), 'Linux: there\'s nothing to ask for')
     ac.abort()
     await feed
@@ -324,6 +328,7 @@ try {
               screenHandover: async () => P.handover,
               screenHandoverAsk: async (k) => { P.calls.push(`handover:${k}`); return 'asked' },
               screenRestart: async () => { P.calls.push('restart-screen'); return true },
+              screenTied: async (k, c) => { P.calls.push(`tied:${k}:${c}`); return P.tiedRefuse ? { ok: false, why: P.tiedRefuse } : { ok: true } },
               screenDiagnose: async () => { P.calls.push('diagnose'); return { at: Date.now(), lines: ['Bridge AI Screen: pid 41, responsible pid 41 (its own, exec), dev.bridge-ai.app.screen, team ABCDE12345.', 'What a new process of it may do now: Screen Recording on, Accessibility on, Input Monitoring off, posting keys on (pid 52, responsible pid 52).'] } },
               onScreenHandover: (fn) => { P.tell = fn; return () => { P.tell = null } },
             } : {}),
@@ -366,7 +371,7 @@ try {
     const card = s.locator('.perm-handover')
     const allowBtn = () => card.locator('button', { hasText: 'Allow Bridge AI Screen' })
     ok(!!(await until(() => card.isVisible(), 6000, 100)) && /Turn on Bridge AI Screen/.test(await card.innerText()) && /capture slides and see who's speaking in meetings/.test(await card.innerText()) && !/which agents run as/.test(await card.innerText()) && /Quick setup for Screen Recording, Accessibility/.test(await card.innerText()) && await allowBtn().count() === 1, 'Bridge AI Screen not allowed yet: warm, benefit-focused card above the list with security details tucked under Show Details and one Allow for all of them', await card.innerText().catch(() => ''))
-    ok(/Until then Bridge AI keeps using its own permission, which agents you run could use too\./.test(await card.innerText()) && (await card.innerText()).includes(`Bridge AI Screen not in the list? Click + under the list, press ⌘⇧G, paste ${place}, and click Open.`) && await card.locator('.perm-handover-add button', { hasText: 'Copy' }).count() === 1, 'waiting for Bridge AI Screen: says calmly that agents could use Bridge AI\'s own meanwhile, and how to add Bridge AI Screen with + (⌘⇧G to its place) if System Settings doesn\'t list it', await card.innerText().catch(() => ''))
+    ok(/Until then Bridge AI keeps using its own permission, which agents you run could use too\./.test(await card.innerText()) && (await card.innerText()).includes(`Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. It's at ${place}.`) && await card.locator('.perm-handover-add button').count() === 0, 'waiting for Bridge AI Screen: says calmly that agents could use Bridge AI\'s own meanwhile; if System Settings doesn\'t list it, the tile to drag it from, and its place as plain text (nothing copied)', await card.innerText().catch(() => ''))
     await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-handover`)
     await allowBtn().click()
     ok(!!(await until(async () => (await calls(d.p)).includes('handover:all'), 4000, 100)), 'Allow: one step, asked for Bridge AI Screen (never Bridge AI)', await calls(d.p))
@@ -377,12 +382,26 @@ try {
     ok(!!(await until(async () => /Now: Accessibility\./.test(await card.innerText()), 4000, 100)), 'one turned on: on to the next by itself', await card.innerText().catch(() => ''))
     // Turned on for Bridge AI instead of Bridge AI Screen: left on, and said warmly, with the button.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], guide: null, instead: ['screen'] }))
-    ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is on for Bridge AI, so meeting capture, dictation and Remote Screen keep working with it for now, and agents you run could use it too\. Allow Bridge AI Screen to move it over/.test(await card.innerText()) && (await card.innerText()).includes('press ⌘⇧G, paste') && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead (after Quit & Reopen): it keeps working, said calmly that agents could use it too, with Allow Bridge AI Screen to move it over and the way to add it with +', await card.innerText().catch(() => ''))
-    // A reset of Bridge AI's own that took it off Bridge AI Screen too on this Mac (tied): never made
-    // again; said, with how to turn Bridge AI's off by hand.
-    await d.p.evaluate(() => window.__perm.tell({ instead: [], tied: ['screen'] }))
-    ok(!!(await until(async () => /Screen Recording is on for Bridge AI too/.test(await card.innerText()) && /turn Bridge AI off under Screen Recording in System Settings and leave Bridge AI Screen on/.test(await card.innerText()), 4000, 100)) && (await card.getAttribute('data-tied')) === 'screen', 'one whose reset reached Bridge AI Screen too on this Mac: said, with how to turn Bridge AI\'s off by hand', await card.innerText().catch(() => ''))
-    await d.p.evaluate(() => window.__perm.tell({ tied: [], instead: ['screen'] }))
+    ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is on for Bridge AI, so meeting capture, dictation and Remote Screen keep working with it for now, and agents you run could use it too\. Allow Bridge AI Screen to move it over/.test(await card.innerText()) && (await card.innerText()).includes('Drag it from the small window beside System Settings') && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead (after Quit & Reopen): it keeps working, said calmly that agents could use it too, with Allow Bridge AI Screen to move it over and the way to add it with +', await card.innerText().catch(() => ''))
+    // H2: a reset that seemed twice to take it off Bridge AI Screen too: the person is asked (Keep It
+    // on Bridge AI, where agents could use it, or Try Again); a refusal (an agent has the screen) says why.
+    await d.p.evaluate(() => { window.__perm.tiedRefuse = 'An agent is using this computer\'s screen, so this is done only by someone at it.'; window.__perm.tell({ instead: [], ask: ['screen'] }) })
+    const keepBtn = () => card.locator('button', { hasText: 'Keep It on Bridge AI (agents could use it)' })
+    ok(!!(await until(async () => /Keep Screen Recording on Bridge AI\?/.test(await card.innerText()) && /turning Screen Recording off for Bridge AI also turned it off for Bridge AI Screen, twice/.test(await card.innerText()) && await keepBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-ask')) === 'screen', 'seen twice: the card asks plainly, Keep It on Bridge AI (agents could use it) or Try Again', await card.innerText().catch(() => ''))
+    await keepBtn().click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('tied:screen:keep') && /An agent is using this computer's screen/.test(await card.innerText()), 4000, 100)), 'Keep: asked of the app, which only someone at the computer gets; a refusal says why', await card.innerText().catch(() => ''))
+    await card.locator('.perm-handover-ask button', { hasText: 'Try Again' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('tied:screen:again'), 4000, 100)), 'Try Again: asked of the app')
+    // Kept on Bridge AI, as chosen: said, with Clear Bridge AI's Entry Again.
+    await d.p.evaluate(() => window.__perm.tell({ ask: [], tied: ['screen'] }))
+    ok(!!(await until(async () => /Screen Recording stays on for Bridge AI, as you chose/.test(await card.innerText()) && /Agents you run could use it too/.test(await card.innerText()), 4000, 100)) && (await card.getAttribute('data-tied')) === 'screen', 'kept on Bridge AI as chosen: said, with agents could use it', await card.innerText().catch(() => ''))
+    await card.locator('button', { hasText: 'Clear Bridge AI\'s Entry Again' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('tied:screen:clear'), 4000, 100)), 'Clear Bridge AI\'s Entry Again undoes it')
+    // H1: Bridge AI Screen not answering (after the app's first moments): said plainly, with what's
+    // taken off meanwhile and Try Again; never the quiet line.
+    await d.p.evaluate(() => window.__perm.tell({ tied: [], instead: [], down: true }))
+    ok(!!(await until(async () => /Bridge AI Screen isn't answering/.test(await card.innerText()) && /takes Screen Recording, Accessibility and Input Monitoring off itself too, so agents can't use them/.test(await card.innerText()) && await card.locator('button', { hasText: 'Try Again' }).first().isVisible(), 4000, 100)) && (await card.getAttribute('data-down')) === '1', 'Bridge AI Screen not answering: said plainly on the card, with Try Again', await card.innerText().catch(() => ''))
+    await d.p.evaluate(() => window.__perm.tell({ down: false, instead: ['screen'] }))
     // Bridge AI Screen keeps losing it (more than once in an hour), with it on for Bridge AI: said plainly.
     await d.p.evaluate(() => window.__perm.tell({ instead: ['screen'], taken: ['screen'] }))
     ok(!!(await until(async () => /Screen Recording keeps turning off for Bridge AI Screen/.test(await card.innerText()) && /Check what's resetting permissions on this Mac/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-taken')) === 'screen', 'Bridge AI Screen keeps losing it while it\'s on for Bridge AI: said calmly, with Allow Bridge AI Screen', await card.innerText().catch(() => ''))

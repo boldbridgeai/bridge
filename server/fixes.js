@@ -214,11 +214,21 @@ const ASK_FOR = 10 * 60 * 1000
 let asked = null // { pane, folder, from, at }
 const listeners = new Set() // the desktop app's own feed (/api/events from the app)
 export const onAsk = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
+let askTimes = []
+const askedAt = new Map()
+const SCREEN_PANES = new Set(['screen', 'accessibility', 'input-monitoring'])
 export function askHere(pane, { folder, from } = {}) {
   if (!PANES[pane] || pane === 'internet-accounts' || pane === 'keyboard') throw new Error('No such settings page')
   if (!IS_MAC && !IS_WIN) throw new Error('Nothing to allow on this computer')
   // The same ask again straight away (a double tap) doesn't bring the window forward twice.
   if (asked?.pane === pane && Date.now() - asked.at < 10000) return { told: listeners.size > 0 }
+  // And not asked over and over: four asks a minute at most, and what Bridge AI Screen asks macOS for
+  // (a new instance of it each time) once in 30 seconds for each.
+  askTimes = askTimes.filter((t) => Date.now() - t < 60000)
+  const last = askedAt.get(pane) || 0
+  if (askTimes.length >= 4 || (SCREEN_PANES.has(pane) && Date.now() - last < 30000)) return { told: false, wait: true }
+  askTimes.push(Date.now())
+  askedAt.set(pane, Date.now())
   asked = { pane, folder: FOLDERS.includes(folder) ? folder : null, from: String(from || '').slice(0, 60) || null, at: Date.now() }
   for (const fn of listeners) { try { fn(asked) } catch { /* that feed is gone */ } }
   return { told: listeners.size > 0 }

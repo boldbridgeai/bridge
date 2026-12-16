@@ -1,8 +1,10 @@
 // The floating Allow access tile beside System Settings on a Mac (desktop/main.js showTile).
-// macOS prompts register Bridge AI Screen (Screen Recording, Accessibility, Input Monitoring) and
-// Bridge AI (System Audio Recording) right in System Settings' lists with a switch, so drag-and-drop
-// is a collapsed "Not in the list?" fallback there (open from the start only for Full Disk Access,
-// which macOS has no prompt for). The draggable chip sits outside any -webkit-app-region: drag area
+// For Bridge AI Screen (Screen Recording, Accessibility, Input Monitoring) the drag is the main way,
+// open from the start: System Settings doesn't always list a helper app the app started, and dragging
+// the checked one from here (main.js offers it only once its signature is the app's) never asks you
+// to type or paste a path. Bridge AI (System Audio Recording) is in the list after macOS's prompt, so
+// drag-and-drop is a collapsed "Not in the list?" fallback there; Full Disk Access, which macOS has
+// no prompt for, has it open too. The draggable chip sits outside any -webkit-app-region: drag area
 // with no transform animation, alongside a Show in Finder fallback for bundles inside Bridge AI.app.
 const WIDTH = 440
 const MIN_H = 80
@@ -16,10 +18,10 @@ function steps(appName = 'Bridge AI') {
     microphone: { text: `Turn on ${appName} in the list above` },
     automation: { text: `Under ${appName}, turn on Finder` },
     notifications: { text: `Turn on Allow notifications for ${appName}` },
-    accessibility: { screen: true, dragFallback: true, text: 'Turn on Bridge AI Screen in the list above' },
+    accessibility: { screen: true, drag: true, text: 'Turn on Bridge AI Screen in the list above, or drag it in' },
     audio: { dragFallback: true, text: `Under System Audio Recording Only, turn on ${appName}` },
-    screen: { screen: true, dragFallback: true, text: 'Turn on Bridge AI Screen under Screen & System Audio Recording' },
-    'input-monitoring': { screen: true, dragFallback: true, text: 'Turn on Bridge AI Screen in the list above' },
+    screen: { screen: true, drag: true, text: 'Turn on Bridge AI Screen under Screen & System Audio Recording, or drag it in' },
+    'input-monitoring': { screen: true, drag: true, text: 'Turn on Bridge AI Screen in the list above, or drag it in' },
   }
 }
 

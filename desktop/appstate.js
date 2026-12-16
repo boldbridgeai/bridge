@@ -1,7 +1,14 @@
 // What the app alone decides and keeps from one run to the next:
 //   handed       which of Screen Recording, Accessibility and Input Monitoring Bridge AI has handed
-//                to Bridge AI Screen (owngrants.js): from then on Bridge AI's own is always taken off,
-//                whether Bridge AI Screen answers or not. Only ever grows.
+//                to Bridge AI Screen (owngrants.js): from then on Bridge AI's own is taken off unless
+//                Bridge AI Screen answers without it while it's on for Bridge AI (left on, and said),
+//                or the person chose to keep it (tied); one Bridge AI Screen doesn't answer for, after
+//                the first moments of a run, is taken off and said. Only ever grows.
+//   suspects     when, in the last 30 days, a reset of Bridge AI's own seemed to take one off Bridge
+//                AI Screen too (a checked probe just after): two ask the person (owngrants.js ask)
+//   tied         which ones the person chose, at the computer, to keep on Bridge AI itself (main.js
+//                bridge:screen-tied: never while an agent has the screen with nobody at it, never
+//                set by a program); Clear Bridge AI's Entry Again in Settings takes one out
 //   pendingSince when the hand-over started waiting for you, to say so if it's still waiting a day on
 //   managedSaid  which ones a management profile keeps on Bridge AI, said once already
 //   control      "Let my other devices control this computer", as you chose it in the app itself
