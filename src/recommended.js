@@ -78,7 +78,8 @@ const agyLevels = (model, list = []) => {
 // for Antigravity CLI's), lowest first: [] when it takes none.
 export function effortsFor(kind, model = null, list = null) {
   if (kind === 'claude') return claudeLevels(model).levels
-  if (kind === 'codex') return CODEX_MODELS[model]?.[2] || [...C5, ...CODEX_ONLY]
+  // (A model it doesn't list here: the levels every one of its models has, low to max.)
+  if (kind === 'codex') return CODEX_MODELS[model]?.[2] || C5
   if (kind === 'agy') return model && list?.length ? agyLevels(model, list) : EFFORTS
   return EFFORTS
 }

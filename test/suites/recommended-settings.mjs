@@ -8,7 +8,7 @@
 // the browser named by BRIDGE_TEST_BROWSER: setup's Connect your AI and Settings › Agents & Models › Agents say the
 // recommendation and Use these applies it; what it starts with is changed there; Home's box and New
 // have an effort chip suggested from what's typed, changed from its menu, which is what the agent
-// starts with; the agent's model menu says it; a switch for it saved off from before changes
+// starts with; the agent's model menu ticks it; a switch for it saved off from before changes
 // nothing. Home's Enter (src/enter.js): the caret back in the words a new line, the hint beside
 // Start saying ⌘⏎ sends; from the end Enter starts it, and ⌘⏎ from anywhere. Light, dark and a phone.
 import fs from 'node:fs'
@@ -258,12 +258,14 @@ try {
     await p.locator('.new-agent button[type=submit]').click()
     const got = await until(() => started()[before], 30000, 250)
     ok(flag(got, '--effort') === 'xhigh', 'New: the agent starts with the effort picked (extra high)', got)
-    // Its model menu says the effort it started with.
+    // Its model menu ticks the effort it started with, among the same levels as the chip's, to change
+    // it there (model-sync-ui: how).
     const mc = p.locator('.model-chip').first()
     if (await mc.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
       await mc.click()
-      const said = await until(async () => { const x = await p.locator('.model-pop').innerText().catch(() => ''); return /Extra high effort, set when it started/.test(x) && x }, 8000)
-      ok(!!said && /\/effort in its Terminal tab/.test(said), "the agent's model menu says the effort it started with, and how to change it", said || await p.locator('.model-pop').innerText().catch(() => ''))
+      const lv = () => p.locator('.model-pop .mc-levels[aria-label="Effort"] [data-level]').evaluateAll((els) => els.map((e) => `${e.dataset.level}${e.getAttribute('aria-checked') === 'true' ? '*' : ''}`).join(' '))
+      const said = await until(async () => { const x = await lv().catch(() => ''); return x === 'low medium high xhigh* max' && x }, 8000)
+      ok(!!said && /Sent as \/model and \/effort/.test(await p.locator('.model-pop').innerText()), "the agent's model menu ticks the effort it started with, among the levels to change it to", said || await lv().catch(() => '') || await p.locator('.model-pop').innerText().catch(() => ''))
       await p.keyboard.press('Escape')
     } else ok(false, 'the new agent opens with its model chip')
     ok(errors.length === 0, 'New: no page errors', errors)

@@ -9,5 +9,5 @@
 .mc-lvl .icon, .mc-lvl svg { color: var(--accent); flex: none; }
 .mc-level-note { margin-top: 0; }
 /* Phone: bigger to tap. */
-.app.narrow .mc-lvl { min-height: 36px; padding: 0 9px; font-size: 13px; }
+.app.narrow .mc-lvl { min-height: 40px; min-width: 40px; justify-content: center; padding: 0 9px; font-size: 13px; }
 .app.narrow .mc-level { display: none; }

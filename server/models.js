@@ -431,6 +431,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     const speed = has('speed') ? String(body.speed).trim().toLowerCase() : null
     if (model != null && !validModel(model)) throw new Error('That isn\'t a model name')
     if (effort != null && !LEVELS.includes(effort)) throw new Error('That isn\'t a reasoning level')
+    if (effort != null && LIVE[a.kind] && ![...effortsFor(a.kind), ...(a.kind === 'codex' ? ['ultra', 'persistent'] : [])].includes(effort)) throw new Error(`${ad.label} has no ${effort} level`)
     if (speed != null && (!SPEEDS.includes(speed) || a.kind !== 'codex')) throw new Error('That isn\'t a speed')
     if (!model && !effort && !speed) throw new Error('That isn\'t a model name')
     const mode = modeOf(a.kind)

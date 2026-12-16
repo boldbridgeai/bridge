@@ -199,7 +199,12 @@ try {
   // too, and the window doesn't load again.
   {
     kit.program('gemini', fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8'))
-    ok((await kit.api('/agents/catalog')).some((a) => a.kind === 'gemini' && a.installed), 'the stand-in Gemini CLI is found')
+    // (And Codex, to hand off to below.)
+    kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
+    fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
+    fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
+    const found = await kit.api('/agents/catalog')
+    ok(found.some((a) => a.kind === 'gemini' && a.installed) && found.some((a) => a.kind === 'codex' && a.installed), 'the stand-in Gemini CLI and Codex are found')
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight' })
     p.on('dialog', (d) => d.accept())
     // (With a first message: its conversation, and its log, come with one.)
