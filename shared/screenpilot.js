@@ -638,6 +638,26 @@ export class LineParser {
     return cmd ? [cmd] : []
   }
 }
+// The commands of a tool call's arguments as they're being written (a JSON object cut off anywhere):
+// what its "commands" string holds so far, escapes undone, up to where it's cut (Drive mode runs each
+// whole line as it comes).
+export function partialCommands(json) {
+  const t = String(json || '')
+  const m = /"commands"\s*:\s*"/.exec(t)
+  if (!m) return ''
+  let out = ''
+  for (let i = m.index + m[0].length; i < t.length;) {
+    const c = t[i]
+    if (c === '"') break
+    if (c !== '\\') { out += c; i++; continue }
+    if (i + 1 >= t.length) break
+    const e = t[i + 1]
+    if (e === 'u') { if (i + 6 > t.length) break; out += String.fromCharCode(parseInt(t.slice(i + 2, i + 6), 16) || 0); i += 6; continue }
+    out += { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' }[e] ?? e
+    i += 2
+  }
+  return out
+}
 // A tool call's commands as lines (a model writes "\n" for a line break now and then).
 export function linesOf(commands) {
   let text = String(commands ?? '')

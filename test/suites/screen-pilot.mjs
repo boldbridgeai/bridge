@@ -34,7 +34,7 @@ import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { checks, ROOT, IS_MAC } from '../lib/harness.mjs'
 import { readPng } from '../lib/bgdecks.mjs'
-import { toPixels, toNorm1000, parseLine, LineParser, classifyAction, shouldGateAction, KillSwitch, InputArbiter, frameChanged, lookChange, regionAround, contextHeader, linesOf, describeCommand, heldAtEnd, isAddressBar, typedAdd, typedBack, codeChars, budgetOf, pressedText, COMPUTER_TOOL, COMMAND_REFERENCE, PILOT_SYSTEM_PROMPT, PILOT_TOOL, instantCommand, numberElements, elementsText, ELEMENTS_MAX } from '../../shared/screenpilot.js'
+import { toPixels, toNorm1000, parseLine, LineParser, classifyAction, shouldGateAction, KillSwitch, InputArbiter, frameChanged, lookChange, regionAround, contextHeader, linesOf, describeCommand, heldAtEnd, isAddressBar, typedAdd, typedBack, codeChars, budgetOf, pressedText, COMPUTER_TOOL, COMMAND_REFERENCE, PILOT_SYSTEM_PROMPT, PILOT_TOOL, instantCommand, numberElements, elementsText, ELEMENTS_MAX, partialCommands } from '../../shared/screenpilot.js'
 
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-screen-pilot-'))
 process.env.BRIDGE_HOME = tmpHome
@@ -1196,6 +1196,78 @@ try {
     ok(true, 'Guide mode started again (no person: it waits; stopped here)')
     pl.stop(g2.id)
     await pl.waitFor(g2.id)
+  }
+  {
+    // Drive mode runs each line as the model writes it, judged as it comes.
+    ok(partialCommands('{"commands": "click #3\\nty') === 'click #3\nty' && partialCommands('{"commands":"a\\u00e9b\\') === 'aéb' && partialCommands('{"comm') === '' && partialCommands('{"commands":"x\\"y"}') === 'x"y', 'a tool call\'s commands read as they\'re written, cut anywhere')
+    const r = fakeRemote()
+    const ex = makeExecutor({ remote: r, sid: 's', mode: 'drive' })
+    const feed = ex.runStream()
+    feed.push('click 500,500 -- First')
+    const pressedEarly = await until(() => r.pressed.some((x) => x.t === 'down'), 1000)
+    feed.push('type hello')
+    feed.push(`type ${SECRET}`)
+    feed.push('press enter')
+    feed.end()
+    const b = await feed.done
+    ok(pressedEarly && b.results[0].ok && b.results[1].ok && b.results[2].status === 'blocked' && b.results[3].status === 'skipped' && !r.pressed.some((x) => x.code === 'Enter'), 'streamed: the first line is pressed before the answer ends; a blocked line still blocks and skips the rest', b.report)
+    const r2 = fakeRemote()
+    const ex2 = makeExecutor({ remote: r2, sid: 's', mode: 'drive' })
+    const f2 = ex2.runStream()
+    for (const l of ['click 100,100', 'hold cmd', 'press q']) f2.push(l)
+    f2.end()
+    const b2 = await f2.done
+    ok(b2.results[0].ok && b2.refused && !r2.pressed.some((x) => x.code === 'KeyQ') && !ex2.state.held.length, 'streamed: from a hold the rest is read whole first, and refused whole when it would end with a key held', b2.report)
+    const r3 = fakeRemote()
+    const ex3 = makeExecutor({ remote: r3, sid: 's', mode: 'drive' })
+    const f3 = ex3.runStream()
+    for (const l of ['confirm 3000 500,500 Send it', 'click 500,500 -- Send']) f3.push(l)
+    f3.end()
+    const b3 = await f3.done
+    ok(b3.results.every((x) => x.ok) && /Send/.test(r3.countdowns[0]?.text || ''), 'streamed: confirm waits for the step after it, and names it', r3.countdowns)
+    // Never a risky step while the person is still speaking.
+    const r4 = fakeRemote()
+    let talking = true
+    const ex4 = makeExecutor({ remote: r4, sid: 's', mode: 'drive', speaking: () => talking })
+    const p4 = ex4.runLines(['press cmd+w -- Close tab'])
+    await sleep(400)
+    const before = r4.countdowns.length
+    talking = false
+    await p4
+    ok(before === 0 && r4.countdowns.length === 1, 'a high-risk step waits until the person has finished speaking, then its countdown')
+    // The pilot: Drive streams, Safe doesn't.
+    const asked5 = []
+    const cm = {
+      models: async () => [{ id: 'anthropic:vision', label: 'V', provider: 'Anthropic', via: 'key' }],
+      canSee: async () => true,
+      reply: async (_m, msgs, o) => {
+        asked5.push({ stream: typeof o.onPartial === 'function' })
+        const commands = asked5.length === 1 ? 'click 500,500 -- One\nclick 600,600 -- Two' : 'done Fine.'
+        if (o.onPartial) { o.onPartial({ name: 'computer', argsText: JSON.stringify({ commands }).slice(0, 34) }); await sleep(300); o.onPartial({ name: 'computer', argsText: JSON.stringify({ commands }) }) }
+        return { text: '', calls: [{ id: 'x', name: 'computer', args: { commands } }] }
+      },
+    }
+    const r5 = fakeRemote({ looks: [1, 1] })
+    const pl = makeScreenPilot({ remote: r5, chatModels: cm, thisName: () => 'Studio', fromWindow: (req) => !!req?.isWindow, asker: () => null, log: () => {} })
+    const sd = await pl.start({ prompt: 'Do it', mode: 'drive', model: 'anthropic:vision' }, window)
+    const early = await until(() => r5.pressed.some((x) => x.t === 'down') && asked5.length === 1, 1500)
+    await pl.waitFor(sd.id)
+    ok(early && asked5[0].stream && pl.get(sd.id, window).state === 'done' && r5.pressed.filter((x) => x.t === 'down').length === 2, 'Drive: its first line pressed while the model is still writing the rest', pl.get(sd.id, window).steps.map((x) => x.status))
+    asked5.length = 0
+    const ss = await pl.start({ prompt: 'Do it', mode: 'safe', model: 'anthropic:vision' }, window)
+    await until(() => pl.get(ss.id, window).state === 'confirm')
+    pl.stop(ss.id)
+    await pl.waitFor(ss.id)
+    ok(asked5[0] && !asked5[0].stream, 'Safe: not streamed, one Approve for the whole batch')
+    // The streams as each provider sends them, put back together.
+    const cmods = await import('../../server/chatmodels.js')
+    const sseOf = (events) => new Response(new ReadableStream({ start(c) { for (const e of events) c.enqueue(new TextEncoder().encode(`data: ${typeof e === 'string' ? e : JSON.stringify(e)}\n\n`)); c.close() } }))
+    const seenA = []
+    const a = await cmods.streamsForTests.anthropic(sseOf([{ type: 'message_start', message: { model: 'claude-x', usage: { input_tokens: 10, cache_read_input_tokens: 900 } } }, { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu1', name: 'computer', input: {} } }, { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"commands": "click #3\\n' } }, { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: 'done Ok."}' } }, { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 12 } }, { type: 'message_stop' }]), (p) => seenA.push(partialCommands(p.argsText)))
+    ok(a.content[0].input.commands === 'click #3\ndone Ok.' && a.usage.cache_read_input_tokens === 900 && a.usage.output_tokens === 12 && seenA[0] === 'click #3\n', 'Anthropic\'s stream: the tool\'s input from its deltas, handed on as it grows, usage (the cache read) kept', a)
+    const seenO = []
+    const o = await cmods.streamsForTests.openai(sseOf([{ model: 'gpt-x', choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'computer', arguments: '' } }] } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"commands":"press pagedown\\n' } }] } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'done x"}' } }] } }] }, { choices: [], usage: { prompt_tokens: 50, completion_tokens: 9, prompt_tokens_details: { cached_tokens: 40 } } }, '[DONE]']), (p) => seenO.push(partialCommands(p.argsText)))
+    ok(o.choices[0].message.tool_calls[0].function.arguments === '{"commands":"press pagedown\\ndone x"}' && o.choices[0].message.tool_calls[0].id === 'call_1' && o.usage.prompt_tokens_details.cached_tokens === 40 && seenO.includes('press pagedown\n'), 'OpenAI\'s stream: the call\'s arguments from its deltas, handed on as they grow, usage from the last chunk', o)
   }
   {
     // Where it's written: the helper's list and checks, the server's, the cache.

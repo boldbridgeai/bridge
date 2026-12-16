@@ -20,7 +20,7 @@
 // Its log lines say timings, verbs and errors only: never what's on the screen, what's typed or the task.
 import crypto from 'node:crypto'
 import { plainName, SCREEN_USE_MINUTES } from '../shared/remote.js'
-import { PILOT_MODES, PILOT_SYSTEM_PROMPT, PILOT_TEXT_ONLY, PILOT_TOOL, linesOf, parseLine, instantCommand, lookChange } from '../shared/screenpilot.js'
+import { PILOT_MODES, PILOT_SYSTEM_PROMPT, PILOT_TEXT_ONLY, PILOT_TOOL, linesOf, parseLine, instantCommand, lookChange, partialCommands } from '../shared/screenpilot.js'
 import { makeExecutor } from './screenexec.js'
 
 const MAX_SESSIONS = 20
@@ -185,13 +185,37 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     // (A sign-in's one-shot mode, cli:*: its own tools off on every call, the first too; it answers in
     // lines. Every other model calls the computer tool.)
     const plain = plainOnly(s.model)
-    const res = plain
-      ? await chatModels.reply(s.model, messages, { system: `${PILOT_SYSTEM_PROMPT}\n${PILOT_TEXT_ONLY}`, signal: s.abort.signal, noTools: true, feature: 'screen-pilot', cache: true })
-      : await chatModels.reply(s.model, messages, { system: PILOT_SYSTEM_PROMPT, tools: [PILOT_TOOL], signal: s.abort.signal, feature: 'screen-pilot', cache: true })
+    // (Drive mode: each line run as soon as it's written, where the provider's answer streams; judged
+    // as it comes. Safe mode keeps one Approve for the whole batch, so it waits for all of it.)
+    let feed = null
+    let sent = 0
+    const onPartial = s.mode === 'drive' && !plain ? ({ name, argsText }) => {
+      if (name !== 'computer' || s.abort.signal.aborted) return
+      const done = partialCommands(argsText).split(/\r?\n/).slice(0, -1)
+      if (!feed && done.length) { feed = s.ex.runStream(); s.streamed = (s.streamed || 0) + 1; setState(s, 'acting') }
+      for (; sent < done.length && sent < 40; sent++) feed.push(done[sent])
+    } : null
+    let res
+    try {
+      res = plain
+        ? await chatModels.reply(s.model, messages, { system: `${PILOT_SYSTEM_PROMPT}\n${PILOT_TEXT_ONLY}`, signal: s.abort.signal, noTools: true, feature: 'screen-pilot', cache: true })
+        : await chatModels.reply(s.model, messages, { system: PILOT_SYSTEM_PROMPT, tools: [PILOT_TOOL], signal: s.abort.signal, feature: 'screen-pilot', cache: true, ...(onPartial ? { onPartial } : {}) })
+    } catch (e) {
+      if (feed) { feed.end(); await feed.done.catch(() => {}) }
+      throw e
+    }
     s.modelMs = Date.now() - t0
     const words = String(res?.text || '').trim()
     const call = (res?.calls || []).find((c) => c?.name === 'computer')
-    if (call) return { lines: linesOf(call.args?.commands), words }
+    if (call) {
+      const lines = linesOf(call.args?.commands)
+      if (!feed) return { lines, words }
+      // (What's left of it once the answer's whole: the last line, and any it didn't hand on as it came.)
+      for (; sent < lines.length; sent++) feed.push(lines[sent])
+      feed.end()
+      return { lines, words, batch: await feed.done }
+    }
+    if (feed) { feed.end(); await feed.done }
     // Never words run as commands: a model in lines' answer only when every line of it is one.
     if (plain) {
       const ls = linesOf(words.replace(/^```\w*\n?|```\s*$/g, '')).filter((l) => l.trim())
@@ -262,6 +286,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         let lines
         let words = ''
         let prose = false
+        let streamed = null
+        const t0 = Date.now()
         if (s.model === 'demo') {
           if (stepDelayMs > 0) await sleep(stepDelayMs)
           lines = demoScript(s.prompt, s.mode)
@@ -270,6 +296,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
           lines = a.lines
           words = a.words
           prose = !!a.prose
+          streamed = a.batch || null
         }
         if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
         if (late()) return capped()
@@ -280,14 +307,15 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
           return finish(s, prose ? 'stopped' : 'done', prose ? { stopReason: 'words', summary: 'It answered in words, not steps, so nothing more was done. What it said is above.' } : { summary: 'Nothing more to do.' })
         }
         setState(s, 'acting')
-        const t0 = Date.now()
-        const batch = await ex.runLines(real)
-        const ranMs = Date.now() - t0
+        const tRun = Date.now()
+        const batch = streamed || await ex.runLines(real)
+        // (Streamed: from the question to the last line done, as the lines ran while it was written.)
+        const ranMs = Date.now() - (streamed ? t0 : tRun)
         s.history.push(batch.report)
         if (s.history.length > 20) s.history.shift()
         if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
         if (batch.ended) return finish(s, 'stopped', { stopReason: 'ended', summary: 'The screen was taken back.' })
-        log(`Screen Pilot ${s.id}: turn ${s.turn}, ${batch.results.length} line(s) (${batch.results.map((r) => r.cmd?.do || '?').join(', ')}), ${batch.results.filter((r) => r.ok).length} ran, ${batch.results.filter((r) => !r.ok).length} not, model ${s.modelMs ?? 0} ms, ran ${ranMs} ms${ex.state.settledMs != null ? `, settled ${ex.state.settledMs} ms` : ''}, ${shot.image ? 'with' : 'without'} a screenshot, ${ex.state.els ? ex.state.els.list.length : 'no'} controls listed`)
+        log(`Screen Pilot ${s.id}: turn ${s.turn}, ${batch.results.length} line(s) (${batch.results.map((r) => r.cmd?.do || '?').join(', ')}), ${batch.results.filter((r) => r.ok).length} ran, ${batch.results.filter((r) => !r.ok).length} not, model ${s.modelMs ?? 0} ms, ${streamed ? 'streamed, ' : ''}ran ${ranMs} ms${ex.state.settledMs != null ? `, settled ${ex.state.settledMs} ms` : ''}, ${shot.image ? 'with' : 'without'} a screenshot, ${ex.state.els ? ex.state.els.list.length : 'no'} controls listed`)
         if (batch.finished != null) return finish(s, 'done', { summary: batch.finished || 'Done.' })
         if (late()) return capped()
         if (s.mode === 'dry-run') return finish(s, 'done', { summary: 'Dry-run: here is the first batch it would run, pinned on the screen. Nothing was pressed.' })
@@ -422,7 +450,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       agentCountdown: remote.agentCountdown ? async (x, o) => { s.countdown = { text: o.text, until: Date.now() + o.ms }; touch(s); try { return await remote.agentCountdown(x, o) } finally { s.countdown = null; touch(s) } } : undefined,
     }
     s.ex = makeExecutor({
-      remote: rem, sid: sid || 'demo', thisName, os, mode, screen, lookFirst: true,
+      remote: rem, sid: sid || 'demo', thisName, os, mode, screen, lookFirst: true, speaking: () => s.listening,
       // (A whole batch, or one step; no answer in two minutes is Skip.)
       approve: (what) => new Promise((resolve) => {
         const tm = setTimeout(() => { if (s.resolveConfirm) { const fn = s.resolveConfirm; s.resolveConfirm = null; fn(false) } }, APPROVE_MS)

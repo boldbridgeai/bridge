@@ -408,12 +408,15 @@ export const unthink = (s) => String(s || '')
 // turns it down gets the question again without it, as plain text.
 // extra: more of the request, for one server's own fields (llama-server's chat_template_kwargs).
 // onStats: told how fast it read and wrote, when the server says (llama-server's timings).
-async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats }) {
+// stream (with onPartial): the answer as it's written, each tool call's arguments so far handed on as
+// they grow (Computer Use runs each line as it comes); the same answer at the end.
+async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats, stream = false, onPartial = null }) {
   const body = { model, messages: openaiMessages(messages, system), ...extra }
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (json) body.response_format = { type: 'json_schema', json_schema: { name: 'answer', ...(strict ? { strict: true } : {}), schema: json } }
+  if (stream && !json) Object.assign(body, { stream: true, stream_options: { include_usage: true } })
   const r = await fetch(url, { method: 'POST', signal: until(signal, ms), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({}))
+  const j = body.stream && r.ok ? await openaiStream(r, onPartial) : await r.json().catch(() => ({}))
   if (!r.ok && json && (r.status === 400 || r.status === 422) && !tooLongSaid(j)) return openaiStyle(who, url, headers, model, messages, { signal, tools, system, ms, extra, onStats })
   if (!r.ok) throw Object.assign(failed(who, r.status, j), { body: j })
   if (j.timings && onStats) onStats(j.timings)
@@ -425,6 +428,62 @@ async function openaiStyle(who, url, headers, model, messages, { signal, tools, 
   return { text, calls, usage: usagelog.usageOf(j) }
 }
 const bearer = (k) => (k ? { authorization: `Bearer ${k}` } : {})
+// A streamed answer's server-sent events, each event's data as JSON.
+async function* sse(r) {
+  const dec = new TextDecoder()
+  let buf = ''
+  for await (const chunk of r.body) {
+    buf = `${buf}${dec.decode(chunk, { stream: true })}`.replace(/\r\n/g, '\n')
+    for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+      const data = buf.slice(0, i).split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n')
+      buf = buf.slice(i + 2)
+      if (!data || data === '[DONE]') continue
+      try { yield JSON.parse(data) } catch { /* not an event of ours */ }
+    }
+  }
+}
+// OpenAI's chat completions, streamed (platform.openai.com: streaming, function calling): the deltas
+// put back together as the answer it would have sent whole, usage from its last chunk.
+async function openaiStream(r, onPartial) {
+  let text = ''
+  let usage = null
+  let model = null
+  const calls = []
+  for await (const ev of sse(r)) {
+    if (ev.error) throw new Error(ev.error.message || 'The stream failed')
+    model ||= ev.model || null
+    if (ev.usage) usage = ev.usage
+    const d = ev.choices?.[0]?.delta
+    if (!d) continue
+    if (typeof d.content === 'string') text += d.content
+    for (const t of d.tool_calls || []) {
+      const c = (calls[t.index ?? 0] ||= { id: '', name: '', args: '' })
+      if (t.id) c.id = t.id
+      if (t.function?.name) c.name += t.function.name
+      if (t.function?.arguments) { c.args += t.function.arguments; try { onPartial?.({ name: c.name, argsText: c.args }) } catch { /* its own */ } }
+    }
+  }
+  return { model, usage, choices: [{ message: { content: text, tool_calls: calls.filter(Boolean).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } }] }
+}
+// (For the tests: each stream read from a made-up answer.)
+export const streamsForTests = { openai: (r, f) => openaiStream(r, f), anthropic: (r, f) => anthropicStream(r, f) }
+// Anthropic's Messages API, streamed (platform.claude.com: streaming messages): its content blocks
+// put back together, a tool's input from its JSON deltas, usage from message_start and message_delta.
+async function anthropicStream(r, onPartial) {
+  const blocks = []
+  let usage = {}
+  let model = null
+  for await (const ev of sse(r)) {
+    if (ev.type === 'error') throw new Error(ev.error?.message || 'The stream failed')
+    if (ev.type === 'message_start') { usage = { ...(ev.message?.usage || {}) }; model = ev.message?.model || null } else if (ev.type === 'content_block_start') blocks[ev.index] = { ...ev.content_block, json: '', text: ev.content_block?.text || '' }
+    else if (ev.type === 'content_block_delta') {
+      const b = blocks[ev.index]
+      if (!b) continue
+      if (ev.delta?.type === 'input_json_delta') { b.json += ev.delta.partial_json || ''; try { onPartial?.({ name: b.name, argsText: b.json }) } catch { /* its own */ } } else if (ev.delta?.type === 'text_delta') b.text += ev.delta.text || ''
+    } else if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage }
+  }
+  return { model, usage, content: blocks.filter(Boolean).map((b) => (b.type === 'tool_use' ? { type: 'tool_use', id: b.id, name: b.name, input: parseArgs(b.json || '{}') } : { type: b.type, text: b.text })) }
+}
 
 // Anthropic's Messages API (also Claude on Vertex): one role at a time, tool results first.
 function anthropicMessages(messages) {
@@ -446,11 +505,11 @@ function anthropicMessages(messages) {
 // cache: the tools and the system prompt are the same on every call of a job (Computer Use's turns),
 // so they're marked for Anthropic's prompt cache (cache_control on the system prompt's block, which
 // covers the tools before it: platform.claude.com, prompt caching). Read back at a tenth of the price.
-async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system, cache = false }) {
-  const body = { ...body0, max_tokens: 8192, system: cache && system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system, messages: anthropicMessages(messages) }
+async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system, cache = false, stream = false, onPartial = null }) {
+  const body = { ...body0, max_tokens: 8192, system: cache && system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system, messages: anthropicMessages(messages), ...(stream ? { stream: true } : {}) }
   if (tools?.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
   const r = await fetch(url, { method: 'POST', signal: until(signal), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({}))
+  const j = stream && r.ok ? await anthropicStream(r, onPartial) : await r.json().catch(() => ({}))
   if (!r.ok) throw failed(who, r.status, j)
   const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim()
   const calls = (j.content || []).filter((c) => c.type === 'tool_use').map((c) => ({ id: c.id, name: c.name, args: c.input || {} }))
@@ -758,12 +817,14 @@ export const SMALLEST = 8192
 // answers, which is remembered (learnGone): the answer says so, in retired ({ id, since, how,
 // instead, provider, label, insteadLabel }), for the job to note and Settings to show.
 // cache: the system prompt and tools are a job's own, the same each call (anthropicStyle).
-export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false } = {}) {
+// onPartial({ name, argsText }): a tool call's arguments as they're written, where the provider's
+// answer can be streamed (Anthropic's and OpenAI's own APIs); elsewhere it's never called.
+export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
   let gone = retiredInfo(id)
   let use = gone?.instead || id
   let got
@@ -883,7 +944,7 @@ async function answer(id, messages, o) {
   if (route === 'anthropic') {
     const key = keyFor(API.anthropic)
     if (!key) throw new Error(`No Anthropic key saved. Add one in ${placeEn('providers')}.`)
-    return anthropicStyle('Anthropic', `${anthropicUrl()}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, { model }, messages, o)
+    return anthropicStyle('Anthropic', `${anthropicUrl()}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, { model }, messages, { ...o, stream: typeof o.onPartial === 'function' })
   }
   if (route === 'ollama') return ollamaChat(model, messages, o)
   if (route === 'lmstudio') return lmsChat(model, messages, o)
@@ -914,5 +975,6 @@ async function answer(id, messages, o) {
   const key = keyFor(a)
   if (!key) throw new Error(`No ${a.label} key saved. Add one in ${placeEn('providers')}.`)
   const base = route === 'openai' ? trim(env().OPENAI_BASE_URL || a.base) : a.base
-  return openaiStyle(PROVIDER[route] || a.label, `${base}/chat/completions`, bearer(key), model, messages, o)
+  // (Streamed only from OpenAI itself, whose stream this reads as documented; elsewhere, whole.)
+  return openaiStyle(PROVIDER[route] || a.label, `${base}/chat/completions`, bearer(key), model, messages, { ...o, stream: route === 'openai' && !env().OPENAI_BASE_URL && typeof o.onPartial === 'function' })
 }

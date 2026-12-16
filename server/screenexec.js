@@ -72,7 +72,9 @@ export const dragStep = (a, z, b = 0) => ({ t: 'drag', b, x: a.x, y: a.y, x2: z.
 // focused field, what was typed since it got focus).
 // lookFirst: a point by the grid needs a screenshot taken since the screen last changed (Computer Use,
 // whose turns may come with the list of controls alone; an agent's computer tool always gets one).
-export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] }, lookFirst = false }) {
+// speaking(): the person is speaking to it now (the box's mic): a high-risk step waits until they've
+// finished, so nothing risky starts on half of what they're saying.
+export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] }, lookFirst = false, speaking = () => false }) {
   const ex = {
     typed,
     mode,
@@ -434,7 +436,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   // The lines of one batch. { results: [{ line, ok, note, status, cmd? }], finished, said, touched,
   // paused, ended, report }.
   const RANK = { low: 0, medium: 1, high: 2, blocked: 3 }
-  async function runLines(lines) {
+  async function runLines(lines, { unseen = lookFirst && ex.unseen } = {}) {
     const batch = { results: [], finished: null, said: [], touched: false, paused: null, ended: false }
     let skipping = false
     const skipRest = async () => { skipping = true; await letGo() }
@@ -447,11 +449,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       if (!parsed) continue
       const over = n >= 8
       if (!over) n++
-      // (type #N TEXT: a click on that control, which must take typing, then the typing.)
-      if (parsed.cmd?.do === 'type' && parsed.cmd.el != null) {
-        items.push({ line: `click #${parsed.cmd.el} (to type into it)`, parsed: { cmd: { do: 'click', el: parsed.cmd.el, button: 'left', clicks: 1, forType: true, raw: line } }, over })
-        items.push({ line: `type ${parsed.cmd.text}`, parsed: { cmd: { do: 'type', text: parsed.cmd.text, raw: line } }, over, part: true })
-      } else items.push({ line, parsed, over })
+      items.push(...itemsOf(line, parsed, over))
     }
     // A key held goes in one batch: one that would end with a key still down is refused whole as it's
     // read, nothing pressed (and nothing held carries over to the next).
@@ -464,16 +462,74 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     }
     // (However it ends, a step that throws included: no key left held.)
     try {
-      return await runItems(items, batch, skipRest, () => skipping)
+      return await runItems(items, batch, skipRest, () => skipping, { unseen })
     } finally {
       if (ex.held.length) await letGo()
     }
   }
-  async function runItems(items, batch, skipRest, skippingNow) {
+  // (type #N TEXT: a click on that control, which must take typing, then the typing.)
+  function itemsOf(line, parsed, over) {
+    if (parsed.cmd?.do === 'type' && parsed.cmd.el != null) {
+      return [{ line: `click #${parsed.cmd.el} (to type into it)`, parsed: { cmd: { do: 'click', el: parsed.cmd.el, button: 'left', clicks: 1, forType: true, raw: line } }, over }, { line: `type ${parsed.cmd.text}`, parsed: { cmd: { do: 'type', text: parsed.cmd.text, raw: line } }, over, part: true }]
+    }
+    return [{ line, parsed, over }]
+  }
+  // Drive mode's lines as the model writes them: each run as it comes, judged as it comes, the first
+  // that fails skipping the rest, as runLines does. Up to a hold or a confirm: from there the rest of
+  // the batch is read whole first, as runLines reads it (refused whole if it would end with a key held;
+  // confirm names the step after it). push(line), end(), done: the batch, as runLines gives it.
+  function runStream() {
+    const queue = []
+    let closed = false
+    let wake = null
+    const batch = { results: [], finished: null, said: [], touched: false, paused: null, ended: false, streamed: true }
+    let skipping = false
+    const skipRest = async () => { skipping = true; await letGo() }
+    const unseen = lookFirst && ex.unseen
+    const next = () => new Promise((resolve) => { if (queue.length || closed) resolve(); else wake = resolve })
+    const done = (async () => {
+      let n = 0
+      let rest = null
+      try {
+        for (;;) {
+          await next()
+          wake = null
+          if (!queue.length) { if (closed) break; continue }
+          const line = String(queue.shift() ?? '').trim()
+          const parsed = parseLine(line, { width: ex.last?.w || 1280, height: ex.last?.h || 800 })
+          if (!parsed) continue
+          if (rest) { rest.push(line); continue }
+          if (batch.finished != null || batch.ended) continue
+          if (['hold', 'confirm'].includes(parsed.cmd?.do)) { rest = [line]; continue }
+          const over = n >= 8
+          if (!over) n++
+          await runItems(itemsOf(line, parsed, over), batch, skipRest, () => skipping, { unseen, last: false })
+        }
+        if (rest && batch.finished == null && !batch.ended) {
+          if (skipping) for (const line of rest) batch.results.push({ line, ok: false, note: 'skipped', status: 'skipped' })
+          else {
+            const sub = await runLines(rest.slice(0, Math.max(0, 8 - n)), { unseen })
+            for (const k of ['touched', 'usedGrid', 'changed', 'ended', 'refused', 'letGo']) if (sub[k]) batch[k] = true
+            if (sub.paused != null) batch.paused = sub.paused
+            if (sub.finished != null) batch.finished = sub.finished
+            batch.said.push(...sub.said)
+            batch.results.push(...sub.results)
+            for (const line of rest.slice(Math.max(0, 8 - n))) batch.results.push({ line, ok: false, note: 'skipped: 8 lines a batch at most', status: 'skipped' })
+          }
+        }
+      } finally {
+        if (ex.held.length) await letGo()
+      }
+      if (skipping && batch.results.some((r) => r.status === 'skipped' || !r.ok)) batch.letGo = true
+      if (batch.touched) ex.unseen = true
+      batch.report = report(batch)
+      return batch
+    })()
+    return { push: (line) => { queue.push(line); wake?.() }, end: () => { closed = true; wake?.() }, done }
+  }
+  async function runItems(items, batch, skipRest, skippingNow, { unseen = lookFirst && ex.unseen, last = true } = {}) {
     layout = null
     let typedOnCard = false
-    // (The screen may have changed since the model's last screenshot: points by the grid wait for a look.)
-    const unseen = lookFirst && ex.unseen
     if (!ex.els && items.some((it) => !it.over && (it.parsed.cmd?.el != null || it.parsed.cmd?.from?.el != null || it.parsed.cmd?.to?.el != null))) await elements()
     // Safe mode: one Approve or Skip for a batch that can change anything, each line in words (named
     // by its control where the helper can read it) with its risk.
@@ -587,6 +643,8 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       if (gate === 'confirm' || gate === 'countdown') {
         step.status = 'confirm'
         onLine(step)
+        // (Never a risky step while the person is still speaking: it waits until they've finished.)
+        for (const until = mono() + 120000; speaking() && mono() < until;) await sleep(150)
         const p = pointOf(c)
         const go = gate === 'confirm' ? await approve(step) : remote.agentCountdown ? await remote.agentCountdown(sid, { ms: 3000, text: step.description, gx: p?.gx ?? 500, gy: p?.gy ?? 500 }) : true
         if (!go) { Object.assign(step, { ok: false, status: 'rejected', note: gate === 'confirm' ? 'The person skipped this step.' : 'The person cancelled this step, or didn\'t approve it in time.' }); batch.results.push(step); onLine(step); await skipRest(); continue }
@@ -619,6 +677,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       onLine(step)
       if (batch.ended) break
     }
+    if (!last) return batch
     if (skippingNow() && batch.results.some((r) => r.status === 'skipped' || !r.ok)) batch.letGo = true
     // (Safe mode's card showed each piece it typed, and the person approved them: the budget starts
     // again after them. Not before they ran, so each is judged as it was on the card; and only a card
@@ -673,5 +732,5 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     return contextHeader({ now: new Date(), held: heldNames(), ran: ex.ran, displays: ex.last?.screens?.length || 1, shown: ex.last?.n || 1, pointer: ex.focus })
   }
 
-  return { runLines, look, header, still, letGo, state: ex }
+  return { runLines, runStream, look, header, still, letGo, state: ex }
 }
