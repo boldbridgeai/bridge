@@ -517,6 +517,16 @@ try {
     ok((await agentSessions())[0]?.agent?.state === 'working' && (await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'the cards: what it\'s doing always, its own words apart from it', (await agentSessions())[0]?.agent)
   })
 
+  await part('the companion not left out of the screen\'s pictures: agents are shown none', async () => {
+    const prog = await studio.api('/remote/overlay-hidden', { ok: true }).catch((e) => e)
+    await appCall('/remote/overlay-hidden', { ok: false })
+    const s1 = await T.call('screenshot')
+    const c1 = await T.call('computer', { commands: 'wait 100' })
+    ok(prog.status === 403 && s1.error && !s1.image && /couldn't keep its own bar and drawings out of Studio's screen pictures/.test(s1.text) && c1.error && /couldn't keep its own bar/.test(c1.text), 'the app says it couldn\'t: no screenshot, saying why (and only the app says so)', [prog.status, s1.text, c1.text])
+    await appCall('/remote/overlay-hidden', { ok: true })
+    ok(!(await T.call('screenshot')).error, 'it could again: screenshots again')
+  })
+
   await part('nobody at Studio: a high-risk step waits for an Approve', async () => {
     // (No one's own mouse or keyboard at Studio for NOBODY_MS.)
     await sleep(NOBODY_MS + 500)
@@ -654,6 +664,11 @@ try {
   await part('Esc twice at Studio stops it', async () => {
     await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen one last look' })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again')
+    // (A drag under way as it's stopped: called off, not dropped where the pointer is.)
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    await T.call('computer', { commands: 'move 300,300\nhold left\nmove 600,600' })
+    const n0 = lines(inputs).length
     fs.appendFileSync(`${inputs}.esc`, 'esc\n')
     await sleep(300)
     ok(await grantedTo(A.pane), 'Esc once: it only pauses (as any key does)')
@@ -661,6 +676,10 @@ try {
     ok(!!(await ended(A.pane)), 'Esc again within a second: its use of the screen ends')
     const e = (await logOf())[0]
     ok(e?.end === 'stopped' && e.stoppedBy === 'Esc Esc at Studio', 'Screen Activity: stopped, by Esc twice at Studio', e)
+    const at = { x: Math.round(0.3 * 1279), y: Math.round(0.3 * 799) }
+    const after = lines(inputs).slice(n0)
+    const up = after.find((x) => x.t === 'up')
+    ok(up && up.x === at.x && up.y === at.y && after.some((x) => x.t === 'move' && x.x === at.x && x.y === at.y), 'its drag under way: called off, back where the button went down and let go there', after)
     const t = await T.call('screenshot')
     ok(t.error && /Esc Esc at Studio stopped your use of Studio's screen/.test(t.text), 'its tools say who stopped it', t.text)
     release(A)

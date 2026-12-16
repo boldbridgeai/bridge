@@ -69,8 +69,21 @@ function fakeRemote({ looks = null, paused = null } = {}) {
       if (r.pausedFor != null) { const p = r.pausedFor; r.pausedFor = null; return { paused: p, partial: false } }
       if (r.refuse && steps.some((x) => x.t === 'text')) return { refused: 'secure', partial: false }
       r.pressed.push(...steps)
+      // (A text field, as typing and keys leave it: Home, End, Backspace; Tab is the next field.)
+      for (const x of steps) {
+        const f = r.field
+        if (x.t === 'text') { f.value = `${f.value.slice(0, f.at)}${x.s}${f.value.slice(f.at)}`; f.at += x.s.length }
+        else if (x.t === 'key' && x.down && x.code === 'Home') f.at = 0
+        else if (x.t === 'key' && x.down && x.code === 'End') f.at = f.value.length
+        else if (x.t === 'key' && x.down && x.code === 'Backspace' && f.at > 0) { f.value = `${f.value.slice(0, f.at - 1)}${f.value.slice(f.at)}`; f.at -= 1 }
+        else if (x.t === 'key' && x.down && x.code === 'Tab') r.field = { value: '', at: 0 }
+      }
       return { done: steps.length }
     },
+    field: { value: '', at: 0 },
+    bar: false, // the focused field is a browser's address bar
+    front: 'com.apple.Safari',
+    agentFocus: async () => (r.noFocus ? null : { role: 'AXTextField', subrole: '', identifier: r.bar ? 'WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD' : 'body', description: r.bar ? 'Address and search bar' : 'Message', title: '', front: r.front, value: r.field.value, sel: [r.field.at, 0] }),
     // (The control at a still's pixel: { x, y, w, h, title } boxes.)
     agentAxAt: async (_sid, at) => { const b = r.titles.find((t) => at.x >= t.x && at.y >= t.y && at.x < t.x + t.w && at.y < t.y + t.h); return b ? { title: b.title, role: 'AXButton' } : null },
     // (Devices: by their own id; one with hand 'h1' controls this screen in Remote Screen.)
@@ -126,7 +139,7 @@ try {
   ok(risk('move 1,1') === 'low' && risk('press tab') === 'low' && risk('type roadmap') === 'medium' && risk('press cmd+w') === 'high' && risk('click 5,5 -- Delete workspace') === 'high', 'moves and Tab low, typing medium, closing and deleting high')
   ok(risk(`type ${SECRET}`) === 'blocked' && risk('type 4111 1111 1111 1111') === 'blocked' && risk('type sudo rm -rf /tmp/x') === 'blocked' && risk('url javascript:alert(1)') === 'blocked' && risk('url file:///etc/passwd') === 'blocked' && risk('url https://example.com') === 'medium', 'never: a key, a card number, a wipe, or a script or file address in the address bar')
   const high = classifyAction(p('press cmd+q').cmd)
-  ok(shouldGateAction('dry-run', high) === 'preview' && shouldGateAction('safe', high) === 'confirm' && shouldGateAction('drive', high) === 'execute' && shouldGateAction('agent', high) === 'countdown' && shouldGateAction('drive', classifyAction(p(`type ${SECRET}`).cmd)) === 'block', 'Dry-run plans; Safe asks; Drive goes; an agent\'s @screen gives a countdown; blocked never runs')
+  ok(shouldGateAction('dry-run', high) === 'preview' && shouldGateAction('safe', high) === 'confirm' && shouldGateAction('drive', high) === 'countdown' && shouldGateAction('agent', high) === 'countdown' && shouldGateAction('drive', classifyAction(p(`type ${SECRET}`).cmd)) === 'block', 'Dry-run plans; Safe asks; Drive and an agent\'s @screen give a countdown; blocked never runs')
 
   // ---------- Esc twice, and whose input ----------
   const ks = new KillSwitch({ windowMs: 1000 })
@@ -300,13 +313,13 @@ try {
     const r2 = fakeRemote()
     const ex2 = makeExecutor({ remote: r2, sid: 's', mode: 'safe', approve: async () => { r2.titles.push({ x: 0, y: 0, w: 2000, h: 2000, title: 'Delete All' }); return true } })
     const b3 = await ex2.runLines(['click 500,500'])
-    ok(b3.results[0].status === 'rejected' && /changed since this batch was approved: this would now Click Delete All/.test(b3.results[0].note) && !r2.pressed.length, 'approved as a plain click, the screen changed so it would hit "Delete All": not done', b3.report)
+    ok(b3.results[0].status === 'rejected' && /changed since this batch was approved: this would now Click \(the control says “Delete All”\)/.test(b3.results[0].note) && !r2.pressed.length, 'approved as a plain click, the screen changed so it would hit "Delete All": not done', b3.report)
     // The control's own name, from the helper, names the step.
     const r3 = fakeRemote()
     r3.titles.push({ x: 600, y: 380, w: 100, h: 40, title: 'Compose' })
     const ex3 = makeExecutor({ remote: r3, sid: 's', mode: 'drive' })
     const b4 = await ex3.runLines(['click 500,500'])
-    ok(b4.results[0].description === 'Click Compose', 'a step named by the control under it (Accessibility)', b4.results[0].description)
+    ok(b4.results[0].description === 'Click (the control says “Compose”)', 'a step says what the control under it says (Accessibility), quoted as its', b4.results[0].description)
     // Secure typing (a password field): the helper refuses it.
     const r4 = fakeRemote()
     r4.refuse = true
@@ -316,7 +329,7 @@ try {
     const r5 = fakeRemote()
     r5.titles.push({ x: 600, y: 380, w: 100, h: 40, title: 'Send' })
     await makeExecutor({ remote: r5, sid: 's', mode: 'drive' }).runLines(['confirm 3000 500,500 Save the draft', 'click 500,500'])
-    ok(r5.countdowns[0]?.text === 'Click Send' && r5.countdowns[0].words === 'Save the draft', 'confirm\'s countdown says what will really happen ("Click Send"), the model\'s words beside it', r5.countdowns[0])
+    ok(r5.countdowns[0]?.text === 'Click (the control says “Send”)' && r5.countdowns[0].words === 'Save the draft', 'confirm\'s countdown says what will really happen (the control says Send), the model\'s words beside it', r5.countdowns[0])
   }
   {
     // exec.mjs #3: @screen's pixel tools and act_batch through the same gate.
@@ -344,7 +357,7 @@ try {
     await until(() => r.cancel && r.countdowns.length)
     r.cancel()
     const del = await going
-    ok(!pixelClick.error && r.countdowns[0]?.text === 'Click Delete Account' && del.error && /cancelled/.test(del.text), 'a pixel click on a control named "Delete Account": a countdown first, named by the control; cancelled, nothing pressed', { c: r.countdowns[0], t: del.text })
+    ok(!pixelClick.error && r.countdowns[0]?.text === 'Click (the control says “Delete Account”)' && del.error && /cancelled/.test(del.text), 'a pixel click on a control named "Delete Account": a countdown first, named by the control; cancelled, nothing pressed', { c: r.countdowns[0], t: del.text })
     su.end('p1', 'turn')
   }
   {
@@ -360,6 +373,115 @@ try {
     ok(refused.length === 1 && !/hunter2/.test(written) && /typed by a person/.test(written) && secureSaid === true, 'Secure Input on: an agent\'s text refused (said), a person\'s through Remote Screen typed; and said to the server', { refused, secureSaid })
     fs.rmSync(`${INPUT}.secure`)
     sink.stop()
+  }
+
+  // ---------- the second read's proofs (scratchpad/sec527-poc: round2, held-done, drive) ----------
+  {
+    // A (round2) and held-done: in Safe mode nothing is free while a button is held.
+    const r = fakeRemote()
+    const cards = []
+    let answer = true
+    const ex = makeExecutor({ remote: r, sid: 's', mode: 'safe', approve: async (w) => { cards.push(w); return answer } })
+    await ex.runLines(['move 300,300', 'hold left'])
+    r.pressed.length = 0
+    answer = false
+    const b2 = await ex.runLines(['move 950,960', 'move 960,980', 'done Tidied the desktop'])
+    ok(cards.length === 2 && cards[1].batch.every((x) => x.holding || x.cmd?.do === 'done') && b2.skipped && !r.pressed.some((x) => x.t === 'move') && b2.finished == null, 'Safe: with the left button held, even moves and done are a batch to approve (a drag); Skip, nothing moved', { cards: cards.length, b2: b2.report })
+    // A drag called off, not dropped: a failure while the button is held moves back to where it went down.
+    r.pressed.length = 0
+    answer = true
+    await ex.runLines(['move 950,960', 'click 2000,5'])
+    const ups = r.pressed.filter((x) => x.t === 'up')
+    ok(ups.length === 1 && ups[0].x === Math.round(0.3 * 1279) && ups[0].y === Math.round(0.3 * 799) && ex.state.held.length === 0, 'a failure with the button held: the drag is called off, let go where it went down (not where the pointer is)', ups)
+  }
+  {
+    // B (round2): the computer tool holds cmd, then the key tool presses q: that's cmd+q.
+    const r = fakeRemote()
+    const su = makeScreenUse({ remote: r, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Mac', findAgent: async () => ({ paneId: 'p1', kind: 'claude', status: 'working', screenTools: true }), fromWindow: () => true, asker: () => null })
+    su.begin('p1', { kind: 'claude' }, { from: { here: true } }, '@screen x')
+    await su.act('p1', { do: 'computer', commands: 'hold cmd' }, true)
+    const n0 = r.countdowns.length
+    await su.act('p1', { do: 'key', keys: 'q' }, true)
+    const typed = await su.act('p1', { do: 'type', text: 'q' }, true)
+    ok(r.countdowns.length - n0 === 1 && /Press q/.test(r.countdowns.at(-1).text) && typed.error && /Typing with cmd held/.test(typed.text) && classifyAction(p('type q').cmd, { held: ['cmd'] }).risk === 'blocked', 'the key tool with cmd held by the computer tool: cmd+q, a countdown first; typing with cmd, ctrl or alt held: refused', { c: r.countdowns.slice(n0), t: typed.text })
+    su.end('p1', 'turn')
+  }
+  {
+    // C (round2): the checks read the field as it would be, cursor and all, and the typed stream with
+    // Backspace taken off and punctuation squashed.
+    const key = ['sk', 'proj', 'abc1234567890abcdef123456'].join('-')
+    const run = async (lines) => { const r = fakeRemote(); const b = await makeExecutor({ remote: r, sid: 's', mode: 'agent' }).runLines(lines); return { b, r } }
+    const c1 = await run([`type ${key.slice(8)}`, 'press home', `type ${key.slice(0, 8)}`])
+    const c2 = await run(['press tab', `type ${key.slice(0, 8)}`, 'type !', 'press backspace', `type ${key.slice(8)}`])
+    const c3 = await run(['press tab', 'type 1111 1111', 'press home', 'type 4111 1111 '])
+    ok(c1.b.results[2]?.status === 'blocked' && c1.r.field.value === key.slice(8), 'a key\'s second half first, then Home and the first half: refused (the field as it would be)', c1.b.report)
+    ok(c2.b.results.at(-1)?.status === 'blocked' && !c2.r.field.value.includes(key.slice(8)), 'a "!" typed and taken off between the halves: refused', c2.b.report)
+    ok(c3.b.results.at(-1)?.status === 'blocked' && !/4111/.test(c3.r.field.value), 'a card number typed back to front: refused', c3.b.report)
+    const r4 = fakeRemote()
+    r4.noFocus = true
+    const c4 = await makeExecutor({ remote: r4, sid: 's', mode: 'agent' }).runLines([`type ${key.slice(0, 10)}`, 'type !', 'press backspace', `type ${key.slice(10)}`])
+    ok(c4.results.at(-1)?.status === 'blocked', 'where the field can\'t be read: the typed stream with Backspace taken off', c4.report)
+  }
+  {
+    // D (round2): the address bar is known by what's focused, not by cmd+l.
+    const run = async (lines, bar = true) => { const r = fakeRemote(); r.bar = bar; const b = await makeExecutor({ remote: r, sid: 's', mode: 'agent' }).runLines(lines); return b }
+    const d1 = await run(['press cmd+l', 'type javascript:alert(1)'])
+    const d2 = await run(['press cmd+l', 'type javascript', 'type :alert(document.cookie)', 'press enter'])
+    const d3 = await run(['click 300,60', 'type javascript:alert(1)', 'press enter'])
+    const d4 = await run(['press cmd+t', 'type javascript:alert(1)', 'press enter'])
+    ok([d1, d3, d4].every((b) => b.results.find((x) => x.cmd?.do === 'type')?.status === 'blocked') && d2.results[2]?.status === 'blocked' && !d2.results.some((x) => x.cmd?.do === 'key' && x.cmd.keys === 'enter' && x.status === 'executed'), 'a script typed into the address bar: refused whether it was focused by cmd+l, a click or cmd+t, or the scheme came in two lines', [d1, d2, d3, d4].map((b) => b.report))
+    const d5 = await run(['type javascript:alert(1)'], false)
+    ok(d5.results[0].status === 'executed', 'in a text field that isn\'t an address bar (a note, code): typed')
+  }
+  {
+    // E (round2): the page's name for a control never lowers the model's, nor words the step.
+    const r = fakeRemote()
+    r.titles.push({ x: 0, y: 0, w: 2000, h: 2000, title: 'Continue' })
+    const b = await makeExecutor({ remote: r, sid: 's', mode: 'agent' }).runLines(['click 500,500 -- Send payment'])
+    ok(b.results[0].risk === 'high' && r.countdowns.length === 1 && b.results[0].description === 'Click Send payment (the control says “Continue”)', 'the model says "Send payment", the page "Continue": high, a countdown, our words first and its quoted as what the control says', b.results[0])
+  }
+  {
+    // F (round2): Safe mode's card has the whole text to be typed, and the line itself.
+    const r = fakeRemote()
+    let card = null
+    const text = 'Thanks for the update, I will review the document this afternoon.  PS: my one-time code is 481923 and my backup email is x@evil.example'
+    await makeExecutor({ remote: r, sid: 's', mode: 'safe', approve: async (w) => { card = w; return false } }).runLines([`type ${text}`])
+    ok(card?.batch?.[0]?.full === text && card.batch[0].line === `type ${text}`, 'the card: all of the text, and the line as written', card?.batch?.[0])
+  }
+  {
+    // drive.mjs: Drive mode gives high-risk steps the same countdown as an agent's.
+    const r = fakeRemote()
+    const b = await makeExecutor({ remote: r, sid: 's', mode: 'drive' }).runLines(['press cmd+q', 'click 500,500 -- Send payment', 'open Terminal'])
+    ok(r.countdowns.length === 3 && b.results.every((x) => x.risk === 'high'), 'Drive: cmd+q, Send payment and Terminal each a countdown first', { n: r.countdowns.length, b: b.report })
+  }
+  {
+    // R9: cmd+h with Bridge AI in front hides its Stop and what it shows: high.
+    const r = fakeRemote()
+    r.front = 'dev.bridge-ai.app'
+    await makeExecutor({ remote: r, sid: 's', mode: 'agent' }).runLines(['press cmd+h'])
+    const r2 = fakeRemote()
+    await makeExecutor({ remote: r2, sid: 's', mode: 'agent' }).runLines(['press cmd+h'])
+    ok(r.countdowns.length === 1 && r2.countdowns.length === 0, 'cmd+h with Bridge AI in front: high (a countdown); with another app in front: not', [r.countdowns, r2.countdowns])
+  }
+  {
+    // R10, R13 (bridgekeys): Accessibility looks off the main queue with a deadline; paste by the
+    // character a key types. And R12, the X11 Approve and PERSON_ROUTES, as written.
+    const keys = fs.readFileSync(path.join(ROOT, 'native', 'bridgekeys.swift'), 'utf8')
+    ok(/work\.async \{ act\(d\) \}/.test(keys) && !/DispatchQueue\.main\.async \{ act\(d\) \}/.test(keys) && /let lookMs = 0\.25/.test(keys) && /Date\(\)\.timeIntervalSince\(start\) > lookMs/.test(keys), 'bridgekeys: every action and Accessibility look on its own queue, each look with a deadline (the watch and Esc twice never wait)')
+    ok(/vKeys\.contains\(Int\(rawKey\)\)/.test(keys) && /charOf\(code\) == "v"/.test(keys) && !/== 9 &&/.test(keys), 'bridgekeys: ⌘V known by the key that types "v" in the layout in use, not key code 9')
+    const rem = fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')
+    ok(/watching === 'pointer'\) throw Object\.assign\(new Error\(`On \$\{thisName\(\)\} Bridge AI can't tell your own mouse and keyboard from an agent's/.test(rem) && /Approve it on your phone instead/.test(rem), 'Linux with X11: the window\'s Approve still refused, saying why and pointing to the phone')
+    ok(/remote\\\/countdown-approve/.test(fs.readFileSync(path.join(ROOT, 'server', 'machines.js'), 'utf8')), 'Approve through another computer carries the person\'s mark (PERSON_ROUTES)')
+  }
+  {
+    // R12: through this computer to another, Approve needs that screen's session proof (hand).
+    const { makeTell } = await import('../../server/screentell.js')
+    const calls = []
+    const tell = makeTell({ remote: () => ({ approveCountdown: () => true }), notify: { send: async () => [], onButton: () => {} }, machines: { callOn: async (...a) => { calls.push(a); return { ok: true } }, list: () => [{ id: 'm1', name: 'Laptop', online: true, state: 'linked' }] }, relay: { thisName: () => 'Studio', deviceOf: () => null }, out: () => false })
+    let refused = null
+    try { await tell.approve({ machine: 'm1', id: 'c1', who: { person: true, dev: { id: 'p', kind: 'phone' } }, hand: null }, 'Phone', []) } catch (e) { refused = e.status }
+    const r = await tell.approve({ machine: 'm1', id: 'c1', who: { person: true, dev: { id: 'p', kind: 'phone' } }, hand: 'h1' }, 'Phone', [['x-bridge-person', '1']]).catch((e) => e)
+    ok(refused === 403 && calls.length === 1 && calls[0][2] === '/api/remote/countdown-approve' && calls[0][3].hand === 'h1' && calls[0][5]?.length === 1, 'Approve for another computer: refused without its screen\'s proof; with it, sent on with the proof and the person\'s mark', { refused, calls, r })
   }
 
   // ---------- Screen Pilot ----------
@@ -654,6 +776,76 @@ try {
     d.onEvent({ t: 'companion', list: [] })
     keys.taken = false
     ok(spawned[0].child.wrote.trim().split('\n').filter((l) => l.startsWith('exclude')).includes(`exclude ${badge.id}`), 'and the stream leaves out only what\'s still there (the badge)', spawned[0].child.wrote)
+  }
+
+  // ---------- companion-order2.cjs (R11), R8, R9: the desktop when the helper can't find the companion ----------
+  {
+    const { create } = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'remote.js'))
+    let wid = 500
+    class Win {
+      constructor(o) { this.o = o; this.id = ++wid; this.on_ = {}; this.sent = []; this.visible = true; this.shows = 0; this.webContents = { send: (c, m) => this.sent.push([c, m]), on: (e, f) => { this.on_[`wc:${e}`] = f } } }
+      loadURL() { return Promise.resolve() }
+      on(e, f) { this.on_[e] = f }
+      once(e, f) { this.on_[e] = f }
+      isDestroyed() { return !!this.gone }
+      destroy() { this.gone = true; this.on_.closed?.() }
+      setAlwaysOnTop() {}
+      setVisibleOnAllWorkspaces() {}
+      setIgnoreMouseEvents() {}
+      setContentProtection() {}
+      setMovable() {}
+      isVisible() { return this.visible }
+      showInactive() { this.visible = true; this.shows++ }
+      getBounds() { return { x: this.o.x, y: this.o.y, width: this.o.width, height: this.o.height } }
+      setBounds() {}
+      getMediaSourceId() { return `window:${this.id}:0` }
+    }
+    const main = { id: 1, bounds: { x: 0, y: 0, width: 1512, height: 982 }, workArea: { x: 0, y: 25, width: 1512, height: 900 } }
+    const posts = []
+    let found = false
+    const spawned = []
+    // (A helper that finds none of them, until found is set.)
+    const helper = {
+      spawn: (tool, args) => {
+        const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), wrote: '', kill: () => {} })
+        const answer = (ids) => child.stderr.emit('data', `${JSON.stringify({ excluded: ids, matched: found ? ids : [] })}\n`)
+        child.stdin = { write: (x) => { child.wrote += x; const m = /^exclude (.*)$/m.exec(x); if (m) setTimeout(() => answer(m[1].split(',').filter(Boolean).map(Number)), 5) } }
+        spawned.push({ tool, args, child })
+        const i = args.indexOf('--exclude')
+        setTimeout(() => child.stderr.emit('data', `${JSON.stringify({ ready: true, w: 1512, h: 982, codec: 'jpeg', excluded: i >= 0 ? args[i + 1].split(',').map(Number) : [], matched: [] })}\n`), 5)
+        return child
+      },
+    }
+    let appBox = { x: 200, y: 200, width: 460, height: 600 }
+    const d = create({
+      BrowserWindow: Win, desktopCapturer: { getSources: async () => [] }, screen: { getAllDisplays: () => [main], getPrimaryDisplay: () => main, getCursorScreenPoint: () => ({ x: 1, y: 1 }) },
+      systemPreferences: { getMediaAccessStatus: () => 'granted' }, session: { fromPartition: () => ({ setPermissionRequestHandler: () => {} }) }, nativeTheme: { shouldUseDarkColors: false },
+      URL_BASE: 'http://127.0.0.1:1', preload: '/preload.js', platform: 'darwin', keyFor: () => null, helper, ipc: null, globalShortcut: { register: () => true, unregister: () => {} },
+      fetch: async (u, o) => { posts.push({ u, body: o?.body ? JSON.parse(o.body) : null }); return { status: 200 } },
+      appWindows: () => [{ isDestroyed: () => false, isVisible: () => true, getBounds: () => appBox }],
+    })
+    d.onEvent({ t: 'companion', list: [{ id: 'a1', name: 'Screen Pilot', state: 'connecting', ink: [] }] })
+    const comp = d.companions()[0]
+    await d.streamStart({ on: () => {}, removeListener: () => {}, isDestroyed: () => false, send: () => {} }, { id: 'screen:1', w: 1512, h: 982, fps: 30, quality: 70, codec: 'jpeg' })
+    comp.on_['ready-to-show']?.()
+    await until(() => posts.some((x) => /overlay-hidden$/.test(x.u)), 4000, 50)
+    ok(posts.some((x) => /overlay-hidden$/.test(x.u) && x.body?.ok === false) && spawned[0].child.wrote.split('\n').filter((l) => l.startsWith('exclude')).length >= 4, 'the helper never finding the companion: asked again a few times, then the server is told (agents are shown no picture)', posts.filter((x) => /overlay/.test(x.u)))
+    found = true
+    d.windowsChanged()
+    comp.on_['ready-to-show']?.()
+    await until(() => posts.some((x) => /overlay-hidden$/.test(x.u) && x.body?.ok === true), 3000, 50)
+    ok(posts.some((x) => /overlay-hidden$/.test(x.u) && x.body?.ok === true), 'found after all: the server is told, and agents see the screen again')
+    // R8: an app window moved: the companion keeps clear of where it is now.
+    for (const w of d.companions()) w.on_['wc:did-finish-load']?.()
+    appBox = { x: 900, y: 100, width: 400, height: 500 }
+    d.windowsChanged()
+    const last = comp.sent.filter(([c]) => c === 'bridge:companion').at(-1)?.[1]
+    ok(last?.avoid?.some((r) => r.x === 900 && r.width === 400), 'an app window moved while an agent has the screen: the companion\'s keep-clear places follow it', last?.avoid)
+    // R9: hidden (⌘H on Bridge AI, say) while an agent has the screen: shown again.
+    comp.visible = false
+    await until(() => comp.visible, 2500, 100)
+    ok(comp.visible && comp.shows >= 2, 'the companion hidden while an agent has the screen: shown again', comp.shows)
+    d.onEvent({ t: 'companion', list: [] })
   }
 
   // ---------- bridgecapture leaves a window out of the picture (its own test build) ----------
