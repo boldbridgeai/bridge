@@ -35,17 +35,17 @@
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
 // (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), anything else a second.
-// Antigravity CLI's model: what it's started with (--model, --effort; else gemini-4-neon-high), on each
-// of its replies in its log; /model <id> and /effort <level> change it (its ids carry the level:
-// gemini-4-carbon-low), as its docs say: an effort it hasn't, "Invalid effort "<x>" (valid: low,
-// medium, high, xhigh, max)"; the model it's on, "Model already set to <id>" (each in
-// tui-events.log, ev 'model'). What it says on a switch isn't documented, so nothing here.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
 // 'turn' | 'queued' | 'mid' }), tui-events.log ({ kind, ev: 'cancelled' | 'interrupted' |
 // 'answered' | 'quit' | 'models', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
 // it was working then).
+// Antigravity CLI's model: what it's started with (--model, --effort; else gemini-4-neon-high), on each
+// of its replies in its log; /model <id> and /effort <level> change it (its ids carry the level:
+// gemini-4-carbon-low), as its docs say: an effort it hasn't, "Invalid effort "<x>" (valid: low,
+// medium, high, xhigh, max)"; the model it's on, "Model already set to <id>" (each in
+// tui-events.log, ev 'model'). What it says on a switch isn't documented, so nothing here.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
