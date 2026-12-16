@@ -5899,7 +5899,7 @@ app.post('/api/remote/live/countdown-approve', async (req, res) => {
     const here = !who && windowkey.fromWindow(req, atThisComputer(req))
     if (!here && !who?.person) throw Object.assign(new Error(`Approve a step in the Bridge AI app, or on a phone paired with ${relay.thisName()}.`), { status: 403, code: 'person' })
     if (!machine && here) { res.json({ ok: remote.approveCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req), { here: true }) }); return }
-    res.json(await screenTell.approve({ machine, id: String(req.body?.id || '').slice(0, 40), who, hand: typeof req.body?.hand === 'string' ? req.body.hand.slice(0, 100) : null }, whoProven(req), onBehalf(req)))
+    res.json(await screenTell.approve({ machine, id: String(req.body?.id || '').slice(0, 40), who, hand: typeof req.body?.hand === 'string' ? req.body.hand.slice(0, 100) : null, person: machine ? machines.personHere(req) : null }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
 // Cancel an agent's countdown from a card (here, or another of your computers'), as Stop is.

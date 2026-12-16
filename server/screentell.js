@@ -181,12 +181,17 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
   }
   // Approve a step that waits for one (nobody at that computer): here, or through another computer's
   // link, as that computer checks it (remote.js approveCountdown).
-  async function approve({ machine = null, id, who = null, hand = null }, by, h = []) {
+  // person: who this computer proved asked (machines.js personHere): its own window with someone at
+  // it, or a phone paired here; null, anything else.
+  async function approve({ machine = null, id, who = null, hand = null, person = null }, by, h = []) {
     if (!machine) return { ok: remote().approveCountdown(String(id), by, { who, hand }) }
     if (!linked().some((m) => m.id === machine)) throw Object.assign(new Error('That computer isn\'t linked to this one any more'), { status: 404 })
-    // (Through this computer to another: only with that screen open in Remote Screen here, its proof sent.)
+    // (Through this computer to another: only with that screen open in Remote Screen here, its proof
+    // sent, and marked as a person's only as this computer proved it, the way a page going through
+    // it is: machines.js personOf. Never for a program here holding its key.)
     if (!hand) throw Object.assign(new Error('Open that computer\'s screen in Remote Screen first, then approve it there.'), { status: 403, code: 'password' })
-    return machines.callOn(machine, 'POST', '/api/remote/countdown-approve', { id: String(id), ...(hand ? { hand } : {}) }, 12000, h)
+    if (person !== 'window' && person !== 'phone') throw Object.assign(new Error(`Approve it in the Bridge AI app on ${name()} with someone at it, or on a phone paired with ${name()}.`), { status: 403, code: 'person' })
+    return machines.callOn(machine, 'POST', '/api/remote/countdown-approve', { id: String(id), hand }, 12000, [...h.filter(([k]) => String(k).toLowerCase() !== 'x-bridge-person'), ['x-bridge-person', person]])
   }
   // Block This Device on a session that came through another of your computers (hop: that one, as a
   // device here): the device it came for is unticked there, so it reaches none of them through it.
