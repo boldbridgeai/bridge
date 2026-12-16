@@ -1062,7 +1062,7 @@ export function planOf({ kind, sessionId, cwd }) {
   const tasks = new Map() // TaskCreate numbers its tasks in order, from 1
   for (const e of parseLines(lines)) {
     if (kind === 'agy') {
-      if (e.type !== 'PLANNER_RESPONSE' || !Array.isArray(e.tool_calls)) continue
+      if (e.type !== 'PLANNER_RESPONSE' || e.error || !Array.isArray(e.tool_calls)) continue
       for (const c of e.tool_calls) {
         if (c?.name !== 'update_steps') continue
         let steps = c.args?.steps

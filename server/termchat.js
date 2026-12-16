@@ -104,22 +104,27 @@ function echoEnd(lines, at, text) {
 // a reply (✦, ⏺, ●, Codex's •) off its first line and the indent under it off the rest; blank lines
 // at its ends and more than one together gone.
 const REPLY_MARK = /^(\s*)[✦⏺●◆•](\s?)/
-// Antigravity CLI's own lines between its words (antigravity.google/docs/cli/modes; its changelog
-// 1.4.5, 1.5.16): its steps, each a "●" row ("● Ran 2 commands (git status · git log) (ctrl+o to
-// expand)", "● Edit(src/app.js)") with what they printed under them ("⎿", or indented deeper),
-// "Thought for 4s" over its folded thinking, its "2/5 steps" checklist and the subagent tray.
-// Its replies have no mark of their own.
+// Antigravity CLI's own lines between its words, as its issues' captures show them (1471, 126,
+// 1257, 1539, 1805, 39; its docs' pictures, docs/cli/modes): its steps, each a row of their own
+// ("● Explored 2 files (a.js · b.js) (ctrl+o to expand)", "● Bash(npm test)", "○ Running (…)") with
+// what they printed right under them (its "<output +31 lines>", "⎿ Read 3 lines", a row it wrapped)
+// down to the next blank line; its thinking, "▸ Thought for 6s, 212 tokens" with its title under it
+// ("○ Thought for 3s (…)" is a row); "… 3 more actions (…) …"; its "2/5 steps" checklist, its
+// "1 artifact · /artifact to review", its tips ("└ Tip: …") and a source it cites ("▸ example.com ·
+// https://…"). Its replies have no mark of their own: indented, after a blank line.
 const AGY_STEP = /^\s*[●○◉]\s/
-const AGY_NOISE = /^\s*(?:⎿|∴\s*Thinking|Thought for \d|\d+\/\d+ steps\b)|\(ctrl\+o to expand\)\s*$/i
+const AGY_THOUGHT = /^\s*[▸▾]?\s*Thought for \d/
+const AGY_NOISE = /^\s*(?:⎿|∴\s*Thinking|\d+\/\d+ steps\b|…\s*\d+ more actions?\b|└\s*Tip:|\d+ artifacts? · \/artifact\b|▸\s+\S+\.\S+ · https?:\/\/)|\(ctrl\+o to expand\)\s*$/i
 function agySteps(lines) {
   const out = []
-  let under = -1 // the indent of the step row above, while its output goes on
+  let inStep = false // under a step row, until a blank line
+  let title = false // the line after "Thought for …": its title
   for (const l of lines) {
-    const ind = l.match(/^ */)[0].length
-    if (AGY_STEP.test(l)) { under = ind; continue }
-    if (under >= 0 && l.trim() && ind > under + 2) continue
-    if (under >= 0 && /^\s*⎿/.test(l)) continue
-    if (l.trim()) under = -1
+    if (AGY_STEP.test(l)) { inStep = true; title = false; continue }
+    if (AGY_THOUGHT.test(l)) { inStep = false; title = true; continue }
+    if (!l.trim()) { inStep = false; title = false; out.push(l); continue }
+    if (inStep) continue
+    if (title) { title = false; if (/^\s+\S/.test(l)) continue }
     if (AGY_NOISE.test(l)) continue
     out.push(l)
   }

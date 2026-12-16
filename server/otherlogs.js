@@ -298,11 +298,12 @@ const cursor = {
 // log is: its thinking left out, its steps by plain names (Read, Edit, Command…) rather than its
 // tools' own (read_file, edit_file, run_command…), and a reply cut where the model went on to
 // write your next message itself, wrappers and all (issue 2406), which isn't yours or its reply.
-// Its tools, current and retired (docs/hooks; changelog 1.1.12, 1.2.7, 1.5.16), each as a step's name.
+// Its tools, current and retired (docs/hooks; changelog 1.1.12, 1.2.7, 1.5.16), each as a step's name
+// (its commands "Bash", as its own terminal names them: "● Bash(npm test)", issues 1257 and 1492).
 const AGY_TOOLS = {
   read_file: 'Read', view_file: 'Read', view_file_outline: 'Read', view_code_item: 'Read', read_resource: 'Read',
   write_file: 'Write', write_to_file: 'Write', edit_file: 'Edit', replace_file_content: 'Edit', multi_replace_file_content: 'Edit',
-  run_command: 'Command', command_status: 'Command', send_command_input: 'Command', manage_task: 'Task',
+  run_command: 'Bash', command_status: 'Bash', send_command_input: 'Bash', manage_task: 'Task',
   grep_search: 'Search', codebase_search: 'Search', find_by_name: 'Find', list_dir: 'List', list_resources: 'List',
   search_web: 'Web search', read_url_content: 'Fetch', call_mcp_tool: 'MCP',
   invoke_subagent: 'Subagent', define_subagent: 'Subagent', send_message: 'Subagent', manage_subagents: 'Subagent',
@@ -327,9 +328,10 @@ function agyHint(name, a) {
   if (name === 'update_steps' && Array.isArray(a.steps)) { const d = a.steps.filter((x) => x?.status === 'done').length; return `${d} of ${a.steps.length} done` }
   return hintOf(a)
 }
-// Its reply, up to where it wrote a turn of yours itself (a bare USER_REQUEST line, or the tags
-// it wraps yours in).
-const AGY_WRAPPER = /(?:^|\n)[ \t]*(?:USER_REQUEST[ \t]*\n|<USER_REQUEST>|<ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>|<SYSTEM_MESSAGE>)/
+// Its reply, up to where it wrote a turn of yours itself: the tags it wraps yours in, or its own
+// notice's opening ("The following is a <SYSTEM_MESSAGE>…"), each at a line's start, with the role's
+// line the model wrote before them ("user", "USER_REQUEST", "ユーザー": issues 1796 and 2406).
+const AGY_WRAPPER = /(?:^|\n)[ \t]*(?:(?:user|User|USER|USER_REQUEST|model|ユーザー)[ \t]*\n[ \t]*)?(?:<USER_REQUEST>|<ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>|<SYSTEM_MESSAGE>|The following is a <SYSTEM_MESSAGE>)/
 const agyReply = (c) => { const t = textOf(c); const m = AGY_WRAPPER.exec(t); return (m ? t.slice(0, m.index) : t).trim() }
 const agyRoot = () => path.join(process.env.AGY_HOME || path.join(os.homedir(), '.gemini', 'antigravity-cli'), 'brain')
 function agyFile(id) {
@@ -348,12 +350,16 @@ function agyUserText(raw) {
   if (a >= 0 && b > a) return s.slice(a + 14, b).trim()
   return s.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, '').replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, '').trim()
 }
-function agyArgs(raw, compact) {
+// A tool's arguments, each as itself: 1.5 writes each one JSON-encoded in either file ("Path":
+// "\"/a/b.js\"", "Edits": "[…]"; its issue 2473), older ones only in the compact one. A string is
+// one when it's quoted; a list or an object only for the arguments that hold one (a file's Content
+// that is JSON stays the text it is).
+const AGY_LISTS = new Set(['Edits', 'Subagents', 'questions', 'steps', 'Arguments', 'ArtifactMetadata', 'options', 'ConversationIds', 'ImagePaths'])
+function agyArgs(raw) {
   if (!raw || typeof raw !== 'object') return {}
-  if (!compact) return raw
   const out = {}
   for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === 'string' && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith('[') && v.endsWith(']')) || (v.startsWith('{') && v.endsWith('}')))) {
+    if (typeof v === 'string' && ((v.length > 1 && v.startsWith('"') && v.endsWith('"')) || (AGY_LISTS.has(k) && /^[[{]/.test(v) && /[\]}]$/.test(v)))) {
       try { out[k] = JSON.parse(v); continue } catch { /* keep string */ }
     }
     out[k] = v
@@ -388,7 +394,6 @@ function agySteps(file) {
 }
 function agyRead(file) {
   const entries = agySteps(file)
-  const compact = !file.endsWith('transcript_full.jsonl')
   const out = []
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]
@@ -402,13 +407,16 @@ function agyRead(file) {
       const t = agyUserText(e.content)
       if (t) add({ role: 'user', text: t, ts })
     } else if (e.type === 'PLANNER_RESPONSE') {
+      // (One with an error was thrown away and asked for again: a reply that ran on to its output
+      // limit, issue 2415. Nothing of it was shown, or run.)
+      if (e.error) continue
       const t = agyReply(e.content)
       if (t) add({ role: 'assistant', text: t, ts })
       const calls = Array.isArray(e.tool_calls) ? e.tool_calls : []
       for (let j = 0; j < calls.length; j++) {
         const c = calls[j]
         if (!c?.name) continue
-        const a = agyArgs(c.args, compact)
+        const a = agyArgs(c.args)
         const edit = !agyFailed(entries[i + 1 + j]) ? agyEdit(c.name, a) : null
         const m = tool(agyToolName(c.name), a, ts, edit ? [edit] : null, agyHint(c.name, a))
         if (edit) m.call = `agy_${step}_${j}`
@@ -424,18 +432,17 @@ function agyRead(file) {
 function agyDiffs(file, ids) {
   const want = new Set(ids)
   const entries = agySteps(file)
-  const compact = !file.endsWith('transcript_full.jsonl')
   const byId = new Map()
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]
-    if (e?.type !== 'PLANNER_RESPONSE' || !Array.isArray(e.tool_calls)) continue
+    if (e?.type !== 'PLANNER_RESPONSE' || e.error || !Array.isArray(e.tool_calls)) continue
     const step = e.step_index ?? i
     for (let j = 0; j < e.tool_calls.length; j++) {
       const cid = `agy_${step}_${j}`
       if (!want.has(cid)) continue
       const c = e.tool_calls[j]
       if (agyFailed(entries[i + 1 + j])) continue
-      const edit = agyEdit(c?.name, agyArgs(c?.args, compact))
+      const edit = agyEdit(c?.name, agyArgs(c?.args))
       if (edit?.path) byId.set(cid, edit)
     }
   }

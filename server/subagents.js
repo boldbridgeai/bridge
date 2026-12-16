@@ -314,12 +314,14 @@ function agyTranscriptOf(brainDir, id) {
   return null
 }
 
-function agyUnwrapArgs(raw, compact) {
+// Its tools' arguments, each as itself: 1.5 writes each JSON-encoded in either file (its issue
+// 2473), older ones only in the compact one (otherlogs.js agyArgs).
+const AGY_LISTS = new Set(['Edits', 'Subagents', 'questions', 'steps', 'Arguments', 'ArtifactMetadata', 'options', 'ConversationIds', 'ImagePaths', 'tasks'])
+function agyUnwrapArgs(raw) {
   if (!raw || typeof raw !== 'object') return {}
-  if (!compact) return raw
   const out = {}
   for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === 'string' && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith('[') && v.endsWith(']')) || (v.startsWith('{') && v.endsWith('}')))) {
+    if (typeof v === 'string' && ((v.length > 1 && v.startsWith('"') && v.endsWith('"')) || (AGY_LISTS.has(k) && /^[[{]/.test(v) && /[\]}]$/.test(v)))) {
       try { out[k] = JSON.parse(v); continue } catch { /* keep string */ }
     }
     out[k] = v
@@ -419,18 +421,17 @@ async function agySubagentDetails(brainDir, convId, fallbackStatus, fallbackStar
   if (!f) return { status: fallbackStatus, updatedAt: fallbackStarted || new Date(now).toISOString(), tools: 0, steps: [], result: null }
   try {
     const { entries, st } = await agyReadTailJsonl(f, 512 * 1024)
-    const compact = !f.endsWith('transcript_full.jsonl')
     const stepsList = []
     let tools = 0
     for (const e of entries) {
-      if (e?.type !== 'PLANNER_RESPONSE') continue
+      if (e?.type !== 'PLANNER_RESPONSE' || e.error) continue
       const ts = e.created_at
       const text = typeof e.content === 'string' ? e.content.trim() : ''
       if (text) stepsList.push({ kind: 'text', text: text.slice(0, 600), ts })
       for (const c of Array.isArray(e.tool_calls) ? e.tool_calls : []) {
         if (!c?.name) continue
         tools++
-        stepsList.push({ kind: 'tool', tool: c.name, hint: agyToolHint(agyUnwrapArgs(c.args, compact)), ts })
+        stepsList.push({ kind: 'tool', tool: c.name, hint: agyToolHint(agyUnwrapArgs(c.args)), ts })
       }
     }
     let status = fallbackStatus
@@ -449,7 +450,6 @@ async function agyListSubagents(mainFile, screen, now) {
   if (mainFile) {
     try {
       const { entries } = await agyReadTailJsonl(mainFile)
-      const compact = !mainFile.endsWith('transcript_full.jsonl')
       const subMap = new Map() // id -> { id, convId, description, type, brief, startedAt, status, endAt }
       const taskMap = new Map() // taskId -> { id, description, command, logPath, startedAt, status, summary }
       const lastCmd = { summary: '', cmd: '' }
@@ -459,28 +459,33 @@ async function agyListSubagents(mainFile, screen, now) {
         if (!e || typeof e !== 'object') continue
         const ts = e.created_at || new Date(now).toISOString()
 
-        if (e.type === 'PLANNER_RESPONSE' && Array.isArray(e.tool_calls)) {
+        if (e.type === 'PLANNER_RESPONSE' && !e.error && Array.isArray(e.tool_calls)) {
           for (let j = 0; j < e.tool_calls.length; j++) {
             const c = e.tool_calls[j]
             if (!c?.name) continue
-            const a = agyUnwrapArgs(c.args, compact)
+            const a = agyUnwrapArgs(c.args)
             if (c.name === 'run_command') {
               lastCmd.summary = String(a.toolSummary || '').slice(0, 140)
               lastCmd.cmd = String(a.CommandLine || '').slice(0, 2000)
             } else if (c.name === 'invoke_subagent') {
+              // Each one it starts (its docs/hooks: Subagents, each with its Prompt, Role and
+              // TypeName), by the conversation its output names for it, in order.
               const res = entries[i + 1 + j]?.type === 'GENERIC' ? String(entries[i + 1 + j].content || '') : ''
-              const cid = /conversationId["']?\s*[:=]\s*["']?([\w-]{8,64})/i.exec(res)?.[1]
-                || /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(res)?.[1]
-                || `sub-${e.step_index ?? i}-${j}`
-              subMap.set(cid, {
-                id: cid,
-                convId: /^[\w-]{8,64}$/.test(cid) && !cid.startsWith('sub-') ? cid : null,
-                description: String(a.Role || a.TypeName || 'Subagent').slice(0, 120),
-                type: String(a.TypeName || 'subagent').slice(0, 48),
-                brief: String(a.Prompt || '').slice(0, 1200),
-                startedAt: ts,
-                status: 'running',
-                endAt: 0,
+              const ids = [...res.matchAll(/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi)].map((m) => m[1])
+              const named = /conversationId["']?\s*[:=]\s*["']?([\w-]{8,64})/i.exec(res)?.[1]
+              const subs = Array.isArray(a.Subagents) && a.Subagents.length ? a.Subagents : [a]
+              subs.forEach((x, k) => {
+                const cid = ids[k] || (k === 0 ? named : null) || `sub-${e.step_index ?? i}-${j}-${k}`
+                subMap.set(cid, {
+                  id: cid,
+                  convId: /^[\w-]{8,64}$/.test(cid) && !cid.startsWith('sub-') ? cid : null,
+                  description: String(x?.Role || x?.TypeName || 'Subagent').slice(0, 120),
+                  type: String(x?.TypeName || 'subagent').slice(0, 48),
+                  brief: String(x?.Prompt || '').slice(0, 1200),
+                  startedAt: ts,
+                  status: 'running',
+                  endAt: 0,
+                })
               })
             } else if (c.name === 'send_message' && a.Recipient && subMap.has(a.Recipient)) {
               const s = subMap.get(a.Recipient)
