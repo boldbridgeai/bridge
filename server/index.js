@@ -3084,7 +3084,9 @@ app.post('/api/fix/desktop', wrap((req) => { onComputer(req); return fixes.appRe
 // thing about permissions they may ask for. Who asked is the device the request came through.
 app.post('/api/fix/ask-here', wrap((req) => {
   const d = relay.deviceOf(req.headers['x-bridge-relay'])
-  return fixes.askHere(String(req.body?.pane || ''), { folder: String(req.body?.folder || ''), from: d?.name || null })
+  // (Each paired device the relay proved its own budget; anything else, this computer's.)
+  const proven = provenDevice(req)
+  return fixes.askHere(String(req.body?.pane || ''), { folder: String(req.body?.folder || ''), from: d?.name || null, by: proven ? `device:${proven}` : 'here' })
 }))
 app.post('/api/fix/ask-here/done', wrap((req) => { onComputer(req); return fixes.askedDone() }))
 app.post('/api/fix/app', wrap((req) => { onComputer(req); return fixes.openApp(String(req.body?.app || '')) }))

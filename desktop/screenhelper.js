@@ -44,6 +44,8 @@
 //   allowed(kinds)           whether a run needing any of those can go now: { helper, own, any }
 //   ask(what)                macOS's own question ('screen', 'accessibility', 'listen', 'post'), named
 //                            Bridge AI Screen
+//   auth(reason)             Touch ID or the login password (LocalAuthentication), asked by Bridge AI
+//                            Screen: { ok } or { ok: false, why }
 //   state()                  { ready, pid, how, error, why }: error 'missing', 'not-own', 'parent',
 //                            'hello', 'changed', 'not-in-app', 'crashed', 'failed' (WHY)
 //   relay(socket, { controlOn })  the server's pipe: what it asks checked (relayAllows) and passed on
@@ -302,6 +304,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     if (m.t === 'probe') { const v = m.error ? null : { ...fourOf(m), pid: numOr(m.pid), responsible: numOr(m.responsible), how: String(m.how || '') }; if (v) probeSaid = { at: now(), v }; settle('probe', v ? { ...v } : { error: String(m.error || 'failed').slice(0, 200) }); return }
     if (m.t === 'diag') { settle('diag', m); return }
     if (m.t === 'kept') { settle('kept', typeof m.v === 'string' ? { v: m.v } : { v: null }); return }
+    if (m.t === 'authed') { settle('authed', { ok: m.ok === true, why: typeof m.why === 'string' ? m.why.slice(0, 40) : null }); return }
     if (m.t === 'stored') { settle('stored', m.ok === true); return }
     const c = children.get(Number(m.ch))
     if (!c) return
@@ -539,6 +542,22 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     send({ t: 'keep', v })
     return (await waitFor('stored', 5000)) === true
   }
+  // Touch ID or the login password, asked by Bridge AI Screen (LocalAuthentication's
+  // deviceOwnerAuthentication: what synthetic clicks and keys can't give), for reason (it finishes
+  // macOS's "Bridge AI Screen is trying to …"). One at a time. { ok } or { ok: false, why }, in words.
+  let authing = null
+  async function auth(reason) {
+    if (authing) return { ok: false, why: 'Bridge AI Screen is already asking for Touch ID or your password.' }
+    authing = (async () => {
+      if (!(await start())) return { ok: false, why: 'Bridge AI Screen isn\'t running, so Touch ID or your password can\'t be asked for.' }
+      send({ t: 'auth', reason: String(reason || '').slice(0, 200) })
+      const r = await waitFor('authed', 180_000)
+      if (r?.ok) return { ok: true }
+      const why = { unavailable: 'This Mac can\'t ask for Touch ID or your password now, so this can\'t be done.', cancelled: 'Touch ID or your password wasn\'t given, so nothing changed.', declined: 'Touch ID or your password wasn\'t given, so nothing changed.' }[r?.why] || 'Touch ID or your password wasn\'t given, so nothing changed.'
+      return { ok: false, why }
+    })().finally(() => { authing = null })
+    return authing
+  }
   async function ask(what) {
     if (!WHAT.has(what) || !(await start())) return null
     send({ t: 'ask', what })
@@ -618,7 +637,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   }
 
   const state = () => ({ ...info, probeError, why: info.error ? WHY[info.error] || WHY.failed : null, trouble: trouble && now() - trouble.at < 10 * 60_000 ? { ...trouble, said: WHY[trouble.why] || WHY.failed, history: history.map((x) => ({ ...x, said: WHY[x.why] || WHY.failed })) } : null })
-  return { start, spawn: spawnTool, run, status, probe, diag, watch, allowed, ask, kept, keep, state, relay, stop, restart, ready: () => info.ready }
+  return { start, spawn: spawnTool, run, status, probe, diag, watch, allowed, ask, auth, kept, keep, state, relay, stop, restart, ready: () => info.ready }
 }
 
 // Whether this run of the app is a second copy, which never starts Bridge AI Screen: one with a data

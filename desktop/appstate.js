@@ -6,9 +6,12 @@
 //                the first moments of a run, is taken off and said. Only ever grows.
 //   suspects     when, in the last 30 days, a reset of Bridge AI's own seemed to take one off Bridge
 //                AI Screen too (a checked probe just after): two ask the person (owngrants.js ask)
-//   tied         which ones the person chose, at the computer, to keep on Bridge AI itself (main.js
-//                bridge:screen-tied: never while an agent has the screen with nobody at it, never
-//                set by a program); Clear Bridge AI's Entry Again in Settings takes one out
+//   tied         which ones the person chose, at the computer, to keep on Bridge AI itself (owngrants.js
+//                choose: Touch ID or the login password, never while an agent has the screen with
+//                nobody at it or while Bridge AI's own Accessibility may be on, never set by a
+//                program); Clear Bridge AI's Entry Again in Settings takes one out. Saved in both
+//                copies (saveBoth) before it's said done; on checking, one counts only where both
+//                copies have it, and an older copy bringing one back that the newer cleared is damage
 //   pendingSince when the hand-over started waiting for you, to say so if it's still waiting a day on
 //   managedSaid  which ones a management profile keeps on Bridge AI, said once already
 //   control      "Let my other devices control this computer", as you chose it in the app itself
@@ -36,7 +39,7 @@ function joinHanded(a, b) {
   return out
 }
 
-function stateAt(file, safeStorage, { profile = null, userData = null, now = Date.now } = {}) {
+function stateAt(file, safeStorage, { profile = null, userData = null, now = Date.now, retryMs = 5000 } = {}) {
   const can = (() => { try { return !!safeStorage?.isEncryptionAvailable() } catch { return false } })()
   let v = {}
   let damaged = false
@@ -65,16 +68,48 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
       return true
     } catch { try { fs.rmSync(tmp, { force: true }) } catch { /* none */ } return false }
   }
-  const saveKept = () => (keeper && trusted ? Promise.resolve(keeper.keep(sealed())).catch(() => false) : Promise.resolve(false))
+  // Bridge AI Screen's copy: tried again a few times (every few seconds, the latest each time) when it
+  // isn't saved; keptN is the save it has.
+  let keptN = null
+  let retry = null
+  const keepNow = async () => {
+    if (!keeper || !trusted) return false
+    const n = v.n
+    const ok = await Promise.resolve(keeper.keep(sealed())).catch(() => false) === true
+    if (ok && (keptN == null || n > keptN)) keptN = n
+    return ok && keptN >= v.n
+  }
+  const saveKept = (tries = 6) => {
+    clearTimeout(retry)
+    if (!keeper || !trusted) return Promise.resolve(false)
+    return keepNow().then((ok) => { if (!ok && tries > 1) { retry = setTimeout(() => saveKept(tries - 1), retryMs); retry.unref?.() } return ok })
+  }
   const save = () => { v.n = (Number(v.n) || 0) + 1; const ok = saveFile(); saveKept(); return ok }
   const breakDown = () => {
     damaged = true
     v = { ...v, handed: Object.fromEntries(GROUPS.map((g) => [g, Number(v.handed?.[g]) || now()])), control: false }
     save()
   }
+  let why = null
   return {
     get: (k) => v[k],
     set(k, x) { if (x === undefined) delete v[k]; else v[k] = x; return save() },
+    // Set and saved in both copies (the file, and Bridge AI Screen's, tried again a few times): true
+    // only once both have it.
+    async saveBoth(changes, { tries = 3, gap = 1000 } = {}) {
+      for (const [k, x] of Object.entries(changes || {})) { if (x === undefined) delete v[k]; else v[k] = x }
+      v.n = (Number(v.n) || 0) + 1
+      const fileOk = saveFile()
+      clearTimeout(retry)
+      for (let i = 0; i < tries; i++) {
+        if (await keepNow()) return fileOk
+        if (i < tries - 1) await new Promise((r) => setTimeout(r, gap))
+      }
+      saveKept()
+      return false
+    },
+    // Why it was taken as damaged, for the app's log.
+    get why() { return why },
     get damaged() { return damaged },
     get trusted() { return trusted },
     get kept() { return can },
@@ -87,16 +122,25 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
       let K = null
       if (typeof r.v === 'string') { try { K = JSON.parse(r.v) } catch { K = false } }
       trusted = true
-      if (K === false || (K && !ours(K))) { breakDown(); return 'damaged' }
+      if (K === false || (K && !ours(K))) { why = 'Bridge AI Screen\'s copy isn\'t this data folder\'s'; breakDown(); return 'damaged' }
       if (!K) {
         // None kept with Bridge AI Screen: a new install (or one from before this kept it) has none
         // in the file either; one that had a file has had Bridge AI Screen's taken away.
-        if (there || damaged) { breakDown(); return 'damaged' }
+        if (there || damaged) { why = 'none kept with Bridge AI Screen, though this install had kept one'; breakDown(); return 'damaged' }
         save()
         return 'ok'
       }
       const kn = Number(K.n) || 0, vn = Number(v.n) || 0
       const newer = kn >= vn || damaged ? K : v
+      // Kept on Bridge AI (tied, the person's choice) only where both copies have it, so Clear holds
+      // once either has it; an older copy bringing one back that the newer had cleared was put back
+      // by something: taken as damaged, and said.
+      const tiedK = K.tied && typeof K.tied === 'object' ? K.tied : {}
+      const tiedV = !damaged && v.tied && typeof v.tied === 'object' ? v.tied : {}
+      const older = kn >= vn ? tiedV : tiedK
+      const newerTied = kn >= vn ? tiedK : tiedV
+      if (!damaged && kn !== vn && Object.keys(older).some((g) => older[g] && !newerTied[g])) { why = 'an older copy of it was put back, bringing back a permission kept on Bridge AI that had been cleared'; breakDown(); return 'damaged' }
+      const tiedBoth = Object.fromEntries(Object.keys(tiedK).filter((g) => tiedK[g] && tiedV[g]).map((g) => [g, Math.max(Number(tiedK[g]) || 0, Number(tiedV[g]) || 0)]))
       const was = JSON.stringify(v)
       const mine = damaged ? {} : v
       const firstPending = [K.pendingSince, mine.pendingSince].map(Number).filter((x) => x > 0)
@@ -106,6 +150,7 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
         ...newer,
         handed: joinHanded(K.handed, mine.handed),
         managedSaid: union(K.managedSaid, mine.managedSaid),
+        tied: tiedBoth,
         control: kn >= vn ? K.control : (K.control === false || mine.control === false ? false : mine.control),
         ...(firstPending.length ? { pendingSince: Math.min(...firstPending) } : {}),
         n: Math.max(kn, vn),

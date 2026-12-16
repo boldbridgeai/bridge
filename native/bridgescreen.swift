@@ -72,6 +72,10 @@
 //             process's answer (--probe, above), or {"t":"probe","error":"…"}
 //   diag      -> {"t":"diag", its own ready fields, "status":{…} (its own look), "probe":{…} (a new process's), "errors":[…]
 //             (what it couldn't start lately)}, for Settings › Permissions › Diagnose Bridge AI Screen
+//   auth      {"t":"auth","reason":"…"} -> {"t":"authed","ok":…,"why":"unavailable"|"cancelled"|"declined"|"no answer"|null}
+//             Touch ID or the login password (LocalAuthentication, deviceOwnerAuthentication), asked as
+//             Bridge AI Screen: what clicks and keys a program posts can't give. The test build's
+//             answer is made up (BRIDGESCREEN_TEST_AUTH=yes|none; anything else no), never asked.
 //   ask       {"t":"ask","what":"screen"|"accessibility"|"listen"|"post"} -> {"t":"asked","what":…,"allowed":…}
 //             macOS's own question, named Bridge AI Screen (the first time; then its answer)
 //   spawn     {"t":"spawn","ch":n,"tool":"bridgekeys"|"callwatch"|"bridgecapture"|"screencapture","args":[…]}
@@ -96,6 +100,7 @@ import AppKit
 import CryptoKit
 import Darwin
 import Foundation
+import LocalAuthentication
 import ScreenCaptureKit
 import Security
 
@@ -736,7 +741,11 @@ func askListed(_ what: String) -> Bool? {
   cfg.promptsUserIfNeeded = false
   let done = DispatchSemaphore(value: 0)
   var opened = false
+  // (Checked right before it's opened, above, and what LaunchServices started checked again by its
+  // process: one that isn't this very program is stopped at once, and said.)
+  guard bundleIsMe() else { queue.async { noteError("Bridge AI Screen's app at its place changed just before it was opened to ask macOS, so it wasn't") }; return nil }
   NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { app, err in
+    if let app = app, !app.isTerminated, !isMe(app.processIdentifier), !app.isTerminated { app.forceTerminate(); queue.async { noteError("what LaunchServices opened to ask macOS wasn't Bridge AI Screen's own program, so it was stopped") } }
     opened = app != nil && err == nil
     if let err = err { queue.async { noteError("opening itself to ask macOS: \(err.localizedDescription)") } }
     done.signal()
@@ -752,6 +761,27 @@ func askHere(_ what: String) -> Bool? {
   case "post": return CGRequestPostEventAccess()
   default: return nil
   }
+}
+// Touch ID or the login password, for reason (finishing "Bridge AI Screen is trying to …").
+func authenticate(_ reason: String) -> (Bool, String?) {
+  #if BRIDGESCREEN_ANY_PARENT
+  if testStatus() != nil || env["BRIDGESCREEN_TEST_AUTH"] != nil {
+    switch env["BRIDGESCREEN_TEST_AUTH"] { case "yes": return (true, nil); case "none": return (false, "unavailable"); default: return (false, "declined") }
+  }
+  #endif
+  let ctx = LAContext()
+  var err: NSError?
+  guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { return (false, "unavailable") }
+  let done = DispatchSemaphore(value: 0)
+  var ok = false
+  var why: String? = nil
+  ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason.isEmpty ? "confirm a change to what Bridge AI may do" : reason) { success, e in
+    ok = success
+    if !success { why = (e as? LAError)?.code == .userCancel || (e as? LAError)?.code == .appCancel ? "cancelled" : "declined" }
+    done.signal()
+  }
+  if done.wait(timeout: .now() + 150) == .timedOut { ctx.invalidate(); return (false, "no answer") }
+  return (ok, why)
 }
 // ---------- the app's kept state ----------
 #if BRIDGESCREEN_ANY_PARENT
@@ -842,6 +872,13 @@ func handle(_ m: [String: Any]) {
   case "keep":
     guard let v = m["v"] as? String, v.utf8.count <= 8192 else { return say(["t": "stored", "ok": false]) }
     say(["t": "stored", "ok": keepState(v)])
+  case "auth":
+    let reason = String((m["reason"] as? String ?? "").prefix(200))
+    // (Off the serial queue: the person takes their time.)
+    DispatchQueue.global().async {
+      let (ok, why) = authenticate(reason)
+      queue.async { say(["t": "authed", "ok": ok, "why": why ?? NSNull()]) }
+    }
   case "ask":
     let what = m["what"] as? String ?? ""
     guard ["screen", "accessibility", "listen", "post"].contains(what) else { return say(["t": "bad", "why": "ask what?"]) }

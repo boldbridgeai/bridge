@@ -19,6 +19,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, ROOT, OUT, IS_MAC, IS_WIN, advanced } from '../lib/harness.mjs'
 
@@ -221,6 +222,14 @@ try {
       const more = []
       for (const pane of ['calendars', 'full-disk', 'automation', 'notifications']) more.push(await kit.api('/fix/ask-here', { pane }))
       ok(more.slice(0, 3).every((x) => x.told) && more[3].told === false && more[3].wait === true, 'asked from elsewhere again and again: four asks a minute at most, then it waits', more)
+      // L8: each asker its own budget: this computer's spent doesn't keep a paired phone waiting.
+      // (In a program of its own, its home and data folder the kit's, never yours.)
+      const budget = spawnSync(process.execPath, ['--input-type=module', '-e', `const fx = await import(${JSON.stringify(require('node:url').pathToFileURL(path.join(ROOT, 'server', 'fixes.js')).href)}); const mine = []; for (const pane of ['calendars', 'full-disk', 'automation', 'notifications', 'files']) mine.push(fx.askHere(pane, { by: 'here' })); console.log(JSON.stringify({ mine, phone: fx.askHere('calendars', { by: 'device:phone1' }) }))`], { encoding: 'utf8', env: { ...process.env, HOME: kit.home, BRIDGE_HOME: kit.data }, timeout: 30000 })
+      let bj = null
+      try { bj = JSON.parse(budget.stdout.trim().split('\n').pop()) } catch { /* below */ }
+      const mine = bj?.mine || []
+      const phone = bj?.phone || { wait: true }
+      ok(mine[4]?.wait === true && !phone.wait, 'a phone\'s ask has a budget of its own, apart from this computer\'s (a program spending this computer\'s can\'t keep it waiting)', { mine, phone })
     } else ok(await kit.api('/fix/ask-here', { pane: 'microphone' }).then(() => false, (e) => /Nothing to allow/.test(e.message)), 'Linux: there\'s nothing to ask for')
     ac.abort()
     await feed
@@ -387,7 +396,7 @@ try {
     // on Bridge AI, where agents could use it, or Try Again); a refusal (an agent has the screen) says why.
     await d.p.evaluate(() => { window.__perm.tiedRefuse = 'An agent is using this computer\'s screen, so this is done only by someone at it.'; window.__perm.tell({ instead: [], ask: ['screen'] }) })
     const keepBtn = () => card.locator('button', { hasText: 'Keep It on Bridge AI (agents could use it)' })
-    ok(!!(await until(async () => /Keep Screen Recording on Bridge AI\?/.test(await card.innerText()) && /turning Screen Recording off for Bridge AI also turned it off for Bridge AI Screen, twice/.test(await card.innerText()) && await keepBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-ask')) === 'screen', 'seen twice: the card asks plainly, Keep It on Bridge AI (agents could use it) or Try Again', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Keep Screen Recording on Bridge AI\?/.test(await card.innerText()) && /Twice, as Bridge AI turned Screen Recording off for itself, Bridge AI Screen lost it too/.test(await card.innerText()) && /another program on this Mac reset Bridge AI Screen's at that same moment/.test(await card.innerText()) && /you confirm with Touch ID or your password/.test(await card.innerText()) && await keepBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-ask')) === 'screen', 'seen twice: the card asks plainly, Keep It on Bridge AI (agents could use it) or Try Again', await card.innerText().catch(() => ''))
     await keepBtn().click()
     ok(!!(await until(async () => (await calls(d.p)).includes('tied:screen:keep') && /An agent is using this computer's screen/.test(await card.innerText()), 4000, 100)), 'Keep: asked of the app, which only someone at the computer gets; a refusal says why', await card.innerText().catch(() => ''))
     await card.locator('.perm-handover-ask button', { hasText: 'Try Again' }).click()

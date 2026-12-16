@@ -17,6 +17,13 @@ function requirementOf(bundle, { platform = process.platform } = {}) {
   const team = /TeamIdentifier=([A-Z0-9]{10})\b/.exec(`${v.stdout || ''}\n${v.stderr || ''}`)
   return team ? `anchor apple generic and certificate leaf[subject.OU] = "${team[1]}"` : null
 }
+// The identifier a running program is signed with (codesign -d of its pid: the code macOS has running,
+// not the files as they are now), or null.
+function identifierOf(pid, { platform = process.platform } = {}) {
+  if (platform !== 'darwin' || !pid) return null
+  const d = spawnSync(CODESIGN, ['-d', '-vv', String(pid)], { encoding: 'utf8', timeout: 15000 })
+  return /^Identifier=([A-Za-z0-9.-]{1,200})$/m.exec(`${d.stdout || ''}\n${d.stderr || ''}`)?.[1] || null
+}
 // One check of file against req (codesign --verify --strict): 'ok'; 'bad' when codesign says so (its
 // exit status 1, the signature doesn't hold, or 3, it isn't signed to req); 'unsure' for anything else
 // (no answer in time, codesign killed or not started), which says nothing about the file. Right after
@@ -43,4 +50,4 @@ async function failing(files, req, n = 8, opts = {}) {
   return bad
 }
 
-module.exports = { requirementOf, holds, failing }
+module.exports = { requirementOf, identifierOf, holds, failing }

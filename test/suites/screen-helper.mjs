@@ -363,6 +363,18 @@ else {
     const back = await hs.status()
     ok(hung === null && waited >= 4500 && waited < 9000 && silentSaid.join() === 'silent' && /stopped answering/.test(hs.state().trouble?.said || '') && goneNow && back?.screen === true && hs.state().pid !== stoppedPid, 'Bridge AI Screen stopped with a signal (poc1): no answer in 5 seconds, so it\'s stopped, said (silent), and started again on the next use', { hung, waited, silentSaid, back })
     hs.stop()
+    // Touch ID or the login password (M2): asked of Bridge AI Screen, its answer in words; made up here.
+    const auths = {}
+    for (const a of ['yes', 'none', 'no']) {
+      process.env.BRIDGESCREEN_STANDIN_AUTH = a
+      const ha = lib.create({ bin: () => standInBin(), platform: 'darwin' })
+      await ha.start()
+      auths[a] = await ha.auth('keep Screen Recording on for Bridge AI itself')
+      ha.stop()
+    }
+    delete process.env.BRIDGESCREEN_STANDIN_AUTH
+    const noHelper = await lib.create({ bin: () => null, platform: 'darwin' }).auth('x')
+    ok(auths.yes?.ok === true && auths.none?.ok === false && /can't ask for Touch ID or your password/.test(auths.none.why) && auths.no?.ok === false && /wasn't given/.test(auths.no.why) && noHelper.ok === false, 'Touch ID or the password, asked of Bridge AI Screen: given, none to ask with, or not given; with no Bridge AI Screen, never yes', { auths, noHelper })
     const crashing = []
     const c = lib.create({ bin: () => standInBin('parent'), platform: 'darwin', onTrouble: (st) => crashing.push(st.trouble.why) })
     await c.start()
@@ -850,6 +862,13 @@ else {
     // BRIDGESCREEN_TEST_ASKGATE=1 (and its answers are made up either way: this Mac is never asked).
     const gated = spawnSync(exe, ['--ask', 'screen'], { encoding: 'utf8', timeout: 10000, env: { ...process.env, BRIDGESCREEN_TEST_STATUS: 'screen', BRIDGESCREEN_TEST_ASKGATE: '1' } })
     ok(gated.status !== 0 && /"error":"parent"/.test(gated.stdout) && !/"asked"/.test(gated.stdout), '--ask from a program that isn\'t launchd (LaunchServices) is refused before anything is asked', { out: gated.stdout, code: gated.status })
+    // The real helper's auth word (M2): LocalAuthentication in a release build; the test build's
+    // answer made up (BRIDGESCREEN_TEST_AUTH), never a real prompt.
+    const authOf = async (a) => (await raw((p) => [{ t: 'hello', pid: p.pid }, { t: 'auth', reason: 'keep Screen Recording on for Bridge AI itself' }], { wait: 1200, env: { ...process.env, ...(a ? { BRIDGESCREEN_TEST_AUTH: a } : {}) } })).lines.find((x) => x.t === 'authed')
+    const ay = await authOf('yes')
+    const an = await authOf('none')
+    const ad = await authOf(null)
+    ok(ay?.ok === true && an?.ok === false && an.why === 'unavailable' && ad?.ok === false && ad.why === 'declined', 'the real helper\'s auth: Touch ID or the password\'s answer, or none to ask with; the test build never asks this Mac', { ay, an, ad })
     // M2: whether it has one already is a probe's answer, never the running process's first one. A
     // running helper that first had Screen Recording, taken away since (its status still yes): Allow
     // opens it through LaunchServices to ask again, and says no.
@@ -1048,7 +1067,7 @@ else {
   ok(rel.status === 0 && said?.status === 2 && saidJ?.t === 'error' && saidJ.error === 'parent' && said.stdout.trim().split('\n').length === 1, 'built for release, it answers only the Bridge AI app: this test (a program that isn\'t, at the other end of its pipes) gets "parent", and nothing is run', { rel: rel.status, said: said?.stdout, code: said?.status })
   const strs = fs.existsSync(relExe) ? spawnSync('strings', [relExe], { encoding: 'utf8' }).stdout : ''
   const testStrs = fs.existsSync(path.join(DIR, 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')) ? spawnSync('strings', [path.join(DIR, 'bin', 'Bridge AI Screen.app', 'Contents', 'MacOS', 'Bridge AI Screen')], { encoding: 'utf8' }).stdout : ''
-  ok(/BRIDGESCREEN_TOOLS/.test(testStrs) && !/BRIDGESCREEN_TOOLS|BRIDGESCREEN_TEST_STATUS|BRIDGESCREEN_TEST_OWN|BRIDGESCREEN_TEST_PIN|BRIDGESCREEN_TEST_KEPT|BRIDGESCREEN_TEST_LISTED/.test(strs) && /openApplicationAtURL:configuration:completionHandler:/.test(strs) && ['SecItemCopyMatching', 'SecAccessCreate', 'SecACLSetContents', 'SecACLUpdateAuthorizations', 'SecTrustedApplicationCreateFromPath'].every((x) => spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout.includes(x)) && /responsibility_spawnattrs_setdisclaim/.test(strs) && /LOCAL_PEERTOKEN|getsockopt/.test(strs + spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout), 'the release build has none of the test build\'s ways in (another folder of tools, made-up answers, no pinning, nothing opened): they aren\'t in it; it opens itself through LaunchServices to ask', { release: (strs.match(/BRIDGESCREEN_\w+/g) || []) })
+  ok(/BRIDGESCREEN_TOOLS/.test(testStrs) && !/BRIDGESCREEN_TOOLS|BRIDGESCREEN_TEST_STATUS|BRIDGESCREEN_TEST_OWN|BRIDGESCREEN_TEST_PIN|BRIDGESCREEN_TEST_KEPT|BRIDGESCREEN_TEST_LISTED|BRIDGESCREEN_TEST_AUTH|BRIDGESCREEN_TEST_ASKGATE/.test(strs) && /openApplicationAtURL:configuration:completionHandler:/.test(strs) && /LAContext/.test(strs + spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout) && ['SecItemCopyMatching', 'SecAccessCreate', 'SecACLSetContents', 'SecACLUpdateAuthorizations', 'SecTrustedApplicationCreateFromPath'].every((x) => spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout.includes(x)) && /responsibility_spawnattrs_setdisclaim/.test(strs) && /LOCAL_PEERTOKEN|getsockopt/.test(strs + spawnSync('nm', ['-u', relExe], { encoding: 'utf8' }).stdout), 'the release build has none of the test build\'s ways in (another folder of tools, made-up answers, no pinning, nothing opened): they aren\'t in it; it opens itself through LaunchServices to ask', { release: (strs.match(/BRIDGESCREEN_\w+/g) || []) })
   const relKeys = path.join(rb, 'Bridge AI Screen.app', 'Contents', 'MacOS', 'bridgekeys')
   const relKeysStrs = fs.existsSync(relKeys) ? spawnSync('strings', [relKeys], { encoding: 'utf8' }).stdout : ''
   ok(fs.existsSync(relKeys) && !/server\.pid/.test(relKeysStrs) && !/BRIDGEKEYS_ANY_PARENT/.test(relKeysStrs), 'the release build of bridgekeys has no obsolete server.pid parent exception and no test bypass')
@@ -1272,19 +1291,19 @@ try {
   {
     const sus = {}
     let t = 3_000_000_000
-    const c1 = mk({ own: { screen: true }, after: { screen: true }, helper: { screen: true }, probeAfter: { screen: false }, kept: { screen: 1 }, suspects: sus })
+    const c1 = mk({ own: { screen: true, fresh: { screen: true } }, after: { screen: true }, helper: { screen: true }, probeAfter: { screen: false }, kept: { screen: 1 }, suspects: sus })
     const t1 = await grants.check({ ...c1.o, seen: grants.newSeen(), now: () => t })
     ok(c1.log.join() === 'reset ScreenCapture dev.bridge-ai.app' && t1.suspected.join() === 'screen' && c1.suspects.screen?.length === 1 && !t1.ask.length && !t1.tied.length && t1.said.some((y) => y.kind === 'suspect' && !y.title && /a program resetting Bridge AI Screen's at that moment looks the same/.test(y.log) && /seen again, you'll be asked/.test(y.log)) && !t1.said.some((y) => ['moved', 'again', 'tied'].includes(y.kind)), 'a reset after which a checked probe no longer has it on Bridge AI Screen: a suspect, kept and logged plainly as a possibility; nothing decided, nothing asked yet', t1)
     t += 20_000
-    const c1b = mk({ own: { screen: true }, after: { screen: true }, helper: { screen: true }, probeAfter: { screen: false }, kept: { screen: 1 }, suspects: sus })
+    const c1b = mk({ own: { screen: true, fresh: { screen: true } }, after: { screen: true }, helper: { screen: true }, probeAfter: { screen: false }, kept: { screen: 1 }, suspects: sus })
     const t1b = await grants.check({ ...c1b.o, seen: grants.newSeen(), now: () => t })
     ok(sus.screen.length === 1 && !t1b.ask.length, 'a second within a minute isn\'t counted (one race isn\'t two)', sus)
     t += 3 * 60_000
-    const c2 = mk({ own: { screen: true }, after: { screen: true }, helper: { screen: true }, probeAfter: { screen: false }, kept: { screen: 1 }, suspects: sus })
+    const c2 = mk({ own: { screen: true, fresh: { screen: true } }, after: { screen: true }, helper: { screen: true }, probeAfter: { screen: false }, kept: { screen: 1 }, suspects: sus })
     const seenC2 = grants.newSeen()
     const t2 = await grants.check({ ...c2.o, seen: seenC2, now: () => t })
     const t2b = await grants.check({ ...c2.o, seen: seenC2, now: () => t + 15_000 })
-    ok(c2.log[0] === 'reset ScreenCapture dev.bridge-ai.app' && sus.screen.length === 2 && t2.ask.join() === 'screen' && t2.said.some((y) => y.kind === 'ask' && y.title === 'Keep Screen Recording on Bridge AI?' && /Choose in Settings › Permissions/.test(y.body)) && !t2b.said.some((y) => y.kind === 'ask') && t2b.ask.join() === 'screen', 'seen twice: the card asks the person (once a run), and until they choose, Bridge AI\'s own is still taken off', { t2, log: c2.log })
+    ok(c2.log[0] === 'reset ScreenCapture dev.bridge-ai.app' && sus.screen.length === 2 && t2.ask.join() === 'screen' && t2.said.some((y) => y.kind === 'ask' && y.title === 'Keep Screen Recording on Bridge AI?' && /Choose in Settings › Permissions/.test(y.body) && /another program on this Mac reset Bridge AI Screen's at that moment/.test(y.body)) && !t2b.said.some((y) => y.kind === 'ask') && t2b.ask.join() === 'screen', 'seen twice: the card asks the person (once a run), and until they choose, Bridge AI\'s own is still taken off', { t2, log: c2.log })
     // Only the person's choice, kept sealed (main.js bridge:screen-tied), stops it.
     const c3 = mk({ own: { screen: true }, helper: { screen: true }, kept: { screen: 1 }, tied: { screen: 1 }, suspects: {} })
     const seenC3 = grants.newSeen()
@@ -1302,6 +1321,86 @@ try {
     const p2b = mk({ own: { screen: false, accessibility: true, post: true, listen: true, fresh: { screen: false, accessibility: true, post: true, listen: true } }, helper: { screen: true, accessibility: true, listen: true, post: true }, kept: { screen: 1, accessibility: 1, listen: 1 }, tied: p2.tied })
     await grants.check({ ...p2b.o, seen: grants.newSeen() })
     ok(p2.log.join('|') === 'reset Accessibility dev.bridge-ai.app|reset PostEvent dev.bridge-ai.app|reset ListenEvent dev.bridge-ai.app' && !pr1.suspected.length && !Object.keys(p2.suspects).length && !Object.keys(p2.tied).length && p2b.log.join('|') === 'reset Accessibility dev.bridge-ai.app|reset PostEvent dev.bridge-ai.app|reset ListenEvent dev.bridge-ai.app' && !/\btie\b|tied\(\)\s*=|set\('tied'/.test(fs.readFileSync(path.join(ROOT, 'desktop', 'owngrants.js'), 'utf8')), 'a forced "probe after says no" (poc2: own-access killed, Bridge AI Screen\'s reset raced): no suspect without Bridge AI\'s own known on, nothing sealed, and the next look with Bridge AI turned on still takes it off', { pr1: pr1.suspected, log: p2.log, b: p2b.log })
+  }
+  // Second review, M1 (poc2): a program resetting Bridge AI Screen's Screen Recording right after each
+  // of the app's resets, while own-access (a new process) reads Bridge AI's own as OFF (only the app's
+  // cached in-process reading says on). No suspect, so the Keep question never comes; each loss counts,
+  // so "keeps turning off for Bridge AI Screen" is said.
+  {
+    let t = 4_000_000_000
+    const store = { suspects: {} }
+    const seenP = grants.newSeen()
+    let lacking = false
+    const look = () => grants.check({ id: 'dev.bridge-ai.app', own: async () => ({ screen: true, accessibility: false, post: false, listen: false, fresh: { screen: false, accessibility: false, post: false, listen: false } }), helper: async () => ({ screen: true }), probe: async ({ again } = {}) => (again || lacking ? { screen: false } : { screen: true }), tccutil: async () => true, handed: () => ({ screen: 1 }), suspects: () => store.suspects, suspect: (g, at) => { store.suspects = { ...store.suspects, [g]: [...(store.suspects[g] || []), at] } }, seen: seenP, now: () => t })
+    const p1 = await look()
+    lacking = true
+    for (let i = 0; i < 3; i++) { t += 15_000; await look() }
+    lacking = false
+    t += 16_000
+    const p2 = await look()
+    ok(!p1.suspected.length && !p2.suspected.length && !Object.keys(store.suspects).length && !p2.ask.length && !p2.said.some((y) => y.kind === 'ask') && p2.taken.join() === 'screen' && p2.said.some((y) => y.kind === 'taken' && /Check what's resetting permissions on this Mac/.test(y.body)), 'own-access reading Bridge AI\'s own off in those looks (poc2): no suspect and no Keep question; Bridge AI Screen losing it right after each reset counts, so "keeps turning off" is said', { p1: p1.suspected, p2: { suspected: p2.suspected, ask: p2.ask, taken: p2.taken }, store })
+  }
+  // L6: stale (macOS gives it to Bridge AI Screen, which can't use it yet) keeps Bridge AI's own only
+  // while it's known on; not known on, it's taken off.
+  x = mk({ own: { screen: false, accessibility: null, post: null, listen: false }, helper: { screen: true, accessibility: false, stale: ['accessibility'] }, kept: { screen: 1, accessibility: 1 } })
+  r = await grants.check({ ...x.o, seen: grants.newSeen() })
+  ok(r.stale.join() === 'accessibility' && x.log.includes('reset Accessibility dev.bridge-ai.app') && x.log.includes('reset PostEvent dev.bridge-ai.app'), 'stale with Bridge AI\'s own not known on: taken off all the same (fail closed)', { log: x.log, r })
+  // Second review, M2 and L1 (poc3): Keep It on Bridge AI needs the person, and what's chosen is
+  // saved in both copies of the app's state before it's said done.
+  {
+    const appstate = require(path.join(ROOT, 'desktop', 'appstate.js'))
+    const dirS = fs.mkdtempSync(path.join(DIR, 'tied-'))
+    const fileS = path.join(dirS, 'app-state')
+    const safe = { isEncryptionAvailable: () => true, encryptString: (x) => Buffer.from('S:' + Buffer.from(x).toString('base64')), decryptString: (b) => { const t = b.toString(); if (!t.startsWith('S:')) throw new Error('bad'); return Buffer.from(t.slice(2), 'base64').toString() } }
+    let keptV = null
+    let keeperDown = false
+    const keeper = { kept: async () => (keeperDown ? null : { v: keptV }), keep: async (v) => { if (keeperDown) return false; keptV = v; return true } }
+    const opts = { profile: '/data', userData: '/ud', retryMs: 50 }
+    const st = appstate.stateAt(fileS, safe, opts)
+    await st.confirm(keeper)
+    st.set('handed', { screen: 1 })
+    const yes = { proven: () => true, accessibility: async () => false, someoneHere: async () => ({ ok: true }), authenticate: async () => ({ ok: true }) }
+    const authAsked = []
+    const auth = (ok) => async (reason) => { authAsked.push(reason); return ok ? { ok: true } : { ok: false, why: 'Touch ID or your password wasn\'t given, so nothing changed.' } }
+    st.set('suspects', { screen: [1, 2] })
+    const refused = {
+      notAsked: await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: [], ...yes }),
+      notProven: await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: ['screen'], ...yes, proven: () => false }),
+      axOn: await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: ['screen'], ...yes, accessibility: async () => true }),
+      axUnknown: await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: ['screen'], ...yes, accessibility: async () => null }),
+      agent: await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: ['screen'], ...yes, someoneHere: async () => ({ ok: false, why: 'An agent is using this screen.' }) }),
+      noAuth: await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: ['screen'], ...yes, authenticate: auth(false) }),
+    }
+    ok(Object.values(refused).every((x) => x.ok === false && typeof x.why === 'string') && /Accessibility is on for Bridge AI itself/.test(refused.axOn.why) && /couldn't read whether Accessibility/.test(refused.axUnknown.why) && /agent/.test(refused.agent.why) && /Touch ID or your password/.test(refused.noAuth.why) && authAsked.length === 1 && !st.get('tied'), 'Keep It on Bridge AI: refused unless asked for, the server proven, Bridge AI\'s own Accessibility known off, no agent holding the screen, and Touch ID or the password given (asked last, once); nothing saved', refused)
+    const kept1 = await grants.choose({ kind: 'screen', choice: 'keep', state: st, ask: ['screen'], ...yes, authenticate: auth(true) })
+    ok(kept1.ok && st.get('tied')?.screen && JSON.parse(keptV).tied?.screen && !st.get('suspects')?.screen && /keep Screen Recording on for Bridge AI itself/.test(authAsked.at(-1)), 'with all of that and Touch ID or the password: kept, in both copies, suspects forgotten', { kept1, tied: st.get('tied') })
+    // poc3: Clear while Bridge AI Screen can't save its copy is never said done.
+    const copy = fs.readFileSync(fileS)
+    keeperDown = true
+    const clearDown = await grants.choose({ kind: 'screen', choice: 'clear', state: st, ask: [] })
+    keeperDown = false
+    const clearUp = await grants.choose({ kind: 'screen', choice: 'clear', state: st, ask: [] })
+    ok(clearDown.ok === false && /may come back/.test(clearDown.why) && clearUp.ok === true && !JSON.parse(keptV).tied?.screen, 'Clear Bridge AI\'s Entry Again: not said done until both copies have it (Bridge AI Screen\'s copy out of reach: said, try again); then in both', { clearDown, clearUp })
+    // ... and a put-back older copy of the file bringing it back is taken as damage; before the state
+    // is checked, the app doesn't read tied at all (main.js sealedObj).
+    fs.writeFileSync(fileS, copy)
+    const st2 = appstate.stateAt(fileS, safe, opts)
+    const before = { trusted: st2.trusted }
+    const r2 = await st2.confirm(keeper)
+    ok(before.trusted === false && r2 === 'damaged' && st2.damaged && /older copy of it was put back/.test(st2.why || ''), 'an older copy put back, bringing back what Clear took out (poc3): taken as damage, and why (for the log)', { before, r2, why: st2.why })
+    // Kept in one copy only (Bridge AI Screen's never saved it): not kept.
+    const dir3 = fs.mkdtempSync(path.join(DIR, 'tied-'))
+    let k3 = null
+    const keeper3 = { kept: async () => ({ v: k3 }), keep: async (v) => { k3 = v; return true } }
+    const st3 = appstate.stateAt(path.join(dir3, 'app-state'), safe, opts)
+    await st3.confirm(keeper3)
+    const k3Before = k3
+    st3.set('tied', { screen: 5 })
+    await sleep(20)
+    k3 = k3Before
+    const st3b = appstate.stateAt(path.join(dir3, 'app-state'), safe, opts)
+    const r3 = await st3b.confirm(keeper3)
+    ok(r3 === 'ok' && !st3b.get('tied')?.screen, 'kept on Bridge AI only where both copies have it', { r3, tied: st3b.get('tied') })
   }
   // macOS gives it to Bridge AI Screen, which still can't use it once started again: nothing taken
   // from Bridge AI, not called lost, said in the log once.
@@ -1335,18 +1434,24 @@ try {
     ok(/managed: managedMac,/.test(mainSrc) && /execFile\('\/usr\/bin\/profiles', \['status', '-type', 'enrollment'\]/.test(mainSrc) && /allowScreen: \(\) => \{ bridgeScreen\.watch\(GUIDE_MS\)/.test(mainSrc), 'a profile is said only on a Mac a management service enrolled (profiles status); Remote Screen\'s Allow watches for the switch too')
     // H1: waited for only as the app starts, looked at again; after that, down (owngrants.js).
     ok(/const GRACE_MS = 30_000/.test(mainSrc) && /const grace = Date\.now\(\) - APP_STARTED < GRACE_MS/.test(mainSrc) && /\n      grace,\n/.test(mainSrc) && /if \(r\.waiting\.length && grace && !graceLook\) \{ graceLook = setTimeout\(/.test(mainSrc) && /down: r\.down\.length > 0/.test(mainSrc), 'Bridge AI Screen not answering: waited for in the app\'s first 30 seconds, looked at again every two; after that, down (taken off, said, the card)')
-    // H2: only the person's choice, at the computer, seals it; never a program, never while an agent has the screen.
+    // H2, M2, L4: only the person's choice seals it: through owngrants.choose (tested above), with the
+    // server proven, Bridge AI's own Accessibility read now, the server's someone-here only from the
+    // proven server, and Touch ID or the password asked by Bridge AI Screen, never the page's word.
     const tiedAt = mainSrc.indexOf("ipc.handle('bridge:screen-tied'")
     const tiedSrc = mainSrc.slice(tiedAt, mainSrc.indexOf('\n})', tiedAt))
-    ok(tiedAt > 0 && /if \(!fromApp\(e\) \|\| !IS_MAC/.test(tiedSrc) && /\/api\/remote\/someone-here/.test(tiedSrc) && tiedSrc.indexOf('someone-here') < tiedSrc.indexOf("st.set('tied'") && (mainSrc.match(/st\.set\('tied'/g) || []).length === 2 && mainSrc.indexOf("st.set('tied'") > tiedAt && /!st \|\| st\.damaged \|\| !st\.trusted/.test(tiedSrc) && !/\btie: /.test(mainSrc), 'Keep It on Bridge AI: only from the app\'s own window, only once the server says someone is at this computer (not an agent with the screen), only into the sealed state; nothing else in the app sets it')
+    ok(tiedAt > 0 && /if \(!fromApp\(e\) \|\| !IS_MAC/.test(tiedSrc) && /ownGrants\.choose\(\{/.test(tiedSrc) && /proven: \(\) => !!serverProven\(\)/.test(tiedSrc) && /ownGrants\.GROUPS\.accessibility\.own\(o\)/.test(tiedSrc) && /if \(!serverProven\(\)\) return \{ ok: false/.test(tiedSrc) && /\/api\/remote\/someone-here/.test(tiedSrc) && /authenticate: \(reason\) => bridgeScreen\.auth\(reason\)/.test(tiedSrc) && !/st\.set\('tied'/.test(mainSrc) && !/\btie: /.test(mainSrc), 'Keep It on Bridge AI in the app: only from its own window, through owngrants.choose with the server proven, Accessibility read now, someone-here from the proven server, and Touch ID or the password from Bridge AI Screen; nothing else in the app sets it')
+    ok(/const sealedObj = \(k\) => \{ const st = appState\(\); const v = st && !st\.damaged && \(k !== 'tied' \|\| st\.trusted\)/.test(mainSrc), 'what the person kept on Bridge AI is read only once the state is checked with Bridge AI Screen this run (L1)')
+    ok(/codesig\.identifierOf\(String\(process\.pid\)\)/.test(mainSrc) && /bundleIdIs = signed \|\| plist/.test(mainSrc), 'Bridge AI\'s bundle id from its running code\'s signature, not a file an agent could write before it started (L5)')
+    ok(/if \(!stillAsChecked\(tile\)\) \{ desktopLog\('Bridge AI Screen\\'s app changed after its tile was shown, so it wasn\\'t offered to drag/.test(mainSrc) && /function bundleMark\(dir\)/.test(mainSrc) && /isSymbolicLink\(\)/.test(mainSrc), 'the tile\'s drag and Show in Finder: Bridge AI Screen\'s app looked at again as they start (L3), never a symlink')
+    ok(/await inTime\(confirmState\(\), left\(\) \|\| 10_000\)/.test(mainSrc) && /helper: \(\) => inTime\(bridgeScreen\.status\(\{ fresh: true \}\), left\(\) \|\| 15_000\)/.test(mainSrc), 'each step of a look that waits on Bridge AI Screen has a deadline, so the start\'s grace can\'t be stretched (L7)')
     const serverSrc = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')
     ok(/app\.post\('\/api\/remote\/someone-here', \(req, res\) => \{ try \{ remoteHere\(req\); remoteWindow\(req\); remote\.widen\(\); res\.json\(\{ ok: true \}\) \}/.test(serverSrc), 'someone-here: this computer, its own app window, and not while an agent has its screen with nobody at it (remote.widen)')
     // M3: closing from the app's own knowledge, never a file a program can write.
     ok(/function appClosing\(\) \{ return quitting \|\| systemGoing \}/.test(mainSrc) && !/appClosing[^\n]*updateInProgress|updateInProgress\(\)[^\n]*appClosing/.test(mainSrc), 'a stop of Bridge AI Screen is taken as the app closing only from what the app knows itself (quitting, the computer shutting down), never tried.json (poc3)')
     // Outside the diff: the bundle id tccutil resets, read once as the app starts.
-    ok(/const BUNDLE_ID = \(\(\) => \{ try \{ return \/<key>CFBundleIdentifier/.test(mainSrc) && /const bundleId = \(\) => BUNDLE_ID/.test(mainSrc), 'Bridge AI\'s bundle id read once as the app starts: an Info.plist written after can\'t redirect the resets')
+    ok(/if \(bundleIdIs !== undefined\) return bundleIdIs/.test(mainSrc), 'Bridge AI\'s bundle id taken once a run: an Info.plist written after can\'t redirect the resets')
     // M4: the place and the tile only for the Bridge AI Screen checked as built with this app.
-    ok(/helperPath: IS_MAC && BUNDLED && screenAppIs\.ok === true \? SCREEN_APP : null/.test(mainSrc) && /if \(step\.screen && !\(await screenAppChecked\(\{ now: true \}\)\)\)/.test(mainSrc) && !/clipboard/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'Permissions.jsx'), 'utf8')), 'Bridge AI Screen\'s place shown, and its tile offered to drag, only once its app is checked as built with this app; nothing copied to the clipboard')
+    ok(/helperPath: IS_MAC && BUNDLED && screenAppIs\.ok === true \? SCREEN_APP : null/.test(mainSrc) && /await screenAppChecked\(\{ now: true \}\)\)\)\) \{ desktopLog\('The Allow access tile for Bridge AI Screen wasn/.test(mainSrc) && !/clipboard/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'Permissions.jsx'), 'utf8')), 'Bridge AI Screen\'s place shown, and its tile offered to drag, only once its app is checked as built with this app; nothing copied to the clipboard')
   }
   // bridgekeys own-access, run as the app's own: it answers only once the app has checked the
   // running process and says go; one that isn't as built, killed, or missing says nothing (null).
