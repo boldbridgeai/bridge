@@ -124,6 +124,8 @@ const SUITES = [
   { name: 'agents-own', build: null, covers: [/^shared\/ownagents\.js$/, /^server\/(agents|labs|models|backup)\.js$/, /^server\/runtime\/(builtin|spawn)\.js$/, /^shared\/(plaintext|aiproviders)\.js$/] },
   { name: 'agents-own-ui', build: 'dist', browser: true, covers: [/^shared\/ownagents\.js$/, /^src\/components\/settings\/(OwnAgents\.jsx|ownagents\.css|Agents\.jsx|agentMark\.jsx|ProviderIcon\.jsx|BackUp\.jsx|search\.js)$/, /^src\/components\/NewAgent\.jsx$/] },
   { name: 'provider-contracts', build: null, covers: [/^shared\/model-catalog\.json$/, /^shared\/model-catalog\.js$/, /^scripts\/sync-models\.mjs$/, /^\.github\/workflows\/models-catalog\.yml$/, /^server\/(agents|providers|consult|chatmodels|livemodels|prices|speech)\.js$/, /^src\/components\/settings\/providerCatalog\.js$/] },
+  // Antigravity CLI's Chat beside Claude Code's, from the same conversation in each one's log.
+  { name: 'agy-chat', build: 'dist', browser: true, covers: [/^server\/(otherlogs|termchat|transcripts|subagents)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/(Console|Question)\.jsx$/, /^src\/components\/questionParse\.js$/, /^src\/styles\.css$/, /^test\/lib\/agyfixtures\.mjs$/] },
   // Antigravity CLI asking less (its auto mode for Edit freely) and answered in a tap: its prompts as
   // one card, in Chat and from the phone, and Continue when it asks whether to carry on.
   { name: 'agy-auto', build: 'dist', browser: true, covers: [/^server\/(agents|notify|needsyou)\.js$/, /^src\/components\/(Console|Question)\.jsx$/, /^src\/components\/questionParse\.js$/, /^src\/styles\.css$/, /^test\/stand-ins\/agent-tui\.cjs$/] },
