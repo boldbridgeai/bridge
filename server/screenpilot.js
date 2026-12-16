@@ -328,7 +328,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       // (A whole batch, or one step; no answer in two minutes is Skip.)
       approve: (what) => new Promise((resolve) => {
         const tm = setTimeout(() => { if (s.resolveConfirm) { const fn = s.resolveConfirm; s.resolveConfirm = null; fn(false) } }, APPROVE_MS)
-        s.pendingConfirm = what.batch ? { batch: what.batch.map((x) => ({ description: x.description, risk: x.risk })), description: what.description, risk: what.risk, reason: what.risk === 'high' ? 'It includes a step that can send, delete, buy or close something.' : 'It clicks or types on the screen.', until: new Date(Date.now() + APPROVE_MS).toISOString() } : { stepId: what.id, description: what.description, risk: what.risk, reason: what.riskReason, until: new Date(Date.now() + APPROVE_MS).toISOString() }
+        s.pendingConfirm = what.batch ? { batch: what.batch.map((x) => ({ description: x.description, line: x.line, ...(x.full != null ? { full: String(x.full).slice(0, 2000) } : {}), ...(x.holding ? { holding: true } : {}), risk: x.risk })), description: what.description, risk: what.risk, reason: what.risk === 'high' ? 'It includes a step that can send, delete, buy or close something.' : 'It clicks or types on the screen.', until: new Date(Date.now() + APPROVE_MS).toISOString() } : { stepId: what.id, description: what.description, risk: what.risk, reason: what.riskReason, until: new Date(Date.now() + APPROVE_MS).toISOString() }
         s.resolveConfirm = (v) => { clearTimeout(tm); s.pendingConfirm = null; resolve(v) }
         touch(s)
       }),

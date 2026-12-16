@@ -31,7 +31,7 @@
 // the pixels of its latest screenshot; nothing while it waits on you. The agent is told, as it's given it,
 // what it may do and what never to (note); the person sees it everywhere a screen session shows.
 import { SCREEN_USE_MINUTES, PAUSE_MS, KEYS, SCREEN_MENTION as MENTION, hasScreen, plainName } from '../shared/remote.js'
-import { classifyAction, describeCommand, normalizeKeyCombo, ADDRESS_KEYS, MAX_BATCH_ACTIONS, linesOf } from '../shared/screenpilot.js'
+import { classifyAction, describeCommand, normalizeKeyCombo, isAddressBar, ADDRESS_KEYS, MAX_BATCH_ACTIONS, linesOf } from '../shared/screenpilot.js'
 import { makeExecutor } from './screenexec.js'
 
 export { hasScreen }
@@ -356,13 +356,20 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     const at = b.do === 'click' ? pt(b.x, b.y) : b.do === 'drag' ? pt(b.from_x, b.from_y) : null
     const r = at && Number.isInteger(at.x) && remote.agentAxAt ? await remote.agentAxAt(g.sid, at).catch(() => null) : null
     const title = r?.title ? String(r.title).trim().slice(0, 80) : null
-    const c = { do: b.do === 'move' || b.do === 'scroll' || b.do === 'wait' ? b.do : b.do, keys: b.keys, text: b.text, clicks: b.clicks, button: b.button, direction: b.direction, ...(title ? { label: title } : {}) }
-    const cls = classifyAction(c, { held: [], typed: sim ? sim.typed : g.typed.text, addressBar: sim ? sim.addressBar : g.addressBar, title })
+    const c = { do: b.do, keys: b.keys, text: b.text, clicks: b.clicks, button: b.button, direction: b.direction, ...(title ? { title } : {}) }
+    // (With what its computer tool holds down: hold cmd there, then the key tool's q, is cmd+q.)
+    const held = g.ex ? g.ex.state.held.filter((h) => h.code).map((h) => h.name) : []
+    // (Typing: the focused field as Accessibility has it, what it holds, its cursor, an address bar.)
+    const field = b.do === 'type' && remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
+    if (field) { const key = [field.front, field.role, field.subrole, field.identifier, field.description, field.title].join('|'); if (key !== g.fieldKey) { g.fieldKey = key; g.fieldTyped = '' } }
+    const front = b.do === 'key' && normalizeKeyCombo(b.keys, held) === 'cmd+h' && remote.agentFocus ? (await remote.agentFocus(g.sid).catch(() => null))?.front : null
+    const cls = classifyAction(c, { held, typed: sim ? sim.typed : g.typed.text, addressBar: field ? isAddressBar(field) : sim ? sim.addressBar : g.addressBar, field, fieldTyped: field ? g.fieldTyped || '' : g.typed.text, front, title })
     return { cls, desc: describeCommand(c), at }
   }
   // What it leaves behind: what was typed, the address bar.
   function afterPixel(st, b) {
     if (b.do === 'type') st.typed = `${st.typed}${b.text || ''}`.slice(-400)
+    else if (b.do === 'key' && normalizeKeyCombo(b.keys) === 'backspace') st.typed = st.typed.slice(0, -Math.min(20, Number(b.repeat) || 1))
     else if (b.do === 'key') st.addressBar = ADDRESS_KEYS.has(normalizeKeyCombo(b.keys))
     else if (b.do === 'click' || b.do === 'drag') st.addressBar = false
   }
@@ -461,6 +468,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
       afterPixel(st, b)
       g.typed.text = st.typed
       g.addressBar = st.addressBar
+      if (b.do === 'type') g.fieldTyped = `${g.fieldTyped || ''}${b.text || ''}`.slice(-400)
       return done(built.what)
     } catch (e) {
       if (e.code === 'ended') return refusal(g.pane)

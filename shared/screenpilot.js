@@ -107,11 +107,38 @@ export function normalizeKeyCombo(keys, held = []) {
 const WEB = /^\s*(?:https?:\/\/[^\s]+|(?![a-z][\w+.-]*:)[^\s:/]+(?:\.[^\s:/]+)+(?::\d+)?(?:[/?#][^\s]*)?|localhost(?::\d+)?(?:[/?#][^\s]*)?)\s*$/i
 const SCHEME = /^\s*([a-z][\w+.-]*):/i
 const nfkc = (t) => String(t || '').normalize('NFKC')
+// The same, squashed: letters and digits only (a "!" typed and deleted, or any punctuation, between).
+const squash = (t) => nfkc(t).replace(/[^\p{L}\p{N}]/gu, '')
+const SQUASHED_SECRETS = [/sk(?:proj|ant|live|test)[A-Za-z0-9]{16,}/, /(?:ghp|gho|ghu|ghs|ghr)[A-Za-z0-9]{20,}/, /githubpat[A-Za-z0-9]{20,}/, /AIza[0-9A-Za-z]{20,}/, /AKIA[0-9A-Z]{16}/, /xox[baprs][A-Za-z0-9]{12,}/]
+// A secret or card number in some text, as the checks see it: { reason } or null.
+function secretIn(text) {
+  const t = nfkc(text)
+  for (const p of SECRET_PATTERNS) if (p.re.test(t)) return { reason: p.reason }
+  if (SQUASHED_SECRETS.some((re) => re.test(squash(t)))) return { reason: 'Looks like an API key or secret token.' }
+  if (looksLikeCardNumber(t)) return { reason: 'Looks like a payment card number.' }
+  return null
+}
+// What a focused field would hold once text is typed at its cursor (Accessibility's value and selection).
+export function fieldAfter(field, text) {
+  if (!field || typeof field.value !== 'string') return null
+  const v = field.value
+  const [at, len] = Array.isArray(field.sel) && field.sel.length === 2 ? field.sel.map((n) => Math.max(0, Number(n) || 0)) : [v.length, 0]
+  return `${v.slice(0, Math.min(v.length, at))}${text}${v.slice(Math.min(v.length, at + len))}`
+}
+// Whether the focused control is a browser's address bar, by what Accessibility says it is.
+export function isAddressBar(field) {
+  if (!field) return false
+  const what = `${field.identifier || ''} ${field.description || ''} ${field.title || ''} ${field.placeholder || ''}`.toLowerCase()
+  return /(?:^|\W)(?:address|url|omnibox|location)(?:\W|$)|search or (?:type|enter) (?:a )?(?:url|web address|address)|web_browser_address|address and search|urlbar/.test(what) && /textfield|combobox|searchfield|textarea/i.test(`${field.role} ${field.subrole}`)
+}
+const BRIDGE_APPS = /^dev\.bridge-ai\.app(?:\.|$)/
 const RISK = { low: 0, medium: 1, high: 2, blocked: 3 }
 const most = (...r) => r.filter(Boolean).sort((a, b) => RISK[b.risk] - RISK[a.risk])[0]
 
-// cmd: a parsed line. ctx: { held: ['cmd'], typed: what was typed lately in this session, title:
-// the control under the point (Accessibility), addressBar: the last keys focused a browser's address bar }.
+// cmd: a parsed line. ctx: { held: ['cmd'], typed: what was typed lately in this session (Backspace
+// taken off), title: the control under the point (Accessibility), field: the focused control (its
+// value and cursor, what it is), fieldTyped: what was typed since it got focus, addressBar: it's a
+// browser's address bar, front: the app in front's bundle id }.
 export function classifyAction(cmd, ctx = {}) {
   if (!cmd || typeof cmd !== 'object') return { risk: 'low', reason: 'Nothing to do.' }
   const action = String(cmd.do || cmd.action || '').toLowerCase()
@@ -121,14 +148,24 @@ export function classifyAction(cmd, ctx = {}) {
   const named = [title && HIGH_LABEL_RE.test(title) ? { risk: 'high', reason: `The control there says "${title.slice(0, 60)}".` } : null, label && HIGH_LABEL_RE.test(label) ? { risk: 'high', reason: `High-impact target (${label.slice(0, 60)}).` } : null]
   if (action === 'type') {
     const text = nfkc(cmd.text)
-    // (Across what was typed lately too: a key in two halves is still a key.)
+    // (Typed with ⌘, ⌃ or ⌥ held, letters are shortcuts: never.)
+    const mods = (ctx.held || []).map((k) => KEY_ALIAS[String(k).toLowerCase()] || String(k).toLowerCase()).filter((k) => ['cmd', 'ctrl', 'alt'].includes(k))
+    if (mods.length) return { risk: 'blocked', reason: `Typing with ${mods.join(' and ')} held presses shortcuts, not letters: release first.` }
+    // (In the field as it would be after, cursor and all, and across what was typed lately in any
+    // order, with Backspace taken off: a key in two halves, or typed back to front, is still a key.)
+    const after = fieldAfter(ctx.field, text)
     const seen = `${nfkc(ctx.typed).slice(-400)}${text}`
-    for (const p of SECRET_PATTERNS) if (p.re.test(text) || p.re.test(seen)) return { risk: 'blocked', reason: `${p.reason} Screen Pilot never types secrets or credentials.` }
-    if (looksLikeCardNumber(text) || looksLikeCardNumber(seen.slice(-60))) return { risk: 'blocked', reason: 'Looks like a payment card number. Screen Pilot never types payment details.' }
+    const found = secretIn(text) || (after != null && secretIn(after)) || secretIn(seen.slice(-400)) || (looksLikeCardNumber(seen.slice(-60)) ? { reason: 'Looks like a payment card number.' } : null)
+    if (found) return { risk: 'blocked', reason: `${found.reason} Screen Pilot never types secrets, credentials or payment details.` }
     const sh = text.replace(/[ \t]+/g, ' ')
-    if (BLOCKED_SHELL.some((re) => re.test(sh))) return { risk: 'blocked', reason: 'Destructive system command blocked by Screen Pilot safety guardrails.' }
-    const scheme = SCHEME.exec(text)?.[1]?.toLowerCase()
-    if (ctx.addressBar && scheme && !['http', 'https'].includes(scheme)) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
+    if (BLOCKED_SHELL.some((re) => re.test(sh)) || (after != null && BLOCKED_SHELL.some((re) => re.test(after.replace(/[ \t]+/g, ' '))))) return { risk: 'blocked', reason: 'Destructive system command blocked by Screen Pilot safety guardrails.' }
+    // (An address bar, as Accessibility says: what it would hold, and everything typed since it got focus.)
+    if (ctx.addressBar) {
+      for (const t of [after, `${nfkc(ctx.fieldTyped)}${text}`, text]) {
+        const scheme = t != null ? SCHEME.exec(t)?.[1]?.toLowerCase() : null
+        if (scheme && !['http', 'https'].includes(scheme)) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
+      }
+    }
     if (HIGH_SHELL.some((re) => re.test(sh))) return most({ risk: 'high', reason: 'Potentially destructive command text.' }, ...named)
     // (A line break typed is Return: in a terminal, it runs.)
     if (/[\r\n]/.test(text)) return most({ risk: 'high', reason: 'Types a line break, which sends or runs what\'s there.' }, ...named)
@@ -138,6 +175,8 @@ export function classifyAction(cmd, ctx = {}) {
     const combo = normalizeKeyCombo(cmd.keys, ctx.held || [])
     const key = combo.split('+').at(-1)
     if (HIGH_RISK_SHORTCUTS.has(combo)) return { risk: 'high', reason: `"${combo}" can send, quit, close, hide or delete.` }
+    // (⌘H with Bridge AI in front hides its windows: the box, the badge, the companion.)
+    if (combo === 'cmd+h' && BRIDGE_APPS.test(String(ctx.front || ''))) return { risk: 'high', reason: '"cmd+h" would hide Bridge AI, its Stop and what it shows you.' }
     if (combo === 'cmd+v' || combo === 'ctrl+v') return most({ risk: 'medium', reason: 'Pastes what\'s on the clipboard.' }, ...named)
     if (LOW_RISK_KEYS.has(combo)) return most({ risk: 'low', reason: `Navigation key "${combo}".` }, ...named)
     if (key === 'enter') return most({ risk: 'medium', reason: 'Submits or confirms the focused control.' }, ...named)
@@ -161,12 +200,12 @@ export const FREE = new Set(['move', 'scroll', 'wait', 'annotate', 'done', 'scre
 export const ADDRESS_KEYS = new Set(['cmd+l', 'ctrl+l', 'alt+d', 'f6'])
 
 // What a mode does with a line of that risk. block: never (any mode). preview: Dry-run plans it,
-// nothing pressed. confirm: Safe mode waits for Approve or Skip. countdown: an agent's @screen use, a
-// few seconds the person can cancel (no one may be watching a box). execute: it runs.
+// nothing pressed. confirm: Safe mode waits for Approve or Skip. countdown: Drive and an agent's
+// @screen, a few seconds the person can cancel (an Approve, with nobody at the computer). execute: it runs.
 export function shouldGateAction(mode, classification) {
   if (classification?.risk === 'blocked') return 'block'
   if (mode === 'dry-run') return 'preview'
-  if (classification?.risk === 'high') return mode === 'safe' ? 'confirm' : mode === 'agent' ? 'countdown' : 'execute'
+  if (classification?.risk === 'high') return mode === 'safe' ? 'confirm' : 'countdown'
   return 'execute'
 }
 
@@ -584,6 +623,12 @@ export const COMPUTER_TOOL = {
 // grid (that's the model's: the pin on the screen shows where). "Click Search", "Drag", "Type "hi"
 // into Name". Shown in the Pilot box, a countdown on every card and on the companion.
 export function describeCommand(cmd) {
+  const base = describeBase(cmd)
+  // (What the control itself says, after ours, quoted and marked as its: a page never words a step.)
+  const title = cmd?.title ? String(cmd.title).trim().slice(0, 60) : ''
+  return title && title.toLowerCase() !== String(cmd.label || '').trim().toLowerCase() ? `${base} (the control says “${title}”)` : base
+}
+function describeBase(cmd) {
   if (!cmd) return ''
   const what = cmd.label ? String(cmd.label).trim() : ''
   const on = (verb) => (what ? `${verb} ${what}` : verb)
