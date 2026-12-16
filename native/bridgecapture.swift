@@ -266,6 +266,9 @@ func shot(_ id: String) async {
 //              takes it), then the avcC record (its description)
 //   3 H.264    1 byte: 1 for a key frame, 8 bytes of time (microseconds), the frame (AVCC: each NAL
 //              unit after 4 bytes of its length)
+//   4 epoch    4 bytes: the filter the pictures after it were taken with (1 as it starts, one more
+//              each time what's left out changes: "excluded" and "matched" say which), before the
+//              first picture of each, so a reader drops any taken before what it left out was
 // A line "key" on stdin: the next picture is a key frame (a viewer that dropped some starts again).
 func message(_ kind: UInt8, _ body: Data) {
   var head = Data(count: 5)
@@ -276,6 +279,30 @@ func message(_ kind: UInt8, _ body: Data) {
   if !writeAll(1, head + body) { exit(0) } // nobody reading
 }
 func be32(_ v: Int) -> Data { var x = UInt32(v).bigEndian; return Data(bytes: &x, count: 4) }
+// Which filter a picture was taken with: the one in force since filterFrom (host time) is epoch, and a
+// picture taken before that (one still on its way) the one before. Each epoch said (kind 4) before
+// its first picture, the two written together.
+let epochLock = NSLock()
+var epoch: UInt32 = 1
+var filterFrom = CMTime.zero
+func epochOf(_ pts: CMTime?) -> UInt32 {
+  epochLock.lock(); defer { epochLock.unlock() }
+  if let pts, pts.isValid, epoch > 1, CMTimeCompare(pts, filterFrom) < 0 { return epoch - 1 }
+  return epoch
+}
+func newEpoch() -> UInt32 {
+  epochLock.lock(); defer { epochLock.unlock() }
+  epoch += 1
+  filterFrom = CMClockGetTime(CMClockGetHostTimeClock())
+  return epoch
+}
+let outLock = NSLock()
+var saidEpoch: UInt32 = 0
+func tagged(_ e: UInt32, _ write: () -> Void) {
+  outLock.lock(); defer { outLock.unlock() }
+  if e != saidEpoch { saidEpoch = e; message(4, be32(Int(e))) }
+  write()
+}
 func be64(_ v: UInt64) -> Data { var x = v.bigEndian; return Data(bytes: &x, count: 8) }
 func frame(_ img: CGImage, _ quality: Double) {
   guard let data = jpeg(img, quality) else { return }
@@ -311,14 +338,14 @@ final class Encoder {
     for (k, v) in props { VTSessionSetProperty(session, key: k, value: v as CFTypeRef) }
     if VTCompressionSessionPrepareToEncodeFrames(session) != noErr { VTCompressionSessionInvalidate(session); return nil }
   }
-  func encode(_ pixels: CVPixelBuffer) {
+  func encode(_ pixels: CVPixelBuffer, _ ep: UInt32) {
     let us = (DispatchTime.now().uptimeNanoseconds - start) / 1000
     let pts = CMTime(value: CMTimeValue(us), timescale: 1_000_000)
     let opts: CFDictionary? = forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
     forceKey = false
     VTCompressionSessionEncodeFrame(session, imageBuffer: pixels, presentationTimeStamp: pts, duration: .invalid, frameProperties: opts, infoFlagsOut: nil) { [weak self] status, _, sb in
       guard status == noErr, let sb = sb, let self = self else { return }
-      self.emit(sb, us)
+      tagged(ep) { self.emit(sb, us) }
     }
   }
   func emit(_ sb: CMSampleBuffer, _ us: UInt64) {
@@ -359,10 +386,11 @@ final class Sink: NSObject, SCStreamOutput, SCStreamDelegate {
           let infos = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
           let raw = infos.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
           let pixels = CMSampleBufferGetImageBuffer(sb) else { return }
-    if let e = encoder { e.encode(pixels); return }
+    let ep = epochOf(CMSampleBufferGetPresentationTimeStamp(sb))
+    if let e = encoder { e.encode(pixels, ep); return }
     var img: CGImage?
     VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &img)
-    if let img = img { frame(img, quality) }
+    if let img = img { tagged(ep) { frame(img, quality) } }
   }
   func stream(_ stream: SCStream, didStopWithError error: Error) {
     note(["error": "stopped", "why": String(describing: error).prefix(200)])
@@ -376,10 +404,10 @@ var streamDisplay: SCDisplay?
 // without them.
 func excludeNow(_ ids: Set<UInt32>) {
   excluded = ids
-  if test { note(["excluded": excluded.sorted(), "matched": testMatched()]); return }
+  if test { note(["excluded": excluded.sorted(), "matched": testMatched(), "epoch": newEpoch()]); return }
   Task {
     guard let d = streamDisplay, let s = running, let c = try? await content() else { note(["excluded": excluded.sorted(), "matched": [UInt32]()]); return }
-    do { try await s.updateContentFilter(await filterFor(d, c)); note(["excluded": excluded.sorted(), "matched": matched]) } catch { note(["error": "exclude", "why": String(describing: error).prefix(200)]) }
+    do { try await s.updateContentFilter(await filterFor(d, c)); note(["excluded": excluded.sorted(), "matched": matched, "epoch": newEpoch()]) } catch { note(["error": "exclude", "why": String(describing: error).prefix(200)]) }
   }
 }
 // A made-up screen for the tests (and for measuring): text-like lines that scroll, a box that moves.
@@ -408,16 +436,17 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     // (Made up at the size asked, up to a 4K screen's: 3840 x 2400.)
     let (w, h) = fit(3840, 2400, maxW, maxH)
     encoder = useH264 ? encoderFor(w, h, fps) : nil
-    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": testMatched()])
+    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": testMatched(), "epoch": 1])
     var n = 0
     let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bridgecapture.test"))
     t.schedule(deadline: .now(), repeating: 1 / Double(max(1, fps)))
     t.setEventHandler {
       n += 1
-      if let e = encoder { if let p = fakePixels(e.w, e.h, n) { e.encode(p) } } else if let p = fakePixels(w, h, n) {
+      let ep = epochOf(nil)
+      if let e = encoder { if let p = fakePixels(e.w, e.h, n) { e.encode(p, ep) } } else if let p = fakePixels(w, h, n) {
         var img: CGImage?
         VTCreateCGImageFromCVPixelBuffer(p, options: nil, imageOut: &img)
-        if let img = img { frame(img, quality) }
+        if let img = img { tagged(ep) { frame(img, quality) } }
       }
     }
     t.resume()
@@ -458,7 +487,7 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     try await s.startCapture()
     running = s
     sink = k
-    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": matched])
+    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": matched, "epoch": 1])
   } catch {
     note(["error": "failed", "why": String(describing: error).prefix(200)])
     exit(4)

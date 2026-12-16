@@ -317,16 +317,20 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     // (A whole display's stream, whose pictures could show the companion and badge: its pictures go
     // to the page only once the helper has said it left them out, or the server knows it couldn't.
     // One window's stream shows that window alone.)
+    // (epoch: the helper's filter the pictures arriving now were taken with, as it says before each
+    // one's first; okFrom: the first that leaves out all it was asked to. A picture from before it is
+    // never sent, a held one included.)
     const display = id.startsWith('screen:')
-    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false, out: out.join(','), display, cleared: !display || !out.length, failed: false }
+    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false, out: out.join(','), display, cleared: !display || !out.length, failed: false, epoch: 1, okFrom: 0 }
     streams.set(sid, st)
     const send = (m) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, ...m }) } catch { stop(sid) } }
     const askKey = () => { try { child.stdin.write('key\n') } catch { /* gone */ } }
     st.flush = () => {
       if (st.config) { const f = st.config; st.config = null; send(f) }
-      if (st.held) { const f = st.held; st.held = null; if (st.inflight < 2) send(f); else st.latest = f }
+      if (st.held) { const f = st.held; st.held = null; if (f.epoch < st.okFrom) st.skipping = true; else if (st.inflight < 2) send(f); else st.latest = f }
       if (st.skipping) askKey()
     }
+    const stale = (e) => st.cleared && e < st.okFrom
     if (!st.cleared) holdFor(st)
     const gone = () => end(null)
     const end = (why) => {
@@ -344,9 +348,12 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       if (st.latest && st.inflight < 2) { const f = st.latest; st.latest = null; send(f) }
     }
     const take = (kind, b) => {
-      if (kind === 1 && b.length >= 8) {
+      if (kind === 4 && b.length >= 4) st.epoch = b.readUInt32BE(0)
+      else if (kind === 1 && b.length >= 8) {
         const f = { kind: 'jpeg', w: b.readUInt32BE(0), h: b.readUInt32BE(4), data: Buffer.from(b.subarray(8)) }
+        Object.defineProperty(f, 'epoch', { value: st.epoch })
         if (!st.cleared) st.held = f
+        else if (stale(st.epoch)) return
         else if (st.inflight < 2) send(f); else st.latest = f
       } else if (kind === 2 && b.length >= 9) {
         const len = b[8]
@@ -354,7 +361,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
         if (!st.cleared) st.config = f; else send(f)
       } else if (kind === 3 && b.length >= 9) {
         const key = b[0] === 1
-        if (!st.cleared) { st.skipping = true; return }
+        if (!st.cleared || stale(st.epoch)) { if (!st.skipping) { st.skipping = true; if (st.cleared) askKey() } return }
         if (st.skipping && !key) return
         if (!key && st.inflight > MAX_WAITING) { st.skipping = true; askKey(); return }
         st.skipping = false
@@ -570,7 +577,9 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     if (done.length) { lingerTimer = setTimeout(() => companion(live), lingerMs); lingerTimer.unref?.() }
     setStopKey(live.length > 0)
     keepUpShown(live.length > 0)
-    if (!companionList.length) {
+    // (Only where its window can be left out of the screen's pictures, a Mac's: on Windows and Linux
+    // nothing is drawn over the screen, and the Pilot box, the phone and the cards show each step.)
+    if (!companionList.length || !MAC) {
       for (const w of companions.values()) if (!w.isDestroyed()) w.destroy()
       companions.clear()
       excludeNow()
@@ -619,7 +628,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   function failed(st) {
     st.failed = true
     clearTimeout(st.waitTimer)
-    Promise.resolve(sayOverlay()).finally(() => { if (!st.ended && !st.cleared) { st.cleared = true; st.flush?.() } })
+    Promise.resolve(sayOverlay()).finally(() => { if (!st.ended && !st.cleared) { st.okFrom = 0; st.cleared = true; st.flush?.() } })
   }
   function heardMatched(st, j) {
     if (!st.display) return
@@ -630,6 +639,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       st.tries = 0
       st.failed = false
       clearTimeout(st.waitTimer)
+      // (The helper's filter from then on leaves them out: pictures from before it never go.)
+      st.okFrom = Number.isInteger(j.epoch) ? j.epoch : st.epoch
       sayOverlay()
       if (!st.cleared) { st.cleared = true; st.flush?.() }
       return
