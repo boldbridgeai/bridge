@@ -208,27 +208,51 @@ const BRIDGE_APPS = /^dev\.bridge-ai\.app(?:\.|$)/
 const RISK = { low: 0, medium: 1, high: 2, blocked: 3 }
 const most = (...r) => r.filter(Boolean).sort((a, b) => RISK[b.risk] - RISK[a.risk])[0]
 
-// Apps by what Computer Use may do in them, known by their bundle ids (which aren't translated):
+// Apps by what Computer Use may do in them, known by their bundle ids (which aren't translated). By
+// default:
 //   view   password managers and banks' apps: it may look, point and scroll there, nothing more;
 //   click  terminals: clicks and scrolls only (a line typed there runs; keys go to the shell);
 //   warn   Finder, System Settings, Disk Utility, terminals: the first step in a task that changes
 //          anything there is high risk (a countdown, or Approve), so you see it first (warned: that
 //          app's first step was seen; the rest are judged as anywhere else).
+// The person can set any app to allow (nothing more than anywhere else), view or never (nothing at
+// all there: not pointed at, typed into, opened or looked at) in Settings › You › App Limits
+// (server/applimits.js keeps their choices, which come here as limits: { bundle id: level }).
+// Loosening one is only for someone at the computer, in Bridge AI's own window; tightening is for
+// anyone.
 const VIEW_APPS = /^(?:com\.1password\.|com\.agilebits\.|com\.bitwarden\.|com\.lastpass\.|com\.dashlane\.|org\.keepassxc\.|com\.apple\.Passwords$|com\.apple\.keychainaccess$|com\.(?:chase|bankofamerica|wellsfargo|citi|capitalone|usbank|schwab|fidelity|vanguard|americanexpress|discover|ally|sofi)\b|com\.(?:revolut|monzo|starlingbank|transferwise|wise|n26|paypal|venmo|squareup\.cash|coinbase|robinhood|kraken|binance)\b)/i
 const CLICK_APPS = /^(?:com\.apple\.Terminal|com\.googlecode\.iterm2|dev\.warp\.Warp(?:-Stable)?|co\.zeit\.hyper|net\.kovidgoyal\.kitty|com\.mitchellh\.ghostty|org\.alacritty|io\.alacritty|com\.github\.wez\.wezterm|com\.microsoft\.WindowsTerminal)$/i
 const WARN_APPS = /^(?:com\.apple\.finder|com\.apple\.systempreferences|com\.apple\.Settings|com\.apple\.DiskUtility|com\.apple\.ActivityMonitor|com\.apple\.ScriptEditor2|com\.apple\.Automator|com\.apple\.shortcuts)$/i
-export function appLimit(app) {
+// The levels, from the loosest to the strictest. A change toward the end tightens.
+export const APP_LEVELS = ['allow', 'warn', 'click', 'view', 'never']
+export const levelRank = (l) => Math.max(0, APP_LEVELS.indexOf(l))
+// What an app is limited to by default: 'view', 'click', 'warn' or 'allow'.
+export function defaultLimit(app) {
   const a = String(app || '')
-  return !a ? null : VIEW_APPS.test(a) ? 'view' : CLICK_APPS.test(a) ? 'click' : WARN_APPS.test(a) ? 'warn' : null
+  return !a ? 'allow' : VIEW_APPS.test(a) ? 'view' : CLICK_APPS.test(a) ? 'click' : WARN_APPS.test(a) ? 'warn' : 'allow'
 }
+// Its limit now: the person's choice for it (limits, by bundle id, any case), else its default; null
+// when there's none. (Bundle ids are compared without case, as macOS finds apps by them.)
+export const appKey = (app) => String(app || '').trim().toLowerCase()
+export function appLimit(app, limits = null) {
+  const a = String(app || '')
+  if (!a) return null
+  const own = limits && typeof limits === 'object' ? limits[appKey(a)] : null
+  const lvl = APP_LEVELS.includes(own) ? own : defaultLimit(a)
+  return lvl === 'allow' ? null : lvl
+}
+// Where it's changed, as a person reads it (English: the box translates its own).
+export const LIMITS_PLACE = 'Settings › You › App Limits'
 // What an app's limit makes of a line's risk: never lower. app: the app it acts in (under its point,
-// or in front for keys and typing); appName: its name as it says it.
-function limited(base, action, { app, appName, warned = false } = {}) {
-  const lim = appLimit(app)
-  if (!lim || base.risk === 'blocked' || FREE.has(action)) return base
+// or in front for keys and typing); appName: its name as it says it; limits: the person's choices.
+function limited(base, action, { app, appName, warned = false, limits = null } = {}) {
+  const lim = appLimit(app, limits)
   const name = String(appName || '').slice(0, 40) || (lim === 'click' ? 'A terminal' : 'This app')
-  if (lim === 'view') return { risk: 'blocked', reason: `${name} is view-only for Computer Use (passwords and money): it may look and point there, nothing more.` }
-  if (lim === 'click' && ['type', 'key', 'hold', 'drag'].includes(action)) return { risk: 'blocked', reason: `In ${name === 'A terminal' ? 'a terminal' : name} Computer Use only clicks and scrolls: what's typed there runs.` }
+  // (Never: nothing at all there, pointing and scrolling included.)
+  if (lim === 'never') return { risk: 'blocked', reason: `${name} is set to Never for Computer Use: it doesn't point at, click or type in it. That's changed in ${LIMITS_PLACE}.`, limit: 'never' }
+  if (!lim || base.risk === 'blocked' || FREE.has(action)) return base
+  if (lim === 'view') return { risk: 'blocked', reason: `${name} is View Only for Computer Use: it may look and point there, not click or type.`, limit: 'view' }
+  if (lim === 'click' && ['type', 'key', 'hold', 'drag'].includes(action)) return { risk: 'blocked', reason: `In ${name === 'A terminal' ? 'a terminal' : name} Computer Use only clicks and scrolls: what's typed there runs.`, limit: 'click' }
   if ((lim === 'warn' || lim === 'click') && !warned) return base.risk === 'high' ? base : { risk: 'high', reason: `${name} can change the computer itself (files, settings): you see its first step there first.` }
   return base
 }
@@ -238,9 +262,13 @@ function limited(base, action, { app, appName, warned = false } = {}) {
 // (Accessibility), unnamed: the helper couldn't say what's there in time, field: the focused control
 // (its value and cursor, what it is), fieldTyped: what was typed since it got focus, addressBar:
 // it's a browser's address bar, front: the app in front's bundle id }.
+// (limits: the person's choices by app; neverNames: the names of the apps set to Never, as typed in
+// open APP.)
 export function classifyAction(cmd, ctx = {}) {
   const base = classifyBase(cmd, ctx)
-  return ctx.app ? limited(base, String(cmd?.do || cmd?.action || '').toLowerCase(), ctx) : base
+  const action = String(cmd?.do || cmd?.action || '').toLowerCase()
+  if (action === 'open' && Array.isArray(ctx.neverNames) && ctx.neverNames.includes(String(cmd.app || '').trim().toLowerCase().replace(/\.app$/, ''))) return { risk: 'blocked', reason: `${String(cmd.app).trim().slice(0, 40)} is set to Never for Computer Use, so it isn't opened. That's changed in ${LIMITS_PLACE}.`, limit: 'never' }
+  return ctx.app ? limited(base, action, ctx) : base
 }
 function classifyBase(cmd, ctx = {}) {
   if (!cmd || typeof cmd !== 'object') return { risk: 'low', reason: 'Nothing to do.' }

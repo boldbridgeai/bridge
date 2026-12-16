@@ -1123,6 +1123,108 @@ try {
     await ex7.look({ touched: false })
     const b12 = await ex7.runLines(['say Here', `click #${nArchive}`, 'type hello', 'press enter'])
     ok(!r7.pressed.length && !r7.calls && b12.guided?.description === 'Click the button that says “Archive”' && b12.results[1].status === 'guided' && b12.results.slice(2).every((x) => x.status === 'skipped') && r7.companion.some((x) => x.ink?.add?.id === 'guide' && x.ink.add.shape === 'circle') && r7.companion.some((x) => x.caption === 'Click the button that says “Archive”'), 'Guide mode: one step shown where and what (a circle, its words), nothing pressed, the rest wait', b12.report)
+
+  // ---------- the person's limits by app (Settings › You › App Limits: server/applimits.js) ----------
+  {
+    const L = { 'com.tinyspeck.slackmacgap': 'never', 'com.1password.1password': 'allow', 'com.apple.notes': 'view' }
+    ok(appLimit('com.tinyspeck.slackmacgap', L) === 'never' && appLimit('COM.TinySpeck.SlackMacGap', L) === 'never' && appLimit('com.1password.1password', L) === null && appLimit('com.apple.notes', L) === 'view' && appLimit('com.apple.Terminal', L) === 'click' && appLimit('com.apple.finder', L) === 'warn', 'a person\'s choice over the default, by bundle id in any case; the rest as by default')
+    const cl = (cmd, app) => classifyAction(cmd, { app, appName: app === 'com.apple.notes' ? 'Notes' : 'Slack', limits: L })
+    ok([{ do: 'click' }, { do: 'scroll', direction: 'down' }, { do: 'move', gx: 1, gy: 1 }, { do: 'type', text: 'hi' }, { do: 'key', keys: 'tab' }, { do: 'drag' }].every((c) => cl(c, 'com.tinyspeck.slackmacgap').risk === 'blocked') && /Slack is set to Never for Computer Use/.test(cl({ do: 'click' }, 'com.tinyspeck.slackmacgap').reason) && cl({ do: 'click' }, 'com.tinyspeck.slackmacgap').limit === 'never', 'Never: nothing there at all, pointing and scrolling too, said with where it\'s changed')
+    ok(cl({ do: 'click' }, 'com.apple.notes').risk === 'blocked' && cl({ do: 'type', text: 'hi' }, 'com.apple.notes').risk === 'blocked' && cl({ do: 'key', keys: 'enter' }, 'com.apple.notes').risk === 'blocked' && cl({ do: 'scroll', direction: 'down' }, 'com.apple.notes').risk === 'low' && cl({ do: 'move', gx: 1, gy: 1 }, 'com.apple.notes').risk === 'low' && /Notes is View Only/.test(cl({ do: 'click' }, 'com.apple.notes').reason), 'View Only: it may look, point and scroll there, never click or type')
+    ok(classifyAction({ do: 'click' }, { app: 'com.1password.1password', limits: L }).risk === 'medium' && classifyAction({ do: 'type', text: SECRET }, { app: 'com.1password.1password', limits: L }).risk === 'blocked' && classifyAction({ do: 'click' }, { app: 'com.1password.1password' }).risk === 'blocked', 'a password manager the person Allowed: as anywhere else, and still never a secret typed; without their choice, View Only')
+    ok(classifyAction({ do: 'open', app: 'Slack' }, { neverNames: ['slack'] }).risk === 'blocked' && classifyAction({ do: 'open', app: 'slack.app' }, { neverNames: ['slack'] }).risk === 'blocked' && classifyAction({ do: 'open', app: 'Notes' }, { neverNames: ['slack'] }).risk !== 'blocked', 'open APP: an app set to Never isn\'t opened')
+
+    // The executor: its limits from the person's choices, a refusal said on the screen, Never in front
+    // never seen by the model.
+    const rl = listy()
+    let front = { app: 'com.apple.mail', appName: 'Mail' }
+    const listOf = rl.agentElements
+    rl.agentElements = async () => { const v = await listOf(); return v && { ...v, ...front } }
+    const axOf = rl.agentAxAt
+    rl.agentAxAt = async (sid, at) => { const v = await axOf(sid, at); return v && { ...v, ...front } }
+    let lim = { 'com.apple.mail': 'view' }
+    const met = []
+    const exl = makeExecutor({ remote: rl, sid: 's', mode: 'drive', lookFirst: true, apps: { limits: () => lim, neverNames: () => [], seen: (id, n) => met.push(`${id} ${n}`) } })
+    await exl.look({ touched: false })
+    const nArc = exl.state.els.list.find((e) => e.name === 'Archive').n
+    const bl = await exl.runLines([`click #${nArc}`])
+    ok(bl.results[0].status === 'blocked' && /blocked: Mail is View Only/.test(bl.results[0].note) && bl.results[0].limit === 'view' && !rl.pressed.some((x) => x.t === 'down') && rl.companion.some((c) => /^Not done: Mail is View Only/.test(c.note || '')), 'View Only in the executor: the click refused, nothing pressed, and said on the screen in Bridge AI\'s words', { r: bl.results[0], c: rl.companion.slice(-2) })
+    ok(met.includes('com.apple.mail Mail'), 'an app it comes across is kept for Settings\' list', met)
+    lim = { 'com.tinyspeck.slackmacgap': 'never' }
+    front = { app: 'com.tinyspeck.slackmacgap', appName: 'Slack' }
+    const shots0 = rl.shots
+    const sn = await exl.look({ touched: false })
+    const sn2 = await exl.look({ touched: false, image: true, list: false })
+    ok(sn.never?.name === 'Slack' && sn.image === null && sn.elements === null && sn2.never && sn2.image === null && sn2.elements === null, 'an app set to Never in front: neither its picture nor its controls are given to the model', { sn, shots: rl.shots - shots0 })
+    front = { app: 'com.apple.mail', appName: 'Mail' }
+    lim = {}
+    await exl.look({ touched: false })
+    const b3 = await exl.runLines([`click #${nArc}`])
+    ok(b3.results[0].ok && rl.companion.at(-1)?.note === null, 'the next step that runs takes the note off the screen', rl.companion.at(-1))
+
+    // Computer Use: an app set to Never comes to the front, and it stops there, said in the box and on
+    // the screen, nothing of it sent to the model.
+    const rn = listy()
+    rn.agentElements = async () => ({ app: 'com.tinyspeck.slackmacgap', appName: 'Slack', window: { title: 'general', frame: { x: 0, y: 0, width: 1280, height: 800 } }, elements: [{ role: 'AXButton', name: 'Send', frame: { x: 10, y: 10, width: 60, height: 30 } }] })
+    const askedN = asked.length
+    const pn = makeScreenPilot({ remote: rn, chatModels, thisName: () => 'Studio', fromWindow: (req) => !!req?.isWindow, asker: () => null, log: () => {}, apps: { limits: () => ({ 'com.tinyspeck.slackmacgap': 'never' }), neverNames: () => ['slack'], seen: () => {} } })
+    const sN = await pn.start({ prompt: 'Post hello', mode: 'drive', model: 'openai:vision' }, window)
+    await pn.waitFor(sN.id)
+    const endN = pn.get(sN.id, window)
+    ok(endN.state === 'stopped' && endN.stopReason === 'never' && /^Slack is set to Never for Computer Use, so it stopped there: nothing in it was sent to the model or pressed\. That's changed in Settings › You › App Limits\.$/.test(endN.summary) && asked.length === askedN && !rn.pressed.length && rn.companion.some((c) => /Slack is set to Never/.test(c.note || '')), 'Computer Use with an app set to Never in front: stopped, said in the box and on the screen, the model never asked', { st: endN.state, why: endN.stopReason, sum: endN.summary })
+
+    // @screen's pixel tools: the same limits (a click in an app set to Never refused; no screenshot of it).
+    const rs = fakeRemote()
+    rs.titles.push({ x: 0, y: 0, w: 1280, h: 800, title: 'Send', app: 'com.tinyspeck.slackmacgap', appName: 'Slack' })
+    rs.front = 'com.tinyspeck.slackmacgap'
+    const suL = makeScreenUse({ remote: rs, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Studio', findAgent: async () => ({ paneId: 'pL', kind: 'claude', status: 'working', screenTools: true }), fromWindow: () => true, asker: () => null, apps: { limits: () => ({ 'com.tinyspeck.slackmacgap': 'never' }), neverNames: () => ['slack'], seen: () => {} } })
+    suL.begin('pL', { paneId: 'pL', kind: 'claude' }, { from: { here: true } }, 'post in slack @screen')
+    const shotsL = rs.shots
+    const cL = await suL.act('pL', { do: 'click', x: 100, y: 100 }, true)
+    const sL = await suL.act('pL', { do: 'screenshot' }, true)
+    ok(cL.error && /Slack is set to Never/.test(cL.text) && !rs.pressed.length && sL.error && /set to Never/.test(sL.text) && !sL.image && rs.shots === shotsL, 'an agent\'s pixel tools keep them too: a click in an app set to Never refused, and no screenshot while it\'s in front', { cL, sL })
+
+    // Where they're kept (a child process each, with a data folder of its own): sealed with the app's
+    // key, the open file only ever tightening; loosening only when the caller says it may; a sealed file
+    // another program wrote, or one from another key, isn't taken as yours.
+    const { randomBytes } = await import('node:crypto')
+    const alHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-app-limits-'))
+    let keyN = 0
+    const keyFile = (k) => { const f = path.join(alHome, `keys-${++keyN}.json`); fs.writeFileSync(f, JSON.stringify({ key: k })); return f }
+    const appKey1 = keyFile(randomBytes(32).toString('base64'))
+    const appKey2 = keyFile(randomBytes(32).toString('base64'))
+    const AL = path.join(ROOT, 'server', 'applimits.js')
+    const runAL = (body, keys) => {
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(AL)}); await m.ready(); const out = {}; const tryIt = async (name, fn) => { try { out[name] = await fn() } catch (e) { out[name] = { status: e.status, code: e.code, error: e.message } } }; ${body}; console.log(JSON.stringify(out))`], { env: { ...process.env, BRIDGE_HOME: alHome, BRIDGE_APPLICATIONS: path.join(alHome, 'Applications'), ...(keys ? { BRIDGE_FIX_DRYRUN: '1', BRIDGE_TEST_WINDOW_FILE: keys } : { BRIDGE_FIX_DRYRUN: '', BRIDGE_TEST_WINDOW_FILE: '' }) }, encoding: 'utf8', timeout: 30000 })
+      try { return JSON.parse(r.stdout.trim().split('\n').pop()) } catch { return { crashed: `${r.stdout}\n${r.stderr}`.slice(-600) } }
+    }
+    const a1 = runAL(`await tryIt('loose', () => m.set('com.1password.1password', 'allow', { where: 'Studio' })); await tryIt('tight', () => m.set('com.tinyspeck.slackmacgap', 'never', { name: 'Slack' })); await tryIt('looseOk', () => m.set('com.1password.1password', 'allow', { loosen: true, name: '1Password' })); out.levels = [m.levelOf('com.1password.1password'), m.levelOf('com.tinyspeck.slackmacgap')]; out.never = m.forExecutor.neverNames()`, appKey1)
+    ok(a1.loose?.status === 403 && a1.loose.code === 'loosen' && /loosened only at Studio, in Bridge AI's own window/.test(a1.loose.error) && a1.tight?.level === 'never' && a1.looseOk?.level === 'allow' && a1.levels?.join() === 'allow,never' && a1.never?.join() === 'slack', 'a choice: tightening from anything; loosening refused unless the caller says it may (the app\'s window here), saying where', a1)
+    const dir = path.join(alHome, 'computer-use')
+    const sealedBytes = fs.readFileSync(path.join(dir, 'apps.bin'))
+    ok(!sealedBytes.includes(Buffer.from('1password')) && !sealedBytes.includes(Buffer.from('allow')) && JSON.parse(fs.readFileSync(path.join(dir, 'tightened.json'), 'utf8'))['com.tinyspeck.slackmacgap'] === 'never' && !('com.1password.1password' in JSON.parse(fs.readFileSync(path.join(dir, 'tightened.json'), 'utf8'))), 'kept sealed; what\'s tightened in the open too, and nothing looser there', fs.readFileSync(path.join(dir, 'tightened.json'), 'utf8'))
+    // Another program writes the open file looser: nothing changes. A sealed file put there by another
+    // key: not yours, so 1Password is View Only again, and Slack stays Never (the open file).
+    fs.writeFileSync(path.join(dir, 'tightened.json'), JSON.stringify({ 'com.tinyspeck.slackmacgap': 'never', 'com.apple.finder': 'allow', 'com.1password.1password': 'allow' }))
+    const a2 = runAL(`out.levels = [m.levelOf('com.1password.1password'), m.levelOf('com.tinyspeck.slackmacgap'), m.levelOf('com.apple.finder')]`, appKey1)
+    ok(a2.levels?.join() === 'allow,never,warn', 'the open file made looser by another program: nothing is loosened by it', a2)
+    const a3 = runAL(`out.levels = [m.levelOf('com.1password.1password'), m.levelOf('com.tinyspeck.slackmacgap')]; await tryIt('loose', () => m.set('com.example.stocks', 'view', { loosen: true })); await tryIt('back', () => m.set('com.tinyspeck.slackmacgap', null, { loosen: true }))`, appKey2)
+    ok(a3.levels?.join() === 'view,never' && a3.loose?.level === 'view' && a3.back?.status === 409 && fs.readFileSync(path.join(dir, 'apps.bin')).equals(sealedBytes), 'sealed with another key (not yours here): 1Password View Only again, Slack still Never; tightening still works, loosening waits, and the sealed file is left as it is', a3)
+    // A server started without the app (its key file in the data folder, which any program can read):
+    // a looser choice sealed with that key isn't taken.
+    const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-app-limits-file-'))
+    const runFile = (body) => { const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(AL)}); await m.ready(); const out = {}; ${body}; console.log(JSON.stringify(out))`], { env: { ...process.env, BRIDGE_HOME: fresh, BRIDGE_APPLICATIONS: path.join(fresh, 'Applications'), BRIDGE_FIX_DRYRUN: '', BRIDGE_TEST_WINDOW_FILE: '' }, encoding: 'utf8', timeout: 30000 }); try { return JSON.parse(r.stdout.trim().split('\n').pop()) } catch { return { crashed: `${r.stdout}\n${r.stderr}`.slice(-600) } } }
+    const f1 = runFile(`await m.set('com.1password.1password', 'allow', { loosen: true }); out.now = m.levelOf('com.1password.1password')`)
+    const f2 = runFile(`out.now = m.levelOf('com.1password.1password')`)
+    ok(f1.now === 'view' && f2.now === 'view', 'without the app\'s own key, a looser choice isn\'t taken from the sealed file', { f1, f2 })
+    // The list: the apps installed with a limit by default, what was chosen, and the rest for Add App.
+    const apps = path.join(alHome, 'Applications')
+    const plist = (id, name) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleName</key><string>${name}</string></dict></plist>`
+    for (const [f, id, name] of [['1Password 7.app', 'com.1password.1password', '1Password'], ['Terminal.app', 'com.apple.Terminal', 'Terminal'], ['Slack.app', 'com.tinyspeck.slackmacgap', 'Slack'], ['Notes.app', 'com.apple.Notes', 'Notes']]) { fs.mkdirSync(path.join(apps, f, 'Contents'), { recursive: true }); fs.writeFileSync(path.join(apps, f, 'Contents', 'Info.plist'), plist(id, name)) }
+    const l1 = runAL(`out.list = await m.list()`, appKey1)
+    const by = Object.fromEntries((l1.list?.apps || []).map((a) => [a.id, a]))
+    ok(by['com.1password.1password']?.default === 'view' && by['com.1password.1password'].mine === 'allow' && by['com.apple.terminal']?.default === 'click' && by['com.apple.terminal'].installed && by['com.tinyspeck.slackmacgap']?.level === 'never' && by['com.tinyspeck.slackmacgap'].name === 'Slack' && !by['com.apple.notes'] && l1.list.more.some((a) => a.id === 'com.apple.notes' && a.name === 'Notes'), 'the list: installed apps with a limit by default or by you, and the rest for Add App', l1)
+  }
   }
   {
     // Computer Use with the list: a screenshot only when it's needed, smaller beside the list.

@@ -8,7 +8,8 @@
 // What it shows comes from the server (remote.js companion list), through the app: { list, display,
 // avoid }. Nothing is drawn over the app's own windows or the badge (avoid: their places), which stay
 // above it; labels are see-through and short, and the agent's own words are always quoted after what
-// it's doing, so nothing it writes reads as Bridge AI's.
+// it's doing, so nothing it writes reads as Bridge AI's. Bridge AI's own note (a step not done: an app
+// set to Never, a password field) shows in its place, unquoted, with a sign.
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
@@ -67,7 +68,7 @@ export default function Companion() {
         const onIt = a.display && here({ x: a.display.x + a.display.width / 2, y: a.display.y + 10 })
         let tile = p ? { x: p.x > d.width - 400 ? p.x - 380 : p.x + 14, y: p.y > d.height - 140 ? p.y - 120 : p.y + 18 } : !a.at && onIt ? { x: d.width / 2 - 90, y: 96 } : null
         // (Never over the app's windows or the badge: none at all there.)
-        if (tile && meets({ x: tile.x, y: tile.y, w: 380, h: a.caption ? 110 : 32 }, avoid)) tile = null
+        if (tile && meets({ x: tile.x, y: tile.y, w: 380, h: a.caption || a.note ? 110 : 32 }, avoid)) tile = null
         const cd = a.countdown
         const cdAt0 = cd ? here(cd.at) : null
         const cdAt = cdAt0 && !meets({ x: cdAt0.x - 400, y: cdAt0.y - 30, w: 800, h: 80 }, avoid) ? cdAt0 : null
@@ -89,7 +90,8 @@ export default function Companion() {
               <div className={`cp-tile s-${a.state || 'working'}`} style={{ left: tile.x, top: tile.y }}>
                 <span className="cp-glyph"><Icon name={a.state === 'done' ? 'check' : 'wand'} size={14} /></span>
                 <span className="cp-pill"><i className="cp-dot" />{a.paused === 'secure' ? agentSay.secureWord() : agentSay.stateWord(a.state)}<span className="cp-who">{a.name}</span></span>
-                {a.caption && <p className="cp-caption"><span className="cp-says">{t('{agent} says', { agent: a.name })}</span> {quoted(a.caption)}</p>}
+                {a.note && <p className="cp-note"><Icon name="ban" size={12} /><span>{short(a.note, 200)}</span></p>}
+                {a.caption && !a.note && <p className="cp-caption"><span className="cp-says">{t('{agent} says', { agent: a.name })}</span> {quoted(a.caption)}</p>}
               </div>
             )}
           </div>

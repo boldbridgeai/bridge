@@ -220,6 +220,7 @@ import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
 import { makeScreenPilot } from './screenpilot.js'
+import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 
 ownDataFolder()
@@ -390,12 +391,14 @@ const screenUse = makeScreenUse({
   remote, tools: screenTools, thisName: () => relay.thisName(), findAgent, os: machines.OS, label: (kind) => adapter(kind).label,
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker,
   page: (req) => guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie), builtin: () => rt.name === 'builtin',
+  apps: appLimits.forExecutor,
 })
 // Computer Use (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
 // live mid-task steering, Esc×2 kill-switch, and command-level risk gating.
 const screenPilot = makeScreenPilot({
   remote, chatModels, thisName: () => relay.thisName(),
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker, os: machines.OS,
+  apps: appLimits.forExecutor,
 })
 // A person here asked what goes on to another of your computers (machines.js personOf): this app's
 // own window (its proof over the request), never while an agent has this screen with nobody at it
@@ -5969,6 +5972,31 @@ app.post('/api/screen-pilot/here', wrap((req) => {
   if (!windowkey.fromWindow(req, atThisComputer(req)) || remote.heldForAgent()) throw Object.assign(new Error(`Computer Use is set up in Bridge AI's own window on ${relay.thisName()}.`), { status: 403, code: 'window' })
   if (!computerUseHere()) { afterChange(settings.patch({ computerUse: { here: true } })) }
   return { ok: true }
+}))
+// Computer Use's limits by app (applimits.js: Settings › You › App Limits). Seen by a person (the app's
+// window here, or a phone or computer of yours marked as a person's), changed from the window here
+// (a device's is read only: it says they're changed at this computer). Tightening one is taken from
+// anything that may ask (it only narrows); loosening one only from Bridge AI's own window here while
+// no agent is using the screen (it could click there), never a program with the key, an agent's
+// tools, a device or a browser tab.
+const appLimitsWho = (req) => {
+  const who = screenAsker(req)
+  if (who) { if (!who.person) throw Object.assign(new Error('Only a person sees Computer Use\'s app limits.'), { status: 403, code: 'person' }); return 'device' }
+  if (signWindow(req)) return 'window'
+  throw Object.assign(new Error(`Computer Use's app limits are in Bridge AI's own window on ${relay.thisName()}.`), { status: 403, code: 'window' })
+}
+app.get('/api/screen-pilot/apps', wrap(async (req) => {
+  const by = appLimitsWho(req)
+  const held = remote.heldForAgent()
+  return { ...(await appLimits.list()), mac: IS_MAC, computer: relay.thisName(), can: { change: by === 'window', loosen: by === 'window' && !held, ...(by === 'window' && held ? { why: `An agent is using the screen, so no app's limit is loosened until someone at ${relay.thisName()} uses its mouse or keyboard, or stops it.` } : {}) } }
+}))
+app.post('/api/screen-pilot/apps', wrap(async (req) => {
+  const id = String(req.body?.app || '').trim()
+  const level = req.body?.level == null ? null : String(req.body.level)
+  const loosen = signWindow(req) && !remote.heldForAgent()
+  const r = await appLimits.set(id, level, { name: typeof req.body?.name === 'string' ? req.body.name : null, loosen, where: relay.thisName() })
+  console.log(`Computer Use: an app's limit set (${r.level}) from ${loosen ? 'this computer\'s window' : 'elsewhere (tightening only)'}`)
+  return { ...r, ...(await appLimits.list()) }
 }))
 app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
 app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))

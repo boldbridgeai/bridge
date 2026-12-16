@@ -582,8 +582,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const live = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string')
     const was = companionList
     clearTimeout(lingerTimer)
-    // (One that finished says Done a moment before it goes.)
-    const done = was.filter((x) => x.state === 'done' && !x.leaving && !live.some((y) => y.id === x.id)).map((x) => ({ ...x, countdown: null, leaving: true }))
+    // (One that finished says Done, or why it stopped (Bridge AI's note), a moment before it goes.)
+    const done = was.filter((x) => (x.state === 'done' || x.note) && !x.leaving && !live.some((y) => y.id === x.id)).map((x) => ({ ...x, countdown: null, leaving: true }))
     companionList = [...live, ...done]
     if (done.length) { lingerTimer = setTimeout(() => companion(live), lingerMs); lingerTimer.unref?.() }
     setStopKey(live.length > 0)

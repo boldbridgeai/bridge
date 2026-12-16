@@ -2269,7 +2269,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return b ? { x: Math.round(b.x + ux * Math.max(1, b.width - 1)), y: Math.round(b.y + uy * Math.max(1, b.height - 1)) } : null
   }
   const gridPoint = (s, gx, gy) => (s.last ? deskPoint(s, s.last.ux + (gx / 1000) * s.last.uw, s.last.uy + (gy / 1000) * s.last.uh) : null)
-  const companionList = () => agents().filter((s) => s.may).map((s) => ({ id: s.id, name: s.agent.name, state: secureOn ? 'paused' : s.companion?.state || 'working', ...(secureOn ? { paused: 'secure' } : {}), caption: s.companion?.caption || null, at: s.companion?.at || null, display: s.source?.bounds || null, ink: s.companion?.ink || [], countdown: s.countdown ? { id: s.countdown.id, text: s.countdown.text, words: s.countdown.words || null, from: s.countdown.from, until: s.countdown.until, at: s.countdown.at, needs: s.countdown.needs || null } : null }))
+  const companionList = () => agents().filter((s) => s.may).map((s) => ({ id: s.id, name: s.agent.name, state: secureOn ? 'paused' : s.companion?.state || 'working', ...(secureOn ? { paused: 'secure' } : {}), caption: s.companion?.caption || null, note: s.companion?.note || null, at: s.companion?.at || null, display: s.source?.bounds || null, ink: s.companion?.ink || [], countdown: s.countdown ? { id: s.countdown.id, text: s.countdown.text, words: s.countdown.words || null, from: s.countdown.from, until: s.countdown.until, at: s.countdown.at, needs: s.countdown.needs || null } : null }))
   let companionAt = 0
   let companionTimer = null
   // (At most 25 a second: the pointer moves often.)
@@ -2285,8 +2285,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     s.companion = { ...(s.companion || {}), at: p }
     toCompanion()
   }
-  // patch: { state, caption, ink: { add } | { clear: id | null } }. state: connecting, working,
-  // listening, paused, confirm, done, stopped.
+  // patch: { state, caption, note, ink: { add } | { clear: id | null } }. state: connecting, working,
+  // listening, paused, confirm, done, stopped. caption: the agent's own words (shown quoted); note:
+  // Bridge AI's, such as why a step wasn't done (an app set to Never, a password field).
   const STATES = new Set(['connecting', 'working', 'listening', 'paused', 'confirm', 'done', 'stopped'])
   function agentCompanion(id, patch = {}) {
     const s = sessions.get(id)
@@ -2294,6 +2295,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const c = { ink: [], ...(s.companion || {}) }
     if (STATES.has(patch.state)) c.state = patch.state
     if (patch.caption !== undefined) c.caption = patch.caption == null ? null : clean(String(patch.caption), 300)
+    if (patch.note !== undefined) c.note = patch.note == null ? null : clean(String(patch.note), 240)
     const add = patch.ink?.add
     if (add && Array.isArray(add.pts) && s.last) {
       const pts = add.pts.slice(0, 2).map(([gx, gy]) => gridPoint(s, Math.max(0, Math.min(1000, Number(gx) || 0)), Math.max(0, Math.min(1000, Number(gy) || 0)))).filter(Boolean)
@@ -2304,7 +2306,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (patch.ink && 'clear' in patch.ink) c.ink = patch.ink.clear ? c.ink.filter((x) => x.id !== patch.ink.clear) : []
     s.companion = c
     toCompanion()
-    if (patch.state !== undefined || patch.caption !== undefined) { toBadge(); onChange() }
+    if (patch.state !== undefined || patch.caption !== undefined || patch.note !== undefined) { toBadge(); onChange() }
     return true
   }
   // A countdown before a step (confirm, or a high-risk one of an agent's): the person has ms to cancel

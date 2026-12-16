@@ -87,7 +87,8 @@ export default function ComputerUseSetup({ items, here, name, mine, h = null, in
   const app = desktopApp()
   const at = name || t('that computer')
   const left = items.filter((x) => !x.done)
-  const next = left[0]?.id || null
+  // (Next: the first one left there's something to do about; none while Bridge AI Screen isn't answering.)
+  const next = left.find((x) => x.off !== 'down')?.id || null
   const doIt = async (id, fn) => {
     setErr(null)
     setBusy(id)
@@ -123,9 +124,9 @@ export default function ComputerUseSetup({ items, here, name, mine, h = null, in
       why = x.id === 'screen' ? t('So it can see your screen.') : t('So it can click and type for you. Your own mouse or keyboard pauses it.')
       const pane = t('System Settings › Privacy & Security › {pane}', { pane: t(PANES[x.id]) })
       if (x.wrong) note = t("That's on for Bridge AI, the app, which your agents run as. Turn on Bridge AI Screen in the same list instead: Bridge AI turns its own off once Bridge AI Screen has it.")
-      else if (x.off === 'down') note = t("Bridge AI Screen isn't answering, so this can't be used now. Click Try Again above.")
       else if (x.off === 'lost') note = t('Bridge AI Screen had this and lost it. Turn Bridge AI Screen back on in the same list.')
-      if (!x.done) {
+      // (Bridge AI Screen not answering: said once above, with Try Again; nothing to open meanwhile.)
+      if (!x.done && x.off !== 'down') {
         act = here && (app?.screenHandoverAsk || app?.permission?.open) ? button(x, t('Open System Settings'), () => allow(x.id))
           : <span className="sp-setup-there">{here ? t('Turn on Bridge AI Screen in {place}.', { place: pane }) : t('Turned on at {name} itself: Bridge AI Screen, in {place}.', { name: at, place: pane })}</span>
       }

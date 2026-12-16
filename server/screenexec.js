@@ -22,6 +22,10 @@
 //                     settled (opendive's way: small grey pictures of that part, ~90 ms apart, until two
 //                     barely differ, at most about a second), with the context header: the time, what's
 //                     held, what ran, the displays.
+// Limits by app (shared/screenpilot.js appLimit, the person's choices from server/applimits.js: apps):
+// a line in an app set to Never, or one that clicks or types in a View Only one, is refused, said in
+// the box's step and on the screen (the companion's note); a look with an app set to Never in front
+// sends the model neither the picture nor its controls (never: that app).
 // Drawings, say and confirm's countdown go to the companion on this computer (remote.js
 // agentCompanion: the desktop app draws them over the screen, left out of every capture) and to the
 // person's Screen Pilot and phone.
@@ -74,7 +78,10 @@ export const dragStep = (a, z, b = 0) => ({ t: 'drag', b, x: a.x, y: a.y, x2: z.
 // whose turns may come with the list of controls alone; an agent's computer tool always gets one).
 // speaking(): the person is speaking to it now (the box's mic): a high-risk step waits until they've
 // finished, so nothing risky starts on half of what they're saying.
-export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] }, lookFirst = false, speaking = () => false }) {
+// apps: { limits() (the person's choices by app), neverNames() (their names, for open APP), seen(app,
+// name) (an app it came across, for Settings' list) }.
+const NO_APPS = { limits: () => null, neverNames: () => [], seen: () => {} }
+export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] }, lookFirst = false, speaking = () => false, apps = NO_APPS }) {
   const ex = {
     typed,
     mode,
@@ -89,7 +96,10 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     unseen: false, // the screen may have changed since the model last saw a screenshot of it
     sentHash: null, // the last screenshot shown, so the same one isn't sent twice
     warned: new Set(), // the apps (Finder, System Settings, a terminal) whose first step was seen
+    noted: false, // a refusal is said on the screen (the companion's note) until the next step runs
   }
+  const limits = () => { try { return apps.limits?.() || null } catch { return null } }
+  const seen = (app, name) => { if (app) { try { apps.seen?.(app, name) } catch { /* only for the list */ } } }
   void thisName
   const cmdKey = os === 'mac' ? 'cmd' : 'ctrl'
 
@@ -158,6 +168,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     await sure()
     const r = await remote.agentElements(sid).catch(() => null)
     ex.els = r ? { ...numberElements(r, { w: ex.last.w, h: ex.last.h }), at: mono() } : null
+    if (ex.els?.app) seen(ex.els.app, ex.els.appName)
     // (Frames on the grid too, so a look later at another size still compares.)
     if (ex.els) for (const e of [...ex.els.list, ...(ex.els.window ? [ex.els.window] : [])]) e.g = gridFrame(e.frame)
     return ex.els
@@ -242,6 +253,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const inFront = !pointed && ['type', 'key', 'hold'].includes(c.do) ? field?.front || (await focusNow())?.front || ex.els?.app || null : null
     const app = pointed ? at?.ax?.app || null : inFront
     const appName = pointed ? at?.ax?.appName || null : inFront && inFront === ex.els?.app ? ex.els.appName : null
+    seen(app, appName)
     // (An address bar: the field says so, or the keys, or a click, put the focus there.)
     const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
     // (A drag: each end named by its control, else by its app, "Finder" or the window's.)
@@ -252,7 +264,9 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const title2 = c.elName && hit && norm(hit) !== norm(c.elName) ? hit : null
     const dropHit = drop?.title || drop?.ax?.appName || null
     const dropTitle = c.dropName || dropHit
-    return { app, appName, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
+    let neverNames = []
+    try { neverNames = c.do === 'open' ? apps.neverNames?.() || [] : [] } catch { /* none */ }
+    return { app, appName, limits: limits(), neverNames, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted),
   // and a drag's drop target.
@@ -553,7 +567,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const cls = judge(c, ctx)
         plan.push({ it, c, cls, holding, typing: c.do === 'type' || !!ctx.pressText })
         after(c, sim, ctx)
-        if (ctx.app && appLimit(ctx.app) && !FREE.has(c.do) && cls.risk !== 'blocked') sim.warned.add(ctx.app)
+        if (ctx.app && appLimit(ctx.app, ctx.limits) && !FREE.has(c.do) && cls.risk !== 'blocked') sim.warned.add(ctx.app)
       }
       if (plan.some((p) => (!FREE.has(p.c.do) || p.holding) && p.cls.risk !== 'blocked')) {
         // (Each line as written and in our words, the whole text to be typed: nothing cut short.)
@@ -605,7 +619,13 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       onLine(step)
       if (c.do === 'done') { step.status = 'done'; batch.finished = c.summary; batch.results.push(step); onLine(step); break }
       if (c.do === 'say') batch.said.push(c.text)
-      if (gate === 'block') { Object.assign(step, { ok: false, status: 'blocked', note: `blocked: ${cls.reason}` }); batch.results.push(step); onLine(step); await skipRest(); continue }
+      if (gate === 'block') {
+        Object.assign(step, { ok: false, status: 'blocked', note: `blocked: ${cls.reason}`, ...(cls.limit ? { limit: cls.limit } : {}) })
+        // (Said on the screen too, in our words, until the next step runs.)
+        remote.agentCompanion?.(sid, { note: `Not done: ${cls.reason}` })
+        ex.noted = true
+        batch.results.push(step); onLine(step); await skipRest(); continue
+      }
       // (Approved, then the screen changed under it: riskier now than what the person saw. Asked again.)
       if (approved && cls.risk === 'high' && RANK[approved.get(it)?.risk ?? 'low'] < RANK.high) {
         Object.assign(step, { ok: false, status: 'rejected', note: `The screen changed since this batch was approved: this would now ${step.description}. Not done; it's asked again.` })
@@ -670,7 +690,8 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         else if (['open', 'url', 'drag'].includes(c.do)) ex.typed.bar = false
         step.status = 'executed'
         step.ms = Date.now() - t0
-        if (ctx.app && appLimit(ctx.app) && !FREE.has(c.do)) ex.warned.add(ctx.app)
+        if (ex.noted && touches(c)) { ex.noted = false; remote.agentCompanion?.(sid, { note: null }) }
+        if (ctx.app && appLimit(ctx.app, ctx.limits) && !FREE.has(c.do)) ex.warned.add(ctx.app)
         if (touches(c)) batch.touched = true
         if (byGrid(parsed.cmd)) batch.usedGrid = true
         ex.ran.push(line)
@@ -734,6 +755,13 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     }
     // (Then the controls, in that still's pixels: their middles on the grid.)
     if (list) await elements()
+    // (An app set to Never in front: neither its picture nor its controls go anywhere. Said instead.)
+    const front = ex.els?.app || null
+    if (front && appLimit(front, limits()) === 'never') {
+      const name = String(ex.els.appName || '').slice(0, 40) || 'The app in front'
+      if (shot) ex.sentHash = null
+      return { image: null, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: null, thin: true, unchanged: false, never: { app: front, name } }
+    }
     return { image: shot, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: ex.els ? elementsText(ex.els) : null, thin: !ex.els || ex.els.thin, unchanged }
   }
   function header() {

@@ -65,7 +65,8 @@ const DEMO_REMOTE = {
   agentState: () => ({ live: true, paused: 0 }),
 }
 
-export function makeScreenPilot({ remote, chatModels, thisName = () => 'This computer', fromWindow = () => false, asker = () => null, os = 'mac', stepDelayMs = 0, log = console.log }) {
+// apps: the person's limits by app (server/applimits.js forExecutor), as screenexec.js takes them.
+export function makeScreenPilot({ remote, chatModels, thisName = () => 'This computer', fromWindow = () => false, asker = () => null, os = 'mac', stepDelayMs = 0, log = console.log, apps = undefined }) {
   const sessions = new Map()
   const OS = os === 'mac' ? 'macOS' : os === 'windows' ? 'Windows' : 'Linux'
 
@@ -233,10 +234,19 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     const asked = ex.state.wantLook
     const shot = await ex.look({ touched, image: false })
     s.looks = (s.looks || 0) + 1
-    if (!(want || asked || shot.thin)) return shot
+    if (shot.never || !(want || asked || shot.thin)) return shot
     const pic = await ex.look({ touched: false, image: true, list: false, pause: false, max: shot.thin ? null : LISTED_SHOT })
     s.pictures = (s.pictures || 0) + (pic.image ? 1 : 0)
-    return { ...shot, image: pic.image, unchanged: pic.unchanged, w: pic.w, h: pic.h, screens: pic.screens, header: pic.header, elements: shot.elements }
+    return { ...shot, image: pic.image, unchanged: pic.unchanged, w: pic.w, h: pic.h, screens: pic.screens, header: pic.header, elements: shot.elements, ...(pic.never ? { never: pic.never, elements: null } : {}) }
+  }
+  // An app set to Never came to the front: nothing of it went to the model, and the task stops there,
+  // said in the box and on the screen.
+  function neverStop(s, shot) {
+    if (!shot?.never) return false
+    const why = `${plainName(shot.never.name, 40)} is set to Never for Computer Use, so it stopped there: nothing in it was sent to the model or pressed. That's changed in Settings › You › App Limits.`
+    face(s, { note: why })
+    finish(s, 'stopped', { stopReason: 'never', summary: why })
+    return true
   }
   // Said or typed commands run at once, with no model (instant): the same lines, risk check and mode.
   async function instantly(s, q) {
@@ -265,6 +275,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         return finish(s, 'done', { summary: s.instant.done || s.instant.said })
       }
       let shot = await see(s, { touched: false, want: true })
+      if (neverStop(s, shot)) return
       s.screenSize = { w: shot.w, h: shot.h }
       let report = null
       const late = () => Date.now() > s.deadline
@@ -280,6 +291,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
           while (s.instantQueue.length && !s.abort.signal.aborted) { const b = await instantly(s, s.instantQueue.shift()); touched ||= b.touched }
           if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
           shot = await see(s, { touched })
+          if (neverStop(s, shot)) return
         }
         s.turn += 1
         setState(s, 'thinking')
@@ -353,6 +365,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         }
         setState(s, 'thinking')
         shot = await see(s, { touched: batch.touched || tookOver, want: tookOver || !!batch.usedGrid })
+        if (neverStop(s, shot)) return
         report = batch.report
       }
       finish(s, 'done', { summary: `Stopped after ${s.maxTurns} turns, the most one task gets. Resume to carry on.` })
@@ -452,7 +465,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       agentCountdown: remote.agentCountdown ? async (x, o) => { s.countdown = { text: o.text, until: Date.now() + o.ms }; touch(s); try { return await remote.agentCountdown(x, o) } finally { s.countdown = null; touch(s) } } : undefined,
     }
     s.ex = makeExecutor({
-      remote: rem, sid: sid || 'demo', thisName, os, mode, screen, lookFirst: true, speaking: () => s.listening,
+      remote: rem, sid: sid || 'demo', thisName, os, mode, screen, lookFirst: true, speaking: () => s.listening, ...(apps ? { apps } : {}),
       // (A whole batch, or one step; no answer in two minutes is Skip.)
       approve: (what) => new Promise((resolve) => {
         const tm = setTimeout(() => { if (s.resolveConfirm) { const fn = s.resolveConfirm; s.resolveConfirm = null; fn(false) } }, APPROVE_MS)

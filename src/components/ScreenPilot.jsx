@@ -28,6 +28,7 @@ import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { useRecheck } from '../permissions.js'
 import ComputerUseSetup, { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import { HandoverStates } from './ScreenHandover.jsx'
 import { keyNow, keyTaken, onKey } from '../computerUseKey.js'
 
 const MODES = {
@@ -128,6 +129,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const carry = useRef(false) // a task said with the key while something was still to set up: it starts once all of it is ticked
   const [kept, setKept] = useState(false) // ...said so under the box
   const keyed = useRef(null) // the key's dictation, going now: 'task' or 'steer'
+  const [keyHeard, setKeyHeard] = useState(null) // ...said in the box while it listens
   const opened = useRef(false) // Computer Use noted as opened here (server: agents get the screen tools)
   const [model, setModel] = useState('demo')
   const [prompt, setPrompt] = useState('')
@@ -269,6 +271,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       if (!field) return // (not drawn yet: taken once it is)
       h.pressed = true
       keyed.current = active ? 'steer' : 'task'
+      setKeyHeard(keyed.current)
       field.focus()
       // (Nothing heard after all, the mic refused or voice not set up: said by dictation, and the key's
       // hold forgotten here.)
@@ -285,6 +288,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   useEffect(() => {
     const before = lastD.current
     lastD.current = d
+    if (d === 'idle' && before !== 'idle') setKeyHeard(null)
     if (d !== 'idle' || before === 'idle' || !keyed.current) return undefined
     const was = keyed.current
     keyed.current = null
@@ -325,6 +329,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       </div>
 
       {showSetup && <ComputerUseSetup items={items} here={here} name={name} mine={mine} h={handover.h} onChanged={() => load(true)} onLeave={onClose} />}
+      {/* (Bridge AI Screen's hand-over, as Settings › Permissions says it, when the list isn't here to.) */}
+      {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
       {kept && showSetup && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts once everything above is ticked.')}</span></p>}
 
@@ -350,10 +356,11 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         </div>
       )}
 
+      {keyHeard && d === 'listening' && <p className="sp-listening" role="status"><Icon name="mic" size={13} /> <span>{keyHeard === 'steer' ? t('Listening. Let go of {key} to tell it.', { key: setup?.key ? keyMarks(setup.key) : t('the key') }) : t('Listening. Let go of {key} to start.', { key: setup?.key ? keyMarks(setup.key) : t('the key') })}</span></p>}
       {!active ? (
         <form className="sp-form" onSubmit={start}>
           <div className="sp-goal">
-            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={t('What should it do on the screen?')} aria-label={t('Computer Use task')}
+            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={keyHeard === 'task' && d === 'listening' ? t('Listening…') : t('What should it do on the screen?')} aria-label={t('Computer Use task')}
               {...enter.box} onKeyDown={(e) => enter.onKeyDown(e)} />
             <Mic field={goalRef} label={t('Say the task')} />
           </div>
@@ -375,7 +382,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
           </div>
           <div className="sp-kill-row">
             <span className="sp-kill-hint">{phone || base ? t('Stop it here, or with Esc twice at the computer.') : session?.stopKey === true ? t('Esc twice, or ⌃⌥⌘. from any app, stops it.') : t('Esc twice, from any app, stops it.')}</span>
-            <button type="button" className="btn small danger sp-stop-btn" onClick={() => stop('stopped')}><Icon name="stop" size={12} /> <span>{t('Stop')}</span></button>
+            <button type="button" className="btn small sp-stop-btn" onClick={() => stop('stopped')}><Icon name="stop" size={12} /> <span>{t('Stop')}</span></button>
           </div>
         </form>
       )}
@@ -400,9 +407,12 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
             // (Each step in words, then the line itself and the whole of any text it types: nothing cut short.)
             <ol className="sp-batch">{session.pendingConfirm.batch.map((x, i) => (
               <li key={i} className={x.risk === 'high' ? 'r-high' : undefined}>
-                <span>{x.description}{x.risk === 'high' && <span className="sp-risk r-high">{t('High risk')}</span>}{x.holding && <span className="sp-risk">{t('With something held down')}</span>}</span>
-                {x.full != null && <span className="sp-full">“{x.full}”</span>}
-                {x.line && <code className="sp-line">{x.line}</code>}
+                <span className="sp-batch-n" aria-hidden="true">{i + 1}</span>
+                <div className="sp-batch-body">
+                  <span>{x.description}{x.risk === 'high' && <span className="sp-risk r-high"><Icon name="alert" size={10} /> {t('High risk')}</span>}{x.holding && <span className="sp-risk">{t('With something held down')}</span>}</span>
+                  {x.full != null && !String(x.description || '').includes(`“${x.full}”`) && <span className="sp-full">“{x.full}”</span>}
+                  {x.line && <code className="sp-line">{x.line}</code>}
+                </div>
               </li>
             ))}</ol>
           ) : <p className="sp-confirm-desc">{session.pendingConfirm.description}</p>}
@@ -426,8 +436,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
                 <span className="sp-step-idx"><Icon name={STEP_ICON[s.status] || 'dot'} size={11} /></span>
                 <div className="sp-step-body">
                   <span className="sp-step-desc">{s.description}{s.status === 'executed' && s.ms >= 50 && <span className="sp-step-ms">{t('{n} s', { n: (s.ms / 1000).toFixed(1) })}</span>}</span>
-                  {(s.note && !['executed', 'done'].includes(s.status)) && <span className="sp-step-note">{s.note}</span>}
-                  {(s.risk === 'high' || s.risk === 'blocked') && <span className={`sp-risk r-${s.risk}`}>{s.risk === 'blocked' ? t('Blocked') : t('High risk')}</span>}
+                  {(s.note && !['executed', 'done'].includes(s.status) && s.note !== 'skipped') && <span className="sp-step-note">{String(s.note).replace(/^(?:blocked|refused): /, '')}</span>}
+                  {(s.risk === 'high' || s.risk === 'blocked') && <span className={`sp-risk r-${s.risk}`}><Icon name={s.risk === 'blocked' ? 'ban' : 'alert'} size={10} /> {s.risk === 'blocked' ? t('Blocked') : t('High risk')}</span>}
                 </div>
               </li>
             ))}

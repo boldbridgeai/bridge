@@ -2271,11 +2271,13 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-title-wrap b { white-space: nowrap; }
 .sp-title-wrap svg { flex: none; color: var(--accent); }
 .sp-host { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-state { flex: none; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--ink-2); background: var(--pane-2); white-space: nowrap; }
-.sp-state.s-thinking, .sp-state.s-acting { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); }
-.sp-state.s-confirm { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: color-mix(in srgb, var(--warning) 10%, var(--pane)); }
-.sp-state.s-done { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); background: color-mix(in srgb, var(--good) 10%, var(--pane)); }
-.sp-state.s-error, .sp-state.s-stopped { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 35%, transparent); }
+.sp-state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; padding: 2px 9px 2px 8px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--ink-2); background: var(--pane-2); white-space: nowrap; }
+/* (Calm: the colour is in its dot only.) */
+.sp-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+.sp-state.s-thinking::before, .sp-state.s-acting::before, .sp-state.s-starting::before { background: var(--accent); }
+.sp-state.s-confirm::before, .sp-state.s-guiding::before, .sp-state.s-paused::before { background: var(--warning); }
+.sp-state.s-done::before { background: var(--good); }
+.sp-state.s-error::before, .sp-state.s-stopped::before { background: var(--critical); }
 .sp-controls { flex: none; display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .sp-modes { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
 .sp-modes button { justify-content: center; height: 28px; font-size: 12px; }
@@ -2294,8 +2296,9 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-kill-hint { font-size: 11.5px; color: var(--ink-3); }
 .sp-err { display: flex; align-items: flex-start; gap: 6px; margin: 8px 12px 0; padding: 8px 10px; border-radius: 8px; font-size: 12px; color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, var(--pane)); border: 1px solid color-mix(in srgb, var(--critical) 30%, transparent); }
 .sp-err svg { flex: none; margin-top: 2px; }
-.sp-confirm { flex: none; display: grid; gap: 6px; margin: 10px 12px 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warning) 10%, var(--pane)); border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent); }
-.sp-confirm-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--warning); }
+.sp-confirm { flex: none; display: grid; gap: 8px; margin: 10px 12px 0; padding: 12px; border-radius: 10px; background: var(--pane); border: 1px solid var(--line-2); box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+.sp-confirm-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink); }
+.sp-confirm-head svg { flex: none; color: var(--warning); }
 .sp-confirm-desc { margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
 .sp-confirm-why { margin: 0; font-size: 12px; color: var(--ink-2); }
 .sp-confirm-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
@@ -2305,17 +2308,17 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-summary.s-stopped svg { color: var(--critical); flex: none; margin-top: 2px; }
 .sp-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .sp-step { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--pane-2); font-size: 12.5px; }
-.sp-step.st-blocked, .sp-step.st-rejected { border-color: color-mix(in srgb, var(--critical) 35%, var(--line)); }
-.sp-step.st-confirm { border-color: color-mix(in srgb, var(--warning) 45%, var(--line)); }
+.sp-step.st-confirm { border-color: var(--line-2); }
+.sp-step.st-confirm .sp-step-idx { color: var(--warning); }
 .sp-step-idx { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--pane); color: var(--ink-2); border: 1px solid var(--line-2); }
 .sp-step-body { display: grid; gap: 3px; min-width: 0; }
 .sp-step-desc { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
 .sp-step-ms { margin-left: 6px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .sp-step-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); }
-.sp-risk { padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); text-transform: capitalize; }
-.sp-risk.r-high, .sp-risk.r-blocked { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 35%, transparent); }
-.sp-risk.r-medium { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
-.sp-risk.r-low { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
+.sp-risk { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line-2); font-size: 11px; font-weight: 500; color: var(--ink-2); text-transform: capitalize; }
+/* (Its sign carries the colour, not the words.) */
+.sp-risk.r-high svg { color: var(--warning); }
+.sp-risk.r-blocked svg { color: var(--critical); }
 .sp-empty { margin: 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .sp-empty p { margin: 0; }
 .sp-empty .sp-agents { margin-top: 6px; }
@@ -2356,6 +2359,16 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .st-cu-setup { margin: 4px 0 14px; }
 .sp-setup.in-settings { padding: 12px 0; border-bottom: 0; }
 .sp-ready { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
+/* The key held: the box says it listens, and how it starts. */
+.sp-listening { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
+.sp-listening svg { flex: none; color: var(--accent); animation: sp-listen 1.4s ease-in-out infinite; }
+@keyframes sp-listen { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .sp-listening svg { animation: none; } }
+/* Bridge AI Screen's hand-over, in the box once its list is gone (ScreenHandover.jsx). */
+.sp-handover { margin: 10px 12px 0; }
+.sp-handover:empty { display: none; }
+/* Stop: calm, its sign in the colour. */
+.sp-stop-btn svg { color: var(--critical); }
 .sp-ready svg { flex: none; color: var(--good); }
 .sp-goal { display: flex; align-items: flex-start; gap: 6px; }
 .sp-goal .sp-input { flex: 1; min-width: 0; }
@@ -2368,16 +2381,17 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-guided { color: var(--ink); }
 .sp-guided svg { color: var(--accent); }
 .sp-step-note { font-size: 11.5px; line-height: 1.35; color: var(--ink-3); overflow-wrap: anywhere; }
-.sp-step.st-failed, .sp-step.st-blocked, .sp-step.st-rejected { border-color: color-mix(in srgb, var(--critical) 30%, var(--line)); }
+.sp-step.st-failed, .sp-step.st-blocked, .sp-step.st-rejected { border-color: var(--line-2); }
 .sp-step.st-failed .sp-step-idx, .sp-step.st-blocked .sp-step-idx, .sp-step.st-rejected .sp-step-idx { color: var(--critical); }
 .sp-step.st-executed .sp-step-idx, .sp-step.st-done .sp-step-idx { color: var(--good); }
 .sp-step.st-skipped { opacity: .65; }
 .sp-risk { justify-self: start; }
 .sp-count .sp-confirm-head { color: var(--ink); }
-.sp-batch { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 12.5px; color: var(--ink); }
-.sp-batch li.r-high { font-weight: 600; }
-.sp-batch .sp-risk { margin-left: 6px; font-size: 10.5px; }
-.sp-batch li { display: grid; gap: 2px; }
+.sp-batch { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 12.5px; color: var(--ink); }
+.sp-batch li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; }
+.sp-batch-n { width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; color: var(--ink-2); background: var(--pane-2); border: 1px solid var(--line-2); font-variant-numeric: tabular-nums; }
+.sp-batch-body { display: grid; gap: 3px; min-width: 0; line-height: 1.4; }
+.sp-batch .sp-risk { margin-left: 8px; vertical-align: 1px; }
 .sp-full { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-weight: 400; }
 .sp-line { font-size: 11px; color: var(--ink-3); overflow-wrap: anywhere; white-space: pre-wrap; }
 .sp-words { font-style: italic; color: var(--ink-2); }

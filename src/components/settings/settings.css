@@ -136,6 +136,22 @@ textarea.st-code-grow { overflow-y: hidden; resize: none; }
 .st-sec > .st-mac-head { margin: 0 0 8px; color: var(--ink-2); }
 .st-sec > .st-mac-line { margin: 4px 0 0 22px; overflow-wrap: anywhere; }
 .st-sec > .st-mac-line + .st-mac-line { margin-top: 6px; }
+/* Settings › You › App Limits: each app, what Computer Use may do there and why, and its pick; Add
+   App under them. */
+.st-limits > .st-mac-line { margin-left: 0; }
+.st-limit-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); }
+.st-limit { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 10px 12px; min-width: 0; }
+.st-limit + .st-limit { border-top: 1px solid var(--line); }
+.st-limit-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; }
+.st-limit-text b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.st-limit-pick.st-input { width: 200px; height: 32px; font-size: 13px; }
+.st-limit-level { font-size: 12.5px; color: var(--ink-2); }
+.st-limit-add, .st-limit-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.st-limit-add .st-input:first-child { width: min(260px, 100%); height: 32px; font-size: 13px; }
+@media (max-width: 760px) {
+  .st-limit-pick.st-input, .st-limit-add .st-input { width: 100%; height: 40px; }
+  .st-limit-add .btn, .st-limit-acts .btn { min-height: 40px; }
+}
 /* Settings › You › Tools: Keep Your Work under it (set in, as part of it), and what's kept with Clear. */
 .st-sec.st-tools-keep { display: grid; gap: 6px; padding-left: 24px; }
 .st-tools-kept { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 0 24px; }
