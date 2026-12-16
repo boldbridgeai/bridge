@@ -236,7 +236,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   // instead).
   const here = setup?.where === 'here'
   const handover = useHandover(here)
-  const items = setupItems(setup, mine, handover.wrong)
+  const items = setupItems(setup, mine, handover)
   const missing = items.some((x) => !x.done)
   // (Set up once, then Screen Recording or Accessibility gone: the list again, with what's missing.)
   const again = ready && here && ['accessibility', 'screenPermission'].includes(need?.code)
@@ -324,7 +324,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Computer Use')}><Icon name="x" size={14} /></button>}
       </div>
 
-      {showSetup && <ComputerUseSetup items={items} here={here} name={name} mine={mine} place={handover.place} onChanged={() => load(true)} onLeave={onClose} />}
+      {showSetup && <ComputerUseSetup items={items} here={here} name={name} mine={mine} h={handover.h} onChanged={() => load(true)} onLeave={onClose} />}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
       {kept && showSetup && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts once everything above is ticked.')}</span></p>}
 

@@ -1676,6 +1676,16 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-handover-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .perm-handover-why { margin: 0; font-size: 12px; line-height: 1.5; max-width: 46em; }
 .perm-handover-log { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+/* What needs you about Bridge AI Screen (ScreenHandover.jsx), the card's and Computer Use's setup's:
+   each its title, a line or two, and its button; the place to drag it from, as text. */
+.perm-states { display: grid; gap: 12px; justify-items: stretch; width: 100%; }
+.perm-state { display: grid; gap: 6px; justify-items: start; }
+.perm-states p { margin: 0; }
+.perm-handover-add { overflow-wrap: anywhere; }
+.perm-states.compact { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); }
+.perm-states.compact b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.perm-states.compact p { font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+.sp-setup-add .perm-handover-add { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
 .perm-helper { display: grid; gap: 6px; justify-items: start; margin: 0 0 12px; }
 .perm-helper p { margin: 0; max-width: 46em; }
 .perm-diag { overflow-wrap: anywhere; user-select: text; }
