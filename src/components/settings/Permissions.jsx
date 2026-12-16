@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import PermissionFix from '../PermissionFix.jsx'
-import { usePoll, machineId, viaRelay } from '../../api.js'
-import { KINDS, desktopApp, useFix } from '../../permissions.js'
+import { usePoll, machineId, viaRelay, api } from '../../api.js'
+import { KINDS, desktopApp, useFix, useRecheck } from '../../permissions.js'
+import ComputerUseSetup, { setupItems, useHandover } from '../ComputerUseSetup.jsx'
 import { SettingsAt } from './where.js'
 import { t } from '../../i18n/index.js'
 
@@ -124,6 +125,28 @@ function Handover() {
   )
 }
 
+// Computer Use's list, the same as its box shows the first time (ComputerUseSetup.jsx), from the same
+// source (/api/screen-pilot/models): what it needs on this computer (or the one this page is for),
+// each ticked by itself. Only where Computer Use can be asked about at all (this computer's window, a
+// paired device).
+function ComputerUse({ name }) {
+  const [d, setD] = useState(null)
+  const load = (fresh = false) => api(`/screen-pilot/models${fresh ? '?fresh=1' : ''}`).then(setD, () => setD(null))
+  useEffect(() => { load() }, [])
+  const here = d?.setup?.where === 'here'
+  const handover = useHandover(here)
+  const mine = (d?.models || []).filter((m) => m.id !== 'demo')
+  const items = setupItems(d?.setup, mine, handover.wrong)
+  const missing = items.some((x) => !x.done)
+  useRecheck(() => load(true), 3000, !!d?.setup && missing)
+  if (!d?.setup || d.here?.never || !items.length) return null
+  return (
+    <div className="st-cu-setup" data-setting="computer-use-setup">
+      <ComputerUseSetup items={items} here={here} name={name} mine={mine} place={handover.place} inSettings onChanged={() => load(true)} />
+    </div>
+  )
+}
+
 export default function Permissions() {
   const { data } = usePoll('/fix/list', 60000)
   const { data: fix } = useFix()
@@ -160,6 +183,7 @@ export default function Permissions() {
       <p className="muted small">{here
         ? t('Each is asked for the first time something needs it; nothing here asks until you click.')
         : t('What Bridge AI may use on {device}, and whether it\'s allowed there. A permission is allowed on the computer it\'s for.', { device: device || t('that computer') })}</p>
+      <ComputerUse name={device || ''} />
       {here && app && <Handover />}
       {/* A restart asked for here comes back here (src/permissions.js). */}
       <SettingsAt.Provider value="permissions">

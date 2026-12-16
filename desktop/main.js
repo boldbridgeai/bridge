@@ -1700,8 +1700,13 @@ const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true 
 const macMode = macModeDesk.create({
   app, globalShortcut,
   openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
-  // (The Computer Use box only: nothing starts until you say what to do in it.)
-  openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot'))`, true).catch(() => {}) },
+  // The Computer Use Key (macmode.js): tapped, the box to type in; held, the box listening for the
+  // task (src/components/ScreenPilot.jsx takeKey), which starts as it's let go. It's heard as
+  // dictation's key is (bridgekeys' hotkey: no permission), once the app's copy is as built (rootOk).
+  openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) },
+  pilotDown: (at) => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at: ${Number(at) || 0} } }))`, true, true).catch(() => {}) },
+  pilotUp: (at) => { tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0} } }))`, false).catch(() => {}) },
+  listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })
 

@@ -1105,18 +1105,18 @@ try {
     await settle(A)
     holdNext(A)
     await box.fill('')
-    // Remote Screen and Preview off: the row says so, and Turn On turns it on.
+    // Remote Screen and Preview off: at the computer itself it isn't needed (it's for your other
+    // devices), so the row is ready all the same.
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
     r = await until(async () => { const x = await rows(); const s = x.find((y) => y.screen); return s?.badge && x }, 10000, 100) || await rows()
     const off = r.find((x) => x.screen)
-    ok(off?.badge === 'Turn On' && /Remote Screen and Preview is off here/.test(off.desc), 'Remote Screen and Preview off: the row says so, with Turn On', off)
-    await p.locator('.mention-menu .slash-item.k-screen').click()
-    ok(!!(await until(async () => (await studio.api('/config')).features?.['remote-screen'] === true, 8000, 200)), 'picked: it\'s turned on')
+    ok(off?.badge === '@screen' && !/Remote Screen and Preview/.test(off.desc), 'Remote Screen and Preview off: from this computer\'s window the row is ready all the same', off)
     await box.fill('')
     await p.keyboard.press('Escape')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
     // An agent started while it was off: Start Again.
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const C = await launch('Older', { access: 'edits' })

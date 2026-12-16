@@ -27,7 +27,7 @@ export const SETTINGS = [
     ['open-pdfs', tx('Open PDFs in Bridge AI'), 'pdf pdfs open default app viewer preview double click finder get info open with dock studio on this mac', { when: 'mac', near: 'tools' }],
     ['quick-actions', tx('Quick Actions in Finder'), 'finder right click right-click context menu quick actions services compress merge extract text remove background convert password shortcuts automator on this mac', { when: 'mac', near: 'tools' }],
     ['tools-key', tx('Tools Key'), 'tools key keyboard shortcut hotkey global shortcut any app open tools on this mac', { when: 'mac', near: 'tools' }],
-    ['pilot-key', tx('Computer Use Key'), 'computer use key keyboard shortcut hotkey global shortcut any app control my computer use my screen screen agent stop esc screen pilot', { when: 'mac', near: 'tools' }],
+    ['pilot-key', tx('Computer Use Key'), 'computer use key keyboard shortcut hotkey global shortcut any app hold to talk say a task push to talk option shift space control my computer use my screen screen agent stop esc screen pilot', { when: 'mac', near: 'tools' }],
     ['menu-bar-only', tx('Menu Bar Only'), 'menu bar only dock icon hide dock no dock icon accessory status bar on this mac', { when: 'mac', near: 'tools' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],
     ['color-mode', tx('Color Mode'), 'dark light system mode appearance'],
@@ -43,6 +43,7 @@ export const SETTINGS = [
     ['theme-file', tx('Theme File'), 'theme file export import json share copy paste'],
     ['topbar', tx('In the Top Bar'), 'pin unpin top bar status weather clock usage sounds', { when: 'wide' }],
     ['permissions', tx('Permissions'), 'allow access microphone accessibility calendars reminders full disk files automation notifications privacy macos', { near: 'name' }],
+    ['computer-use-setup', tx('Set Up Computer Use'), 'computer use setup set up permissions screen recording accessibility bridge ai screen helper control my computer let ai use my mac use my screen model that can see pictures vision', { near: 'permissions' }],
   ]),
   ...at('agents', [
     ['setup', tx('Set up'), 'setup install node homebrew developer tools speech model calendar mail full disk your features'],
@@ -173,7 +174,7 @@ export const SETTINGS = [
   ]),
   ...at('remote', [
     ['remote-screen-on', tx('Remote Screen and Preview'), 'remote screen view control preview see other computers'],
-    ['computer-use', tx('Computer Use'), 'computer use control my computer use my screen screen agent ai agent clicks types for me operator automate do it for me drive the mouse keyboard @screen screen pilot'],
+    ['computer-use', tx('Computer Use'), 'computer use control my computer control my mac use my screen use my computer screen agent screen control ai agent clicks types for me operator automate do it for me drive the mouse keyboard let ai use my mac @screen screen pilot'],
     ['remote-devices', tx('Which Devices May Connect'), 'which devices may connect allow untick keep out block phone computer kept out'],
     ['remote-screen', tx("This Computer's Screen"), 'screen viewing who is looking stop screen recording', { when: 'remote-screen' }],
     ['remote-access', tx('Remote Access'), 'remote access password screen control lock locked out unlock', { when: 'remote-screen' }],
