@@ -476,8 +476,9 @@ try {
     ok(after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && x.down) && after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && !x.down) && !after.some((x) => x.t === 'text'), 'and shift, held, is let go of; nothing more typed', after)
     // (Nothing held carries over to its next call: a batch that would end held is refused as it's read.)
     const n2b = lines(inputs).length
-    const open = await T.call('computer', { commands: 'move 500,500\nhold left' })
-    ok(open.error && /would end with left held\. Release in the same batch; use drag for a drag/.test(open.text) && lines(inputs).length === n2b, 'a batch that would leave the button down: refused, nothing pressed', open.text)
+    const open = await T.call('computer', { commands: 'hold cmd' })
+    const button = await T.call('computer', { commands: 'hold left' })
+    ok(open.error && /would end with cmd held\. Release in the same batch/.test(open.text) && button.error && /use drag X1,Y1 X2,Y2 for a drag/.test(button.text) && lines(inputs).length === n2b, 'a batch that would leave a key down, or a mouse button held at all: refused, nothing pressed', [open.text, button.text])
     const secret = ['sk', 'proj', 'abc1234567890abcdef123456'].join('-')
     const n3 = lines(inputs).length
     const bl = await T.call('computer', { commands: `type ${secret}` })
@@ -504,11 +505,11 @@ try {
     // Every pointer step, not only a click's own point (badge.mjs): a move there, a drag through it.
     const n6 = lines(inputs).length
     const mv = await T.call('computer', { commands: 'move 500,40' })
-    const dr = await T.call('computer', { commands: 'move 500,500\nhold left\nmove 500,40\nrelease' })
+    const dr = await T.call('computer', { commands: 'drag 500,500 500,40' })
     await T.call('screenshot', { screen: 'Test screen' })
     const px = await T.call('drag', { from_x: 640, from_y: 30, to_x: 1200, to_y: 790 })
     const got6 = lines(inputs).slice(n6)
-    ok(mv.error && /under Bridge AI's own bar/.test(mv.text) && /✗ move 500,40 → That point is under Bridge AI's own bar/.test(dr.text) && px.error && /under Bridge AI's own bar/.test(px.text) && !got6.some((x) => x.t === 'down' && x.y < 70), 'a move under the badge, a held drag through it, the pixel drag from it: refused, nothing pressed there', [mv.text, dr.text, px.text])
+    ok(mv.error && /under Bridge AI's own bar/.test(mv.text) && /✗ drag 500,500 500,40 → That point is under Bridge AI's own bar/.test(dr.text) && px.error && /under Bridge AI's own bar/.test(px.text) && !got6.some((x) => x.t === 'down' && x.y < 70), 'a move under the badge, a drag through it, the pixel drag from it: refused, nothing pressed there', [mv.text, dr.text, px.text])
     await appCall('/remote/badge-at', { at: null })
     const free = await T.call('computer', { commands: 'click 500,40' })
     ok(!free.error && /✓ click 500,40/.test(free.text), 'the badge gone: that point is the agent\'s again', free.text)
@@ -521,62 +522,29 @@ try {
     ok((await agentSessions())[0]?.agent?.state === 'working' && (await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'the cards: what it\'s doing always, its own words apart from it', (await agentSessions())[0]?.agent)
   })
 
-  await part('a press under way, someone at Studio taking the mouse: called off, never finished', async () => {
-    // (The control under the press, as the helper finds it: its frame on Studio's desktop.)
-    fs.writeFileSync(`${inputs}.ax`, JSON.stringify([{ x: 300, y: 180, width: 200, height: 120, title: 'Notes', role: 'AXButton' }]))
-    const pressed = (n) => until(() => lines(inputs).slice(n).some((x) => x.t === 'down'), 6000, 50)
-    const from = (n) => { const all = lines(inputs).slice(n); return all.slice(all.findIndex((x) => x.t === 'down')) }
-    // Their hand on the mouse, over the control: not let go of yet, nothing moved; once it leaves the
-    // control, Esc, then let go where their pointer is.
+  await part('no mouse button left down, whatever comes', async () => {
+    // (Every click and drag written whole, as the helper does it; after each call, as many ups as downs.)
+    const balanced = (from) => { const xs = lines(inputs).slice(from); return xs.filter((x) => x.t === 'down').length === xs.filter((x) => x.t === 'up').length }
     await sleep(PAUSE_WAIT)
     await T.call('screenshot', { screen: 'Test screen' })
-    fs.rmSync(`${inputs}.pointer`, { force: true })
-    let n = lines(inputs).length
-    const going = T.call('computer', { commands: 'move 300,300\nhold left\nwait 4000\nrelease' })
-    await pressed(n)
-    fs.writeFileSync(`${inputs}.pointer`, JSON.stringify({ x: 420, y: 250 }))
-    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await sleep(900)
-    ok(!from(n).some((x) => x.t === 'up' || x.t === 'move'), 'someone at Studio takes the mouse with its pointer over the control the agent pressed: not let go of there, their pointer not moved', from(n))
-    fs.writeFileSync(`${inputs}.pointer`, JSON.stringify({ x: 900, y: 600 }))
-    await until(() => from(n).some((x) => x.t === 'up'), 3000, 50)
-    let got = from(n)
-    let esc = got.findIndex((x) => x.t === 'key' && x.code === 'Escape' && x.down)
-    ok(esc > 0 && esc < got.findIndex((x) => x.t === 'up') && got.find((x) => x.t === 'up')?.here === true && !got.some((x) => x.t === 'move'), 'once their pointer leaves it: Esc, then let go where it is, never moved', got)
-    const card = (await agentSessions())[0]?.agent
-    ok(card?.calledOff?.title === 'Notes', 'the badge and the cards say which press was called off', card)
-    await going
-    // Kept over it: let go in place after 2 s, still never moved.
+    const n = lines(inputs).length
+    const each = []
+    for (const [tool, args] of [['computer', { commands: 'click 300,300\ndoubleclick 320,320\ndrag 300,300 600,600\nrightclick 400,400' }], ['click', { x: 100, y: 100 }], ['drag', { from_x: 100, from_y: 100, to_x: 700, to_y: 500 }], ['act_batch', { actions: [{ do: 'click', x: 50, y: 50 }, { do: 'drag', from_x: 50, from_y: 50, to_x: 60, to_y: 600 }] }], ['computer', { commands: 'drag 100,100 200,200\nclick 2000,1\nclick 300,300' }], ['computer', { commands: 'hold left\nmove 600,600\nrelease left' }]]) {
+      await T.call(tool, args)
+      each.push(balanced(n))
+    }
+    const got = lines(inputs).slice(n)
+    ok(each.every(Boolean) && got.filter((x) => x.t === 'down').length >= 9 && got.filter((x) => x.t === 'down').every((x) => x.whole), 'every click and drag whole, by every tool, a failing line among them: after each call as many ups as downs, and no button held', { each, downs: got.filter((x) => x.t === 'down').length })
+    // Someone at Studio mid-batch: the drag under way was done whole; the click after it never starts.
     await sleep(PAUSE_WAIT)
     await T.call('screenshot', { screen: 'Test screen' })
-    fs.rmSync(`${inputs}.pointer`, { force: true })
-    n = lines(inputs).length
-    const going2 = T.call('computer', { commands: 'move 300,300\nhold left\nwait 5000\nrelease' })
-    await pressed(n)
-    fs.writeFileSync(`${inputs}.pointer`, JSON.stringify({ x: 420, y: 250 }))
-    const t0 = Date.now()
+    const m = lines(inputs).length
+    const going = T.call('computer', { commands: 'drag 300,300 600,600\nwait 2000\nclick 500,500' })
+    await until(() => lines(inputs).slice(m).some((x) => x.t === 'up'), 6000, 50)
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await until(() => from(n).some((x) => x.t === 'up'), 5000, 50)
-    const took = Date.now() - t0
-    got = from(n)
-    ok(took >= 1800 && got.find((x) => x.t === 'up')?.here === true && !got.some((x) => x.t === 'move') && got.some((x) => x.t === 'key' && x.code === 'Escape'), 'their pointer kept over it: Esc and let go in place after 2 s, never moved', { took, got })
-    await going2
-    // Their keys alone (the pointer where the agent left it, on the control): Esc, then moved just
-    // outside the control's frame and let go there; never back where it went down.
-    await sleep(PAUSE_WAIT)
-    await T.call('screenshot', { screen: 'Test screen' })
-    fs.rmSync(`${inputs}.pointer`, { force: true })
-    n = lines(inputs).length
-    const going3 = T.call('computer', { commands: 'move 300,300\nhold left\nwait 4000\nrelease' })
-    await pressed(n)
-    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await until(() => from(n).some((x) => x.t === 'up'), 3000, 50)
-    got = from(n)
-    esc = got.findIndex((x) => x.t === 'key' && x.code === 'Escape' && x.down)
-    const mv = got.find((x) => x.t === 'move')
-    ok(esc > 0 && esc < got.findIndex((x) => x.t === 'move') && mv?.x === Math.round(0.3 * 1279) && mv.y === 174 && got.find((x) => x.t === 'up')?.here === true, 'their keys alone: Esc, moved just outside the control (its nearest edge), let go there', got)
-    await going3
-    fs.rmSync(`${inputs}.ax`, { force: true })
+    const r = await going
+    const after = lines(inputs).slice(m)
+    ok(/✓ drag 300,300 600,600/.test(r.text) && /✗ click 500,500 → Paused/.test(r.text) && after.filter((x) => x.t === 'down').length === 1 && balanced(m), 'someone at Studio between actions: the drag done whole, the click after it not started, nothing left down', [r.text.split('\n\n')[0], after.map((x) => x.t)])
   })
 
   await part('the companion not left out of the screen\'s pictures: agents are shown none', async () => {
@@ -726,14 +694,12 @@ try {
   await part('Esc twice at Studio stops it', async () => {
     await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen one last look' })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again')
-    // (A press under way as it's stopped: called off, never finished.)
+    // (Stopped between actions: the drag done whole, the click after it never started.)
     await sleep(PAUSE_WAIT)
     await T.call('screenshot', { screen: 'Test screen' })
-    fs.writeFileSync(`${inputs}.ax`, JSON.stringify([{ x: 300, y: 180, width: 200, height: 120, title: 'Notes', role: 'AXButton' }]))
-    fs.rmSync(`${inputs}.pointer`, { force: true })
     const n0 = lines(inputs).length
-    const going = T.call('computer', { commands: 'move 300,300\nhold left\nmove 600,600\nwait 4000\nrelease' })
-    await until(() => lines(inputs).slice(n0).some((x) => x.t === 'move' && x.x >= 760), 6000, 50)
+    const going = T.call('computer', { commands: 'drag 300,300 600,600\nwait 4000\nclick 400,400' })
+    await until(() => lines(inputs).slice(n0).some((x) => x.t === 'up'), 6000, 50)
     fs.appendFileSync(`${inputs}.esc`, 'esc\n')
     await sleep(300)
     ok(await grantedTo(A.pane), 'Esc once: it only pauses (as any key does)')
@@ -742,13 +708,8 @@ try {
     const e = (await logOf())[0]
     ok(e?.end === 'stopped' && e.stoppedBy === 'Esc Esc at Studio', 'Screen Activity: stopped, by Esc twice at Studio', e)
     await going
-    fs.rmSync(`${inputs}.ax`, { force: true })
     const after = lines(inputs).slice(n0)
-    const down = after.findIndex((x) => x.t === 'down')
-    const rest = after.slice(down)
-    const esc = rest.findIndex((x) => x.t === 'key' && x.code === 'Escape' && x.down)
-    const up = rest.findIndex((x) => x.t === 'up')
-    ok(esc > 0 && esc < up && rest[up].here === true && !rest.slice(esc).some((x) => x.t === 'move') && rest.filter((x) => x.t === 'up').length === 1, 'its press under way: called off, Esc first, then let go where the pointer is (off the control), never back where the button went down', rest)
+    ok(after.filter((x) => x.t === 'down').length === 1 && after.filter((x) => x.t === 'up').length === 1 && after.find((x) => x.t === 'up')?.x >= 760, 'its drag done whole before it stopped; the click after it never pressed; nothing left down', after.map((x) => `${x.t}@${x.x},${x.y}`))
     const t = await T.call('screenshot')
     ok(t.error && /Esc Esc at Studio stopped your use of Studio's screen/.test(t.text), 'its tools say who stopped it', t.text)
     release(A)
