@@ -277,15 +277,29 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   }
   useEffect(() => onKey(takeKey), [active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { takeKey() }) // (each render: a press that came before the box was drawn)
+  // (Only as it comes to an end: idle from listening or working, not the idle it started from.)
+  const lastD = useRef(d)
   useEffect(() => {
-    if (d !== 'idle' || !keyed.current) return
+    const before = lastD.current
+    lastD.current = d
+    if (d !== 'idle' || before === 'idle' || !keyed.current) return undefined
     const was = keyed.current
     keyed.current = null
-    if (was === 'steer') { const v = steerRef.current?.value?.trim(); if (v) steer(null, v); return }
-    const said = goalRef.current?.value?.trim()
-    if (!said) return
-    if (showSetup && missing) { carry.current = true; setKept(true); return }
-    start(null, said)
+    // (Nothing heard, or it couldn't listen: dictation says why. Else its words, in the box a moment
+    // after it's done.)
+    if (!getState().result?.text?.trim()) return undefined
+    const field = was === 'steer' ? steerRef : goalRef
+    let n = 0
+    let tm = null
+    const go = () => {
+      const v = field.current?.value?.trim()
+      if (!v) { if (n++ < 30) tm = setTimeout(go, 50); return }
+      if (was === 'steer') { steer(null, v); return }
+      if (showSetup && missing) { carry.current = true; setKept(true); return }
+      start(null, v)
+    }
+    go()
+    return () => clearTimeout(tm)
   }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
   // (What the list says isn't said again in the line under it.)
   const listed = showSetup && ['trial', 'accessibility', 'screenPermission'].includes(need?.code)

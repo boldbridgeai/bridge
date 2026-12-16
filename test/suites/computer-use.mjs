@@ -151,7 +151,7 @@ try {
       ok(list.map((x) => x.id).join() === MISSING.join() && list.every((x) => !x.done), `${mode}: before the task, what's missing, none of it ticked (${MISSING.join(', ')})`, list)
       ok(/^Set Up Computer Use$/.test(await p.locator('.sp-setup-head').innerText().catch(() => '')) && await p.locator('.sp-input').isVisible(), `${mode}: headed Set Up Computer Use, over the task box`)
       ok(new RegExp(`^0 of ${MISSING.length} ready$`).test(await p.locator('.sp-setup-count').innerText().catch(() => '')), `${mode}: how many are ready`, await p.locator('.sp-setup-count').innerText().catch(() => ''))
-      const states = await p.evaluate(() => [...document.querySelectorAll('.sp-setup-item')].map((e) => (e.classList.contains('next') ? 'next' : e.classList.contains('done') ? 'done' : 'later')))
+      const states = await p.evaluate(() => [...document.querySelectorAll('.sp-setup-item')].map((e) => (e.classList.contains('is-next') ? 'next' : e.classList.contains('done') ? 'done' : 'later')))
       ok(states[0] === 'next' && states.slice(1).every((x) => x === 'later'), `${mode}: the first one left is Next, the rest Not yet`, states)
       if (mode === 'light') {
         const by = Object.fromEntries(list.map((x) => [x.id, x]))
@@ -227,7 +227,7 @@ try {
       await shot(p, `${tag}computer-use-setup-missing`)
       fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
       ok(!!(await ticked(p, 'screen')), 'turned on in System Settings: ticked by itself')
-      ok(await p.locator('.sp-setup-item[data-item="access"]').evaluate((e) => e.classList.contains('next')) && /^1 of 3 ready$/.test(await p.locator('.sp-setup-count').innerText()), 'Accessibility is Next now, 1 of 3 ready')
+      ok(await p.locator('.sp-setup-item[data-item="access"]').evaluate((e) => e.classList.contains('is-next')) && /^1 of 3 ready$/.test(await p.locator('.sp-setup-count').innerText()), 'Accessibility is Next now, 1 of 3 ready')
       await p.locator('.sp-setup-item[data-item="access"] button', { hasText: 'Open System Settings' }).click()
       ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen,ask:accessibility,open:accessibility', 5000, 100)), 'Accessibility: asked, then System Settings at Accessibility', await p.evaluate(() => window.__perm))
       fs.rmSync(`${inputs}.noax`, { force: true })
@@ -449,6 +449,7 @@ try {
   if (IS_MAC) {
     await part('the Computer Use Key, held before it\'s set up', async () => {
       fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+      await until(async () => (await kit.app('/screen-pilot/models?fresh=1')).setup?.screen === false, 10000, 300)
       const n = starts.length
       for (const mode of ['light', 'dark']) {
         const { ctx, p, errors } = await desk(mode, { before: voiced })
@@ -542,6 +543,55 @@ try {
         }
         ok(!real(errors).length, `${mode}: no page errors`, errors)
         await ctx.close()
+      }
+    })
+  }
+  // ---------- pictures: the setup with one missing, then all ticked (Settings › Permissions), 1280 and 390 ----------
+  if (IS_MAC) {
+    await part('pictures of the setup', async () => {
+      for (const width of [1280, 390]) {
+        for (const mode of ['light', 'dark']) {
+          fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+          await until(async () => (await kit.app('/screen-pilot/models?fresh=1')).setup?.screen === false, 10000, 300)
+          const { ctx, p, errors } = await page(b, kit.url, { mode, width, height: width > 500 ? 800 : 844, window: kit.windowSecret })
+          await p.locator('.rail-nav-btn[data-place="computer-use"], .tabbar, .mini-nav').first().waitFor({ timeout: 20000 }).catch(() => {})
+          // (The phone paired earlier: kept, so its line isn't in the pictures.)
+          for (let i = 0; i < 3 && await p.locator('button', { hasText: /^Keep$/ }).first().isVisible().catch(() => false); i++) await p.locator('button', { hasText: /^Keep$/ }).first().click().catch(() => {})
+          // (As the desktop app shows it: its buttons, and where Bridge AI Screen is for +.)
+          await p.evaluate(() => {
+            window.bridgeApp = {
+              desktop: true, platform: 'darwin',
+              permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ask', ask: async () => 'asked', open: async () => 'opened', reset: async () => null, canReset: async () => false },
+              screenHandover: async () => ({ pending: [], instead: [], lost: [], helperPath: '/Applications/Bridge AI.app/Contents/Library/Bridge AI Screen.app' }),
+              onScreenHandover: () => () => {},
+              screenHandoverAsk: async () => 'asked',
+            }
+          })
+          await listening(p, 'bridge-open-screen-pilot')
+          await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot')))
+          await opened(p)
+          const one = await until(async () => { const l = await listOf(p); return l.length === MISSING.length && l.filter((x) => !x.done).map((x) => x.id).join() === 'screen' && l }, 10000, 150)
+          ok(!!one, `${width} ${mode}: Screen Recording missing, the rest ticked`, await listOf(p))
+          if (width < 500) {
+            const pf = await phoneFaults(p, '.sp-panel')
+            ok(!Object.keys(pf).length, `${width} ${mode}: the setup fits (nothing past its edge, cut off or covered)`, pf)
+          }
+          await shot(p, `${tag}computer-use-setup-${width}-${mode}-missing`)
+          await keep(p, `setup-${width}-${mode}-missing`)
+          fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
+          ok(!!(await until(async () => !(await p.locator('.sp-setup').count()) && await p.locator('.sp-ready').isVisible().catch(() => false), 12000, 150)), `${width} ${mode}: ticked by itself, then straight into the task`)
+          await keep(p, `setup-${width}-${mode}-ready`)
+          await closeBox(p)
+          await listening(p, 'bridge-open-settings')
+          await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-setup' } })))
+          const perms = p.locator('.modal.settings [data-setting="computer-use-setup"]')
+          ok(!!(await until(async () => /All set/.test(await perms.innerText().catch(() => '')) && (await perms.locator('.sp-setup-item.done').count()) === MISSING.length, 10000, 150)), `${width} ${mode}: Settings › Permissions, all of it ticked`)
+          await perms.scrollIntoViewIfNeeded().catch(() => {})
+          await shot(p, `${tag}computer-use-setup-${width}-${mode}-all-ticked`)
+          await keep(p, `setup-${width}-${mode}-all-ticked`)
+          ok(!real(errors).length, `${width} ${mode}: no page errors`, errors)
+          await ctx.close()
+        }
       }
     })
   }
