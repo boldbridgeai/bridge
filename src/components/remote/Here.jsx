@@ -15,7 +15,7 @@ import Icon from '../Icon.jsx'
 import { BASE, onThisComputer, screensLive } from '../../api.js'
 import { useFeature } from '../../trials.js'
 import { t, locale } from '../../i18n/index.js'
-import { useRemote, remoteDo, viewing } from './remote.js'
+import { useRemote, remoteDo, viewing, handFor } from './remote.js'
 import { onFor } from '../Machines.jsx'
 import { plainName, LOCKED_WAIT_MINUTES } from '../../../shared/remote.js'
 import * as agentSay from '../screenWords.js'
@@ -214,7 +214,9 @@ export function ScreenLive() {
     } catch (e) { setMsg({ text: e.message, bad: true }) } finally { setBusy(null) }
   }
   const approveStep = async (x) => {
-    try { await remoteDo(BASE, '/live/countdown-approve', { machine: x.machine, id: x.agent.countdown.id }); setMsg({ text: t('Approved: it goes ahead.') }) } catch (e) { setMsg({ text: e.message, bad: true }) }
+    // (Another computer's: with its screen's session proof, when it's open here; else it says where.)
+    const hand = x.machine ? handFor.get(x.machine) : null
+    try { await remoteDo(BASE, '/live/countdown-approve', { machine: x.machine, id: x.agent.countdown.id, ...(hand ? { hand } : {}) }); setMsg({ text: t('Approved: it goes ahead.') }) } catch (e) { setMsg({ text: e.message, bad: true }) }
   }
   const cancelStep = async (x) => {
     try { await remoteDo(BASE, '/live/countdown-cancel', { machine: x.machine, id: x.agent.countdown.id }); setMsg({ text: t('Cancelled: that step won\'t happen.') }) } catch (e) { setMsg({ text: e.message, bad: true }) }

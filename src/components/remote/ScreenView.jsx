@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { useMedia, store } from '../layout.jsx'
 import { t, tn, locale } from '../../i18n/index.js'
-import { baseFor, remoteStatus, connect, pointOn, setViewing } from './remote.js'
+import { baseFor, remoteStatus, connect, pointOn, setViewing, handFor } from './remote.js'
 import { hostApi, viaRelay } from '../../api.js'
 import { newer } from '../../../shared/version.js'
 import { SWAP, swapsKeys, RATE, ACCESS, LOCKED_WAIT_MINUTES, fitIn } from '../../../shared/remote.js'
@@ -246,6 +246,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
           if (m.source?.w && m.source?.h) setSize({ w: m.source.w, h: m.source.h })
           session.current = m.session
           setViewing(m.session, true)
+          if (m.hand) handFor.set(machine || '', m.hand)
           // Behind a password or Ask Here First, which screens there are comes only now: the one
           // picked last time, taken now (nothing to connect again).
           const back = !was && last && last !== m.source?.id && (m.sources || []).find((x) => x.kind === 'screen' && x.id === last)
@@ -270,7 +271,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
       },
     })
     conn.current = c
-    return () => { mine = false; c.close(); conn.current = null; setViewing(session.current, false); session.current = null; if (lastUrl.current) { URL.revokeObjectURL(lastUrl.current); lastUrl.current = null } }
+    return () => { mine = false; c.close(); conn.current = null; setViewing(session.current, false); handFor.delete(machine || ''); session.current = null; if (lastUrl.current) { URL.revokeObjectURL(lastUrl.current); lastUrl.current = null } }
   }, [can, base, run]) // eslint-disable-line react-hooks/exhaustive-deps
   // Which screen? up: a still of each, asked for (that computer sends them only in a session).
   useEffect(() => { if (choose && sess.phase === 'live') conn.current?.send({ t: 'thumbs?' }) }, [choose, sess.phase])

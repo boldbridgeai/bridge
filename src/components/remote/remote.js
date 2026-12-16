@@ -22,6 +22,9 @@ export const viewScreen = (machine, name) => {
 // showing them (Here.jsx ScreenLive). Each change said with bridge-viewing.
 export const viewing = new Set()
 export const setViewing = (id, on) => { if (!id) return; if (on) viewing.add(id); else viewing.delete(id); window.dispatchEvent(new Event('bridge-viewing')) }
+// Each computer whose screen is open here, its session's proof (hand): what approving a step there
+// from a card takes (it's that computer's to check: server/remote.js approveCountdown).
+export const handFor = new Map() // machine ('' for this computer's own) -> hand
 
 // That computer's word on its screen, its control and its sessions (GET /api/remote).
 export async function remoteStatus(base, { sources = false } = {}) {

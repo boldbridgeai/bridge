@@ -10827,6 +10827,7 @@
   "With owners and dates, from a meeting": "带负责人和日期，根据一场会议",
   "With owners and dates, from what's on the board": "带负责人和日期，根据白板上的内容",
   "With screenshots where they were taken": "截图放在拍摄时的位置",
+  "With something held down": "按住某个键或按钮时",
   "With text selected in another app, hold {key} and say what to change (\"make this shorter\", \"in Spanish\"): the model you pick rewrites it, and it's put back in its place.": "在其他应用中选中文本，按住 {key} 说出要怎么改（“改短一点”“翻译成西班牙语”）：你选的模型会改写它，并放回原处。",
   "With the language, model and template under Summary": "使用“摘要”下的语言、模型和模板",
   "With these files, and what you need": "附上这些文件，以及你的需求",

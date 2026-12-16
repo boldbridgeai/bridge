@@ -10827,6 +10827,7 @@
   "With owners and dates, from a meeting": "ミーティングから、担当者と期日付きで",
   "With owners and dates, from what's on the board": "ボードの内容から、担当者と期日付きで",
   "With screenshots where they were taken": "撮った位置にスクリーンショット付き",
+  "With something held down": "何かを押したまま",
   "With text selected in another app, hold {key} and say what to change (\"make this shorter\", \"in Spanish\"): the model you pick rewrites it, and it's put back in its place.": "ほかのアプリでテキストを選択し、{key} を押したまま変えたいことを言ってください（「もっと短く」「スペイン語で」など）。選んだモデルが書き直し、元の場所に戻します。",
   "With the language, model and template under Summary": "「要約」の言語、モデル、テンプレートで",
   "With these files, and what you need": "これらのファイルと、必要なこと",

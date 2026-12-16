@@ -2321,6 +2321,9 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-batch { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 12.5px; color: var(--ink); }
 .sp-batch li.r-high { font-weight: 600; }
 .sp-batch .sp-risk { margin-left: 6px; font-size: 10.5px; }
+.sp-batch li { display: grid; gap: 2px; }
+.sp-full { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-weight: 400; }
+.sp-line { font-size: 11px; color: var(--ink-3); overflow-wrap: anywhere; white-space: pre-wrap; }
 .sp-words { font-style: italic; color: var(--ink-2); }
 .sp-ink-label { position: absolute; transform: translate(-4px, -50%); padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #1c2024; background: rgb(255 255 255 / .94); border: 2px solid var(--accent); white-space: nowrap; }
 .sp-ink-rect { position: absolute; border: 2px solid var(--accent); border-radius: 5px; }

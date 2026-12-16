@@ -256,7 +256,14 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         <div className="sp-confirm" role="alertdialog" aria-label={t('Approve this step')}>
           <div className="sp-confirm-head"><Icon name="alert" size={14} /> <b>{session.pendingConfirm.batch ? t('Approve these steps?') : t('Waiting for you')}</b></div>
           {session.pendingConfirm.batch ? (
-            <ol className="sp-batch">{session.pendingConfirm.batch.map((x, i) => <li key={i} className={x.risk === 'high' ? 'r-high' : undefined}>{x.description}{x.risk === 'high' && <span className="sp-risk r-high">{t('High risk')}</span>}</li>)}</ol>
+            // (Each step in words, then the line itself and the whole of any text it types: nothing cut short.)
+            <ol className="sp-batch">{session.pendingConfirm.batch.map((x, i) => (
+              <li key={i} className={x.risk === 'high' ? 'r-high' : undefined}>
+                <span>{x.description}{x.risk === 'high' && <span className="sp-risk r-high">{t('High risk')}</span>}{x.holding && <span className="sp-risk">{t('With something held down')}</span>}</span>
+                {x.full != null && <span className="sp-full">“{x.full}”</span>}
+                {x.line && <code className="sp-line">{x.line}</code>}
+              </li>
+            ))}</ol>
           ) : <p className="sp-confirm-desc">{session.pendingConfirm.description}</p>}
           <p className="sp-confirm-why">{session.pendingConfirm.until ? t('No answer in {n} s is Skip.', { n: secondsLeft(session.pendingConfirm.until) }) : session.pendingConfirm.reason}</p>
           <div className="sp-confirm-btns">
