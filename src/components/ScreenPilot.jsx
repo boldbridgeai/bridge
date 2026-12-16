@@ -34,10 +34,11 @@ const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
   safe: { label: tx('Safe'), desc: tx('Shows you each batch of steps that clicks or types, and waits for your Approve.') },
   drive: { label: tx('Drive'), desc: tx('Works on its own until it\'s done. Your mouse or keyboard pauses it; Esc twice stops it.') },
+  guide: { label: tx('Guide'), desc: tx('Shows you where to click and what to do, one step at a time. It never clicks or types: you do each step.') },
 }
-const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting: tx('Working'), paused: tx('Paused'), confirm: tx('Waiting for you'), done: tx('Done'), stopped: tx('Stopped'), error: tx('Couldn\'t finish') }
-const ACTIVE = new Set(['starting', 'thinking', 'acting', 'paused', 'confirm'])
-const STEP_ICON = { executed: 'check', planned: 'dot', failed: 'x', blocked: 'ban', rejected: 'x', skipped: 'minus', paused: 'pause', confirm: 'alert', acting: 'working', done: 'check' }
+const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting: tx('Working'), paused: tx('Paused'), confirm: tx('Waiting for you'), guiding: tx('Your turn'), done: tx('Done'), stopped: tx('Stopped'), error: tx('Couldn\'t finish') }
+const ACTIVE = new Set(['starting', 'thinking', 'acting', 'paused', 'confirm', 'guiding'])
+const STEP_ICON = { executed: 'check', planned: 'dot', failed: 'x', blocked: 'ban', rejected: 'x', skipped: 'minus', paused: 'pause', confirm: 'alert', acting: 'working', done: 'check', guided: 'pointer' }
 const SPEAK_KEY = 'cc-pilot-speak'
 // The mode last picked here (the key's task starts in it; Safe until one is picked: Dry-run only plans).
 const MODE_KEY = 'cc-pilot-mode'
@@ -398,7 +399,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       )}
 
       <div className="sp-log">
-        {session?.said?.length > 0 && active && <p className="sp-said"><Icon name="chat" size={12} /> {session.said[session.said.length - 1]}</p>}
+        {st === 'guiding' && session.guided && <p className="sp-said sp-guided" role="status"><Icon name="pointer" size={12} /> {t('Your turn: {step}', { step: session.guided.description })}</p>}
+        {session?.said?.length > 0 && active && st !== 'guiding' && <p className="sp-said"><Icon name="chat" size={12} /> {session.said[session.said.length - 1]}</p>}
         {session?.summary && <div className={`sp-summary s-${st}`}><Icon name={st === 'error' ? 'alert' : st === 'stopped' ? 'stop' : 'check'} size={13} /><span>{session.summary}</span></div>}
         {session?.error && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{session.error}</span></div>}
         {session?.steps?.length > 0 ? (
@@ -407,7 +409,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               <li key={s.id || i} className={`sp-step st-${s.status}`}>
                 <span className="sp-step-idx"><Icon name={STEP_ICON[s.status] || 'dot'} size={11} /></span>
                 <div className="sp-step-body">
-                  <span className="sp-step-desc">{s.description}</span>
+                  <span className="sp-step-desc">{s.description}{s.status === 'executed' && s.ms >= 50 && <span className="sp-step-ms">{t('{n} s', { n: (s.ms / 1000).toFixed(1) })}</span>}</span>
                   {(s.note && !['executed', 'done'].includes(s.status)) && <span className="sp-step-note">{s.note}</span>}
                   {(s.risk === 'high' || s.risk === 'blocked') && <span className={`sp-risk r-${s.risk}`}>{s.risk === 'blocked' ? t('Blocked') : t('High risk')}</span>}
                 </div>

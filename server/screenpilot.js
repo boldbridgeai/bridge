@@ -341,6 +341,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         // changing), and once it's quiet it looks again. Nobody in two minutes: it stops, to Resume.
         if (batch.guided) {
           s.guided = batch.guided
+          // (Said too, so Speak Replies reads it out.)
+          s.said.push(batch.guided.description)
           setState(s, 'guiding')
           const seen = await personActed(s)
           s.guided = null
