@@ -38,7 +38,8 @@
 //   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (working, blocked, done),
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
-// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), anything else a second.
+// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "plan" (Antigravity CLI)
+// ends its turn and then says it's blocked on "Approve plan", anything else a second.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
@@ -76,7 +77,8 @@ const args = process.argv.slice(2)
 const HOME = os.homedir()
 const CWD = process.cwd()
 const note = (file, x) => fs.appendFileSync(path.join(HOME, file), `${JSON.stringify({ kind: KIND, ...x })}\n`)
-if (args.includes('--version')) { console.log(`${BIN} 1.0.0 (stand-in)`); process.exit(0) }
+// (Its version: 1.0.0, or what ~/tui-version says.)
+if (args.includes('--version')) { let v = '1.0.0'; try { v = fs.readFileSync(path.join(HOME, 'tui-version'), 'utf8').trim() || v } catch { /* none */ } console.log(`${BIN} ${v} (stand-in)`); process.exit(0) }
 note('tui-started.log', { args, cwd: CWD })
 // Its first message, where it takes one on its command line.
 const opening = P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
@@ -206,6 +208,9 @@ function begin(text, how) {
     draw()
     return
   }
+  // (A plan written: it ends its turn, then says it's blocked on "Approve plan" with nothing to
+  // approve, as Antigravity CLI does after a turn that wrote one: its issue 1765.)
+  if (/^plan\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => { finish('Wrote the plan to implementation_plan.md and started on it.'); if (osc) { stateSaid = 'blocked'; process.stdout.write('\x1b]7501;state=blocked:kind=permission:msg=Approve plan\x1b\\') } }, 300); draw(); return }
   // (A long job in parts: it stops after the first, asking whether to go on.)
   if (/^parts\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => finish('Did the first part: the parser.\nShall I continue with the next part?'), 300); draw(); return }
   run(text)

@@ -110,16 +110,20 @@ function shortcutPrompt(lines) {
 }
 
 // Antigravity CLI's permission prompts ("Run this command?", "Accept this file edit?", "Allow
-// creation of this file?", "Allow access to this URL?", "Grant requested permission?"): numbered
-// answers, 1 picks the first, with "↑/↓ Navigate · tab Amend" under them (antigravity.google/docs/
-// cli/modes; its issues 1492 and 2557). Its answers by what they do: approve, the first Yes; always,
-// an "always allow" (this conversation's before the one it keeps in its settings); deny, the first
-// No that isn't "always deny". And amend: with that No highlighted, Tab, what to do instead and
-// Enter turn it down and tell the agent so. (Esc doesn't dismiss a file edit's.)
+// creation of this file?", "Allow access to this file?", "Allow access to this URL?", "Allow read
+// access to this path?", "Grant requested permission?"): numbered answers, 1 picks the first,
+// often with "↑/↓ Navigate · tab Amend" under them (antigravity.google/docs/cli/modes; its issues
+// 189, 1492, 1511 and 2557). Its answers by what they do: approve, the first Yes; always, the
+// "always allow in this conversation" one, never one it would keep in its settings.json or one that
+// opens files outside the workspace to it for good ("always allow non-workspace access"), which
+// are only ever picked in the card itself, where their words show; deny, the first No that isn't
+// "always deny". And amend, where it says so: with that No highlighted, Tab, what to do instead
+// and Enter turn it down and tell the agent so. (Esc doesn't dismiss a file edit's.)
 const AMEND = /\btab\s+Amend\b/i
+const AGY_ASK = /^(?:Run this command|Accept this file edit|Allow creation of this file|Allow access to this (?:file|URL)|Allow read access to this path|Allow calling this tool|Grant requested permission)\?$/i
 function rolesOf(options) {
   const yes = options.find((o) => /^yes\b/i.test(o.label))
-  const always = options.find((o) => /\balways allow\b/i.test(o.label) && /\bin this conversation\b/i.test(o.label)) || options.find((o) => /\balways allow\b/i.test(o.label))
+  const always = options.find((o) => /\balways allow\b/i.test(o.label) && /\bin this conversation\b/i.test(o.label) && !/settings\.json|non-workspace/i.test(o.label))
   const no = options.find((o) => /^no\b/i.test(o.label) && !/\balways deny\b/i.test(o.label))
   return { approve: yes?.n || null, always: always?.n || null, deny: no?.n || null }
 }
@@ -194,16 +198,18 @@ export function parseScreen(ansi) {
   const other = options.find((o) => /^Type something\.?$/i.test(o.label))
   const chat = options.find((o) => /^Chat about this$/i.test(o.label))
   const amend = tabRow < 0 && !multi && lines.slice(start).some((l) => AMEND.test(l))
+  const agy = tabRow < 0 && !multi && (amend || ask.some((l) => AGY_ASK.test(l)))
   return {
     kind: tabRow >= 0 ? 'question' : 'menu',
     tabs,
     title: title.slice(-3).join(' '),
     ask,
-    context: tabRow >= 0 ? null : contextOf(lines, start) || (amend ? aboutOf(ask) : null),
+    context: tabRow >= 0 ? null : contextOf(lines, start) || (agy ? aboutOf(ask) : null),
     multi,
     options: options.filter((o) => o !== other && o !== chat),
     other,
     chat,
-    ...(amend ? { roles: rolesOf(options) } : {}),
+    ...(agy ? { roles: rolesOf(options) } : {}),
+    ...(amend ? { amend: true } : {}),
   }
 }

@@ -96,8 +96,12 @@ export function question(ansi) {
     if (q.shortcuts) {
       simple = q.options.slice(0, 3).map((o) => ({ n: o.key || o.n, title: o.label, steps: [{ keys: [o.key || o.n] }] }))
     } else if (q.roles?.approve && q.roles.deny) {
-      // Antigravity CLI's (questionParse.js roles): Approve, Always for this where it offers it, Deny.
-      simple = [[q.roles.approve, 'Approve'], [q.roles.always, 'Always for this'], [q.roles.deny, 'Deny']].filter(([n]) => n).map(([n, title]) => ({ n, title }))
+      // Antigravity CLI's (questionParse.js roles): Approve, Deny, and between them its "always allow
+      // in this conversation" where it offers one, named by what it covers ("Always allow git here":
+      // every command that starts so, in this conversation; never one kept in its settings).
+      const always = q.roles.always && q.options.find((o) => o.n === q.roles.always)
+      const what = always && /\bstart with '([^']{1,24})'/i.exec(always.label)?.[1]
+      simple = [[q.roles.approve, 'Approve'], [q.roles.always, what ? `Always allow ${what} here` : 'Always allow here'], [q.roles.deny, 'Deny']].filter(([n]) => n).map(([n, title]) => ({ n, title }))
     } else {
       const yes = q.options[0] && /^yes\b/i.test(q.options[0].label) ? q.options[0] : null
       const no = q.options.find((o) => /^no\b/i.test(o.label))

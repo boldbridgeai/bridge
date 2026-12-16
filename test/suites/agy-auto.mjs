@@ -1,19 +1,29 @@
-// Antigravity CLI asking less, and answered in a tap when it does (server/agents.js access,
-// src/components/questionParse.js, Question.jsx, server/notify.js, Console.jsx Continue):
-//   in this process: Edit freely starts it in its auto mode (--mode auto; accept-edits on Windows),
-//     Full access with --dangerously-skip-permissions, Ask first as it is; its permission prompts as
-//     1.5 draws them (its issue 1492, its docs' cli/modes) read into a card: the question, what it's
-//     about, its answers, and which is Approve, Always for this and Deny; a notification's and Needs
-//     You's buttons for them; Claude Code's prompt as before;
-//   with a server and a stand-in Antigravity CLI (stand-ins/agent-tui.cjs): started with Edit freely,
-//     --mode auto; its prompt in Chat as one card; Approve there runs it; "say what to do instead"
-//     turns it down with those words (its No, Tab, the words, Enter); Always for this from Needs You
-//     (as the phone answers); a reply that asks whether to carry on gets Continue, which sends it,
-//     once, and nothing goes by itself; on a computer and a phone, light and dark (test/.out/shots/
-//     agy-auto-*).
+// Antigravity CLI asking less, and answered in a tap when it does (server/agents.js agyAccess,
+// runtime/builtin.js, src/components/questionParse.js, Question.jsx, server/notify.js, Console.jsx
+// Continue, Home.jsx):
+//   in this process: Edit freely starts it with --mode accept-edits, --sandbox and, for that session
+//     only, toolPermission proceed-in-sandbox and artifactReviewPolicy always-proceed (--settings,
+//     from 1.5.8; accept-edits alone before that or with its version unknown); Full access with
+//     --dangerously-skip-permissions (and plans not stopped for review, from 1.5.8); Ask first as
+//     it is; its prompts as its docs and issues draw them (a command's, issue 1492; a file edit's,
+//     docs/cli/modes; a file outside its workspace, issue 189) read into a card: the question,
+//     what it's about, its answers, and which is Approve, which Deny, and which "always allow in
+//     this conversation" (never one kept in its settings.json or one opening every file outside the
+//     workspace to it); a box for what to do instead only where it takes that (tab Amend); a
+//     notification's and Needs You's buttons for them, the always one named by what it covers
+//     ("Always allow df here"); Claude Code's prompt as before;
+//   with a server and a stand-in Antigravity CLI (stand-ins/agent-tui.cjs, 1.5.27): started with
+//     Edit freely, those flags; its prompt in Chat as one card; Approve there runs it; "say what to
+//     do instead" turns it down with those words (its No, Tab, the words, Enter); Always allow from
+//     Needs You (as the phone answers); its "blocked: Approve plan" after a turn that wrote a plan,
+//     with nothing to approve (its issue 1765), not shown as waiting on you; a reply that asks
+//     whether to carry on gets Continue, which sends it, once, and nothing goes by itself; on a
+//     computer and a phone, light and dark, beside Claude Code's card for its own prompt
+//     (test/.out/shots/agy-auto-*).
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, showView, listening, TEST, OUT, IS_WIN } from '../lib/harness.mjs'
+import { AGY_FILE_ACCESS } from '../lib/agyfixtures.mjs'
 
 const { ok, skip, done } = checks('agy-auto')
 
@@ -30,22 +40,34 @@ const CLAUDE = ['─'.repeat(60), ' Bash command', '', '   npm run deploy', '   
   const needsyou = await import('../../server/needsyou.js')
   const { parseScreen } = await import('../../src/components/questionParse.js')
   const agy = agents.adapter('agy')
-  ok(JSON.stringify(agy.access('edits')) === JSON.stringify(['--mode', IS_WIN ? 'accept-edits' : 'auto']) && JSON.stringify(agy.access('full')) === '["--dangerously-skip-permissions"]' && agy.access('ask').length === 0,
-    `Edit freely starts Antigravity CLI in its ${IS_WIN ? 'accept-edits mode (its auto mode needs a sandbox Windows may not have)' : 'auto mode'}, Full access skips its permissions, Ask first leaves it as it is`, [agy.access('edits'), agy.access('full'), agy.access('ask')])
-  ok(agy.caps?.carryOn === true && !agents.adapter('claude').caps?.carryOn, 'Antigravity CLI offers Continue when it stops to ask whether to carry on', agy.caps)
+  const flags = (lvl, version) => JSON.stringify(agy.access(lvl, { version }))
+  const settings = JSON.stringify({ toolPermission: 'proceed-in-sandbox', artifactReviewPolicy: 'always-proceed' })
+  ok(flags('edits', '1.5.27') === JSON.stringify(['--mode', 'accept-edits', '--sandbox', '--settings', settings]) && flags('edits', '1.5.8') === flags('edits', '1.5.27'),
+    'Edit freely: files changed in its workspace without asking, its commands in its sandbox without asking, anything that leaves the sandbox asked, plans not stopped for review (for that session only)', flags('edits', '1.5.27'))
+  ok(flags('edits', '1.5.7') === '["--mode","accept-edits"]' && flags('edits', null) === '["--mode","accept-edits"]',
+    'before 1.5.8 (no --settings in its changelog), or with its version unknown: accept-edits alone, which asks before every command', [flags('edits', '1.5.7'), flags('edits', null)])
+  ok(flags('full', '1.5.27') === JSON.stringify(['--dangerously-skip-permissions', '--settings', JSON.stringify({ artifactReviewPolicy: 'always-proceed' })]) && flags('full', null) === '["--dangerously-skip-permissions"]' && flags('ask', '1.5.27') === '[]',
+    'Full access skips its permissions (and its plan reviews from 1.5.8); Ask first leaves it as it is', [flags('full', '1.5.27'), flags('ask', '1.5.27')])
+  ok(agy.versioned === true && agy.caps?.carryOn === true && !agents.adapter('claude').caps?.carryOn, 'it is told its version, and offers Continue when it stops to ask whether to carry on', agy.caps)
+  ok(['Allow access to this file?', 'Allow read access to this path?', 'Do you want to proceed?', 'Accept this file edit?'].every((x) => agy.asks.test(x)), 'each of its prompts reads as waiting on you')
 
   const q = parseScreen(RUN)
-  ok(q?.kind === 'menu' && q.options.length === 4 && q.options[0].selected && q.context === 'df -h' && q.ask.includes('Run this command?')
+  ok(q?.kind === 'menu' && q.options.length === 4 && q.options[0].selected && q.context === 'df -h' && q.ask.includes('Run this command?') && q.amend === true
     && JSON.stringify(q.roles) === JSON.stringify({ approve: '1', always: '2', deny: '4' }),
-  'its command prompt reads as a card: the command, its four answers, Approve 1, Always for this 2 (this conversation, not saved to its settings), Deny 4', q)
+  'its command prompt reads as a card: the command, its four answers, Approve 1, always 2 (this conversation; 3, kept in its settings.json, never picked for you), Deny 4, and what to do instead', q)
   const e = parseScreen(EDIT)
   ok(e?.options.length === 2 && JSON.stringify(e.roles) === JSON.stringify({ approve: '1', always: null, deny: '2' }) && /toISOString/.test(e.context || '') && !/shift\+tab/.test(e.context || ''),
     "a file edit's: the edit as its context (without its own hint), Approve and Deny, nothing to always allow", e)
+  const f = parseScreen(AGY_FILE_ACCESS)
+  ok(f?.options.length === 3 && JSON.stringify(f.roles) === JSON.stringify({ approve: '1', always: null, deny: '3' }) && !f.amend && /outside workspace/.test(f.context || ''),
+    "a file outside its workspace (issue 189): Approve and Deny, its \"always allow non-workspace access\" only in the card, where its words show; no box for what to do instead, which it doesn't say it takes", f)
   const n = notify.question(RUN)
-  ok(JSON.stringify(n?.simple) === JSON.stringify([{ n: '1', title: 'Approve' }, { n: '2', title: 'Always for this' }, { n: '4', title: 'Deny' }]),
-    "a notification's buttons, and so the phone's: Approve, Always for this, Deny", n)
+  ok(JSON.stringify(n?.simple) === JSON.stringify([{ n: '1', title: 'Approve' }, { n: '2', title: 'Always allow df here' }, { n: '4', title: 'Deny' }]),
+    "a notification's buttons, and so the phone's: Approve, Always allow df here (what it covers, in this conversation), Deny", n)
+  const fn = notify.question(AGY_FILE_ACCESS)
+  ok(JSON.stringify(fn?.simple) === JSON.stringify([{ n: '1', title: 'Approve' }, { n: '3', title: 'Deny' }]), "and for a file outside its workspace, Approve and Deny only", fn)
   const item = needsyou.itemOf({ paneId: 'w1:p1', seq: 3, kind: 'agy', kindLabel: 'Antigravity CLI', title: 'Disk', cwd: '/tmp/x', status: 'blocked' }, { q: n })
-  ok(item?.type === 'permission' && item.answers?.map((a) => a.title).join('|') === 'Approve|Always for this|Deny', 'Needs You has it as a permission with the same three', item)
+  ok(item?.type === 'permission' && item.answers?.map((a) => a.title).join('|') === 'Approve|Always allow df here|Deny', 'Needs You has it as a permission with the same three', item)
   const c = parseScreen(CLAUDE)
   const cn = notify.question(CLAUDE)
   ok(!c.roles && JSON.stringify(cn.simple) === JSON.stringify([{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }]), "Claude Code's prompt as before (no roles, Yes and No)", { c, cn })
@@ -58,6 +80,16 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const enc = encodeURIComponent
 kit.program('agy', fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8'))
+fs.writeFileSync(path.join(kit.home, 'tui-version'), '1.5.27')
+// Claude Code at its own permission prompt, for its card beside Antigravity's: 1 runs it.
+kit.program('claude', [
+  "if (process.argv.includes('--version')) { console.log('2.1.300 (Claude Code)'); process.exit(0) }",
+  `const screen = ${JSON.stringify(CLAUDE)};`,
+  "process.stdout.write('> Deploy the site\\r\\n\\r\\n' + screen.split('\\n').join('\\r\\n'));",
+  "if (process.stdin.isTTY) process.stdin.setRawMode(true);",
+  "process.stdin.on('data', (d) => { if (String(d) === '1') process.stdout.write('\\x1b[2J\\x1b[H> Deploy the site\\r\\n\\r\\n⏺ Deployed.\\r\\n') });",
+  'setInterval(() => {}, 1000);',
+].join('\n'))
 fs.mkdirSync(path.join(kit.home, '.gemini', 'antigravity-cli'), { recursive: true })
 fs.writeFileSync(path.join(kit.home, '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'), 'signed_in: true\n')
 const logOf = (n) => { try { return fs.readFileSync(path.join(kit.home, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
@@ -67,9 +99,21 @@ try {
   await kit.api('/agents/catalog')
   const work = path.join(kit.home, 'code', 'disk')
   fs.mkdirSync(work, { recursive: true })
+  const cl = await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Deploy', newSpace: 'Disk' })
   const a = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Disk check', newSpace: 'Disk', access: 'edits' })
   const started = await until(() => logOf('tui-started.log').find((x) => x.kind === 'agy'), 15000, 200)
-  ok(started && started.args.join(' ').includes('--mode auto'), 'Edit freely starts it with --mode auto', started)
+  const at = started?.args.indexOf('--settings') ?? -1
+  ok(started && started.args.join(' ').includes('--mode accept-edits --sandbox --settings') && JSON.parse(started.args[at + 1] || '{}').toolPermission === 'proceed-in-sandbox' && !started.args.includes('auto'),
+    'Edit freely starts it in accept-edits, in its sandbox, with proceed-in-sandbox and plans not stopped for review, for that session', started)
+  ok(!!(await until(async () => (await agentOf(cl.paneId))?.status === 'blocked', 15000, 200)), "Claude Code at its prompt, for its card beside Antigravity's")
+
+  // Its "blocked: Approve plan" after a turn that wrote a plan, with nothing to approve (issue
+  // 1765): not waiting on you, as it was started not to stop for a plan's review.
+  await kit.api(`/agents/${enc(a.paneId)}/prompt`, { text: 'plan the cleanup' })
+  await until(() => logOf('tui-got.log').some((x) => x.text === 'plan the cleanup'), 10000, 150)
+  await sleep(2500)
+  const after = await agentOf(a.paneId)
+  ok(after && after.status !== 'blocked' && after.status !== 'working', `its "Approve plan" with nothing to approve isn't shown as waiting on you (${after?.status})`, after)
   const ask = async (cmd) => {
     await kit.api(`/agents/${enc(a.paneId)}/prompt`, { text: `ask ${cmd}` })
     return until(async () => (await agentOf(a.paneId))?.status === 'blocked', 15000, 200)
@@ -95,6 +139,17 @@ try {
       ok(!!shown && (await card.locator('.q-other input').count()) === 1 && !(await card.locator('button', { hasText: /^Cancel$/ }).count()),
         `${where}: one card: the command, its four answers, a box to say what to do instead, no Esc button beside its own No`, await card.innerText().catch(() => ''))
       await shot(p, `${tag}agy-auto-card-${v.name}-${mode}`)
+      // (Claude Code's card for its own prompt, as it shows there, for the pictures.)
+      const show = async (id) => {
+        if (v.o.phone) await p.evaluate((x) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [x]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })) }, id)
+        else { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })), id); await p.locator(`textarea[data-composer="${id}"]`).waitFor({ timeout: 20000 }); await showView(p, id, 'chat') }
+      }
+      await show(cl.paneId)
+      const ccard = p.locator('.blocked-card .qcard')
+      ok(!!(await until(async () => (await ccard.locator('.q-opt').count()) === 3, 15000, 200)), `${where}: Claude Code's prompt as its card, its three answers`, await ccard.innerText().catch(() => ''))
+      await shot(p, `${tag}agy-auto-claude-card-${v.name}-${mode}`)
+      await show(a.paneId)
+      await until(async () => (await card.locator('.q-opt').count()) === 4, 15000, 200)
       const before = logOf('tui-events.log').length
       if (mode === 'light') {
         // Approve: one tap, as its own 1.
@@ -110,14 +165,14 @@ try {
       }
       await until(async () => (await agentOf(a.paneId))?.status !== 'blocked', 10000, 200)
       if (v.name === '1280' && mode === 'light') {
-        // Always for this, from Needs You, as the phone answers it.
+        // Always allow (in this conversation), from Needs You, as the phone answers it.
         await ask('npm test')
         const it = await until(async () => ((await kit.api('/needs-you')).items || []).find((x) => x.paneId === a.paneId && x.answers?.length === 3), 10000, 200)
-        ok(it?.type === 'permission' && it.answers.map((x) => x.title).join('|') === 'Approve|Always for this|Deny', 'Needs You (and the phone) has Approve, Always for this and Deny', it)
+        ok(it?.type === 'permission' && it.answers.map((x) => x.title).join('|') === 'Approve|Always allow npm here|Deny', 'Needs You (and the phone) has Approve, Always allow npm here and Deny', it)
         const t0 = logOf('tui-events.log').length
         const r = it && await kit.api('/needs-you/answer', { id: it.id, paneId: it.paneId, seq: it.seq, qid: it.qid, n: '2' })
         const got = await until(() => logOf('tui-events.log').slice(t0).find((x) => x.ev === 'answered'), 10000, 150)
-        ok(r?.ok && got?.key === '2', 'Always for this from there gives it its 2 (always, in this conversation)', { r, got })
+        ok(r?.ok && got?.key === '2', 'Always allow from there gives it its 2 (always, in this conversation)', { r, got })
         await until(async () => (await agentOf(a.paneId))?.status !== 'blocked', 10000, 200)
       }
       // Continue: a reply asking whether to carry on.

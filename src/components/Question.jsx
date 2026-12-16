@@ -55,7 +55,8 @@ function amendKeys(q, no, words) {
 export default function Question({ q, send, busy }) {
   const [text, setText] = useState('')
   const [instead, setInstead] = useState('')
-  const no = q.roles?.deny ? q.options.find((o) => o.n === q.roles.deny) : null
+  // (Its No with what to do instead, where its prompt takes that: tab Amend.)
+  const no = q.amend && q.roles?.deny ? q.options.find((o) => o.n === q.roles.deny) : null
   if (q.kind === 'review') {
     return (
       <div className="qcard">
