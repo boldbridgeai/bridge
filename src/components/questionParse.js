@@ -177,6 +177,17 @@ export function promptUp(ansi) {
   return last >= 0 && !lines.slice(last + 1).some((l) => RULE.test(l))
 }
 
+// Whether the foot of the screen is only an agent's idle input box: its box, its hints, and nothing
+// asking (no question, nothing to approve or reject) over them. For Antigravity CLI's "blocked:
+// Approve plan" with nothing to approve (its issue 1765: the turn over, its box back), and only that.
+export function idleFoot(ansi) {
+  const lines = String(ansi || '').split('\n').map(strip).filter((l) => l.trim()).slice(-8)
+  const foot = lines.join('\n')
+  if (parseScreen(ansi)) return false
+  if (!/\?\s*for shortcuts|^\s*>\s*$/m.test(foot)) return false
+  return !/\b(?:approve|reject|proceed|confirm|allow|deny)\b|\?\s*$/im.test(foot.replace(/\?\s*for shortcuts/gi, '').replace(/\/artifact to review/gi, ''))
+}
+
 // What a card's answer was given for, sent with it: the input route (server/index.js) and the
 // phone's inbox (server/inbox.js) type it only while the same question is up, and, for keys that
 // move its pointer, with its pointer where it was.

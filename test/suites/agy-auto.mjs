@@ -93,6 +93,11 @@ const CLAUDE = ['─'.repeat(60), ' Bash command', '', '   npm run deploy', '   
   // Its real prompt with six answers, its question far above the foot of its screen (issue 2557).
   const grant = ['● Called 1 MCP tool (github/create_issue)', '', 'github/create_issue', '', 'Grant requested permission?', '> 1. Yes, grant permission', "  2. Yes, and always grant permission for 'mcp(github/create_issue)' in this conversation", "  3. Yes, and always grant permission for 'mcp(github/create_issue)' (Persist to settings.json)", '  4. No, deny permission', "  5. No, and always deny permission for 'mcp(github/create_issue)' in this conversation", "  6. No, and always deny permission for 'mcp(github/create_issue)' (Persist to settings.json)", '', '  ↑/↓ Navigate', 'esc to cancel'].join('\n')
   ok(promptUp(grant) && parseScreen(grant).context === 'github/create_issue', 'its six-answer prompt is waiting on you, about its tool', parseScreen(grant))
+  // Its false "Approve plan" taken as done only in its exact shape: its idle box, nothing asking.
+  const { idleFoot } = await import('../../src/components/questionParse.js')
+  const idle = ['  Wrote the plan and started on it.', '', '1 artifact · /artifact to review', ...BOX].join('\n')
+  const review = ['● Wrote implementation_plan.md', '', 'Review the plan', '  Proceed with this plan?', '', '  enter approve · esc reject', ...BOX].join('\n')
+  ok(idleFoot(idle) && !idleFoot(review) && !idleFoot(grant) && !idleFoot(drawn), 'its false "Approve plan" is let go only over its idle box with nothing asking; a plan review drawn over its box, or any prompt, stays waiting on you', { idle: idleFoot(idle), review: idleFoot(review), grant: idleFoot(grant) })
   // Continue only under carrying on with its own work (the review's PoC 6 b).
   const con = fs.readFileSync(path.join(TEST, '..', 'src', 'components', 'Console.jsx'), 'utf8')
   const CARRY_ON = eval(/const CARRY_ON = (\/.*\/i)\n/.exec(con)[1]) // eslint-disable-line no-eval

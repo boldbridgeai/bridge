@@ -22,7 +22,7 @@ import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } fr
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import { firstRun, knows } from '../firstrun.js'
-import { promptUp } from '../../src/components/questionParse.js'
+import { promptUp, idleFoot } from '../../src/components/questionParse.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
 import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
@@ -516,7 +516,7 @@ function statusOf(p) {
   // list, with nothing to approve, and again each time it's resumed: its issue 1765. Started not to
   // stop for a plan's review, it never is: done, unless its screen asks something.)
   // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
-  if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && /^\s*>\s*$|\?\s*for shortcuts/m.test(tail.split('\n').slice(-4).join('\n'))) said = 'done'
+  if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && idleFoot(screenRows(p).join('\n'))) said = 'done'
   if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail))) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".

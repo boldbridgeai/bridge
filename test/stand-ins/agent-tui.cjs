@@ -39,7 +39,7 @@
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
 // (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "quietly ask <command>" the
-// same without saying so in OSC 7501, "plan" (Antigravity CLI)
+// same without saying so in OSC 7501 and with only "↑/↓ Navigate" under it (its issue 189), "plan" (Antigravity CLI)
 // ends its turn and then says it's blocked on "Approve plan", anything else a second.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
@@ -174,7 +174,7 @@ function draw() {
   if (asking) {
     const first = asking.command.split(' ')[0]
     const opts = ['Yes, run command', `Yes, and always allow in this conversation for commands that start with '${first}'`, `Yes, and always allow for commands that start with '${first}' (Persist to settings.json)`, 'No, cancel']
-    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', ...opts.map((o, i) => `${i === asking.at ? '>' : ' '} ${i + 1}. ${o}`), '', '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', ...(asking.amend != null ? [`  Tell Antigravity what to do instead: ${asking.amend}`] : []), 'esc to cancel')
+    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', ...opts.map((o, i) => `${i === asking.at ? '>' : ' '} ${i + 1}. ${o}`), '', asking.quiet ? '  ↑/↓ Navigate' : '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', ...(asking.amend != null ? [`  Tell Antigravity what to do instead: ${asking.amend}`] : []), 'esc to cancel')
   } else {
     if (working) {
       if (P.look === 'agy') lines.push('', `Thinking... ${secs()}s`)
@@ -211,7 +211,7 @@ function begin(text, how) {
   }
   // (Its prompt coming up with nothing said in OSC 7501 since its false "Approve plan".)
   const quiet = /^quietly ask (.+)$/.exec(text.trim())
-  if (quiet && KIND === 'agy') { asking = { command: quiet[1], at: 0, amend: null }; draw(); return }
+  if (quiet && KIND === 'agy') { asking = { command: quiet[1], at: 0, amend: null, quiet: true }; draw(); return }
   // (A plan written: it ends its turn, then says it's blocked on "Approve plan" with nothing to
   // approve, as Antigravity CLI does after a turn that wrote one: its issue 1765.)
   if (/^plan\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => { finish('Wrote the plan to implementation_plan.md and started on it.'); if (osc) { stateSaid = 'blocked'; process.stdout.write('\x1b]7501;state=blocked:kind=permission:msg=Approve plan\x1b\\') } }, 300); draw(); return }
