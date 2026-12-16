@@ -3084,7 +3084,9 @@ app.post('/api/fix/desktop', wrap((req) => { onComputer(req); return fixes.appRe
 // thing about permissions they may ask for. Who asked is the device the request came through.
 app.post('/api/fix/ask-here', wrap((req) => {
   const d = relay.deviceOf(req.headers['x-bridge-relay'])
-  return fixes.askHere(String(req.body?.pane || ''), { folder: String(req.body?.folder || ''), from: d?.name || null })
+  // (Each paired device the relay proved its own budget; anything else, this computer's.)
+  const proven = provenDevice(req)
+  return fixes.askHere(String(req.body?.pane || ''), { folder: String(req.body?.folder || ''), from: d?.name || null, by: proven ? `device:${proven}` : 'here' })
 }))
 app.post('/api/fix/ask-here/done', wrap((req) => { onComputer(req); return fixes.askedDone() }))
 app.post('/api/fix/app', wrap((req) => { onComputer(req); return fixes.openApp(String(req.body?.app || '')) }))
@@ -5826,6 +5828,10 @@ app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.
 app.post('/api/remote/devices', (req, res) => { try { remoteHere(req); if (req.body?.allowed !== false) remoteWindow(req); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.body?.on === false) remoteWindow(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
+// Someone at this computer, in its own app window, and not an agent that has its screen with nobody
+// at it (remote.js widen): the desktop app asks before what only a person here may choose (keeping a
+// permission on Bridge AI itself: desktop/main.js bridge:screen-tied). 403 otherwise, saying why.
+app.post('/api/remote/someone-here', (req, res) => { try { remoteHere(req); remoteWindow(req); remote.widen(); res.json({ ok: true }) } catch (e) { sayErr(res, e) } })
 // The desktop app here quitting because you quit it (desktop/main.js), not to reopen nor for an
 // update (one this server started, until the app reports in again after it): Open Bridge AI isn't
 // offered to a device until it's opened here again.
