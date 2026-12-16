@@ -470,10 +470,14 @@ try {
     ok(down?.x === 640 && down?.y === 400 && got.some((x) => x.t === 'text' && x.s === 'hello'), 'its click at the middle of the grid is the middle of the screen', down)
     ok((await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'what it says shows on the cards and the badge', (await agentSessions())[0]?.agent)
     const n2 = lines(inputs).length
-    const f = await T.call('computer', { commands: 'hold shift\nclick 2000,10\ntype never' })
+    const f = await T.call('computer', { commands: 'hold shift\nclick 2000,10\ntype never\nrelease' })
     const after = lines(inputs).slice(n2)
     ok(f.error === false && /✓ hold shift/.test(f.text) && /✗ click 2000,10 → That point is off the screenshot/.test(f.text) && /✗ type never → skipped/.test(f.text) && /anything held was let go of/.test(f.text), 'the first line that fails skips the rest, saying so', f.text)
     ok(after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && x.down) && after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && !x.down) && !after.some((x) => x.t === 'text'), 'and shift, held, is let go of; nothing more typed', after)
+    // (Nothing held carries over to its next call: a batch that would end held is refused as it's read.)
+    const n2b = lines(inputs).length
+    const open = await T.call('computer', { commands: 'move 500,500\nhold left' })
+    ok(open.error && /would end with left held\. Release in the same batch; use drag for a drag/.test(open.text) && lines(inputs).length === n2b, 'a batch that would leave the button down: refused, nothing pressed', open.text)
     const secret = ['sk', 'proj', 'abc1234567890abcdef123456'].join('-')
     const n3 = lines(inputs).length
     const bl = await T.call('computer', { commands: `type ${secret}` })
@@ -515,6 +519,64 @@ try {
     const pkr = await pk
     ok(cd3?.text === 'Press cmd+q' && pkr.error && /cancelled/.test(pkr.text), 'the key tool\'s cmd+q: a countdown first; cancelled, nothing pressed', [cd3, pkr.text])
     ok((await agentSessions())[0]?.agent?.state === 'working' && (await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'the cards: what it\'s doing always, its own words apart from it', (await agentSessions())[0]?.agent)
+  })
+
+  await part('a press under way, someone at Studio taking the mouse: called off, never finished', async () => {
+    // (The control under the press, as the helper finds it: its frame on Studio's desktop.)
+    fs.writeFileSync(`${inputs}.ax`, JSON.stringify([{ x: 300, y: 180, width: 200, height: 120, title: 'Notes', role: 'AXButton' }]))
+    const pressed = (n) => until(() => lines(inputs).slice(n).some((x) => x.t === 'down'), 6000, 50)
+    const from = (n) => { const all = lines(inputs).slice(n); return all.slice(all.findIndex((x) => x.t === 'down')) }
+    // Their hand on the mouse, over the control: not let go of yet, nothing moved; once it leaves the
+    // control, Esc, then let go where their pointer is.
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    fs.rmSync(`${inputs}.pointer`, { force: true })
+    let n = lines(inputs).length
+    const going = T.call('computer', { commands: 'move 300,300\nhold left\nwait 4000\nrelease' })
+    await pressed(n)
+    fs.writeFileSync(`${inputs}.pointer`, JSON.stringify({ x: 420, y: 250 }))
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await sleep(900)
+    ok(!from(n).some((x) => x.t === 'up' || x.t === 'move'), 'someone at Studio takes the mouse with its pointer over the control the agent pressed: not let go of there, their pointer not moved', from(n))
+    fs.writeFileSync(`${inputs}.pointer`, JSON.stringify({ x: 900, y: 600 }))
+    await until(() => from(n).some((x) => x.t === 'up'), 3000, 50)
+    let got = from(n)
+    let esc = got.findIndex((x) => x.t === 'key' && x.code === 'Escape' && x.down)
+    ok(esc > 0 && esc < got.findIndex((x) => x.t === 'up') && got.find((x) => x.t === 'up')?.here === true && !got.some((x) => x.t === 'move'), 'once their pointer leaves it: Esc, then let go where it is, never moved', got)
+    const card = (await agentSessions())[0]?.agent
+    ok(card?.calledOff?.title === 'Notes', 'the badge and the cards say which press was called off', card)
+    await going
+    // Kept over it: let go in place after 2 s, still never moved.
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    fs.rmSync(`${inputs}.pointer`, { force: true })
+    n = lines(inputs).length
+    const going2 = T.call('computer', { commands: 'move 300,300\nhold left\nwait 5000\nrelease' })
+    await pressed(n)
+    fs.writeFileSync(`${inputs}.pointer`, JSON.stringify({ x: 420, y: 250 }))
+    const t0 = Date.now()
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await until(() => from(n).some((x) => x.t === 'up'), 5000, 50)
+    const took = Date.now() - t0
+    got = from(n)
+    ok(took >= 1800 && got.find((x) => x.t === 'up')?.here === true && !got.some((x) => x.t === 'move') && got.some((x) => x.t === 'key' && x.code === 'Escape'), 'their pointer kept over it: Esc and let go in place after 2 s, never moved', { took, got })
+    await going2
+    // Their keys alone (the pointer where the agent left it, on the control): Esc, then moved just
+    // outside the control's frame and let go there; never back where it went down.
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    fs.rmSync(`${inputs}.pointer`, { force: true })
+    n = lines(inputs).length
+    const going3 = T.call('computer', { commands: 'move 300,300\nhold left\nwait 4000\nrelease' })
+    await pressed(n)
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await until(() => from(n).some((x) => x.t === 'up'), 3000, 50)
+    got = from(n)
+    esc = got.findIndex((x) => x.t === 'key' && x.code === 'Escape' && x.down)
+    const mv = got.find((x) => x.t === 'move')
+    ok(esc > 0 && esc < got.findIndex((x) => x.t === 'move') && mv?.x === Math.round(0.3 * 1279) && mv.y === 174 && got.find((x) => x.t === 'up')?.here === true, 'their keys alone: Esc, moved just outside the control (its nearest edge), let go there', got)
+    await going3
+    fs.rmSync(`${inputs}.ax`, { force: true })
   })
 
   await part('the companion not left out of the screen\'s pictures: agents are shown none', async () => {
@@ -664,11 +726,14 @@ try {
   await part('Esc twice at Studio stops it', async () => {
     await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen one last look' })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again')
-    // (A drag under way as it's stopped: called off, not dropped where the pointer is.)
+    // (A press under way as it's stopped: called off, never finished.)
     await sleep(PAUSE_WAIT)
     await T.call('screenshot', { screen: 'Test screen' })
-    await T.call('computer', { commands: 'move 300,300\nhold left\nmove 600,600' })
+    fs.writeFileSync(`${inputs}.ax`, JSON.stringify([{ x: 300, y: 180, width: 200, height: 120, title: 'Notes', role: 'AXButton' }]))
+    fs.rmSync(`${inputs}.pointer`, { force: true })
     const n0 = lines(inputs).length
+    const going = T.call('computer', { commands: 'move 300,300\nhold left\nmove 600,600\nwait 4000\nrelease' })
+    await until(() => lines(inputs).slice(n0).some((x) => x.t === 'move' && x.x >= 760), 6000, 50)
     fs.appendFileSync(`${inputs}.esc`, 'esc\n')
     await sleep(300)
     ok(await grantedTo(A.pane), 'Esc once: it only pauses (as any key does)')
@@ -676,10 +741,14 @@ try {
     ok(!!(await ended(A.pane)), 'Esc again within a second: its use of the screen ends')
     const e = (await logOf())[0]
     ok(e?.end === 'stopped' && e.stoppedBy === 'Esc Esc at Studio', 'Screen Activity: stopped, by Esc twice at Studio', e)
-    const at = { x: Math.round(0.3 * 1279), y: Math.round(0.3 * 799) }
+    await going
+    fs.rmSync(`${inputs}.ax`, { force: true })
     const after = lines(inputs).slice(n0)
-    const up = after.find((x) => x.t === 'up')
-    ok(up && up.x === at.x && up.y === at.y && after.some((x) => x.t === 'move' && x.x === at.x && x.y === at.y), 'its drag under way: called off, back where the button went down and let go there', after)
+    const down = after.findIndex((x) => x.t === 'down')
+    const rest = after.slice(down)
+    const esc = rest.findIndex((x) => x.t === 'key' && x.code === 'Escape' && x.down)
+    const up = rest.findIndex((x) => x.t === 'up')
+    ok(esc > 0 && esc < up && rest[up].here === true && !rest.slice(esc).some((x) => x.t === 'move') && rest.filter((x) => x.t === 'up').length === 1, 'its press under way: called off, Esc first, then let go where the pointer is (off the control), never back where the button went down', rest)
     const t = await T.call('screenshot')
     ok(t.error && /Esc Esc at Studio stopped your use of Studio's screen/.test(t.text), 'its tools say who stopped it', t.text)
     release(A)
@@ -708,6 +777,24 @@ try {
     ok((await logOf())[0]?.end === 'app', 'said in Screen Activity', (await logOf())[0])
     const t = await T.call('screenshot')
     ok(t.error && /the Bridge AI app there closed/.test(t.text), 'and its tools say why', t.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    // N4: the app back, nothing said yet of its companion and badge being left out of the screen's
+    // pictures: asked as it connects, and agents are shown nothing until it says.
+    const ac2 = new AbortController()
+    let heard2 = ''
+    const feed2 = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac2.signal }).then(async (r) => { const dec = new TextDecoder(); for await (const c of r.body) heard2 += dec.decode(c, { stream: true }) }).catch(() => {})
+    await sleep(500)
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen the app is back' })
+    ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again, the app back')
+    const quiet = await T.call('screenshot', { screen: 'Test screen' })
+    ok(/"t":"overlay\?"/.test(heard2) && quiet.error && !quiet.image && /hasn't said yet that its own bar and drawings are kept out/.test(quiet.text), 'the app asked as it connects; until it says, no screenshot, and why', quiet.text)
+    await appCall('/remote/overlay-hidden', { ok: true })
+    ok(!(await T.call('screenshot', { screen: 'Test screen' })).error, 'it says: screenshots again')
+    ac2.abort()
+    await feed2
+    await ended(A.pane)
     release(A)
     await settle(A)
     holdNext(A)
@@ -874,6 +961,26 @@ try {
     ok(sent.status === 200 && !!(await until(() => grantedTo(A.pane), 8000, 200)), 'and its message gives the agent the screen', sent)
     const ses = (await agentSessions())[0]
     ok(ses?.by?.name === 'Laptop', 'given from Laptop, said so', ses?.by)
+    // F1: a step approved from a card in Laptop's window, through Laptop's link (machines.js callOn),
+    // only with Studio's screen open in Remote Screen there, and only as Laptop proved a person asked.
+    await sleep(NOBODY_MS + 500)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const going = T.call('computer', { commands: 'press cmd+w -- Close the window' })
+    const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    const toL = (body, headers = {}) => lw(`${laptop.url}/api/remote/live/countdown-approve`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }).then(json)
+    const vs = new WebSocket(`${via('/remote/view')}?source=screen:&control=1`.replace(/^http/, 'ws'), { headers: { authorization: `Bearer ${laptop.key}` } })
+    const vsaid = []
+    vs.on('message', (d, bin) => { if (!bin) { try { const m = JSON.parse(String(d)); vsaid.push(m); if (m.t === 'password') vs.send(JSON.stringify({ t: 'password', p: PW })) } catch { /* not that */ } } })
+    vs.on('error', () => {})
+    const hello = await until(() => vsaid.find((m) => m.t === 'hello'), 10000, 100)
+    const noHand = await toL({ machine: S.id, id: cd?.id })
+    const progL = await json(await fetch(`${laptop.url}/api/remote/live/countdown-approve`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.key}` }, body: JSON.stringify({ machine: S.id, id: cd?.id, hand: hello?.hand }) }))
+    const stillWaits = (await agentSessions())[0]?.agent?.countdown?.id === cd?.id
+    ok(cd?.needs === 'approve' && hello?.control?.allowed === true && noHand.status === 403 && progL.status === 403 && stillWaits, 'from Laptop: without Studio\'s screen open there, or from a program on Laptop with its screen\'s proof, not approved', { cd, control: hello?.control, noHand, progL })
+    const viaLaptop = await toL({ machine: S.id, id: cd?.id, hand: hello?.hand })
+    const done = await going
+    vs.close()
+    ok(viaLaptop.ok === true && !/cancelled/.test(done.text), 'from a card in Laptop\'s window with Studio\'s screen open in Remote Screen there: approved through Laptop\'s link, and it goes on', [viaLaptop, done.text])
     release(A)
     await ended(A.pane)
     await settle(A)
