@@ -882,7 +882,14 @@ function leafOf(sessionId, entries) {
 // The model an agent is on, from the end of its transcript: the model of its latest reply
 // (reply), its latest /model and what Claude Code said to it (set: { arg, said, ok, model, at }),
 // and the latest one that worked (switched).
-// Codex logs the model of each turn (turn_context). Reads a small tail only.
+// Codex logs the model of each turn (turn_context), with its reasoning level (effort), and each
+// change /model makes, typed in its terminal or sent from here (thread_settings_applied: model,
+// reasoning_effort, service_tier; codex-rs/protocol/src/protocol.rs, 0.178): switched.
+// How hard it thinks (effort: { level, at, said?, ok? }): Claude Code's /effort and what it said
+// ("Set effort level to high (saved as your default for new sessions)"), or a level named in what
+// /model said; a /model or /effort whose words name none (its own picker's) leaves it unsure
+// (effortUnsure: { at }), as Bridge AI can't tell from its log what was picked there. Codex's, from
+// the same entries as its model. Reads a small tail only.
 // (Kept while its log stays as it is: kept(), above.)
 const models = kept(200)
 export function modelOf({ kind, sessionId, cwd }) {
@@ -890,37 +897,70 @@ export function modelOf({ kind, sessionId, cwd }) {
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
   const m = models(file, null, kind, () => modelIn(kind, file))
-  return { reply: m.reply && { ...m.reply }, set: m.set && { ...m.set }, switched: m.switched && { ...m.switched } }
+  return { reply: m.reply && { ...m.reply }, set: m.set && { ...m.set }, switched: m.switched && { ...m.switched }, effort: m.effort && { ...m.effort }, effortUnsure: m.effortUnsure && { ...m.effortUnsure } }
 }
 function modelIn(kind, file) {
-  const entries = parseLines(tailLines(file, 512 * 1024).filter((l) => l.includes('model') || l.includes('local-command')))
+  const entries = parseLines(tailLines(file, 512 * 1024).filter((l) => l.includes('model') || l.includes('local-command') || l.includes('/effort')))
   let reply = null
   let set = null
   let switched = null
   let cmd = null
+  let effort = null
+  let effortUnsure = null
+  let effortCmd = null
   for (const e of entries) {
     if (kind === 'agy') {
       if (e.type === 'PLANNER_RESPONSE' && e.model) reply = { model: String(e.model), at: e.created_at || null }
       continue
     }
     if (kind !== 'claude') {
-      if (e.type === 'turn_context' && e.payload?.model) reply = { model: String(e.payload.model), at: e.timestamp || null }
+      const at = e.timestamp || null
+      if (e.type === 'turn_context' && e.payload?.model) {
+        reply = { model: String(e.payload.model), at }
+        if (typeof e.payload.effort === 'string') effort = { level: e.payload.effort, at }
+      } else if (e.type === 'event_msg' && e.payload?.type === 'thread_settings_applied' && e.payload.thread_settings?.model) {
+        const ts = e.payload.thread_settings
+        switched = { model: String(ts.model), at, ...(typeof ts.service_tier === 'string' || ts.service_tier === null ? { speed: ts.service_tier } : {}) }
+        if (typeof ts.reasoning_effort === 'string') effort = { level: ts.reasoning_effort, at }
+      }
       continue
     }
     if (e.type === 'assistant' && !e.isSidechain && e.message?.model && e.message.model !== '<synthetic>') reply = { model: e.message.model, at: e.timestamp || null }
+    const at = e.timestamp || null
+    const t = !e.isSidechain && EFFORT_CMD.test(entryText(e)) ? entryText(e) : null
+    if (t) { effortCmd = { arg: (/<command-args>([^<]*)<\/command-args>/.exec(t)?.[1] || '').trim(), at }; cmd = null; continue }
     const step = modelStep(e)
-    if (step?.other) cmd = null
-    else if (step?.arg != null) cmd = { arg: step.arg, at: e.timestamp || null }
-    else if (step?.said != null && (cmd || SET_MODEL.test(step.said))) {
+    if (step?.other) { cmd = null; effortCmd = null } else if (step?.arg != null) { cmd = { arg: step.arg, at }; effortCmd = null } else if (step?.said != null && effortCmd) {
+      const said = step.said.split('\n')[0].replace(/`/g, '').slice(0, 200)
+      const lvl = EFFORT_SAID.exec(said)?.[1]?.toLowerCase() || EFFORT_NOW.exec(said)?.[1]?.toLowerCase()
+      if (lvl) effort = { level: lvl, at, said, ok: true }
+      else if (/^(effort level: auto|set effort level to auto)/i.test(said)) effort = { level: null, at, said, ok: true }
+      else if (!effortCmd.arg) effortUnsure = { at }
+      else effort = { ...(effort || { level: null }), at, said, ok: false }
+      effortCmd = null
+    } else if (step?.said != null && (cmd || SET_MODEL.test(step.said))) {
       // The model id it names, as in "Set model to Opus 5.5 (claude-opus-5-5)", else what was asked for.
-      const id = /\((claude-[\w.[\]-]+)\)/.exec(step.said)?.[1] || null
-      set = { arg: cmd?.arg || null, said: step.said.split('\n')[0].replace(/`/g, '').slice(0, 200), ok: /^set model to\b/i.test(step.said), model: id || cmd?.arg || null, at: e.timestamp || null }
+      // (Newer ones name it only: "Set model to Sonnet 5.5 and saved as your default…", Claude's id for it claude-sonnet-5-5.)
+      const byName = /^set model to (opus|sonnet|haiku|fable) (\d+)(?:\.(\d+))?\b/i.exec(noAnsi(step.said))
+      const id = /\((claude-[\w.[\]-]+)\)/.exec(step.said)?.[1] || (byName && !cmd?.arg ? `claude-${byName[1].toLowerCase()}-${byName[2]}${byName[3] ? `-${byName[3]}` : ''}` : null)
+      set = { arg: cmd?.arg || null, said: step.said.split('\n')[0].replace(/`/g, '').slice(0, 200), ok: /^set model to\b/i.test(step.said), model: id || cmd?.arg || null, at }
       if (set.ok) switched = set
+      // A level it names ("… with high effort"), else, from its own picker (no name typed), unsure.
+      const lvl = WITH_EFFORT.exec(step.said)?.[1]?.toLowerCase()
+      if (set.ok && lvl) effort = { level: lvl, at, said: set.said, ok: true }
+      else if (set.ok && !cmd?.arg) effortUnsure = { at }
       cmd = null
     }
   }
-  return { reply, set, switched }
+  if (effortUnsure && effort?.at && effort.at >= effortUnsure.at) effortUnsure = null
+  return { reply, set, switched, effort, effortUnsure }
 }
+// Claude Code's /effort, and what it says: "Set effort level to high (…)", "Effort level: auto
+// (currently high)" (/effort status); a /model that names a level: "… with high effort".
+const EFFORT_CMD = /<command-name>\/effort<\/command-name>/
+const EFFORT_SAID = /^set effort level to (low|medium|high|xhigh|max)\b/i
+const EFFORT_NOW = /^effort level: (?:auto \(currently )?(low|medium|high|xhigh|max)\b/i
+const WITH_EFFORT = /\bwith (low|medium|high|xhigh|max) effort\b/i
 
 // Codex's questions asked while it works (its request_user_input_async tool, Codex 0.160+): it
 // logs each as an async agent message with { title, options } and carries on. Its terminal folds

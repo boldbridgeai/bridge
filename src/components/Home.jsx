@@ -183,11 +183,11 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     try {
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
-          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}),
+          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort, kind, cliModel || null) } : {}),
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}) } })
+        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort, kind, cliModel || null) } : {}) } })
       setText('')
       setEffort(null)
       onLaunched?.(out)
@@ -320,7 +320,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
                 <Icon name="folder" size={13} /><span>{t('Add folder')}</span>
               </button>
             )}
-            {effortOn && <EffortChip kind={kind} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
+            {effortOn && <EffortChip kind={kind} model={cliModel || null} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
             <span className="home-grow" />
             <button type="submit" className="home-send" disabled={!text.trim() || busy} aria-label={t('Start')}><Icon name={busy ? 'refresh' : 'up'} size={15} className={busy ? 'spin' : ''} /></button>
           </div>

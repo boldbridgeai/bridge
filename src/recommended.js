@@ -21,7 +21,85 @@ export const EFFORT_NOTE = {
   xhigh: tx('Big jobs in many parts. Uses your limits faster.'),
   max: tx('The deepest thinking, for this one task. Uses your limits fastest.'),
 }
-export const isEffort = (e) => EFFORTS.includes(e)
+export const isEffort = (e) => EFFORTS.includes(e) || CODEX_ONLY.includes(e)
+
+// ---------- Each agent's own levels ----------
+// One list per agent, lowest first, for its effort chip when a task starts (EffortChip) and its
+// model menu while it runs (ModelChip): what its own /model offers, from each one's docs and source.
+//   claude  low to max (code.claude.com/docs/en/model-config, Effort; /effort low … max). Opus 4.6
+//           and Sonnet 4.6 have no xhigh; a model not in its table has no effort at all.
+//   codex   each model's own (its catalog, codex-rs/models-manager/models.json, 0.178): low to max,
+//           and on some Ultra ("Maximum reasoning with automatic task delegation") and Persistent
+//           ("Keep working on long-running tasks"), as its reasoning list shows them.
+//   agy     low to max, as far as the model has a variant for it ("gemini-4-neon-high": its
+//           models' ids end in their level; antigravity.google/docs/cli/commands/effort).
+const CODEX_ONLY = ['ultra', 'persistent']
+EFFORT_LABEL.ultra = tx('Ultra')
+EFFORT_LABEL.persistent = tx('Persistent')
+EFFORT_NOTE.ultra = tx('The deepest thinking, handing parts of the task to other agents. Uses your limits fastest.')
+EFFORT_NOTE.persistent = tx('Keeps working on a long-running task.')
+const MEDIUM_ANY = tx('Everyday work.')
+// Codex's models: [display name, default level, levels] (its catalog, the ones its /model lists).
+const C5 = ['low', 'medium', 'high', 'xhigh', 'max']
+export const CODEX_MODELS = {
+  'gpt-6.3-astra': ['GPT-6.3-Astra', 'low', [...C5, 'ultra', 'persistent']],
+  'gpt-6.2-sol': ['GPT-6.2-Sol', 'low', [...C5, 'ultra']],
+  'gpt-6.2-astra': ['GPT-6.2-Astra', 'low', [...C5, 'ultra']],
+  'gpt-6-astra': ['GPT-6-Astra', 'low', [...C5, 'ultra']],
+  'gpt-6.1-sol': ['GPT-6.1-Sol', 'low', [...C5, 'ultra']],
+  'gpt-6.1-terra': ['GPT-6.1 Terra', 'low', [...C5, 'ultra']],
+  'gpt-6-sol': ['GPT-6-Sol', 'medium', [...C5, 'ultra']],
+  'gpt-6-luna': ['GPT-6-Luna', 'medium', C5],
+  'gpt-5.6-sol': ['GPT-5.6-Sol', 'low', [...C5, 'ultra']],
+  'gpt-5.6-terra': ['GPT-5.6-Terra', 'medium', [...C5, 'ultra']],
+  'gpt-5.6-luna': ['GPT-5.6-Luna', 'medium', C5],
+  'gpt-5.5': ['GPT-5.5', 'medium', ['low', 'medium', 'high', 'xhigh']],
+}
+// Claude Code's models with an effort, and the level each starts at by itself.
+function claudeLevels(model) {
+  const m = String(model || '').toLowerCase().replace(/\[1m\]$/, '')
+  if (!m || /^(default|best|opus|sonnet|haiku|fable|opusplan)$/.test(m)) return { levels: EFFORTS, dflt: null }
+  if (/^claude-(opus|sonnet)-4-6\b/.test(m)) return { levels: ['low', 'medium', 'high', 'max'], dflt: 'high' }
+  if (/^claude-(fable-\d|opus-5|sonnet-5|haiku-5-5|opus-4-[78])/.test(m)) {
+    return { levels: EFFORTS, dflt: /^claude-opus-4-7/.test(m) ? 'xhigh' : /^claude-(fable-5-2|(opus|sonnet|haiku)-5-5)/.test(m) ? 'medium' : 'high' }
+  }
+  return /^claude-/.test(m) ? { levels: [], dflt: null } : { levels: EFFORTS, dflt: null }
+}
+// Antigravity CLI's levels for a model, from the ids it lists ("gemini-4-neon-high" is Gemini 4 Neon
+// at High): { base, level } for one id, and the levels a base model has among them.
+const AGY_LEVEL = /^(.+)-(low|medium|high|xhigh|max)$/
+export const agyParts = (id) => { const m = AGY_LEVEL.exec(String(id || '')); return m ? { base: m[1], level: m[2] } : { base: String(id || ''), level: null } }
+const agyLevels = (model, list = []) => {
+  const base = agyParts(model).base
+  const have = new Set(list.map(agyParts).filter((p) => p.base === base && p.level).map((p) => p.level))
+  return EFFORTS.filter((e) => have.has(e))
+}
+// The levels an agent of this kind offers, for its model when it's known (list: the models it has,
+// for Antigravity CLI's), lowest first: [] when it takes none.
+export function effortsFor(kind, model = null, list = null) {
+  if (kind === 'claude') return claudeLevels(model).levels
+  if (kind === 'codex') return CODEX_MODELS[model]?.[2] || [...C5, ...CODEX_ONLY]
+  if (kind === 'agy') return model && list?.length ? agyLevels(model, list) : EFFORTS
+  return EFFORTS
+}
+// Where it starts when nothing says otherwise, as far as its docs say: a level, or null.
+export function defaultEffort(kind, model = null) {
+  if (kind === 'claude') return claudeLevels(model).dflt
+  if (kind === 'codex') return CODEX_MODELS[model]?.[1] || null
+  return null
+}
+// What a level is for, in this agent's menus (Claude Code's default named where it is one).
+export const effortNote = (kind, e) => (e === 'medium' && kind !== 'claude' ? MEDIUM_ANY : EFFORT_NOTE[e] || '')
+// A level this agent (on this model) takes: the one asked for, else the highest it has below it
+// (as Claude Code does itself), else its lowest; null for none.
+export function fitEffort(kind, e, model = null, list = null) {
+  const have = effortsFor(kind, model, list)
+  if (!e || !have.length) return null
+  if (have.includes(e)) return e
+  const order = [...EFFORTS, ...CODEX_ONLY]
+  const below = have.filter((x) => order.indexOf(x) <= order.indexOf(e) && !CODEX_ONLY.includes(x))
+  return below[below.length - 1] || have[0]
+}
 
 // ---------- From your plan ----------
 // What Claude Code does by itself (no --model, no --effort): Opus at medium effort, on every plan

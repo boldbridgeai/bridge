@@ -35,6 +35,11 @@
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
 // (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), anything else a second.
+// Antigravity CLI's model: what it's started with (--model, --effort; else gemini-4-neon-high), on each
+// of its replies in its log; /model <id> and /effort <level> change it (its ids carry the level:
+// gemini-4-carbon-low), as its docs say: an effort it hasn't, "Invalid effort "<x>" (valid: low,
+// medium, high, xhigh, max)"; the model it's on, "Model already set to <id>" (each in
+// tui-events.log, ev 'model'). What it says on a switch isn't documented, so nothing here.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
@@ -75,6 +80,8 @@ const note = (file, x) => fs.appendFileSync(path.join(HOME, file), `${JSON.strin
 if (args.includes('--version')) { console.log(`${BIN} 1.0.0 (stand-in)`); process.exit(0) }
 note('tui-started.log', { args, cwd: CWD })
 // Its first message, where it takes one on its command line.
+const argAt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null)
+let agyModel = (() => { const m = argAt('--model') || 'gemini-4-neon-high'; const e = argAt('--effort'); return e ? `${m.replace(/-(low|medium|high|xhigh|max)$/, '')}-${e}` : m })()
 const opening = P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
   : P.first === 'last' ? (args.filter((a, i) => !a.startsWith('-') && a !== 'chat' && !['--model', '--mode'].includes(args[i - 1])).pop() || null) : null
 
@@ -142,7 +149,7 @@ function logSaid(role, text) {
   else if (P.log === 'agy') {
     e = role === 'user'
       ? { step_index: step++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is ${at}.\n</ADDITIONAL_METADATA>` }
-      : { step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: text }
+      : { step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, model: agyModel, content: text }
   }
   fs.appendFileSync(logFile, [e, ...more].map((x) => `${JSON.stringify(x)}\n`).join(''))
 }
@@ -240,6 +247,16 @@ function submit() {
   const text = box.trim()
   box = ''
   if (!text) { draw(); return }
+  const sw = KIND === 'agy' && !working && /^\/(model|effort)\s+(\S+)$/.exec(text)
+  if (sw) {
+    note('tui-events.log', { ev: 'model', text })
+    const base = agyModel.replace(/-(low|medium|high|xhigh|max)$/, '')
+    if (sw[1] === 'effort' && !['low', 'medium', 'high', 'xhigh', 'max'].includes(sw[2])) said.push('', `Invalid effort "${sw[2]}" (valid: low, medium, high, xhigh, max)`)
+    else if (sw[1] === 'model' && sw[2] === agyModel) said.push('', `Model already set to ${sw[2]}`)
+    else agyModel = sw[1] === 'model' ? sw[2] : `${base}-${sw[2]}`
+    draw()
+    return
+  }
   if (working) {
     if (P.busy === 'queue') waiting.push(text)
     else if (P.busy === 'steer') { note('tui-got.log', { cwd: CWD, text, how: 'mid' }); said.push('', `> ${text}`); logSaid('user', text) }

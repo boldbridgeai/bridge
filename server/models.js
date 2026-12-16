@@ -1,9 +1,15 @@
 // The model an agent is on, and switching it from the message box.
 //
-// Agents with their own switch command (Claude Code's /model) switch in place: the command goes
-// in like any message, so it waits its turn when the agent is busy, and what the agent says back
-// confirms it. Agents without one (Codex: its /model only opens a picker) restart on the new
+// Agents with their own switch command switch in place: the command goes in like any message, so
+// it waits its turn when the agent is busy, and what the agent says back confirms it. Claude Code,
+// Codex and Antigravity CLI change their reasoning level (effort) and, for Codex, its speed, the
+// same way, as their own /model offers them (LIVE below). Agents without one restart on the new
 // model, resuming the same conversation, the way Continue on another account does.
+//
+// What each is on is read from its own log as it goes (transcripts.js modelOf: Claude Code's
+// /model and /effort, Codex's turn context and settings changes, Antigravity CLI's replies) and,
+// for Codex, from its footer, which shows its model and level ("gpt-6.3-astra high fast"), so a
+// change made in its terminal shows here within seconds. One whose change can't be read is said so.
 //
 // What you pick is kept per conversation in the data folder (models.json), so a restart, a
 // resume from Closed agents, or Continue on another account keeps it.
@@ -15,6 +21,25 @@ import { promptSafe } from './promptsafe.js'
 import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
 import { BUILTINS } from './commands.js'
+import { effortsFor, defaultEffort, agyParts, CODEX_MODELS, EFFORTS } from '../src/recommended.js'
+
+// How a running agent's model, reasoning level and speed change in place: its own /model, as its
+// docs and source give it. Each command goes in as a message does.
+//   claude  /model <name> and /effort <level> (code.claude.com/docs/en/commands): each also kept as
+//           your default for new sessions, as typed in its terminal (max for this session only).
+//   codex   /model <model> --reasoning=<level> --speed=<standard|fast>: for this session only; with
+//           no model, the one it's on (codex-rs/tui/src/slash_command_settings.rs,
+//           chatwidget/model_command.rs, 0.178). Taken while it works, for its next turn.
+//   agy     /model <id>, its ids carrying the level (gemini-4-neon-high), and /effort <level>: each
+//           kept as your default too (antigravity.google/docs/cli/reference, cli/commands/effort;
+//           its changelog, 1.1.22). Sent once it's free: its docs don't say it takes one mid-turn.
+const LIVE = {
+  claude: { model: (m) => `/model ${m}`, effort: (l) => `/effort ${l}` },
+  codex: { all: ({ model, effort, speed }) => ['/model', model, effort && `--reasoning=${effort}`, speed && `--speed=${speed}`].filter(Boolean).join(' ') },
+  agy: { model: (m) => `/model ${m}`, effort: (l) => `/effort ${l}`, waits: true },
+}
+export const LEVELS = [...EFFORTS, 'ultra', 'persistent']
+const SPEEDS = ['standard', 'fast']
 
 const FILE = dataFile('models.json')
 let picked = {} // `${kind}:${sessionId}` or `pane:${paneId}` -> { model, at }
@@ -37,6 +62,18 @@ export const forLaunch = (kind, sessionId) => (sessionId && picked[`${kind}:${se
 export function remember(a, model) {
   const at = new Date().toISOString()
   for (const k of keysOf(a)) picked[k] = { model, at }
+  save()
+}
+// The level (and Codex's speed) switched to from here for this conversation: { effort, speed, at },
+// so a restart (another account, say) starts on it again.
+const levelKeys = (a) => keysOf(a).map((k) => `level:${k}`)
+export function chosenLevel(a) {
+  for (const k of levelKeys(a)) if (picked[k]) return picked[k]
+  return null
+}
+function rememberLevel(a, o) {
+  const at = new Date().toISOString()
+  for (const k of levelKeys(a)) picked[k] = { ...(picked[k] || {}), ...o, at }
   save()
 }
 // Models picked before for this kind of agent, newest first (the menu offers them again).
@@ -67,7 +104,7 @@ export const validModel = (m) => typeof m === 'string' && /^[A-Za-z0-9][\w.:/@[\
 // starts, shown but not changed here; null: the agent has no model setting at all.
 export function modeOf(kind) {
   const a = adapter(kind)
-  if (a.switchModel) return 'switch'
+  if (a.switchModel || LIVE[kind]) return 'switch'
   // (One that only goes on with its folder's last conversation, with no id, starts on its model.)
   if (a.model && a.resume && !a.continues) return 'restart'
   if (a.model) return 'fixed'
@@ -88,20 +125,50 @@ export function pickerOf(kind) {
 // eslint-disable-next-line no-control-regex
 const plain = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\r/g, '')
 const screenLines = (ansi) => plain(ansi).split('\n').map((l) => l.trim()).filter(Boolean)
-// What an agent prints when its model changes: Claude Code "Set model to …", Aider "Main model: …".
-const SAID = /(set model to\b.*|kept model as\b.*|main model:\s*\S+.*)$/i
+// What an agent prints when its model changes: Claude Code "Set model to …" and "Set effort level
+// to …", Aider "Main model: …", Codex "Model changed to gpt-6.3-astra high for this session only"
+// (codex-rs/tui/src/app/model_defaults.rs), Antigravity CLI "Model already set to …"; and what each
+// prints when it can't (Codex's errors: chatwidget/model_command.rs; Antigravity CLI's "Invalid
+// effort", or the valid names after one it doesn't know).
+const SAID = /(set model to\b.*|kept model as\b.*|set effort level to\b.*|main model:\s*\S+.*|model changed to\b.*|model already set to\b.*)$/i
+const REFUSED = /((?:reasoning level|speed|model) '[^']*' is unavailable\b.*|unexpected argument\b.*|session is still starting\b.*|model arguments are unavailable\b.*|invalid effort\b.*|effort isn't adjustable\b.*|unknown model\b.*|not a valid model\b.*)$/i
+const DONE = /^(set model to|main model:|set effort level to|model changed to|model already set to)/i
+// Codex's own list, opened instead (a version whose /model takes no name).
+const CODEX_PICKER = /Select (Model and Effort|Model|Reasoning Level for)\b/
+// Codex's footer: its model and level, and fast when it's on ("GPT-6.3-Astra high fast · Context 0%
+// used · ~/shop": chatwidget/status_surfaces.rs; model-with-reasoning, shown unless you changed it).
+const CODEX_FOOT = /^(.+?) (none|minimal|low|medium|high|xhigh|max|ultra|persistent|default)(?: (fast|priority|flex))?(?: · |$)/
+const codexSlug = (name) => {
+  const n = String(name || '').trim()
+  const hit = Object.entries(CODEX_MODELS).find(([id, [label]]) => id === n.toLowerCase() || label.toLowerCase() === n.toLowerCase())
+  return hit ? hit[0] : n.toLowerCase().replace(/\s+/g, '-')
+}
+const speedOf = (tier) => (tier == null ? null : /^(priority|fast)$/i.test(tier) ? 'fast' : 'standard')
 
 // restart(a, { model }): the agent started again on that model, in its conversation and its tab's
-// place (index.js restartAgent). autoOf(a): what a chat's Auto starts with and falls back on
-// (index.js chatAuto), for its menu to say.
+// place (index.js restartAgent: the effort it starts with is a.effort). autoOf(a): what a chat's
+// Auto starts with and falls back on (index.js chatAuto), for its menu to say.
 export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null }) {
-  // A switch in progress or just finished, per pane: { model, at, state, said, queueId }.
+  // A switch in progress or just finished, per pane: { model, effort, speed, at, state, said, queueId }.
   // state: queued (waiting for the agent to be free), sent, confirm (the agent asks you to
   // confirm), done, failed, unconfirmed (no word back).
   const switching = new Map()
+  const ms = (iso) => (iso ? new Date(iso).getTime() || 0 : 0)
+  const lines = async (paneId, n = 40) => { try { return screenLines(await rt.read(paneId, n)) } catch { return null } }
 
-  // Claude Code says how the switch went in its transcript; the screen is the fallback (a
-  // conversation with no messages yet has no transcript, and other agents only print it).
+  // What Codex's footer says it's on now: { model, effort, speed }, or null (not shown: a footer
+  // of your own, or its screen covered).
+  async function codexFoot(paneId) {
+    const all = await lines(paneId, 30)
+    for (const l of (all || []).slice(-6).reverse()) {
+      const m = CODEX_FOOT.exec(l)
+      if (m && /\d/.test(m[1]) && m[1].split(' ').length <= 3 && !/^[›>❯/]/.test(m[1])) return { model: codexSlug(m[1]), effort: m[2] === 'default' ? null : m[2], speed: speedOf(m[3] || 'standard') }
+    }
+    return null
+  }
+
+  // How the switch went: Claude Code says it in its transcript, Codex in its log and on its screen,
+  // Antigravity CLI on its screen only when it can't (else it says so with its next reply).
   async function watch(paneId, s, before) {
     const t0 = Date.now()
     let idleSince = null
@@ -115,19 +182,37 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       let ok = true
       try {
         const m = modelOf(a)
-        if (m?.set && m.set.at && new Date(m.set.at).getTime() >= s.at - 2000) { said = m.set.said; ok = m.set.ok }
+        if (a.kind === 'claude' && s.what === 'effort') {
+          if (m?.effort?.said && ms(m.effort.at) >= s.at - 2000) { said = m.effort.said; ok = m.effort.ok !== false }
+        } else if (a.kind === 'codex') {
+          // Its log: the change it applied (written once its log is there).
+          if (m?.switched?.at && ms(m.switched.at) >= s.at - 2000 && (!s.model || m.switched.model === s.model)) said = `Model changed to ${m.switched.model}${m.effort?.level && ms(m.effort.at) >= s.at - 2000 ? ` ${m.effort.level}` : ''}`
+        } else if (m?.set?.at && ms(m.set.at) >= s.at - 2000) { said = m.set.said; ok = m.set.ok }
       } catch { /* no transcript yet */ }
       if (!said && s.state !== 'queued') {
-        try {
-          const fresh = screenLines(await rt.read(paneId, 40)).filter((l) => !before.has(l))
-          const hit = fresh.reverse().map((l) => SAID.exec(l)).find(Boolean)
-          if (hit) said = hit[1].trim()
-        } catch { /* screen unreadable for now */ }
+        const fresh = (await lines(paneId, 40) || []).filter((l) => !before.has(l) && !/^[›>❯]?\s*\//.test(l))
+        const hit = [...fresh].reverse().map((l) => REFUSED.exec(l) || SAID.exec(l)).find(Boolean)
+        if (hit) said = hit[1].trim()
+        // A Codex whose /model takes no name opens its own list instead: closed, and said so.
+        else if (a.kind === 'codex' && fresh.some((l) => CODEX_PICKER.test(l))) {
+          await rt.input?.(paneId, [{ keys: ['esc'] }])?.catch?.(() => {})
+          said = 'This Codex opens its own list for /model and takes no name after it. Update Codex, or pick in its Terminal tab.'
+          ok = false
+        }
       }
       if (said) {
         s.said = said
-        s.state = ok && /^(set model to|main model:)/i.test(said) ? 'done' : 'failed'
-        if (s.state === 'done') { remember(a, s.model); await rt.setModel?.(paneId, s.model === 'default' ? null : s.model) }
+        s.state = ok && DONE.test(said) && !REFUSED.test(said) ? 'done' : 'failed'
+        if (s.state === 'done') await settle(a, s)
+        pushFleet()
+        return
+      }
+      // Antigravity CLI says nothing Bridge AI can read when it switches: no refusal on its screen
+      // once it's taken it is a switch, which its next reply confirms (its log: view below).
+      if (a.kind === 'agy' && s.state === 'sent' && a.status !== 'working' && Date.now() - (s.sentAt || s.at) > 4000) {
+        s.state = 'done'
+        s.quiet = true
+        await settle(a, s)
         pushFleet()
         return
       }
@@ -139,6 +224,59 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       setTimeout(tick, 1000)
     }
     setTimeout(tick, 600)
+  }
+  // Kept for its conversation, and with its pane, so a restart starts on it again.
+  async function settle(a, s) {
+    if (s.model) { remember(a, s.model); await rt.setModel?.(a.paneId, s.model === 'default' ? null : s.model) }
+    if (s.effort || s.speed) {
+      rememberLevel(a, { ...(s.effort ? { effort: s.effort } : {}), ...(s.speed ? { speed: s.speed } : {}) })
+      if (s.effort) await rt.setEffort?.(a.paneId, s.effort)
+    }
+  }
+
+  // Its reasoning level (and Codex's speed) for the menu: the levels its /model offers for the
+  // model it's on, the one it's on and where that's from, and whether a change in its terminal can
+  // be read. m: modelOf(a); s: a switch from here; model: what it's on; list: its models.
+  async function levelOf(a, m, s, model, list) {
+    if (!LIVE[a.kind]) return null
+    const sAt = s?.state === 'done' ? s.at : 0
+    const pick = chosenLevel(a)
+    let current = null
+    let source = null
+    let unsure = false
+    let speed
+    if (a.kind === 'codex') {
+      const foot = await codexFoot(a.paneId)
+      if (foot) { current = foot.effort; source = 'agent'; speed = foot.speed }
+      else {
+        const logAt = ms(m?.effort?.at)
+        if (m?.effort?.level && logAt >= sAt) { current = m.effort.level; source = 'agent' }
+        if (m?.switched && 'speed' in m.switched && ms(m.switched.at) >= sAt) speed = speedOf(m.switched.speed)
+      }
+    } else if (a.kind === 'claude') {
+      const logAt = ms(m?.effort?.at)
+      const unsureAt = ms(m?.effortUnsure?.at)
+      if (m?.effort && m.effort.ok !== false && logAt >= sAt) { current = m.effort.level; source = current ? 'agent' : 'default' }
+      if (unsureAt && unsureAt > Math.max(logAt, sAt)) { current = null; source = null; unsure = true }
+    } else if (a.kind === 'agy') {
+      const lvl = agyParts(m?.reply?.model).level
+      if (lvl && ms(m.reply.at) >= sAt) { current = lvl; source = 'agent' }
+    }
+    if (!current && !unsure && source !== 'default' && sAt && s.effort) { current = s.effort; source = 'switch' }
+    if (speed === undefined && s?.state === 'done' && s.speed) speed = s.speed
+    if (speed === undefined && pick?.speed) speed = pick.speed
+    if (!current && !unsure && !source) {
+      const started = a.effort || (a.kind === 'agy' ? agyParts(a.model).level : null)
+      if (pick?.effort && ms(pick.at) > 0) { current = pick.effort; source = 'switch' } else if (started) { current = started; source = 'started' } else if (cfg.agents?.[a.kind]?.effort) { current = cfg.agents[a.kind].effort; source = 'settings' }
+    }
+    const levels = effortsFor(a.kind, model, list)
+    return {
+      levels, current: current || null, source, unsure, dflt: defaultEffort(a.kind, model),
+      // How a change made in its own terminal shows here: from its log as it's made (Claude Code),
+      // from its footer (Codex), or only with its next reply (Antigravity CLI records nothing sooner).
+      reads: a.kind === 'agy' ? 'reply' : 'now',
+      ...(a.kind === 'codex' && { speed: speed ?? null, speeds: SPEEDS }),
+    }
   }
 
   // Everything the message box's model menu needs for one agent.
@@ -156,7 +294,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     const setAt = m?.switched?.at ? new Date(m.switched.at).getTime() : 0
     let current = setAt > replyAt ? m.switched.model : m?.reply?.model || null
     let source = current ? 'agent' : null
-    if (s?.state === 'done' && (!current || s.at > Math.max(replyAt, setAt))) { current = s.model; source = 'switch' }
+    if (s?.state === 'done' && s.model && (!current || s.at > Math.max(replyAt, setAt))) { current = s.model; source = 'switch' }
     // A restart on a model always starts on it, so a pick newer than its last turn is what it's on
     // (also after Bridge AI restarts, when the switch above is forgotten).
     const pickAt = Math.max(0, ...keysOf(a).map((k) => (picked[k]?.at ? new Date(picked[k].at).getTime() : 0)))
@@ -167,6 +305,10 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     // The menu's tick: what you picked here, or a /model typed in the agent itself since, or what it started on.
     let checked = pick || a.model || cfg.agents?.[a.kind]?.model || 'default'
     if (m?.switched?.arg && setAt > pickAt) checked = m.switched.arg
+    // Codex's footer says what it's on now, a /model typed in its terminal included.
+    const foot = a.kind === 'codex' ? await codexFoot(paneId) : null
+    if (foot?.model) { current = foot.model; source = 'agent'; checked = foot.model }
+    else if (a.kind === 'codex' && setAt > pickAt && m?.switched?.model) checked = m.switched.model
     // A reply since it was last asked for a short name says what that name stands for now.
     if (a.kind === 'claude' && replyAt > Math.max(setAt, pickAt)) learn(checked, m.reply)
     // A chat with any model: every model you can reach now, by name ("gpt-5 (OpenAI)"), and Auto
@@ -175,42 +317,80 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     const live = !reach ? await modelsFor(a.kind).catch(() => ({ models: ad.models || [], labels: {} })) : null
     if (reach && current) checked = current
     const auto = reach && autoOf ? await autoOf(a).catch(() => null) : null
-    const labels = reach
+    let labels = reach
       ? { ...Object.fromEntries(reach.map((x) => [x.id, x.via === 'sign-in' ? `${x.label} (your sign-in)` : `${x.label} (${x.provider.replace(/, on this computer$/, '')})`])), auto: 'Auto' }
       : (live?.labels && Object.keys(live.labels).length ? live.labels : null)
+    let models = reach ? reach.map((x) => x.id) : [...new Set([...(live?.models || ad.models || []), ...recent(a.kind)])]
+    // Antigravity CLI's /model lists each model once, its level picked beside it ("gemini-4-neon-high"
+    // is Gemini 4 Neon at High): its models by their base, the level in the level row.
+    const list = models
+    if (a.kind === 'agy') {
+      const base = (id) => agyParts(id).base
+      const named = {}
+      for (const id of list) if (labels?.[id]) named[base(id)] ||= agyParts(id).level ? labels[id].replace(/\s*\((?:Low|Medium|High|XHigh|Max)\)$/i, '') : labels[id]
+      models = [...new Set(list.map(base))]
+      labels = { ...(labels || {}), ...named }
+      if (current) current = base(current)
+      checked = base(checked)
+    }
+    if (a.kind === 'codex') labels = { ...Object.fromEntries(Object.entries(CODEX_MODELS).map(([id, [name]]) => [id, name])), ...(labels || {}) }
+    const level = await levelOf(a, m, s, a.kind === 'claude' ? (named[String(current || checked).toLowerCase()]?.id || current || checked) : current || checked, list)
     return {
       kind: a.kind, label: ad.label, mode, current: current === 'default' ? null : current, source, checked: checked || 'default',
-      models: reach ? reach.map((x) => x.id) : [...new Set([...(live?.models || ad.models || []), ...recent(a.kind)])],
+      models,
       ...(labels && { labels }),
+      ...(level && { level }),
       ...(reach && { chatItems: reach.map((x) => ({ id: x.id, label: x.label, provider: x.provider, route: x.id.split(':')[0], via: x.via || null, builtin: !!x.builtin })) }),
       ...(auto?.first && { auto: { first: auto.first, local: auto.local } }),
       ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).map(([k, v]) => [k, v.id])) }),
       ...(a.modelFallback && { modelFallback: a.modelFallback }),
       ...(mode !== 'switch' && mode !== 'restart' && { picker: pickerOf(a.kind) }),
-      canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel.dflt),
+      canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel?.dflt),
       canResume: !!a.sessionId,
-      switching: s && { model: s.model, state: s.state, said: s.said || null, at: new Date(s.at).toISOString() },
+      switching: s && { model: s.model || null, effort: s.effort || null, speed: s.speed || null, asked: s.asked || null, state: s.state, said: s.said || null, quiet: !!s.quiet, at: new Date(s.at).toISOString() },
     }
   }
 
   // Switch in place: the agent's own command, sent the way a message is (queued while it's busy
-  // and can't take it, or while something covers its input box).
-  async function switchInPlace(a, model) {
+  // and can't take it, or while something covers its input box). o: { model, effort, speed }.
+  async function switchInPlace(a, { model = null, effort = null, speed = null }) {
     const ad = adapter(a.kind)
-    if (model === 'default' && !ad.switchModel.dflt) throw new Error(`${ad.label} has no default to switch back to in place. Pick a model.`)
-    const text = ad.switchModel.command(model)
+    const live = LIVE[a.kind]
+    const asked = { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(speed ? { speed } : {}) }
+    let text
+    const what = model ? 'model' : effort ? 'effort' : 'speed'
+    if (live?.all) {
+      // Codex: a model picked keeps the level it's on where the new one has it (else its default).
+      if (model && !effort) {
+        const now = (await view(a.paneId).catch(() => null))?.level?.current
+        if (now && effortsFor(a.kind, model).includes(now)) effort = now
+      }
+      text = live.all({ model, effort, speed })
+    } else if (model) {
+      if (model === 'default' && !ad.switchModel?.dflt) throw new Error(`${ad.label} has no default to switch back to in place. Pick a model.`)
+      // Antigravity CLI: the model at the level it's on, where it has one (else its own default).
+      if (a.kind === 'agy' && !agyParts(model).level) {
+        const v = await view(a.paneId).catch(() => null)
+        const lvl = v?.level?.current
+        const all = (await modelsFor(a.kind).catch(() => null))?.models || []
+        if (lvl && all.includes(`${model}-${lvl}`)) model = `${model}-${lvl}`
+      }
+      text = (live?.model || ad.switchModel.command)(model)
+    } else if (effort && live?.effort) text = live.effort(effort)
+    else throw new Error(`${ad.label} has no ${speed ? 'speed' : 'reasoning level'} to change from here`)
+    if (a.kind === 'agy' && model) { const p = agyParts(model); if (p.level) effort = p.level }
     let before = new Set()
     try { before = new Set(screenLines(await rt.read(a.paneId, 40))) } catch { /* unreadable */ }
-    const s = { model, at: Date.now(), state: 'sent' }
+    const s = { model, effort, speed, what, asked, at: Date.now(), state: 'sent' }
     let out
-    if (a.status === 'working' && !caps(a.kind).typeAhead) {
+    if (a.status === 'working' && (!caps(a.kind).typeAhead || live?.waits)) {
       const item = queue.add(a.paneId, text)
       Object.assign(s, { state: 'queued', queueId: item.id })
       out = { ok: true, queued: true, reason: 'working' }
     } else {
       try {
         out = await promptSafe(rt, a.paneId, text, a)
-        for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
+        for (const t of [150, 700, 1600]) setTimeout(pushFleet, t)
       } catch (e) {
         if (e.code !== 'not_at_prompt') throw e
         const item = queue.add(a.paneId, text)
@@ -240,14 +420,25 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     return { ...out, mode: 'restart', restarted: true }
   }
 
+  // body: { model } and, for one that changes them in place (LIVE), { effort } (its reasoning level)
+  // and Codex's { speed } ('standard' or 'fast'); restart: restart on the model instead.
   async function set(paneId, body = {}) {
     const a = await findAgent(paneId)
-    const model = String(body.model || '').trim()
-    if (!validModel(model)) throw new Error('That isn\'t a model name')
+    const ad = adapter(a.kind)
+    const has = (k) => body[k] != null && String(body[k]).trim() !== ''
+    const model = has('model') ? String(body.model).trim() : null
+    const effort = has('effort') ? String(body.effort).trim().toLowerCase() : null
+    const speed = has('speed') ? String(body.speed).trim().toLowerCase() : null
+    if (model != null && !validModel(model)) throw new Error('That isn\'t a model name')
+    if (effort != null && !LEVELS.includes(effort)) throw new Error('That isn\'t a reasoning level')
+    if (speed != null && (!SPEEDS.includes(speed) || a.kind !== 'codex')) throw new Error('That isn\'t a speed')
+    if (!model && !effort && !speed) throw new Error('That isn\'t a model name')
     const mode = modeOf(a.kind)
-    if (mode === 'switch' && !body.restart) return switchInPlace(a, model)
+    if ((effort || speed) && !LIVE[a.kind]) throw new Error(`${ad.label} takes its reasoning level when it starts. Start a new agent to use another one.`)
+    if (mode === 'switch' && !body.restart) return switchInPlace(a, { model, effort, speed })
+    if (!model) throw new Error('That isn\'t a model name')
     if (mode === 'restart' || (mode === 'switch' && body.restart)) return restartOn(a, model)
-    throw new Error(mode === 'fixed' ? `${adapter(a.kind).label} picks its model when it starts. Start a new agent to use another one.` : `${adapter(a.kind).label} has no model setting`)
+    throw new Error(mode === 'fixed' ? `${ad.label} picks its model when it starts. Start a new agent to use another one.` : `${ad.label} has no model setting`)
   }
 
   function routes(app, wrap) {

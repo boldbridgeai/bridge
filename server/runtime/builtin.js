@@ -673,6 +673,8 @@ export async function focusAgent(paneId) { need(paneId).seen = true }
 export async function setSession(paneId, sessionId) { need(paneId).sessionId = sessionId; save() }
 // It switched model (from the message box): reopen it on that one after a restart (null: its default).
 export async function setModel(paneId, model) { need(paneId).model = model || null; save() }
+// How hard it thinks now (changed while it runs: models.js), so a restart starts it the same.
+export async function setEffort(paneId, effort) { need(paneId).effort = effort || null; save() }
 export async function focusTab() {}
 
 function renameIn(list, key, idv, label) {
