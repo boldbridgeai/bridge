@@ -121,7 +121,7 @@ if (!own) {
     screenRestart: () => ipcRenderer.invoke('bridge:screen-restart'),
     // (Keep a permission on Bridge AI, Try Again, or Clear Bridge AI's Entry Again: only someone at
     // this computer, main.js checks.)
-    screenTied: (kind, choice) => ipcRenderer.invoke('bridge:screen-tied', String(kind), String(choice)),
+    screenTied: (kind, choice) => ipcRenderer.invoke('bridge:screen-tied', Array.isArray(kind) ? kind.slice(0, 3).map(String) : String(kind), String(choice)),
     // Diagnose Bridge AI Screen (Show Details): { at, lines }, each line in logs/desktop.log too.
     screenDiagnose: () => ipcRenderer.invoke('bridge:screen-diagnose'),
     onScreenHandover: (fn) => {

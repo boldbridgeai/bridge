@@ -1401,6 +1401,88 @@ try {
     const st3b = appstate.stateAt(path.join(dir3, 'app-state'), safe, opts)
     const r3 = await st3b.confirm(keeper3)
     ok(r3 === 'ok' && !st3b.get('tied')?.screen, 'kept on Bridge AI only where both copies have it', { r3, tied: st3b.get('tied') })
+    // Re-check, N1 (poc4): a Keep Bridge AI Screen's copy didn't take is taken back, so "not kept" is so
+    // (and the next look takes Bridge AI's own off).
+    {
+      const dir4 = fs.mkdtempSync(path.join(DIR, 'tied-'))
+      let k4 = null
+      let fails = false
+      const keeper4 = { kept: async () => ({ v: k4 }), keep: async (v) => { if (fails) return false; k4 = v; return true } }
+      const st4 = appstate.stateAt(path.join(dir4, 'app-state'), safe, { ...opts, retryMs: 60_000 })
+      await st4.confirm(keeper4)
+      st4.set('handed', { screen: 1 })
+      fails = true
+      const r4 = await grants.choose({ kind: 'screen', choice: 'keep', state: st4, ask: ['screen'], ...yes })
+      const log4 = []
+      const look4 = await grants.check({ id: 'dev.bridge-ai.app', own: async () => ({ screen: true, fresh: { screen: true } }), helper: async () => ({ screen: true }), probe: async () => ({ screen: true }), tccutil: async (a) => { log4.push(a.join(' ')); return true }, handed: () => st4.get('handed'), tied: () => st4.get('tied') || {} })
+      ok(r4.ok === false && /isn't kept/.test(r4.why) && !st4.get('tied')?.screen && !look4.tied.length && log4.includes('reset ScreenCapture dev.bridge-ai.app'), 'a Keep Bridge AI Screen\'s copy didn\'t take (poc4): taken back at once, so it isn\'t kept this run either, and Bridge AI\'s own is taken off', { r4, tied: st4.get('tied'), log4 })
+    }
+    // Re-check, N2 and one Touch ID for several: a Touch ID or password not given puts Keep off for
+    // 30 seconds (said); Keep for two at once asks once.
+    {
+      const dir5 = fs.mkdtempSync(path.join(DIR, 'tied-'))
+      let k5 = null
+      const keeper5 = { kept: async () => ({ v: k5 }), keep: async (v) => { k5 = v; return true } }
+      const st5 = appstate.stateAt(path.join(dir5, 'app-state'), safe, opts)
+      await st5.confirm(keeper5)
+      let t5 = 5_000_000_000
+      const cooldown = { until: 0 }
+      const asked5 = []
+      const no = async (reason) => { asked5.push(reason); return { ok: false, why: 'Touch ID or your password wasn\'t given, so nothing changed.' } }
+      const yes5 = async (reason) => { asked5.push(reason); return { ok: true } }
+      const base = { state: st5, ask: ['screen', 'listen'], proven: () => true, accessibility: async () => false, someoneHere: async () => ({ ok: true }), cooldown, now: () => t5 }
+      const c1 = await grants.choose({ ...base, kind: ['screen', 'listen'], choice: 'keep', authenticate: no })
+      t5 += 5000
+      const c2 = await grants.choose({ ...base, kind: ['screen', 'listen'], choice: 'keep', authenticate: yes5 })
+      t5 += 26_000
+      const c3 = await grants.choose({ ...base, kind: ['screen', 'listen'], choice: 'keep', authenticate: yes5 })
+      ok(c1.ok === false && /tried again in 30 seconds/.test(c1.why) && c2.ok === false && /try again in 25 seconds/.test(c2.why) && c3.ok === true && asked5.length === 2 && /keep Screen Recording and Input Monitoring on for Bridge AI itself, where agents you run could use them/.test(asked5[1]) && st5.get('tied')?.screen && st5.get('tied')?.listen, 'Touch ID or the password not given: Keep waits 30 seconds, said with how long; Keep for two at once: one Touch ID for both, both kept', { c1, c2, c3, asked5 })
+    }
+    // Re-check, L1' (poc3b): a Clear Bridge AI Screen's copy didn't take is tried again for the rest of
+    // the run, said meanwhile (behind), until it has it; then a put-back copy is caught as damage.
+    {
+      const dir6 = fs.mkdtempSync(path.join(DIR, 'tied-'))
+      const file6 = path.join(dir6, 'app-state')
+      let k6 = null
+      let down6 = false
+      const keeper6 = { kept: async () => (down6 ? null : { v: k6 }), keep: async (v) => { if (down6) return false; k6 = v; return true } }
+      const st6 = appstate.stateAt(file6, safe, { ...opts, retryMs: 40 })
+      await st6.confirm(keeper6)
+      st6.set('suspects', { screen: [1, 2] })
+      await grants.choose({ kind: 'screen', choice: 'keep', state: st6, ask: ['screen'], ...yes })
+      const copy6 = fs.readFileSync(file6)
+      down6 = true
+      const clear6 = await grants.choose({ kind: 'screen', choice: 'clear', state: st6, ask: [] })
+      const behindThen = st6.behind
+      await sleep(600) // (well past six tries 40 ms apart)
+      const stillBehind = st6.behind
+      down6 = false
+      const caught = !!(await until(() => !st6.behind, 3000, 20))
+      const keptNow = JSON.parse(k6)
+      fs.writeFileSync(file6, copy6)
+      const st6b = appstate.stateAt(file6, safe, opts)
+      const r6 = await st6b.confirm(keeper6)
+      ok(clear6.ok === false && /may come back/.test(clear6.why) && behindThen && stillBehind && caught && !keptNow.tied?.screen && r6 === 'damaged', 'a Clear Bridge AI Screen\'s copy didn\'t take (poc3b): said as not saved yet for as long as it isn\'t, tried again for the rest of the run until it is, and then a put-back copy is damage', { clear6, behindThen, stillBehind, caught, r6 })
+    }
+    // Re-check: a Clear that reached only the file is just that (no false "put back"), and two checks
+    // asked at once are one.
+    {
+      const dir7 = fs.mkdtempSync(path.join(DIR, 'tied-'))
+      const file7 = path.join(dir7, 'app-state')
+      let k7 = null
+      let down7 = false
+      const keeper7 = { kept: async () => { await sleep(30); return down7 ? null : { v: k7 } }, keep: async (v) => { if (down7) return false; k7 = v; return true } }
+      const st7 = appstate.stateAt(file7, safe, { ...opts, retryMs: 60_000 })
+      await st7.confirm(keeper7)
+      await grants.choose({ kind: 'screen', choice: 'keep', state: st7, ask: ['screen'], ...yes })
+      down7 = true
+      await grants.choose({ kind: 'screen', choice: 'clear', state: st7, ask: [] })
+      down7 = false
+      const st7b = appstate.stateAt(file7, safe, opts)
+      const [a7, b7] = await Promise.all([st7b.confirm(keeper7), st7b.confirm(keeper7)])
+      await sleep(50)
+      ok(a7 === 'ok' && b7 === 'ok' && !st7b.damaged && !st7b.get('tied')?.screen && !JSON.parse(k7).tied?.screen, 'a Clear that reached only the file: cleared in both at the next check, never taken for a put-back copy; two checks at once are one', { a7, b7, damaged: st7b.damaged, why: st7b.why })
+    }
   }
   // macOS gives it to Bridge AI Screen, which still can't use it once started again: nothing taken
   // from Bridge AI, not called lost, said in the log once.
@@ -1441,17 +1523,23 @@ try {
     const tiedSrc = mainSrc.slice(tiedAt, mainSrc.indexOf('\n})', tiedAt))
     ok(tiedAt > 0 && /if \(!fromApp\(e\) \|\| !IS_MAC/.test(tiedSrc) && /ownGrants\.choose\(\{/.test(tiedSrc) && /proven: \(\) => !!serverProven\(\)/.test(tiedSrc) && /ownGrants\.GROUPS\.accessibility\.own\(o\)/.test(tiedSrc) && /if \(!serverProven\(\)\) return \{ ok: false/.test(tiedSrc) && /\/api\/remote\/someone-here/.test(tiedSrc) && /authenticate: \(reason\) => bridgeScreen\.auth\(reason\)/.test(tiedSrc) && !/st\.set\('tied'/.test(mainSrc) && !/\btie: /.test(mainSrc), 'Keep It on Bridge AI in the app: only from its own window, through owngrants.choose with the server proven, Accessibility read now, someone-here from the proven server, and Touch ID or the password from Bridge AI Screen; nothing else in the app sets it')
     ok(/const sealedObj = \(k\) => \{ const st = appState\(\); const v = st && !st\.damaged && \(k !== 'tied' \|\| st\.trusted\)/.test(mainSrc), 'what the person kept on Bridge AI is read only once the state is checked with Bridge AI Screen this run (L1)')
-    ok(/codesig\.identifierOf\(String\(process\.pid\)\)/.test(mainSrc) && /bundleIdIs = signed \|\| plist/.test(mainSrc), 'Bridge AI\'s bundle id from its running code\'s signature, not a file an agent could write before it started (L5)')
+    ok(/codesig\.identifierOfAsync\(String\(process\.pid\), \{ timeout: 15000 \}\)/.test(mainSrc) && /bundleIdIs = signed \|\| BUILT_ID/.test(mainSrc) && !/codesig\.identifierOf\(/.test(mainSrc) && !/signed \|\| plist/.test(mainSrc) && /if \(IS_MAC && !\(await bundleIdReady\(\)\)\) return false/.test(mainSrc), 'Bridge AI\'s bundle id from its running code\'s signature, read off the main thread with a time limit; else the id built in, never the Info.plist alone; Bridge AI Screen never trusted before it\'s known (L5\')')
+    const idAsync = await require(path.join(ROOT, 'desktop', 'codesig.js')).identifierOfAsync('123', { platform: 'darwin', run: (cmd, args, o, cb) => cb(null, '', 'Executable=/x\nIdentifier=dev.bridge-ai.app\nFormat=app bundle') })
+    const idSlow = await require(path.join(ROOT, 'desktop', 'codesig.js')).identifierOfAsync('123', { platform: 'darwin', run: (cmd, args, o, cb) => cb(Object.assign(new Error('timed out'), { killed: true }), '', 'Identifier=dev.bridge-ai.app') })
+    ok(idAsync === 'dev.bridge-ai.app' && idSlow === null, 'identifierOfAsync: the signed identifier; one given up on (killed at its time limit) says nothing', { idAsync, idSlow })
     ok(/if \(!stillAsChecked\(tile\)\) \{ desktopLog\('Bridge AI Screen\\'s app changed after its tile was shown, so it wasn\\'t offered to drag/.test(mainSrc) && /function bundleMark\(dir\)/.test(mainSrc) && /isSymbolicLink\(\)/.test(mainSrc), 'the tile\'s drag and Show in Finder: Bridge AI Screen\'s app looked at again as they start (L3), never a symlink')
+    const tileAt = mainSrc.indexOf('async function showTile(pane)')
+    const tileSrc = mainSrc.slice(tileAt, mainSrc.indexOf('\n}\n', tileAt))
+    ok(tileSrc.indexOf('const seenAs = step.screen ? bundleMark(file) : null') > 0 && tileSrc.indexOf('const seenAs') < tileSrc.indexOf('screenAppChecked({ now: true })') && /\(!seenAs \|\|/.test(tileSrc) && /bundleMark\(file\) !== seenAs\)\)/.test(tileSrc) && /const stillAsChecked = \(t\) => !t\.screen \|\| \(!!t\.seenAs && /.test(mainSrc), 'Bridge AI Screen\'s tile: what it is on disk taken before the check and compared after; none to take, refused; and at the drag, none taken is a refusal, never a pass (L3\')')
     ok(/await inTime\(confirmState\(\), left\(\) \|\| 10_000\)/.test(mainSrc) && /helper: \(\) => inTime\(bridgeScreen\.status\(\{ fresh: true \}\), left\(\) \|\| 15_000\)/.test(mainSrc), 'each step of a look that waits on Bridge AI Screen has a deadline, so the start\'s grace can\'t be stretched (L7)')
     const serverSrc = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')
     ok(/app\.post\('\/api\/remote\/someone-here', \(req, res\) => \{ try \{ remoteHere\(req\); remoteWindow\(req\); remote\.widen\(\); res\.json\(\{ ok: true \}\) \}/.test(serverSrc), 'someone-here: this computer, its own app window, and not while an agent has its screen with nobody at it (remote.widen)')
     // M3: closing from the app's own knowledge, never a file a program can write.
     ok(/function appClosing\(\) \{ return quitting \|\| systemGoing \}/.test(mainSrc) && !/appClosing[^\n]*updateInProgress|updateInProgress\(\)[^\n]*appClosing/.test(mainSrc), 'a stop of Bridge AI Screen is taken as the app closing only from what the app knows itself (quitting, the computer shutting down), never tried.json (poc3)')
     // Outside the diff: the bundle id tccutil resets, read once as the app starts.
-    ok(/if \(bundleIdIs !== undefined\) return bundleIdIs/.test(mainSrc), 'Bridge AI\'s bundle id taken once a run: an Info.plist written after can\'t redirect the resets')
+    ok(/if \(bundleIdIs \|\| !BUNDLED \|\| !IS_MAC\) return Promise\.resolve\(bundleIdIs\)/.test(mainSrc) && /bundleIdLooking \|\|= /.test(mainSrc), 'Bridge AI\'s bundle id taken once a run: an Info.plist written after can\'t redirect the resets')
     // M4: the place and the tile only for the Bridge AI Screen checked as built with this app.
-    ok(/helperPath: IS_MAC && BUNDLED && screenAppIs\.ok === true \? SCREEN_APP : null/.test(mainSrc) && /await screenAppChecked\(\{ now: true \}\)\)\)\) \{ desktopLog\('The Allow access tile for Bridge AI Screen wasn/.test(mainSrc) && !/clipboard/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'Permissions.jsx'), 'utf8')), 'Bridge AI Screen\'s place shown, and its tile offered to drag, only once its app is checked as built with this app; nothing copied to the clipboard')
+    ok(/helperPath: IS_MAC && BUNDLED && screenAppIs\.ok === true \? SCREEN_APP : null/.test(mainSrc) && /!\(await screenAppChecked\(\{ now: true \}\)\) \|\| bundleMark\(file\) !== seenAs\)\) \{ desktopLog\('The Allow access tile for Bridge AI Screen wasn/.test(mainSrc) && !/clipboard/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'Permissions.jsx'), 'utf8')), 'Bridge AI Screen\'s place shown, and its tile offered to drag, only once its app is checked as built with this app; nothing copied to the clipboard')
   }
   // bridgekeys own-access, run as the app's own: it answers only once the app has checked the
   // running process and says go; one that isn't as built, killed, or missing says nothing (null).

@@ -179,6 +179,8 @@ const screenTool = (name) => screenHelper.toolFile(name, { packaged: app.isPacka
 const screenReq = (ident) => { const r = codeReq(); return r && ident ? `identifier "${ident}" and ${r}` : null }
 async function verifyScreen({ file, pid }) {
   if (!BUNDLED) return true
+  // (Held to the app's own id: read first, never skipped for want of it.)
+  if (IS_MAC && !(await bundleIdReady())) return false
   const req = screenReq(screenHelperId())
   if (!req) return true
   return codesig.holds(file ? SCREEN_APP : String(pid), req, { waits: file ? [20000, 60000] : [8000] })
@@ -897,18 +899,29 @@ ipc.handle('bridge:restart', (e) => {
 const BUNDLE = IS_MAC ? /^(.*?\.app)\//.exec(process.execPath)?.[1] || null : null
 // This app's bundle ID, as macOS files its permissions under (from its own Info.plist).
 // Its bundle id, once a run: in the built Mac app the identifier its running code is signed with
-// (codesign of its own pid), never a file an agent could write before it started; the Info.plist's
-// only where there's no signature to read (from source), and said when the two disagree. What tccutil
-// resets and Bridge AI Screen is checked against stay the app's own.
-let bundleIdIs
-const bundleId = () => {
-  if (bundleIdIs !== undefined) return bundleIdIs
-  const plist = (() => { try { return /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(path.join(BUNDLE, 'Contents', 'Info.plist'), 'utf8'))?.[1] || null } catch { return null } })()
-  const signed = BUNDLED && IS_MAC ? codesig.identifierOf(String(process.pid)) : null
-  if (signed && plist !== signed) desktopLog(`Bridge AI's Info.plist says its bundle id is ${plist || 'nothing'}, but it runs signed as ${signed}: ${signed} is used (the app may have been changed since it was installed; install it again).`)
-  bundleIdIs = signed || plist
-  return bundleIdIs
+// (codesign of its own pid, run off the main thread with a time limit, tried twice), else the id built
+// into this copy (its package.json, in its archive), never the Info.plist alone, which an agent could
+// have written before it started; said when they disagree. From source: Electron's Info.plist. Until
+// it's known (bundleIdReady), bundleId() is null: nothing is reset or trusted by it meanwhile.
+const BUILT_ID = (() => { try { return require('./package.json').build?.appId || null } catch { return null } })()
+const plistId = () => { try { return /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(path.join(BUNDLE, 'Contents', 'Info.plist'), 'utf8'))?.[1] || null } catch { return null } }
+let bundleIdIs = !BUNDLED || !IS_MAC ? (BUNDLE ? plistId() : null) : null
+let bundleIdLooking = null
+const bundleId = () => bundleIdIs
+function bundleIdReady() {
+  if (bundleIdIs || !BUNDLED || !IS_MAC) return Promise.resolve(bundleIdIs)
+  bundleIdLooking ||= (async () => {
+    let signed = null
+    for (let i = 0; i < 2 && !signed; i++) signed = await codesig.identifierOfAsync(String(process.pid), { timeout: 15000 }).catch(() => null)
+    const plist = plistId()
+    bundleIdIs = signed || BUILT_ID
+    if (!signed) desktopLog(`Bridge AI couldn't read its own signature, so it goes by the bundle id built into it (${BUILT_ID || 'none'}), not its Info.plist${plist && plist !== BUILT_ID ? ` (which says ${plist})` : ''}.`)
+    else if (plist !== signed) desktopLog(`Bridge AI's Info.plist says its bundle id is ${plist || 'nothing'}, but it runs signed as ${signed}: ${signed} is used (the app may have been changed since it was installed; install it again).`)
+    return bundleIdIs
+  })()
+  return bundleIdLooking
 }
+bundleIdReady()
 const APP_NAME = BUNDLE ? path.basename(BUNDLE, '.app') : 'Bridge AI'
 const tileLib = require('./tile.js')
 const TILE_STEPS = tileLib.steps(APP_NAME)
@@ -955,8 +968,10 @@ async function showTile(pane) {
   const file = (() => { try { return fs.realpathSync(which) } catch { return which } })()
   // (Bridge AI Screen offered to drag into the list only once its app, where it really is, is checked
   // as built with this app; what it was then is kept, and looked at again as the drag starts.)
-  if (step.screen && ((() => { try { return fs.lstatSync(which).isSymbolicLink() } catch { return true } })() || !(await screenAppChecked({ now: true })))) { desktopLog('The Allow access tile for Bridge AI Screen wasn\'t shown: its app isn\'t the one built with this Bridge AI (its signature doesn\'t match, or it isn\'t where it should be).'); return false }
+  // (What it is on disk taken first, then checked, then taken again: the same both times, or refused;
+  // one that can't be taken is refused too.)
   const seenAs = step.screen ? bundleMark(file) : null
+  if (step.screen && (!seenAs || (() => { try { return fs.lstatSync(which).isSymbolicLink() } catch { return true } })() || !(await screenAppChecked({ now: true })) || bundleMark(file) !== seenAs)) { desktopLog('The Allow access tile for Bridge AI Screen wasn\'t shown: its app isn\'t the one built with this Bridge AI (its signature doesn\'t match, or it isn\'t where it should be, or it changed while it was checked).'); return false }
   closeTile()
   const seq = tileSeq
   const icon = await tileIcon(file)
@@ -979,7 +994,7 @@ async function showTile(pane) {
   w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   w.once('ready-to-show', () => w.showInactive())
   const small = icon.resize({ width: 64, height: 64 })
-  const t = { win: w, pane, file, seenAs, icon: small && !small.isEmpty() ? small : icon }
+  const t = { win: w, pane, file, seenAs, screen: !!step.screen, icon: small && !small.isEmpty() ? small : icon }
   t.timer = setTimeout(closeTile, 5 * 60 * 1000)
   // Gently, only while the tile is up.
   t.poll = setInterval(async () => { if (tile === t && await tileDone(pane) && tile === t) closeTile() }, 2500)
@@ -997,7 +1012,7 @@ function bundleMark(dir) {
     return ['', 'Contents/Info.plist', 'Contents/MacOS/Bridge AI Screen', 'Contents/_CodeSignature/CodeResources'].map((p) => { const x = fs.lstatSync(path.join(dir, p)); return `${x.dev}:${x.ino}:${x.mtimeMs}:${x.ctimeMs}:${x.size}` }).join('|')
   } catch { return null }
 }
-const stillAsChecked = (t) => !t.seenAs || (t.seenAs === bundleMark(t.file) && (() => { try { return fs.realpathSync(SCREEN_APP) === t.file } catch { return false } })())
+const stillAsChecked = (t) => !t.screen || (!!t.seenAs && t.seenAs === bundleMark(t.file) && (() => { try { return fs.realpathSync(SCREEN_APP) === t.file } catch { return false } })())
 ipc.on('bridge:tile-drag', (e) => {
   if (!tile || e.sender !== tile.win.webContents) return
   const step = TILE_STEPS[tile.pane]
@@ -1246,7 +1261,7 @@ function sayHandover(x) {
 const tellHandover = () => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('bridge:screen-handover', handoverNow()) } catch { /* gone */ } } }
 // (helperPath: where Bridge AI Screen is, for when System Settings doesn't list it: only once its app
 // is checked as the one built with this app; helperBad when it isn't.)
-const handoverNow = () => ({ ...handover, trouble: IS_MAC ? bridgeScreen.state().trouble : null, helper: IS_MAC ? bridgeScreen.state() : null, helperPath: IS_MAC && BUNDLED && screenAppIs.ok === true ? SCREEN_APP : null, helperBad: IS_MAC && BUNDLED && screenAppIs.ok === false })
+const handoverNow = () => ({ ...handover, behind: !!appState()?.behind, trouble: IS_MAC ? bridgeScreen.state().trouble : null, helper: IS_MAC ? bridgeScreen.state() : null, helperPath: IS_MAC && BUNDLED && screenAppIs.ok === true ? SCREEN_APP : null, helperBad: IS_MAC && BUNDLED && screenAppIs.ok === false })
 // Whether Bridge AI Screen's app is the one built with this app (its signature: verifyScreen), kept
 // five minutes; now: looked at again first.
 const screenAppIs = { ok: null, at: 0, looking: null }
@@ -1285,6 +1300,7 @@ async function keepOwnGrantsOff({ full = false } = {}) {
     const seenManaged = st?.get('managedSaid')
     if (Array.isArray(seenManaged)) for (const g of seenManaged) ownSeen.managed.add(g)
     if (full && BUNDLED) screenAppChecked().catch(() => {})
+    await inTime(bundleIdReady(), 35_000)
     const grace = Date.now() - APP_STARTED < GRACE_MS
     const r = await ownGrants.check({
       id: bundleId(),
@@ -1390,10 +1406,12 @@ ipc.handle('bridge:screen-handover-ask', async (e, kind) => {
 // (the server's someone-here, as every widening there), and never from anything but the app's own
 // window. again: try again (the suspects forgotten; resets go on). clear: undo keep. Narrowing never
 // waits.
+const keepCooldown = { until: 0 } // (Touch ID or the password not given: Keep waits a while: owngrants.choose)
 ipc.handle('bridge:screen-tied', async (e, kind, choice) => {
-  if (!fromApp(e) || !IS_MAC || typeof kind !== 'string' || typeof choice !== 'string') return { ok: false }
+  const kinds = Array.isArray(kind) ? kind : [kind]
+  if (!fromApp(e) || !IS_MAC || !kinds.length || kinds.length > 3 || !kinds.every((k) => typeof k === 'string') || typeof choice !== 'string') return { ok: false }
   const r = await ownGrants.choose({
-    kind, choice, state: appState(), ask: handover.ask || [],
+    kind: kinds, choice, state: appState(), ask: handover.ask || [], cooldown: keepCooldown,
     // (The answer from the server this app started and proved, never whatever is at its port.)
     proven: () => !!serverProven(),
     // Bridge AI's own Accessibility and posting keys, read now (a new process too): with either on, or
@@ -1410,10 +1428,11 @@ ipc.handle('bridge:screen-tied', async (e, kind, choice) => {
     authenticate: (reason) => bridgeScreen.auth(reason).catch(() => ({ ok: false })),
   })
   if (r.ok) {
-    const name = ownGrants.GROUPS[kind].name
+    const name = kinds.map((k) => ownGrants.GROUPS[k].name).join(', ')
     desktopLog(choice === 'keep' ? `${name}: kept on for Bridge AI itself, as chosen at this computer with Touch ID or the login password (agents can use it).` : choice === 'clear' ? `${name}: no longer kept on for Bridge AI itself (chosen at this computer): it's taken off again once Bridge AI Screen has it.` : `${name}: trying again (chosen at this computer): Bridge AI takes its own off once Bridge AI Screen has it.`)
     setTimeout(() => keepOwnGrantsOff({ full: true }), 300)
-  } else if (r.why) desktopLog(`Keep on Bridge AI (${String(kind).slice(0, 20)}, ${String(choice).slice(0, 10)}) not done: ${r.why}`)
+  } else if (r.why) desktopLog(`Keep on Bridge AI (${kinds.join(',').slice(0, 40)}, ${String(choice).slice(0, 10)}) not done: ${r.why}`)
+  tellHandover()
   return r
 })
 // Diagnose Bridge AI Screen (Settings › Permissions › Show Details): who macOS counts as responsible
@@ -1502,7 +1521,7 @@ ipc.handle('bridge:media-ask', async (e, kind) => {
 // Settings and still block the mic.
 ipc.handle('bridge:media-reset', async (e, kind) => {
   if (!fromApp(e) || kind !== 'microphone' || !IS_MAC) return null
-  const id = bundleId()
+  const id = await bundleIdReady()
   if (id) await new Promise((resolve) => execFile('/usr/bin/tccutil', ['reset', 'Microphone', id], { timeout: 10000 }, () => resolve()))
   await systemPreferences.askForMediaAccess('microphone').catch(() => false)
   reportPerms()

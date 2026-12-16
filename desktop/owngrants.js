@@ -327,36 +327,46 @@ function ownAccess({ file, verify = null, spawn = require('node:child_process').
   })
 }
 
-// The person's answer to "Keep it on Bridge AI?" (main.js bridge:screen-tied), and its undoing. keep:
-// Bridge AI leaves it on for itself, where agents could use it, so it's taken only from someone at
-// this computer: never before the server is proven (proven), never while Bridge AI's own Accessibility
-// or posting keys reads on or can't be read (accessibility(): true, false or null; with it, a program
-// an agent runs could press Keep), only when the server says no agent holds the screen with nobody at
-// it (someoneHere()), and only with Touch ID or the login password, asked by Bridge AI Screen
-// (authenticate(reason): LocalAuthentication; none to ask with, refused). again: the suspects
-// forgotten, resets go on. clear: keep undone. Each is saved in both of the app's copies of its state
-// (state.saveBoth, retried) and said done only then. { ok } or { ok: false, why }.
-async function choose({ kind, choice, state, ask = [], proven = () => false, accessibility = async () => null, someoneHere = async () => ({ ok: false }), authenticate = async () => ({ ok: false }), now = Date.now }) {
-  if (!GROUPS[kind] || !['keep', 'again', 'clear'].includes(choice)) return { ok: false, why: 'That isn\'t a choice here.' }
+// The person's answer to "Keep it on Bridge AI?" (main.js bridge:screen-tied), and its undoing, for
+// one or several groups at once (kind: a group, or a list: one Touch ID for the whole choice). keep:
+// Bridge AI leaves them on for itself, where agents could use them, so it's taken only from someone
+// at this computer: never before the server is proven (proven), never while Bridge AI's own
+// Accessibility or posting keys reads on or can't be read (accessibility(): true, false or null; with
+// it, a program an agent runs could press Keep), only when the server says no agent holds the screen
+// with nobody at it (someoneHere()), and only with Touch ID or the login password, asked by Bridge AI
+// Screen (authenticate(reason): LocalAuthentication; none to ask with, refused). One not given puts
+// Keep off for a while (cooldown: { until }, kept by the caller; 30 seconds, said). again: the
+// suspects forgotten, resets go on. clear: keep undone. Each is saved in both of the app's copies of
+// its state (state.saveBoth) and said done only then; a Keep that isn't saved in both is taken back
+// (undo), a Clear stays and is tried again (state.behind). { ok } or { ok: false, why }.
+const COOLDOWN = 30_000
+async function choose({ kind, choice, state, ask = [], proven = () => false, accessibility = async () => null, someoneHere = async () => ({ ok: false }), authenticate = async () => ({ ok: false }), cooldown = { until: 0 }, now = Date.now }) {
+  const kinds = [...new Set((Array.isArray(kind) ? kind : [kind]).map(String))]
+  if (!kinds.length || kinds.length > 3 || !kinds.every((k) => GROUPS[k]) || !['keep', 'again', 'clear'].includes(choice)) return { ok: false, why: 'That isn\'t a choice here.' }
   if (!state || state.damaged || !state.trusted || typeof state.saveBoth !== 'function') return { ok: false, why: 'Bridge AI\'s own state can\'t be checked with Bridge AI Screen now, so this can\'t be saved. Try again in a moment.' }
   const objOf = (k) => { const v = state.get(k); return v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {} }
   const tied = objOf('tied')
   const sus = objOf('suspects')
-  const name = GROUPS[kind].name
+  const names = list(kinds.map((k) => GROUPS[k].name))
   if (choice === 'keep') {
-    if (!ask.includes(kind)) return { ok: false, why: 'There\'s nothing to keep now.' }
+    if (!kinds.every((k) => ask.includes(k))) return { ok: false, why: 'There\'s nothing to keep now.' }
+    const wait = Math.ceil(((Number(cooldown?.until) || 0) - now()) / 1000)
+    if (wait > 0) return { ok: false, why: `Touch ID or your password wasn't given just now, so Keep waits a moment: try again in ${wait} second${wait === 1 ? '' : 's'}.` }
     if (!proven()) return { ok: false, why: 'Bridge AI hasn\'t checked its own server yet, so this can\'t be kept now. Try again in a moment.' }
     const acc = await Promise.resolve(accessibility()).catch(() => null)
     if (acc !== false) return { ok: false, why: acc === true ? 'Accessibility is on for Bridge AI itself, so a program an agent runs could press this for you. Turn Accessibility off for Bridge AI in System Settings first (Bridge AI Screen keeps its own), then choose again.' : 'Bridge AI couldn\'t read whether Accessibility is on for itself, so this can\'t be kept now. Try again in a moment.' }
     const here = await Promise.resolve(someoneHere()).catch(() => null)
     if (!here?.ok) return { ok: false, why: here?.why || 'Bridge AI couldn\'t check that someone is at this computer. Try again in a moment.' }
-    const a = await Promise.resolve(authenticate(`keep ${name} on for Bridge AI itself, where agents you run could use it`)).catch(() => null)
-    if (!a?.ok) return { ok: false, why: a?.why || `Touch ID or your password is needed to keep ${name} on Bridge AI.` }
-    tied[kind] = now()
-  } else if (choice === 'clear') delete tied[kind]
-  delete sus[kind]
-  const saved = await Promise.resolve(state.saveBoth({ tied, suspects: sus })).catch(() => false)
-  if (!saved) return { ok: false, why: choice === 'keep' ? 'It couldn\'t be saved with Bridge AI Screen too, so it isn\'t kept. Try again in a moment.' : 'It couldn\'t be saved with Bridge AI Screen too, so it may come back. Try again in a moment.' }
+    const a = await Promise.resolve(authenticate(`keep ${names} on for Bridge AI itself, where agents you run could use ${kinds.length > 1 ? 'them' : 'it'}`)).catch(() => null)
+    if (!a?.ok) {
+      if (cooldown && typeof cooldown === 'object') cooldown.until = now() + COOLDOWN
+      return { ok: false, why: `${a?.why || `Touch ID or your password is needed to keep ${names} on Bridge AI.`} Keep can be tried again in 30 seconds.` }
+    }
+    for (const k of kinds) tied[k] = now()
+  } else if (choice === 'clear') for (const k of kinds) delete tied[k]
+  for (const k of kinds) delete sus[k]
+  const saved = await Promise.resolve(state.saveBoth({ tied, suspects: sus }, { undo: choice === 'keep' })).catch(() => false)
+  if (!saved) return { ok: false, why: choice === 'keep' ? 'It couldn\'t be saved with Bridge AI Screen too, so it isn\'t kept. Try again in a moment.' : 'It couldn\'t be saved with Bridge AI Screen too yet, so it may come back. Bridge AI keeps trying, and says so here until it\'s saved.' }
   return { ok: true }
 }
 

@@ -79,10 +79,17 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
     if (ok && (keptN == null || n > keptN)) keptN = n
     return ok && keptN >= v.n
   }
+  // (behind: a narrowing, Clear or Try Again, not yet in Bridge AI Screen's copy: tried again for the
+  // rest of the run, every few seconds, until it is; said meanwhile: main.js.)
+  let behind = false
   const saveKept = (tries = 6) => {
     clearTimeout(retry)
     if (!keeper || !trusted) return Promise.resolve(false)
-    return keepNow().then((ok) => { if (!ok && tries > 1) { retry = setTimeout(() => saveKept(tries - 1), retryMs); retry.unref?.() } return ok })
+    return keepNow().then((ok) => {
+      if (ok) behind = false
+      else if (behind || tries > 1) { retry = setTimeout(() => saveKept(behind ? tries : tries - 1), retryMs); retry.unref?.() }
+      return ok
+    })
   }
   const save = () => { v.n = (Number(v.n) || 0) + 1; const ok = saveFile(); saveKept(); return ok }
   const breakDown = () => {
@@ -91,12 +98,17 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
     save()
   }
   let why = null
+  let checking = null
   return {
     get: (k) => v[k],
     set(k, x) { if (x === undefined) delete v[k]; else v[k] = x; return save() },
     // Set and saved in both copies (the file, and Bridge AI Screen's, tried again a few times): true
-    // only once both have it.
-    async saveBoth(changes, { tries = 3, gap = 1000 } = {}) {
+    // only once both have it. undo: when Bridge AI Screen's copy doesn't take it (a widening: Keep),
+    // what was there before is put back, in memory and the file, so "not kept" is so. Otherwise (a
+    // narrowing: Clear, Try Again) it stays, and Bridge AI Screen's copy is tried again for the rest
+    // of the run until it has it (behind).
+    async saveBoth(changes, { tries = 3, gap = 1000, undo = false } = {}) {
+      const was = Object.fromEntries(Object.keys(changes || {}).map((k) => [k, v[k]]))
       for (const [k, x] of Object.entries(changes || {})) { if (x === undefined) delete v[k]; else v[k] = x }
       v.n = (Number(v.n) || 0) + 1
       const fileOk = saveFile()
@@ -105,9 +117,17 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
         if (await keepNow()) return fileOk
         if (i < tries - 1) await new Promise((r) => setTimeout(r, gap))
       }
+      if (undo) {
+        for (const [k, x] of Object.entries(was)) { if (x === undefined) delete v[k]; else v[k] = x }
+        save()
+        return false
+      }
+      behind = true
       saveKept()
       return false
     },
+    // A Clear or Try Again not yet in Bridge AI Screen's copy (it may come back until it is).
+    get behind() { return behind },
     // Why it was taken as damaged, for the app's log.
     get why() { return why },
     get damaged() { return damaged },
@@ -115,7 +135,12 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
     get kept() { return can },
     // Checked with Bridge AI Screen's copy (keeper: { kept, keep }): 'ok', 'damaged', or 'unknown'
     // when Bridge AI Screen can't be asked now.
-    async confirm(k) {
+    confirm(k) {
+      // (One check at a time: a second asked while one runs gets that one's answer.)
+      checking ||= this.confirmNow(k).finally(() => { checking = null })
+      return checking
+    },
+    async confirmNow(k) {
       keeper = k
       const r = await Promise.resolve(k.kept()).catch(() => null)
       if (!r) return trusted ? 'ok' : 'unknown'
@@ -133,13 +158,12 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
       const kn = Number(K.n) || 0, vn = Number(v.n) || 0
       const newer = kn >= vn || damaged ? K : v
       // Kept on Bridge AI (tied, the person's choice) only where both copies have it, so Clear holds
-      // once either has it; an older copy bringing one back that the newer had cleared was put back
-      // by something: taken as damaged, and said.
+      // once either has it. The file older than Bridge AI Screen's copy and bringing back one that
+      // copy had cleared was put back by something: taken as damaged, and said. (Bridge AI Screen's
+      // copy older, a Clear that reached only the file, is just that: it's cleared in both.)
       const tiedK = K.tied && typeof K.tied === 'object' ? K.tied : {}
       const tiedV = !damaged && v.tied && typeof v.tied === 'object' ? v.tied : {}
-      const older = kn >= vn ? tiedV : tiedK
-      const newerTied = kn >= vn ? tiedK : tiedV
-      if (!damaged && kn !== vn && Object.keys(older).some((g) => older[g] && !newerTied[g])) { why = 'an older copy of it was put back, bringing back a permission kept on Bridge AI that had been cleared'; breakDown(); return 'damaged' }
+      if (!damaged && vn < kn && Object.keys(tiedV).some((g) => tiedV[g] && !tiedK[g])) { why = 'an older copy of it was put back, bringing back a permission kept on Bridge AI that had been cleared'; breakDown(); return 'damaged' }
       const tiedBoth = Object.fromEntries(Object.keys(tiedK).filter((g) => tiedK[g] && tiedV[g]).map((g) => [g, Math.max(Number(tiedK[g]) || 0, Number(tiedV[g]) || 0)]))
       const was = JSON.stringify(v)
       const mine = damaged ? {} : v

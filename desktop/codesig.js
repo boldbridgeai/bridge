@@ -24,6 +24,11 @@ function identifierOf(pid, { platform = process.platform } = {}) {
   const d = spawnSync(CODESIGN, ['-d', '-vv', String(pid)], { encoding: 'utf8', timeout: 15000 })
   return /^Identifier=([A-Za-z0-9.-]{1,200})$/m.exec(`${d.stdout || ''}\n${d.stderr || ''}`)?.[1] || null
 }
+// The same, without holding up the caller: run in the background, given up after timeout (null).
+function identifierOfAsync(pid, { platform = process.platform, timeout = 15000, run = execFile } = {}) {
+  if (platform !== 'darwin' || !pid) return Promise.resolve(null)
+  return new Promise((resolve) => run(CODESIGN, ['-d', '-vv', String(pid)], { encoding: 'utf8', timeout }, (err, out, errOut) => resolve(err && err.killed ? null : /^Identifier=([A-Za-z0-9.-]{1,200})$/m.exec(`${out || ''}\n${errOut || ''}`)?.[1] || null)))
+}
 // One check of file against req (codesign --verify --strict): 'ok'; 'bad' when codesign says so (its
 // exit status 1, the signature doesn't hold, or 3, it isn't signed to req); 'unsure' for anything else
 // (no answer in time, codesign killed or not started), which says nothing about the file. Right after
@@ -50,4 +55,4 @@ async function failing(files, req, n = 8, opts = {}) {
   return bad
 }
 
-module.exports = { requirementOf, identifierOf, holds, failing }
+module.exports = { requirementOf, identifierOf, identifierOfAsync, holds, failing }

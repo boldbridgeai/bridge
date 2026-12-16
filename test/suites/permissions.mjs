@@ -406,6 +406,10 @@ try {
     ok(!!(await until(async () => /Screen Recording stays on for Bridge AI, as you chose/.test(await card.innerText()) && /Agents you run could use it too/.test(await card.innerText()), 4000, 100)) && (await card.getAttribute('data-tied')) === 'screen', 'kept on Bridge AI as chosen: said, with agents could use it', await card.innerText().catch(() => ''))
     await card.locator('button', { hasText: 'Clear Bridge AI\'s Entry Again' }).click()
     ok(!!(await until(async () => (await calls(d.p)).includes('tied:screen:clear'), 4000, 100)), 'Clear Bridge AI\'s Entry Again undoes it')
+    // A Clear not saved with Bridge AI Screen yet: said until it is (it may come back).
+    await d.p.evaluate(() => window.__perm.tell({ behind: true }))
+    ok(!!(await until(async () => /What you cleared isn't saved with Bridge AI Screen yet, so it may come back\. Bridge AI keeps trying\./.test(await card.innerText()), 4000, 100)), 'a Clear not yet saved with Bridge AI Screen: said on the card until it is', await card.innerText().catch(() => ''))
+    await d.p.evaluate(() => window.__perm.tell({ behind: false }))
     // H1: Bridge AI Screen not answering (after the app's first moments): said plainly, with what's
     // taken off meanwhile and Try Again; never the quiet line.
     await d.p.evaluate(() => window.__perm.tell({ tied: [], instead: [], down: true }))

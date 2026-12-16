@@ -59,6 +59,7 @@ function Handover() {
   const tied = kindsIn(h?.tied)
   const ask = kindsIn(h?.ask).filter((k) => !tied.includes(k))
   const down = !!h?.down
+  const behind = !!h?.behind
   const where = typeof h?.helperPath === 'string' && h.helperPath ? h.helperPath : null
   const trouble = h?.trouble && typeof h.trouble.said === 'string' ? h.trouble : null
   const guide = h?.guide && HANDED[h.guide.at] ? h.guide : null
@@ -84,8 +85,9 @@ function Handover() {
       </>}
     </>
   )
-  const choose = (kinds, choice) => { setChoice({ busy: true }); Promise.all(kinds.map((k) => Promise.resolve(app.screenTied?.(k, choice)).catch(() => null))).then((rs) => { const bad = rs.find((r) => !r?.ok); setChoice(bad ? { why: bad?.why || t('That didn\'t go through. Try again in a moment.') } : null) }) }
-  const quiet = !pending.length && !lost.length && !instead.length && !managed.length && !tied.length && !ask.length && !down && !trouble
+  // (One choice for all of them at once: one Touch ID or password for the whole of it.)
+  const choose = (kinds, choice) => { setChoice({ busy: true }); Promise.resolve(app.screenTied?.(kinds, choice)).catch(() => null).then((r) => setChoice(r?.ok ? null : { why: r?.why || t('That didn\'t go through. Try again in a moment.') })) }
+  const quiet = !pending.length && !lost.length && !instead.length && !managed.length && !tied.length && !ask.length && !down && !behind && !trouble
   const asking = pending.length > 0 || instead.length > 0 || lost.length > 0
   if (quiet) {
     return (
@@ -131,6 +133,7 @@ function Handover() {
         <b>{t('Turn {what} back on for Bridge AI Screen', { what: named(lostOnly) })}</b>
         <p>{t('Allow Bridge AI Screen again so meeting capture, dictation and Remote Screen can use {what}.', { what: named(lostOnly) })}</p>
       </>}
+      {behind && <p className="muted small perm-handover-behind">{t('What you cleared isn\'t saved with Bridge AI Screen yet, so it may come back. Bridge AI keeps trying.')}</p>}
       {tied.length > 0 && <div className="perm-handover-ask">
         <b>{t('{what} stays on for Bridge AI, as you chose', { what: named(tied) })}</b>
         <p>{t('Agents you run could use it too. Clear Bridge AI\'s Entry Again to have Bridge AI take it off itself once Bridge AI Screen has it.')}</p>
