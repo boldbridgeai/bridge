@@ -54,6 +54,9 @@ process.stdin.on('data', (d) => {
     const ch = Number(m.ch)
     if (m.t === 'ping') say({ t: 'pong', n: m.n ?? null })
     else if (m.t === 'probe') say({ t: 'probe', ...probe() })
+    // Touch ID or the login password, made up: BRIDGESCREEN_STANDIN_AUTH=yes, none (nothing to ask
+    // with); anything else, declined. (Asked of in BRIDGESCREEN_LOG, as the rest.)
+    else if (m.t === 'auth') { const a = process.env.BRIDGESCREEN_STANDIN_AUTH; say({ t: 'authed', ok: a === 'yes', why: a === 'yes' ? null : a === 'none' ? 'unavailable' : 'declined' }) }
     else if (m.t === 'diag') say({ t: 'diag', ...me(), status: four(on()), probe: probe(), errors: [], version: 'stand-in' })
     // The app's kept state: BRIDGESCREEN_TEST_KEPT (a file), as the real one's test build.
     else if (m.t === 'kept') { let v = null; try { v = fs.readFileSync(process.env.BRIDGESCREEN_TEST_KEPT, 'utf8') } catch { /* none kept */ } say({ t: 'kept', v }) } else if (m.t === 'keep') { let ok = false; try { if (typeof m.v === 'string' && m.v.length <= 8192) { fs.writeFileSync(process.env.BRIDGESCREEN_TEST_KEPT, m.v); ok = true } } catch { /* not kept */ } say({ t: 'stored', ok }) }
