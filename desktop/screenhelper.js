@@ -17,7 +17,8 @@
 // Bridge AI itself (every version before this one asked as Bridge AI) keeps using that, so nothing
 // stops working before someone has allowed Bridge AI Screen: a tool that needs it is run by the app
 // itself then (route: 'own'). Once Bridge AI Screen holds it, Bridge AI's own is taken off and the tool
-// is always Bridge AI Screen's.
+// is Bridge AI Screen's; one turned on for Bridge AI again while Bridge AI Screen answers without it
+// (instead) is the app's own again meanwhile (main.js ownUsable), so what you turned on keeps working.
 //
 // create({ bin, spawn, platform, own, toolFile }): bin() is the helper's executable (inside its app),
 // or null where there's none (another system, a build without Xcode's tools). own() says what macOS
@@ -248,8 +249,11 @@ function wrapOwn(c, p) {
 // One that isn't is never used, and is stopped (unsigned). onTrouble(state): Bridge AI Screen stopped
 // by something other than this app, or not started (each time; state().trouble says how often lately
 // and what, latest first). quiet(why): a reason that isn't trouble here (main.js: none in the build
-// while nothing's been handed to it; a second copy).
-function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null } = {}) {
+// while nothing's been handed to it; a second copy; the app closing). settleMs: how long a stop
+// ('stopped', 'crashed') waits before it's weighed, so a signal that reached Bridge AI Screen first
+// (an update's installer stops both, the computer shutting down) isn't taken for trouble once the
+// app has heard it's closing too.
+function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null, settleMs = 0 } = {}) {
   let proc = null
   let stops = [] // when something other than this app stopped it, or it couldn't start (the last ten minutes)
   let trouble = null
@@ -394,7 +398,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     statusSaid = { at: 0, v: null } // (another one's answers are its own)
     p.onReady?.(false)
     info = { ready: false, pid: null, how: null, error: error || info.error }
-    if (!asked) troubled(info.error || 'stopped')
+    const why = info.error || 'stopped'
+    if (!asked && settleMs > 0 && ['stopped', 'crashed'].includes(why)) { const t = setTimeout(() => troubled(why), settleMs); t.unref?.() } else if (!asked) troubled(why)
     for (const c of children.values()) c.end(null, 'SIGHUP')
     children.clear()
     for (const key of [...waits.keys()]) settle(key, null)

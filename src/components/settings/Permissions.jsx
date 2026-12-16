@@ -18,9 +18,12 @@ const ORDER = Object.keys(KINDS)
 // itself still has Screen Recording, Accessibility or Input Monitoring that Bridge AI Screen hasn't,
 // Allow Bridge AI Screen, one step that goes through each in turn (macOS's own question, then System
 // Settings at it; on to the next by itself once it's on), and how long that's been waiting once it's a
-// day; one turned on for Bridge AI instead, said plainly, with the same button; one handed over that
-// Bridge AI Screen no longer has, Allow again; something stopping Bridge AI Screen, said, with Try
-// Again; one a profile on this Mac keeps on Bridge AI, said. Show Details, always there: what happened
+// day; one turned on for Bridge AI instead, said plainly (it keeps working, and agents could use it
+// too), with the same button; one handed over that Bridge AI Screen no longer has, Allow again; one
+// whose reset reached Bridge AI Screen too on this Mac (tied), said, with how to turn Bridge AI's off by
+// hand; and, while asking, how to add Bridge AI Screen with + in System Settings when it isn't listed
+// (⌘⇧G to its place). Something stopping Bridge AI Screen, said, with Try Again; one a profile on this
+// Mac keeps on Bridge AI, said. Show Details, always there: what happened
 // lately, and Diagnose Bridge AI Screen (who macOS counts as responsible for it, what it and a new
 // process of it may do: desktop/main.js diagnoseScreen, in logs/desktop.log too).
 const HANDED = { screen: 'Screen Recording', accessibility: 'Accessibility', listen: 'Input Monitoring' }
@@ -45,6 +48,8 @@ function Handover() {
   const taken = kindsIn(h?.taken).filter((k) => instead.includes(k))
   const lost = kindsIn(h?.lost).filter((k) => !pending.includes(k) && !instead.includes(k))
   const managed = kindsIn(h?.managed)
+  const tied = kindsIn(h?.tied)
+  const where = typeof h?.helperPath === 'string' && h.helperPath ? h.helperPath : null
   const trouble = h?.trouble && typeof h.trouble.said === 'string' ? h.trouble : null
   const guide = h?.guide && HANDED[h.guide.at] ? h.guide : null
   const history = Array.isArray(trouble?.history) ? trouble.history : []
@@ -69,7 +74,8 @@ function Handover() {
       </>}
     </>
   )
-  const quiet = !pending.length && !lost.length && !instead.length && !managed.length && !trouble
+  const copyPlace = () => { try { Promise.resolve(navigator.clipboard?.writeText(where)).catch(() => {}) } catch { /* not here */ } }
+  const quiet = !pending.length && !lost.length && !instead.length && !managed.length && !tied.length && !trouble
   const asking = pending.length > 0 || instead.length > 0 || lost.length > 0
   if (quiet) {
     return (
@@ -80,7 +86,7 @@ function Handover() {
     )
   }
   return (
-    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={taken.join(',')} data-trouble={trouble ? trouble.why : ''} data-guide={guide ? guide.at : ''}>
+    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={taken.join(',')} data-tied={tied.join(',')} data-trouble={trouble ? trouble.why : ''} data-guide={guide ? guide.at : ''}>
       {trouble && <>
         <b>{trouble.n > 1 ? t('Bridge AI Screen keeps stopping') : t('Bridge AI Screen stopped')}</b>
         <p>{trouble.said} {t('Meeting capture, dictation paste and Remote Screen need it.')}</p>
@@ -97,15 +103,21 @@ function Handover() {
         </>
         : <>
           <b>{t('Turn on Bridge AI Screen instead')}</b>
-          <p>{t('{what} is turned on for Bridge AI rather than Bridge AI Screen. Allow Bridge AI Screen so meeting capture, dictation and Remote Screen run through it; Bridge AI will clean up its old entry automatically.', { what: named(instead) })}</p>
+          <p>{t('{what} is on for Bridge AI, so meeting capture, dictation and Remote Screen keep working with it for now, and agents you run could use it too. Allow Bridge AI Screen to move it over; Bridge AI clears its own entry once Bridge AI Screen has it.', { what: named(instead) })}</p>
         </>)}
       {lost.length > 0 && <>
         <b>{t('Turn {what} back on for Bridge AI Screen', { what: named(lost) })}</b>
         <p>{t('Allow Bridge AI Screen again so meeting capture, dictation and Remote Screen can use {what}.', { what: named(lost) })}</p>
       </>}
+      {tied.length > 0 && <>
+        <b>{t('{what} is on for Bridge AI too', { what: named(tied) })}</b>
+        <p>{t("On this Mac, clearing Bridge AI's own entry also turned it off for Bridge AI Screen, so Bridge AI leaves it alone. Agents you run could use it. If you'd rather they couldn't, turn Bridge AI off under {what} in System Settings and leave Bridge AI Screen on.", { what: named(tied) })}</p>
+      </>}
       {asking && (guide
         ? <p className="muted">{t("Now: {what}. Turn on the Bridge AI Screen switch in System Settings — this continues automatically once it's on.", { what: t(HANDED[guide.at]) })}</p>
         : <p className="muted">{t('Quick setup for {what}.', { what: named([...pending, ...instead, ...lost]) })}</p>)}
+      {pending.length > 0 && <p className="muted small">{t('Until then Bridge AI keeps using its own permission, which agents you run could use too.')}</p>}
+      {asking && where && <p className="muted small perm-handover-add">{t('Bridge AI Screen not in the list? Click + under the list, press ⌘⇧G, paste {place}, and click Open.', { place: where })} <button type="button" className="btn small" onClick={copyPlace}>{t('Copy')}</button></p>}
       {managed.length > 0 && <p>{t("This Mac's management profile allows {what} for Bridge AI. Ask your administrator to allow Bridge AI Screen instead.", { what: named(managed) })}</p>}
       {more(asking ? allow(guide ? t('Open System Settings Again') : undefined) : null)}
     </div>
