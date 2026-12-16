@@ -154,7 +154,7 @@ try {
       ok(/^Set Up Computer Use$/.test(await p.locator('.sp-setup-head').innerText().catch(() => '')) && await p.locator('.sp-input').isVisible(), `${mode}: headed Set Up Computer Use, over the task box`)
       ok(!/Screen Pilot/i.test(await p.locator('body').innerText()), `${mode}: one name, Computer Use: Screen Pilot nowhere a person sees`)
       ok(new RegExp(`^0 of ${MISSING.length} ready$`).test(await p.locator('.sp-setup-count').innerText().catch(() => '')), `${mode}: how many are ready`, await p.locator('.sp-setup-count').innerText().catch(() => ''))
-      const states = await p.evaluate(() => [...document.querySelectorAll('.sp-setup-item')].map((e) => (e.classList.contains('is-next') ? 'next' : e.classList.contains('done') ? 'done' : 'later')))
+      const states = await p.evaluate(() => [...document.querySelectorAll('.sp-setup-item')].map((e) => (e.classList.contains('s-next') ? 'next' : e.classList.contains('done') ? 'done' : 'later')))
       ok(states[0] === 'next' && states.slice(1).every((x) => x === 'later'), `${mode}: the first one left is Next, the rest Not yet`, states)
       if (mode === 'light') {
         const by = Object.fromEntries(list.map((x) => [x.id, x]))
@@ -230,7 +230,7 @@ try {
       await shot(p, `${tag}computer-use-setup-missing`)
       fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
       ok(!!(await ticked(p, 'screen')), 'turned on in System Settings: ticked by itself')
-      ok(await p.locator('.sp-setup-item[data-item="access"]').evaluate((e) => e.classList.contains('is-next')) && /^1 of 3 ready$/.test(await p.locator('.sp-setup-count').innerText()), 'Accessibility is Next now, 1 of 3 ready')
+      ok(await p.locator('.sp-setup-item[data-item="access"]').evaluate((e) => e.classList.contains('s-next')) && /^1 of 3 ready$/.test(await p.locator('.sp-setup-count').innerText()), 'Accessibility is Next now, 1 of 3 ready')
       await p.locator('.sp-setup-item[data-item="access"] button', { hasText: 'Open System Settings' }).click()
       ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen,ask:accessibility,open:accessibility', 5000, 100)), 'Accessibility: asked, then System Settings at Accessibility', await p.evaluate(() => window.__perm))
       fs.rmSync(`${inputs}.noax`, { force: true })

@@ -123,9 +123,9 @@ export default function ComputerUseSetup({ items, here, name, mine, place = null
       why = x.done ? t('Yours that can: {list}.', { list: seeing }) : t('So it can read what\'s on the screen. None of your models can yet: add one from Anthropic, OpenAI or Google, say, in {place}.', { place: where('providers') })
       if (!x.done && here) act = button(x, t('Add One'), providers)
     }
-    const state = x.done ? 'is-done' : x.id === next ? 'is-next' : 'is-later'
+    const state = x.done ? 'done' : x.id === next ? 'next' : 'later'
     return (
-      <li key={x.id} className={`sp-setup-item ${state}${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'} data-wrong={x.wrong ? '1' : undefined}>
+      <li key={x.id} className={`sp-setup-item s-${state}${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'} data-wrong={x.wrong ? '1' : undefined}>
         <span className="sp-tick" role="img" aria-label={x.done ? t('Done') : t('Not yet')}>{x.done && <Icon name="check" size={11} />}</span>
         <div className="sp-setup-body">
           <span className="sp-setup-line">

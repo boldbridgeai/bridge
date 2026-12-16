@@ -400,10 +400,10 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { phone: true })
     await ready(p)
-    await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return s.items.length === 4 }, 10000, 300)
+    await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return s.items.length === 5 }, 10000, 300)
     await openMore(p)
     const s = await sheet(p)
-    ok(s.items.map((x) => x.id).join() === 'studio,devices,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
+    ok(s.items.map((x) => x.id).join() === 'computer-use,studio,devices,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
     await shot(p, `${tag}phone-tabs-more-fewer`)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
