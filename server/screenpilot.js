@@ -199,7 +199,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
         if (late()) return capped()
         // (The person dictating to it: it waits for what they say before its next step.)
-        for (const until = Date.now() + APPROVE_MS; s.listening && Date.now() < until && !s.abort.signal.aborted;) await sleep(150)
+        for (const until = performance.now() + APPROVE_MS; s.listening && performance.now() < until && !s.abort.signal.aborted;) await sleep(150)
         s.turn += 1
         setState(s, 'thinking')
         let lines
@@ -238,8 +238,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         // Someone at the computer: it waits until they've stopped, then looks again.
         if (batch.paused != null) {
           setState(s, 'paused')
-          const until = Date.now() + QUIET_WAIT_MS
-          while (Date.now() < until && !s.abort.signal.aborted) {
+          const until = performance.now() + QUIET_WAIT_MS
+          while (performance.now() < until && !s.abort.signal.aborted) {
             const st = remote.agentState?.(s.sid) || { live: true, paused: 0 }
             if (!st.live) return finish(s, 'stopped', { stopReason: 'ended' })
             if (!st.paused) break

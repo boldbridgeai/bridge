@@ -682,6 +682,8 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //                                             "identifier":"…"} (title "" when it has none), within a
 //                                             quarter of a second, the deadline checked before each
 //                                             Accessibility call: out of time, "timeout":true
+//     {"t":"chars","id":n}                    what each key types in the keyboard layout in use:
+//                                             {"axid":n,"chars":{"<key code>":[plain, with shift]}}
 //     {"t":"focus","id":n}                    the focused control: {"axid":n,"focus":{role, subrole,
 //                                             identifier, description, title, value (up to 4000
 //                                             characters, none for a secure field), sel: [start,
@@ -873,26 +875,35 @@ func control() -> Never {
   }
   // The character a key types in the keyboard layout in use (no modifiers): ⌘ with the key that
   // types "v" is paste, wherever that key is.
-  func charOf(_ code: Int) -> String {
-    guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(), let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return code == 9 ? "v" : "" }
+  func charOf(_ code: Int, shift: Bool = false) -> String {
+    guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(), let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return code == 9 ? (shift ? "V" : "v") : "" }
     let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
     var dead: UInt32 = 0
     var chars = [UniChar](repeating: 0, count: 4)
     var n = 0
     let ok = data.withUnsafeBytes { (p: UnsafeRawBufferPointer) -> Bool in
       guard let layout = p.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return false }
-      return UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &n, &chars) == noErr
+      return UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDown), shift ? 2 : 0, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &n, &chars) == noErr
     }
-    return ok && n > 0 ? String(utf16CodeUnits: chars, count: n).lowercased() : ""
+    return ok && n > 0 ? String(utf16CodeUnits: chars, count: n) : ""
   }
   // (The keys that type "v", worked out on the main queue, where the keyboard layout may be read, as
   // it starts and each time the layout changes.)
+  // And what each key types, unshifted and with shift, for an agent's key that types a character:
+  // the server checks it as typing ({"t":"chars"}).
   var vKeys = Set<Int>([9])
+  var keyChars: [String: [String]] = [:]
   let vLock = NSLock()
   func refreshV() {
     var keys = Set<Int>()
-    for code in 0..<128 where charOf(code) == "v" { keys.insert(code) }
-    vLock.lock(); vKeys = keys.isEmpty ? [9] : keys; vLock.unlock()
+    var table: [String: [String]] = [:]
+    for code in 0..<128 {
+      let plain = charOf(code)
+      if plain.lowercased() == "v" { keys.insert(code) }
+      let shifted = charOf(code, shift: true)
+      if plain.count == 1 || shifted.count == 1 { table[String(code)] = [plain, shifted] }
+    }
+    vLock.lock(); vKeys = keys.isEmpty ? [9] : keys; keyChars = table; vLock.unlock()
   }
   DispatchQueue.main.async { refreshV() }
   let layoutWatch = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in refreshV() }
@@ -909,6 +920,12 @@ func control() -> Never {
       return
     }
     switch t {
+    case "chars":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      vLock.lock(); let table = keyChars; vLock.unlock()
+      let body = JSONSerialization.isValidJSONObject(["axid": id, "chars": table]) ? String(data: (try? JSONSerialization.data(withJSONObject: ["axid": id, "chars": table])) ?? Data(), encoding: .utf8) : nil
+      say(body ?? "{\"axid\":\(id),\"chars\":null}")
     case "focus":
       let rawId = num(d, "id")
       let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0

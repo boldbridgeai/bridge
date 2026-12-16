@@ -97,6 +97,8 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     if (!f) return
     pending.delete(j.axid)
     const x = j.focus
+    // (What each key types in the layout in use, by the Mac's key code: { code: [plain, shifted] }.)
+    if (j.chars !== undefined) return f(j.chars && typeof j.chars === 'object' ? j.chars : null)
     f(x && typeof x === 'object' ? { role: str(x.role, 40), subrole: str(x.subrole, 40), identifier: str(x.identifier, 120), description: str(x.description, 120), title: str(x.title, 120), placeholder: str(x.placeholder, 120), front: str(x.front, 120), secure: x.secure === true, ...(x.toolbar === true ? { toolbar: true } : {}), ...(typeof x.value === 'string' ? { value: x.value.slice(0, 4000) } : {}), ...(Array.isArray(x.sel) ? { sel: x.sel.slice(0, 2).map((n) => Number(n) || 0) } : {}) }
       : { title: str(j.title, 80), role: str(j.role, 40), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}) })
   }
@@ -110,6 +112,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     pending.set(id, (v) => { clearTimeout(tm); resolve(v) })
     out.ask({ ...w, id })
   })
+  const chars = () => look({ t: 'chars' }, 300)
   const ax = (pt) => (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) ? look({ t: 'ax', x: Math.round(pt.x), y: Math.round(pt.y) }, 300, { title: '', role: '', timeout: true }) : Promise.resolve(null))
   // The focused control: { role, subrole, identifier, description, title, placeholder, front, secure,
   // value, sel } or null (a Mac's helper only).
@@ -145,7 +148,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     held.buttons.clear()
     return n
   }
-  return { send, releaseAll, ax, focus, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
+  return { send, releaseAll, ax, focus, chars, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
 // The tests' stand-in: each action a line in the file; <file>.local touched is someone here, and
@@ -154,7 +157,8 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
 // <file>.secure there is Secure Input on (an agent's text and ⌘V refused then, as the Mac's helper
 // does), and <file>.ax, a JSON list of { x, y, width, height, title, role, toolbar, app } on the
 // desktop, the controls a look at a point finds (late: true, one it doesn't answer in time;
-// timeout: true, one it says it ran out of time on). A click or drag is written as the helper does
+// timeout: true, one it says it ran out of time on). <file>.chars: what each key types in a layout,
+// { "<Mac key code>": [plain, shifted] } (none: a US layout's). A click or drag is written as the helper does
 // it, every event of it at once: move, down, (moves,) up.
 function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
   let stopped = false
@@ -195,6 +199,12 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
     },
     // (<file>.focus: the focused control, as JSON; none, and the helper says nothing of it.)
     ask: (w) => {
+      if (w.t === 'chars') {
+        let c = null
+        try { c = JSON.parse(fs.readFileSync(`${TEST_INPUT}.chars`, 'utf8')) } catch { /* a US layout */ }
+        setTimeout(() => hooks.onAx?.({ axid: w.id, chars: c }), 5)
+        return
+      }
       if (w.t === 'focus') {
         let f = null
         try { f = JSON.parse(fs.readFileSync(`${TEST_INPUT}.focus`, 'utf8')) } catch { /* none */ }

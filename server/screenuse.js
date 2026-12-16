@@ -31,7 +31,7 @@
 // the pixels of its latest screenshot; nothing while it waits on you. The agent is told, as it's given it,
 // what it may do and what never to (note); the person sees it everywhere a screen session shows.
 import { SCREEN_USE_MINUTES, PAUSE_MS, KEYS, SCREEN_MENTION as MENTION, hasScreen, plainName } from '../shared/remote.js'
-import { classifyAction, describeCommand, normalizeKeyCombo, isAddressBar, typedAdd, typedBack, budgetOf, ADDRESS_KEYS, MAX_BATCH_ACTIONS, linesOf } from '../shared/screenpilot.js'
+import { classifyAction, describeCommand, normalizeKeyCombo, isAddressBar, typedAdd, typedBack, budgetOf, pressedText, mono, ADDRESS_KEYS, MAX_BATCH_ACTIONS, linesOf } from '../shared/screenpilot.js'
 import { makeExecutor, clickStep, dragStep } from './screenexec.js'
 
 export { hasScreen }
@@ -353,29 +353,44 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // control under its point named by the helper, what it typed lately, the address bar. { cls, desc, at }.
   async function riskOf(g, b, sim = null) {
     const at = b.do === 'click' ? pt(b.x, b.y) : b.do === 'drag' ? pt(b.from_x, b.from_y) : null
-    const r = at && Number.isInteger(at.x) && remote.agentAxAt ? await remote.agentAxAt(g.sid, at).catch(() => null) : null
+    const look = (q) => (q && Number.isInteger(q.x) && remote.agentAxAt ? remote.agentAxAt(g.sid, q).catch(() => null) : null)
+    const r = await look(at)
+    // (A drag, at both ends: where it drops too.)
+    const d = b.do === 'drag' ? await look(pt(b.to_x, b.to_y)) : null
     const title = r?.title ? String(r.title).trim().slice(0, 80) : null
-    const c = { do: b.do, keys: b.keys, text: b.text, clicks: b.clicks, button: b.button, direction: b.direction, ...(title ? { title } : {}) }
+    const dropTitle = d?.title ? String(d.title).trim().slice(0, 80) : null
+    const c = { do: b.do, keys: b.keys, repeat: b.repeat, text: b.text, clicks: b.clicks, button: b.button, direction: b.direction, ...(title ? { title } : {}), ...(dropTitle ? { dropTitle } : {}) }
     // (Nothing its computer tool holds carries over past a batch: screenexec.js.)
     const held = g.ex ? g.ex.state.held.map((h) => h.name) : []
+    // (A key that types a character is typing, in the keyboard layout in use.)
+    const pressText = b.do === 'key' ? pressedText(c, held, remote.agentKeyChars ? await remote.agentKeyChars(g.sid).catch(() => null) : null) : ''
     // (Typing: the focused field as Accessibility has it, what it holds, its cursor, an address bar;
     // and the letters and digits typed lately, across fields: budgetOf.)
-    const field = b.do === 'type' && remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
+    const field = (b.do === 'type' || pressText) && remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
     if (field) { const key = [field.front, field.role, field.subrole, field.identifier, field.description, field.title].join('|'); if (key !== g.typed.fieldKey) { g.typed.fieldKey = key; g.typed.fieldTyped = '' } }
     const front = b.do === 'key' && normalizeKeyCombo(b.keys, held) === 'cmd+h' && remote.agentFocus ? (await remote.agentFocus(g.sid).catch(() => null))?.front : null
     const t = sim ? sim.t : g.typed
-    const cls = classifyAction(c, { held, typed: t.text || '', budget: budgetOf(t), addressBar: (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!g.typed.bar), field, fieldTyped: field ? g.typed.fieldTyped || '' : t.text || '', front, title, unnamed: !!r?.timeout })
-    return { cls, desc: describeCommand(c), at, ax: r }
+    const cls = classifyAction(c, { held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!g.typed.bar), field, fieldTyped: field ? g.typed.fieldTyped || '' : t.text || '', front, title, unnamed: !!r?.timeout, dropTitle, dropUnnamed: !!d?.timeout })
+    return { cls, desc: describeCommand(c), at, ax: r, pressText, typing: b.do === 'type' || !!pressText }
   }
-  // What it leaves behind: what was typed, the address bar (the keys, or a click, put the focus there).
-  function afterPixel(st, b, ax = null) {
+  // What it leaves behind: what was typed (a key that types too), the address bar (the keys, or a
+  // click, put the focus there).
+  function afterPixel(st, b, ax = null, pressText = '') {
+    if (pressText) typedAdd(st.t, pressText)
     if (b.do === 'type') typedAdd(st.t, b.text || '')
     else if (b.do === 'key' && normalizeKeyCombo(b.keys) === 'backspace') typedBack(st.t, Math.min(20, Number(b.repeat) || 1))
     else if (b.do === 'key') st.bar = ADDRESS_KEYS.has(normalizeKeyCombo(b.keys))
     else if (b.do === 'click') st.bar = !!ax && isAddressBar({ role: ax.role, identifier: ax.identifier, toolbar: ax.toolbar, app: ax.app, description: ax.title })
     else if (b.do === 'drag') st.bar = false
   }
-  const simOf = (g) => ({ t: { text: g.typed.text || '', pieces: [...(g.typed.pieces || [])], approvedAt: g.typed.approvedAt || 0 }, bar: !!g.typed.bar })
+  const simOf = (g) => ({ t: { text: g.typed.text || '', pieces: [...(g.typed.pieces || [])], approvedAt: g.typed.approvedAt }, bar: !!g.typed.bar })
+  // (After typing, a line or a key that types: the field as it is now, as the computer tool checks it.)
+  async function fieldHolds(g) {
+    const f = remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
+    if (!f || f.secure || typeof f.value !== 'string') return false
+    return classifyAction({ do: 'type', text: '' }, { field: { value: f.value, sel: [f.value.length, 0] } }).risk === 'blocked'
+  }
+  const holdsSecret = { text: 'The field now holds something like a key, password or card number. Nothing more is done here: ask the person.', error: true }
   const keep = (g, sim) => { g.typed.text = sim.t.text; g.typed.pieces = sim.t.pieces; g.typed.bar = sim.bar }
   // Before a high-risk one: the countdown (an Approve, when nobody's at the computer). False:
   // cancelled; 'approved': the person approved it, and once it's done the letters and digits budget
@@ -426,6 +441,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
         const allSteps = []
         const summaries = []
         const risky = []
+        let typedAny = false
         const sim = simOf(g)
         for (let idx = 0; idx < list.length; idx++) {
           const item = list[idx]
@@ -436,7 +452,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
           const rk = await riskOf(g, item, sim)
           if (rk.cls.risk === 'blocked') return { text: `Action #${idx + 1} refused: ${rk.cls.reason}`, error: true }
           if (rk.cls.risk === 'high') risky.push(rk)
-          afterPixel(sim, item, rk.ax)
+          afterPixel(sim, item, rk.ax, rk.pressText)
+          if (rk.typing) typedAny = true
           allSteps.push(...built.steps)
           if (idx < list.length - 1) allSteps.push({ t: 'wait', ms: 40 })
           summaries.push(built.what)
@@ -448,7 +465,10 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
         if (r.refused) return { text: 'Not typed: that\'s a password field (secure typing is on). Ask the person to type it themselves.', error: true }
         if (r.ended) return refusal(g.pane)
         keep(g, sim)
-        if (go === 'approved') g.typed.approvedAt = Date.now()
+        // (The person approved what it typed: the budget starts again after it. Not for an Approve of
+        // something that typed nothing.)
+        if (go === 'approved' && risky.some((x) => x.typing)) g.typed.approvedAt = mono()
+        if (typedAny && await fieldHolds(g)) return holdsSecret
         const text = `Done (${summaries.length} actions): ${summaries.join('; ')}.`
         if (b.screenshotAfter !== false) {
           const shot = await remote.agentStill(g.sid, { screen: null, region: null }).catch(() => null)
@@ -473,10 +493,13 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
       if (r.refused) return { text: 'Not typed: that\'s a password field (secure typing is on). Ask the person to type it themselves.', error: true }
       if (r.ended) return refusal(g.pane)
       const st = simOf(g)
-      afterPixel(st, b, rk.ax)
+      afterPixel(st, b, rk.ax, rk.pressText)
       keep(g, st)
-      if (go === 'approved') g.typed.approvedAt = Date.now()
-      if (b.do === 'type') g.typed.fieldTyped = `${g.typed.fieldTyped || ''}${b.text || ''}`.slice(-400)
+      if (go === 'approved' && rk.typing) g.typed.approvedAt = mono()
+      if (rk.typing) {
+        g.typed.fieldTyped = `${g.typed.fieldTyped || ''}${b.do === 'type' ? b.text || '' : rk.pressText}`.slice(-400)
+        if (await fieldHolds(g)) return holdsSecret
+      }
       return done(built.what)
     } catch (e) {
       if (e.code === 'ended') return refusal(g.pane)
