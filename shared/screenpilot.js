@@ -93,6 +93,8 @@ const HIGH_RISK_SHORTCUTS = new Set([
   'cmd+shift+i', 'cmd+r', 'cmd+alt+shift+escape', 'ctrl+enter', 'ctrl+shift+enter', 'ctrl+w', 'ctrl+q', 'ctrl+alt+backspace', 'ctrl+alt+delete', 'ctrl+shift+backspace',
   'alt+f4', 'alt+s', 'shift+backspace', 'ctrl+d',
 ])
+// Where a drop deletes or sends what's dropped (beside the words that make any control high).
+const DROP_RE = /\b(?:trash|bin|recycle bin|airdrop|upload)\b/i
 const LOW_RISK_KEYS = new Set(['tab', 'up', 'down', 'left', 'right', 'pageup', 'pagedown', 'home', 'end', 'escape', 'shift+tab', 'space'])
 const MOD_ORDER = ['cmd', 'ctrl', 'alt', 'shift']
 const KEY_ALIAS = { option: 'alt', opt: 'alt', command: 'cmd', meta: 'cmd', super: 'cmd', win: 'cmd', control: 'ctrl', return: 'enter', del: 'backspace', delete: 'backspace', esc: 'escape', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' }
@@ -118,26 +120,56 @@ function secretIn(text) {
   if (looksLikeCardNumber(t)) return { reason: 'Looks like a payment card number.' }
   return null
 }
-// What a session typed lately, shared by all its tools, for the secret checks: the text in order
-// (Backspace taken off), and each line's own piece with when it was typed and how many of its
-// characters are letters and digits in runs with a digit in them (what a key or a code is made of,
-// and words aren't).
+// What a session typed lately (lines typed, and printable keys pressed), shared by all its tools, for
+// the secret checks: the text in order (Backspace taken off), and each piece with when it was typed
+// and how many of its characters are letters and digits in runs with a digit in them (what a key or
+// a code is made of, and words aren't). Times are a monotonic clock's, never the wall clock's.
 export const BUDGET = 16
 export const BUDGET_MS = 60000
+export const mono = () => performance.now()
 export const codeChars = (t) => (nfkc(t).match(/[\p{L}\p{N}]+/gu) || []).filter((r) => /\p{N}/u.test(r)).reduce((n, r) => n + r.length, 0)
-export function typedAdd(t, text, now = Date.now()) {
+export function typedAdd(t, text, now = mono()) {
   const s = String(text ?? '')
   t.text = `${t.text || ''}${s}`.slice(-400)
-  // (Only the last minute's are kept, however many: what's past it no longer counts.)
-  t.pieces = [...(t.pieces || []).filter((p) => now - p.at < BUDGET_MS), { n: codeChars(s), at: now }]
+  // (Only the last minute's are kept, however many: the oldest dropped from the front, in place.)
+  const ps = (t.pieces ||= [])
+  let old = 0
+  while (old < ps.length && now - ps[old].at >= BUDGET_MS) old++
+  if (old) ps.splice(0, old)
+  ps.push({ n: codeChars(s), at: now })
 }
 export function typedBack(t, n) {
   const k = Math.max(0, Number(n) || 0)
   t.text = (t.text || '').slice(0, Math.max(0, (t.text || '').length - k))
 }
 // The budget spent: such characters typed in the last minute, across fields, since the person last
-// approved (Approve, or Safe mode's batch). Past BUDGET, every further line that types is high.
-export const budgetOf = (t, now = Date.now()) => (t?.pieces || []).filter((p) => now - p.at < BUDGET_MS && p.at > (t.approvedAt || 0)).reduce((n, p) => n + p.n, 0)
+// approved something that typed (Approve, or Safe mode's card). At BUDGET or more, every further
+// line that types (or presses a key that types) is high.
+export function budgetOf(t, now = mono()) {
+  let n = 0
+  for (const p of t?.pieces || []) if (now - p.at < BUDGET_MS && p.at > (t.approvedAt ?? -Infinity)) n += p.n
+  return n
+}
+// The keys that type a character, by name as a line says them, and what they type in a US layout
+// (unshifted, shifted): the helper's own layout says it where it can (remote.js agentKeyChars).
+const PRINT = { space: 'Space', '-': 'Minus', minus: 'Minus', '=': 'Equal', equal: 'Equal', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash', ';': 'Semicolon', "'": 'Quote', '`': 'Backquote', ',': 'Comma', comma: 'Comma', '.': 'Period', period: 'Period', '/': 'Slash', slash: 'Slash' }
+for (const c of 'abcdefghijklmnopqrstuvwxyz') PRINT[c] = `Key${c.toUpperCase()}`
+for (const d of '0123456789') PRINT[d] = `Digit${d}`
+export const US_CHARS = { Space: [' ', ' '], Minus: ['-', '_'], Equal: ['=', '+'], BracketLeft: ['[', '{'], BracketRight: [']', '}'], Backslash: ['\\', '|'], Semicolon: [';', ':'], Quote: ["'", '"'], Backquote: ['`', '~'], Comma: [',', '<'], Period: ['.', '>'], Slash: ['/', '?'] }
+for (const c of 'abcdefghijklmnopqrstuvwxyz') US_CHARS[`Key${c.toUpperCase()}`] = [c, c.toUpperCase()]
+for (const [i, d] of [...'0123456789'].entries()) US_CHARS[`Digit${d}`] = [d, ')!@#$%^&*('[i]]
+// What a press types: a key that makes a character, with shift or nothing else held (never ⌘, ⌃ or
+// ⌥), as many times as it's pressed; '' for a key that doesn't. layout: { code: [plain, shifted] }.
+export function pressedText(cmd, held = [], layout = null) {
+  if (String(cmd?.do || cmd?.action || '') !== 'key') return ''
+  const parts = normalizeKeyCombo(cmd.keys, held).split('+')
+  if (parts.some((k) => ['cmd', 'ctrl', 'alt'].includes(k))) return ''
+  const rest = parts.filter((k) => k !== 'shift')
+  const code = rest.length === 1 ? PRINT[rest[0]] : null
+  const i = parts.includes('shift') ? 1 : 0
+  const ch = code ? layout?.[code]?.[i] || US_CHARS[code]?.[i] : ''
+  return typeof ch === 'string' && ch.length === 1 ? ch.repeat(Math.min(20, Math.max(1, Number(cmd.repeat) || 1))) : ''
+}
 // A run of 12 or more letters and digits mixed (a key, a code), in what one line types.
 const mixedRun = (t) => (nfkc(t).match(/[\p{L}\p{N}]{12,}/gu) || []).some((r) => /\p{L}/u.test(r) && /\p{N}/u.test(r))
 // A link to an app, or a script, typed outside a browser's address bar (Spotlight, Go to Folder, a
@@ -216,10 +248,12 @@ export function classifyAction(cmd, ctx = {}) {
     // (A long run of letters and digits mixed may be a key or a code, and so may many short ones in a
     // minute, in any order, across fields: past the budget, each piece waits for the person.)
     if (mixedRun(text)) return most({ risk: 'high', reason: 'Types a long run of letters and digits, like a key or a code.' }, ...named)
-    if ((Number(ctx.budget) || 0) + codeChars(text) > BUDGET) return most({ risk: 'high', reason: 'A lot of letters and digits typed in the last minute, like a key or a code: the person sees each piece first.' }, ...named)
+    if ((Number(ctx.budget) || 0) + codeChars(text) >= BUDGET) return most({ risk: 'high', reason: 'A lot of letters and digits typed in the last minute, like a key or a code: the person sees each piece first.' }, ...named)
     return most({ risk: 'medium', reason: 'Types text into the focused field.' }, ...named)
   }
   if (action === 'key') {
+    // (A key that types a character is typing: the same checks, and the same budget.)
+    if (ctx.pressText) return classifyAction({ do: 'type', text: ctx.pressText, label: cmd.label }, ctx)
     const combo = normalizeKeyCombo(cmd.keys, ctx.held || [])
     const key = combo.split('+').at(-1)
     if (HIGH_RISK_SHORTCUTS.has(combo)) return { risk: 'high', reason: `"${combo}" can send, quit, close, hide or delete.` }
@@ -230,7 +264,14 @@ export function classifyAction(cmd, ctx = {}) {
     if (key === 'enter') return most({ risk: 'medium', reason: 'Submits or confirms the focused control.' }, ...named)
     return most({ risk: 'medium', reason: `Presses "${combo}".` }, ...named)
   }
-  if (action === 'click' || action === 'drag') return most({ risk: 'medium', reason: action === 'drag' ? 'Drags on screen.' : 'Clicks a UI target.' }, unnamed, ...named)
+  // (A drag is judged at both ends: what it picks up, and where it drops it.)
+  if (action === 'drag') {
+    const drop = nfkc(ctx.dropTitle || '')
+    const dropped = drop && (HIGH_LABEL_RE.test(drop) || DROP_RE.test(drop)) ? { risk: 'high', reason: `It drops onto "${drop.slice(0, 60)}".` } : null
+    const lost = ctx.dropUnnamed ? { risk: 'high', reason: 'Bridge AI couldn\'t tell in time what it drops onto.' } : null
+    return most({ risk: 'medium', reason: 'Drags on screen.' }, unnamed, lost, dropped, ...named)
+  }
+  if (action === 'click') return most({ risk: 'medium', reason: 'Clicks a UI target.' }, unnamed, ...named)
   if (action === 'url') {
     if (!WEB.test(nfkc(cmd.address))) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
     return { risk: 'medium', reason: 'Opens a web address in the browser in front.' }
@@ -696,7 +737,10 @@ export function describeCommand(cmd) {
   const base = describeBase(cmd)
   // (What the control itself says, after ours, quoted and marked as its: a page never words a step.)
   const title = cmd?.title ? String(cmd.title).trim().slice(0, 60) : ''
-  return title && title.toLowerCase() !== String(cmd.label || '').trim().toLowerCase() ? `${base} (the control says “${title}”)` : base
+  const drop = cmd?.dropTitle ? String(cmd.dropTitle).trim().slice(0, 60) : ''
+  const said = title && title.toLowerCase() !== String(cmd.label || '').trim().toLowerCase() ? `${base} (the control says “${title}”)` : base
+  // (A drag's drop target too, as it says it.)
+  return drop ? `${said} onto “${drop}”` : said
 }
 function describeBase(cmd) {
   if (!cmd) return ''
