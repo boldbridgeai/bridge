@@ -38,7 +38,8 @@
 //   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (working, blocked, done),
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
-// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "plan" (Antigravity CLI)
+// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "quietly ask <command>" the
+// same without saying so in OSC 7501, "plan" (Antigravity CLI)
 // ends its turn and then says it's blocked on "Approve plan", anything else a second.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
@@ -208,6 +209,9 @@ function begin(text, how) {
     draw()
     return
   }
+  // (Its prompt coming up with nothing said in OSC 7501 since its false "Approve plan".)
+  const quiet = /^quietly ask (.+)$/.exec(text.trim())
+  if (quiet && KIND === 'agy') { asking = { command: quiet[1], at: 0, amend: null }; draw(); return }
   // (A plan written: it ends its turn, then says it's blocked on "Approve plan" with nothing to
   // approve, as Antigravity CLI does after a turn that wrote one: its issue 1765.)
   if (/^plan\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => { finish('Wrote the plan to implementation_plan.md and started on it.'); if (osc) { stateSaid = 'blocked'; process.stdout.write('\x1b]7501;state=blocked:kind=permission:msg=Approve plan\x1b\\') } }, 300); draw(); return }

@@ -32,24 +32,26 @@ export { parseScreen }
 // file it'd write, the edit it'd make): the first lines, and the rest on Show all. An edit's
 // removed and added lines are coloured as in a diff.
 const SHOWN = 14
-function Context({ text }) {
+// full: all of it, always (Antigravity CLI's command, which you approve as a whole).
+function Context({ text, full = false }) {
   const [all, setAll] = useState(false)
   const lines = text.split('\n')
   const kind = (l) => (/^\s*\d+\s+-(\s|$)|^-(\s|$)/.test(l) ? 'del' : /^\s*\d+\s+\+(\s|$)|^\+(\s|$)/.test(l) ? 'add' : '')
-  const shown = all ? lines : lines.slice(0, SHOWN)
+  const shown = all || full ? lines : lines.slice(0, SHOWN)
   return (
     <div className="q-context">
       <pre>{shown.map((l, i) => <span key={i} className={kind(l)}>{l || ' '}{'\n'}</span>)}</pre>
-      {lines.length > SHOWN && <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? t('Show less') : t('Show all {n} lines', { n: lines.length })}</button>}
+      {!full && lines.length > SHOWN && <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? t('Show less') : t('Show all {n} lines', { n: lines.length })}</button>}
     </div>
   )
 }
 
 // Antigravity CLI's way to say no and what to do instead (questionParse.js roles): the arrows to
-// its No, Tab, the words, Enter.
+// its No, Tab, the words (pasted, however short), Enter. Sent only while its pointer is where the
+// card saw it (expectOf).
 function amendKeys(q, no, words) {
   const d = q.options.indexOf(no) - Math.max(0, q.options.findIndex((o) => o.selected))
-  return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['tab'] }, { text: words }, { keys: ['enter'] }]
+  return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['tab'] }, { text: words, paste: true }, { keys: ['enter'] }]
 }
 
 export default function Question({ q, send, busy }) {
@@ -79,16 +81,19 @@ export default function Question({ q, send, busy }) {
   return (
     <div className="qcard">
       <Tabs tabs={q.tabs} send={send} />
-      {q.context && <Context text={q.context} />}
+      {q.context && <Context text={q.context} full={!!q.full} />}
       {(q.title || asked(q)) && <div className="q-title">{q.title || asked(q)}</div>}
       <div className={`q-options ${q.multi ? 'multi' : ''}`}>
         {q.options.map((o) => (
-          <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''}`} disabled={busy} onClick={() => send(pickKeys(q, o), o.label)}>
+          <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''} ${o.terminal ? 'q-term' : ''}`} disabled={busy || o.terminal} onClick={() => send(pickKeys(q, o), o.label)}
+            title={o.terminal ? t('Choose this in the Terminal') : undefined}>
             <span className="q-key">{q.multi ? (o.checked ? <Icon name="check" size={12} /> : '') : o.badge ?? o.n ?? o.i + 1}</span>
-            <span className="q-text"><b>{o.label}</b>{o.desc && o.desc !== o.label && <span>{o.desc}</span>}</span>
+            <span className="q-text"><b>{o.label}</b>{o.desc && o.desc !== o.label && <span>{o.desc}</span>}{o.terminal && !q.terminal && <span>{t('Choose this in the Terminal')}</span>}</span>
           </button>
         ))}
       </div>
+      {/* (What it asks about couldn't be read for certain from its own prompt: answered there.) */}
+      {q.terminal && <p className="q-note muted small" role="note"><Icon name="terminal" size={12} /> {t('Open in Terminal to answer')}</p>}
       {no && (
         <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = instead.trim(); if (w) { send(amendKeys(q, no, w), t('No: {text}', { text: w })); setInstead('') } }}>
           <input value={instead} onChange={(e) => setInstead(e.target.value)} placeholder={t('Or say what to do instead…')} disabled={busy} aria-label={t('What to do instead')} />

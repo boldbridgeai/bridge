@@ -88,20 +88,23 @@ export function question(ansi) {
   }
   const lines = (q.kind === 'menu' ? q.ask : [q.title]).map(tidy).filter(Boolean)
   const ask = lines.findLast((l) => l.includes('?')) || lines.at(-1) || (q.kind === 'review' ? 'Review your answers' : '')
-  // What it's about: the command or file under a heading like "Bash command".
-  const about = lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0]
-  const text = [clip(ask, 140), about && clip(about, 100)].filter(Boolean).join('\n')
+  // What it's about: the command or file under a heading like "Bash command". Antigravity CLI's,
+  // from its own prompt only (questionParse.js roles): all of it where it's short enough to show
+  // whole, else its end, never the conversation over it.
+  const agy = !!q.roles
+  const cmd = agy ? String(q.context || '').split('\n').map((l) => l.trim()).filter(Boolean) : null
+  const whole = agy && !q.terminal && cmd.length > 0 && cmd.length <= 4 && cmd.join('\n').length <= 240
+  const about = agy ? (q.terminal ? 'Open in Terminal to answer' : whole ? cmd.join('\n') : `…${cmd.join('\n').slice(-200)}\nOpen to see all of it`)
+    : lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0]
+  const text = [clip(ask, 140), about && (agy ? about : clip(about, 100))].filter(Boolean).join('\n')
   let simple = null
   if (q.kind !== 'review' && !q.multi && !q.tabs.length) {
     if (q.shortcuts) {
       simple = q.options.slice(0, 3).map((o) => ({ n: o.key || o.n, title: o.label, steps: [{ keys: [o.key || o.n] }] }))
-    } else if (q.roles?.approve && q.roles.deny) {
-      // Antigravity CLI's (questionParse.js roles): Approve, Deny, and between them its "always allow
-      // in this conversation" where it offers one, named by what it covers ("Always allow git here":
-      // every command that starts so, in this conversation; never one kept in its settings).
-      const always = q.roles.always && q.options.find((o) => o.n === q.roles.always)
-      const what = always && /\bstart with '([^']{1,24})'/i.exec(always.label)?.[1]
-      simple = [[q.roles.approve, 'Approve'], [q.roles.always, what ? `Always allow ${what} here` : 'Always allow here'], [q.roles.deny, 'Deny']].filter(([n]) => n).map(([n, title]) => ({ n, title }))
+    } else if (agy) {
+      // Antigravity CLI's: Approve (its plain Yes) and Deny (its plain No), only where what it asks
+      // about shows whole above them; its "always" answers are chosen in its terminal.
+      simple = whole && q.roles.approve && q.roles.deny ? [{ n: q.roles.approve, title: 'Approve' }, { n: q.roles.deny, title: 'Deny' }] : null
     } else {
       const yes = q.options[0] && /^yes\b/i.test(q.options[0].label) ? q.options[0] : null
       const no = q.options.find((o) => /^no\b/i.test(o.label))

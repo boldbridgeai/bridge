@@ -30,7 +30,7 @@ const ACCESS = [
 ]
 // Where an agent's Edit freely allows more than that (server: agents.js agyAccess): Antigravity
 // CLI runs commands in its sandbox without asking.
-const NOTES = { agy: { edits: tx('Changes files and runs commands in its sandbox without asking; asks before anything that leaves it.') } }
+const NOTES = { agy: { edits: tx('Changes files, and runs commands in its sandbox without asking: this project, temporary files, build caches and the sites you allow. Asks before anything else.') } }
 const noteOf = (a, kind) => NOTES[kind]?.[a.id] || a.note
 const ANY = { kind: 'chat', label: tx('Any model'), access: true }
 

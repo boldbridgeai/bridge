@@ -7,6 +7,7 @@ import Subagents from './Subagents.jsx'
 import ChiefTasks, { ChiefBoard } from './ChiefTasks.jsx'
 import ChiefThreads from './ChiefThreads.jsx'
 import Question, { parseScreen } from './Question.jsx'
+import { expectOf } from './questionParse.js'
 import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
@@ -406,11 +407,18 @@ function QueuedMsg({ q, agent, actions }) {
 // A long conversation comes as its latest messages first (TAIL), and the rest a page at a time as
 // it's scrolled up to (nearTop): on a phone's slow link, all of it came before the end showed.
 const TAIL = 60
-// A reply that ends asking whether to carry on ("Shall I continue with the next part?", "say keep
-// going"): not a permission, so no card, but Continue a tap away (agents.js caps.carryOn). Never sent
-// by itself.
-const CARRY_ON = /(?:\b(?:continue|keep going|proceed|carry on|go ahead|move on)\b|\bnext (?:step|part|phase|batch|one)\b)[^\n]*\?\s*$|\bsay ["“']?(?:keep going|continue)\b/i
-const asksToGoOn = (m) => m?.role === 'assistant' && !m.terminal && CARRY_ON.test(String(m.text || '').trim().split('\n').filter((l) => l.trim()).slice(-2).join('\n'))
+// A reply that ends asking only whether to carry on with its own work ("Shall I continue with the
+// next part?", "say keep going"): not a permission, so no card, but Continue a tap away (agents.js
+// caps.carryOn). Not one that asks to go ahead with something ("proceed with dropping the table",
+// "force-push to main"), nor one that names something risky near it: that's answered in words.
+// Never sent by itself.
+const CARRY_ON = /^(?:(?:shall|should|can|may) i |do you want me to |want me to )?(?:continue|keep going|carry on|go on)(?: with (?:the )?(?:next|remaining|rest of the) (?:part|step|phase|batch|one|file|item)s?)?\s*\?$|\bsay ["“']?(?:keep going|continue)\b/i
+const RISKY = /\b(?:delet|drop|remov|rm\b|reset|force|push|deploy|production|prod\b|wipe|truncat|overwrit|migrat|publish|releas|merg|kill|uninstall|destroy|revert|secret|password|credential)/i
+const asksToGoOn = (m) => {
+  if (m?.role !== 'assistant' || m.terminal) return false
+  const last = String(m.text || '').trim().split('\n').filter((l) => l.trim()).slice(-2)
+  return CARRY_ON.test(String(last.at(-1) || '').trim()) && !RISKY.test(last.join('\n'))
+}
 
 function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
@@ -686,7 +694,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal }) {
     // the answer for it, and it's only given if the same question is still waiting.
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q?.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     // A menu without numbers is answered with arrows from where its pointer is: that has to match too.
-    const expect = q && { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), ...(q.arrows ? { at: q.at } : {}) }
+    const expect = expectOf(q, steps)
     try { await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } }) } catch { /* the screen poll shows what happened */ }
     setTimeout(() => { refresh?.(); setBusy(false) }, 450)
   }

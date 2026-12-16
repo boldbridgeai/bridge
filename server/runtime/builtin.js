@@ -22,6 +22,7 @@ import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } fr
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import { firstRun, knows } from '../firstrun.js'
+import { promptUp } from '../../src/components/questionParse.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
 import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
@@ -497,7 +498,10 @@ function statusOf(p) {
   const busy = !!a.busy?.test(a.busyLines ? tail.split('\n').slice(-a.busyLines).join('\n') : tail)
   // (What it asks you is the last thing on its screen while it asks, including subagent approval
   // banners like Antigravity's ctrl+k even when the main turn's OSC 7501 state is still working.)
-  const asks = !!a.asks?.test(tail.split('\n').slice(-6).join('\n'))
+  // (Antigravity CLI's questions and prompts, read as its card reads them, at the foot of its
+  // screen: agents.js prompt. Its other words saying "approve" don't count once it says it's done.)
+  const prompt = a.prompt === 'screen' && !!p.term && promptUp(screenRows(p).join('\n'))
+  const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && p.said?.state === 'done'))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   const setup = knows(p.kind) && !p.pastSetup ? firstRun(p.kind, screenRows(p)) : null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
@@ -511,7 +515,8 @@ function statusOf(p) {
   // (Antigravity CLI says it's blocked on "Approve plan" after a turn that wrote a plan or a task
   // list, with nothing to approve, and again each time it's resumed: its issue 1765. Started not to
   // stop for a plan's review, it never is: done, unless its screen asks something.)
-  if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail)) said = 'done'
+  // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
+  if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && /^\s*>\s*$|\?\s*for shortcuts/m.test(tail.split('\n').slice(-4).join('\n'))) said = 'done'
   if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail))) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
@@ -656,7 +661,7 @@ const paste = (p, t, bracketed = false) => write(p, pasteBytes(t, (bracketed && 
 export async function input(paneId, steps) {
   const p = need(paneId)
   for (const st of steps || []) {
-    if (typeof st?.text === 'string' && st.text) (st.text.length > 1 ? paste(p, st.text.slice(0, 20000)) : write(p, st.text))
+    if (typeof st?.text === 'string' && st.text) (st.text.length > 1 || st.paste === true ? paste(p, st.text.slice(0, 20000)) : write(p, st.text))
     else if (Array.isArray(st?.keys)) {
       for (const k of st.keys) {
         // The wheel, from the mirror of an app that takes the mouse (modes): its own history scrolls.
