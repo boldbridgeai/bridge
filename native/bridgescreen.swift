@@ -11,14 +11,33 @@
 // bridgecapture, which are inside this helper's own app, under its seal; and macOS's screencapture for
 // a part of the screen you drag out), as its own children, so macOS counts them as Bridge AI Screen's,
 // and passes what they read and write to the app over its stdin and stdout. Nothing else: it runs no
-// other program, opens no socket, and takes nothing from the command line but --probe (below).
+// other program, opens no socket, and takes nothing from the command line but --probe and --ask
+// (below).
 //
 // A probe (--probe, which this helper starts of itself when the app asks: probe, diag): this program
 // again, a new process that is its own responsible process, which says what macOS lets Bridge AI
-// Screen do now and exits; it answers nobody and runs nothing. macOS gives a running app a permission
+// Screen do now and exits; it answers nobody and runs nothing. It's started suspended and checked to be
+// this very program (the code hash this helper had as it started, its name, and with a certificate
+// this helper's own) before it runs, as the tools are; one that isn't is never asked, and the app is
+// told it wasn't taken. macOS gives a running app a permission
 // turned on in System Settings after it started only once it's started again (it says so: Quit &
 // Reopen), so the running helper can say no while the switch is on; a new process says what's so.
 // The app then starts the helper again by itself (desktop/screenhelper.js status).
+//
+// Asking through LaunchServices (--ask <what>, which this helper starts of itself when the app asks:
+// ask): System Settings lists an app under Screen & System Audio Recording, Accessibility and Input
+// Monitoring by what LaunchServices knows of it, and this helper is started by the app, not by
+// LaunchServices. So for macOS's question it opens itself as an app (NSWorkspace, a new instance of
+// Bridge AI Screen.app, which registers it with LaunchServices), and that instance asks macOS once, as
+// Bridge AI Screen, and exits within seconds; it answers nobody and runs nothing. Only when that can't
+// be opened does the running helper ask itself, as before. Before it opens anything, its app at that
+// place is checked to be this very one (strictly, nested code too, against its own code hash): one
+// changed or put there since isn't opened, and the ask is refused. Once in 30 seconds for each. Whether
+// it has one already is a probe's answer, never the running process's first one. Built for release,
+// an --ask instance asks only when LaunchServices started it (its parent launchd), from inside Bridge
+// AI (Contents/Helpers), its app still as sealed; anything else is refused and asks nothing. A test
+// build with made-up answers never opens anything (BRIDGESCREEN_TEST_LISTED says what it would have
+// opened; BRIDGESCREEN_TEST_ASKGATE=1 holds an --ask instance to the release's parent check).
 //
 // Who it answers: only the Bridge AI app that started it, over the pipes it was started with.
 //   - It makes itself its own responsible process as it starts (macOS's
@@ -53,6 +72,10 @@
 //             process's answer (--probe, above), or {"t":"probe","error":"…"}
 //   diag      -> {"t":"diag", its own ready fields, "status":{…} (its own look), "probe":{…} (a new process's), "errors":[…]
 //             (what it couldn't start lately)}, for Settings › Permissions › Diagnose Bridge AI Screen
+//   auth      {"t":"auth","reason":"…"} -> {"t":"authed","ok":…,"why":"unavailable"|"cancelled"|"declined"|"no answer"|null}
+//             Touch ID or the login password (LocalAuthentication, deviceOwnerAuthentication), asked as
+//             Bridge AI Screen: what clicks and keys a program posts can't give. The test build's
+//             answer is made up (BRIDGESCREEN_TEST_AUTH=yes|none; anything else no), never asked.
 //   ask       {"t":"ask","what":"screen"|"accessibility"|"listen"|"post"} -> {"t":"asked","what":…,"allowed":…}
 //             macOS's own question, named Bridge AI Screen (the first time; then its answer)
 //   spawn     {"t":"spawn","ch":n,"tool":"bridgekeys"|"callwatch"|"bridgecapture"|"screencapture","args":[…]}
@@ -77,6 +100,7 @@ import AppKit
 import CryptoKit
 import Darwin
 import Foundation
+import LocalAuthentication
 import ScreenCaptureKit
 import Security
 
@@ -87,6 +111,12 @@ let MAX_CHILDREN = 32
 let MAX_LINE = 4 * 1024 * 1024
 let env = ProcessInfo.processInfo.environment
 let PROBE = CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--probe"
+let ASKS = ["screen", "accessibility", "listen", "post"]
+// --ask <what>: macOS's question for one of them, as Bridge AI Screen opened through LaunchServices.
+let ASK: String? = CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--ask" && ASKS.contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
+// This helper's own code hash and identifier as it started (set below, once it's its own): a probe and
+// its own app are held to them.
+var selfCdhash: String? = nil
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -170,12 +200,37 @@ func respawn(exec inPlace: Bool, stage: String) -> pid_t? {
   defer { posix_spawn_file_actions_destroy(&acts) }
   for fd: Int32 in [0, 1, 2] { posix_spawn_file_actions_addinherit_np(&acts, fd) }
   let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
-  var argv = cStrings(PROBE ? [me, "--probe"] : [me])
+  var argv = cStrings(PROBE ? [me, "--probe"] : ASK.map { [me, "--ask", $0] } ?? [me])
   var envp = cStrings(env.filter { $0.key != "BRIDGESCREEN_STAGE" }.map { "\($0.key)=\($0.value)" } + ["BRIDGESCREEN_STAGE=\(stage)"])
   defer { for p in argv { free(p) }; for p in envp { free(p) } }
   var pid: pid_t = 0
   let r = posix_spawn(&pid, me, &acts, &attr, &argv, &envp)
   return r == 0 ? pid : nil
+}
+// What this helper is held to: its name, the code hash it had as it started, and with a certificate,
+// its own (a probe, and its own app before LaunchServices opens it).
+func selfRequirement() -> SecRequirement? {
+  guard let id = Bundle.main.bundleIdentifier, let h = selfCdhash else { return nil }
+  var text = "identifier \"\(id)\" and cdhash H\"\(h)\""
+  if let leaf = ownLeaf() { text += " and certificate leaf = H\"\(leaf)\"" }
+  return requirement(text)
+}
+// Whether the process (started suspended) is this very program.
+func isMe(_ pid: pid_t) -> Bool {
+  guard let req = selfRequirement() else { return false }
+  var code: SecCode?
+  guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary, [], &code) == errSecSuccess, let code = code else { return false }
+  return SecCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), req) == errSecSuccess
+}
+// Whether its app at its place is this very one, as sealed (every file, nested code too): the slice
+// that runs here held to the code hash this helper started with (each slice has its own), and every
+// slice to the app's seal.
+func bundleIsMe() -> Bool {
+  guard let req = selfRequirement() else { return false }
+  var st: SecStaticCode?
+  guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &st) == errSecSuccess, let st = st else { return false }
+  guard SecStaticCodeCheckValidity(st, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode), nil) == errSecSuccess else { return false }
+  return SecStaticCodeCheckValidity(st, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode), req) == errSecSuccess
 }
 // A probe (--probe): this program again as a new process, its own responsible process (disclaimed
 // as it's started), its stdout read for its one line, within a few seconds. Its answer, or why not.
@@ -186,7 +241,7 @@ func probeNow() -> [String: Any] {
   var attr: posix_spawnattr_t?
   posix_spawnattr_init(&attr)
   defer { posix_spawnattr_destroy(&attr) }
-  posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+  posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_START_SUSPENDED))
   var none = sigset_t()
   sigemptyset(&none)
   posix_spawnattr_setsigmask(&attr, &none)
@@ -208,6 +263,16 @@ func probeNow() -> [String: Any] {
   let r = posix_spawn(&pid, me, &acts, &attr, &argv, &envp)
   close(fds[1])
   if r != 0 { close(fds[0]); return ["error": "couldn't start (\(r))"] }
+  // (Started suspended: let go only once it's this very program.)
+  if !isMe(pid) {
+    kill(pid, SIGKILL)
+    var gone: Int32 = 0
+    while waitpid(pid, &gone, 0) < 0 && errno == EINTR {}
+    close(fds[0])
+    noteError("a probe wasn't Bridge AI Screen's own program, so it wasn't asked")
+    return ["error": "changed"]
+  }
+  kill(pid, SIGCONT)
   var out = Data()
   var buf = [UInt8](repeating: 0, count: 4096)
   let end = Date().addingTimeInterval(4)
@@ -651,6 +716,44 @@ func ask(_ what: String) -> Bool? {
   #if BRIDGESCREEN_ANY_PARENT
   if testStatus() != nil { return (status()[what] as? Bool) ?? false }
   #endif
+  return askHere(what)
+}
+// Opens Bridge AI Screen.app again through LaunchServices, a new instance of it that asks macOS (--ask)
+// and exits, so System Settings lists it by its name. true once LaunchServices opened it (or did for
+// this one less than 30 seconds ago); false when it couldn't (then it's asked here); nil when its app
+// at its place isn't this very one (then nothing is asked).
+var listedAt: [String: Date] = [:]
+func askListed(_ what: String) -> Bool? {
+  guard bundleIsMe() else { queue.async { noteError("Bridge AI Screen's app at its place isn't this one any more, so it wasn't opened to ask macOS") }; return nil }
+  if let t = listedAt[what], Date().timeIntervalSince(t) < 30 { return true }
+  listedAt[what] = Date()
+  #if BRIDGESCREEN_ANY_PARENT
+  if testStatus() != nil {
+    if let f = env["BRIDGESCREEN_TEST_LISTED"] { try? "\(Bundle.main.bundlePath)\n--ask \(what)\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    return true
+  }
+  #endif
+  let cfg = NSWorkspace.OpenConfiguration()
+  cfg.arguments = ["--ask", what]
+  cfg.createsNewApplicationInstance = true
+  cfg.activates = false
+  cfg.addsToRecentItems = false
+  cfg.promptsUserIfNeeded = false
+  let done = DispatchSemaphore(value: 0)
+  var opened = false
+  // (Checked right before it's opened, above, and what LaunchServices started checked again by its
+  // process: one that isn't this very program is stopped at once, and said.)
+  guard bundleIsMe() else { queue.async { noteError("Bridge AI Screen's app at its place changed just before it was opened to ask macOS, so it wasn't") }; return nil }
+  NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { app, err in
+    if let app = app, !app.isTerminated, !isMe(app.processIdentifier), !app.isTerminated { app.forceTerminate(); queue.async { noteError("what LaunchServices opened to ask macOS wasn't Bridge AI Screen's own program, so it was stopped") } }
+    opened = app != nil && err == nil
+    if let err = err { queue.async { noteError("opening itself to ask macOS: \(err.localizedDescription)") } }
+    done.signal()
+  }
+  if done.wait(timeout: .now() + 5) == .timedOut { queue.async { noteError("opening itself to ask macOS: no answer from LaunchServices") }; return false }
+  return opened
+}
+func askHere(_ what: String) -> Bool? {
   switch what {
   case "screen": return askScreen()
   case "accessibility": return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
@@ -658,6 +761,27 @@ func ask(_ what: String) -> Bool? {
   case "post": return CGRequestPostEventAccess()
   default: return nil
   }
+}
+// Touch ID or the login password, for reason (finishing "Bridge AI Screen is trying to …").
+func authenticate(_ reason: String) -> (Bool, String?) {
+  #if BRIDGESCREEN_ANY_PARENT
+  if testStatus() != nil || env["BRIDGESCREEN_TEST_AUTH"] != nil {
+    switch env["BRIDGESCREEN_TEST_AUTH"] { case "yes": return (true, nil); case "none": return (false, "unavailable"); default: return (false, "declined") }
+  }
+  #endif
+  let ctx = LAContext()
+  var err: NSError?
+  guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { return (false, "unavailable") }
+  let done = DispatchSemaphore(value: 0)
+  var ok = false
+  var why: String? = nil
+  ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason.isEmpty ? "confirm a change to what Bridge AI may do" : reason) { success, e in
+    ok = success
+    if !success { why = (e as? LAError)?.code == .userCancel || (e as? LAError)?.code == .appCancel ? "cancelled" : "declined" }
+    done.signal()
+  }
+  if done.wait(timeout: .now() + 150) == .timedOut { ctx.invalidate(); return (false, "no answer") }
+  return (ok, why)
 }
 // ---------- the app's kept state ----------
 #if BRIDGESCREEN_ANY_PARENT
@@ -748,13 +872,38 @@ func handle(_ m: [String: Any]) {
   case "keep":
     guard let v = m["v"] as? String, v.utf8.count <= 8192 else { return say(["t": "stored", "ok": false]) }
     say(["t": "stored", "ok": keepState(v)])
+  case "auth":
+    let reason = String((m["reason"] as? String ?? "").prefix(200))
+    // (Off the serial queue: the person takes their time.)
+    DispatchQueue.global().async {
+      let (ok, why) = authenticate(reason)
+      queue.async { say(["t": "authed", "ok": ok, "why": why ?? NSNull()]) }
+    }
   case "ask":
     let what = m["what"] as? String ?? ""
     guard ["screen", "accessibility", "listen", "post"].contains(what) else { return say(["t": "bad", "why": "ask what?"]) }
-    // Run off the serial queue so a ScreenCaptureKit wait never stalls status, probe or spawn.
+    // Run off the serial queue so a ScreenCaptureKit wait never stalls status, probe or spawn. Asked
+    // through LaunchServices first (askListed, so System Settings lists Bridge AI Screen), here only
+    // when that can't be opened; its answer is what this one may do now (the app's probe sees a switch
+    // turned on after).
     DispatchQueue.global().async {
-      let allowed = ask(what) ?? false
-      queue.async { say(["t": "asked", "what": what, "allowed": allowed]) }
+      var o: [String: Any] = ["t": "asked", "what": what]
+      // (Whether it has it already: a new process's answer, never this one's first.)
+      if (probeNow()[what] as? Bool) == true { o["allowed"] = true }
+      else {
+        switch askListed(what) {
+        case .some(true):
+          #if BRIDGESCREEN_ANY_PARENT
+          if testStatus() == nil { Thread.sleep(forTimeInterval: 1) }
+          #else
+          Thread.sleep(forTimeInterval: 1)
+          #endif
+          o["allowed"] = (probeNow()[what] as? Bool) ?? false
+        case .some(false): o["allowed"] = ask(what) ?? false
+        case .none: o["allowed"] = false; o["refused"] = "changed"
+        }
+      }
+      queue.async { say(o) }
     }
   case "spawn":
     guard chOk, let tool = m["tool"] as? String else { return say(["t": "bad", "why": "spawn needs ch and tool"]) }
@@ -785,12 +934,42 @@ func finish(_ code: Int32) -> Never {
 // ---------- start ----------
 let how = becomeOwn()
 if !isOwn() { fail("not-own", 3) }
+// (The running code's own hash, the slice that runs: what a new process of it must be.)
+selfCdhash = { () -> String? in var me: SecCode?; guard SecCodeCopySelf([], &me) == errSecSuccess, let me = me else { return nil }; return cdhash(unsafeBitCast(me, to: SecStaticCode.self)) }()
+// An --ask instance asks only as LaunchServices started it (its parent launchd), from inside Bridge
+// AI, its app as sealed; why not, otherwise. (The test build: only with BRIDGESCREEN_TEST_ASKGATE=1,
+// and only the parent.)
+func askLaunchRefused() -> String? {
+  #if BRIDGESCREEN_ANY_PARENT
+  if env["BRIDGESCREEN_TEST_ASKGATE"] == "1" && getppid() != 1 { return "parent" }
+  return nil
+  #else
+  if getppid() != 1 { return "parent" }
+  if containingApp() == nil { return "not-in-app" }
+  guard let me = ownStatic(), SecStaticCodeCheckValidity(me, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode), nil) == errSecSuccess else { return "changed" }
+  return nil
+  #endif
+}
 // A probe: what macOS lets Bridge AI Screen do now, as a new process sees it, and who it is; then gone.
 if PROBE {
   var o = status()
   for (k, v) in identity(how) { o[k] = v }
   o["t"] = "probe"
   say(o)
+  exit(0)
+}
+// Opened through LaunchServices to ask macOS (askListed): asks once, as Bridge AI Screen, and goes. It
+// stays a few seconds so macOS's question is shown as this app's; it answers nobody and runs nothing.
+if let what = ASK {
+  if let why = askLaunchRefused() { fail(why, 2) }
+  #if BRIDGESCREEN_ANY_PARENT
+  if testStatus() != nil { say(["t": "asked", "what": what, "allowed": ask(what) ?? false]); exit(0) }
+  #endif
+  _ = NSApplication.shared
+  NSApp.setActivationPolicy(.accessory)
+  let allowed = ask(what) ?? false
+  say(["t": "asked", "what": what, "allowed": allowed])
+  if !allowed { RunLoop.main.run(until: Date().addingTimeInterval(8)) }
   exit(0)
 }
 guard let peer = answering() else { fail("parent", 2) }
