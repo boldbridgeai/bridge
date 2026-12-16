@@ -328,11 +328,16 @@ function agyHint(name, a) {
   if (name === 'update_steps' && Array.isArray(a.steps)) { const d = a.steps.filter((x) => x?.status === 'done').length; return `${d} of ${a.steps.length} done` }
   return hintOf(a)
 }
-// Its reply, up to where it wrote a turn of yours itself: the tags it wraps yours in, or its own
-// notice's opening ("The following is a <SYSTEM_MESSAGE>…"), each at a line's start, with the role's
-// line the model wrote before them ("user", "USER_REQUEST", "ユーザー": issues 1796 and 2406).
-const AGY_WRAPPER = /(?:^|\n)[ \t]*(?:(?:user|User|USER|USER_REQUEST|model|ユーザー)[ \t]*\n[ \t]*)?(?:<USER_REQUEST>|<ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>|<SYSTEM_MESSAGE>|The following is a <SYSTEM_MESSAGE>)/
-const agyReply = (c) => { const t = textOf(c); const m = AGY_WRAPPER.exec(t); return (m ? t.slice(0, m.index) : t).trim() }
+// Its reply, and where it went on to write a turn of yours itself (issues 1796, 2406): the role's
+// line the model wrote ("user", "USER_REQUEST", "ユーザー"), then one of the tags it wraps yours in or
+// its own notice's opening ("The following is a <SYSTEM_MESSAGE>"). Only both together: a reply
+// that talks about those tags is a reply. { reply, asYou }: what it said, and what it wrote as you.
+const AGY_WRAPPER = /(?:^|\n)[ \t]*(?:user|User|USER|USER_REQUEST|model|ユーザー)[ \t]*\n[ \t]*(?:<USER_REQUEST>|<ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>|<SYSTEM_MESSAGE>|The following is a <SYSTEM_MESSAGE>)/
+function agyReply(c) {
+  const t = textOf(c)
+  const m = AGY_WRAPPER.exec(t)
+  return m ? { reply: t.slice(0, m.index).trim(), asYou: t.slice(m.index).trim() } : { reply: t.trim(), asYou: '' }
+}
 const agyRoot = () => path.join(process.env.AGY_HOME || path.join(os.homedir(), '.gemini', 'antigravity-cli'), 'brain')
 function agyFile(id) {
   if (!/^[\w-]{8,64}$/.test(String(id || ''))) return null
@@ -379,26 +384,37 @@ function agyEdit(name, a) {
   return null
 }
 const agyFailed = (r) => r && r.type === 'GENERIC' && (r.status === 'ERROR' || r.status === 'FAILED' || r.status === 'CANCELED')
-// Each step once, where it first was, as it was last written.
+// Each step once, as it was last written: a step written again (the same step_index, type and time)
+// is the same step. Two different ones with the same step_index (its issue 2406: a timer's turn and
+// yours running side by side) are both kept, the second as step~1.
 function agySteps(file) {
   const all = readLines(file)
-  const at = new Map()
+  const at = new Map() // step_index -> [{ pos, type, created, n }]
   const out = []
   for (const e of all) {
     const k = e && typeof e === 'object' && Number.isInteger(e.step_index) ? e.step_index : null
-    if (k != null && at.has(k)) { out[at.get(k)] = e; continue }
-    if (k != null) at.set(k, out.length)
-    out.push(e)
+    if (k == null) { out.push(e); continue }
+    const seen = at.get(k) || []
+    const same = seen.find((x) => x.type === e.type && x.created === e.created_at)
+    if (same) { out[same.pos] = same.n ? { ...e, _n: same.n } : e; continue }
+    const n = seen.length
+    seen.push({ pos: out.length, type: e.type, created: e.created_at, n })
+    at.set(k, seen)
+    out.push(n ? { ...e, _n: n } : e)
   }
   return out
 }
+const agyStep = (e, i) => `${e.step_index ?? i}${e._n ? `~${e._n}` : ''}`
+// Whether a tool call ran: in a reply that was thrown away (with an error), only one with its output
+// after it did.
+const agyRan = (entries, i, j) => !entries[i].error || entries[i + 1 + j]?.type === 'GENERIC'
 function agyRead(file) {
   const entries = agySteps(file)
   const out = []
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]
     if (!e || typeof e !== 'object') continue
-    const step = e.step_index ?? i
+    const step = agyStep(e, i)
     const ts = e.created_at
     let k = 0
     const add = (m) => out.push({ ...m, id: `${step}:${k++}` })
@@ -407,15 +423,21 @@ function agyRead(file) {
       const t = agyUserText(e.content)
       if (t) add({ role: 'user', text: t, ts })
     } else if (e.type === 'PLANNER_RESPONSE') {
-      // (One with an error was thrown away and asked for again: a reply that ran on to its output
-      // limit, issue 2415. Nothing of it was shown, or run.)
-      if (e.error) continue
-      const t = agyReply(e.content)
-      if (t) add({ role: 'assistant', text: t, ts })
+      const { reply, asYou } = agyReply(e.content)
+      if (e.error) {
+        // A reply it threw away and asked for again (a reply that ran on to its output limit, issue
+        // 2415): said so, with its error, and what it wrote folded under it.
+        const wrote = textOf(e.content)
+        add({ role: 'event', status: 'failed', text: `Antigravity threw a reply away: ${String(e.error).split('\n')[0].slice(0, 200)}`, ...(wrote && { summary: wrote.slice(0, 4000) }), ts })
+      } else {
+        if (reply) add({ role: 'assistant', text: reply, ts })
+        // What it wrote as you: never your message, never hidden, folded.
+        if (asYou) add({ role: 'event', status: '', text: 'Antigravity wrote a reply as you here; it was not from you', summary: asYou.slice(0, 40000), ts })
+      }
       const calls = Array.isArray(e.tool_calls) ? e.tool_calls : []
       for (let j = 0; j < calls.length; j++) {
         const c = calls[j]
-        if (!c?.name) continue
+        if (!c?.name || !agyRan(entries, i, j)) continue
         const a = agyArgs(c.args)
         const edit = !agyFailed(entries[i + 1 + j]) ? agyEdit(c.name, a) : null
         const m = tool(agyToolName(c.name), a, ts, edit ? [edit] : null, agyHint(c.name, a))
@@ -435,11 +457,11 @@ function agyDiffs(file, ids) {
   const byId = new Map()
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]
-    if (e?.type !== 'PLANNER_RESPONSE' || e.error || !Array.isArray(e.tool_calls)) continue
-    const step = e.step_index ?? i
+    if (e?.type !== 'PLANNER_RESPONSE' || !Array.isArray(e.tool_calls)) continue
+    const step = agyStep(e, i)
     for (let j = 0; j < e.tool_calls.length; j++) {
       const cid = `agy_${step}_${j}`
-      if (!want.has(cid)) continue
+      if (!want.has(cid) || !agyRan(entries, i, j)) continue
       const c = e.tool_calls[j]
       if (agyFailed(entries[i + 1 + j])) continue
       const edit = agyEdit(c?.name, agyArgs(c?.args))

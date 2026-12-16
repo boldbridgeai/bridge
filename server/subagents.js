@@ -424,7 +424,7 @@ async function agySubagentDetails(brainDir, convId, fallbackStatus, fallbackStar
     const stepsList = []
     let tools = 0
     for (const e of entries) {
-      if (e?.type !== 'PLANNER_RESPONSE' || e.error) continue
+      if (e?.type !== 'PLANNER_RESPONSE') continue
       const ts = e.created_at
       const text = typeof e.content === 'string' ? e.content.trim() : ''
       if (text) stepsList.push({ kind: 'text', text: text.slice(0, 600), ts })
@@ -459,10 +459,11 @@ async function agyListSubagents(mainFile, screen, now) {
         if (!e || typeof e !== 'object') continue
         const ts = e.created_at || new Date(now).toISOString()
 
-        if (e.type === 'PLANNER_RESPONSE' && !e.error && Array.isArray(e.tool_calls)) {
+        if (e.type === 'PLANNER_RESPONSE' && Array.isArray(e.tool_calls)) {
           for (let j = 0; j < e.tool_calls.length; j++) {
             const c = e.tool_calls[j]
-            if (!c?.name) continue
+            // (In a reply it threw away, only a call with its output after it ran.)
+            if (!c?.name || (e.error && entries[i + 1 + j]?.type !== 'GENERIC')) continue
             const a = agyUnwrapArgs(c.args)
             if (c.name === 'run_command') {
               lastCmd.summary = String(a.toolSummary || '').slice(0, 140)

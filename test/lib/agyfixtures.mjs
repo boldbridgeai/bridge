@@ -4,8 +4,8 @@
 //     the tests, edits, runs them again and replies in Markdown; you ask again, it runs a command.
 //   CLAUDE_LONG / AGY_LONG: a long one, as real use goes. Its thinking, a plan whose steps it ticks
 //     off, a search, reads, an MCP server's tool, a subagent, the tests failing, an edit that fails
-//     and is made again, a reply the model ran away with (Antigravity's, thrown away and asked again),
-//     two more edits, the tests passing and a long Markdown reply; then a question it asks you and
+//     and is made again, two more edits, the tests passing and a long Markdown reply (Antigravity's
+//     first ran away to its output limit, was thrown away and asked for again); then a question it asks you and
 //     a command it asked you before running; then, resumed (Bridge AI started it again on the same
 //     conversation), two commands and a reply. Antigravity's is as its 1.5 writes it: each tool's
 //     arguments JSON-encoded (its issue 2473), each tool's output a GENERIC step after the step
@@ -191,8 +191,6 @@ export function AGY_LONG(work, at, { upTo = Infinity } = {}) {
   add({ source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=${at(rows.length)} sender=${SUB_ID} priority=MESSAGE_PRIORITY_HIGH content=src/pdf.js and src/csv.js call it.\n</SYSTEM_MESSAGE>` })
   plan({ content: SAY2, tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test -- export', toolSummary: 'Run the export tests', WaitMsBeforeAsync: 10000 } }] })
   out(`${TESTS_FAIL}\nExit code: 1`)
-  // A reply that ran away to its output limit: thrown away, and the model asked again (issue 2415).
-  plan({ thinking: '', content: `I'll fix the date.${'\n\ngroups'.repeat(400)}`, output_tokens: 262144, error: 'response exceeded the output token limit' })
   plan({ tool_calls: [{ name: 'edit_file', args: { Path: date, Target: 'd.toLocalDateString()', Replacement: 'd.toISOString().slice(0, 10)' } }] })
   out('', { status: 'ERROR', error: 'target content not found in file' })
   plan({ tool_calls: [{ name: 'edit_file', args: { Path: date, Target: OLD_LINE, Replacement: NEW_LINE } }] })
@@ -203,6 +201,9 @@ export function AGY_LONG(work, at, { upTo = Infinity } = {}) {
   out(`${TESTS_PASS}\nExit code: 0`)
   plan({ tool_calls: [{ name: 'update_steps', args: { steps: STEPS(['done', 'done', 'done']) } }] })
   out('Steps updated.')
+  // Its reply ran away to its output limit at the end of the turn: thrown away, and the model asked
+  // again (issue 2415).
+  plan({ thinking: '', content: `${LONG_REPLY}${'\n\ngroups'.repeat(400)}`, output_tokens: 262144, error: 'response exceeded the output token limit' })
   plan({ thinking: 'All 25 pass.', content: `${LONG_REPLY}\n\n` })
   add({ source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: 'The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe user changed the mode to auto.\n</SYSTEM_MESSAGE>' })
   if (turn(2)) {
