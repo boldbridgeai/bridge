@@ -100,7 +100,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     // (What each key types in the layout in use, by the Mac's key code: { code: [plain, shifted] }.)
     if (j.chars !== undefined) return f(j.chars && typeof j.chars === 'object' ? j.chars : null)
     f(x && typeof x === 'object' ? { role: str(x.role, 40), subrole: str(x.subrole, 40), identifier: str(x.identifier, 120), description: str(x.description, 120), title: str(x.title, 120), placeholder: str(x.placeholder, 120), front: str(x.front, 120), secure: x.secure === true, ...(x.toolbar === true ? { toolbar: true } : {}), ...(typeof x.value === 'string' ? { value: x.value.slice(0, 4000) } : {}), ...(Array.isArray(x.sel) ? { sel: x.sel.slice(0, 2).map((n) => Number(n) || 0) } : {}) }
-      : { title: str(j.title, 80), role: str(j.role, 40), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}) })
+      : { title: str(j.title, 80), role: str(j.role, 40), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.appName ? { appName: str(j.appName, 80) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}) })
   }
   const hooks = { onSecure, onRefused, onAx }
   const out = os === 'test' ? testWriter(onLocal, onWatch, hooks) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch, hooks) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
@@ -215,7 +215,7 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
       try { list = JSON.parse(fs.readFileSync(`${TEST_INPUT}.ax`, 'utf8')) } catch { /* none */ }
       const hit = list.find((r) => w.x >= r.x && w.y >= r.y && w.x < r.x + r.width && w.y < r.y + r.height)
       if (hit?.late) return
-      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '', ...(hit?.toolbar ? { toolbar: true } : {}), ...(hit?.app ? { app: hit.app } : {}), ...(hit?.timeout ? { timeout: true } : {}) }), 5)
+      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '', ...(hit?.toolbar ? { toolbar: true } : {}), ...(hit?.app ? { app: hit.app } : {}), ...(hit?.appName ? { appName: hit.appName } : {}), ...(hit?.timeout ? { timeout: true } : {}) }), 5)
     },
     stop: () => { stopped = true; clearInterval(timer) },
   }

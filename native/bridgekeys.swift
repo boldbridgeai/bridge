@@ -678,7 +678,7 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //                                             holds a button between actions, so nothing is left down)
 //     {"t":"ax","id":n,"x":…,"y":…}           the control at that point (Accessibility): says
 //                                             {"axid":n,"title":"…","role":"AXButton",
-//                                             "toolbar":true (in a toolbar),"app":"<bundle id>",
+//                                             "toolbar":true (in a toolbar),"app":"<bundle id>","appName":"…",
 //                                             "identifier":"…"} (title "" when it has none), within a
 //                                             quarter of a second, the deadline checked before each
 //                                             Accessibility call: out of time, "timeout":true
@@ -821,7 +821,10 @@ func control() -> Never {
     var el: AXUIElement?
     guard dl.ok(), AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &el) == .success, var e = el else { return out }
     var pid: pid_t = 0
-    if AXUIElementGetPid(e, &pid) == .success, let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier { out["app"] = String(app.prefix(120)) }
+    if AXUIElementGetPid(e, &pid) == .success, let running = NSRunningApplication(processIdentifier: pid) {
+      if let app = running.bundleIdentifier { out["app"] = String(app.prefix(120)) }
+      if let name = running.localizedName { out["appName"] = String(name.prefix(80)) }
+    }
     var hit: AXUIElement? = nil
     for _ in 0..<3 {
       guard dl.ok() else { return out }

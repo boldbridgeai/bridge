@@ -93,6 +93,7 @@ const HIGH_RISK_SHORTCUTS = new Set([
   'cmd+shift+i', 'cmd+r', 'cmd+alt+shift+escape', 'ctrl+enter', 'ctrl+shift+enter', 'ctrl+w', 'ctrl+q', 'ctrl+alt+backspace', 'ctrl+alt+delete', 'ctrl+shift+backspace',
   'alt+f4', 'alt+s', 'shift+backspace', 'ctrl+d',
 ])
+const FINDER = 'com.apple.finder'
 // Where a drop deletes or sends what's dropped (beside the words that make any control high).
 const DROP_RE = /\b(?:trash|bin|recycle bin|airdrop|upload)\b/i
 const LOW_RISK_KEYS = new Set(['tab', 'up', 'down', 'left', 'right', 'pageup', 'pagedown', 'home', 'end', 'escape', 'shift+tab', 'space'])
@@ -269,7 +270,10 @@ export function classifyAction(cmd, ctx = {}) {
     const drop = nfkc(ctx.dropTitle || '')
     const dropped = drop && (HIGH_LABEL_RE.test(drop) || DROP_RE.test(drop)) ? { risk: 'high', reason: `It drops onto "${drop.slice(0, 60)}".` } : null
     const lost = ctx.dropUnnamed ? { risk: 'high', reason: 'Bridge AI couldn\'t tell in time what it drops onto.' } : null
-    return most({ risk: 'medium', reason: 'Drags on screen.' }, unnamed, lost, dropped, ...named)
+    // (Out of Finder, or the desktop, into another app's window: a file dropped there may be uploaded
+    // or sent, and a drop zone that only shows as something is dragged over it can't be seen first.)
+    const across = ctx.fromApp === FINDER && ctx.dropApp && ctx.dropApp !== FINDER ? { risk: 'high', reason: 'Drags from Finder into another app, where a file dropped may be uploaded or sent.' } : null
+    return most({ risk: 'medium', reason: 'Drags on screen.' }, unnamed, lost, across, dropped, ...named)
   }
   if (action === 'click') return most({ risk: 'medium', reason: 'Clicks a UI target.' }, unnamed, ...named)
   if (action === 'url') {

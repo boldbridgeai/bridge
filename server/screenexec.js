@@ -167,7 +167,10 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const field = typing || keys === 'cmd+h' ? await focusNow() : null
     // (An address bar: the field says so, or the keys, or a click, put the focus there.)
     const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
-    return { held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title: at?.title || null, unnamed: !!at?.unnamed, ax: at?.ax || null, dropTitle: drop?.title || null, dropUnnamed: !!drop?.unnamed }
+    // (A drag: each end named by its control, else by its app, "Finder" or the window's.)
+    const title = at?.title || (c.do === 'drag' ? at?.ax?.appName : null) || null
+    const dropTitle = drop?.title || drop?.ax?.appName || null
+    return { held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, unnamed: !!at?.unnamed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted),
   // and a drag's drop target.
