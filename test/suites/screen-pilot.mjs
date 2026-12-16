@@ -102,7 +102,7 @@ function fakeRemote({ looks = null, paused = null } = {}) {
     agentFocus: async () => (r.noFocus ? null : { role: 'AXTextField', subrole: '', identifier: r.bar ? 'WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD' : 'body', description: r.bar ? 'Address and search bar' : 'Message', title: '', front: r.front, ...(r.field.huge ? {} : { value: r.field.value, sel: [r.field.at, 0] }), ...(r.fieldAs || {}) }),
     // (The control at a still's pixel: { x, y, w, h, title, role, toolbar, app } boxes, each with its
     // frame; timeout: the helper couldn't say in time.)
-    agentAxAt: async (_sid, at) => { const b = r.titles.find((t) => at.x >= t.x && at.y >= t.y && at.x < t.x + t.w && at.y < t.y + t.h); return b?.timeout ? { title: '', role: '', frame: null, timeout: true } : b ? { title: b.title, role: b.role || 'AXButton', frame: { x: b.x, y: b.y, width: b.w, height: b.h }, ...(b.toolbar ? { toolbar: true, app: b.app } : {}) } : null },
+    agentAxAt: async (_sid, at) => { const b = r.titles.find((t) => at.x >= t.x && at.y >= t.y && at.x < t.x + t.w && at.y < t.y + t.h); return b?.timeout ? { title: '', role: '', frame: null, timeout: true } : b ? { title: b.title, role: b.role || 'AXButton', frame: { x: b.x, y: b.y, width: b.w, height: b.h }, ...(b.toolbar ? { toolbar: true } : {}), ...(b.app ? { app: b.app } : {}), ...(b.appName ? { appName: b.appName } : {}) } : null },
     // (Devices: by their own id; one with hand 'h1' controls this screen in Remote Screen.)
     deviceKey: (who) => who?.dev?.id || null,
     agentMay: (who, { hand }) => !!who?.dev && hand === 'h1',
@@ -744,6 +744,37 @@ try {
     const t = await makeExecutor({ remote: rt, sid: 's', mode: 'agent' }).runLines(['drag 200,500 800,500'])
     ok(card?.batch[0].risk === 'high' && card.batch[0].description === 'Drag (the control says “Report.pdf”) onto “Trash”' && r.countdowns[0]?.text === 'Drag (the control says “Report.pdf”) onto “Trash”' && t.results[0].risk === 'high' && /drops onto/.test(t.results[0].riskReason), 'D1: a drag onto the Trash: high, the card and the countdown naming what it picks up and drops onto; its drop target unnamed in time: high', { card: card?.batch[0], cd: r.countdowns[0]?.text, t: t.results[0].riskReason })
   }
+  // ---------- the last read's proofs (scratchpad/sec527-poc/round6.mjs) ----------
+  {
+    // A1: act_batch that types is judged against the field as its earlier actions leave it (Home
+    // included), so a GitHub token in four pieces, back to front, is refused before anything's typed;
+    // and where it can't see the field ahead (a click first), it runs an action at a time, reading the
+    // field before each that types, and stops before the one that makes the token whole: no Enter.
+    const r = fakeRemote()
+    const su = makeScreenUse({ remote: r, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Mac', findAgent: async () => ({ paneId: 'p6', kind: 'claude', status: 'working', screenTools: true }), fromWindow: () => true, asker: () => null })
+    su.begin('p6', { kind: 'claude' }, { from: { here: true } }, '@screen x')
+    const pieces = ['ghp_', 'abcdefghij', 'klmnopqrst', 'uvwxyz0123']
+    const actions = []
+    for (const x of [...pieces].reverse()) actions.push({ do: 'type', text: x }, { do: 'key', keys: 'home' })
+    actions.pop()
+    actions.push({ do: 'key', keys: 'enter' })
+    const ahead = await su.act('p6', { do: 'act_batch', actions, screenshotAfter: false }, true)
+    ok(ahead.error && /Action #7 refused: Looks like a GitHub access token/.test(ahead.text) && !r.pressed.length && !r.countdowns.length, 'round6: the token in four pieces, Home between, Enter last, one act_batch: refused before anything is typed (the field as the earlier actions leave it)', ahead.text)
+    const run = await su.act('p6', { do: 'act_batch', actions: [{ do: 'click', x: 100, y: 100 }, { do: 'type', text: 'klmnopqrstuvwxyz0123' }, { do: 'key', keys: 'home' }, { do: 'type', text: 'ghp_' }, { do: 'key', keys: 'enter' }], screenshotAfter: false }, true)
+    ok(run.error && /Done \(3 of 5\)/.test(run.text) && /Action #4 refused: Looks like a GitHub access token/.test(run.text) && /The rest were skipped/.test(run.text) && r.field.value === 'klmnopqrstuvwxyz0123' && !r.pressed.some((x) => x.code === 'Enter'), 'a click first (the field ahead unknown): one action at a time, the field read before each that types, refused before the one that makes it whole, Enter never pressed', { text: run.text, field: r.field.value })
+    const plain = await su.act('p6', { do: 'act_batch', actions: [{ do: 'key', keys: 'end' }, { do: 'type', text: ' hello' }, { do: 'key', keys: 'tab' }], screenshotAfter: false }, true)
+    su.end('p6', 'turn')
+    ok(!plain.error && /Done \(3 actions\)/.test(plain.text), 'an ordinary act_batch that types: each action in turn, done', plain.text)
+  }
+  {
+    // A3: a drag out of Finder (or the desktop) into another app's window: high, both ends named.
+    const r = fakeRemote()
+    r.titles.push({ x: 0, y: 0, w: 400, h: 800, title: 'Report.pdf', app: 'com.apple.finder', appName: 'Finder' }, { x: 400, y: 0, w: 240, h: 800, title: '', app: 'com.apple.finder', appName: 'Finder' }, { x: 640, y: 0, w: 640, h: 800, title: '', app: 'com.google.Chrome', appName: 'Google Chrome' })
+    let card = null
+    await makeExecutor({ remote: r, sid: 's', mode: 'safe', approve: async (w) => { card = w; return false } }).runLines(['drag 100,500 800,500', 'drag 400,500 800,500', 'drag 100,500 400,500'])
+    ok(card.batch[0].risk === 'high' && card.batch[0].description === 'Drag (the control says “Report.pdf”) onto “Google Chrome”' && card.batch[1].risk === 'high' && card.batch[1].description === 'Drag (the control says “Finder”) onto “Google Chrome”' && card.batch[2].risk === 'medium', 'a drag out of Finder, or its desktop, into another app\'s window: high, the card naming both ends (by the app where the control has no name); within Finder: as before', card.batch.map((x) => `${x.description} [${x.risk}]`))
+    ok(classifyAction(p('drag 1,1 9,9').cmd, { fromApp: 'com.apple.finder', dropApp: 'com.apple.mail' }).risk === 'high' && classifyAction(p('drag 1,1 9,9').cmd, { fromApp: 'com.apple.Notes', dropApp: 'com.apple.mail' }).risk === 'medium', 'as a rule: out of Finder into another app, high; between other apps, as before')
+  }
   {
     // L-A (round4 4): a picture failing mid-batch, after hold cmd: the batch throws, and cmd is let go
     // of all the same, so the pixel key tool's q is q.
@@ -1213,7 +1244,10 @@ try {
     marker(spawned[1].child, 2)
     frame(spawned[1].child)
     const now = dsent.filter(([c]) => c === 'bridge:remote-frame').length
+    await sleep(600)
+    const jpegKeys = spawned[1].child.wrote.split('\n').filter((l) => l === 'key').length
     ok(heldBack && flushed === 0 && late === 0 && now === 1 && posts.some((x) => /overlay-hidden$/.test(x.u) && x.body?.ok === true), 'a display\'s stream: its first picture held until the helper says the companion is left out, and dropped as it was taken before that filter; a late one from before it dropped too; one taken with it sent; the server told', { heldBack, flushed, late, now })
+    ok(jpegKeys === 0, 'A2: a JPEG stream\'s old pictures are just dropped: no key frame asked for, now or later', jpegKeys)
     // D2: H.264 after the filter changed: a key frame asked for again and again until one taken with
     // the new filter comes, not the encoder's own up to 4 s later.
     const hsent = []
