@@ -123,7 +123,7 @@ export default function ComputerUseSetup({ items, here, name, mine, place = null
       why = x.done ? t('Yours that can: {list}.', { list: seeing }) : t('So it can read what\'s on the screen. None of your models can yet: add one from Anthropic, OpenAI or Google, say, in {place}.', { place: where('providers') })
       if (!x.done && here) act = button(x, t('Add One'), providers)
     }
-    const state = x.done ? 'done' : x.id === next ? 'next' : 'later'
+    const state = x.done ? 'is-done' : x.id === next ? 'is-next' : 'is-later'
     return (
       <li key={x.id} className={`sp-setup-item ${state}${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'} data-wrong={x.wrong ? '1' : undefined}>
         <span className="sp-tick" role="img" aria-label={x.done ? t('Done') : t('Not yet')}>{x.done && <Icon name="check" size={11} />}</span>
@@ -151,7 +151,12 @@ export default function ComputerUseSetup({ items, here, name, mine, place = null
       </div>
       {here && mac && macLeft && <p className="sp-setup-lead">{t('Bridge AI Screen is the helper inside Bridge AI that sees and clicks for it, so your agents never get your screen on their own. In System Settings, turn on Bridge AI Screen, not Bridge AI.')}</p>}
       <ol className="sp-setup-list">{items.map(row)}</ol>
-      {here && macLeft && place && <p className="sp-setup-hint">{t('Bridge AI Screen not in the list? Click + under it, press ⌘⇧G, paste {place}, and click Open.', { place })} <button type="button" className="link-btn" onClick={copyPlace}>{t('Copy')}</button></p>}
+      {here && macLeft && place && (
+        <div className="sp-setup-hint sp-setup-add">
+          <span>{t('Bridge AI Screen not in the list? Click + under it, press ⌘⇧G, paste {place}, and click Open.', { place })}</span>
+          <button type="button" className="btn small" onClick={copyPlace}><Icon name="copy" size={12} /> {t('Copy Its Place')}</button>
+        </div>
+      )}
       {here && left.some((x) => x.id === 'screen') && <p className="sp-setup-hint">{t('If macOS offers Quit & Reopen, choose it: only Bridge AI Screen starts again, and this ticks by itself.')}</p>}
       {err && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
     </section>
