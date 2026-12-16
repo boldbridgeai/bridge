@@ -6,7 +6,7 @@ import { loginPath, which } from './agents.js'
 import * as consult from './consult.js'
 import { safePath, push } from './files.js'
 import { IS_WIN } from './paths.js'
-import { gitReady } from './gitready.js'
+import { git as gitSafe, guardEnv } from './gitsafe.js'
 
 // A program run in the repo goes through a shell that enters the folder once it has started: on
 // macOS the server waits while a new program enters its folder, so a folder macOS is still asking
@@ -18,12 +18,17 @@ const run = (bin, args, { cwd, input = '', env, timeout = 30000 } = {}) => new P
   p.stdin?.on('error', () => {}) // gone before its input is written: its own answer says so
   p.stdin?.end(input)
 })
-const git = async (cwd, args) => { if (!(await gitReady())) return null; const r = await run('git', args, { cwd, timeout: 15000 }); return r.ok ? r.out : null }
+// git through gitsafe.js (it enters the folder itself, -C): only what git keeps is read here, and
+// nothing a repository's settings name is run.
+const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout: 15000 }); return r.ok ? r.out.trim() : null }
 const ghPath = async () => which('gh', await loginPath())
+// gh reads the repository with git of its own (its remotes, its branches, and for gh pr create how
+// many changes aren't committed): that git gets Bridge AI's settings too (gitsafe.js guardEnv: no
+// hooks, no file-system monitor, the repository's own hooks and filters off by name, no network).
 async function gh(cwd, args, input = '') {
   const bin = await ghPath()
   if (!bin) throw new Error("GitHub's gh isn't installed")
-  return run(bin, args, { cwd, input, env: { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
+  return run(bin, args, { cwd, input, env: { ...(await guardEnv(cwd)).env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
 }
 
 // The repo, branch and remote a pull request would come from (the branch's upstream, else origin).

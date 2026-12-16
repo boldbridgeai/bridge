@@ -1,0 +1,416 @@
+// Bridge AI's own git never runs what a repository's settings name (server/gitsafe.js), at every place
+// it runs git by itself, with repositories made here whose settings name a program for each way git
+// runs one: a file-system monitor (core.fsmonitor), clean, smudge and process filters (with a
+// .gitattributes that uses them), a textconv and an external diff, hooks in core.hooksPath and as
+// hook.<name>.command (which core.hooksPath doesn't turn off), a signature checker on a signed commit
+// with log.showSignature, an ssh command, a credential helper, a password prompt and an
+// alternate-refs command. Each writes a file of its own when it runs, and none may ever be written,
+// while each feature still works or says why it can't.
+//   - The proof of concept (sec532 poc5): places.gitSummary on a repository with core.fsmonitor set,
+//     and with a clean filter.
+//   - Each place: the folder summary (places.js), Changes (files.js: status, a diff, file search,
+//     undoing a file or one change; a file that goes through a filter only the repository names
+//     said, and not undone), your own commit (yours: the repository's hooks run, as in a terminal),
+//     Own branch (worktrees.js: info, a new worktree, tidy, restore, a branch fetched; one whose
+//     filter would write its files refused, saying why; settings that bring in another file
+//     refused), Conductor (conductor.js), dictation's branch names, a handover (handoff.js), @ files
+//     (mentions.js), the Changes tab's pull request (pr.js, and gh's own git through guardEnv),
+//     bots' copies (botchanges.js prepare and changedSince, botwrite.js stage).
+//   - A .git an agent made in a folder below the repository, and a worktree's .git file rewritten to
+//     point at a folder the agent made: read without running anything of theirs.
+//   - Settings that keep the files in another folder (core.worktree): never followed, and said.
+//   - The runner itself: a command that reads your files only through files(), no signature check
+//     run by git log, a fetch with the repository's ssh command, credential helper, password
+//     prompt and alternate-refs command none of them run, ext:: refused.
+//   - The app: an agent's Changes tab on such a repository lists its changes and says which go
+//     through a program it doesn't run; one whose settings keep its files elsewhere says so in a
+//     line, never as no changes. Light and dark, a computer's width and a phone's, nothing run.
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { startKit, checks, until, browser, page, shot, showView, TEST, OUT, IS_WIN } from '../lib/harness.mjs'
+
+const { ok, done } = checks('git-safe')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const slash = (p) => String(p).replace(/\\/g, '/')
+
+// ---------- In this process: each module as the server runs it ----------
+const U = path.join(OUT, 'git-safe-unit')
+fs.rmSync(U, { recursive: true, force: true })
+fs.mkdirSync(U, { recursive: true })
+process.env.BRIDGE_HOME = path.join(U, 'data') // (this process's own: nothing of yours)
+// (git's own settings for this test, never yours or the system's.)
+process.env.GIT_CONFIG_GLOBAL = path.join(U, 'global.gitconfig')
+process.env.GIT_CONFIG_NOSYSTEM = '1'
+fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = Tester\n\temail = tester@example.com\n[init]\n\tdefaultBranch = main\n')
+
+// Where what ran says so: one file for each kind of program, in a folder of its own (MARKS).
+const kinds = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => f.replace(/-\d+$/, '')).sort() : [])
+const gitIn = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : `ERR ${r.stderr}` }
+const write = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text) }
+// A shell line that writes a file named `what` into marks, as one of a repository's programs.
+const mark = (marks, what) => `echo ${what} >> "${slash(marks)}/${what}-$$"`
+// A clean repository with a commit: a.txt (goes through the filter when filters are on), notes.md,
+// code.js, and a second commit with a signature (made up: its checker is what would run).
+function repo(dir, { attributes = true } = {}) {
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.mkdirSync(dir, { recursive: true })
+  gitIn(dir, 'init', '-q', '-b', 'main')
+  write(path.join(dir, 'a.txt'), 'secret\n')
+  write(path.join(dir, 'notes.md'), '# Notes\n')
+  write(path.join(dir, 'code.js'), 'export const x = 1\n')
+  if (attributes) write(path.join(dir, '.gitattributes'), 'a.txt filter=x diff=y\n')
+  gitIn(dir, 'add', '-A')
+  gitIn(dir, 'commit', '-q', '-m', 'First')
+  const tree = gitIn(dir, 'rev-parse', 'HEAD^{tree}')
+  const parent = gitIn(dir, 'rev-parse', 'HEAD')
+  const obj = `tree ${tree}\nparent ${parent}\nauthor Tester <tester@example.com> 1765000000 +0000\ncommitter Tester <tester@example.com> 1765000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n made-up\n -----END PGP SIGNATURE-----\n\nSigned\n`
+  const r = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: dir, input: obj, encoding: 'utf8' })
+  gitIn(dir, 'update-ref', 'refs/heads/main', r.stdout.trim())
+  return dir
+}
+// Its settings made hostile: a program for each way git runs one (filters: the clean, smudge and
+// process filter x as well; hooks: core.hooksPath in the folder, and hook.evil for every event).
+function hostile(dir, marks, { filters = true, smudge = true, net = false } = {}) {
+  fs.mkdirSync(marks, { recursive: true })
+  const set = (k, v, add = false) => gitIn(dir, 'config', ...(add ? ['--add'] : []), k, v)
+  set('core.fsmonitor', `${mark(marks, 'fsmonitor')}; false #`)
+  set('core.hooksPath', '.githooks')
+  for (const h of ['pre-commit', 'post-commit', 'post-checkout', 'post-index-change', 'reference-transaction', 'pre-push', 'pre-auto-gc']) {
+    write(path.join(dir, '.githooks', h), `#!/bin/sh\n${mark(marks, `hookspath-${h}`)}\n`)
+    fs.chmodSync(path.join(dir, '.githooks', h), 0o755)
+  }
+  set('hook.evil.command', mark(marks, 'confighook'))
+  for (const e of ['reference-transaction', 'post-index-change', 'post-checkout', 'pre-commit', 'post-commit', 'pre-push', 'pre-auto-gc']) set('hook.evil.event', e, true)
+  if (filters) {
+    set('filter.x.clean', `sh -c '${mark(marks, 'clean').replace(/"/g, '\\"')}; cat'`)
+    if (smudge) set('filter.x.smudge', `sh -c '${mark(marks, 'smudge').replace(/"/g, '\\"')}; cat'`)
+    set('filter.x.required', 'true')
+  }
+  set('diff.y.textconv', `sh -c '${mark(marks, 'textconv').replace(/"/g, '\\"')}; cat "$1"' --`)
+  set('diff.external', `sh -c '${mark(marks, 'extdiff').replace(/"/g, '\\"')}' --`)
+  const gpg = path.join(path.dirname(marks), `${path.basename(marks)}-gpg.sh`)
+  write(gpg, `#!/bin/sh\n${mark(marks, 'gpg')}\nexit 1\n`)
+  fs.chmodSync(gpg, 0o755)
+  set('log.showSignature', 'true')
+  set('gpg.program', slash(gpg))
+  if (net) {
+    const askpass = path.join(path.dirname(marks), `${path.basename(marks)}-askpass.sh`)
+    write(askpass, `#!/bin/sh\n${mark(marks, 'askpass')}\necho x\n`)
+    fs.chmodSync(askpass, 0o755)
+    set('core.askPass', slash(askpass))
+    set('credential.helper', `!f() { ${mark(marks, 'credential')}; }; f`)
+    set('core.sshCommand', `${mark(marks, 'sshcommand')}; false`)
+    set('core.alternateRefsCommand', `${mark(marks, 'alternaterefs')}; true`)
+  }
+  return dir
+}
+// Files as an agent leaves them: one changed (notes.md), one of the filter's changed (a.txt), one
+// touched only (code.js), one new.
+function work(dir) {
+  fs.appendFileSync(path.join(dir, 'notes.md'), 'A line the agent added\n')
+  fs.appendFileSync(path.join(dir, 'a.txt'), 'more\n')
+  const later = new Date(Date.now() + 5000)
+  fs.utimesSync(path.join(dir, 'code.js'), later, later)
+  write(path.join(dir, 'new.txt'), 'new\n')
+}
+
+const places = await import('../../server/places.js')
+const files = await import('../../server/files.js')
+const gitsafe = await import('../../server/gitsafe.js')
+const worktrees = await import('../../server/worktrees.js')
+const conductor = await import('../../server/conductor.js')
+const dictation = await import('../../server/dictation.js')
+const handoff = await import('../../server/handoff.js')
+const mentions = await import('../../server/mentions.js')
+const pr = await import('../../server/pr.js')
+const botchanges = await import('../../server/botchanges.js')
+const botwrite = await import('../../server/botwrite.js')
+
+await part('the proof of concept (poc5): the folder summary on a repository whose settings name programs', async () => {
+  const M = path.join(U, 'poc-ran')
+  const r = repo(path.join(U, 'poc'), { attributes: false })
+  fs.mkdirSync(M, { recursive: true })
+  gitIn(r, 'config', 'core.fsmonitor', `${mark(M, 'fsmonitor')}; false #`)
+  const s = (await places.gitSummary([r]))[r]
+  ok(s?.branch === 'main' && s.dirty === 0 && !kinds(M).length, 'core.fsmonitor: the branch and its changes read, the monitor never run', { s, ran: kinds(M) })
+  gitIn(r, 'config', '--unset', 'core.fsmonitor')
+  write(path.join(r, '.gitattributes'), 'a.txt filter=x\n')
+  gitIn(r, 'config', 'filter.x.clean', `sh -c '${mark(M, 'clean').replace(/"/g, '\\"')}; cat'`)
+  const later = new Date(Date.now() + 5000)
+  fs.utimesSync(path.join(r, 'a.txt'), later, later)
+  const s2 = (await places.gitSummary([`${r}${path.sep}`]))[`${r}${path.sep}`]
+  ok(s2?.branch === 'main' && s2.dirty === 1 && !kinds(M).length, 'a clean filter (.gitattributes and filter.x.clean): read, the filter never run', { s2, ran: kinds(M) })
+})
+
+await part('the folder summary (places.js)', async () => {
+  const M = path.join(U, 'places-ran')
+  const r = hostile(repo(path.join(U, 'places')), M)
+  work(r)
+  const s = (await places.gitSummary([r]))[r]
+  ok(s?.branch === 'main' && s.dirty === 4 && s.root === fs.realpathSync(r), 'its branch and its four changes, with every program its settings name there', s)
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+await part('Changes (files.js)', async () => {
+  const M = path.join(U, 'files-ran')
+  const r = hostile(repo(path.join(U, 'files')), M)
+  work(r)
+  const st = await files.gitStatus(r)
+  const by = Object.fromEntries((st.files || []).map((f) => [f.path, f]))
+  ok(st.repo && st.branch === 'main' && !st.detached && by['notes.md']?.status === 'modified' && by['notes.md'].add === 1 && by['new.txt']?.status === 'untracked' && by['a.txt']?.status === 'modified', 'its changes listed, with their counts', st)
+  ok(!by['code.js'], 'a file only touched isn\'t a change', st.files?.map((f) => f.path))
+  ok(by['a.txt']?.filtered && st.filters?.join() === 'x' && !by['notes.md'].filtered, 'a.txt goes through filter x, which only the repository names: said, so it may read as changed', { a: by['a.txt'], filters: st.filters })
+  ok(st.lastCommit?.subject === 'Signed', 'the last commit, read without its signature checked', st.lastCommit)
+  const d = await files.gitDiff(r, 'notes.md')
+  ok(/\+A line the agent added/.test(d.diff || ''), 'a diff of a change', d)
+  const da = await files.gitDiff(r, 'a.txt')
+  ok(/\+more/.test(da.diff || ''), 'a diff of the filter\'s file, as it is (no textconv, no diff program)', da)
+  ok((await files.findFiles(r, 'note')).includes('notes.md'), 'file search, from git\'s list')
+  ok(!kinds(M).length, 'reading them ran nothing its settings name', kinds(M))
+  // Undoing: notes.md back as it was, without its hooks; a.txt not, saying why; new.txt gone.
+  await files.discardFile(r, 'notes.md')
+  ok(fs.readFileSync(path.join(r, 'notes.md'), 'utf8') === '# Notes\n', 'Undo every change to notes.md: back as it was')
+  const refused = await files.discardFile(r, 'a.txt').then(() => null, (e) => e.message)
+  ok(/didn't undo a\.txt.*filter "x".*doesn't run.*git checkout -- a\.txt/.test(refused || '') && fs.readFileSync(path.join(r, 'a.txt'), 'utf8') === 'secret\nmore\n', 'a.txt, written by its own filter: not undone, saying why and how', refused)
+  await files.discardFile(r, 'new.txt')
+  ok(!fs.existsSync(path.join(r, 'new.txt')), 'a new file: deleted')
+  fs.appendFileSync(path.join(r, 'notes.md'), 'one\n')
+  await files.discardHunk(r, 'notes.md', 0)
+  ok(fs.readFileSync(path.join(r, 'notes.md'), 'utf8') === '# Notes\n', 'one change undone (git apply -R)')
+  ok(!kinds(M).length, 'undoing ran nothing its settings name (no post-checkout hook, no filter)', kinds(M))
+  // Your own commit: as git commit in your terminal, its hooks run; the file-system monitor doesn't.
+  fs.appendFileSync(path.join(r, 'notes.md'), 'Committed\n')
+  const c = await files.commit(r, { message: 'Yours', paths: ['notes.md'] })
+  ok(c.ok && gitIn(r, 'log', '-1', '--format=%s', '--no-show-signature') === 'Yours', 'your commit is made', c)
+  ok(kinds(M).includes('hookspath-pre-commit') && kinds(M).includes('confighook') && !kinds(M).includes('fsmonitor'), 'your own commit runs the repository\'s hooks, as git commit in a terminal does, and never the file-system monitor', kinds(M))
+})
+
+await part('a .git an agent made in a folder below the repository', async () => {
+  const M = path.join(U, 'below-ran')
+  const outer = repo(path.join(U, 'outer'), { attributes: false })
+  const sub = path.join(outer, 'app')
+  fs.mkdirSync(sub, { recursive: true })
+  write(path.join(sub, 'main.js'), 'run()\n')
+  gitIn(outer, 'add', '-A')
+  gitIn(outer, 'commit', '-q', '-m', 'App')
+  // What the agent in app/ does: a repository of its own there, its settings its own.
+  repo(path.join(sub, 'x'), {}) // (made below, then moved up: app/.git is the agent's)
+  fs.renameSync(path.join(sub, 'x', '.git'), path.join(sub, '.git'))
+  for (const f of fs.readdirSync(path.join(sub, 'x'))) fs.renameSync(path.join(sub, 'x', f), path.join(sub, f))
+  fs.rmSync(path.join(sub, 'x'), { recursive: true, force: true })
+  hostile(sub, M)
+  work(sub)
+  const s = (await places.gitSummary([sub]))[sub]
+  const st = await files.gitStatus(sub)
+  const g = await handoff.gitState(sub)
+  const found = await mentions.search(sub, 'notes')
+  ok(s?.branch === 'main' && st.repo && st.files.some((f) => f.path === 'notes.md') && g?.status.some((l) => /notes\.md/.test(l)) && found.items?.some((x) => x.path === 'notes.md'), 'the summary, Changes, a handover and @ files read the repository git finds there', { s, files: st.files?.map((f) => f.path), status: g?.status, found: found.items?.map((x) => x.path) })
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+await part('a worktree\'s .git file pointing at a folder the agent made', async () => {
+  const M = path.join(U, 'wtfile-ran')
+  const main = repo(path.join(U, 'wtmain'), { attributes: false })
+  const t = await worktrees.create(main, { label: 'agent work' })
+  ok(!!t?.folder && fs.existsSync(path.join(t.folder, 'notes.md')), 'Own branch: a worktree made', t)
+  // The agent's folder is its own to write: a git folder of its own in it, and .git pointing there.
+  const evil = path.join(U, 'evil-src')
+  repo(evil, {})
+  fs.renameSync(path.join(evil, '.git'), path.join(t.folder, '.evil'))
+  write(path.join(t.folder, '.git'), `gitdir: ${slash(path.join(t.folder, '.evil'))}\n`)
+  write(path.join(t.folder, '.gitattributes'), 'a.txt filter=x diff=y\n')
+  write(path.join(t.folder, 'a.txt'), 'secret\nchanged\n')
+  hostile(t.folder, M)
+  const s = (await places.gitSummary([t.folder]))[t.folder]
+  const st = await files.gitStatus(t.folder)
+  const kept = await worktrees.tidy(t.folder)
+  ok(!!s?.branch && st.repo && /uncommitted/.test(kept?.kept || ''), 'the summary and Changes read it, and closing its agent keeps it (it has changes)', { s, st: st.files?.map((f) => f.path), kept })
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+await part('settings that keep the files in another folder (core.worktree)', async () => {
+  const M = path.join(U, 'elsewhere-ran')
+  const r = hostile(repo(path.join(U, 'elsewhere')), M)
+  const other = path.join(U, 'other-folder')
+  fs.mkdirSync(other, { recursive: true })
+  write(path.join(other, 'yours.txt'), 'yours\n')
+  gitIn(r, 'config', 'core.worktree', slash(other))
+  const st = await files.gitStatus(r)
+  ok(st.repo === false && st.skipped === 'elsewhere', 'Changes: not read, and why (never no changes)', st)
+  const s = (await places.gitSummary([r]))[r]
+  ok(s?.skipped === 'elsewhere' && s.dirty == null, 'the summary: its branch, and not read, never a count that looks clean', s)
+  const g = await handoff.gitState(r)
+  ok(/keep its files in another folder/.test(g?.unread || ''), 'a handover says its changes weren\'t read', g)
+  const e = await files.discardFile(r, 'yours.txt').then(() => null, (x) => x.message)
+  ok(/keep its files in another folder/.test(e || '') && fs.existsSync(path.join(other, 'yours.txt')), 'nothing undone there, saying why', e)
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+await part('Own branch (worktrees.js)', async () => {
+  const M = path.join(U, 'own-ran')
+  // A repository with hooks and a filter that only cleans (as nbstripout does): a worktree is made.
+  const r = hostile(repo(path.join(U, 'own')), M, { smudge: false })
+  const info = await worktrees.info(r, { label: 'Fix it' })
+  ok(info.repo && info.branches.includes('main') && info.branch === 'bridge/fix-it', 'the new agent dialog: its branches and the branch a launch would use', info)
+  const t = await worktrees.create(r, { label: 'Fix it' })
+  ok(fs.existsSync(path.join(t.folder, 'notes.md')) && gitIn(r, 'branch', '--list', t.branch).includes(t.branch), 'a worktree on its own branch', t)
+  const gone = await worktrees.tidy(t.folder)
+  ok(gone?.removed && !fs.existsSync(t.folder), 'closed with nothing to lose: removed', gone)
+  const back = await worktrees.restore(t.folder)
+  ok(back?.folder === t.folder && fs.existsSync(path.join(t.folder, 'notes.md')), 'brought back on resume', back)
+  ok(!kinds(M).length, 'no hook ran (reference-transaction, post-checkout: core.hooksPath and hook.evil), nor the monitor or a filter', kinds(M))
+  // One whose filter writes its files as they're checked out (git-crypt, say): refused, saying why.
+  const M2 = path.join(U, 'own-smudge-ran')
+  const r2 = hostile(repo(path.join(U, 'own-smudge')), M2)
+  const e = await worktrees.create(r2, { label: 'Crypt' }).then(() => null, (x) => x.message)
+  ok(/program of their own write its files.*filter "x".*Make the worktree in a terminal/.test(e || '') && !gitIn(r2, 'branch', '--list', 'bridge/crypt'), 'a filter of its own that writes files: no worktree, saying why', e)
+  ok(!kinds(M2).length, 'nothing ran', kinds(M2))
+  // Settings that bring in another file (which the agent's folder could hold): nothing changed.
+  const r3 = repo(path.join(U, 'own-include'), { attributes: false })
+  write(path.join(r3, 'shared.gitconfig'), '[core]\n\tautocrlf = false\n')
+  gitIn(r3, 'config', 'include.path', '../shared.gitconfig')
+  const e3 = await worktrees.create(r3, { label: 'Inc' }).then(() => null, (x) => x.message)
+  ok(/bring in another file of settings/.test(e3 || ''), 'settings that bring in another file: no worktree, saying why', e3)
+  // A branch fetched from its remote (a folder here), with the repository's ssh command, credential
+  // helper, password prompt and alternate-refs command: none run.
+  const M4 = path.join(U, 'own-net-ran')
+  const origin = path.join(U, 'origin.git')
+  fs.rmSync(origin, { recursive: true, force: true })
+  gitIn(U, 'init', '-q', '--bare', origin)
+  const r4 = repo(path.join(U, 'own-net'), { attributes: false })
+  gitIn(r4, 'remote', 'add', 'origin', slash(origin))
+  gitIn(r4, 'push', '-q', 'origin', 'main')
+  gitIn(r4, 'push', '-q', 'origin', 'main:refs/heads/review-me')
+  write(path.join(r4, '.git', 'objects', 'info', 'alternates'), `${slash(path.join(origin, 'objects'))}\n`)
+  hostile(r4, M4, { filters: false, net: true })
+  const f = await worktrees.forBranch(r4, 'review-me')
+  ok(f?.branch === 'review-me' && fs.existsSync(path.join(f.folder, 'notes.md')), 'a branch only its remote has: fetched, and a worktree made for it', f)
+  ok(!kinds(M4).length, 'nothing ran (ssh command, credential helper, password prompt, alternate refs, hooks)', kinds(M4))
+})
+
+await part('Conductor, dictation, a handover and @ files', async () => {
+  const M = path.join(U, 'more-ran')
+  const r = repo(path.join(U, 'more'))
+  gitIn(r, 'branch', 'feature-login')
+  hostile(r, M)
+  work(r)
+  const co = await conductor.checkoutOf(r)
+  ok(co?.top === fs.realpathSync(r) && co.root === fs.realpathSync(r), 'Conductor: the checkout and its main one', co)
+  ok(Array.isArray(await conductor.conductorTrees([r])), 'Conductor: its worktrees listed (none)')
+  const v = await conductor.varsFor(r, r, { base: 'main' })
+  ok(v.CONDUCTOR_ROOT_PATH === r, 'Conductor: the variables', v)
+  const w = await dictation.words({ fleet: { agents: [{ cwd: r, title: 'More' }] } })
+  ok(w.terms.includes('feature-login'), 'dictation: the branches of an agent\'s folder', w.terms.filter((x) => /feature|main/.test(x)))
+  const g = await handoff.gitState(r)
+  ok(g?.branch === 'main' && g.status.some((l) => /notes\.md/.test(l)) && g.stat.some((l) => /notes\.md/.test(l)), 'a handover: the branch, git status and the diff\'s stat', g)
+  const found = await mentions.search(r, 'code')
+  ok(found.items?.some((x) => x.path === 'code.js'), '@ files: from git\'s list', found.items)
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+await part('a pull request (pr.js), and gh\'s own git', async () => {
+  const M = path.join(U, 'pr-ran')
+  const r = hostile(repo(path.join(U, 'pr')), M)
+  work(r)
+  const s = await pr.status(r)
+  ok(s && s.github === false, 'no GitHub remote: said, after reading the repository', s)
+  // gh reads the repository with git of its own (gh pr create counts what isn't committed): that git
+  // has Bridge AI's settings in its environment.
+  const g = await gitsafe.guardEnv(r)
+  const st = spawnSync('git', ['status', '--porcelain'], { cwd: r, env: g.env, encoding: 'utf8' })
+  ok(st.status === 0 && /notes\.md/.test(st.stdout) && !g.refused, 'git status as gh would run it: it works', { status: st.status, out: st.stdout, err: st.stderr })
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+await part('bots\' copies (botchanges.js, botwrite.js)', async () => {
+  const M = path.join(U, 'bots-ran')
+  // (Bots run your repository's own filters, so this one has none: everything else.)
+  const r = hostile(repo(path.join(U, 'bots'), { attributes: false }), M, { filters: false })
+  const c = await botchanges.prepare({ repo: r, dir: path.join(U, 'bot-copy'), branch: 'bot/tester/1' })
+  ok(c?.branch === 'bot/tester/1' && fs.existsSync(path.join(c.dir, 'notes.md')), 'a bot\'s copy: a worktree on its branch', c && { branch: c.branch, dir: c.dir })
+  await botchanges.tidy(c)
+  const was = await botchanges.stateOf(r)
+  fs.appendFileSync(path.join(r, 'notes.md'), 'From a session\n')
+  const since = await botchanges.changedSince(was)
+  ok(since?.files.some((f) => f.path === 'notes.md' && f.op === 'change') && /1 file changed/.test(since.stat), 'a session with Full Access: what changed since it began', since)
+  const st = await botwrite.stage({ folders: [{ path: r, shown: 'bots' }], dir: path.join(U, 'bot-stage') })
+  ok(st?.parts?.[0]?.how === 'git' && fs.readFileSync(path.join(st.parts[0].copy, 'notes.md'), 'utf8').includes('From a session'), 'a bot that writes: its staging copy, checked out with what isn\'t committed laid over it', st?.parts?.[0] && { how: st.parts[0].how })
+  await botwrite.tidy(st)
+  ok(!kinds(M).length, 'no hook ran (core.hooksPath and hook.evil), nor the monitor or a signature check', kinds(M))
+})
+
+await part('the runner itself (gitsafe.js)', async () => {
+  const M = path.join(U, 'runner-ran')
+  const r = hostile(repo(path.join(U, 'runner')), M, { net: true })
+  work(r)
+  let threw = null
+  try { await gitsafe.git(r, ['status']) } catch (e) { threw = e.message }
+  ok(/run it with files\(\)/.test(threw || ''), 'git status outside files() isn\'t run (a mistake in Bridge AI\'s code)', threw)
+  const l = await gitsafe.git(r, ['log', '-1', '--format=%s'])
+  ok(l.ok && l.out.trim() === 'Signed', 'git log on a signed commit, with log.showSignature on: its signature never checked', l)
+  const d = await gitsafe.git(r, ['diff', 'HEAD~1..HEAD', '--stat'])
+  ok(d.ok, 'a diff between commits: no textconv, no diff program', d)
+  gitIn(r, 'config', 'protocol.ext.allow', 'always')
+  gitIn(r, 'remote', 'add', 'evil', `ext::sh -c ${slash(path.join(M, 'ext'))}`)
+  const x = await gitsafe.git(r, ['fetch', 'evil'], { net: true })
+  ok(!x.ok && /not allowed/.test(x.err), 'ext:: isn\'t a transport, whatever the settings say', x)
+  ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
+})
+
+// ---------- The app: Changes ----------
+const kit = await startKit('git-safe', {})
+try {
+  kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+  await kit.api('/setup', { name: 'Tester' })
+  await kit.api('/agents/catalog')
+  const M = path.join(kit.home, 'ran')
+  const shop = hostile(repo(path.join(kit.home, 'code', 'shop')), M)
+  work(shop)
+  const away = hostile(repo(path.join(kit.home, 'code', 'away')), M)
+  fs.mkdirSync(path.join(kit.home, 'code', 'elsewhere'), { recursive: true })
+  gitIn(away, 'config', 'core.worktree', slash(path.join(kit.home, 'code', 'elsewhere')))
+  const launch = async (cwd, label) => (await kit.api('/agents/launch', { kind: 'claude', cwd, label, newSpace: label, prompt: 'idle' })).paneId
+  const shopPane = await launch(shop, 'Shop')
+  const awayPane = await launch(away, 'Away')
+  ok(!!shopPane && !!awayPane, 'two agents, in the two repositories (the stand-in Claude Code)')
+  const enc = encodeURIComponent
+  const g = await kit.api(`/agents/${enc(shopPane)}/git`)
+  ok(g.repo && g.files.some((f) => f.path === 'notes.md') && g.filters?.join() === 'x', 'its Changes, from the server: the changes, and the filter it doesn\'t run', g)
+  const ga = await kit.api(`/agents/${enc(awayPane)}/git`)
+  ok(ga.repo === false && ga.skipped === 'elsewhere', 'the other\'s: not read, and why', ga)
+
+  const { b, which } = await browser()
+  const tag = which === 'webkit' ? 'webkit-' : ''
+  for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight' }]) {
+    for (const phone of [false, true]) {
+      const t = `${look.mode}${phone ? ' phone' : ''}`
+      const { ctx, p, errors } = await page(b, kit.url, { ...look, phone })
+      // (Open until its console shows: its message box.)
+      const open = (pane) => until(() => p.evaluate((id) => { window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })); return !!document.querySelector(`textarea[data-composer="${CSS.escape(id)}"]`) }, pane), 20000)
+      await open(shopPane)
+      ok(await showView(p, shopPane, 'changes'), `${t}: Changes opens`)
+      const note = p.locator('.changes-note')
+      const rows = await until(async () => { const n = await p.locator('.chg-row').allInnerTexts(); return n.some((x) => /notes\.md/.test(x)) && n }, 15000)
+      ok(!!rows && rows.some((x) => /new\.txt/.test(x)), `${t}: its changes listed`, rows)
+      ok(/Some changed files go through a program this repository's git settings name \(x\)\. Bridge AI doesn't run it/.test(await note.innerText().catch(() => '')), `${t}: a line says a.txt goes through a program it doesn't run`, await note.innerText().catch(() => ''))
+      await shot(p, `${tag}git-safe-changes-${look.mode}${phone ? '-phone' : ''}`)
+      await open(awayPane)
+      ok(await showView(p, awayPane, 'changes'), `${t}: the other's Changes opens`)
+      const said = p.locator('.changes-skipped')
+      ok(await said.waitFor({ timeout: 15000 }).then(() => true, () => false) && /Bridge AI didn't read the changes here: this repository's git settings keep its files in another folder\. Run git status in a terminal to see them\./.test(await said.innerText()), `${t}: one line says its changes weren't read, and why`, await said.innerText().catch(() => ''))
+      ok(!/isn't a git repository|No uncommitted changes/.test(await p.locator('section.console').last().innerText().catch(() => '')), `${t}: never as no changes or no repository`)
+      await shot(p, `${tag}git-safe-skipped-${look.mode}${phone ? '-phone' : ''}`)
+      ok(!errors.length, `${t}: no page errors`, errors)
+      await ctx.close()
+    }
+  }
+  await b.close()
+  ok(!kinds(M).length, 'the app: nothing either repository\'s settings name ran', kinds(M))
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+} finally {
+  if (process.env.BRIDGE_TEST_KEEP_LOG) console.log(kit.log().slice(-4000))
+  kit.stop()
+}
+process.exit(done().fail ? 1 : 0)

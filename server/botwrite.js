@@ -41,7 +41,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
-import { gitReady, gitNothing } from './gitready.js'
+import { git as gitRun, files as onFiles } from './gitsafe.js'
 import { plainProbe } from './winpriv.js'
 
 export const MAX_FILES = 20 // more files than this in one change: it waits for you
@@ -64,16 +64,13 @@ const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 const run = (bin, args, { cwd, timeout = 60000, env = {} } = {}) => new Promise((resolve) => {
   execFile(bin, args, { cwd, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env } }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || err?.message || '').trim() }))
 })
-// git, for making a copy of your repository's folder: none of its hooks (an empty folder of Bridge
-// AI's own as its hooks folder: gitready.js gitNothing), no file-system monitor and no Git LFS
-// download, for a copy made on each request.
-const gitSafe = () => ['-c', `core.hooksPath=${gitNothing().hooks}`, '-c', 'core.fsmonitor=false']
-const git = async (dir, args, o = {}) => {
-  if (!(await gitReady())) return { ok: false, out: '', err: 'git isn\'t here' }
-  let safe
-  try { safe = gitSafe() } catch (e) { return { ok: false, out: '', err: e.message } }
-  return run('git', [...safe, '-C', dir, ...args], { ...o, env: { GIT_LFS_SKIP_SMUDGE: '1', ...(o.env || {}) } })
-}
+// git, for making a copy of your repository's folder, through gitsafe.js: none of its hooks (a hooks
+// folder, core.hooksPath or hook.<name>.command), no file-system monitor and no Git LFS download, for
+// a copy made on each request. The copy is checked out with the repository's own filters (git-crypt
+// decrypts it): they're your checkout's settings, which no agent here writes. What's changed there
+// and not committed is read with Bridge AI's own copy of its settings (onFiles), nothing of theirs run.
+const NO_LFS = { GIT_LFS_SKIP_SMUDGE: '1' }
+const git = (dir, args, o = {}) => gitRun(dir, args, { ...o, repoFilters: true, env: { ...NO_LFS, ...(o.env || {}) } })
 const firstLine = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean)[0]?.slice(0, 200) || ''
 const fail = (message, step) => Object.assign(new Error(message), { step })
 // A path inside a folder, as kept (its parts joined by /), and back to one on this computer.
@@ -291,7 +288,7 @@ async function checkout(real, top, to, dir) {
     const at = rel ? onDisk(wt, rel) : wt
     await fs.promises.mkdir(at, { recursive: true })
     // (What's changed, new or gone in the folder and not committed yet, as it is now.)
-    const st = await git(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--', rel || '.'], { timeout: 120000 })
+    const st = await onFiles(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--', rel || '.'], { timeout: 120000, env: NO_LFS })
     if (!st.ok) throw fail(`Couldn't read what's changed there: ${firstLine(st.err)}`, 'stage')
     for (const line of st.out.split('\0').filter(Boolean)) {
       const xy = line.slice(0, 2)

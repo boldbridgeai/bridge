@@ -8,39 +8,38 @@
 //
 // The worktree is the agent's to write in, so nothing in it is trusted when Bridge AI runs git on
 // it: git is pointed at the worktree's own folder in your repository (--git-dir, never the .git file
-// in the worktree, which has to be exactly the one git wrote), with no hooks, no file-system monitor
-// and no attributes file of yours beyond the repository's; a .gitattributes the agent added or changed
-// (which could name a filter or diff program) means nothing is taken. gh runs in your checkout.
+// in the worktree, which has to be exactly the one git wrote), through gitsafe.js: no hooks (a hooks
+// folder, core.hooksPath or hook.<name>.command), no file-system monitor and no attributes file of
+// yours beyond the repository's; a .gitattributes the agent added or changed (which could name a
+// filter or diff program) means nothing is taken. The repository's own filters do run (git-crypt
+// encrypts what's committed): they're your checkout's settings, which no agent here writes. gh runs in
+// your checkout, its own git with the same settings.
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
-import { gitReady, gitNothing, NO_GIT } from './gitready.js'
+import { NO_GIT } from './gitready.js'
+import { git as gitSafe, withFiles, guardEnv } from './gitsafe.js'
 import { loginPath, which } from './agents.js'
 import { launch } from './consult.js'
 import { IS_WIN } from './paths.js'
 
-// (raw: what it said as it said it, for a -z list, whose first line can start with a space; bytes:
-// that as a Buffer, byte for byte.)
+// gh, in your checkout. (raw: what it said as it said it, for a -z list, whose first line can start
+// with a space; bytes: that as a Buffer, byte for byte.)
 const run = (bin, args, { cwd, input = '', env, timeout = 60000, raw = false, bytes = false } = {}) => new Promise((resolve) => {
-  const p = (bin === 'git' ? execFile : launch)(bin, args, { cwd, env, timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...(bytes ? { encoding: 'buffer' } : {}) }, (err, stdout, stderr) => resolve({ ok: !err, out: bytes ? Buffer.from(stdout || '') : raw ? String(stdout || '') : String(stdout || '').trim(), err: String(stderr || err?.message || '').trim() }))
+  const p = launch(bin, args, { cwd, env, timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...(bytes ? { encoding: 'buffer' } : {}) }, (err, stdout, stderr) => resolve({ ok: !err, out: bytes ? Buffer.from(stdout || '') : raw ? String(stdout || '') : String(stdout || '').trim(), err: String(stderr || err?.message || '').trim() }))
   p.stdin?.on('error', () => {})
   p.stdin?.end(input)
 })
-// (Whatever git is run on: none of the repository's hooks (an empty folder of Bridge AI's own as its
-// hooks folder), no file-system monitor, no attributes but the repository's own (an empty file as
-// yours, none of the system's). gitNothing throws when they can't be made: then git isn't run.)
-const SAFE = () => { const none = gitNothing(); return ['-c', `core.hooksPath=${none.hooks}`, '-c', 'core.fsmonitor=false', '-c', `core.attributesFile=${none.attributes}`] }
-const ENV = () => ({ ...process.env, GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' })
-const safely = async (args, o) => {
-  if (!(await gitReady())) return { ok: false, out: '', err: NO_GIT }
-  let safe
-  try { safe = SAFE() } catch (e) { return { ok: false, out: '', err: e.message } }
-  return run('git', [...safe, ...args], { env: ENV(), ...o })
+// git through gitsafe.js (SAFE, and every hook the repository's settings name off), as run() answers:
+// { ok, out (trimmed, unless raw or bytes), err }. net: a fetch or push, over https, ssh or a folder
+// here, with your own ssh command and credential helpers.
+const safely = async (dir, args, { prefix = [], raw = false, bytes = false, ...o } = {}) => {
+  const r = await gitSafe(dir, args, { ...o, bytes, prefix, attributes: 'repo', repoFilters: true })
+  return { ok: r.ok, out: bytes ? r.out : raw ? r.out : String(r.out).trim(), err: r.err }
 }
-const git = (dir, args, o = {}) => safely(['-C', dir, ...args], o)
+const git = (dir, args, o = {}) => safely(dir, args, o)
 // git on the agent's worktree: its own folder in your repository named outright, so a .git file the
 // agent wrote is never followed. c: { dir, admin } (adminOf).
-const wt = (c, args, o = {}) => safely([`--git-dir=${c.admin}`, `--work-tree=${c.dir}`, '-C', c.dir, ...args], o)
+const wt = (c, args, o = {}) => safely(c.dir, args, { ...o, prefix: [`--git-dir=${c.admin}`, `--work-tree=${c.dir}`] })
 // (Two paths to the same place, as the file system says: each by its real path, so a drive letter's
 // case, an 8.3 short name or / for \ on Windows, or a link on the way, is the same place. One that
 // isn't there is no place.)
@@ -129,7 +128,7 @@ export async function prepare({ repo, dir, branch }) {
   const r = await repoOf(repo)
   if (!r.top) throw Object.assign(new Error(`${repo} ${r.problem}`), { step: 'worktree' })
   if (!branch.startsWith('bot/') || branch === r.base) throw Object.assign(new Error(`Won't work on ${branch}`), { step: 'worktree' })
-  if (r.remote) await git(r.top, ['fetch', '--quiet', r.remote, r.base], { timeout: 30000 }) // (offline: what's here)
+  if (r.remote) await git(r.top, ['fetch', '--quiet', '--no-recurse-submodules', r.remote, r.base], { timeout: 30000, net: true }) // (offline: what's here)
   const has = (await git(r.top, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).ok
   const from = r.remote && (await git(r.top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${r.remote}/${r.base}`])).ok ? `${r.remote}/${r.base}` : r.base
   fs.rmSync(dir, { recursive: true, force: true })
@@ -224,12 +223,12 @@ export async function publish(c, { title, body, sha = null }) {
   if (!c.remote) throw Object.assign(new Error('The repository has no remote to push the branch to'), { step: 'push' })
   if (sha != null && !/^[0-9a-f]{40,64}$/.test(String(sha))) throw Object.assign(new Error('That isn\'t a commit to push'), { step: 'push' })
   // (Pushed from your repository, which has the branch: nothing in the worktree is read for it.)
-  const pushed = await git(c.top, ['push', '--quiet', ...(sha ? [] : ['-u']), c.remote, `${sha || `refs/heads/${c.branch}`}:refs/heads/${c.branch}`], { timeout: 120000 })
+  const pushed = await git(c.top, ['push', '--quiet', ...(sha ? [] : ['-u']), c.remote, `${sha || `refs/heads/${c.branch}`}:refs/heads/${c.branch}`], { timeout: 120000, net: true })
   if (!pushed.ok) throw Object.assign(new Error(`Couldn't push ${c.branch}: ${firstLine(pushed.err)}`), { step: 'push' })
   const PATH = await loginPath()
   const gh = await which('gh', PATH)
   if (!gh) throw Object.assign(new Error('GitHub\'s gh isn\'t installed, so the pull request couldn\'t be opened (the branch is pushed)'), { step: 'pr' })
-  const env = { ...process.env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
+  const env = { ...(await guardEnv(c.top)).env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
   // (gh in your checkout, which it reads the repository from; never in the agent's worktree.)
   const x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${c.base}`, `--head=${c.branch}`], { cwd: c.top, input: String(body || ''), env, timeout: 120000 })
   const urlIn = (s) => String(s || '').split(/\s+/).find((w) => /^https?:\/\/\S+\/pull\/\d+/.test(w)) || null
@@ -253,10 +252,12 @@ export async function stateOf(dir) {
 }
 // What changed in it since a session's start (was: stateOf then), commits, its files and files git
 // doesn't track alike: { files: [{ path, op }], stat, commits }. Nothing of it can be undone by
-// Bridge AI: said as it is.
+// Bridge AI: said as it is. (Its files read with Bridge AI's own copy of the repository's settings:
+// the session could change them, gitsafe.js withFiles.)
 export async function changedSince(was) {
   if (!was?.top || !/^[0-9a-f]{40,64}$/.test(String(was.head || ''))) return null
-  const ns = await git(was.top, ['diff', '--no-ext-diff', '--no-textconv', '--name-status', '-z', was.head], { raw: true })
+  const read = await withFiles(was.top, async (run) => ({ ok: true, ns: await run(['diff', '--name-status', '-z', was.head]), stat: await run(['diff', '--shortstat', was.head]) }))
+  const ns = read.ok && read.ns.ok ? read.ns : { ok: false }
   if (!ns.ok) return null
   const parts = ns.out.split('\0').filter(Boolean)
   const files = []
@@ -267,7 +268,7 @@ export async function changedSince(was) {
   }
   const before = new Set(was.untracked || [])
   for (const p of (await git(was.top, ['ls-files', '--others', '--exclude-standard', '-z'], { raw: true })).out.split('\0').filter(Boolean)) if (!before.has(p) && files.length < 500) files.push({ path: p, op: 'add' })
-  const stat = (await git(was.top, ['diff', '--no-ext-diff', '--no-textconv', '--shortstat', was.head])).out
+  const stat = read.stat.ok ? read.stat.out.trim() : ''
   const commits = Number((await git(was.top, ['rev-list', '--count', `${was.head}..HEAD`])).out) || 0
   return { files: files.filter((f) => f.path), stat, commits }
 }
@@ -294,13 +295,13 @@ export async function publishHere(top, { sha, title, body }) {
   const p = await pushPlan(top)
   if (p.problem) throw Object.assign(new Error(`Couldn't push: ${p.problem}`), { step: 'push' })
   if (!/^[0-9a-f]{40,64}$/.test(String(sha || '')) || sha !== p.head) throw Object.assign(new Error('Its branch has moved on since: look at it again'), { step: 'push' })
-  const pushed = await git(p.top, ['push', '--quiet', p.remote, `${sha}:refs/heads/${p.branch}`], { timeout: 120000 })
+  const pushed = await git(p.top, ['push', '--quiet', p.remote, `${sha}:refs/heads/${p.branch}`], { timeout: 120000, net: true })
   if (!pushed.ok) throw Object.assign(new Error(`Couldn't push ${p.branch}: ${firstLine(pushed.err)}`), { step: 'push' })
   if (p.branch === p.base) return { url: null, number: null, branch: p.branch }
   const PATH = await loginPath()
   const gh = await which('gh', PATH)
   if (!gh) return { url: null, number: null, branch: p.branch, problem: 'GitHub\'s gh isn\'t installed, so no pull request was opened' }
-  const env = { ...process.env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
+  const env = { ...(await guardEnv(p.top)).env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
   const x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${p.base}`, `--head=${p.branch}`], { cwd: p.top, input: String(body || ''), env, timeout: 120000 })
   const urlIn = (s) => String(s || '').split(/\s+/).find((w) => /^https?:\/\/\S+\/pull\/\d+/.test(w)) || null
   let url = x.ok ? urlIn(x.out) : /already exists/i.test(x.err) ? urlIn(x.err) : null

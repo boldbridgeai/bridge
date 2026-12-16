@@ -36,6 +36,7 @@ import { execFile } from 'node:child_process'
 import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { loginPath, which } from './agents.js'
 import { gitReady } from './gitready.js'
+import { git as gitSafe } from './gitsafe.js'
 import { ghError, AUTH } from './pr.js'
 import * as worktrees from './worktrees.js'
 import * as projects from './projects.js'
@@ -89,10 +90,9 @@ const prOf = (key) => { const d = load(); d.prs[key] ||= { since: new Date().toI
 const hasPr = (key) => load().prs[key] || null
 
 // ---------- git and gh ----------
-const git = async (dir, args, { timeout = 15000 } = {}) => (!(await gitReady()) ? { ok: false, out: '' } : new Promise((resolve) => {
-  const p = execFile('git', ['-C', dir, ...args], { timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => resolve({ ok: !err, out: String(err ? stderr || err.message : stdout).trim() }))
-  p.stdin?.end()
-}))
+// (Through gitsafe.js: nothing a repository's settings name is run. net: a fetch, over https, ssh or
+// from a folder here, with your own ssh command and credential helpers.)
+const git = async (dir, args, { timeout = 15000, net = false } = {}) => { const r = await gitSafe(dir, args, { timeout, net }); return { ok: r.ok, out: String(r.ok ? r.out : r.err).trim() } }
 const ghPath = async () => which('gh', await loginPath())
 async function gh(args, { input = '', timeout = 30000 } = {}) {
   const bin = await ghPath()
@@ -383,7 +383,7 @@ export function make(h) {
     const def = (await git(r.dir, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${r.remote}/HEAD`])).out.replace(`${r.remote}/`, '') || null
     let base = null
     for (const b of def ? [def] : ['main', 'master']) {
-      await git(r.dir, ['fetch', '--quiet', r.remote, `+refs/heads/${b}:refs/remotes/${r.remote}/${b}`], { timeout: 30000 })
+      await git(r.dir, ['fetch', '--quiet', '--no-recurse-submodules', r.remote, `+refs/heads/${b}:refs/remotes/${r.remote}/${b}`], { timeout: 30000, net: true })
       if ((await git(r.dir, ['rev-parse', '--verify', '--quiet', `refs/remotes/${r.remote}/${b}^{commit}`])).ok) { base = `${r.remote}/${b}`; break }
       if ((await git(r.dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}^{commit}`])).ok) { base = b; break }
     }
