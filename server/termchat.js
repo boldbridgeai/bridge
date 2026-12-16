@@ -45,10 +45,12 @@ const BORDER_R = /\s?[│┃║|]\s*$/
 export const unboxed = (l) => String(l).replace(BORDER_L, '').replace(BORDER_R, '').replace(/\s+$/, '')
 const MARK = /^\s*(?:[✦⏺●◆◇▸▶•✻✳✶✢✽∙·]|[>›❯»](?=\s))\s?/
 // Not part of a reply: a rule or a box's edge, the working line (a spinner and esc to cancel, or a
-// word ending in "…" with a time), and the hints a terminal agent shows under its box.
+// word ending in "…" with a time), and the hints a terminal agent shows under its box (Codex's
+// status line among them: "GPT-6.3-Astra high · Context 0% used · ~/shop", codex-rs/tui
+// chatwidget/status_surfaces.rs).
 const RULE = /^\s*[╭╮╰╯┌┐└┘├┤┬┴┼─━═╌┄┈╍┅┉\-_=]{3,}.*$|^\s*[╭╮╰╯┌┐└┘─━═]+\s*$/
 const WORKING = /(esc|escape|⎋)\s*(to\s+)?(interrupt|cancel|stop)|ctrl\+c\s+to\s+(interrupt|cancel|stop)|press esc to stop|^\s*[⠀-⣿◐◓◑◒|/\\-]\s+\S.*(…|\.\.\.)\s*(\(\d+s?.*\))?\s*$|^\s*[A-Z][\w' -]{1,40}(…|\.\.\.)\s*\(?\d+s\)?\s*$/i
-const HINT = /\?\s*for shortcuts|alt\+m to send|shift\+tab|ctrl\+[a-z]\s|tokens?\b.*(left|used)|context (left|window)|\d+%\s*(context|left)|\/help\b|accept edits|auto-accept|yolo mode|bypass permissions|type your message|ask anything|send a message|@path\/to\/file|press enter|enter to send|for commands/i
+const HINT = /\?\s*for shortcuts|alt\+m to send|shift\+tab|ctrl\+[a-z]\s|tokens?\b.*(left|used)|context (left|window)|\d+%\s*(context|left)|context \d+% used|\/help\b|accept edits|auto-accept|yolo mode|bypass permissions|type your message|ask anything|send a message|@path\/to\/file|press enter|enter to send|for commands/i
 const PROMPT = /^\s*(?:[│┃|]\s*)?[>›❯»*]\s*(?:[│┃|]\s*)?$/
 
 // Where the agent's input box and what's under it begin, from the bottom: the last lines of rules,
