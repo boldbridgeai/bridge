@@ -14,6 +14,7 @@ import { KillSwitch } from '../../shared/screenpilot.js'
 import { press, release, finish, cancel as cancelDictation, targetFromFocus, useDictation } from '../dictation/controller.js'
 import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
+import { useEnter, EnterHint } from './EnterHint.jsx'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -98,6 +99,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [speak, setSpeak] = useState(() => { try { return localStorage.getItem(SPEAK_KEY) === '1' } catch { return false } })
   const [, tick] = useState(0)
   const goalRef = useRef(null)
+  // (Enter in the task box as in every message box: Settings › You › Enter Key, src/enter.js.)
+  const enter = useEnter(prompt, (e) => start(e))
   const steerRef = useRef(null)
   const kill = useRef(null)
   const spoken = useRef(new Set())
@@ -213,13 +216,14 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       {!active ? (
         <form className="sp-form" onSubmit={start}>
           <div className="sp-goal">
-            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('What should it do on the screen?')} aria-label={t('Screen Pilot task')}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) start(e) }} />
+            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={t('What should it do on the screen?')} aria-label={t('Screen Pilot task')}
+              {...enter.box} onKeyDown={(e) => enter.onKeyDown(e)} />
             <Mic field={goalRef} label={t('Say the task')} />
           </div>
           <div className="sp-actions">
             {session?.canResume && <button type="button" className="btn small" onClick={resume}><Icon name="play" size={12} /> {t('Resume')}</button>}
             <span className="grow" />
+            <EnterHint show={enter.mid} />
             <button type="submit" className="btn small primary sp-run" disabled={!prompt.trim() || busy || (need?.never && model !== 'demo')}>
               <Icon name="play" size={12} /> <span>{mode === 'dry-run' ? t('Plan It') : t('Start')}</span>
             </button>
