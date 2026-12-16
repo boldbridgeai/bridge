@@ -500,7 +500,8 @@ try {
     await keyTap(p)
     ok(await opened(p), 'tapped: the box opens')
     ok(!!(await until(() => p.evaluate(() => document.activeElement?.classList.contains('sp-input')), 3000, 100)) && !starts.length, 'with the cursor in its task, and nothing started')
-    if (IS_MAC) ok(/From any app: hold ⌥⇧Space and say it, or tap it for this box\./.test(await p.locator('.sp-empty').innerText().catch(() => '')), 'the box says how its key works')
+    // (Once the box has heard what this computer has: its key comes with it.)
+    if (IS_MAC) ok(!!(await until(async () => /From any app: hold ⌥⇧Space and say it, or tap it for this box\./.test(await p.locator('.sp-empty').innerText().catch(() => '')), 5000, 100)), 'the box says how its key works', await p.locator('.sp-empty').innerText().catch(() => ''))
     await keep(p, 'ready-box-1280-light')
     await closeBox(p)
     // Held: the box listening; let go, the words are the task, started in Safe.
