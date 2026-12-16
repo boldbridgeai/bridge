@@ -314,15 +314,27 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const sid = `s${Math.random().toString(36).slice(2, 10)}`
     const out = leftOut()
     const child = H.spawn('bridgecapture', ['stream', id, String(n(o.w, 16, 7680, 1920)), String(n(o.h, 16, 4320, 1200)), String(n(o.fps, 1, 60, 30)), String(n(o.quality, 10, 100, 75)), codec, ...(out.length ? ['--exclude', out.join(',')] : [])])
-    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false, out: out.join(',') }
+    // (A whole display's stream, whose pictures could show the companion and badge: its pictures go
+    // to the page only once the helper has said it left them out, or the server knows it couldn't.
+    // One window's stream shows that window alone.)
+    const display = id.startsWith('screen:')
+    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false, out: out.join(','), display, cleared: !display || !out.length, failed: false }
     streams.set(sid, st)
     const send = (m) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, ...m }) } catch { stop(sid) } }
     const askKey = () => { try { child.stdin.write('key\n') } catch { /* gone */ } }
+    st.flush = () => {
+      if (st.config) { const f = st.config; st.config = null; send(f) }
+      if (st.held) { const f = st.held; st.held = null; if (st.inflight < 2) send(f); else st.latest = f }
+      if (st.skipping) askKey()
+    }
+    if (!st.cleared) holdFor(st)
     const gone = () => end(null)
     const end = (why) => {
       if (st.ended) return
       st.ended = true
+      clearTimeout(st.waitTimer)
       streams.delete(sid)
+      if (st.failed) sayOverlay()
       try { wc.removeListener?.('destroyed', gone); wc.removeListener?.('did-navigate', gone) } catch { /* gone */ }
       try { child.kill('SIGTERM') } catch { /* gone */ }
       try { if (!wc.isDestroyed()) wc.send('bridge:remote-frame-end', { sid, why: why || null }) } catch { /* gone */ }
@@ -334,12 +346,15 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const take = (kind, b) => {
       if (kind === 1 && b.length >= 8) {
         const f = { kind: 'jpeg', w: b.readUInt32BE(0), h: b.readUInt32BE(4), data: Buffer.from(b.subarray(8)) }
-        if (st.inflight < 2) send(f); else st.latest = f
+        if (!st.cleared) st.held = f
+        else if (st.inflight < 2) send(f); else st.latest = f
       } else if (kind === 2 && b.length >= 9) {
         const len = b[8]
-        send({ kind: 'config', w: b.readUInt32BE(0), h: b.readUInt32BE(4), codec: b.subarray(9, 9 + len).toString('latin1'), description: Buffer.from(b.subarray(9 + len)) })
+        const f = { kind: 'config', w: b.readUInt32BE(0), h: b.readUInt32BE(4), codec: b.subarray(9, 9 + len).toString('latin1'), description: Buffer.from(b.subarray(9 + len)) }
+        if (!st.cleared) st.config = f; else send(f)
       } else if (kind === 3 && b.length >= 9) {
         const key = b[0] === 1
+        if (!st.cleared) { st.skipping = true; return }
         if (st.skipping && !key) return
         if (!key && st.inflight > MAX_WAITING) { st.skipping = true; askKey(); return }
         st.skipping = false
@@ -574,30 +589,55 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   }
   // The windows left out of every picture of the screen: the companion's and the badge.
   function leftOut() { return [...companions.values(), badge].filter((w) => w && !w.isDestroyed()).map(windowId).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b) }
-  // Told to every stream going, each time (shown since, or not found by the helper yet: again).
+  // Told to every stream going, each time (shown since, or not found by the helper yet: again). A
+  // display's stream asked to leave out one it wasn't: its pictures wait until the helper says.
   function excludeNow(again = false) {
     const ids = leftOut().join(',')
     for (const st of streams.values()) {
       if (st.out === ids && !again) continue
+      const added = ids.split(',').filter(Boolean).some((x) => !String(st.out || '').split(',').includes(x))
       st.out = ids
       st.tries = 0
+      if (added && st.display && !st.failed) { st.cleared = false; holdFor(st) }
       try { st.child.stdin.write(`exclude ${ids}\n`) } catch { /* gone */ }
     }
   }
   // A stream said what it found of what it was asked to leave out: one it didn't find yet (the
   // window not on the system's list yet) is asked for again, a few times, a moment apart.
-  // Still not found after those: the server is told, and shows agents no picture of the screen
-  // until it is (never a picture they could read the badge or the drawings in); found, told again.
-  let overlaySaid = true
-  const sayOverlay = (ok) => { if (ok === overlaySaid) return; overlaySaid = ok; post('/api/remote/overlay-hidden', { ok }).catch(() => {}) }
+  // Still not found after those (or nothing said within 2 s): the server is told, and shows agents no
+  // picture of the screen until it is (never a picture they could read the badge or the drawings
+  // in); found, told so. The server hears it on every report, as the app starts and whenever it
+  // asks (overlay?), so it can't stick either way; one window's stream doesn't count.
+  const overlayNow = () => ![...streams.values()].some((st) => st.display && !st.ended && st.failed)
+  const sayOverlay = () => post('/api/remote/overlay-hidden', { ok: overlayNow() }).catch(() => {})
+  function holdFor(st) {
+    clearTimeout(st.waitTimer)
+    st.waitTimer = setTimeout(() => { if (!st.ended && !st.cleared) failed(st) }, 2000)
+    st.waitTimer.unref?.()
+  }
+  // (Pictures again only once the server knows: it shows agents none from then.)
+  function failed(st) {
+    st.failed = true
+    clearTimeout(st.waitTimer)
+    Promise.resolve(sayOverlay()).finally(() => { if (!st.ended && !st.cleared) { st.cleared = true; st.flush?.() } })
+  }
   function heardMatched(st, j) {
+    if (!st.display) return
     const want = String(st.out || '').split(',').filter(Boolean).map(Number)
     const found = new Set(j.matched.map(Number))
     st.matched = [...found]
-    if (!want.length || want.every((x) => found.has(x))) { st.tries = 0; sayOverlay(true); return }
+    if (!want.length || want.every((x) => found.has(x))) {
+      st.tries = 0
+      st.failed = false
+      clearTimeout(st.waitTimer)
+      sayOverlay()
+      if (!st.cleared) { st.cleared = true; st.flush?.() }
+      return
+    }
     if (st.ended) return
-    if ((st.tries || 0) >= 4) { sayOverlay(false); return }
+    if ((st.tries || 0) >= 4) { failed(st); return }
     st.tries = (st.tries || 0) + 1
+    holdFor(st)
     setTimeout(() => { if (!st.ended) { try { st.child.stdin.write(`exclude ${st.out}\n`) } catch { /* gone */ } } }, 250).unref?.()
   }
   // An app window shown, moved or sized while an agent has the screen: the companion keeps clear of
@@ -772,7 +812,10 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'page-go') pageGo(ev)
     else if (ev.t === 'page-stop') pageStop(ev)
     else if (ev.t === 'lock?') { const n = lock.n; lookAgain(); if (lock.n === n) tellLock() }
+    else if (ev.t === 'overlay?') sayOverlay()
   }
+  // (As the app starts: whether what it shows over the screen is left out of its pictures, said.)
+  sayOverlay()
   return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values(), ...companions.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size, leftOut, companions: () => [...companions.values()], windowsChanged, STOP_KEY }
 }
 

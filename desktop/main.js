@@ -2403,8 +2403,11 @@ app.whenReady().then(async () => {
     appWindows: () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible() && !remote?.companions().includes(w) && w.getTitle() !== 'Bridge AI screen sharing'),
     notify: (title, body) => { try { new Notification({ title, body }).show() } catch { /* none */ } },
   })
-  // (An app window shown, moved or sized: the companion keeps clear of it where it is now.)
-  app.on('browser-window-created', (_e, w) => { for (const ev of ['show', 'move', 'resize']) w.on(ev, () => remote?.windowsChanged?.()) })
+  // (An app window shown, moved or sized: the companion keeps clear of it where it is now. The ones
+  // made before this, the main window with Screen Pilot's box and its Approve card among them, too.)
+  const keepClearOf = (w) => { for (const ev of ['show', 'move', 'resize']) w.on(ev, () => remote?.windowsChanged?.()) }
+  for (const w of BrowserWindow.getAllWindows()) keepClearOf(w)
+  app.on('browser-window-created', (_e, w) => keepClearOf(w))
   // Screenshot Studio's captures (screenshot.js): Bridge AI Screen's pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
   // window of its own: not the floating card, an agent popped out, Remote Screen's or dictation's
