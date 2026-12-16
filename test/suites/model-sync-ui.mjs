@@ -74,7 +74,7 @@ try {
     await typeIn(cl.paneId, '/effort low')
     const seen = await until(async () => /Low/.test(await chipText(p)), 10000, 200)
     ok(!!seen && Date.now() - t0 < 8000, `Claude Code: /effort low typed in its terminal shows in the chip within seconds (${Math.round((Date.now() - t0) / 100) / 10} s)`, await chipText(p))
-    ok(/\|low\|/.test((await agentOf(cl.paneId))?.seen || ''), 'Claude Code: the server put it in the fleet (seen), so a page needn\'t ask every few seconds', (await agentOf(cl.paneId))?.seen)
+    ok(/\|low\|/.test((await agentOf(cl.paneId))?.modelSeen || ''), 'Claude Code: the server put it in the fleet (modelSeen), so a page needn\'t ask every few seconds', (await agentOf(cl.paneId))?.modelSeen)
     // While it works: waits for its turn to end, as a typed message does.
     await kit.api(`/agents/${enc(cl.paneId)}/prompt`, { text: 'Check the invoices', cid: 'ms-1' })
     await until(async () => (await agentOf(cl.paneId))?.status === 'working', 15000, 150)

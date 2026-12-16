@@ -281,7 +281,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
 
   // What each running agent is on, followed as it goes: its log (Claude Code's, Antigravity CLI's,
   // Codex's) and Codex's footer looked at every few seconds, and when they've changed, what it's on
-  // now put in the fleet (rt.setSeen: its model, level and speed), so a page showing it asks for
+  // now put in the fleet (rt.setModelSeen: its model, level and speed), so a page showing it asks for
   // its menu again then, and a change typed in its terminal shows within seconds without each page
   // asking that often (a phone over a slow link). A runtime without it (herdr): the page asks.
   // Only while a page has a menu to show (it asked for one in the last minute): with no window
@@ -306,8 +306,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
         const v = await view(p.paneId).catch(() => null)
         if (!v) continue
         const seen = [v.current || '', v.level?.current || '', v.level?.unsure ? '?' : '', v.level?.speed || ''].join('|')
-        if (seen === (p.seen || '|||')) continue
-        await rt.setSeen(p.paneId, seen)
+        if (seen === (p.modelSeen || '|||')) continue
+        await rt.setModelSeen(p.paneId, seen)
         pushFleet()
       }
       for (const id of follows.keys()) if (!live.has(id)) follows.delete(id)
@@ -324,7 +324,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
   }
   const looked = () => {
     asked = Date.now()
-    if (timer || !rt.setSeen || !rt.fleet) return
+    if (timer || !rt.setModelSeen || !rt.fleet) return
     timer = setTimeout(tick, 2500)
     timer.unref?.()
   }
