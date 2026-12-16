@@ -1,11 +1,11 @@
 // On This Mac, in the app itself (Settings › You › On This Mac; server/index.js /api/mac): the Tools
-// key, the Screen Pilot key and the menu bar only.
+// key, the Computer Use key and the menu bar only.
 //   The Tools key: off unless you pick one, from a few that macOS and its own apps don't use (TOOLS_KEYS,
 //   the server's list too). Pressed in any app, Bridge AI comes forward at Tools. A key another app
 //   holds isn't Bridge AI's to take: it says so (said), and you pick another.
-//   The Screen Pilot key: on unless you turn it off, one of PILOT_KEYS (⌃⌥⌘P first: nothing of macOS's
+//   The Computer Use key: on unless you turn it off, one of PILOT_KEYS (⌃⌥⌘P first: nothing of macOS's
 //   or its own apps' uses it; ⌥⌘Space is Finder's search). Pressed in any app, Bridge AI comes forward
-//   with the Screen Pilot box open: it only opens the box, nothing starts until you say what to do.
+//   with the Computer Use box open: it only opens the box, nothing starts until you say what to do.
 //   The menu bar only: no Dock icon, Bridge AI in the menu bar alone, with its windows as ever (the
 //   menu bar's Open Bridge AI, the show-or-hide key, or opening the app bring them forward). Only
 //   while the menu bar has Bridge AI: off, the Dock icon is back, so there's always a way in.
@@ -14,8 +14,8 @@
 // told back to the server (report), for Settings on the computer and the phone.
 //
 // create({ app, globalShortcut, platform, openTools, openPilot, report }): Electron's (a test's
-// stand-ins); openTools(): the main window in front, at Tools; openPilot(): in front with the Screen
-// Pilot box; report(said): what's on now and what couldn't be. Returns { apply(calls), said(), stop() }.
+// stand-ins); openTools(): the main window in front, at Tools; openPilot(): in front with the Computer
+// Use box; report(said): what's on now and what couldn't be. Returns { apply(calls), said(), stop() }.
 const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
 const PILOT_KEYS = ['Control+Alt+Command+P', 'Shift+Alt+Command+P', 'Control+Shift+Command+P']
 

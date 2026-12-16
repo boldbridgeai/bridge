@@ -1920,6 +1920,22 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (!sc.can) return { code: sc.code, why: sc.why }
     return null
   }
+  // Computer Use's first-run list (src/components/ScreenPilot.jsx), each thing this computer needs for
+  // it and whether it's so now, whatever else is missing: remote (Remote Screen and Preview on), and on
+  // a Mac Bridge AI Screen's screen (Screen Recording) and access (Accessibility), null while it isn't
+  // known (Bridge AI Screen not connected yet). fresh: macOS asked again now, as the list ticks each
+  // one by itself while you turn it on.
+  async function agentSetup({ fresh = false } = {}) {
+    const out = { remote: trialOn() }
+    if (os !== 'mac') return out
+    const st = await input.status({ fresh })
+    out.access = sinkError === 'accessibility' ? false : st.can && typeof st.allowed === 'boolean' ? st.allowed : null
+    const perm = capture?.permission || null
+    if (perm === 'ok') out.screen = true
+    else if (perm === 'denied' || perm === 'restricted') out.screen = false
+    else out.screen = await screenAllowed({ fresh }).then((a) => (typeof a === 'boolean' ? a : perm === 'ask' ? false : null), () => null)
+    return out
+  }
   // What a device will be asked when it gives an agent this screen: nothing (a session of its own
   // that may control this screen, or past the guardrails for that agent already), the password,
   // and whether someone here is asked too.
@@ -2573,7 +2589,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
 
   return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, agentFocus, agentKeyChars, setOverlayHidden, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
-    agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
+    agentNeeds, agentSetup, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
 }
 
 // The test stand-in's screens: its main one, one beside it, a 5K one at twice its points (as a

@@ -1262,7 +1262,7 @@ export function createDemo({ everything = true } = {}) {
   // @screen: the demo has no screen of yours to give an agent, so the @ menu has no Screen row.
   on('GET', '/screen-use/status', () => ({ show: false }))
   on('POST', '/screen-use/ready', () => needs('Giving an agent your screen'))
-  // Screen Pilot demo: zero-key interactive dry-run & Safe confirmation preview.
+  // Computer Use demo: zero-key interactive dry-run & Safe confirmation preview.
   const pilotSessions = new Map()
   on('GET', '/screen-pilot/models', () => ({
     here: null,
@@ -1274,9 +1274,9 @@ export function createDemo({ everything = true } = {}) {
     ],
   }))
   on('GET', '/screen-pilot/sessions', () => ({ sessions: [...pilotSessions.values()] }))
-  on('GET', '/screen-pilot/sessions/:id', ({ p }) => pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404))
+  on('GET', '/screen-pilot/sessions/:id', ({ p }) => pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404))
   on('POST', '/screen-pilot/start', ({ body }) => {
-    const prompt = String(body?.prompt || '').trim() || fail('Tell Screen Pilot what to do.')
+    const prompt = String(body?.prompt || '').trim() || fail('Tell Computer Use what to do.')
     const mode = ['dry-run', 'safe', 'drive'].includes(body?.mode) ? body.mode : 'dry-run'
     const model = String(body?.model || 'demo')
     const id = `sp-${uid()}`
@@ -1308,13 +1308,13 @@ export function createDemo({ everything = true } = {}) {
     return sess
   })
   on('POST', '/screen-pilot/sessions/:id/steer', ({ p, body }) => {
-    const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
+    const s = pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404)
     s.steers.push({ text: String(body?.text || '').trim(), at: iso() })
     s.updatedAt = iso()
     return s
   })
   on('POST', '/screen-pilot/sessions/:id/confirm', ({ p, body }) => {
-    const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
+    const s = pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404)
     const st = s.steps.find((x) => x.id === s.pendingConfirm?.stepId)
     if (st) st.status = body?.approve ? 'executed' : 'rejected'
     s.pendingConfirm = null
@@ -1324,11 +1324,11 @@ export function createDemo({ everything = true } = {}) {
     s.updatedAt = s.endedAt
     return s
   })
-  on('POST', '/screen-pilot/sessions/:id/listening', ({ p }) => pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404))
-  on('POST', '/screen-pilot/sessions/:id/cancel', ({ p }) => pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404))
-  on('POST', '/screen-pilot/sessions/:id/resume', () => needs('Resuming Screen Pilot on your screen'))
+  on('POST', '/screen-pilot/sessions/:id/listening', ({ p }) => pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404))
+  on('POST', '/screen-pilot/sessions/:id/cancel', ({ p }) => pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404))
+  on('POST', '/screen-pilot/sessions/:id/resume', () => needs('Resuming Computer Use on your screen'))
   on('POST', '/screen-pilot/sessions/:id/stop', ({ p, body }) => {
-    const s = pilotSessions.get(p.id) || fail('Screen Pilot session not found', 404)
+    const s = pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404)
     s.state = 'stopped'
     s.pendingConfirm = null
     s.stopReason = body?.reason || 'stopped'

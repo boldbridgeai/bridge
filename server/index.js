@@ -363,7 +363,7 @@ const shutOut = (id) => {
 }
 const remote = makeRemote({
   trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
-  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: () => (IS_MAC ? calls.screen() : Promise.resolve(null)),
+  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
   // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
   // a phone paired here is kept out of your other computers it reached through this one too, now or as
@@ -385,7 +385,7 @@ const screenUse = makeScreenUse({
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker,
   page: (req) => guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie), builtin: () => rt.name === 'builtin',
 })
-// Screen Pilot (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
+// Computer Use (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
 // live mid-task steering, Esc×2 kill-switch, and command-level risk gating.
 const screenPilot = makeScreenPilot({
   remote, chatModels, thisName: () => relay.thisName(),
@@ -4895,7 +4895,7 @@ let quickError = null
 // The Tools key and the menu bar only (desktop/macmode.js, whose TOOLS_KEYS these are): as set, and
 // what the app said came of them (macSaid: the key another app holds, said; null until it says).
 const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
-// The Screen Pilot key: the first unless another is picked, or 'off' (desktop/macmode.js PILOT_KEYS).
+// The Computer Use key: the first unless another is picked, or 'off' (desktop/macmode.js PILOT_KEYS).
 const PILOT_KEYS = ['Control+Alt+Command+P', 'Shift+Alt+Command+P', 'Control+Shift+Command+P']
 const pilotKey = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
 let macSaid = null
@@ -4939,11 +4939,11 @@ app.post('/api/mac/quick', wrap(async (req) => {
 const macAsk = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' }) }
 app.post('/api/mac/keys', wrap(async (req) => {
   if (!IS_MAC) throw Object.assign(new Error('The Tools key is a Mac\'s.'), { status: 400 })
-  // The Screen Pilot key: picked by a person, turned off by anyone.
+  // The Computer Use key: picked by a person, turned off by anyone.
   if (req.body && 'pilotKey' in req.body) {
     const pk = req.body.pilotKey == null ? null : String(req.body.pilotKey)
     if (pk !== null && !PILOT_KEYS.includes(pk)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
-    if (pk) macAsk(req, 'The Screen Pilot key is picked')
+    if (pk) macAsk(req, 'The Computer Use key is picked')
     afterChange(settings.patch({ desktop: { pilotKey: pk || 'off' } }))
     return macStatus()
   }
@@ -5924,11 +5924,17 @@ app.post('/api/screen-use/act', wrap((req) => {
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
 app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoProven(req))))
-// ---------- Screen Pilot (screenpilot.js) ----------
+// ---------- Computer Use (screenpilot.js, its routes keeping the name it had) ----------
 // A person's only (the app's own window here, or a device marked as a person's): starting, steering,
 // approving, resuming and reading a session; Stop and Cancel from anything that may ask (they only
 // narrow). Nothing a bot, a routine or an agent holding the key sends starts one.
-app.get('/api/screen-pilot/models', wrap(async (req) => { const n = await screenPilot.needs(req).catch(() => null); return { models: await screenPilot.models(), here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null } }))
+// The box's models, what stops it now (here) and its first-run list (setup; ?fresh=1 asks macOS again,
+// while the list waits for something to come on).
+app.get('/api/screen-pilot/models', wrap(async (req) => {
+  const fresh = req.query.fresh === '1'
+  const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
+  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup }
+}))
 app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
 app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
 // (The same, from a device that shows its Remote Screen session's proof: hand, in the body.)

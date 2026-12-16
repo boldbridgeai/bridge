@@ -17,6 +17,7 @@ import { t, tn, tx } from '../i18n/index.js'
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
+import { openComputerUse } from './remote/remote.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -148,8 +149,9 @@ function HoverCard({ row, rect, git, preview }) {
 // With Home on (unless you turn it off), Home is the first row, with what needs you on every device (needs).
 // Dictations are a tab of Meetings (Meetings.jsx), so Meetings is marked while they show.
 // pinned: with Home on, the places pinned back to the sidebar from their tiles' menus (Studio, Tools,
-// Your Other Computers): the sidebar is Home, Chief of Staff, Meetings, Bots and your spaces, and the
-// rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place has its row.
+// Your Other Computers): the sidebar is Home, Chief of Staff, Meetings, Computer Use, Bots and your
+// spaces, and the rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place
+// has its row.
 export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0, pinned = null }) {
   const sideHas = (id) => !pinned || pinned.includes(id)
   // Studio, where there's a computer to keep files on (not the demo or the phone apps' Cloud agents):
@@ -159,6 +161,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const home = useFeature('home') // Settings › You › Home
   // Tools (Your Features): its page, one row under Studio; not in the phone apps' Cloud agents.
   const tools = useFeature('tools') && !cloudOnly
+  // Computer Use: its box (ScreenPilot.jsx), one row under Tools, always there as Meetings is (not in
+  // the phone apps' Cloud agents). Where this screen can't be used, the box says why.
+  const computerUse = !cloudOnly
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
   const [closedWs, setClosedWs] = usePersisted('cc-rail-closed', {})
@@ -322,6 +327,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><NavIcon icon="mic" />{recording && <span className="rec-dot mini-rec" />}</button>
         {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><NavIcon icon="layers" /></button>}
         {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
+        {computerUse && <button className="mini-nav" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} aria-label={t('Computer Use')} title={t('Computer Use')}><NavIcon icon="pointer" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
@@ -423,6 +429,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           {tools && sideHas('tools') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><NavIcon icon="toolbox" /> {t('Tools')}</button>
+            </div>
+          )}
+          {computerUse && (
+            <div className="rail-nav-row">
+              <button className="rail-nav-btn" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} title={t('A model of yours uses the screen for a task')}><NavIcon icon="pointer" /> {t('Computer Use')}</button>
             </div>
           )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}

@@ -117,6 +117,9 @@ const PATHS = {
   paperclip: <path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>,
   camera: <><path d="M4 8h3.2l1.8-2.5h6l1.8 2.5H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></>,
   screen: <><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></>,
+  // Computer Use: the pointer, as a model of yours moves it.
+  pointer: <><path d="M5 3.5 19 10l-6.2 2-2.4 6.5z"/><path d="m13 12.5 5.5 5.5"/></>,
+  at: <><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></>,
   scan: <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/>,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.1 1.1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.1-1.1"/></>,
   star: <path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>,
@@ -207,7 +210,7 @@ export const AREA_COLOR = {
   bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
   map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
   gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',
-  sun: 'orange', trend: 'green', repeat: 'indigo', sparkle: 'purple', bulb: 'pink',
+  sun: 'orange', trend: 'green', repeat: 'indigo', sparkle: 'purple', bulb: 'pink', pointer: 'indigo',
 }
 export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
 // A place in the sidebar: its small squircle.

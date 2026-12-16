@@ -244,15 +244,15 @@ function ToolsKey({ app, onSaid }) {
   )
 }
 
-// The Screen Pilot key: the Screen Pilot box from any app (on unless turned off; desktop/macmode.js).
+// The Computer Use key: the Computer Use box from any app (on unless turned off; desktop/macmode.js).
 function PilotKey({ app, onSaid }) {
   const [busy, err, ask] = useAsk(onSaid)
   const said = app.said
   const held = said && said.pilotKey === app.pilotKey && app.pilotKey && said.pilotKeyOk === false
   return (
     <section className="st-sec st-mac" data-setting="pilot-key">
-      <Line label={t('Screen Pilot Key')} hint={t('The Screen Pilot box from any app. It only opens the box: nothing starts until you say what to do.')}>
-        <div className="seg ap-seg" role="radiogroup" aria-label={t('Screen Pilot Key')}>
+      <Line label={t('Computer Use Key')} hint={t('The Computer Use box from any app. It only opens the box: nothing starts until you say what to do.')}>
+        <div className="seg ap-seg" role="radiogroup" aria-label={t('Computer Use Key')}>
           {[null, ...app.pilotKeys].map((k) => (
             <button key={k || 'off'} type="button" role="radio" aria-checked={app.pilotKey === k} className={app.pilotKey === k ? 'on' : ''} disabled={busy} onClick={() => ask('/mac/keys', { pilotKey: k })}>{k ? keyLabel(k) : t('Off')}</button>
           ))}

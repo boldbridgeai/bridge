@@ -1,5 +1,7 @@
-// Screen Pilot: a vision model of yours works this computer's screen for a task you give it (the
-// Screen Pilot box, ⌘K or its key; on your phone, Pilot in Remote Screen). Three modes: Dry-run (the
+// Computer Use (its ids, routes and files keep the name it had, Screen Pilot): a vision model of yours
+// works this computer's screen for a task you give it (the Computer Use box, from the sidebar, ⌘K or
+// its key; on your phone, More › Computer Use, beside that computer's screen in Remote Screen). An
+// agent gets the same with @screen (screenuse.js). Three modes: Dry-run (the
 // first batch planned and pinned on the screen, nothing pressed), Safe (high-risk steps wait for
 // Approve or Skip) and Drive (it goes on until done, Stop, Esc twice or someone at the computer).
 //
@@ -60,12 +62,13 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   const sessions = new Map()
   const OS = os === 'mac' ? 'macOS' : os === 'windows' ? 'Windows' : 'Linux'
 
+  const usedFrom = () => `Computer Use is used from the Bridge AI app on ${thisName()}, or from a phone or computer paired with it.`
   // A person's: the app's own window here, or one of your devices marked as a person's. Else 403.
   function person(req) {
     const who = req ? asker(req) : null
-    if (who) { if (!who.person) throw err(403, 'Only a person at a paired Bridge AI app may use Screen Pilot.', 'person'); return { who, here: false } }
+    if (who) { if (!who.person) throw err(403, 'Only a person at a paired Bridge AI app may use Computer Use.', 'person'); return { who, here: false } }
     if (req && fromWindow(req)) return { who: null, here: true }
-    throw err(403, `Screen Pilot is used from the Bridge AI app on ${thisName()}, or from a phone or computer paired with it.`, 'window')
+    throw err(403, usedFrom(), 'window')
   }
   // A session's, for this request: the app's window here (and, for what changes anything while an agent
   // has the screen, someone at the computer: remote.js widen), the device that started it (still let
@@ -82,7 +85,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     if (remote.agentMay?.(who, { hand: handOf(req) })) return
     throw err(403, still || `This session was started from ${s.startedBy}. From another device, open ${thisName()}'s screen in Remote Screen first.`, still ? 'changed' : 'password')
   }
-  const find = (id) => { const s = sessions.get(String(id || '')); if (!s) throw err(404, 'That Screen Pilot session has ended.'); return s }
+  const find = (id) => { const s = sessions.get(String(id || '')); if (!s) throw err(404, 'That Computer Use task has ended.'); return s }
 
   function prune() {
     if (sessions.size <= MAX_SESSIONS) return
@@ -258,13 +261,13 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     } catch (e) {
       if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
       log(`Screen Pilot ${s.id}: error (${e.code || 'failed'})`)
-      finish(s, 'error', { error: plainName(e?.message || 'Screen Pilot failed.', 300) })
+      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300) })
     }
   }
 
   async function start(body = {}, req = null, { resumeOf = null } = {}) {
     const prompt = String(body.prompt || '').trim().slice(0, 1200)
-    if (!prompt) throw err(400, 'Tell Screen Pilot what to do.')
+    if (!prompt) throw err(400, 'Tell Computer Use what to do.')
     const { who, here } = person(req)
     const mode = PILOT_MODES.includes(body.mode) ? body.mode : 'dry-run'
     const model = String(body.model || 'demo').trim().slice(0, 120) || 'demo'
@@ -288,20 +291,20 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         const hand = typeof body.hand === 'string' ? body.hand.slice(0, 100) : null
         if (nonce && remote.agentTicket) {
           const t = remote.agentTicket(who, 'screen-pilot', nonce)
-          if (!t) throw err(403, `${thisName()} checks again before Screen Pilot may use its screen.`, 'ready')
+          if (!t) throw err(403, `${thisName()} checks again before Computer Use may use its screen.`, 'ready')
           from = { who, pw: t.pw, ask: t.ask }
         } else if (hand && remote.agentReady) {
-          const r = await remote.agentReady(who, { pane: 'screen-pilot', agent: 'Screen Pilot', hand })
+          const r = await remote.agentReady(who, { pane: 'screen-pilot', agent: 'Computer Use', hand })
           if (!r?.ok) throw err(403, r?.why || 'Screen control is not allowed.', r?.code || 'denied')
           const t = remote.agentTicket?.(who, 'screen-pilot', r.nonce)
           from = { who, pw: t?.pw || null, ask: !!t?.ask }
         } else {
           const need = await remote.agentNeeds?.(who)
           if (need) throw err(403, need.why || 'Screen control is not allowed.', need.code)
-          throw err(403, `${thisName()} asks for its Remote Access Password first: open its screen in Remote Screen, then Pilot.`, 'password')
+          throw err(403, `${thisName()} asks for its Remote Access Password first: open its screen in Remote Screen, then Computer Use.`, 'password')
         }
       }
-      sid = remote.agentBegin({ pane: `pilot:${crypto.randomBytes(6).toString('hex')}`, name: 'Screen Pilot', task: plainName(resumeOf ? resumeOf.prompt : prompt, 160), from })
+      sid = remote.agentBegin({ pane: `pilot:${crypto.randomBytes(6).toString('hex')}`, name: 'Computer Use', task: plainName(resumeOf ? resumeOf.prompt : prompt, 160), from })
       lastFrom = from
     }
     const id = `sp-${crypto.randomBytes(6).toString('hex')}`
@@ -343,11 +346,21 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     return snapshot(s)
   }
 
-  // What this computer needs before it may be used (for the box): for the person asking.
+  // What this computer needs before it may be used (for the box): for the person asking. Neither the
+  // app's window nor a person's device (a browser tab here, a bot's device), said, never nothing.
   async function needs(req) {
     const who = req ? asker(req) : null
-    if (who) return who.person ? (await remote.agentNeeds?.(who)) || null : null
-    return req && fromWindow(req) ? (await remote.agentNeeds?.(null)) || null : null
+    if (who) return who.person ? (await remote.agentNeeds?.(who)) || null : { code: 'person', why: 'Only a person at a paired Bridge AI app may use Computer Use.', never: true }
+    return req && fromWindow(req) ? (await remote.agentNeeds?.(null)) || null : { code: 'window', why: usedFrom(), never: true }
+  }
+  // Its first-run list (remote.js agentSetup), for a person only: where: 'here' (this computer's own
+  // window, where each is one click) or 'device' (turned on at the computer itself).
+  async function setup(req, { fresh = false } = {}) {
+    const who = req ? asker(req) : null
+    const here = !who && !!req && fromWindow(req)
+    if (!here && !who?.person) return null
+    const s = await remote.agentSetup?.({ fresh }).catch(() => null)
+    return s ? { ...s, where: here ? 'here' : 'device' } : null
   }
   function get(id, req) { const s = find(id); mayUse(s, req); return snapshot(s) }
   // (Only the sessions this asker may see.)
@@ -360,14 +373,14 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     mayUse(s, req, { change: true })
     const clean = String(text || '').trim().slice(0, 600)
     if (!clean) throw err(400, 'Say what to change.')
-    if (ENDED.includes(s.state)) throw err(409, 'This Screen Pilot session has ended: Resume it, or start another.')
+    if (ENDED.includes(s.state)) throw err(409, 'This Computer Use task has ended: Resume it, or start another.')
     const entry = { text: clean, at: new Date().toISOString() }
     s.steers.push(entry)
     s.pendingSteers.push(entry)
     touch(s)
     return snapshot(s)
   }
-  // The person dictating to it (the Pilot box's mic): the companion says Listening meanwhile.
+  // The person dictating to it (the box's mic): the companion says Listening meanwhile.
   function listening(id, { on } = {}, req = null) {
     const s = find(id)
     mayUse(s, req, { change: true })
@@ -391,12 +404,12 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   function approveStep(id, req) {
     const s = find(id)
     mayUse(s, req, { change: true })
-    return { ...snapshot(s), approved: s.sid ? !!remote.approveAgentCountdown?.(s.sid, 'Screen Pilot') : false }
+    return { ...snapshot(s), approved: s.sid ? !!remote.approveAgentCountdown?.(s.sid, 'Computer Use') : false }
   }
   // Cancel a countdown (anyone: it only narrows).
   function cancel(id) {
     const s = find(id)
-    if (s.sid) remote.cancelAgentCountdown?.(s.sid, 'Screen Pilot')
+    if (s.sid) remote.cancelAgentCountdown?.(s.sid, 'Computer Use')
     return snapshot(s)
   }
   function stop(id, { reason = 'stopped' } = {}) {
@@ -430,5 +443,5 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   }
   const waitFor = (id) => sessions.get(String(id || ''))?.done || Promise.resolve()
 
-  return { models, needs, start, get, list, steer, listening, confirm, approveStep, cancel, stop, resume, onRemoteEnd, waitFor, OS }
+  return { models, needs, setup, start, get, list, steer, listening, confirm, approveStep, cancel, stop, resume, onRemoteEnd, waitFor, OS }
 }

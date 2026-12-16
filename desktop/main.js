@@ -1023,7 +1023,7 @@ let loneKey = false // a lone key (Fn, the right ⌥) is the dictation key, so I
 ipc.handle('bridge:perm', async (e, { op, kind } = {}) => {
   if (!fromApp(e)) return null
   if (op === 'kinds') return perms.kinds()
-  if (typeof kind !== 'string' || !perms.kinds().includes(kind)) return null
+  if (typeof kind !== 'string' || !perms.askable(kind)) return null
   const r = op === 'status' ? await perms.status(kind)
     : op === 'ask' ? await perms.ask(kind)
       : op === 'reset' ? await perms.reset(kind)
@@ -1682,7 +1682,7 @@ const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true 
 const macMode = macModeDesk.create({
   app, globalShortcut,
   openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
-  // (The Screen Pilot box only: nothing starts until you say what to do in it.)
+  // (The Computer Use box only: nothing starts until you say what to do in it.)
   openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot'))`, true).catch(() => {}) },
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })
@@ -2404,7 +2404,7 @@ app.whenReady().then(async () => {
     notify: (title, body) => { try { new Notification({ title, body }).show() } catch { /* none */ } },
   })
   // (An app window shown, moved or sized: the companion keeps clear of it where it is now. The ones
-  // made before this, the main window with Screen Pilot's box and its Approve card among them, too.)
+  // made before this, the main window with Computer Use's box and its Approve card among them, too.)
   const keepClearOf = (w) => { for (const ev of ['show', 'move', 'resize']) w.on(ev, () => remote?.windowsChanged?.()) }
   for (const w of BrowserWindow.getAllWindows()) keepClearOf(w)
   app.on('browser-window-created', (_e, w) => keepClearOf(w))

@@ -286,7 +286,7 @@ try {
       await note.locator('button', { hasText: 'Open Terminal' }).click()
       ok(!!(await until(async () => (await viewNow()) === 'Terminal', 5000, 100)), `${n}: Open Terminal there switches to its terminal`, await viewNow())
     }
-    // @screen typed: Screen first.
+    // @screen typed: Computer Use first.
     await box.focus()
     await box.fill('')
     await box.pressSequentially('@screen', { delay: 25 })
@@ -294,7 +294,7 @@ try {
     const can = ['claude', 'codex', 'agy'].includes(a.kind)
     const only = IS_WIN ? /only Claude Code and Antigravity CLI agents can/ : /only Claude Code, Antigravity CLI and Codex agents can/
     const want = can ? r[0]?.badge === 'Turn On' && /Remote Screen and Preview is off/.test(r[0].desc) : r[0]?.badge === 'Not available' && only.test(r[0].desc)
-    ok(!!r[0]?.screen && r[0].label === 'Screen' && want, `${n}: "@screen" typed, Screen is the first row, saying ${can ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
+    ok(!!r[0]?.screen && r[0].label === 'Computer Use' && want, `${n}: "@screen" typed, Computer Use is the first row, saying ${can ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
     if (a.kind === 'gemini') {
       await shot(p, `${tag}agent-parity-screen-row`)
       await box.press('Enter')

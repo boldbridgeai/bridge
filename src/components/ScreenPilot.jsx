@@ -1,11 +1,14 @@
-// Screen Pilot (server/screenpilot.js): a model of yours works this computer's screen, or another of
-// yours from Remote Screen, for a task you give it. Dry-run plans the first batch and pins it on the
+// Computer Use (server/screenpilot.js; its ids and files keep the name it had, Screen Pilot): a model
+// of yours works this computer's screen, or another of yours from Remote Screen, for a task you give
+// it. (An agent gets the same with @screen in its message: ScreenUse.jsx.) Dry-run plans the first batch and pins it on the
 // screen; Safe waits for Approve or Skip on a high-risk step; Drive goes on until it's done. While it
 // works: what each line did (✓ ran, ✗ failed or skipped), a countdown before a step you can cancel,
 // Steer (typed, or said: Bridge AI's own dictation, on this computer, never typed into the screen),
 // Stop (Esc twice, or the Stop key, from any app), and Resume afterwards. Spoken replies are off
 // unless you turn them on (your system's own voice).
-//   ScreenPilot      the box: a window of its own here (⌘K, its key), or beside Remote Screen's view
+//   ScreenPilot      the box: a window of its own here (the sidebar, ⌘K, its key), or beside Remote
+//                    Screen's view (a phone's More › Computer Use opens it there); the first time,
+//                    with what's missing listed above the task (Setup)
 //   PilotOverlays    its pins and drawings over Remote Screen's picture
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
@@ -15,6 +18,8 @@ import { press, release, finish, cancel as cancelDictation, targetFromFocus, use
 import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
+import { desktopApp, useRecheck } from '../permissions.js'
+import { api, settingsChanged } from '../api.js'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -60,6 +65,85 @@ export function PilotOverlays({ overlays = [], drawings = [] }) {
   )
 }
 
+// ---------- the first run: what's missing, above the task ----------
+// Each thing Computer Use needs on the computer it works (server/remote.js agentSetup) and a model of
+// yours that can see pictures, with one line on why, one click that does it, and a tick that comes by
+// itself once it's done (asked again every few seconds while the list shows, and as you come back to
+// the window). Shown only in the box, the first times it's opened: nothing at install, nothing while it
+// works. Once all are ticked, gone for good on this device (READY_KEY); what goes missing after that
+// is said in the box's line instead (need), with its fix.
+//   here    this computer's own window: each is a click here (Remote Screen on, System Settings at
+//           Bridge AI Screen's pane, Settings at Model Providers); else it's done at that computer
+//   name    that computer's name
+//   mine    the models of yours that can see pictures
+export const READY_KEY = 'cc-computer-use-ready'
+export const setUpForGood = () => { try { return localStorage.getItem(READY_KEY) === '1' } catch { return false } }
+const PANES = { screen: tx('Screen & System Audio Recording'), access: tx('Accessibility') }
+export function setupItems(setup, mine) {
+  if (!setup) return []
+  const list = [{ id: 'remote', done: !!setup.remote }]
+  if ('screen' in setup) list.push({ id: 'screen', done: setup.screen === true })
+  if ('access' in setup) list.push({ id: 'access', done: setup.access === true })
+  list.push({ id: 'model', done: mine.length > 0 })
+  return list
+}
+function Setup({ items, here, name, mine, standalone, onChanged, onLeave }) {
+  const [busy, setBusy] = useState(null)
+  const [err, setErr] = useState(null)
+  const app = desktopApp()
+  const at = name || t('that computer')
+  const doIt = async (id, fn) => { setErr(null); setBusy(id); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(null); onChanged() } }
+  const turnOn = () => doIt('remote', async () => { await api('/settings', { method: 'PATCH', body: { remoteScreen: { on: true } } }); settingsChanged() })
+  // System Settings at Bridge AI Screen's own pane: macOS asked first where it hasn't been (so Bridge
+  // AI Screen is in its list), then that pane, whatever macOS's question did.
+  const allow = (id) => doIt(id, async () => {
+    const kind = id === 'access' ? 'accessibility' : 'screen'
+    const r = await app.permission.ask(kind).catch(() => null)
+    if (r !== 'opened') await app.permission.open(kind)
+  })
+  const providers = () => { onLeave?.(); window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } })) }
+  const seeing = mine.slice(0, 3).map((m) => m.label).join(', ') + (mine.length > 3 ? ` ${t('and {n} more', { n: mine.length - 3 })}` : '')
+  const row = (x) => {
+    let label = null
+    let why = null
+    let act = null
+    if (x.id === 'remote') {
+      label = t('Remote Screen and Preview')
+      why = t('Lets a model of yours see this screen and use it, only for a task you give it.')
+      if (!x.done) act = here ? <button type="button" className="btn small" disabled={busy === 'remote'} onClick={turnOn}>{t('Turn On')}</button>
+        : <span className="sp-setup-there">{t('Turned on at {name} itself, in {place}.', { name: at, place: where('remote-screen-on') })}</span>
+    } else if (x.id === 'screen' || x.id === 'access') {
+      label = x.id === 'screen' ? t('Screen Recording for Bridge AI Screen') : t('Accessibility for Bridge AI Screen')
+      why = x.id === 'screen' ? t('So it can see the screen. Bridge AI Screen is the helper inside Bridge AI that alone sees it, never your agents.') : t('So it can click and type. Bridge AI Screen alone does, never your agents.')
+      const place = t('System Settings › Privacy & Security › {pane}', { pane: t(PANES[x.id]) })
+      if (!x.done) act = here && app?.permission?.open ? <button type="button" className="btn small" disabled={busy === x.id} onClick={() => allow(x.id)}>{t('Open System Settings')}</button>
+        : <span className="sp-setup-there">{here ? t('Turn on Bridge AI Screen in {place}.', { place }) : t('Turned on at {name} itself: Bridge AI Screen, in {place}.', { name: at, place })}</span>
+    } else {
+      label = t('A model that can see pictures')
+      why = x.done ? t('Yours that can: {list}.', { list: seeing }) : t('It works from pictures of the screen, and none of your models can see them yet. Add one from Anthropic, OpenAI or Google, say, in {place}.', { place: where('providers') })
+      if (!x.done && standalone && here) act = <button type="button" className="btn small" onClick={providers}>{t('Add One')}</button>
+    }
+    return (
+      <li key={x.id} className={`sp-setup-item${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'}>
+        <span className="sp-tick" role="img" aria-label={x.done ? t('Done') : t('Not yet')}>{x.done && <Icon name="check" size={11} />}</span>
+        <div className="sp-setup-body">
+          <b>{label}</b>
+          {/* (Once done, only which models: the rest has nothing more to say.) */}
+          {(!x.done || x.id === 'model') && <span className="sp-setup-why">{why}</span>}
+          {act && <div className="sp-setup-act">{act}</div>}
+        </div>
+      </li>
+    )
+  }
+  return (
+    <section className="sp-setup" aria-label={t('Before the first task')}>
+      <p className="sp-setup-head">{t('Before the first task')}</p>
+      <ol className="sp-setup-list">{items.map(row)}</ol>
+      {err && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
+    </section>
+  )
+}
+
 // The mic beside a box: Bridge AI's dictation into it (a tap listens until you tap again or press
 // Enter). onWords: once it's done.
 function Mic({ field, label, onWords, onListening }) {
@@ -90,6 +174,10 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [mode, setMode] = useState('dry-run')
   const [models, setModels] = useState(null)
   const [need, setNeed] = useState(null)
+  const [setup, setSetup] = useState(null) // what Computer Use needs on that computer: Setup
+  const [ready, setReady] = useState(setUpForGood) // all of it was done once, here: no list
+  const [justReady, setJustReady] = useState(false)
+  const listedOnce = useRef(false) // the list showed in this box: its last tick says Ready
   const [model, setModel] = useState('demo')
   const [prompt, setPrompt] = useState('')
   const [steerText, setSteerText] = useState('')
@@ -107,11 +195,13 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   if (!kill.current) kill.current = new KillSwitch()
   const active = !!session && ACTIVE.has(session.state)
 
-  // The models that can see pictures (and the demo), and what this computer needs first.
-  const load = () => call(base, '/models').then((d) => {
+  // The models that can see pictures (and the demo), what this computer needs first, and its first-run
+  // list (fresh: macOS asked again, while the list waits for something).
+  const load = (fresh = false) => call(base, `/models${fresh ? '?fresh=1' : ''}`).then((d) => {
     const list = Array.isArray(d?.models) ? d.models : []
     setModels(list)
     setNeed(d?.here || null)
+    setSetup(d?.setup || null)
     // (A model of yours over the demo, once there is one.)
     setModel((m) => (m === 'demo' && list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : m))
   }).catch(() => setModels([{ id: 'demo', label: 'Demo', via: 'demo' }]))
@@ -181,42 +271,69 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const st = session?.state || 'idle'
   const cd = session?.countdown && secondsLeft(session.countdown.until) > 0 ? session.countdown : null
   const mine = (models || []).filter((m) => m.id !== 'demo')
+  // The first-run list: until all of it is done once (then never again here; all done already, it
+  // never shows), and not while it works, nor where it can't be used at all (the box's line says why
+  // instead).
+  const items = setupItems(setup, mine)
+  const missing = items.some((x) => !x.done)
+  const showSetup = !ready && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current)
+  useEffect(() => {
+    if (ready || !models || !items.length || missing) return
+    try { localStorage.setItem(READY_KEY, '1') } catch { /* asked again next time */ }
+    setReady(true)
+    setJustReady(listedOnce.current)
+  }, [ready, models, items.length, missing])
+  if (showSetup) listedOnce.current = true
+  useRecheck(() => load(true), 3000, showSetup && missing)
+  // (What the list says isn't said again in the line under it.)
+  const listed = showSetup && ['trial', 'accessibility', 'screenPermission'].includes(need?.code)
+  // Never startable from here (a browser tab, not the app; a device not a person's): not even the demo.
+  const shut = !!need?.never && (model !== 'demo' || need.code === 'window' || need.code === 'person')
+  const needLine = need && (model !== 'demo' || shut) && !listed ? (
+    <p className="sp-need" role="note"><Icon name="info" size={13} /> <span>{need.why}</span>{need.fix && !phone && <button type="button" className="btn small" onClick={fix}>{need.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}</p>
+  ) : null
   const panel = (
-    <aside className={`sp-panel${phone ? ' phone' : ''}${standalone ? ' standalone' : ''}`} role="region" aria-label={t('Screen Pilot')}>
+    <aside className={`sp-panel${phone ? ' phone' : ''}${standalone ? ' standalone' : ''}${showSetup ? ' setting-up' : ''}`} role="region" aria-label={t('Computer Use')}>
       <div className="sp-head">
         <div className="sp-title-wrap">
-          <Icon name="wand" size={15} />
-          <b>{t('Screen Pilot')}</b>
+          <Icon name="pointer" size={15} />
+          <b>{t('Computer Use')}</b>
           {name && <span className="sp-host">{name}</span>}
         </div>
         {session && <span className={`sp-state s-${st}`}>{t(STATES[st] || STATES.thinking)}</span>}
         <button type="button" className={`win-btn sp-speak${speak ? ' on' : ''}`} onClick={toggleSpeak} aria-pressed={speak} aria-label={t('Speak Replies')} title={speak ? t('Speak Replies: on') : t('Speak Replies: off')}><Icon name={speak ? 'volume' : 'volume-off'} size={14} /></button>
-        {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Screen Pilot')}><Icon name="x" size={14} /></button>}
+        {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Computer Use')}><Icon name="x" size={14} /></button>}
       </div>
 
-      {!active && (
+      {showSetup && <Setup items={items} here={setup?.where === 'here'} name={name} mine={mine} standalone={standalone} onChanged={() => load(true)} onLeave={onClose} />}
+      {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
+
+      {/* (While the list shows, the task box alone under it: the mode and model come after.) */}
+      {!active && (!showSetup || needLine) && (
         <div className="sp-controls">
-          <div className="seg sp-modes" role="group" aria-label={t('Mode')}>
-            {Object.keys(MODES).map((m) => <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => setMode(m)}>{t(MODES[m].label)}</button>)}
-          </div>
-          <p className="sp-mode-desc">{t(MODES[mode].desc)}</p>
-          <label className="sp-field">
-            <span className="sp-label">{t('Model')}</span>
-            <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Screen Pilot model')}>
-              {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : `${m.label}${m.provider ? ` · ${m.provider}` : ''}`}</option>)}
-            </select>
-          </label>
-          {models && !mine.length && <p className="sp-mode-desc muted">{t('Add a model that can see pictures ({place}) to use Screen Pilot on your screen.', { place: where('providers') })}</p>}
-          {need && model !== 'demo' && (
-            <p className="sp-need" role="note"><Icon name="info" size={13} /> <span>{need.why}</span>{need.fix && !phone && <button type="button" className="btn small" onClick={fix}>{need.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}</p>
+          {!showSetup && (
+            <>
+              <div className="seg sp-modes" role="group" aria-label={t('Mode')}>
+                {Object.keys(MODES).map((m) => <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => setMode(m)}>{t(MODES[m].label)}</button>)}
+              </div>
+              <p className="sp-mode-desc">{t(MODES[mode].desc)}</p>
+              <label className="sp-field">
+                <span className="sp-label">{t('Model')}</span>
+                <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Computer Use model')}>
+                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : `${m.label}${m.provider ? ` · ${m.provider}` : ''}`}</option>)}
+                </select>
+              </label>
+              {models && !mine.length && !showSetup && <p className="sp-mode-desc muted">{t('Add a model that can see pictures ({place}) to use Computer Use on your screen.', { place: where('providers') })}</p>}
+            </>
           )}
+          {needLine}
         </div>
       )}
 
       {!active ? (
         <form className="sp-form" onSubmit={start}>
           <div className="sp-goal">
-            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={t('What should it do on the screen?')} aria-label={t('Screen Pilot task')}
+            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={t('What should it do on the screen?')} aria-label={t('Computer Use task')}
               {...enter.box} onKeyDown={(e) => enter.onKeyDown(e)} />
             <Mic field={goalRef} label={t('Say the task')} />
           </div>
@@ -224,7 +341,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
             {session?.canResume && <button type="button" className="btn small" onClick={resume}><Icon name="play" size={12} /> {t('Resume')}</button>}
             <span className="grow" />
             <EnterHint show={enter.mid} />
-            <button type="submit" className="btn small primary sp-run" disabled={!prompt.trim() || busy || (need?.never && model !== 'demo')}>
+            <button type="submit" className="btn small primary sp-run" disabled={!prompt.trim() || busy || shut}>
               <Icon name="play" size={12} /> <span>{mode === 'dry-run' ? t('Plan It') : t('Start')}</span>
             </button>
           </div>
@@ -232,7 +349,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       ) : (
         <form className="sp-form sp-live-form" onSubmit={steer}>
           <div className="sp-steer-row">
-            <input ref={steerRef} className="sp-steer-input" value={steerText} onChange={(e) => setSteerText(e.target.value)} placeholder={t('Tell it more…')} aria-label={t('Steer Screen Pilot')} />
+            <input ref={steerRef} className="sp-steer-input" value={steerText} onChange={(e) => setSteerText(e.target.value)} placeholder={t('Tell it more…')} aria-label={t('Steer Computer Use')} />
             <Mic field={steerRef} label={t('Say it')} onListening={listening} onWords={() => { const v = steerRef.current?.value?.trim(); if (v) steer(null, v) }} />
             <button type="submit" className="btn small" disabled={!steerText.trim()}>{t('Steer')}</button>
           </div>
@@ -295,7 +412,10 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
             ))}
           </ol>
         ) : !session && (
-          <p className="sp-empty">{t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen. Try Dry-run first to see its plan.')}</p>
+          <div className="sp-empty">
+            <p>{t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen. Try Dry-run first to see its plan.')}</p>
+            <p className="sp-agents">{t('An agent gets Computer Use too: @screen in its message.')}</p>
+          </div>
         )}
       </div>
     </aside>

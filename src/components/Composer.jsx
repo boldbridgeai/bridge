@@ -292,7 +292,7 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], sc
             <button role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
               <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
               <span className="slash-desc">{it.description}</span>
-              {it.badge && <span className="slash-badge">{it.badge}</span>}
+              {it.badge && <span className={`slash-badge${it.token ? ' token' : ''}`}>{it.badge}</span>}
               {it.kind === 'jump' && <Icon name="chevron" size={12} className="slash-go" />}
             </button>
           </div>
@@ -881,7 +881,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // The Screen row: @screen in, once it's ready; else its one fix (then the row is asked again), or
   // what's needed and where, said under the box.
   const pickScreen = async (it) => {
-    if (it.aside) { setNote(it.aside === 'checking' ? t('Still checking whether this agent can use the screen. Pick Screen again in a moment.') : it.description); return }
+    if (it.aside) { setNote(it.aside === 'checking' ? t('Still checking whether this agent can use the screen. Pick Computer Use again in a moment.') : it.description); return }
     const st = it.screen
     if (!st.ready) {
       if (await fixScreen(st, id, { note: setNote, restarted: (pane) => { carryDraft(id, pane); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: pane, replace: id } })) } })) screenRow.refresh()
@@ -893,6 +893,18 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     const pos = from + ins.length
     setCaret(pos)
     requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+  }
+  // @ from a button (the + on a phone), for someone who doesn't know to type it: the menu of what can
+  // be mentioned, files, meetings, mail and Computer Use (@screen), at the caret.
+  const mentionNow = () => {
+    const el = taRef.current
+    const from = Math.min(draft.text.length, el ? el.selectionStart ?? caret : caret)
+    const ins = from && !/\s/.test(draft.text[from - 1]) ? ' @' : '@'
+    setDraft((d) => ({ ...d, text: d.text.slice(0, from) + ins + d.text.slice(from) }))
+    const pos = from + ins.length
+    setCaret(pos)
+    setMentionOff(null)
+    requestAnimationFrame(() => { const e = taRef.current; if (e) { e.focus(); e.setSelectionRange(pos, pos) } })
   }
   const pickMention = (it) => {
     if (it.screen) { pickScreen(it); return }
@@ -1115,12 +1127,14 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
                 <button className={`comp-btn ${more ? 'on' : ''}`} onClick={() => setMore((v) => !v)} aria-label={t('Attach, saved prompts and keys')} aria-haspopup="menu" aria-expanded={more} title={t('Attach, saved prompts, keys')}><Icon name="plus" size={17} /></button>
                 {more && <Menu align="left up" onClose={() => setMore(false)} items={[
                   commandsUrl && { icon: 'slash', label: t('Slash commands'), run: toggleSlash },
+                  filesUrl && { icon: 'at', label: t('Mention: files, meetings, Computer Use'), run: mentionNow },
                   { icon: 'paperclip', label: t('Attach a photo or file'), run: () => fileRef.current?.click() },
                   { icon: 'star', label: t('Saved prompts'), run: () => setSavedOpen(true) },
                   onToggleKeys && { icon: 'keyboard', label: keysOpen ? t('Hide the keys') : t('Keys: Esc, arrows, 1, 2, 3'), run: onToggleKeys },
                 ]} />}
               </span>
               {commandsUrl && <button className={`comp-btn comp-wide slash-btn ${slashActive ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={toggleSlash} aria-label={t('Slash commands')} aria-expanded={slashActive} title={t('Slash commands (/)')}><Icon name="slash" size={16} /></button>}
+              {filesUrl && <button className={`comp-btn comp-wide at-btn ${mentionQ != null ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={mentionNow} aria-label={t('Mention')} title={t('Mention a file, a meeting or Computer Use (@)')}><Icon name="at" size={16} /></button>}
               <button className={`comp-btn comp-wide ${keysOpen ? 'on' : ''}`} onClick={onToggleKeys} aria-label={t('Toggle keys')} title={t('Keys (Esc, arrows, 1/2/3…)')}><Icon name="keyboard" size={16} /></button>
               <button className="comp-btn comp-wide" onClick={() => fileRef.current?.click()} aria-label={t('Attach photo or file')} title={t('Attach a photo or file')}><Icon name="paperclip" size={16} /></button>
               <span className="saved-wrap">

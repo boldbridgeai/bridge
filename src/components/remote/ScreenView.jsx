@@ -97,7 +97,7 @@ function Chooser({ name, list, cur, thumbs, start, onPick, onClose }) {
 }
 
 // windowed: the desktop app's window of its own (closing it is the window's own button too).
-export default function ScreenView({ machine, name, onClose, windowed = false }) {
+export default function ScreenView({ machine, name, onClose, windowed = false, pilot = 0 }) {
   const phone = useMedia('(max-width: 760px)')
   const base = baseFor(machine)
   const [st, setSt] = useState(null) // that computer's word on its screen (GET /api/remote)
@@ -122,7 +122,10 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   const [choose, setChoose] = useState(null) // Which screen? up: 'start' (as the session starts) | 'pick'
   const [thumbs, setThumbs] = useState({}) // a still of each screen: id -> picture
   const [locked, setLocked] = useState(null) // that computer's screen locked: { os }
-  const [pilotOpen, setPilotOpen] = useState(false)
+  // Computer Use's box beside the picture: opened from here, or with it (pilot: a phone's way in, a
+  // new number each time).
+  const [pilotOpen, setPilotOpen] = useState(!!pilot)
+  useEffect(() => { if (pilot) setPilotOpen(true) }, [pilot])
   const [pilotMarks, setPilotMarks] = useState({ overlays: [], drawings: [] })
   const [, tick] = useState(0)
   const root = useRef(null)
@@ -750,10 +753,10 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
               className={`btn small rs-pilot${pilotOpen ? ' primary' : ''}`}
               aria-pressed={pilotOpen}
               onClick={() => setPilotOpen((v) => !v)}
-              title={t('Screen Pilot: a model of yours works this screen for a task')}
-              aria-label={t('Screen Pilot')}
+              title={t('Computer Use: a model of yours uses this screen for a task')}
+              aria-label={t('Computer Use')}
             >
-              <Icon name="wand" size={12} /> {!phone && <span>{t('Pilot')}</span>}
+              <Icon name="pointer" size={12} /> {!phone && <span>{t('Computer Use')}</span>}
             </button>
           )}
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>

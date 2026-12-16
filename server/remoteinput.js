@@ -23,7 +23,8 @@
 // only where the pointer is, so any program moving it counts too.
 //
 // Tests stand in for all of it: BRIDGE_TEST_INPUT=<file> writes each action there as a line of JSON
-// (touching <file>.local is someone at the computer), BRIDGE_TEST_CLIPBOARD=<file> is the clipboard.
+// (touching <file>.local is someone at the computer; <file>.noax there is Accessibility off for the
+// helper), BRIDGE_TEST_CLIPBOARD=<file> is the clipboard.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, execFile } from 'node:child_process'
@@ -45,7 +46,7 @@ let xdotool = null
 const findXdotool = async () => (xdotool ??= !!(await which('xdotool').catch(() => null)))
 let access = { at: 0, allowed: null }
 export async function status({ fresh = false } = {}) {
-  if (TEST_INPUT) return { can: true, via: 'test', allowed: true }
+  if (TEST_INPUT) return { can: true, via: 'test', allowed: !fs.existsSync(`${TEST_INPUT}.noax`) }
   if (IS_MAC) {
     if (!fs.existsSync(HELPER)) return { can: false, via: 'bridgekeys', why: "bridgekeys isn't in this build (it needs Xcode's command line tools)" }
     // (Bridge AI Screen not connected: the app starts it, so it's said as what's needed, not never.)

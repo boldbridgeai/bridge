@@ -5,8 +5,9 @@
 // it a phone path (one of the phone's five tabs or a place in More's sheet, src/components/
 // PhoneTabs.jsx, or a place reached from one, or Search) and add it here. Each path is then followed
 // on a phone, 375 and 430 px wide: every tap is there, and the place opens. The tabs are Today (Home
-// turned off; Home with it on), Chief, Agents, Meetings and More, and More's sheet has Tools, Studio,
-// Devices, Usage and Settings (and Bots with it on). Usage opens from More straight away, not through
+// turned off; Home with it on), Chief, Agents, Meetings and More, and More's sheet has Tools, Computer
+// Use, Studio, Devices, Usage and Settings (and Bots with it on); Computer Use opens its box over the
+// page, so it's tapped once. Usage opens from More straight away, not through
 // Today, and ⌘K's Show usage and Usage stats and history open it on a phone. Then Whiteboards on the
 // phone, in Studio (no Whiteboards place, nor a Dictations one: Dictations is a tab of Meetings; nor
 // Folders: Studio's home is your folders): the list, picked in Studio's sidebar, a board opened from
@@ -94,8 +95,8 @@ const PATHS = {
   'a:mate': { phone: 'Chief', shows: '.mate-hero, .console' },
   'a:view': { none: 'The live Herdr view needs a wide screen; a phone has every terminal in Terminals (Search › Terminals)' },
   'a:rail': { none: 'The sidebar is the desktop\'s; on a phone its rows are the tabs and More' },
-  // (⌘K's opens it for the computer the app runs on; a phone works a computer's screen in Remote Screen.)
-  'a:screen-pilot': { none: 'Screen Pilot works the screen of the computer it\'s opened on; from a phone it\'s Pilot in Remote Screen, on that computer\'s screen' },
+  // Computer Use: its box (beside the computer's screen in Remote Screen, on a phone through the relay).
+  'a:screen-pilot': { phone: 'More › Computer Use', shows: '.sp-panel' },
   'a:appearance': { phone: 'More › Settings › You' },
   'a:topbar': { none: 'What\'s pinned to the desktop\'s top bar; a phone\'s bar keeps to what needs you now, the rest in Today and a line under it' },
   'a:theme': { phone: 'Search › Color mode' },
@@ -154,6 +155,7 @@ const PATHS = {
   'rail:Record a meeting now': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
   'rail:Studio': { phone: 'More › Studio', shows: '.sd-home' },
   'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
+  'rail:Computer Use': { phone: 'More › Computer Use', shows: '.sp-panel' },
   // More's Devices: Settings at Devices & Access, at Computers.
   'rail:Devices': { phone: 'More › Devices', shows: '.modal.settings .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
@@ -226,7 +228,9 @@ try {
 
   // ---------- each path, followed on a phone ----------
   const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
-  const MORE = ['Tools', 'Studio', 'Devices', 'Bots', 'Usage', 'Settings']
+  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Usage', 'Settings']
+  // (Opened over the page, not a place: tapped once, as a second tap would land on its box.)
+  const OVER = new Set(['Computer Use'])
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   // A tab by its name, whole, and each tab's name in the row; a place in More's sheet by its name.
   const tab = (p, name) => p.locator('.tabbar [role="tab"]', { has: p.locator('.tab-label', { hasText: new RegExp(`^${esc(name)}$`) }) })
@@ -268,7 +272,7 @@ try {
     // last showed across a reload, which isn't where a path starts.
     if (first === 'More') {
       first = rest.shift()
-      for (let i = 0; i < 2; i++) if (!(await fromMore(p, first))) return `More has no "${first}"`
+      for (let i = 0; i < (OVER.has(first) ? 1 : 2); i++) if (!(await fromMore(p, first))) return `More has no "${first}"`
     } else {
       await tab(p, first).click()
       await tab(p, first).click()
@@ -293,7 +297,7 @@ try {
     const tabs = await tabNames(ph.p)
     ok(tabs.join('|') === TABS.join('|'), `${width}: five tabs, Today (Home turned off), Chief, Agents, Meetings and More`, tabs)
     const more = await moreNames(ph.p)
-    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Studio, Devices, Bots, Usage and Settings`, more)
+    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Usage and Settings`, more)
     const routes = [...new Map(Object.values(PATHS).filter((x) => x.phone && !x.trial && !x.accounts && (!x.mac || IS_MAC)).map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {

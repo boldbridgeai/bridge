@@ -194,7 +194,8 @@ try {
     await sleep(1200)
     const tabs = (await p.$$eval('.tabbar [role="tab"]', (l) => l.map((x) => x.dataset.tab))).filter((x) => x !== 'more')
     await p.locator('.tabbar [role="tab"][data-tab="more"]').click()
-    const more = await p.$$eval('.more-sheet .more-item', (l) => l.map((x) => x.dataset.more))
+    // (Computer Use opens its box over the page, not a place of its own.)
+    const more = (await p.$$eval('.more-sheet .more-item', (l) => l.map((x) => x.dataset.more))).filter((x) => x !== 'computer-use')
     await p.keyboard.press('Escape')
     const places = [...tabs, ...more, 'needs', 'map', 'terminals', 'history', 'help', ...(tabs.includes('today') ? [] : ['today'])]
     ok(tabs.length === 4 && more.length >= 5, `${width} px, ${text}: the phone's tabs and More's places are there`, { tabs, more })

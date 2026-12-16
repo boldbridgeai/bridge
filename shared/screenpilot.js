@@ -1,6 +1,7 @@
-// Screen Pilot's language, shared by the server (screenexec.js runs it) and the app (the plan it
-// shows): one command a line, coordinates on a 0–1000 grid over the screenshot the model last saw
-// (0,0 its top left, 1000,1000 its bottom right), run in order, the first that fails skipping the rest.
+// Computer Use's language (Screen Pilot, as its files still call it), shared by the server
+// (screenexec.js runs it) and the app (the plan it shows): one command a line, coordinates on a
+// 0–1000 grid over the screenshot the model last saw (0,0 its top left, 1000,1000 its bottom right),
+// run in order, the first that fails skipping the rest.
 // Agents given the screen with @screen use the same lines through their `computer` tool (screenmcp.js).
 //   parseLine            one line: { cmd } | { error } | null (blank, a comment, a code fence)
 //   LineParser           lines as a model's words come in
@@ -231,9 +232,9 @@ export function classifyAction(cmd, ctx = {}) {
     const after = fieldAfter(ctx.field, text)
     const seen = `${nfkc(ctx.typed).slice(-400)}${text}`
     const found = secretIn(text) || (after != null && secretIn(after)) || secretIn(seen.slice(-400)) || (looksLikeCardNumber(seen.slice(-60)) ? { reason: 'Looks like a payment card number.' } : null)
-    if (found) return { risk: 'blocked', reason: `${found.reason} Screen Pilot never types secrets, credentials or payment details.` }
+    if (found) return { risk: 'blocked', reason: `${found.reason} Computer Use never types secrets, credentials or payment details.` }
     const sh = text.replace(/[ \t]+/g, ' ')
-    if (BLOCKED_SHELL.some((re) => re.test(sh)) || (after != null && BLOCKED_SHELL.some((re) => re.test(after.replace(/[ \t]+/g, ' '))))) return { risk: 'blocked', reason: 'Destructive system command blocked by Screen Pilot safety guardrails.' }
+    if (BLOCKED_SHELL.some((re) => re.test(sh)) || (after != null && BLOCKED_SHELL.some((re) => re.test(after.replace(/[ \t]+/g, ' '))))) return { risk: 'blocked', reason: 'Destructive system command blocked by Computer Use safety guardrails.' }
     // (An address bar, as Accessibility says: what it would hold, and everything typed since it got focus.)
     if (ctx.addressBar) {
       for (const t of [after, `${nfkc(ctx.fieldTyped)}${text}`, text]) {
@@ -736,7 +737,7 @@ export const COMPUTER_TOOL = {
 // ---------- the plan, as the app shows it ----------
 // A line in words for the person: what it does, and to what (its label, after --), never where on the
 // grid (that's the model's: the pin on the screen shows where). "Click Search", "Drag", "Type "hi"
-// into Name". Shown in the Pilot box, a countdown on every card and on the companion.
+// into Name". Shown in the Computer Use box, a countdown on every card and on the companion.
 export function describeCommand(cmd) {
   const base = describeBase(cmd)
   // (What the control itself says, after ours, quoted and marked as its: a page never words a step.)
