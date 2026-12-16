@@ -186,7 +186,9 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
           if (m?.effort?.said && ms(m.effort.at) >= s.at - 2000) { said = m.effort.said; ok = m.effort.ok !== false }
         } else if (a.kind === 'codex') {
           // Its log: the change it applied (written once its log is there).
-          if (m?.switched?.at && ms(m.switched.at) >= s.at - 2000 && (!s.model || m.switched.model === s.model)) said = `Model changed to ${m.switched.model}${m.effort?.level && ms(m.effort.at) >= s.at - 2000 ? ` ${m.effort.level}` : ''}`
+          // (Only one written since it was sent, for what was asked: a change typed in its terminal
+          // just before isn't taken for it.)
+          if (m?.switched?.at && ms(m.switched.at) >= s.at && (!s.model || m.switched.model === s.model) && (!s.effort || (m.effort?.level === s.effort && ms(m.effort.at) >= s.at))) said = `Model changed to ${m.switched.model}${s.effort ? ` ${s.effort}` : ''}`
         } else if (m?.set?.at && ms(m.set.at) >= s.at - 2000) { said = m.set.said; ok = m.set.ok }
       } catch { /* no transcript yet */ }
       if (!said && s.state !== 'queued') {
@@ -294,7 +296,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     try {
       const f = await rt.fleet().catch(() => null)
       const live = new Set()
-      for (const p of f?.panes || []) {
+      for (const p of f?.agents || []) {
         if (!LIVE[p.kind] || !p.paneId) continue
         live.add(p.paneId)
         let size = 0
