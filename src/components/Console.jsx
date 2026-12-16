@@ -406,7 +406,13 @@ function QueuedMsg({ q, agent, actions }) {
 // A long conversation comes as its latest messages first (TAIL), and the rest a page at a time as
 // it's scrolled up to (nearTop): on a phone's slow link, all of it came before the end showed.
 const TAIL = 60
-function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit }) {
+// A reply that ends asking whether to carry on ("Shall I continue with the next part?", "say keep
+// going"): not a permission, so no card, but Continue a tap away (agents.js caps.carryOn). Never sent
+// by itself.
+const CARRY_ON = /(?:\b(?:continue|keep going|proceed|carry on|go ahead|move on)\b|\bnext (?:step|part|phase|batch|one)\b)[^\n]*\?\s*$|\bsay ["“']?(?:keep going|continue)\b/i
+const asksToGoOn = (m) => m?.role === 'assistant' && !m.terminal && CARRY_ON.test(String(m.text || '').trim().split('\n').filter((l) => l.trim()).slice(-2).join('\n'))
+
+function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
   const onOpenFile = useContext(PathCtx) // a picture under a reply, opened in Files
@@ -627,6 +633,9 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
+        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && asksToGoOn(recent.at(-1)) && (
+          <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
+        )}
         {firstRun}
         {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
       </div>
@@ -1095,7 +1104,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <PathCtx.Provider value={openFromChat}>
               {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
-                accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit} />}
+                accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
+                onContinue={agent.caps?.carryOn ? () => send('Continue') : null} />}
             </PathCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}><Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} /></div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}

@@ -95,6 +95,9 @@ export function question(ansi) {
   if (q.kind !== 'review' && !q.multi && !q.tabs.length) {
     if (q.shortcuts) {
       simple = q.options.slice(0, 3).map((o) => ({ n: o.key || o.n, title: o.label, steps: [{ keys: [o.key || o.n] }] }))
+    } else if (q.roles?.approve && q.roles.deny) {
+      // Antigravity CLI's (questionParse.js roles): Approve, Always for this where it offers it, Deny.
+      simple = [[q.roles.approve, 'Approve'], [q.roles.always, 'Always for this'], [q.roles.deny, 'Deny']].filter(([n]) => n).map(([n, title]) => ({ n, title }))
     } else {
       const yes = q.options[0] && /^yes\b/i.test(q.options[0].label) ? q.options[0] : null
       const no = q.options.find((o) => /^no\b/i.test(o.label))

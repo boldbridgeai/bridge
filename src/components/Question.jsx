@@ -45,8 +45,17 @@ function Context({ text }) {
   )
 }
 
+// Antigravity CLI's way to say no and what to do instead (questionParse.js roles): the arrows to
+// its No, Tab, the words, Enter.
+function amendKeys(q, no, words) {
+  const d = q.options.indexOf(no) - Math.max(0, q.options.findIndex((o) => o.selected))
+  return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['tab'] }, { text: words }, { keys: ['enter'] }]
+}
+
 export default function Question({ q, send, busy }) {
   const [text, setText] = useState('')
+  const [instead, setInstead] = useState('')
+  const no = q.roles?.deny ? q.options.find((o) => o.n === q.roles.deny) : null
   if (q.kind === 'review') {
     return (
       <div className="qcard">
@@ -79,6 +88,12 @@ export default function Question({ q, send, busy }) {
           </button>
         ))}
       </div>
+      {no && (
+        <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = instead.trim(); if (w) { send(amendKeys(q, no, w), t('No: {text}', { text: w })); setInstead('') } }}>
+          <input value={instead} onChange={(e) => setInstead(e.target.value)} placeholder={t('Or say what to do instead…')} disabled={busy} aria-label={t('What to do instead')} />
+          <button className="btn" disabled={busy || !instead.trim()}>{t('Send')}</button>
+        </form>
+      )}
       {q.other && (
         <form className="q-other" onSubmit={(e) => { e.preventDefault(); useOther() }}>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Or type your own answer…')} disabled={busy} />
@@ -88,7 +103,7 @@ export default function Question({ q, send, busy }) {
       <div className="q-actions">
         {q.multi && <button className="btn primary" disabled={busy} onClick={() => send([{ keys: [q.tabs.length ? 'right' : 'enter'] }])}>{t('Next')}</button>}
         {q.chat && <button className="btn ghost" disabled={busy} onClick={() => send([{ keys: [q.chat.n] }])}>{t('Chat about this instead')}</button>}
-        {!q.options.some((o) => o.key === 'esc') && <button className="btn ghost" disabled={busy} onClick={() => send([{ keys: ['esc'] }])}>{t('Cancel')}</button>}
+        {!q.options.some((o) => o.key === 'esc') && !no && <button className="btn ghost" disabled={busy} onClick={() => send([{ keys: ['esc'] }])}>{t('Cancel')}</button>}
       </div>
     </div>
   )

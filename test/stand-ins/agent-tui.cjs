@@ -8,7 +8,11 @@
 //                works (with "esc to cancel" or "esc to interrupt"), its input box and the hints
 //                under it. Antigravity CLI: "esc to cancel" over its box while a turn runs, its
 //                status line ("Thinking... 3s"), "? for shortcuts" under it when it's idle, and its
-//                permission prompt ("Requesting permission for:" … "esc to cancel")
+//                permission prompt as 1.5 draws it (its issue 1492: "Requesting permission for:",
+//                the command, "Run this command?", four numbered answers, the pointer on the first,
+//                "↑/↓ Navigate · tab Amend", "esc to cancel"): 1, 2 or 3 runs it, 4 or Esc doesn't;
+//                the arrows move the pointer and Enter picks it; Tab on "No, cancel" takes words to
+//                say instead, and Enter turns it down with them ("amended" in tui-events.log)
 //   keys         it turns bracketed paste on and takes a paste as one; an Enter that comes too soon
 //                after a paste is a new line (Gemini CLI's 40 ms, Antigravity CLI's 150 ms here) or
 //                is lost (Qwen Code's 500 ms, OpenCode's and Crush's 250 ms: a paste that hasn't
@@ -165,7 +169,9 @@ const secs = () => Math.max(1, Math.round((Date.now() - working.at) / 1000))
 function draw() {
   const lines = [...said]
   if (asking) {
-    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', '  1. Yes, run command', '  2. Yes, and always allow', '  3. No, and tell Antigravity what to do', '> 4. No, cancel', '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', 'esc to cancel')
+    const first = asking.command.split(' ')[0]
+    const opts = ['Yes, run command', `Yes, and always allow in this conversation for commands that start with '${first}'`, `Yes, and always allow for commands that start with '${first}' (Persist to settings.json)`, 'No, cancel']
+    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', ...opts.map((o, i) => `${i === asking.at ? '>' : ' '} ${i + 1}. ${o}`), '', '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', ...(asking.amend != null ? [`  Tell Antigravity what to do instead: ${asking.amend}`] : []), 'esc to cancel')
   } else {
     if (working) {
       if (P.look === 'agy') lines.push('', `Thinking... ${secs()}s`)
@@ -195,11 +201,13 @@ function begin(text, how) {
   logSaid('user', text)
   const m = /^ask (.+)$/.exec(text.trim())
   if (m && KIND === 'agy') {
-    asking = { command: m[1] }
+    asking = { command: m[1], at: 0, amend: null }
     tell('blocked')
     draw()
     return
   }
+  // (A long job in parts: it stops after the first, asking whether to go on.)
+  if (/^parts\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => finish('Did the first part: the parser.\nShall I continue with the next part?'), 300); draw(); return }
   run(text)
 }
 function run(text) {
@@ -256,7 +264,19 @@ let pastedAt = 0
 let escAt = 0 // the first Esc of two, for one that stops on the second
 function key(k) {
   if (asking) {
-    if (k === '1' || k === '2') { const a = asking; asking = null; note('tui-events.log', { ev: 'answered', text: a.command }); run(`ran ${a.command}`) } else if (k === '\x1b' || k === '4') { asking = null; note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
+    const pick = (i) => {
+      const a = asking
+      asking = null
+      if (i < 3) { note('tui-events.log', { ev: 'answered', text: a.command, key: String(i + 1) }); run(`ran ${a.command}`) } else { note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
+    }
+    if (asking.amend != null) {
+      if (k === '\r') { const a = asking; asking = null; note('tui-events.log', { ev: 'amended', text: a.amend }); finish(`Not run. You said: ${a.amend}`) } else if (k === '\x7f') asking.amend = asking.amend.slice(0, -1); else if (k !== '\x1b') asking.amend += k.replace(/\x1b\[20[01]~/g, '')
+    } else if (/^[1-4]$/.test(k)) pick(Number(k) - 1)
+    else if (k === '\x1b[A' || k === '\x1bOA') asking.at = Math.max(0, asking.at - 1)
+    else if (k === '\x1b[B' || k === '\x1bOB') asking.at = Math.min(3, asking.at + 1)
+    else if (k === '\r') pick(asking.at)
+    else if (k === '\t' && asking.at === 3) asking.amend = ''
+    else if (k === '\x1b') pick(3)
     draw()
     return
   }
@@ -286,10 +306,11 @@ function take(chunk) {
   while (s.length) {
     if (pasting != null) {
       const end = s.indexOf('\x1b[201~')
-      if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
+      if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); if (asking?.amend != null) asking.amend += pasting; else box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
     } else if (s.startsWith('\x1b[200~')) { pasting = ''; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { key('\x1b\r'); s = s.slice(2) } else if (s.startsWith('\x1b[') || s.startsWith('\x1bO')) {
       const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s)
       s = s.slice(k ? k[0].length : 2)
+      if (k && asking) key(k[0]) // (its prompt's arrows)
     } else {
       const [c] = s
       s = s.slice(c.length)

@@ -109,6 +109,29 @@ function shortcutPrompt(lines) {
   return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, context, multi: false, options, other: null, chat: null }
 }
 
+// Antigravity CLI's permission prompts ("Run this command?", "Accept this file edit?", "Allow
+// creation of this file?", "Allow access to this URL?", "Grant requested permission?"): numbered
+// answers, 1 picks the first, with "↑/↓ Navigate · tab Amend" under them (antigravity.google/docs/
+// cli/modes; its issues 1492 and 2557). Its answers by what they do: approve, the first Yes; always,
+// an "always allow" (this conversation's before the one it keeps in its settings); deny, the first
+// No that isn't "always deny". And amend: with that No highlighted, Tab, what to do instead and
+// Enter turn it down and tell the agent so. (Esc doesn't dismiss a file edit's.)
+const AMEND = /\btab\s+Amend\b/i
+function rolesOf(options) {
+  const yes = options.find((o) => /^yes\b/i.test(o.label))
+  const always = options.find((o) => /\balways allow\b/i.test(o.label) && /\bin this conversation\b/i.test(o.label)) || options.find((o) => /\balways allow\b/i.test(o.label))
+  const no = options.find((o) => /^no\b/i.test(o.label) && !/\balways deny\b/i.test(o.label))
+  return { approve: yes?.n || null, always: always?.n || null, deny: no?.n || null }
+}
+// What it asks about, where no rule or box is drawn above it: the lines over its question (the
+// command, the file, the reason), from under its "Requesting permission for:" where it says that
+// (what's above is the conversation), without its own hints.
+const aboutOf = (ask) => {
+  const head = ask.findLastIndex((l) => /^Requesting permission for:?$/i.test(l))
+  const out = ask.slice(head + 1).filter((l) => !/\?\s*$/.test(l) && !/shift\+tab to/i.test(l))
+  return out.length ? out.join('\n') : null
+}
+
 export function parseScreen(ansi) {
   const raw = String(ansi || '').split('\n')
   const lines = raw.map(strip)
@@ -170,15 +193,17 @@ export function parseScreen(ansi) {
   const multi = options.some((o) => o.checked != null)
   const other = options.find((o) => /^Type something\.?$/i.test(o.label))
   const chat = options.find((o) => /^Chat about this$/i.test(o.label))
+  const amend = tabRow < 0 && !multi && lines.slice(start).some((l) => AMEND.test(l))
   return {
     kind: tabRow >= 0 ? 'question' : 'menu',
     tabs,
     title: title.slice(-3).join(' '),
     ask,
-    context: tabRow >= 0 ? null : contextOf(lines, start),
+    context: tabRow >= 0 ? null : contextOf(lines, start) || (amend ? aboutOf(ask) : null),
     multi,
     options: options.filter((o) => o !== other && o !== chat),
     other,
     chat,
+    ...(amend ? { roles: rolesOf(options) } : {}),
   }
 }

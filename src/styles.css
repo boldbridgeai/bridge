@@ -2504,6 +2504,8 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-other input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--pane); color: var(--ink); }
 .q-other input:focus { outline: none; border-color: var(--accent); }
 .q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Continue, under a reply that asks whether to carry on (Console.jsx asksToGoOn). */
+.chat-carry { align-self: flex-start; }
 /* A question Codex asked while it works (AskCard.jsx), and its line over the Terminal tab's keys */
 .ask-card .blocked-head { flex-wrap: wrap; }
 .ask-card .blocked-head .link { margin-left: auto; font-weight: 500; }
