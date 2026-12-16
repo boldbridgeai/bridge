@@ -284,6 +284,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
   // now put in the fleet (rt.setSeen: its model, level and speed), so a page showing it asks for
   // its menu again then, and a change typed in its terminal shows within seconds without each page
   // asking that often (a phone over a slow link). A runtime without it (herdr): the page asks.
+  // Only while a page has a menu to show (it asked for one in the last minute): with no window
+  // open, nothing here wakes the computer.
   const follows = new Map() // paneId -> what was last looked at: its log's size, Codex's footer
   let following = false
   async function follow() {
@@ -311,7 +313,21 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       for (const id of follows.keys()) if (!live.has(id)) follows.delete(id)
     } finally { following = false }
   }
-  if (rt.setSeen && rt.fleet) setInterval(() => { follow().catch(() => {}) }, 2500).unref?.()
+  let asked = 0
+  let timer = null
+  const tick = async () => {
+    timer = null
+    if (Date.now() - asked > 60000) return
+    await follow().catch(() => {})
+    timer = setTimeout(tick, 2500)
+    timer.unref?.()
+  }
+  const looked = () => {
+    asked = Date.now()
+    if (timer || !rt.setSeen || !rt.fleet) return
+    timer = setTimeout(tick, 2500)
+    timer.unref?.()
+  }
 
   // Everything the message box's model menu needs for one agent.
   async function view(paneId) {
@@ -477,7 +493,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
   }
 
   function routes(app, wrap) {
-    app.get('/api/agents/:pane/model', wrap((req) => view(req.params.pane)))
+    app.get('/api/agents/:pane/model', wrap((req) => { looked(); return view(req.params.pane) }))
     app.post('/api/agents/:pane/model', wrap((req) => set(req.params.pane, req.body || {})))
   }
   return { routes, view, set }
