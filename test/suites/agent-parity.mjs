@@ -22,8 +22,9 @@
 //   Antigravity CLI's status: working, waiting on you at its permission prompt (which shows "esc to
 //     cancel" too) and done, from its own OSC 7501 reports and, without them, from its screen;
 //   @screen: typed in the message box, Screen is the menu's first row for every agent: Claude Code's,
-//     Codex's and Antigravity CLI's what it needs (Remote Screen and Preview, Turn On), any other's why
-//     it can't have it, never only files whose names match "screen";
+//     Codex's and Antigravity CLI's what it needs (started before Computer Use was opened here, so
+//     without the screen tools: Start Again), any other's why it can't have it, never only files whose
+//     names match "screen";
 //   its model, from the message box's menu: switched in place (Claude Code, Aider), by a restart in
 //     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent), or with its own list
 //     in its terminal (/model, OpenCode's /models, Amp's Ctrl+S, Crush's Ctrl+L: the menu sends it
@@ -293,7 +294,7 @@ try {
     const r = await until(async () => { const x = await rows(); return x[0]?.screen && x[0].badge && x }, 10000, 100) || await rows()
     const can = ['claude', 'codex', 'agy'].includes(a.kind)
     const only = IS_WIN ? /only Claude Code and Antigravity CLI agents can/ : /only Claude Code, Antigravity CLI and Codex agents can/
-    const want = can ? r[0]?.badge === 'Turn On' && /Remote Screen and Preview is off/.test(r[0].desc) : r[0]?.badge === 'Not available' && only.test(r[0].desc)
+    const want = can ? r[0]?.badge === 'Start Again' && /started before it could have the screen tools/.test(r[0].desc) : r[0]?.badge === 'Not available' && only.test(r[0].desc)
     ok(!!r[0]?.screen && r[0].label === 'Computer Use' && want, `${n}: "@screen" typed, Computer Use is the first row, saying ${can ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
     if (a.kind === 'gemini') {
       await shot(p, `${tag}agent-parity-screen-row`)
