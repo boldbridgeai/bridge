@@ -355,6 +355,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   const limitsNow = () => { try { return apps?.limits?.() || null } catch { return null } }
   // An app set to Never in front: no screenshot of it goes to the agent. Why, or null.
   async function neverInFront(g) {
+    await Promise.resolve(apps?.ready?.()).catch(() => {})
     const f = remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
     if (!f?.front || appLimit(f.front, limitsNow()) !== 'never') return null
     return `The app in front is set to Never for Computer Use, so no screenshot of it is taken for you. Ask the person to switch apps, or to change that in ${LIMITS_PLACE} at ${thisName()}.`
@@ -362,6 +363,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // A pixel tool's action as a line would be (shared/screenpilot.js), for the same risk rules: the
   // control under its point named by the helper, what it typed lately, the address bar. { cls, desc, at }.
   async function riskOf(g, b, sim = null) {
+    // (The person's limits by app read first, at the server's start.)
+    await Promise.resolve(apps?.ready?.()).catch(() => {})
     const at = b.do === 'click' ? pt(b.x, b.y) : b.do === 'drag' ? pt(b.from_x, b.from_y) : null
     const look = (q) => (q && Number.isInteger(q.x) && remote.agentAxAt ? remote.agentAxAt(g.sid, q).catch(() => null) : null)
     const r = await look(at)

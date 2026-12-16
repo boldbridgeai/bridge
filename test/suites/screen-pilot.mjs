@@ -1184,6 +1184,21 @@ try {
     const sL = await suL.act('pL', { do: 'screenshot' }, true)
     ok(cL.error && /Slack is set to Never/.test(cL.text) && !rs.pressed.length && sL.error && /set to Never/.test(sL.text) && !sL.image && rs.shots === shotsL, 'an agent\'s pixel tools keep them too: a click in an app set to Never refused, and no screenshot while it\'s in front', { cL, sL })
 
+    // Nothing is pressed or looked at before the person's limits are read (at the server's start).
+    let openGate
+    const gate = new Promise((r) => { openGate = r })
+    const rg = fakeRemote()
+    rg.titles.push({ x: 0, y: 0, w: 1280, h: 800, title: 'Send', app: 'com.tinyspeck.slackmacgap', appName: 'Slack' })
+    let limNow = null
+    const exg = makeExecutor({ remote: rg, sid: 's', mode: 'drive', apps: { ready: () => gate, limits: () => limNow, neverNames: () => [], seen: () => {} } })
+    const pend = exg.runLines(['click 500,500'])
+    await sleep(80)
+    const shotsBefore = rg.shots
+    limNow = { 'com.tinyspeck.slackmacgap': 'never' }
+    openGate()
+    const bg = await pend
+    ok(shotsBefore === 0 && bg.results[0].status === 'blocked' && !rg.pressed.length, 'nothing is looked at or pressed until the person\'s limits are read, and then they hold', bg.results[0])
+
     // Where they're kept (a child process each, with a data folder of its own): sealed with the app's
     // key, the open file only ever tightening; loosening only when the caller says it may; a sealed file
     // another program wrote, or one from another key, isn't taken as yours.

@@ -78,8 +78,9 @@ export const dragStep = (a, z, b = 0) => ({ t: 'drag', b, x: a.x, y: a.y, x2: z.
 // whose turns may come with the list of controls alone; an agent's computer tool always gets one).
 // speaking(): the person is speaking to it now (the box's mic): a high-risk step waits until they've
 // finished, so nothing risky starts on half of what they're saying.
-// apps: { limits() (the person's choices by app), neverNames() (their names, for open APP), seen(app,
-// name) (an app it came across, for Settings' list) }.
+// apps: { ready() (the person's choices read, at the server's start), limits() (those choices by
+// app), neverNames() (their names, for open APP), seen(app, name) (an app it came across, for
+// Settings' list) }. Nothing runs or is looked at before they're read.
 const NO_APPS = { limits: () => null, neverNames: () => [], seen: () => {} }
 export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] }, lookFirst = false, speaking = () => false, apps = NO_APPS }) {
   const ex = {
@@ -99,6 +100,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     noted: false, // a refusal is said on the screen (the companion's note) until the next step runs
   }
   const limits = () => { try { return apps.limits?.() || null } catch { return null } }
+  const appsReady = () => Promise.resolve(apps.ready?.()).catch(() => {})
   const seen = (app, name) => { if (app) { try { apps.seen?.(app, name) } catch { /* only for the list */ } } }
   void thisName
   const cmdKey = os === 'mac' ? 'cmd' : 'ctrl'
@@ -457,6 +459,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   // paused, ended, report }.
   const RANK = { low: 0, medium: 1, high: 2, blocked: 3 }
   async function runLines(lines, { unseen = lookFirst && ex.unseen } = {}) {
+    await appsReady()
     const batch = { results: [], finished: null, said: [], touched: false, paused: null, ended: false }
     let skipping = false
     const skipRest = async () => { skipping = true; await letGo() }
@@ -508,6 +511,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const unseen = lookFirst && ex.unseen
     const next = () => new Promise((resolve) => { if (queue.length || closed) resolve(); else wake = resolve })
     const done = (async () => {
+      await appsReady()
       let n = 0
       let rest = null
       try {
@@ -729,6 +733,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   // (the model works from the list), and one the same as the last shown isn't sent again (unchanged).
   // max: the screenshot's size at most. The agent's computer tool always gets one.
   async function look({ touched = true, image = true, max = null, list = true, pause = true } = {}) {
+    await appsReady()
     if (pause) await sleep(touched ? 120 : 40)
     if (touched && remote.agentLook && ex.last) {
       const region = ex.focus ? regionAround(ex.focus.gx, ex.focus.gy, 350) : { x: 0, y: 0, w: 1, h: 1 }
@@ -755,10 +760,11 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     }
     // (Then the controls, in that still's pixels: their middles on the grid.)
     if (list) await elements()
-    // (An app set to Never in front: neither its picture nor its controls go anywhere. Said instead.)
-    const front = ex.els?.app || null
+    // (An app set to Never in front: neither its picture nor its controls go anywhere. Said instead.
+    // With no list of controls, the app in front as the focused control says.)
+    const front = ex.els?.app || (remote.agentFocus ? (await remote.agentFocus(sid).catch(() => null))?.front || null : null)
     if (front && appLimit(front, limits()) === 'never') {
-      const name = String(ex.els.appName || '').slice(0, 40) || 'The app in front'
+      const name = String(ex.els?.app === front ? ex.els.appName || '' : '').slice(0, 40) || 'The app in front'
       if (shot) ex.sentHash = null
       return { image: null, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: null, thin: true, unchanged: false, never: { app: front, name } }
     }

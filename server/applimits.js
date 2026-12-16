@@ -216,6 +216,7 @@ export async function list() {
 
 // What the executors take (screenexec.js apps).
 export const forExecutor = {
+  ready: () => ready(),
   limits: () => limitsNow(),
   neverNames: () => Object.entries(limitsNow()).filter(([, l]) => l === 'never').map(([id]) => nameOf(id)).filter(Boolean).map((n) => n.toLowerCase()),
   seen: (id, name) => noteSeen(id, name),
