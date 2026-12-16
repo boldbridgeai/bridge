@@ -11,6 +11,7 @@ import { createClouds } from './clouds.js'
 import { makeHistory, digestOf, createInsights } from './meetinsights.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
+import { effortsFor, defaultEffort, CODEX_MODELS } from '../recommended.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
 import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
@@ -911,14 +912,24 @@ export function createDemo({ everything = true } = {}) {
     bump()
     return { paneId: b.paneId }
   })
-  // The message box's model chip: Claude switches in place, Codex restarts on the model.
+  // The message box's model chip: Claude and Codex switch in place, their effort beside the model
+  // (Codex's speed too), as server/models.js has them.
   on('GET', '/agents/:pane/model', ({ p }) => {
     const a = agent(p.pane)
-    const mode = a.kind === 'claude' ? 'switch' : a.kind === 'codex' ? 'restart' : null
-    return { kind: a.kind, label: kindLabel(a.kind), mode, current: a.model, source: a.model ? 'agent' : null, checked: a.picked || 'default', models: F.MODELS[a.kind] || [], canDefault: !!mode, canResume: true, switching: a.switching }
+    const mode = a.kind === 'claude' || a.kind === 'codex' ? 'switch' : null
+    const level = mode && { levels: effortsFor(a.kind, a.model), current: a.effort || defaultEffort(a.kind, a.model) || 'medium', source: 'agent', unsure: false, dflt: defaultEffort(a.kind, a.model), reads: 'now', ...(a.kind === 'codex' && { speed: a.speed || 'standard', speeds: ['standard', 'fast'] }) }
+    return { kind: a.kind, label: kindLabel(a.kind), mode, current: a.model, source: a.model ? 'agent' : null, checked: a.picked || 'default', models: F.MODELS[a.kind] || [], ...(a.kind === 'codex' && { labels: Object.fromEntries(Object.entries(CODEX_MODELS).map(([id, [name]]) => [id, name])) }), ...(level && { level }), canDefault: a.kind === 'claude', canResume: true, switching: a.switching }
   })
   on('POST', '/agents/:pane/model', ({ p, body }) => {
     const a = agent(p.pane)
+    // A level or speed: taken at once, as the agent's own /model would.
+    if (body?.effort || body?.speed) {
+      if (body.effort) a.effort = String(body.effort)
+      if (body.speed) a.speed = String(body.speed)
+      a.switching = { model: null, effort: body.effort || null, speed: body.speed || null, asked: { effort: body.effort, speed: body.speed }, at: iso(), state: 'done', said: null }
+      bump()
+      return { ok: true, mode: 'switch', command: a.kind === 'codex' ? `/model ${body.effort ? `--reasoning=${body.effort}` : `--speed=${body.speed}`}` : `/effort ${body.effort}` }
+    }
     const model = String(body?.model || '').trim()
     if (!/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(model)) fail("That isn't a model name")
     a.picked = model
@@ -929,11 +940,11 @@ export function createDemo({ everything = true } = {}) {
       return { ok: true, mode: 'switch', command }
     }
     if (a.kind !== 'codex') fail(`${kindLabel(a.kind)} picks its model when it starts`)
-    if (a.status === 'working') fail('The agent is working. Wait for it to finish, or press Esc, then try again.')
     a.model = model === 'default' ? F.MODEL_ON.codex : model
-    a.switching = { model, at: iso(), state: 'done', said: null }
-    push(a, { role: 'event', status: 'completed', text: `Restarted on ${model === 'default' ? 'its default model' : model}, same conversation` })
-    return { paneId: a.paneId, mode: 'restart', restarted: true }
+    a.switching = { model, at: iso(), state: 'done', said: `Model changed to ${a.model} for this session only` }
+    push(a, { role: 'event', status: 'completed', text: `Model changed to ${a.model} for this session only` })
+    bump()
+    return { ok: true, mode: 'switch', command: `/model ${model}` }
   })
   on('POST', '/agents/:pane/continue', ({ p, body }) => {
     const a = agent(p.pane)
