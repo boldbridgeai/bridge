@@ -271,7 +271,9 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       field.focus()
       // (Nothing heard after all, the mic refused or voice not set up: said by dictation, and the key's
       // hold forgotten here.)
-      Promise.resolve(press(targetFromFocus(), h.down)).finally(() => { if (getState().phase === 'idle' && keyed.current && !h.released) keyed.current = null })
+      // (This box itself, whatever has the focus: a window brought forward may not have it yet.)
+      const at = field.value.length
+      Promise.resolve(press({ kind: 'field', el: field, sel: [at, at], sentence: field.tagName === 'TEXTAREA' }, h.down)).finally(() => { if (getState().phase === 'idle' && keyed.current && !h.released) keyed.current = null })
     }
     if (h.up != null && !h.released) { h.released = true; release(h.up); keyTaken() }
   }

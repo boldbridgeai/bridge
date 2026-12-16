@@ -2338,6 +2338,8 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-setup-there { font-size: 12px; color: var(--ink-3); }
 .sp-setup-act { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
 .sp-setup-hint { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+.sp-setup-add { display: grid; justify-items: start; gap: 6px; }
+@media (max-width: 600px) { .sp-setup-act .btn, .sp-setup-add .btn { min-height: 40px; } }
 .sp-kept { display: flex; align-items: center; gap: 6px; margin: 10px 14px 0; font-size: 12.5px; color: var(--ink-2); }
 .sp-kept svg { flex: none; color: var(--ink-3); }
 .st-cu-setup { margin: 4px 0 14px; }

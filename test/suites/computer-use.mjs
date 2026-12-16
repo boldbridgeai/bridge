@@ -35,7 +35,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening } from '../lib/harness.mjs'
+import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker } from '../lib/harness.mjs'
 
 const { ok, done } = checks('computer-use')
 const { b, which } = await browser()
@@ -85,6 +85,8 @@ const keep = async (p, name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recu
 const said = []
 const starts = []
 const voiced = async (c) => {
+  // (No service worker, so the stand-ins below answer what the page asks: WebKit's would answer first.)
+  await noServiceWorker(c)
   if (which === 'webkit') {
     await c.addInitScript(() => {
       const tone = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const dest = ac.createMediaStreamDestination(); o.connect(dest); o.start(); return dest.stream }
