@@ -26,7 +26,7 @@
 // agentCompanion: the desktop app draws them over the screen, left out of every capture) and to the
 // person's Screen Pilot and phone.
 import crypto from 'node:crypto'
-import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, budgetOf, pressedText, mono, numberElements, elementsText, roleWord, TEXT_ROLES, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
+import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, budgetOf, pressedText, mono, numberElements, elementsText, roleWord, TEXT_ROLES, appLimit, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
 import { KEYS, plainName } from '../shared/remote.js'
 
 const SETTLE_MS = Number(process.env.BRIDGE_PILOT_SETTLE_MS) || 1000
@@ -88,6 +88,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     wantLook: false, // the model wrote look: a screenshot with its next turn
     unseen: false, // the screen may have changed since the model last saw a screenshot of it
     sentHash: null, // the last screenshot shown, so the same one isn't sent twice
+    warned: new Set(), // the apps (Finder, System Settings, a terminal) whose first step was seen
   }
   void thisName
   const cmdKey = os === 'mac' ? 'cmd' : 'ctrl'
@@ -236,6 +237,11 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const pressText = c.do === 'key' ? pressedText(c, held, await layoutNow()) : ''
     const typing = c.do === 'type' || !!pressText
     const field = typing || keys === 'cmd+h' ? (sim && sim.field !== undefined ? sim.field : await focusNow()) : null
+    // (The app it acts in, for its limits: under its point, else the one in front.)
+    const pointed = ['click', 'drag', 'scroll', 'move'].includes(c.do)
+    const inFront = !pointed && ['type', 'key', 'hold'].includes(c.do) ? field?.front || (await focusNow())?.front || ex.els?.app || null : null
+    const app = pointed ? at?.ax?.app || null : inFront
+    const appName = pointed ? at?.ax?.appName || null : inFront && inFront === ex.els?.app ? ex.els.appName : null
     // (An address bar: the field says so, or the keys, or a click, put the focus there.)
     const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
     // (A drag: each end named by its control, else by its app, "Finder" or the window's.)
@@ -246,7 +252,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const title2 = c.elName && hit && norm(hit) !== norm(c.elName) ? hit : null
     const dropHit = drop?.title || drop?.ax?.appName || null
     const dropTitle = c.dropName || dropHit
-    return { held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
+    return { app, appName, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted),
   // and a drag's drop target.
@@ -535,7 +541,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     // by its control where the helper can read it) with its risk.
     let approved = null
     if (ex.mode === 'safe') {
-      const sim = { held: heldNames(), focus: ex.focus, t: { text: ex.typed.text || '', pieces: [...(ex.typed.pieces || [])], approvedAt: ex.typed.approvedAt || 0 }, bar: !!ex.typed.bar }
+      const sim = { held: heldNames(), focus: ex.focus, t: { text: ex.typed.text || '', pieces: [...(ex.typed.pieces || [])], approvedAt: ex.typed.approvedAt || 0 }, bar: !!ex.typed.bar, warned: new Set(ex.warned) }
       const plan = []
       for (const it of items) {
         if (it.over || it.parsed.error) continue
@@ -547,6 +553,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const cls = judge(c, ctx)
         plan.push({ it, c, cls, holding, typing: c.do === 'type' || !!ctx.pressText })
         after(c, sim, ctx)
+        if (ctx.app && appLimit(ctx.app) && !FREE.has(c.do) && cls.risk !== 'blocked') sim.warned.add(ctx.app)
       }
       if (plan.some((p) => (!FREE.has(p.c.do) || p.holding) && p.cls.risk !== 'blocked')) {
         // (Each line as written and in our words, the whole text to be typed: nothing cut short.)
@@ -663,6 +670,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         else if (['open', 'url', 'drag'].includes(c.do)) ex.typed.bar = false
         step.status = 'executed'
         step.ms = Date.now() - t0
+        if (ctx.app && appLimit(ctx.app) && !FREE.has(c.do)) ex.warned.add(ctx.app)
         if (touches(c)) batch.touched = true
         if (byGrid(c)) batch.usedGrid = true
         ex.ran.push(line)
