@@ -43,8 +43,5 @@ export const waitsFor = (text) => t('Waiting for your Approve: {step}', { step: 
 // Secure Input on at the computer (a password field): the agent waits, as Esc twice can't be heard.
 export const secureWord = () => t('Paused: secure typing is on')
 export const secureWhy = () => t('Paused: a password field (secure typing) is on at the computer, so its keys can\'t be heard. It goes on once that\'s done.')
-// A press of its called off, never finished (a step failed, Stop, Esc twice, someone here taking the
-// mouse): which control, as the control itself says (remote.js callOff).
-export const calledOffWord = (s) => (!s?.agent?.calledOff ? null : s.agent.calledOff.title ? t('Called off its press on “{control}”', { control: plainName(s.agent.calledOff.title, 60) }) : t('Called off its press'))
 // What the agent's doing, then its own words quoted: never its words in place of ours.
-export const doingAndSaid = (s) => [s?.agent?.paused === 'secure' ? secureWord() : stateWord(s?.agent?.state), calledOffWord(s), s?.agent?.caption ? `“${plainName(s.agent.caption, 120)}”` : null].filter(Boolean).join(' · ')
+export const doingAndSaid = (s) => [s?.agent?.paused === 'secure' ? secureWord() : stateWord(s?.agent?.state), s?.agent?.caption ? `“${plainName(s.agent.caption, 120)}”` : null].filter(Boolean).join(' · ')

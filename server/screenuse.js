@@ -31,8 +31,8 @@
 // the pixels of its latest screenshot; nothing while it waits on you. The agent is told, as it's given it,
 // what it may do and what never to (note); the person sees it everywhere a screen session shows.
 import { SCREEN_USE_MINUTES, PAUSE_MS, KEYS, SCREEN_MENTION as MENTION, hasScreen, plainName } from '../shared/remote.js'
-import { classifyAction, describeCommand, normalizeKeyCombo, isAddressBar, typedAdd, typedBack, ADDRESS_KEYS, MAX_BATCH_ACTIONS, linesOf } from '../shared/screenpilot.js'
-import { makeExecutor } from './screenexec.js'
+import { classifyAction, describeCommand, normalizeKeyCombo, isAddressBar, typedAdd, typedBack, budgetOf, ADDRESS_KEYS, MAX_BATCH_ACTIONS, linesOf } from '../shared/screenpilot.js'
+import { makeExecutor, clickStep, dragStep } from './screenexec.js'
 
 export { hasScreen }
 const CAP_MS = Number(process.env.BRIDGE_SCREEN_USE_CAP_MS) || SCREEN_USE_MINUTES * 60000
@@ -164,7 +164,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     if (!tools.grant(pane)) { remote.agentEnd(sid, 'error'); ended.set(pane, { why: 'error', at: Date.now() }); return false }
     // (typed: what it typed lately, by any of its tools, for the secret check across lines, with the
     // address bar and the focused field: screenexec.js makeExecutor.)
-    const g = { pane, sid, at: Date.now(), seen: false, quietAt: 0, task, chain: Promise.resolve(), typed: { text: '', chunks: [], bar: false } }
+    const g = { pane, sid, at: Date.now(), seen: false, quietAt: 0, task, chain: Promise.resolve(), typed: { text: '', pieces: [], bar: false } }
     g.cap = setTimeout(() => end(pane, 'cap'), CAP_MS)
     g.cap.unref?.()
     grants.set(pane, g)
@@ -301,8 +301,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     if (b.do === 'click') {
       const p = pt(b.x, b.y)
       const n = Math.min(3, Math.max(1, int(b.clicks) || 1))
-      steps = [{ t: 'move', ...p, gap: 30 }]
-      for (let i = 0; i < n; i++) steps.push({ t: 'down', b: button, ...p, gap: 40 }, { t: 'up', b: button, ...p, gap: n > 1 ? 70 : 12 })
+      // (One action the input helper does whole: screenexec.js clickStep.)
+      steps = [clickStep(p, button, n)]
       what = `${n === 2 ? 'double-clicked' : n === 3 ? 'triple-clicked' : b.button === 'right' ? 'right-clicked' : b.button === 'middle' ? 'middle-clicked' : 'clicked'} at (${p.x}, ${p.y})`
     } else if (b.do === 'move') {
       const p = pt(b.x, b.y)
@@ -311,9 +311,7 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     } else if (b.do === 'drag') {
       const a = pt(b.from_x, b.from_y)
       const z = pt(b.to_x, b.to_y)
-      steps = [{ t: 'move', ...a, gap: 30 }, { t: 'down', b: button, ...a, gap: 80 }]
-      for (let i = 1; i <= 10; i++) steps.push({ t: 'move', x: Math.round(a.x + ((z.x - a.x) * i) / 10), y: Math.round(a.y + ((z.y - a.y) * i) / 10), gap: 25 })
-      steps.push({ t: 'up', b: button, ...z, gap: 30 })
+      steps = [dragStep(a, z, button)]
       what = `dragged from (${a.x}, ${a.y}) to (${z.x}, ${z.y})`
     } else if (b.do === 'type') {
       const s = typeof b.text === 'string' ? b.text.slice(0, 2000) : ''
@@ -359,15 +357,14 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     const title = r?.title ? String(r.title).trim().slice(0, 80) : null
     const c = { do: b.do, keys: b.keys, text: b.text, clicks: b.clicks, button: b.button, direction: b.direction, ...(title ? { title } : {}) }
     // (Nothing its computer tool holds carries over past a batch: screenexec.js.)
-    const held = g.ex ? g.ex.state.held.filter((h) => h.code).map((h) => h.name) : []
+    const held = g.ex ? g.ex.state.held.map((h) => h.name) : []
     // (Typing: the focused field as Accessibility has it, what it holds, its cursor, an address bar;
-    // one that can't be read honestly, and what was typed lately is checked in any order.)
+    // and the letters and digits typed lately, across fields: budgetOf.)
     const field = b.do === 'type' && remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
-    if (field) { const key = [field.front, field.role, field.subrole, field.identifier, field.description, field.title].join('|'); if (key !== g.typed.fieldKey) { g.typed.fieldKey = key; g.typed.fieldTyped = ''; g.typed.unread = null } }
-    const unread = !field || typeof field.value !== 'string' || (!!g.typed.fieldKey && g.typed.unread === g.typed.fieldKey)
+    if (field) { const key = [field.front, field.role, field.subrole, field.identifier, field.description, field.title].join('|'); if (key !== g.typed.fieldKey) { g.typed.fieldKey = key; g.typed.fieldTyped = '' } }
     const front = b.do === 'key' && normalizeKeyCombo(b.keys, held) === 'cmd+h' && remote.agentFocus ? (await remote.agentFocus(g.sid).catch(() => null))?.front : null
     const t = sim ? sim.t : g.typed
-    const cls = classifyAction(c, { held, typed: t.text || '', chunks: t.chunks || [], addressBar: (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!g.typed.bar), field, unread: b.do === 'type' && unread, fieldTyped: field ? g.typed.fieldTyped || '' : t.text || '', front, title, unnamed: !!r?.timeout })
+    const cls = classifyAction(c, { held, typed: t.text || '', budget: budgetOf(t), addressBar: (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!g.typed.bar), field, fieldTyped: field ? g.typed.fieldTyped || '' : t.text || '', front, title, unnamed: !!r?.timeout })
     return { cls, desc: describeCommand(c), at, ax: r }
   }
   // What it leaves behind: what was typed, the address bar (the keys, or a click, put the focus there).
@@ -378,14 +375,11 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     else if (b.do === 'click') st.bar = !!ax && isAddressBar({ role: ax.role, identifier: ax.identifier, toolbar: ax.toolbar, app: ax.app, description: ax.title })
     else if (b.do === 'drag') st.bar = false
   }
-  const simOf = (g) => ({ t: { text: g.typed.text || '', chunks: [...(g.typed.chunks || [])] }, bar: !!g.typed.bar })
-  const keep = (g, sim) => { g.typed.text = sim.t.text; g.typed.chunks = sim.t.chunks; g.typed.bar = sim.bar }
-  // (A field that doesn't hold what was just typed into it isn't read honestly from then on.)
-  async function readBack(g, text) {
-    const f = remote.agentFocus ? await remote.agentFocus(g.sid).catch(() => null) : null
-    if (f && typeof f.value === 'string' && !f.value.normalize('NFKC').includes(String(text).normalize('NFKC'))) g.typed.unread = [f.front, f.role, f.subrole, f.identifier, f.description, f.title].join('|')
-  }
-  // Before a high-risk one: the countdown (an Approve, when nobody's at the computer). False: cancelled.
+  const simOf = (g) => ({ t: { text: g.typed.text || '', pieces: [...(g.typed.pieces || [])], approvedAt: g.typed.approvedAt || 0 }, bar: !!g.typed.bar })
+  const keep = (g, sim) => { g.typed.text = sim.t.text; g.typed.pieces = sim.t.pieces; g.typed.bar = sim.bar }
+  // Before a high-risk one: the countdown (an Approve, when nobody's at the computer). False:
+  // cancelled; 'approved': the person approved it, and once it's done the letters and digits budget
+  // starts again after it.
   const countdownFor = (g, desc, at) => (remote.agentCountdown ? remote.agentCountdown(g.sid, { ms: 3000, text: desc, ...(at ? { px: at } : {}) }) : Promise.resolve(true))
   const cancelled = { text: 'The person cancelled this step, or didn\'t approve it in time. Nothing was pressed: ask them what they want instead.', error: true }
   async function doIt(g, b) {
@@ -447,12 +441,14 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
           if (idx < list.length - 1) allSteps.push({ t: 'wait', ms: 40 })
           summaries.push(built.what)
         }
-        if (risky.length && !(await countdownFor(g, risky.length > 1 ? `${risky[0].desc}, and ${risky.length - 1} more` : risky[0].desc, risky[0].at))) return cancelled
+        const go = risky.length ? await countdownFor(g, risky.length > 1 ? `${risky[0].desc}, and ${risky.length - 1} more` : risky[0].desc, risky[0].at) : true
+        if (!go) return cancelled
         const r = await remote.agentInput(g.sid, allSteps)
         if (r.paused != null) return paused(r.paused, r.partial, r.secure)
         if (r.refused) return { text: 'Not typed: that\'s a password field (secure typing is on). Ask the person to type it themselves.', error: true }
         if (r.ended) return refusal(g.pane)
         keep(g, sim)
+        if (go === 'approved') g.typed.approvedAt = Date.now()
         const text = `Done (${summaries.length} actions): ${summaries.join('; ')}.`
         if (b.screenshotAfter !== false) {
           const shot = await remote.agentStill(g.sid, { screen: null, region: null }).catch(() => null)
@@ -470,7 +466,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
       // (The same risk rules as a line: blocked never; high, a countdown first.)
       const rk = await riskOf(g, b)
       if (rk.cls.risk === 'blocked') return { text: rk.cls.reason, error: true }
-      if (rk.cls.risk === 'high' && !(await countdownFor(g, rk.desc, rk.at))) return cancelled
+      const go = rk.cls.risk === 'high' ? await countdownFor(g, rk.desc, rk.at) : true
+      if (!go) return cancelled
       const r = await remote.agentInput(g.sid, built.steps)
       if (r.paused != null) return paused(r.paused, r.partial, r.secure)
       if (r.refused) return { text: 'Not typed: that\'s a password field (secure typing is on). Ask the person to type it themselves.', error: true }
@@ -478,7 +475,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
       const st = simOf(g)
       afterPixel(st, b, rk.ax)
       keep(g, st)
-      if (b.do === 'type') { g.typed.fieldTyped = `${g.typed.fieldTyped || ''}${b.text || ''}`.slice(-400); await readBack(g, b.text || '') }
+      if (go === 'approved') g.typed.approvedAt = Date.now()
+      if (b.do === 'type') g.typed.fieldTyped = `${g.typed.fieldTyped || ''}${b.text || ''}`.slice(-400)
       return done(built.what)
     } catch (e) {
       if (e.code === 'ended') return refusal(g.pane)

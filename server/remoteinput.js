@@ -78,11 +78,10 @@ const askHelper = (args) => new Promise((resolve, reject) => execTool('bridgekey
 // system's own points: on Windows its pixels, px); agent: an agent's (Screen Pilot, @screen), whose
 // text and ⌘V the Mac's helper refuses where a password goes (onRefused). releaseAll(): every key and
 // button let go. onSecure(on): macOS's Secure Input on or off (a Mac's helper only). ax(point): the
-// control at a point of the desktop, { title, role, frame, toolbar, app, identifier } or null (a
-// Mac's helper only, a quarter of a second at most: { timeout: true } when it couldn't say in time).
-// where(): the pointer, { x, y } on the desktop, or null. forget(b): a button left to whoever lets it
-// go (an agent's press being called off: remote.js), not let go of by releaseAll. A button's 'up'
-// with here: true lets it go where the pointer is, without moving it.
+// control at a point of the desktop, { title, role, toolbar, app, identifier } or null (a Mac's
+// helper only, a quarter of a second at most: { timeout: true } when it couldn't say in time).
+// An agent's click ({ t: 'click', x, y, b, n }) and drag ({ t: 'drag', x, y, x2, y2, b }) each go to
+// the helper as one action it does whole (down, moves, up): no button is left down between actions.
 export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => {}, onSecure = () => {}, onRefused = () => {} } = {}) {
   const held = { keys: new Set(), buttons: new Set() }
   const at = (ev, b) => {
@@ -93,15 +92,13 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
   const pending = new Map() // a look at a control: its id -> what takes the answer
   let axN = 0
   const str = (v, n) => String(v ?? '').slice(0, n)
-  const frameOf = (r) => (r && typeof r === 'object' && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0 ? { x: r.x, y: r.y, width: r.w, height: r.h } : null)
   const onAx = (j) => {
     const f = pending.get(j.axid)
     if (!f) return
     pending.delete(j.axid)
     const x = j.focus
-    if (j.where) return f(j.at && Number.isFinite(j.at.x) && Number.isFinite(j.at.y) ? { x: j.at.x, y: j.at.y } : null)
     f(x && typeof x === 'object' ? { role: str(x.role, 40), subrole: str(x.subrole, 40), identifier: str(x.identifier, 120), description: str(x.description, 120), title: str(x.title, 120), placeholder: str(x.placeholder, 120), front: str(x.front, 120), secure: x.secure === true, ...(x.toolbar === true ? { toolbar: true } : {}), ...(typeof x.value === 'string' ? { value: x.value.slice(0, 4000) } : {}), ...(Array.isArray(x.sel) ? { sel: x.sel.slice(0, 2).map((n) => Number(n) || 0) } : {}) }
-      : { title: str(j.title, 80), role: str(j.role, 40), frame: frameOf(j.frame), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}) })
+      : { title: str(j.title, 80), role: str(j.role, 40), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}) })
   }
   const hooks = { onSecure, onRefused, onAx }
   const out = os === 'test' ? testWriter(onLocal, onWatch, hooks) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch, hooks) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
@@ -113,16 +110,16 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     pending.set(id, (v) => { clearTimeout(tm); resolve(v) })
     out.ask({ ...w, id })
   })
-  const ax = (pt) => (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) ? look({ t: 'ax', x: Math.round(pt.x), y: Math.round(pt.y) }, 300, { title: '', role: '', frame: null, timeout: true }) : Promise.resolve(null))
-  const where = () => look({ t: 'where' }, 300)
+  const ax = (pt) => (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) ? look({ t: 'ax', x: Math.round(pt.x), y: Math.round(pt.y) }, 300, { title: '', role: '', timeout: true }) : Promise.resolve(null))
   // The focused control: { role, subrole, identifier, description, title, placeholder, front, secure,
   // value, sel } or null (a Mac's helper only).
   const focus = () => look({ t: 'focus' }, 400)
   // One action, in that system's own words.
   const word = (ev, b) => {
     if (ev.t === 'move') return { t: 'move', ...at(ev, b) }
-    if (ev.t === 'up' && ev.here) return { t: 'up', b: ev.b, here: true }
     if (ev.t === 'down' || ev.t === 'up') return { t: ev.t, b: ev.b, ...at(ev, b) }
+    if (ev.t === 'click') return { t: 'click', b: ev.b, n: ev.n, ...at(ev, b) }
+    if (ev.t === 'drag') { const z = at({ x: ev.x2, y: ev.y2 }, b); return { t: 'drag', b: ev.b, ...at(ev, b), x2: z.x, y2: z.y } }
     if (ev.t === 'wheel') return { t: 'wheel', dx: ev.dx, dy: ev.dy, ...(ev.x == null ? {} : at(ev, b)) }
     if (ev.t === 'key') return { t: 'key', k: keyFor(ev.code, os === 'test' ? 'mac' : os), code: ev.code, down: ev.down, ...(os === 'windows' && WIN_EXTENDED.has(ev.code) ? { ext: 1 } : {}) }
     if (ev.t === 'text') return { t: 'text', s: ev.s }
@@ -148,8 +145,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     held.buttons.clear()
     return n
   }
-  const forget = (btn) => { held.buttons.delete(btn) }
-  return { send, releaseAll, forget, ax, focus, where, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
+  return { send, releaseAll, ax, focus, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
 // The tests' stand-in: each action a line in the file; <file>.local touched is someone here, and
@@ -158,7 +154,8 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
 // <file>.secure there is Secure Input on (an agent's text and ⌘V refused then, as the Mac's helper
 // does), and <file>.ax, a JSON list of { x, y, width, height, title, role, toolbar, app } on the
 // desktop, the controls a look at a point finds (late: true, one it doesn't answer in time;
-// timeout: true, one it says it ran out of time on). <file>.pointer: where the pointer is, { x, y }.
+// timeout: true, one it says it ran out of time on). A click or drag is written as the helper does
+// it, every event of it at once: move, down, (moves,) up.
 function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
   let stopped = false
   setTimeout(() => onWatch(process.env.BRIDGE_TEST_INPUT_NOWATCH !== '1'), 0)
@@ -185,7 +182,16 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
       if (stopped) return
       if (w.t === 'key' && w.code === 'MetaLeft') cmdDown = !!w.down
       if (w.agent && (w.t === 'text' || (w.t === 'key' && w.down && w.code === 'KeyV' && cmdDown)) && secure()) { hooks.onRefused?.('secure'); return }
-      fs.appendFileSync(TEST_INPUT, `${JSON.stringify({ ...w, at: Date.now() })}\n`)
+      const now = Date.now()
+      const line = (x) => `${JSON.stringify({ ...x, at: now })}\n`
+      if (w.t === 'click') { let out = line({ t: 'move', x: w.x, y: w.y }); for (let i = 0; i < w.n; i++) out += line({ t: 'down', b: w.b, x: w.x, y: w.y, whole: true }) + line({ t: 'up', b: w.b, x: w.x, y: w.y, whole: true }); fs.appendFileSync(TEST_INPUT, out); return }
+      if (w.t === 'drag') {
+        let out = line({ t: 'move', x: w.x, y: w.y }) + line({ t: 'down', b: w.b, x: w.x, y: w.y, whole: true })
+        for (let i = 1; i <= 10; i++) out += line({ t: 'move', x: Math.round(w.x + ((w.x2 - w.x) * i) / 10), y: Math.round(w.y + ((w.y2 - w.y) * i) / 10) })
+        fs.appendFileSync(TEST_INPUT, out + line({ t: 'up', b: w.b, x: w.x2, y: w.y2, whole: true }))
+        return
+      }
+      fs.appendFileSync(TEST_INPUT, line(w))
     },
     // (<file>.focus: the focused control, as JSON; none, and the helper says nothing of it.)
     ask: (w) => {
@@ -195,17 +201,11 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
         if (f) setTimeout(() => hooks.onAx?.({ axid: w.id, focus: f }), 5)
         return
       }
-      if (w.t === 'where') {
-        let at = null
-        try { at = JSON.parse(fs.readFileSync(`${TEST_INPUT}.pointer`, 'utf8')) } catch { /* none */ }
-        setTimeout(() => hooks.onAx?.({ axid: w.id, where: true, at }), 5)
-        return
-      }
       let list = []
       try { list = JSON.parse(fs.readFileSync(`${TEST_INPUT}.ax`, 'utf8')) } catch { /* none */ }
       const hit = list.find((r) => w.x >= r.x && w.y >= r.y && w.x < r.x + r.width && w.y < r.y + r.height)
       if (hit?.late) return
-      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '', ...(hit ? { frame: { x: hit.x, y: hit.y, w: hit.width, h: hit.height } } : {}), ...(hit?.toolbar ? { toolbar: true } : {}), ...(hit?.app ? { app: hit.app } : {}), ...(hit?.timeout ? { timeout: true } : {}) }), 5)
+      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '', ...(hit?.toolbar ? { toolbar: true } : {}), ...(hit?.app ? { app: hit.app } : {}), ...(hit?.timeout ? { timeout: true } : {}) }), 5)
     },
     stop: () => { stopped = true; clearInterval(timer) },
   }
@@ -248,7 +248,8 @@ function helperWriter(bin, args, onLocal, onError, opts = {}, onWatch = () => {}
     last: null,
     write: (w) => {
       if (!p) begin()
-      if (w.x != null) self.last = { x: w.x, y: w.y }
+      if (w.x2 != null) self.last = { x: w.x2, y: w.y2 }
+      else if (w.x != null) self.last = { x: w.x, y: w.y }
       try { p.stdin.write(`${JSON.stringify(w)}\n`) } catch { /* restarting */ }
     },
     // (A look at a control: not where the pointer is.)
@@ -307,8 +308,18 @@ public static class BridgeInput {
     uint[] downs = { 0x0002, 0x0020, 0x0008 }, ups = { 0x0004, 0x0040, 0x0010 };
     if (t == "move") Mouse(0, Num(line, "x"), Num(line, "y"), 0);
     else if (t == "down") Mouse(downs[Math.Max(0, Math.Min(2, Num(line, "b")))], Num(line, "x"), Num(line, "y"), 0);
-    else if (t == "up" && Field(line, "here") == "true") { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = ups[Math.Max(0, Math.Min(2, Num(line, "b")))]; Send(i); }
     else if (t == "up") Mouse(ups[Math.Max(0, Math.Min(2, Num(line, "b")))], Num(line, "x"), Num(line, "y"), 0);
+    else if (t == "click") {
+      int b = Math.Max(0, Math.Min(2, Num(line, "b"))), n = Math.Max(1, Math.Min(3, Num(line, "n"))), x = Num(line, "x"), y = Num(line, "y");
+      Mouse(0, x, y, 0); Thread.Sleep(30);
+      for (int k = 0; k < n; k++) { Mouse(downs[b], x, y, 0); Thread.Sleep(40); Mouse(ups[b], x, y, 0); Thread.Sleep(70); }
+    }
+    else if (t == "drag") {
+      int b = Math.Max(0, Math.Min(2, Num(line, "b"))), x = Num(line, "x"), y = Num(line, "y"), x2 = Num(line, "x2"), y2 = Num(line, "y2");
+      Mouse(0, x, y, 0); Thread.Sleep(30); Mouse(downs[b], x, y, 0); Thread.Sleep(80);
+      for (int k = 1; k <= 10; k++) { Mouse(0, x + (x2 - x) * k / 10, y + (y2 - y) * k / 10, 0); Thread.Sleep(25); }
+      Mouse(ups[b], x2, y2, 0);
+    }
     else if (t == "wheel") {
       INPUT i = new INPUT(); i.type = 0; int dy = -Num(line, "dy"), dx = Num(line, "dx");
       if (dy != 0) { i.u.mi.dwFlags = 0x0800; i.u.mi.mouseData = (uint)dy; Send(i); }
@@ -346,7 +357,12 @@ function xdotoolWriter(onLocal, onError, onWatch = () => {}) {
   const words = (w) => {
     if (w.t === 'move') return ['mousemove', '--', String(w.x), String(w.y)]
     if (w.t === 'down') return ['mousemove', '--', String(w.x), String(w.y), 'mousedown', String(BTN[w.b] || 1)]
-    if (w.t === 'up' && w.here) return ['mouseup', String(BTN[w.b] || 1)]
+    if (w.t === 'click') return ['mousemove', '--', String(w.x), String(w.y), 'click', '--repeat', String(w.n || 1), '--delay', '110', String(BTN[w.b] || 1)]
+    if (w.t === 'drag') {
+      const out = ['mousemove', '--', String(w.x), String(w.y), 'mousedown', String(BTN[w.b] || 1), 'sleep', '0.08']
+      for (let i = 1; i <= 10; i++) out.push('mousemove', '--', String(Math.round(w.x + ((w.x2 - w.x) * i) / 10)), String(Math.round(w.y + ((w.y2 - w.y) * i) / 10)), 'sleep', '0.025')
+      return [...out, 'mouseup', String(BTN[w.b] || 1)]
+    }
     if (w.t === 'up') return ['mousemove', '--', String(w.x), String(w.y), 'mouseup', String(BTN[w.b] || 1)]
     if (w.t === 'wheel') {
       const out = []
@@ -378,8 +394,9 @@ function xdotoolWriter(onLocal, onError, onWatch = () => {}) {
   const self = {
     last: null,
     write: (w) => {
-      if (w.x != null) { last = { x: w.x, y: w.y }; lastAt = Date.now(); self.last = last }
-      const release = w.t === 'up' || (w.t === 'key' && !w.down)
+      if (w.x != null) { last = w.x2 != null ? { x: w.x2, y: w.y2 } : { x: w.x, y: w.y }; lastAt = Date.now(); self.last = last }
+      // (A click or a drag is never dropped: its button would be left down, or its press never let go.)
+      const release = w.t === 'up' || w.t === 'click' || w.t === 'drag' || (w.t === 'key' && !w.down)
       if (w.t === 'move' && queue.length && queue[queue.length - 1].t === 'move') queue[queue.length - 1] = w
       else if (release || queue.length < 200) queue.push(w)
       flush()

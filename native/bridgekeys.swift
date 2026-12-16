@@ -672,8 +672,12 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //     "agent":true on text or a key           an agent's (Screen Pilot, @screen): never typed, nor ⌘V
 //                                             pressed, while macOS's Secure Input is on or a password
 //                                             field has focus; said {"refused":"secure"} instead
+//     {"t":"click","b":…,"n":1-3,"x":…,"y":…} an agent's click, n times, whole: moved there, down, up
+//     {"t":"drag","b":…,"x":…,"y":…,"x2":…,"y2":…}  an agent's drag, whole: down at x,y, moved to
+//                                             x2,y2 in a third of a second, up there (an agent never
+//                                             holds a button between actions, so nothing is left down)
 //     {"t":"ax","id":n,"x":…,"y":…}           the control at that point (Accessibility): says
-//                                             {"axid":n,"title":"…","role":"AXButton","frame":{x,y,w,h},
+//                                             {"axid":n,"title":"…","role":"AXButton",
 //                                             "toolbar":true (in a toolbar),"app":"<bundle id>",
 //                                             "identifier":"…"} (title "" when it has none), within a
 //                                             quarter of a second, the deadline checked before each
@@ -683,8 +687,6 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //                                             characters, none for a secure field), sel: [start,
 //                                             length], secure, toolbar, front: the app in front's
 //                                             bundle id, timeout}}
-//     {"t":"where","id":n}                    the pointer: {"axid":n,"where":true,"at":{x,y}}
-//     {"t":"up","b":…,"here":true}            a button let go where the pointer is, not moving it
 //   All of it on an input queue of its own, never the main one, where the watch for someone here
 //   runs: a slow app's Accessibility can't hold up Esc twice. ⌘V is known by the character the key
 //   types in the keyboard layout in use, not by its key code.
@@ -794,17 +796,6 @@ func control() -> Never {
     init(_ ms: Double) { self.ms = ms }
     func ok() -> Bool { if !over && Date().timeIntervalSince(start) > ms { over = true }; return !over }
   }
-  // Where a control is on the desktop (its Accessibility position and size), or nil.
-  func frameOf(_ e: AXUIElement, _ dl: Deadline) -> CGRect? {
-    var pv: CFTypeRef?
-    var sv: CFTypeRef?
-    guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXPositionAttribute as CFString, &pv) == .success, let pr = pv, CFGetTypeID(pr) == AXValueGetTypeID() else { return nil }
-    guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXSizeAttribute as CFString, &sv) == .success, let sr = sv, CFGetTypeID(sr) == AXValueGetTypeID() else { return nil }
-    var pt = CGPoint.zero
-    var sz = CGSize.zero
-    guard AXValueGetValue(pr as! AXValue, .cgPoint, &pt), AXValueGetValue(sr as! AXValue, .cgSize, &sz), pt.x.isFinite, pt.y.isFinite, sz.width.isFinite, sz.height.isFinite, sz.width > 0, sz.height > 0 else { return nil }
-    return CGRect(origin: pt, size: sz)
-  }
   // A text field in a toolbar (a browser's address bar, known by where it is, not by its words, which
   // are translated): up to eight levels out.
   func inToolbar(_ e: AXUIElement, _ dl: Deadline) -> Bool {
@@ -820,8 +811,7 @@ func control() -> Never {
   }
   let TEXTISH: Set<String> = ["AXTextField", "AXComboBox", "AXSearchField", "AXTextArea"]
   // The control at a point: its title, or what it says, up to two levels out (a label inside a button),
-  // where it is (its frame: an agent's press called off lets go outside it), whether it's a text field
-  // in a toolbar, the app it's in and its identifier.
+  // whether it's a text field in a toolbar, the app it's in and its identifier.
   func control(at p: CGPoint) -> [String: Any] {
     let dl = Deadline(lookMs)
     var out: [String: Any] = ["title": "", "role": ""]
@@ -830,7 +820,6 @@ func control() -> Never {
     guard dl.ok(), AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &el) == .success, var e = el else { return out }
     var pid: pid_t = 0
     if AXUIElementGetPid(e, &pid) == .success, let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier { out["app"] = String(app.prefix(120)) }
-    let first = e
     var hit: AXUIElement? = nil
     for _ in 0..<3 {
       guard dl.ok() else { return out }
@@ -845,7 +834,6 @@ func control() -> Never {
       guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &parent) == .success, let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { out["title"] = String(title.prefix(80)); out["role"] = role; hit = e; break }
       e = up as! AXUIElement
     }
-    if let r = frameOf(hit ?? first, dl) { out["frame"] = ["x": Double(r.origin.x), "y": Double(r.origin.y), "w": Double(r.width), "h": Double(r.height)] }
     if let h = hit, TEXTISH.contains(out["role"] as? String ?? "") {
       if dl.ok(), let id = attr(h, "AXIdentifier") ?? (dl.ok() ? attr(h, "AXDOMIdentifier") : nil), !id.isEmpty { out["identifier"] = String(id.prefix(120)) }
       if inToolbar(h, dl) { out["toolbar"] = true }
@@ -935,25 +923,54 @@ func control() -> Never {
       info["axid"] = id
       let body = JSONSerialization.isValidJSONObject(info) ? String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data(), encoding: .utf8) : nil
       say(body ?? "{\"axid\":\(id),\"title\":\"\",\"role\":\"\"}")
-    case "where":
-      let rawId = num(d, "id")
-      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
-      if let at = CGEvent(source: nil)?.location, at.x.isFinite, at.y.isFinite { say("{\"axid\":\(id),\"where\":true,\"at\":{\"x\":\(Double(at.x)),\"y\":\(Double(at.y))}}") } else { say("{\"axid\":\(id),\"where\":true,\"at\":null}") }
     case "move":
       guard x.isFinite && y.isFinite else { break }
       let p = CGPoint(x: x, y: y)
       lastPos = p
       let b = buttons.min() ?? -1
       post(CGEvent(mouseEventSource: source, mouseType: b >= 0 ? drags[b] : .mouseMoved, mouseCursorPosition: p, mouseButton: b >= 0 ? cgButton[b] : .left))
+    case "click", "drag":
+      // (An agent's, whole, on this queue: nothing else comes between its down and its up.)
+      let rawB = num(d, "b")
+      let x2 = num(d, "x2"), y2 = num(d, "y2")
+      guard x.isFinite && y.isFinite && rawB.isFinite, t == "click" || (x2.isFinite && y2.isFinite) else { break }
+      let b = Int(max(0, min(2, rawB)))
+      let a = CGPoint(x: x, y: y)
+      let mouse = { (type: CGEventType, at: CGPoint, n: Int64) in
+        let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: cgButton[b])
+        e?.setIntegerValueField(.mouseEventClickState, value: n)
+        e?.flags = flags
+        post(e)
+      }
+      mouse(.mouseMoved, a, 0)
+      usleep(30_000)
+      if t == "click" {
+        let rawN = num(d, "n")
+        let n = rawN.isFinite ? Int(max(1, min(3, rawN))) : 1
+        for i in 1...n {
+          mouse(downs[b], a, Int64(i))
+          usleep(40_000)
+          mouse(ups[b], a, Int64(i))
+          if i < n { usleep(70_000) }
+        }
+        lastPos = a
+      } else {
+        let z = CGPoint(x: x2, y: y2)
+        mouse(downs[b], a, 1)
+        usleep(80_000)
+        for i in 1...10 {
+          mouse(drags[b], CGPoint(x: a.x + (z.x - a.x) * CGFloat(i) / 10, y: a.y + (z.y - a.y) * CGFloat(i) / 10), 1)
+          usleep(25_000)
+        }
+        mouse(ups[b], z, 1)
+        lastPos = z
+      }
     case "down", "up":
-      // (here: let go where the pointer is, never moving it: an agent's press called off while
-      // someone at this Mac has the mouse.)
-      let here = t == "up" && (d["here"] as? Bool) == true
-      guard here || (x.isFinite && y.isFinite) else { break }
+      guard x.isFinite && y.isFinite else { break }
       let rawB = num(d, "b")
       guard rawB.isFinite else { break }
       let b = Int(max(0, min(2, rawB)))
-      let p = here ? (CGEvent(source: nil)?.location ?? lastPos) : CGPoint(x: x, y: y)
+      let p = CGPoint(x: x, y: y)
       lastPos = p
       let e = CGEvent(mouseEventSource: source, mouseType: t == "down" ? downs[b] : ups[b], mouseCursorPosition: p, mouseButton: cgButton[b])
       if t == "down" {
