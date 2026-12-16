@@ -164,6 +164,11 @@ const LOCAL_MS = Number(process.env.BRIDGE_REMOTE_LOCAL_MS) || 15000
 // Approve from the computer or a phone instead of counting down; one waits this long at most.
 const NOBODY_MS = Number(process.env.BRIDGE_REMOTE_NOBODY_MS) || 120000
 const APPROVE_MS = Number(process.env.BRIDGE_REMOTE_APPROVE_MS) || 120000
+// An agent's press called off as someone here takes the mouse, their pointer over the control it went
+// down on: let go once the pointer leaves it, or after this, whichever comes first.
+const CALL_OFF_MS = 2000
+// ...and the badge says so this long.
+const CALLED_OFF_SHOWN_MS = 15000
 // What an agent presses is at the pixels of a screenshot no older than this (the screen moves on).
 const SHOT_MS = 2 * 60000
 const clean = (s, n = 60) => plainName(s, n)
@@ -273,7 +278,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   let secureOn = false // macOS's Secure Input on (a password field): the watch hears no keys, so agents wait
   let refusedAt = 0 // the helper last refused an agent's text or ⌘V there
   let stopKeyOk = null // the app's Stop key: registered (true), held by another app (false), not tried yet
-  let overlayHidden = true // the app's companion and badge are left out of the screen's pictures (false: the helper couldn't)
+  // The app's companion and badge left out of the screen's pictures, as the app last said: true, false
+  // (the helper couldn't), null (not said yet: agents are shown nothing, while the app is here, until it says).
+  let overlayHidden = null
   // Whether the input helper sees someone here (remoteinput.js onWatch): true, false (its watch
   // didn't start), 'pointer' (X11: only where the pointer is), null (not said yet).
   let watching = null
@@ -453,7 +460,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       unseen: newest([...conf.log.filter((e) => !e.seen && e.kind === 'screen' && e.ended), ...conf.refused.filter((e) => !e.seen)]),
     }
   }
-  const shown = (s) => ({ id: s.id, kind: s.kind, by: s.by, for: s.for, source: { kind: s.source.kind, name: s.source.name, port: s.source.port }, control: ctl(s), controlled: s.controlled, via: s.via, started: new Date(s.started).toISOString(), told: s.told, ...(s.agent ? { agent: { name: s.agent.name, task: s.agent.task, pane: s.agent.pane, ...(watching === false ? { noWatch: true } : {}), state: secureOn ? 'paused' : s.companion?.state || 'working', ...(secureOn ? { paused: 'secure' } : {}), ...(s.companion?.caption ? { caption: s.companion.caption } : {}), ...(s.countdown ? { countdown: { id: s.countdown.id, text: s.countdown.text, ...(s.countdown.words ? { words: s.countdown.words } : {}), until: new Date(s.countdown.until).toISOString(), ...(s.countdown.needs ? { needs: s.countdown.needs } : {}) } } : {}) }, ...(s.here ? { here: true } : {}) } : {}) })
+  const shown = (s) => ({ id: s.id, kind: s.kind, by: s.by, for: s.for, source: { kind: s.source.kind, name: s.source.name, port: s.source.port }, control: ctl(s), controlled: s.controlled, via: s.via, started: new Date(s.started).toISOString(), told: s.told, ...(s.agent ? { agent: { name: s.agent.name, task: s.agent.task, pane: s.agent.pane, ...(watching === false ? { noWatch: true } : {}), state: secureOn ? 'paused' : s.companion?.state || 'working', ...(secureOn ? { paused: 'secure' } : {}), ...(s.companion?.caption ? { caption: s.companion.caption } : {}), ...(s.calledOff && Date.now() - s.calledOff.at < CALLED_OFF_SHOWN_MS ? { calledOff: { title: s.calledOff.title } } : {}), ...(s.countdown ? { countdown: { id: s.countdown.id, text: s.countdown.text, ...(s.countdown.words ? { words: s.countdown.words } : {}), until: new Date(s.countdown.until).toISOString(), ...(s.countdown.needs ? { needs: s.countdown.needs } : {}) } } : {}) }, ...(s.here ? { here: true } : {}) } : {}) })
   const shownWaiting = (s) => ({ id: s.id, kind: 'screen', by: s.by, for: s.for, source: null, control: false, controlled: false, via: null, started: new Date(s.started).toISOString(), told: s.told, waiting: true })
   // Who asks, what kind of device and how it came (straight, or through which of your computers),
   // and what for: the screen (and control), or an app.
@@ -887,7 +894,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (locked === was) return true
     if (locked) {
       tell(capture?.ws, { t: 'locked' })
-      for (const s of agents()) { sink?.releaseAll(s.source?.bounds); s.last = null }
+      for (const s of agents()) { letGoOf(s); s.last = null }
     }
     for (const s of watchers()) { if (locked) lockOn(s); else lockOff(s) }
     poke()
@@ -1343,9 +1350,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
         pausedUntil = Date.now() + PAUSE_MS
         // (Esc twice within a second, from the keyboard here: every agent's use of this screen ends.)
         if (j?.esc) { escAt = escAt.filter((t) => localAt - t <= 1000); escAt.push(localAt); if (escAt.length >= 2 && agents().length) { escAt = []; stopAgents(`Esc Esc at ${thisName()}`) } }
-        // (An agent's drag under way: called off, back where its button went down, never dropped
-        // where the pointer is now.)
-        for (const a of agents()) if (a.pressAt && sink && a.source?.bounds) { try { sink.send({ t: 'move', x: a.pressAt.x, y: a.pressAt.y }, a.source.bounds, { agent: true }); sink.send({ t: 'up', b: a.pressAt.b, x: a.pressAt.x, y: a.pressAt.y }, a.source.bounds, { agent: true }) } catch { /* gone */ } a.pressAt = null }
+        // (An agent's press under way: called off, their pointer not moved: callOff.)
+        for (const a of agents()) if (a.pressAt) callOff(a, { takeover: true })
         const let_ = sink?.releaseAll() || 0
         // (What an agent held, let go of now, finishes a press of its own: their next touch is what
         // counts as them for widen. And the screen may have changed under them: it looks again.)
@@ -1359,7 +1365,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       onSecure: (on) => {
         if (on === secureOn) return
         secureOn = on
-        if (on && agents().length) sink?.releaseAll()
+        if (on && agents().length) { for (const a of agents()) if (a.pressAt) callOff(a); sink?.releaseAll() }
         toCompanion()
         toBadge()
         onChange()
@@ -1372,11 +1378,66 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     })
   }
   function stopSinkIfIdle() {
-    if (!sink || controlling().length) return
+    if (!sink || controlling().length || callingOff.size) return
     sink.stop()
     sink = null
     watching = null
   }
+  // An agent's press under way, called off (a step failed, Stop, Esc twice, the screen locked, secure
+  // typing, someone here taking the mouse): cancelled, never finished. Esc first, then its button let
+  // go where the pointer is when that's outside the control it went down on (its Accessibility frame,
+  // as the helper said at the press), or just outside that control when it isn't: never back where
+  // it went down. Someone here taking the mouse: their pointer isn't moved at all; over that control,
+  // it's let go once the pointer leaves it, or after CALL_OFF_MS, whichever comes first. The badge
+  // says what was called off. (Its button is the call-off's from the start: nothing else lets go of it.)
+  const callingOff = new Set()
+  async function callOff(s, { takeover = false } = {}) {
+    const p = s.pressAt
+    if (!p || !sink) return
+    s.pressAt = null
+    sink.forget?.(p.b)
+    callingOff.add(s)
+    try {
+      const r = await p.look
+      const f = r?.frame || null
+      const inside = (q) => !!f && !!q && q.x >= f.x && q.x < f.x + f.width && q.y >= f.y && q.y < f.y + f.height
+      const where = async () => (sink?.where ? await sink.where().catch(() => null) : null) || s.companion?.at || null
+      const b = s.source?.bounds
+      const esc = () => { for (const down of [true, false]) sink?.send({ t: 'key', code: 'Escape', down }, b, { agent: true }) }
+      let q = await where()
+      // (Someone here has the mouse when it isn't where the agent left it: their keys alone, Esc
+      // twice say, leave it to be moved off the control.)
+      const mine = s.companion?.at
+      if (takeover && q && mine && (Math.abs(q.x - mine.x) > 2 || Math.abs(q.y - mine.y) > 2)) {
+        const t0 = Date.now()
+        while (inside(q) && Date.now() - t0 < CALL_OFF_MS && sink) { await sleep(100); q = await where() }
+        esc()
+      } else {
+        esc()
+        const o = inside(q) ? outsideOf(f, q, b) : null
+        if (o && b) sink?.send({ t: 'move', x: (o.x - b.x) / Math.max(1, b.width - 1), y: (o.y - b.y) / Math.max(1, b.height - 1) }, b, { agent: true })
+      }
+      sink?.send({ t: 'up', b: p.b, here: true }, b, { agent: true })
+      agentAt = Date.now()
+      s.calledOff = { title: r?.title ? clean(r.title, 80) : null, at: Date.now() }
+      note(s, `A press${r?.title ? ` on "${clean(r.title, 60)}"` : ''} was called off, not finished`)
+      setTimeout(() => { toBadge(); onChange() }, CALLED_OFF_SHOWN_MS + 100).unref?.()
+      toBadge()
+      onChange()
+    } catch { /* gone */ } finally {
+      callingOff.delete(s)
+      stopSinkIfIdle()
+    }
+  }
+  // Just outside a control's frame from a point in it, on the same display: past its nearest edge.
+  function outsideOf(f, q, b) {
+    const M = 6
+    const c = [{ x: f.x - M, y: q.y, d: q.x - f.x }, { x: f.x + f.width + M, y: q.y, d: f.x + f.width - q.x }, { x: q.x, y: f.y - M, d: q.y - f.y }, { x: q.x, y: f.y + f.height + M, d: f.y + f.height - q.y }]
+      .filter((o) => !b || (o.x >= b.x && o.y >= b.y && o.x < b.x + b.width && o.y < b.y + b.height)).sort((x, y) => x.d - y.d)
+    return c[0] ? { x: Math.round(c[0].x), y: Math.round(c[0].y) } : null
+  }
+  // What an agent held, let go of: its press called off, then every key.
+  const letGoOf = (s) => { if (s.pressAt) callOff(s); sink?.releaseAll(s.source?.bounds) }
   // (Never to a locked screen: nothing pressed there until it's unlocked, whatever comes meanwhile.)
   const onLockedScreen = (s) => s.kind === 'screen' && (!!s.lockedAt || screenLocked())
   function applyInput(s, evs) {
@@ -1460,9 +1521,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     try { if (s.viewer && s.viewer.readyState <= 1) s.viewer.close(1000, why) } catch { /* closed */ }
     if (s.provider === 'capture') tell(capture?.ws, { t: 'stop', session: s.id })
     if (s.provider === 'desktop') toDesktop({ t: 'page-stop', session: s.id })
-    // (An agent's drag under way as it ends, stops, or Esc twice: called off, back where the button went
-    // down and let go there, never dropped wherever the pointer is.)
-    if (s.kind === 'agent' && s.may && s.pressAt && sink) { try { sink.send({ t: 'move', x: s.pressAt.x, y: s.pressAt.y }, s.source.bounds, { agent: true }); sink.send({ t: 'up', b: s.pressAt.b, x: s.pressAt.x, y: s.pressAt.y }, s.source.bounds, { agent: true }) } catch { /* gone */ } s.pressAt = null }
+    // (An agent's press under way as it ends, stops, or Esc twice: called off, never finished: callOff.)
+    if (s.kind === 'agent' && s.pressAt) callOff(s)
     if ((s.kind === 'screen' || s.kind === 'agent') && s.may) sink?.releaseAll(s.source.bounds)
     if (s.kind === 'agent') { s.may = false; agentAt = Date.now(); if (s.countdown) { const c = s.countdown; s.countdown = null; c.done(false) } toCompanion() }
     stopSinkIfIdle()
@@ -2039,16 +2099,26 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // name, n }, screens: [their names] }, or throws why (with a code).
   // (The app couldn't leave its companion and badge out of the screen's pictures: none for an agent,
   // saying why, rather than ones it could read them in.)
-  const overlayErr = () => coded('overlay', `Bridge AI couldn't keep its own bar and drawings out of ${thisName()}'s screen pictures, so it shows the agent none until it can. Reopen Bridge AI there.`)
+  const overlayErr = () => coded('overlay', overlayHidden === null ? `The Bridge AI app on ${thisName()} hasn't said yet that its own bar and drawings are kept out of the screen's pictures, so the agent is shown none. Try again in a moment.` : `Bridge AI couldn't keep its own bar and drawings out of ${thisName()}'s screen pictures, so it shows the agent none until it can. Reopen Bridge AI there.`)
+  // Agents are shown the screen only while the app says its companion and badge are left out of its
+  // pictures. Not said yet, with the app here: a moment for it to say, then none. (No app here, and
+  // no capture page: nothing of its is on the screen.)
+  const overlayOpen = () => overlayHidden === true || (overlayHidden === null && !desktopOpen() && !capture)
+  async function overlayReady() {
+    for (let i = 0; i < 40 && overlayHidden === null && !overlayOpen(); i++) await sleep(50)
+    if (!overlayOpen()) throw overlayErr()
+  }
   async function agentStill(id, { screen = null, region = null } = {}) {
     const s = liveAgent(id)
     if (agentLocked()) throw lockErr()
-    if (!overlayHidden) throw overlayErr()
+    if (overlayHidden === false) throw overlayErr()
     if (!FAKE || capture) {
       try { await needCapture() } catch (e) { throw coded(e.code || 'noCapture', e.message) }
       const sc = screenStatus()
       if (!sc.can) throw coded(sc.code, sc.why)
     }
+    // (The app up by now: what it says of its companion and badge, waited for a moment if not said yet.)
+    await overlayReady()
     liveAgent(id)
     let list = sourceList().filter((x) => x.kind === 'screen')
     if (!list.length && capture) { await askSources(); list = sourceList().filter((x) => x.kind === 'screen') }
@@ -2075,8 +2145,10 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     const img = FAKE && !capture ? fakeStill(src, u, want) : await stillFrom(src, u, want)
     liveAgent(id)
     if (agentLocked()) throw lockErr()
+    // (And still so as the picture came: else it's not shown.)
+    if (!overlayOpen()) throw overlayErr()
     if (s.source?.id !== src.id) {
-      if (s.source?.id) { sink?.releaseAll(s.source.bounds); s.entry.also = [...new Set([...(s.entry.also || []), src.name])].filter((n) => n !== s.entry.source.name).slice(0, 10) } else s.entry.source.name = src.name
+      if (s.source?.id) { letGoOf(s); s.entry.also = [...new Set([...(s.entry.also || []), src.name])].filter((n) => n !== s.entry.source.name).slice(0, 10) } else s.entry.source.name = src.name
       s.source = pick(src)
       toBadge()
     }
@@ -2142,23 +2214,23 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     try {
       for (const x of steps) {
         if (!sessions.has(s.id) || !s.may) return { ended: true, partial: n > 0 }
-        if (agentLocked()) { sink?.releaseAll(s.source.bounds); throw lockErr() }
+        if (agentLocked()) { letGoOf(s); throw lockErr() }
         if (Date.now() < pausedUntil) return { paused: pausedUntil - Date.now(), partial: n > 0 }
-        if (secureOn) { sink?.releaseAll(s.source.bounds); return { paused: 1000, partial: n > 0, secure: true } }
-        if (refused()) { sink?.releaseAll(s.source.bounds); return { refused: 'secure', partial: n > 0 } }
+        if (secureOn) { letGoOf(s); return { paused: 1000, partial: n > 0, secure: true } }
+        if (refused()) { letGoOf(s); return { refused: 'secure', partial: n > 0 } }
         if (x.t === 'wait') { await sleep(Math.min(2000, x.ms || 0)); continue }
         const ev = cleanInput(x.x != null ? { ...x, ...unit(x) } : x)
         if (!ev || !sink) continue
         if (ev.t === 'text' || ev.t === 'key') typed = true
         sink.send(ev, s.source.bounds, { agent: true })
-        if (ev.t === 'down') s.pressAt = { x: ev.x, y: ev.y, b: ev.b }
+        if (ev.t === 'down') s.pressAt = pressOf(s, ev)
         else if (ev.t === 'up') s.pressAt = null
         if (ev.x != null) pointerAt(s, ev)
         agentAt = Date.now()
         n++
         await sleep(x.gap ?? 12)
       }
-    } catch (e) { sink?.releaseAll(s.source.bounds); throw e } finally {
+    } catch (e) { letGoOf(s); throw e } finally {
       s.pressed += n
       if (n && !s.controlled) { s.controlled = true; s.entry.controlled = true; toBadge() }
       s.entry.pressed = s.pressed
@@ -2166,8 +2238,16 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     }
     // (The helper's answer to the last of it, a moment behind.)
     if (typed) await sleep(40)
-    if (refused()) { sink?.releaseAll(s.source.bounds); return { refused: 'secure', partial: n > 0 } }
+    if (refused()) { letGoOf(s); return { refused: 'secure', partial: n > 0 } }
     return { done: n }
+  }
+  // An agent's button going down: where, and the control there (its frame and name, as the helper said
+  // when the step was judged, else asked now), for calling it off (callOff).
+  function pressOf(s, ev) {
+    const d = deskPoint(s, ev.x, ev.y)
+    const a = s.axSeen
+    const seen = a && d && Math.abs(a.at.x - d.x) <= 2 && Math.abs(a.at.y - d.y) <= 2 && Date.now() - a.t < 60000 ? a.r : null
+    return { b: ev.b, at: d, look: seen ? Promise.resolve(seen) : d && sink?.ax ? sink.ax(d).catch(() => null) : Promise.resolve(null) }
   }
   // Where it stands: still on, paused for someone here (how much longer), the screen locked.
   const agentState = (id) => { const s = sessions.get(id); return { live: !!s && s.kind === 'agent' && !!s.may, paused: secureOn ? 1000 : Math.max(0, pausedUntil - Date.now()), secure: secureOn, locked: agentLocked(), noWatch: noWatchWhy() } }
@@ -2178,7 +2258,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   async function agentLook(id, { region = null, side = 48 } = {}) {
     const s = liveAgent(id)
     if (agentLocked()) throw lockErr()
-    if (!overlayHidden) throw overlayErr()
+    await overlayReady()
     const l = s.last
     if (!l) throw coded('noShot', 'Take a screenshot first.')
     const n = Math.max(8, Math.min(64, Math.round(side) || 48))
@@ -2344,7 +2424,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return sink?.focus ? sink.focus().catch(() => null) : null
   }
   // The app's word on its companion and badge being left out of the screen's pictures.
-  const setOverlayHidden = (ok) => { const was = overlayHidden; overlayHidden = ok !== false; if (was !== overlayHidden) { note(null, overlayHidden ? 'The companion is left out of the screen\'s pictures again' : 'The companion couldn\'t be left out of the screen\'s pictures: agents are shown none'); onChange() } return true }
+  // (Said on every report of the app's, and as it starts or connects: overlay?.)
+  const setOverlayHidden = (ok) => { const was = overlayHidden; overlayHidden = ok === true ? true : ok === false ? false : null; if (was !== overlayHidden) { if (was !== null || overlayHidden === false) note(null, overlayHidden ? 'The companion is left out of the screen\'s pictures again' : 'The companion couldn\'t be left out of the screen\'s pictures: agents are shown none'); onChange() } return true }
   // The control at a point of the agent's latest still (Accessibility, through the input helper): its
   // title and role, or null. It names a step and can raise its risk (screenexec.js).
   async function agentAxAt(id, at) {
@@ -2352,7 +2433,22 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (!s || s.kind !== 'agent' || !s.may || !s.last || !at) return null
     const p = deskPoint(s, s.last.ux + (at.x / Math.max(1, s.last.W)) * s.last.uw, s.last.uy + (at.y / Math.max(1, s.last.H)) * s.last.uh)
     startSink()
-    return p && sink?.ax ? sink.ax(p).catch(() => null) : null
+    const r = p && sink?.ax ? await sink.ax(p).catch(() => null) : null
+    if (!r) return null
+    // (Kept for a press there a moment later: what's called off is that control: callOff.)
+    if (!r.timeout) s.axSeen = { at: p, r, t: Date.now() }
+    const a = r.frame ? pxOf(s, r.frame.x, r.frame.y) : null
+    const z = r.frame ? pxOf(s, r.frame.x + r.frame.width, r.frame.y + r.frame.height) : null
+    return { ...r, frame: a && z && z.x > a.x && z.y > a.y ? { x: a.x, y: a.y, width: z.x - a.x, height: z.y - a.y } : null }
+  }
+  // A point on the desktop, as the pixels of the agent's latest still.
+  function pxOf(s, dx, dy) {
+    const b = s.source?.bounds
+    const l = s.last
+    if (!b || !l) return null
+    const ux = (dx - b.x) / Math.max(1, b.width - 1)
+    const uy = (dy - b.y) / Math.max(1, b.height - 1)
+    return { x: Math.round(((ux - l.ux) / l.uw) * l.W), y: Math.round(((uy - l.uy) / l.uh) * l.H) }
   }
   // A device's own key, and whether it has a session of its own here that may control this screen
   // now (hand: that session's proof), past the guardrails as they are (Screen Pilot: a session another
@@ -2439,8 +2535,10 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     fn({ t: 'control', on: controlOn() })
     fn({ t: 'sessions', list: badgeList(), asks: [...asks.values()].map(shownAsk) })
     fn({ t: 'companion', list: companionList() })
-    // Whether this computer's screen is locked (it says again each time that changes).
+    // Whether this computer's screen is locked (it says again each time that changes), and whether
+    // its companion and badge are left out of the screen's pictures (overlay-hidden).
     fn({ t: 'lock?' })
+    fn({ t: 'overlay?' })
     // A start waiting on the app (it just started, or reopened): its capture page, asked for now.
     if (starting) fn(needs())
     quitSaid = 0
@@ -2454,8 +2552,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       leaving.delete(fn)
       app.gone = Date.now()
       if (capture && !desktopOpen()) capture.old = true
-      // (No app to say whether the screen is locked: not known, so nothing waits on it.)
-      if (!desktopOpen()) setLocked({ locked: null })
+      // (No app to say whether the screen is locked: not known, so nothing waits on it. Nor whether
+      // what it shows over the screen is left out of its pictures: the next one says again.)
+      if (!desktopOpen()) { setLocked({ locked: null }); overlayHidden = null }
       // (Nor to show an agent is using this screen, with Stop: its use ends.)
       if (!desktopOpen()) for (const s of agents()) end(s, 'app', `The Bridge AI app on ${thisName()} closed.`)
       if (!desktopOpen() && app.gone - quitSaid < 15000) { quitSaid = 0; conf.quit = new Date().toISOString(); save() }
@@ -2527,7 +2626,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return { ok: true }
   }
 
-  return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, agentFocus, setOverlayHidden, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
+  return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, agentFocus, agentCallOff: (id) => { const s = sessions.get(id); return s?.pressAt ? callOff(s) : Promise.resolve() }, setOverlayHidden, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
     agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
 }

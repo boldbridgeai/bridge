@@ -5,7 +5,9 @@
 // agent: the screen locked, someone at the computer, Stop, the Bridge AI Screen helper's permissions.
 //
 //   runLines(lines)   each line in order: ✓ ran, ✗ failed (why) or skipped. The first to fail skips the
-//                     rest and lets go of anything held. A mode gates each by its risk, from the line,
+//                     rest and calls off anything held (Esc, then let go away from the control it was
+//                     pressed on: never finished). A batch that would end with anything held is
+//                     refused whole as it's read: nothing held carries over. A mode gates each by its risk, from the line,
 //                     what's held, what was typed lately and the control under its point (its
 //                     Accessibility title, through the helper: it names the step too), never from the
 //                     model's words alone: Dry-run plans only; Safe asks Approve or Skip once for a batch
@@ -21,7 +23,7 @@
 // Drawings, say and confirm's countdown go to the companion on this computer (remote.js
 // agentCompanion: the desktop app draws them over the screen, left out of every capture) and to the
 // person's Screen Pilot and phone.
-import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, fieldAfter, isAddressBar, FREE, ADDRESS_KEYS } from '../shared/screenpilot.js'
+import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
 import { KEYS, plainName } from '../shared/remote.js'
 
 const SETTLE_MS = Number(process.env.BRIDGE_PILOT_SETTLE_MS) || 1000
@@ -57,12 +59,13 @@ const textSteps = (s) => [...String(s).matchAll(/[\s\S]{1,24}/gu)].map((m) => ({
 // remote: remote.js's. sid: its agent session. mode: 'dry-run' | 'safe' | 'drive' | 'agent'.
 // approve(step): Safe mode's Approve or Skip (true to go on). os: 'mac' | 'windows' | 'linux'.
 // onLine(step): each line as it goes (the plan the person sees). screen: the display to start on.
-// typed: { text } shared with the session's other tools (what was typed lately: a key in two halves
-// is still a key).
-export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '' } }) {
+// typed: shared with the session's other tools: { text, chunks } (what was typed lately, in order and
+// line by line: a key in two halves is still a key), bar (the last keys, or a click, focused a
+// browser's address bar), fieldKey and fieldTyped (the focused field, what was typed since it got
+// focus), unread (that field's key, when it didn't hold what was typed into it).
+export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', chunks: [] } }) {
   const ex = {
     typed,
-    addressBar: false, // the last keys focused a browser's address bar
     mode,
     held: [], // { code } | { b }: what's down now, in the order it went down
     focus: null, // { gx, gy }: where the pointer is, on the grid
@@ -102,29 +105,60 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     if (r?.refused) throw fail('Not typed: that\'s a password field (secure typing is on). Ask the person to type it themselves.')
     if (r?.ended) throw Object.assign(fail('The screen was taken back: Stop, or Remote Access changed.'), { ended: true })
   }
-  // Let go of what's held. drop: where the pointer is (the line's own release, a drag's end); else a
-  // drag is called off: back to where the button went down, then up there (a failure, a stop).
+  // Let go of what's held. drop: the line's own release, where the pointer is. Else it's called off (a
+  // failure, a stop: never finished): its keys let go, then, for a button, Esc first and the button
+  // let go where the pointer is when that's outside the control it went down on (its frame, as the
+  // helper said), or just outside that control when it isn't: never back where it went down
+  // (remote.js agentCallOff, which knows the control; else here, by the latest screenshot's pixels).
   async function letGo({ drop = false } = {}) {
     if (!ex.held.length) return
     const steps = []
     const p = ex.focus && ex.last ? toPx(ex.focus.gx, ex.focus.gy) : null
-    for (const h of [...ex.held].reverse()) {
-      if (h.code) steps.push({ t: 'key', code: h.code, down: false, gap: 10 })
-      else if (!drop && h.at) steps.push({ t: 'move', ...h.at, gap: 30 }, { t: 'up', b: h.b, ...h.at, gap: 10 })
-      else if (p) steps.push({ t: 'up', b: h.b, ...p, gap: 10 })
-    }
+    const buttons = ex.held.filter((h) => h.b != null)
+    // (A release with the pointer's place not known here, after display or open: called off.)
+    if (drop && buttons.length && !p) drop = false
+    for (const h of [...ex.held].reverse()) if (h.code) steps.push({ t: 'key', code: h.code, down: false, gap: 10 })
     ex.held = []
-    try { await remote.agentInput(sid, steps) } catch { /* remote.js lets go of all of it as a session ends */ }
+    if (drop) { for (const h of buttons) if (p) steps.push({ t: 'up', b: h.b, ...p, gap: 10 }) }
+    else if (buttons.length && !remote.agentCallOff) {
+      steps.push(...press(['Escape']))
+      for (const h of buttons) {
+        const o = p && h.frame && inside(p, h.frame) ? outsideOf(h.frame, p) : null
+        if (o) steps.push({ t: 'move', ...o, gap: 30 })
+        if (o || p) steps.push({ t: 'up', b: h.b, ...(o || p), gap: 10 })
+      }
+    }
+    try { if (steps.length) await remote.agentInput(sid, steps) } catch { /* remote.js lets go of all of it as a session ends */ }
+    if (!drop && buttons.length && remote.agentCallOff) await remote.agentCallOff(sid).catch(() => {})
+  }
+  const inside = (p, f) => p.x >= f.x && p.x < f.x + f.width && p.y >= f.y && p.y < f.y + f.height
+  // (Past the frame's nearest edge, on the screenshot.)
+  function outsideOf(f, p) {
+    const c = [{ x: f.x - 6, y: p.y, d: p.x - f.x }, { x: f.x + f.width + 6, y: p.y, d: f.x + f.width - p.x }, { x: p.x, y: f.y - 6, d: p.y - f.y }, { x: p.x, y: f.y + f.height + 6, d: f.y + f.height - p.y }]
+      .filter((o) => o.x >= 0 && o.y >= 0 && o.x < ex.last.w && o.y < ex.last.h).sort((a, b) => a.d - b.d)
+    return c[0] ? { x: Math.round(c[0].x), y: Math.round(c[0].y) } : null
   }
   const heldNames = () => ex.held.map((h) => h.name)
-  // The control under a line's point (Accessibility), by the latest screenshot's pixels: { title } or null.
-  const pointOf = (c) => (c.do === 'click' && !c.here ? { gx: c.gx, gy: c.gy } : c.do === 'click' && c.here ? ex.focus : c.do === 'drag' ? c.from : null)
-  async function titleAt(c) {
-    const g = pointOf(c)
+  const BUTTON = new Set(['left', 'right', 'middle'])
+  // Where a line presses (a click, a drag's start, a button held or let go of: the pointer), on the
+  // grid. sim: Safe mode's look ahead, where the pointer and the buttons are as the lines before leave them.
+  const pointOf = (c, sim = null) => {
+    const at = sim ? sim.focus : ex.focus
+    if (c.do === 'click') return c.here ? at : { gx: c.gx, gy: c.gy }
+    if (c.do === 'drag') return c.from
+    if (c.do === 'hold') return BUTTON.has(c.what) ? at : null
+    if (c.do === 'release') return (sim ? sim.buttons : ex.held.filter((h) => h.b != null).length) > 0 ? at : null
+    return null
+  }
+  // The control there (Accessibility, by the latest screenshot's pixels): { title, ax } (ax: what the
+  // helper said, its frame too), { unnamed } when it couldn't say in time, or null.
+  async function titleAt(c, sim = null) {
+    const g = pointOf(c, sim)
     if (!g || !remote.agentAxAt) return null
     await sure()
     const r = await remote.agentAxAt(sid, toPx(g.gx, g.gy)).catch(() => null)
-    return r?.title ? String(r.title).trim().slice(0, 80) : null
+    if (r?.timeout) return { unnamed: true }
+    return r ? { title: r.title ? String(r.title).trim().slice(0, 80) : null, ax: r } : null
   }
   // What a line is classified with: what's held, typed lately, the address bar, the control there.
   // The focused control (Accessibility, through the helper), for typing: what it holds and where the
@@ -134,29 +168,43 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const f = remote.agentFocus ? await remote.agentFocus(sid).catch(() => null) : null
     if (!f) return null
     const key = [f.front, f.role, f.subrole, f.identifier, f.description, f.title].join('|')
-    if (key !== ex.fieldKey) { ex.fieldKey = key; ex.fieldTyped = '' }
+    if (key !== ex.typed.fieldKey) { ex.typed.fieldKey = key; ex.typed.fieldTyped = ''; ex.typed.unread = null }
     return f
   }
+  // (The field read: unread when there's no value to read (none, or over 4000 characters), or it
+  // didn't hold what was typed into it (a page that keeps the keys itself): then what was typed
+  // lately, in any order, is what's checked.)
   async function ctxOf(c, sim = null) {
-    const title = await titleAt(c)
+    const at = await titleAt(c, sim)
+    const t = sim ? sim.t : ex.typed
     const keys = c.do === 'key' ? normalizeKeyCombo(c.keys, sim ? sim.held : heldNames()) : ''
     const field = c.do === 'type' || keys === 'cmd+h' ? await focusNow() : null
-    const bar = field ? isAddressBar(field) : sim ? sim.addressBar : ex.addressBar
-    return { held: sim ? sim.held : heldNames(), typed: sim ? sim.typed : ex.typed.text, addressBar: bar, field: c.do === 'type' ? field : null, fieldTyped: field ? ex.fieldTyped : sim ? sim.typed : ex.typed.text, front: field?.front || null, title }
+    const unread = !field || typeof field.value !== 'string' || (!!ex.typed.fieldKey && ex.typed.unread === ex.typed.fieldKey)
+    // (An address bar: the field says so, or the keys, or a click, put the focus there.)
+    const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
+    return { held: sim ? sim.held : heldNames(), typed: t.text || '', chunks: t.chunks || [], addressBar: bar, field: c.do === 'type' ? field : null, unread: c.do === 'type' && unread, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title: at?.title || null, unnamed: !!at?.unnamed, ax: at?.ax || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted).
   const named = (c, title) => (title ? { ...c, title } : c)
-  // What a line leaves behind for the next: held keys, the address bar, what was typed.
-  function after(c, st) {
-    if (c.do === 'hold') { if (!['left', 'right', 'middle'].includes(c.what)) st.held = [...st.held, normalizeKeyCombo(c.what)]; else st.buttons += 1 }
+  // A click there puts the focus in a browser's address bar: a text field in its toolbar.
+  const barAt = (ax) => !!ax && isAddressBar({ role: ax.role, identifier: ax.identifier, toolbar: ax.toolbar, app: ax.app, description: ax.title })
+  // What a line leaves behind for the next (Safe mode's look ahead): held keys and buttons, where the
+  // pointer is, the address bar, what was typed.
+  function after(c, st, ctx) {
+    if (c.do === 'hold') { if (!BUTTON.has(c.what)) st.held = [...st.held, normalizeKeyCombo(c.what)]; else st.buttons += 1 }
     else if (c.do === 'release') { st.held = []; st.buttons = 0 }
-    else if (c.do === 'key') st.addressBar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, st.held))
-    else if (c.do === 'type') st.typed = `${st.typed}${c.text}`.slice(-400)
-    else if (['click', 'open', 'url', 'drag'].includes(c.do)) st.addressBar = false
+    else if (c.do === 'key') { st.bar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, st.held)); if (normalizeKeyCombo(c.keys) === 'backspace') typedBack(st.t, Math.min(20, c.repeat || 1)) }
+    else if (c.do === 'type') typedAdd(st.t, c.text)
+    else if (c.do === 'click') st.bar = barAt(ctx?.ax)
+    else if (['open', 'url', 'drag'].includes(c.do)) st.bar = false
+    if (c.do === 'move') st.focus = c.by ? (st.focus ? { gx: Math.max(0, Math.min(1000, Math.round(st.focus.gx + c.by.dx))), gy: Math.max(0, Math.min(1000, Math.round(st.focus.gy + c.by.dy))) } : null) : { gx: Math.round(c.gx), gy: Math.round(c.gy) }
+    else if (['click', 'scroll'].includes(c.do) && !c.here) st.focus = { gx: c.gx, gy: c.gy }
+    else if (c.do === 'drag') st.focus = { gx: c.to.gx, gy: c.to.gy }
+    else if (['display', 'open'].includes(c.do)) st.focus = null
   }
 
   // One line, run. Its note for the result, or throws why (fail).
-  async function run(c) {
+  async function run(c, ctx = {}) {
     switch (c.do) {
       case 'click': {
         await sure()
@@ -222,14 +270,16 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       }
       case 'type': {
         await send(textSteps(c.text))
-        ex.typed.text = `${ex.typed.text}${c.text}`.slice(-400)
-        ex.fieldTyped = `${ex.fieldTyped || ''}${c.text}`.slice(-400)
+        typedAdd(ex.typed, c.text)
+        ex.typed.fieldTyped = `${ex.typed.fieldTyped || ''}${c.text}`.slice(-400)
         // (Then the field as it is now: something like a key or card number in it, and nothing more
-        // happens in this batch, Enter included.)
-        const f = remote.agentFocus ? await remote.agentFocus(sid).catch(() => null) : null
+        // happens in this batch, Enter included. One that doesn't hold what was typed into it isn't
+        // read honestly: from then on what was typed lately is checked in any order.)
+        const f = await focusNow()
         if (f && !f.secure && typeof f.value === 'string') {
           const bad = classifyAction({ do: 'type', text: '' }, { field: { value: f.value, sel: [f.value.length, 0] } })
           if (bad.risk === 'blocked') throw fail(`The field now holds something like a key, password or card number. Nothing more is done here: ask the person.`)
+          if (!f.value.normalize('NFKC').includes(c.text.normalize('NFKC'))) ex.typed.unread = ex.typed.fieldKey
         }
         return `${c.text.length} character${c.text.length === 1 ? '' : 's'}`
       }
@@ -239,7 +289,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         for (let i = 0; i < Math.min(20, c.repeat || 1); i++) steps.push(...press(codes), { t: 'wait', ms: 30 })
         await send(steps)
         // (Backspace takes the last of what was typed off the stream the secret check reads.)
-        if (normalizeKeyCombo(c.keys) === 'backspace') { const n = Math.min(20, c.repeat || 1); ex.typed.text = ex.typed.text.slice(0, -n); ex.fieldTyped = (ex.fieldTyped || '').slice(0, -n) }
+        if (normalizeKeyCombo(c.keys) === 'backspace') { const n = Math.min(20, c.repeat || 1); typedBack(ex.typed, n); ex.typed.fieldTyped = (ex.typed.fieldTyped || '').slice(0, -n) }
         return null
       }
       case 'hold': {
@@ -247,8 +297,10 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
           if (!ex.focus) throw fail('Move the pointer first: the button goes down where it is.')
           await sure()
           const b = BUTTONS[c.what]
-          await send([{ t: 'down', b, ...toPx(ex.focus.gx, ex.focus.gy), gap: 30 }])
-          ex.held.push({ b, name: `${c.what} button`, at: toPx(ex.focus.gx, ex.focus.gy) })
+          const at = toPx(ex.focus.gx, ex.focus.gy)
+          await send([{ t: 'down', b, ...at, gap: 30 }], at)
+          // (The control it went down on: where it is, for calling it off.)
+          ex.held.push({ b, name: `${c.what} button`, at, frame: ctx.ax?.frame || null })
         } else {
           const codes = keyCodesOf(c.what)
           if (codes.length !== 1) throw fail('Hold one key at a time: hold shift, then hold cmd.')
@@ -316,7 +368,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   async function runLines(lines) {
     const batch = { results: [], finished: null, said: [], touched: false, paused: null, ended: false }
     let skipping = false
-    const skipRest = async () => { skipping = true; await letGo() }
+    const skipRest = async () => { skipping = true; if (ex.held.some((h) => h.b != null)) batch.calledOff = true; await letGo() }
     // Every line first (8 at most), so Safe mode can show the whole batch, and confirm the step after it.
     const items = []
     for (const raw of lines) {
@@ -325,11 +377,20 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       if (!parsed) continue
       items.push({ line, parsed, over: items.filter((x) => !x.over).length >= 8 })
     }
+    // A press and hold goes in one batch: one that would end with a key or button still down is
+    // refused whole as it's read, nothing pressed (and nothing held carries over to the next).
+    const open = heldAtEnd(items.filter((x) => !x.over && !x.parsed.error).map((x) => x.parsed.cmd))
+    if (open.length) {
+      for (const { line, parsed } of items) { const st = { line, cmd: parsed.cmd || null, description: parsed.cmd ? describeCommand(parsed.cmd) : line, ok: false, status: 'failed', note: `refused: this batch would end with ${open.join(' and ')} held. ${HOLD_OVER}` }; batch.results.push(st); onLine(st) }
+      batch.refused = true
+      batch.report = report(batch)
+      return batch
+    }
     // Safe mode: one Approve or Skip for a batch that can change anything, each line in words (named
-    // by its control where the helper can read it) with its risk.
+    // by its control where the helper can read it: a button held or let go of too) with its risk.
     let approved = null
     if (ex.mode === 'safe') {
-      const sim = { held: heldNames().filter((n) => !/ button$/.test(n)), buttons: ex.held.filter((h) => h.b != null).length, typed: ex.typed.text, addressBar: ex.addressBar }
+      const sim = { held: [], buttons: 0, focus: ex.focus, t: { text: ex.typed.text || '', chunks: [...(ex.typed.chunks || [])] }, bar: !!ex.typed.bar }
       const plan = []
       for (const it of items) {
         if (it.over || it.parsed.error) continue
@@ -340,7 +401,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const c = named(it.parsed.cmd, ctx.title)
         const cls = classifyAction(c, ctx)
         plan.push({ it, c, cls, holding })
-        after(c, sim)
+        after(c, sim, ctx)
       }
       if (plan.some((p) => (!FREE.has(p.c.do) || p.holding) && p.cls.risk !== 'blocked')) {
         // (Each line as written and in our words, the whole text to be typed: nothing cut short.)
@@ -405,9 +466,10 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       }
       const t0 = Date.now()
       try {
-        step.note = await run(c)
-        if (c.do === 'key') ex.addressBar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, heldNames()))
-        else if (['click', 'open', 'url', 'drag'].includes(c.do)) ex.addressBar = false
+        step.note = await run(c, ctx)
+        if (c.do === 'key') ex.typed.bar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, heldNames()))
+        else if (c.do === 'click') ex.typed.bar = barAt(ctx.ax)
+        else if (['open', 'url', 'drag'].includes(c.do)) ex.typed.bar = false
         step.status = 'executed'
         step.ms = Date.now() - t0
         if (touches(c)) batch.touched = true
@@ -424,12 +486,14 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       if (batch.ended) break
     }
     if (skipping && batch.results.some((r) => r.status === 'skipped' || !r.ok)) batch.letGo = true
+    // (Ended by done, or by the screen taken back, with something held: called off, never kept.)
+    if (ex.held.length) await letGo()
     batch.report = report(batch)
     return batch
   }
   function report(batch) {
     const lines = batch.results.map((r) => `${r.ok ? '✓' : '✗'} ${r.line}${r.note ? ` → ${r.note}` : ''}`)
-    if (batch.letGo) lines.push('(After a failure the rest was skipped, and anything held was let go of.)')
+    if (batch.letGo) lines.push(batch.calledOff ? '(After a failure the rest was skipped, and the press under way was called off: Esc, then let go away from the control it was pressed on.)' : '(After a failure the rest was skipped, and anything held was let go of.)')
     return lines.join('\n') || '(No commands: one command a line.)'
   }
 

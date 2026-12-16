@@ -1749,6 +1749,8 @@
   "Calendars": "日历",
   "Call": "通话",
   "Call {n}%": "通话 {n}%",
+  "Called off its press": "已取消点击",
+  "Called off its press on “{control}”": "已取消在“{control}”上的点击",
   "Callout": "标注",
   "Callout text": "标注文字",
   "Calls": "通话",

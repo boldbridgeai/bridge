@@ -1749,6 +1749,8 @@
   "Calendars": "Calendars",
   "Call": "कॉल",
   "Call {n}%": "कॉल {n}%",
+  "Called off its press": "क्लिक रद्द किया",
+  "Called off its press on “{control}”": "“{control}” पर क्लिक रद्द किया",
   "Callout": "कॉलआउट",
   "Callout text": "कॉलआउट टेक्स्ट",
   "Calls": "कॉल",

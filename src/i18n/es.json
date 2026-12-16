@@ -1749,6 +1749,8 @@
   "Calendars": "Calendarios",
   "Call": "Llamada",
   "Call {n}%": "Llamada {n}%",
+  "Called off its press": "Clic cancelado",
+  "Called off its press on “{control}”": "Clic en «{control}» cancelado",
   "Callout": "Llamada",
   "Callout text": "Texto de la llamada",
   "Calls": "Llamadas",
