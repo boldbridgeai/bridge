@@ -511,7 +511,7 @@ export function parseLine(rawLine, { width = 1280, height = 800, defaultSpace = 
   }
   if (verb === 'url') {
     const address = rest.split(/\s+/)[0] || ''
-    if (!address) return bad('url what? url https://example.com.')
+    if (!address) return bad('url what? The address after it: url https://example.com')
     return out({ do: 'url', address: address.slice(0, 2000) }, raw)
   }
   if (verb === 'display') {
