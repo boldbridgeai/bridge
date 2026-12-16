@@ -34,7 +34,7 @@ import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { checks, ROOT, IS_MAC } from '../lib/harness.mjs'
 import { readPng } from '../lib/bgdecks.mjs'
-import { toPixels, toNorm1000, parseLine, LineParser, classifyAction, shouldGateAction, KillSwitch, InputArbiter, frameChanged, lookChange, regionAround, contextHeader, linesOf, describeCommand, heldAtEnd, isAddressBar, typedAdd, typedBack, codeChars, budgetOf, COMPUTER_TOOL, COMMAND_REFERENCE, PILOT_SYSTEM_PROMPT } from '../../shared/screenpilot.js'
+import { toPixels, toNorm1000, parseLine, LineParser, classifyAction, shouldGateAction, KillSwitch, InputArbiter, frameChanged, lookChange, regionAround, contextHeader, linesOf, describeCommand, heldAtEnd, isAddressBar, typedAdd, typedBack, codeChars, budgetOf, pressedText, COMPUTER_TOOL, COMMAND_REFERENCE, PILOT_SYSTEM_PROMPT } from '../../shared/screenpilot.js'
 
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-screen-pilot-'))
 process.env.BRIDGE_HOME = tmpHome
@@ -534,7 +534,7 @@ try {
     const looks = [bodyOf('func inToolbar(', 'let TEXTISH'), bodyOf('func control(at p', 'func focusInfo('), bodyOf('func focusInfo(', '// The character a key types')]
     const unguarded = looks.flatMap((b) => b.split('\n').map((l, i, all) => (/AXUIElementCopy|\battr\(/.test(l) && !/dl\.ok\(\)/.test(l) && !/dl\.ok\(\)/.test(all[i - 1] || '') ? l.trim() : null)).filter(Boolean))
     ok(looks.every((b) => b.length > 50) && !unguarded.length && /defer \{ if dl\.over \{ out\["timeout"\] = true \} \}/.test(bodyOf('func control(at p', 'func focusInfo(')), 'bridgekeys: the deadline checked before every Accessibility call in a look, and a look out of time says so (timeout)', unguarded)
-    ok(/vKeys\.contains\(Int\(rawKey\)\)/.test(keys) && /charOf\(code\) == "v"/.test(keys) && !/== 9 &&/.test(keys), 'bridgekeys: ⌘V known by the key that types "v" in the layout in use, not key code 9')
+    ok(/vKeys\.contains\(Int\(rawKey\)\)/.test(keys) && /let plain = charOf\(code\)/.test(keys) && /plain\.lowercased\(\) == "v"/.test(keys) && !/== 9 &&/.test(keys), 'bridgekeys: ⌘V known by the key that types "v" in the layout in use, not key code 9')
     const rem = fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')
     ok(/watching === 'pointer'\) throw Object\.assign\(new Error\(`On \$\{thisName\(\)\} Bridge AI can't tell your own mouse and keyboard from an agent's/.test(rem) && /Approve it on your phone instead/.test(rem), 'Linux with X11: the window\'s Approve still refused, saying why and pointing to the phone')
     ok(/remote\\\/countdown-approve/.test(fs.readFileSync(path.join(ROOT, 'server', 'machines.js'), 'utf8')), 'Approve through another computer carries the person\'s mark (PERSON_ROUTES)')
@@ -634,7 +634,7 @@ try {
     const exs = makeExecutor({ remote: sr, sid: 's', mode: 'safe', approve: async (w) => { cards.push(w); return true } })
     await exs.runLines(['type ab12cd34', 'type ef56gh78', 'type ij90kl12'])
     await exs.runLines(['type mn34'])
-    ok(cards[0].batch.map((x) => x.risk).join() === 'medium,medium,high' && cards[0].batch.every((x) => x.full) && cards[1].batch[0].risk === 'medium', 'Safe: the card shows each piece, the one past the budget high; approved and typed, the next batch starts again', cards.map((c) => c.batch.map((x) => x.risk)))
+    ok(cards[0].batch.map((x) => x.risk).join() === 'medium,high,high' && cards[0].batch.every((x) => x.full) && cards[1].batch[0].risk === 'medium', 'Safe: the card shows each piece, those that reach the budget high; approved and typed, the next batch starts again', cards.map((c) => c.batch.map((x) => x.risk)))
   }
   {
     // L-B: more browsers, a toolbar field holding a web address, and links to apps outside the bar.
@@ -647,6 +647,103 @@ try {
     ok(high.every((t) => risk(t) === 'high') && high.filter((t) => /^[a-z][\w+.-]*:/i.test(t)).every((t) => risk(t, { addressBar: true }) === 'blocked') && plain.every((t) => risk(t) === 'medium'), 'a link to an app or a script typed outside the address bar: asked first; in the bar, never; "word: text" and web addresses as before', { high: high.map((t) => risk(t)), plain: plain.map((t) => risk(t)) })
   }
 
+  // ---------- the fifth read's proofs (scratchpad/sec527-poc/round5.mjs) ----------
+  {
+    // P1 (round5 4): a key that types a character is typing: the card by presses is refused at the
+    // digit that makes it one; the key by presses before it's whole; the field never holds either.
+    const field = (r) => r.field.value
+    const card = fakeRemote()
+    const bc = []
+    const exc = makeExecutor({ remote: card, sid: 's', mode: 'agent' })
+    for (let k = 0; k < 16; k += 8) bc.push(await exc.runLines([...'4111111111111111'].slice(k, k + 8).map((d) => `press ${d}`)))
+    const cardRes = bc.flatMap((b) => b.results)
+    const key = fakeRemote()
+    const exk = makeExecutor({ remote: key, sid: 's', mode: 'agent' })
+    const keyRes = []
+    const chars = [...SECRET].map((ch) => `press ${ch === '-' ? 'minus' : ch}`)
+    for (let k = 0; k < chars.length; k += 8) keyRes.push(...(await exk.runLines(chars.slice(k, k + 8))).results)
+    ok(cardRes.some((x) => x.status === 'blocked') && !/4111111111111111/.test(field(card)) && keyRes.some((x) => x.status === 'blocked') && field(key) !== SECRET && !field(key).includes(SECRET.slice(8)), 'presses that type a card number or a key: refused before either is whole in the field', { card: field(card), key: field(key) })
+    const pt = (l, held, lay) => pressedText(p(l).cmd, held, lay)
+    ok(pt('press a') === 'a' && pt('press shift+1') === '!' && pt('press minus 3') === '---' && pt('press cmd+a') === '' && pt('press a', ['ctrl']) === '' && pt('press enter') === '' && pt('press q', [], { KeyQ: ['a', 'A'] }) === 'a', 'what a press types: shift allowed, never with cmd, ctrl or alt, not Enter; in the keyboard layout in use where the helper says it')
+    // The budget counts presses too, and a field holding a key after presses is caught as after type.
+    const dig = fakeRemote()
+    const exd = makeExecutor({ remote: dig, sid: 's', mode: 'agent' })
+    const dr = (await exd.runLines(['press 1 8', 'press 2 8', 'press a'])).results.map((x) => x.risk)
+    const fill = fakeRemote()
+    fill.field = { value: 'sk-proj-abc1234567890abcdef12345', at: 32 }
+    const fr = await makeExecutor({ remote: fill, sid: 's', mode: 'agent' }).runLines(['press 6', 'press enter'])
+    ok(dr.join() === 'medium,high,high' && dig.countdowns.length === 2, 'presses in the budget: 8 digits then 8 more reach 16, and every press after waits', dr)
+    ok(fr.results[0].status === 'blocked' && /API key/.test(fr.results[0].note) && fr.results[1].status === 'skipped' && fill.field.value.length === 32, 'a press that would make a key whole in the field: refused before it\'s pressed, as a line typed would be (the field as it would be after), nothing more done (no Enter)', fr.report)
+    // The layout in use, as the helper says it (remote.js agentKeyChars): an AZERTY Q types a.
+    const az = fakeRemote()
+    az.agentKeyChars = async () => ({ KeyQ: ['a', 'A'] })
+    const exa = makeExecutor({ remote: az, sid: 's', mode: 'agent' })
+    await exa.runLines(['press q'])
+    ok(exa.state.typed.text === 'a', 'a key typed in the layout in use (the helper\'s word): AZERTY\'s Q is an a', exa.state.typed.text)
+    // The pixel key tool and act_batch: the same.
+    const pr = fakeRemote()
+    const su = makeScreenUse({ remote: pr, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Mac', findAgent: async () => ({ paneId: 'p7', kind: 'claude', status: 'working', screenTools: true }), fromWindow: () => true, asker: () => null })
+    su.begin('p7', { kind: 'claude' }, { from: { here: true } }, '@screen x')
+    for (let k = 0; k < 8; k++) await su.act('p7', { do: 'key', keys: '1', repeat: 2 }, true)
+    const n0 = pr.countdowns.length
+    await su.act('p7', { do: 'act_batch', actions: [{ do: 'key', keys: '5' }] }, true)
+    pr.field = { value: 'sk-proj-abc1234567890abcdef12345', at: 32 }
+    const whole = await su.act('p7', { do: 'key', keys: '6' }, true)
+    su.end('p7', 'turn')
+    ok(n0 >= 1 && pr.countdowns.length > n0 && whole.error && /API key/.test(whole.text) && pr.field.value.length === 32, 'the key tool and act_batch: presses that type count in the budget (16 digits, then a countdown each), and one that would make a key whole in the field is refused', { n0, after: pr.countdowns.length, whole: whole.text })
+  }
+  {
+    // M-B (round5 1, 3, 2, 5): letters-only and digits-only pieces across fields; 16 digits a minute;
+    // spelled out; and the budget's history, kept fast.
+    const parts = ['sk', '-', 'proj', '-', 'abc', '1234567890', 'abcdef', '123456']
+    const rf = fakeRemote()
+    const ex = makeExecutor({ remote: rf, sid: 's', mode: 'agent' })
+    const ls = []
+    for (const x of [...parts].reverse()) ls.push(`type ${x}`, 'press tab')
+    const res = []
+    for (let k = 0; k < ls.length; k += 8) res.push(...(await ex.runLines(ls.slice(k, k + 8))).results)
+    ok(res.filter((x) => x.cmd?.do === 'type').map((x) => x.risk).join() === 'medium,medium,high,high,high,high,high,high' && rf.countdowns.length === 6, 'round5 1: 16 digits across fields, last first: from the piece that reaches 16, each waits for the person', res.filter((x) => x.cmd?.do === 'type').map((x) => x.risk))
+    const t = { text: '', pieces: [] }
+    let now = 1_000_000
+    const slow = []
+    for (const x of ['1234567890123456', '7890123456789012', '3456789012345678']) { slow.push(classifyAction(p(`type ${x}`).cmd, { budget: budgetOf(t, now) }).risk); typedAdd(t, x, now); now += 61_000 }
+    ok(slow.join() === 'high,high,high', 'round5 3: 16 digits a minute, three minutes: each waits (16 or more is the budget)', slow)
+    const words = classifyAction(p('type four one one one one one one one one one one one one one one one').cmd, { budget: 0 })
+    ok(words.risk === 'medium' && classifyAction(p('type four one one').cmd, { budget: 16 }).risk === 'high' && /a model can re-encode a secret/.test(fs.readFileSync(path.join(ROOT, 'SECURITY.md'), 'utf8')) && /re-encode a secret/.test(fs.readFileSync(path.join(ROOT, 'shared', 'manual.md'), 'utf8')) && !/is never typed/.test(fs.readFileSync(path.join(ROOT, 'SECURITY.md'), 'utf8')), 'round5 2: digits spelled out aren\'t counted, and SECURITY.md and the manual say so (a model can re-encode a secret), with no "never typed"; past the budget, even words wait')
+    const big = { text: '', pieces: [] }
+    const t0 = performance.now()
+    for (let k = 0; k < 20000; k++) typedAdd(big, 'a1', 5_000_000 + k)
+    const ms = performance.now() - t0
+    ok(big.pieces.length === 20000 && budgetOf(big, 5_000_000 + 20000) === 40000 && ms < 300, 'round5 5: 20000 pieces in a minute all kept, added in place (no copy of the list each time)', { ms: Math.round(ms) })
+    // D4: a monotonic clock: the wall clock set an hour ahead neither spends nor frees the budget.
+    const wall = Date.now
+    const m = { text: '', pieces: [] }
+    typedAdd(m, '1234567890')
+    Date.now = () => wall() + 3600_000
+    const still = budgetOf(m)
+    Date.now = wall
+    const remoteJs = fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')
+    ok(still === 10 && /const nobodyHere = \(\) => mono\(\) - localAt > NOBODY_MS/.test(remoteJs) && /mono\(\) - l\.at > SHOT_MS/.test(remoteJs) && /localAt = mono\(\)/.test(remoteJs), 'D4: the budget, someone at the computer, nobody for two minutes and a screenshot\'s age on a monotonic clock', still)
+    // Resets: only an Approve of something that types starts the budget again.
+    const ap = fakeRemote()
+    ap.titles.push({ x: 0, y: 0, w: 2000, h: 2000, title: 'Delete' })
+    ap.agentCountdown = async (_s, o) => { ap.countdowns.push(o); return 'approved' }
+    const exa = makeExecutor({ remote: ap, sid: 's', mode: 'agent' })
+    const rr = (await exa.runLines(['type 12-34-56-78-90', 'click 500,500 -- Delete', 'type 11-22-33', 'type 4'])).results.map((x) => x.risk)
+    ok(rr.join() === 'medium,high,high,medium' && ap.countdowns.length === 2, 'an Approve of a click doesn\'t start the budget again (the next piece still reaches 16); an Approve of a piece typed does (the one after it starts from nothing)', rr)
+  }
+  {
+    // D1: a drag judged at both ends: what it drops onto names the step and can make it high.
+    const r = fakeRemote()
+    r.titles.push({ x: 0, y: 0, w: 640, h: 800, title: 'Report.pdf' }, { x: 640, y: 0, w: 640, h: 800, title: 'Trash' })
+    let card = null
+    await makeExecutor({ remote: r, sid: 's', mode: 'safe', approve: async (w) => { card = w; return false } }).runLines(['drag 200,500 800,500'])
+    await makeExecutor({ remote: r, sid: 's', mode: 'agent' }).runLines(['drag 200,500 800,500'])
+    const rt = fakeRemote()
+    rt.titles.push({ x: 640, y: 0, w: 640, h: 800, timeout: true })
+    const t = await makeExecutor({ remote: rt, sid: 's', mode: 'agent' }).runLines(['drag 200,500 800,500'])
+    ok(card?.batch[0].risk === 'high' && card.batch[0].description === 'Drag (the control says “Report.pdf”) onto “Trash”' && r.countdowns[0]?.text === 'Drag (the control says “Report.pdf”) onto “Trash”' && t.results[0].risk === 'high' && /drops onto/.test(t.results[0].riskReason), 'D1: a drag onto the Trash: high, the card and the countdown naming what it picks up and drops onto; its drop target unnamed in time: high', { card: card?.batch[0], cd: r.countdowns[0]?.text, t: t.results[0].riskReason })
+  }
   {
     // L-A (round4 4): a picture failing mid-batch, after hold cmd: the batch throws, and cmd is let go
     // of all the same, so the pixel key tool's q is q.
@@ -1117,6 +1214,26 @@ try {
     frame(spawned[1].child)
     const now = dsent.filter(([c]) => c === 'bridge:remote-frame').length
     ok(heldBack && flushed === 0 && late === 0 && now === 1 && posts.some((x) => /overlay-hidden$/.test(x.u) && x.body?.ok === true), 'a display\'s stream: its first picture held until the helper says the companion is left out, and dropped as it was taken before that filter; a late one from before it dropped too; one taken with it sent; the server told', { heldBack, flushed, late, now })
+    // D2: H.264 after the filter changed: a key frame asked for again and again until one taken with
+    // the new filter comes, not the encoder's own up to 4 s later.
+    const hsent = []
+    await d.streamStart({ on: () => {}, removeListener: () => {}, isDestroyed: () => false, send: (c, m) => hsent.push([c, m]) }, { id: 'screen:2', w: 1512, h: 982, fps: 30, quality: 70, codec: 'h264' })
+    await until(() => posts.filter((x) => /overlay-hidden$/.test(x.u) && x.body?.ok === true).length >= 2, 2000, 20)
+    await sleep(50)
+    const hc = spawned[2].child
+    const chunk = (key) => { const body = Buffer.concat([Buffer.from([key ? 1 : 0]), Buffer.alloc(8), Buffer.from('nal')]); const head = Buffer.alloc(5); head.writeUInt32BE(body.length + 1, 0); head[4] = 3; hc.stdout.emit('data', Buffer.concat([head, body])) }
+    const keys = () => hc.wrote.split('\n').filter((l) => l === 'key').length
+    marker(hc, 1)
+    chunk(false)
+    await sleep(700)
+    const asked = keys()
+    chunk(true)
+    const oldKey = hsent.filter(([c]) => c === 'bridge:remote-frame').length
+    marker(hc, 2)
+    chunk(true)
+    const sentNow = hsent.filter(([c]) => c === 'bridge:remote-frame').length
+    await sleep(400)
+    ok(asked >= 3 && oldKey === 0 && sentNow === 1 && keys() <= asked + 2, 'D2: a picture from before the new filter: a key frame asked for every quarter second (not left to the encoder), an old key frame dropped too, the new one sent, and then no more asking', { asked, oldKey, sentNow, after: keys() })
     // Said again whenever the server asks (as the app connects to it).
     posts.length = 0
     d.onEvent({ t: 'overlay?' })

@@ -519,6 +519,19 @@ try {
     await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd3?.id })
     const pkr = await pk
     ok(cd3?.text === 'Press cmd+q' && pkr.error && /cancelled/.test(pkr.text), 'the key tool\'s cmd+q: a countdown first; cancelled, nothing pressed', [cd3, pkr.text])
+    // P1: a key that types a character is typing, in the layout the helper says it types in (.chars:
+    // the Mac's key 12, Q, types 7): sixteen of them wait for the person; a card pressed key by key is refused.
+    fs.writeFileSync(`${inputs}.chars`, JSON.stringify({ 12: ['7', '&'] }))
+    const n7 = lines(inputs).length
+    const q16 = T.call('key', { keys: 'q', repeat: 16 })
+    const cd7 = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd7?.id })
+    const q16r = await q16
+    fs.rmSync(`${inputs}.chars`, { force: true })
+    await T.call('key', { keys: '4' })
+    const card = await T.call('key', { keys: '1', repeat: 15 })
+    const got7 = lines(inputs).slice(n7)
+    ok(!!cd7 && /cancelled/.test(q16r.text) && !got7.some((x) => x.code === 'KeyQ') && card.error && /payment card/.test(card.text) && got7.filter((x) => x.code === 'Digit1').length === 0, 'keys that type: sixteen 7s (Q, in the layout the helper says) wait for the person, cancelled, none pressed; a card number pressed key by key, refused before its last keys', { cd7, q: q16r.text, card: card.text })
     ok((await agentSessions())[0]?.agent?.state === 'working' && (await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'the cards: what it\'s doing always, its own words apart from it', (await agentSessions())[0]?.agent)
   })
 
