@@ -73,7 +73,7 @@ const short = (k) => k.replace(/^custom-/, '')
 // (Goose, Muse Code, your own) can't, which the menu says.
 // What Stop sends each while it works (agents.js stop): Esc, unless its docs say otherwise.
 const STOP = { copilot: 'esc esc', opencode: 'esc esc', amp: 'esc esc', crush: 'esc esc', cursor: 'ctrl+c', droid: 'ctrl+c', aider: 'ctrl+c', goose: 'ctrl+c' }
-const MODEL = { claude: 'switch', aider: 'switch', codex: 'restart', gemini: 'restart', agy: 'restart', cursor: 'restart',
+const MODEL = { claude: 'switch', aider: 'switch', codex: 'switch', gemini: 'restart', agy: 'switch', cursor: 'restart',
   copilot: 'its /model', qwen: 'its /model', amp: 'its Ctrl+S', kiro: 'its /model', crush: 'its Ctrl+L', droid: 'its /model',
   kimi: 'its /model', auggie: 'its /model', vibe: 'its /model', grok: 'its /model', opencode: 'its /models' }
 

@@ -1,13 +1,13 @@
 /* The model chip's reasoning level, beside its model ("Opus 5.5 · High"), and the level and speed
    rows in its menu (ModelChip.jsx Levels): a row of plain buttons, the one it's on ticked. */
 .mc-level { flex: none; padding-left: 6px; margin-left: 1px; border-left: 1px solid var(--line); color: var(--ink-3); }
-.mc-levels { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 6px 6px; }
-.mc-lvl { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.mc-levels { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 4px 6px; }
+.mc-lvl { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .mc-lvl:hover, .mc-lvl:focus-visible { background: var(--pane-3); color: var(--ink); outline: none; }
 .mc-lvl:focus-visible { border-color: var(--accent); }
 .mc-lvl.on { background: var(--pane-3); border-color: var(--line-2); color: var(--ink); font-weight: 600; }
 .mc-lvl .icon, .mc-lvl svg { color: var(--accent); flex: none; }
 .mc-level-note { margin-top: 0; }
 /* Phone: bigger to tap. */
-.app.narrow .mc-lvl { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.app.narrow .mc-lvl { min-height: 36px; padding: 0 9px; font-size: 13px; }
 .app.narrow .mc-level { display: none; }
