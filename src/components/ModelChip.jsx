@@ -100,9 +100,12 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
   // Quick while a switch is under way (just over usePoll's 1.5 s sharing, so each one asks); else
-  // every few seconds, so a /model typed in its terminal shows here soon after (quiet: a little
-  // less often while it stays the same).
-  const { data, refresh } = usePoll(`/agents/${pid}/model`, fast ? 1600 : 2500, { quiet: fast ? 0 : 5000 })
+  // less often while it stays the same (quiet), as often again once the agent does something. A
+  // /model typed in its terminal: the server says so in the fleet (agent.seen, models.js follow),
+  // and it's asked for again then.
+  const { data, refresh } = usePoll(`/agents/${pid}/model`, fast ? 1600 : 5000, { quiet: fast ? 0 : 30000 })
+  const seen = agent.seen || null
+  useEffect(() => { if (seen) refresh() }, [seen]) // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState(null) // the agent picked to hand off to: its confirm panel shows
   const [sending, setSending] = useState(null) // what's being sent ({ model } | { effort } | { speed }), until the server answers
