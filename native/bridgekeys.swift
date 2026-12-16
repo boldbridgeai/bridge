@@ -99,9 +99,13 @@ func quote(_ s: String) -> String {
   let arr = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
   return String(arr.dropFirst().dropLast())
 }
+// (One line at a time, from any thread: the input queue and the watch both say things.)
+let sayLock = NSLock()
 func say(_ line: String) {
+  sayLock.lock()
   print(line)
   fflush(stdout)
+  sayLock.unlock()
 }
 func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 func front() -> String {
@@ -670,7 +674,14 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //                                             field has focus; said {"refused":"secure"} instead
 //     {"t":"ax","id":n,"x":…,"y":…}           the control at that point (Accessibility): says
 //                                             {"axid":n,"title":"…","role":"AXButton"} (title "" when
-//                                             it has none), within a fifth of a second
+//                                             it has none), within a quarter of a second
+//     {"t":"focus","id":n}                    the focused control: {"axid":n,"focus":{role, subrole,
+//                                             identifier, description, title, value (up to 4000
+//                                             characters, none for a secure field), sel: [start,
+//                                             length], secure, front: the app in front's bundle id}}
+//   All of it on an input queue of its own, never the main one, where the watch for someone here
+//   runs: a slow app's Accessibility can't hold up Esc twice. ⌘V is known by the character the key
+//   types in the keyboard layout in use, not by its key code.
 //   And {"secure":true|false} as it starts and whenever macOS's Secure Input turns on or off (a
 //   password field, Terminal's Secure Keyboard Entry), when the watch can't hear keys: the server
 //   holds an agent's input then.
@@ -703,6 +714,9 @@ if args.count >= 2 && args[1] == "own-access" {
 func control() -> Never {
   onlyTheApp()
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
+  // (Every action, and every Accessibility look, in order on a queue of its own: never the main one,
+  // where the watch for someone here and Esc twice run.)
+  let work = DispatchQueue(label: "bridgekeys.input")
   let source = CGEventSource(stateID: .privateState)
   var buttons = Set<Int>() // held, so a move drags and exit can release them
   var heldKeys = Set<Int>() // held virtual keys, so exit releases them and dual modifiers stay accurate
@@ -750,9 +764,11 @@ func control() -> Never {
       post(e)
     }
   }
-  // A password being typed: macOS's Secure Input on, or a secure text field with focus.
+  // A password being typed: macOS's Secure Input on, or a secure text field with focus. Every
+  // Accessibility look has a quarter of a second, all told.
   let system = AXUIElementCreateSystemWide()
-  AXUIElementSetMessagingTimeout(system, 0.2)
+  AXUIElementSetMessagingTimeout(system, 0.1)
+  let lookMs = 0.25
   func attr(_ e: AXUIElement, _ name: String) -> String? {
     var v: CFTypeRef?
     guard AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success, let s = v as? String else { return nil }
@@ -766,9 +782,11 @@ func control() -> Never {
   }
   // The control at a point: its title, or what it says, up to two levels out (a label inside a button).
   func control(at p: CGPoint) -> (String, String) {
+    let start = Date()
     var el: AXUIElement?
     guard AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &el) == .success, var e = el else { return ("", "") }
     for _ in 0..<3 {
+      if Date().timeIntervalSince(start) > lookMs { return ("", "") }
       let role = attr(e, kAXRoleAttribute) ?? ""
       let title = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].lazy.compactMap { attr(e, $0) }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
       if !title.isEmpty && role != "AXStaticText" || ["AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton"].contains(role) { return (String(title.prefix(80)), role) }
@@ -778,18 +796,77 @@ func control() -> Never {
     }
     return ("", "")
   }
+  // The focused control: what it is, what's in it and where the cursor is (the secret check runs on
+  // the field's contents, not only what was typed), and the app in front.
+  func focusInfo() -> [String: Any] {
+    let start = Date()
+    var out: [String: Any] = ["front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""]
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &v) == .success, let f = v, CFGetTypeID(f) == AXUIElementGetTypeID() else { return out }
+    let e = f as! AXUIElement
+    out["role"] = attr(e, kAXRoleAttribute) ?? ""
+    out["subrole"] = attr(e, kAXSubroleAttribute) ?? ""
+    if out["subrole"] as? String == "AXSecureTextField" { out["secure"] = true; return out }
+    for (k, a) in [("identifier", "AXIdentifier"), ("description", kAXDescriptionAttribute), ("title", kAXTitleAttribute), ("placeholder", "AXPlaceholderValue")] {
+      if Date().timeIntervalSince(start) > lookMs { return out }
+      out[k] = String((attr(e, a) ?? "").prefix(120))
+    }
+    if Date().timeIntervalSince(start) > lookMs { return out }
+    if let val = attr(e, kAXValueAttribute), val.utf16.count <= 4000 {
+      out["value"] = val
+      var r: CFTypeRef?
+      if Date().timeIntervalSince(start) <= lookMs, AXUIElementCopyAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, &r) == .success, let rv = r, CFGetTypeID(rv) == AXValueGetTypeID() {
+        var range = CFRange()
+        if AXValueGetValue(rv as! AXValue, .cfRange, &range) { out["sel"] = [range.location, range.length] }
+      }
+    }
+    return out
+  }
+  // The character a key types in the keyboard layout in use (no modifiers): ⌘ with the key that
+  // types "v" is paste, wherever that key is.
+  func charOf(_ code: Int) -> String {
+    guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(), let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return code == 9 ? "v" : "" }
+    let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+    var dead: UInt32 = 0
+    var chars = [UniChar](repeating: 0, count: 4)
+    var n = 0
+    let ok = data.withUnsafeBytes { (p: UnsafeRawBufferPointer) -> Bool in
+      guard let layout = p.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return false }
+      return UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &n, &chars) == noErr
+    }
+    return ok && n > 0 ? String(utf16CodeUnits: chars, count: n).lowercased() : ""
+  }
+  // (The keys that type "v", worked out on the main queue, where the keyboard layout may be read, as
+  // it starts and each time the layout changes.)
+  var vKeys = Set<Int>([9])
+  let vLock = NSLock()
+  func refreshV() {
+    var keys = Set<Int>()
+    for code in 0..<128 where charOf(code) == "v" { keys.insert(code) }
+    vLock.lock(); vKeys = keys.isEmpty ? [9] : keys; vLock.unlock()
+  }
+  DispatchQueue.main.async { refreshV() }
+  let layoutWatch = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in refreshV() }
   func quote(_ s: String) -> String { String(data: (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8), encoding: .utf8)!.dropFirst().dropLast().description }
   func act(_ d: [String: Any]) {
     let t = d["t"] as? String ?? ""
     let x = num(d, "x"), y = num(d, "y")
     let agent = (d["agent"] as? Bool) == true
-    // (An agent's text, or its ⌘V, where a password goes: never.)
-    // (⌘V: the V key's code, 9, compared as the number it came as, never made an Int unchecked.)
-    if agent && (t == "text" || (t == "key" && (d["down"] as? Bool) == true && num(d, "k") == 9 && flags.contains(.maskCommand))) && secureNow() {
+    // (An agent's text, or its ⌘V, where a password goes: never. ⌘V: ⌘ with whichever key types "v"
+    // in the layout in use; its code checked as the number it came as before it's an Int.)
+    let rawKey = num(d, "k")
+    let paste = t == "key" && (d["down"] as? Bool) == true && flags.contains(.maskCommand) && rawKey.isFinite && rawKey >= 0 && rawKey <= 127 && { vLock.lock(); defer { vLock.unlock() }; return vKeys.contains(Int(rawKey)) }()
+    if agent && (t == "text" || paste) && secureNow() {
       say("{\"refused\":\"secure\"}")
       return
     }
     switch t {
+    case "focus":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      let info = focusInfo()
+      let body = String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
+      say("{\"axid\":\(id),\"focus\":\(body)}")
     case "ax":
       let rawId = num(d, "id")
       let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
@@ -873,7 +950,7 @@ func control() -> Never {
   for sig in [SIGTERM, SIGINT, SIGHUP] {
     signal(sig, SIG_IGN)
     let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-    s.setEventHandler { releaseAll(); exit(0) }
+    s.setEventHandler { work.sync { releaseAll() }; exit(0) }
     s.resume()
     sigSources.append(s)
   }
@@ -890,10 +967,10 @@ func control() -> Never {
   Thread {
     while let line = readLine() {
       guard let data = line.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-      DispatchQueue.main.async { act(d) }
+      work.async { act(d) }
     }
     // Drain all queued actions and release any held keys/buttons on the main queue before exiting.
-    DispatchQueue.main.sync {
+    work.sync {
       releaseAll()
       exit(0)
     }
@@ -901,10 +978,11 @@ func control() -> Never {
   let parent = getppid()
   let watch = DispatchSource.makeTimerSource(queue: .main)
   watch.schedule(deadline: .now() + 1, repeating: 1)
-  watch.setEventHandler { if getppid() != parent { releaseAll(); exit(0) } }
+  watch.setEventHandler { if getppid() != parent { work.sync { releaseAll() }; exit(0) } }
   watch.resume()
   _ = sigSources
   _ = secureWatch
+  _ = layoutWatch
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.run()
   exit(0)

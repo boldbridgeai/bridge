@@ -89,16 +89,27 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
   const os = TEST_INPUT ? 'test' : IS_MAC ? 'mac' : IS_WIN ? 'windows' : 'linux'
   const pending = new Map() // a look at a control: its id -> what takes the answer
   let axN = 0
-  const onAx = (j) => { const f = pending.get(j.axid); if (f) { pending.delete(j.axid); f({ title: String(j.title || '').slice(0, 80), role: String(j.role || '').slice(0, 40) }) } }
+  const str = (v, n) => String(v ?? '').slice(0, n)
+  const onAx = (j) => {
+    const f = pending.get(j.axid)
+    if (!f) return
+    pending.delete(j.axid)
+    const x = j.focus
+    f(x && typeof x === 'object' ? { role: str(x.role, 40), subrole: str(x.subrole, 40), identifier: str(x.identifier, 120), description: str(x.description, 120), title: str(x.title, 120), placeholder: str(x.placeholder, 120), front: str(x.front, 120), secure: x.secure === true, ...(typeof x.value === 'string' ? { value: x.value.slice(0, 4000) } : {}), ...(Array.isArray(x.sel) ? { sel: x.sel.slice(0, 2).map((n) => Number(n) || 0) } : {}) } : { title: str(j.title, 80), role: str(j.role, 40) })
+  }
   const hooks = { onSecure, onRefused, onAx }
   const out = os === 'test' ? testWriter(onLocal, onWatch, hooks) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch, hooks) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
-  const ax = (pt) => new Promise((resolve) => {
-    if (!out.ask || !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return resolve(null)
+  const look = (w, ms) => new Promise((resolve) => {
+    if (!out.ask) return resolve(null)
     const id = ++axN
-    const tm = setTimeout(() => { pending.delete(id); resolve(null) }, 250)
+    const tm = setTimeout(() => { pending.delete(id); resolve(null) }, ms)
     pending.set(id, (v) => { clearTimeout(tm); resolve(v) })
-    out.ask({ t: 'ax', id, x: Math.round(pt.x), y: Math.round(pt.y) })
+    out.ask({ ...w, id })
   })
+  const ax = (pt) => (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) ? look({ t: 'ax', x: Math.round(pt.x), y: Math.round(pt.y) }, 300) : Promise.resolve(null))
+  // The focused control: { role, subrole, identifier, description, title, placeholder, front, secure,
+  // value, sel } or null (a Mac's helper only).
+  const focus = () => look({ t: 'focus' }, 400)
   // One action, in that system's own words.
   const word = (ev, b) => {
     if (ev.t === 'move') return { t: 'move', ...at(ev, b) }
@@ -128,7 +139,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     held.buttons.clear()
     return n
   }
-  return { send, releaseAll, ax, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
+  return { send, releaseAll, ax, focus, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
 // The tests' stand-in: each action a line in the file; <file>.local touched is someone here, and
@@ -165,7 +176,14 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
       if (w.agent && (w.t === 'text' || (w.t === 'key' && w.down && w.code === 'KeyV' && cmdDown)) && secure()) { hooks.onRefused?.('secure'); return }
       fs.appendFileSync(TEST_INPUT, `${JSON.stringify({ ...w, at: Date.now() })}\n`)
     },
+    // (<file>.focus: the focused control, as JSON; none, and the helper says nothing of it.)
     ask: (w) => {
+      if (w.t === 'focus') {
+        let f = null
+        try { f = JSON.parse(fs.readFileSync(`${TEST_INPUT}.focus`, 'utf8')) } catch { /* none */ }
+        if (f) setTimeout(() => hooks.onAx?.({ axid: w.id, focus: f }), 5)
+        return
+      }
       let list = []
       try { list = JSON.parse(fs.readFileSync(`${TEST_INPUT}.ax`, 'utf8')) } catch { /* none */ }
       const hit = list.find((r) => w.x >= r.x && w.y >= r.y && w.x < r.x + r.width && w.y < r.y + r.height)
