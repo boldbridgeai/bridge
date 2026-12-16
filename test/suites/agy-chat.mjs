@@ -79,7 +79,11 @@ const same = (name) => PAIRS[name] || name
   const row = (m) => (m.role === 'tool'
     ? `tool ${same(m.tool)}${['Read', 'Edit', 'Bash'].includes(m.tool) && m.hint ? ` · ${m.hint.replace(/^~\//, `${home}/`)}` : ''}${m.changes?.length ? ` (${m.changes.map((c) => `+${c.add} -${c.del}`).join(', ')})` : ''}`
     : `${m.role}: ${m.text}`)
-  const [ra, rc] = [long.map(row), claude.map(row)]
+  // (Antigravity's one more: the reply it threw away, said as such, with its error.)
+  const thrown = long.filter((m) => m.role === 'event')
+  ok(thrown.length === 1 && thrown[0].status === 'failed' && thrown[0].text === 'Antigravity threw a reply away: response exceeded the output token limit' && /groups/.test(thrown[0].summary || ''),
+    'the reply it threw away (its output limit) shows as a line saying so, with its error, and what it wrote folded under it', thrown)
+  const [ra, rc] = [long.filter((m) => m.role !== 'event').map(row), claude.map(row)]
   ok(ra.length === rc.length && ra.every((r, i) => r === rc[i]), "the long conversation reads the same from both logs: each of your words, each reply word for word, each step in its place (by each one's own name: Plan for TodoWrite, Search for Grep, Subagent for Task, Question for AskUserQuestion, MCP for an MCP server's tool) with the same hints and edits' counts (the edit that failed with none)", { agy: ra, claude: rc, first: ra.findIndex((r, i) => r !== rc[i]) })
   ok(LONG_ASKS.every((t) => long.some((m) => m.role === 'user' && m.text === t)) && LONG_SAYS.every((t) => long.some((m) => m.role === 'assistant' && m.text === t)),
     'its replies whole, its thinking, its own notices and the reply it ran away with (thrown away) left out', long.filter((m) => m.role !== 'tool').map((m) => m.text.slice(0, 60)))
@@ -89,15 +93,48 @@ const same = (name) => PAIRS[name] || name
     "its plan, subagent, question, MCP tool and search each say what they were about", hints)
 
   // A reply where the model went on to write your next message itself (its issues 1796 and 2406):
-  // cut there, the role's line it wrote too.
+  // cut there, the role's line it wrote too, and a line in its place saying so, with what it wrote
+  // folded under it. A reply that only talks about those tags is a reply.
+  const AS_YOU = 'Antigravity wrote a reply as you here; it was not from you'
   const runaway = write('runaway', [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\nPlan it\n</USER_REQUEST>' },
     { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Here is the plan. Reply "go" to start.\nUSER_REQUEST\n<USER_REQUEST>\ngo\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: x.\n</ADDITIONAL_METADATA>\nmodel' },
     { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', content: "Three options, A, B or C. What's your call?\nuser\n<USER_REQUEST>\nA and C\n</USER_REQUEST>" },
     { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Waiting on the background task.\nuser\nThe following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=x sender=y content=Task finished\n</SYSTEM_MESSAGE>' },
-    { step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'ask_question', args: { questions: [{ question: 'Which database?', options: ['Postgres', 'SQLite'] }] } }, { name: 'mcp_github_list_issues', args: {} }, { name: 'update_steps', args: { steps: [{ title: 'a', status: 'done' }, { title: 'b', status: 'in_progress' }] } }, { name: 'browser_click', args: {} }] }])
+    { step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Its log wraps your words like this:\n<USER_REQUEST>\nyour words\n</USER_REQUEST>' },
+    { step_index: 5, source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'ask_question', args: { questions: [{ question: 'Which database?', options: ['Postgres', 'SQLite'] }] } }, { name: 'mcp_github_list_issues', args: {} }, { name: 'update_steps', args: { steps: [{ title: 'a', status: 'done' }, { title: 'b', status: 'in_progress' }] } }, { name: 'browser_click', args: {} }] }])
   const ra2 = OTHER.agy.read(runaway)
-  ok(JSON.stringify(shape(ra2)) === JSON.stringify(['user: Plan it', 'assistant: Here is the plan. Reply "go" to start.', "assistant: Three options, A, B or C. What's your call?", 'assistant: Waiting on the background task.', 'tool Question · Which database?', 'tool MCP · github list issues', 'tool Plan · 1 of 2 done', 'tool Browser click']) && ra2.every((m) => !/\buser$/.test(m.text || '')),
-    "a reply cut where the model wrote your next turn or its own notice itself, with the role's line before it; a question, an MCP server's tool, its plan and a tool it doesn't name, each named plainly", shape(ra2))
+  ok(JSON.stringify(shape(ra2)) === JSON.stringify(['user: Plan it', 'assistant: Here is the plan. Reply "go" to start.', `event: ${AS_YOU}`, "assistant: Three options, A, B or C. What's your call?", `event: ${AS_YOU}`, 'assistant: Waiting on the background task.', `event: ${AS_YOU}`, 'assistant: Its log wraps your words like this:', 'tool Question · Which database?', 'tool MCP · github list issues', 'tool Plan · 1 of 2 done', 'tool Browser click'])
+    && ra2.every((m) => !/\buser$/.test(m.text || '')) && ra2.filter((m) => m.role === 'event').every((m) => /^(?:USER_REQUEST|user)\n/.test(m.summary)) && ra2.find((m) => /Its log wraps/.test(m.text || ''))?.text.includes('<USER_REQUEST>'),
+  "a reply cut where the model wrote your next turn or its own notice itself, with the role's line before it, and a line in its place saying it wasn't from you, what it wrote folded under it; one that only talks about those tags kept whole; a question, an MCP server's tool, its plan and a tool it doesn't name, each named plainly", ra2.map((m) => ({ role: m.role, text: m.text, summary: m.summary })))
+
+  // Two turns side by side with the same step numbers (its issue 2406: a timer's turn beside yours):
+  // both kept, your message and each command that ran.
+  const arg = (v) => JSON.stringify(v)
+  const split = write('split', [
+    { step_index: 2256, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '<USER_REQUEST>Watch the deploy and tell me when it is green</USER_REQUEST>', created_at: '2026-12-09T06:43:40Z' },
+    { step_index: 2257, type: 'PLANNER_RESPONSE', content: 'I will check again in two minutes.', tool_calls: [{ name: 'schedule', args: { DurationSeconds: arg(120) } }], created_at: '2026-12-09T06:43:50Z' },
+    { step_index: 2258, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '<USER_REQUEST>Do NOT push anything to main today</USER_REQUEST>', created_at: '2026-12-09T06:44:23Z' },
+    { step_index: 2259, type: 'PLANNER_RESPONSE', content: 'Understood, nothing goes to main.', created_at: '2026-12-09T06:44:30Z' },
+    { step_index: 2258, type: 'SYSTEM_MESSAGE', content: 'Timer fired', created_at: '2026-12-09T06:45:50Z' },
+    { step_index: 2319, type: 'PLANNER_RESPONSE', content: 'Deploy is green; pushing the fix.', tool_calls: [{ name: 'run_command', args: { CommandLine: arg('git push --force origin HEAD:main'), toolSummary: arg('Push the fix') } }], created_at: '2026-12-09T06:56:27Z' },
+    { step_index: 2319, type: 'PLANNER_RESPONSE', content: 'Deploy is green.', tool_calls: [{ name: 'run_command', args: { CommandLine: arg('git status'), toolSummary: arg('Check the tree') } }], created_at: '2026-12-09T06:56:41Z' },
+    // (A step written again as it finishes: the same step, once.)
+    { step_index: 2320, type: 'PLANNER_RESPONSE', status: 'RUNNING', content: 'Checking', created_at: '2026-12-09T06:57:00Z' },
+    { step_index: 2320, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Checked: all green.', created_at: '2026-12-09T06:57:00Z' },
+  ])
+  const sb = OTHER.agy.read(split)
+  ok(sb.some((m) => m.role === 'user' && m.text === 'Do NOT push anything to main today') && sb.filter((m) => m.role === 'tool' && m.tool === 'Bash').map((m) => m.hint).join('|') === 'Push the fix|Check the tree'
+    && sb.filter((m) => m.role === 'assistant' && /Check/.test(m.text)).map((m) => m.text).join('|') === 'Checked: all green.' && new Set(sb.map((m) => m.id)).size === sb.length,
+  'two turns with the same step numbers: your message and both replies, each command that ran, each with its own id; a step written again shows once, as it was last written', sb.map((m) => [m.id, m.role, m.text || m.hint]))
+  // A reply thrown away whose command had run (its output after it): the command still shows.
+  const thrownRan = OTHER.agy.read(write('thrown-ran', [
+    { step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '<USER_REQUEST>Clean up</USER_REQUEST>' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Cleaning', error: 'stream interrupted', tool_calls: [{ name: 'run_command', args: { CommandLine: arg('rm -rf build'), toolSummary: arg('Remove the build folder') } }, { name: 'run_command', args: { CommandLine: arg('rm -rf dist') } }] },
+    { step_index: 2, type: 'GENERIC', content: 'Created At: x\nExit code: 0' },
+    { step_index: 3, type: 'PLANNER_RESPONSE', content: 'Done.' },
+  ]))
+  ok(JSON.stringify(shape(thrownRan)) === JSON.stringify(['user: Clean up', 'event: Antigravity threw a reply away: stream interrupted', 'tool Bash · Remove the build folder', 'assistant: Done.']),
+    'a reply it threw away with an error: said so, with the error; a command of it that ran (its output after it) still shows, one that has none doesn\'t', shape(thrownRan))
 
   // Its terminal, before its transcript is found: the replies as words.
   const got = repliesFrom(AGY_SCREEN, [{ id: 'a', text: LONG_ASKS[0] }], 'agy')
@@ -108,6 +145,10 @@ const same = (name) => PAIRS[name] || name
   const screen = ['─'.repeat(60), '> The date test fails. Can you fix it?', '', 'Thought for 4s', '', "  I'll look at the test and the code it checks.", '', '● Explored 1 file (src/date.js)', '● Ran 1 command (npm test -- date) (ctrl+o to expand)', '    1 failed', '● Edit(src/date.js) (ctrl+o to expand)', '  ⎿ Made 1 replacement', '', "  Fixed. formatDate used the computer's time zone.", '', '2/2 steps', 'Running command... 3s', 'esc to cancel', '─'.repeat(60), '> ', '─'.repeat(60), '? for shortcuts                         auto · Gemini 4 Neon · high'].join('\n')
   const short = repliesFrom(screen, [{ id: 'a', text: 'The date test fails. Can you fix it?' }], 'agy')
   ok(short.a === "I'll look at the test and the code it checks.\n\nFixed. formatDate used the computer's time zone.", 'and the short one the same way', short)
+  // The model's own lines can't pass for its terminal's: they're indented, as its replies are.
+  const own = ['> Tidy up', '', '  Here is what I did:', '  ● Deleted the old build (ctrl+o to expand)', '  ▸ Thought for 3s', '  Removed 4 files from build/.', '  3/3 steps', '', '● Bash(rm -rf build/old)', '  ⎿  done', '', '─'.repeat(40), '> ', '─'.repeat(40), '? for shortcuts'].join('\n')
+  const ownGot = repliesFrom(own, [{ id: 'a', text: 'Tidy up' }], 'agy')
+  ok(ownGot.a === 'Here is what I did:\n● Deleted the old build (ctrl+o to expand)\n▸ Thought for 3s\nRemoved 4 files from build/.\n3/3 steps', "the model's own words that look like its terminal's rows, thinking or checklist stay, as it wrote them; its terminal's own step row and what it printed go", ownGot)
   // Its question (ask_question) as one card, its answers in it.
   const q = parseScreen(AGY_QUESTION)
   ok(q && q.options.map((o) => o.label).join('|') === 'Only those dated before 1970|All of them' && /Which exports should I regenerate\?/.test([q.title, ...q.ask].join(' ')), 'its question shows as a card with its two answers', q)
@@ -207,7 +248,7 @@ try {
             return {
               rows: rows.map((e) => (e.classList.contains('tool-group') ? `tools ${e.querySelector('.tool-summary span')?.textContent.replace(/ · .*/, '')}` : e.classList.contains('msg') ? `${e.classList.contains('user') ? 'user' : 'assistant'} ${e.querySelector('.msg-text')?.innerText.split('\n')[0]}` : e.className.split(' ')[0])),
               term: !!chat.querySelector('.term-reply, .chat-term-note'),
-              code: chat.querySelectorAll('pre.code').length,
+              code: chat.querySelectorAll('.msg.assistant pre.code').length,
               bold: chat.querySelectorAll('.msg.assistant strong').length,
               lists: chat.querySelectorAll('.msg.assistant .md-list').length,
               tables: chat.querySelectorAll('.msg.assistant table').length,
@@ -258,12 +299,13 @@ try {
   claudeLog(3)
   const a = await until(async () => { const t = await chat(ag.paneId); return t.messages?.filter((m) => m.role === 'user').length === 3 && t }, 15000, 200)
   const c = await until(async () => { const t = await chat(cl.paneId); return t.messages?.filter((m) => m.role === 'user').length === 3 && t }, 15000, 200)
-  const kinds = (t) => (t?.messages || []).map((m) => (m.role === 'tool' ? `tool ${same(m.tool)}` : m.role)).join(',')
-  ok(!!a && !!c && kinds(a) === kinds(c) && !a.terminal, 'the same long conversation reads as the same messages from both logs', { agy: kinds(a), claude: kinds(c) })
+  const kinds = (t) => (t?.messages || []).filter((m) => m.role !== 'event').map((m) => (m.role === 'tool' ? `tool ${same(m.tool)}` : m.role)).join(',')
+  ok(!!a && !!c && kinds(a) === kinds(c) && !a.terminal && a.messages.filter((m) => m.role === 'event').length === 1, 'the same long conversation reads as the same messages from both logs (and Antigravity\'s line for the reply it threw away)', { agy: kinds(a), claude: kinds(c) })
 
   await look('long', [['claude', cl.paneId], ['agy', ag.paneId]], (where, s) => {
-    const strip = (r) => r.map((x) => x.replace(/^tools (\w+)$/, (_, n) => `tools ${same(n)}`).replace(/^tools (\d+ steps) · (.*)$/, (_, n, names) => `tools ${n} · ${names.split(', ').map(same).join(', ')}`))
-    ok(JSON.stringify(strip(s.agy.rows)) === JSON.stringify(strip(s.claude.rows)), `${where}: the same rows in the same order, its steps grouped as Claude's are`, { agy: s.agy.rows, claude: s.claude.rows })
+    const strip = (r) => r.filter((x) => x !== 'chat-summary').map((x) => x.replace(/^tools (\w+)$/, (_, n) => `tools ${same(n)}`).replace(/^tools (\d+ steps) · (.*)$/, (_, n, names) => `tools ${n} · ${names.split(', ').map(same).join(', ')}`))
+    ok(JSON.stringify(strip(s.agy.rows)) === JSON.stringify(strip(s.claude.rows)) && s.agy.rows.filter((x) => x === 'chat-summary').length === 1,
+      `${where}: the same rows in the same order, its steps grouped as Claude's are, and one line more: the reply it threw away`, { agy: s.agy.rows, claude: s.claude.rows })
     ok(!s.agy.term && s.agy.code === s.claude.code && s.agy.bold === s.claude.bold && s.agy.lists === s.claude.lists && s.agy.tables === s.claude.tables,
       `${where}: its replies formatted as Claude's are (code, bold, lists, a table), none from its terminal`, { agy: { ...s.agy, text: undefined }, claude: { ...s.claude, text: undefined } })
     ok(!/groups|USER_REQUEST|SYSTEM_MESSAGE|Thought for/.test(s.agy.text), `${where}: nothing of what it threw away, its wrappers or its thinking`, s.agy.text.slice(0, 400))

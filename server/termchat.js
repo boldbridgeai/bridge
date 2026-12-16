@@ -105,16 +105,17 @@ function echoEnd(lines, at, text) {
 // at its ends and more than one together gone.
 const REPLY_MARK = /^(\s*)[✦⏺●◆•](\s?)/
 // Antigravity CLI's own lines between its words, as its issues' captures show them (1471, 126,
-// 1257, 1539, 1805, 39; its docs' pictures, docs/cli/modes): its steps, each a row of their own
-// ("● Explored 2 files (a.js · b.js) (ctrl+o to expand)", "● Bash(npm test)", "○ Running (…)") with
-// what they printed right under them (its "<output +31 lines>", "⎿ Read 3 lines", a row it wrapped)
-// down to the next blank line; its thinking, "▸ Thought for 6s, 212 tokens" with its title under it
-// ("○ Thought for 3s (…)" is a row); "… 3 more actions (…) …"; its "2/5 steps" checklist, its
-// "1 artifact · /artifact to review", its tips ("└ Tip: …") and a source it cites ("▸ example.com ·
-// https://…"). Its replies have no mark of their own: indented, after a blank line.
-const AGY_STEP = /^\s*[●○◉]\s/
-const AGY_THOUGHT = /^\s*[▸▾]?\s*Thought for \d/
-const AGY_NOISE = /^\s*(?:⎿|∴\s*Thinking|\d+\/\d+ steps\b|…\s*\d+ more actions?\b|└\s*Tip:|\d+ artifacts? · \/artifact\b|▸\s+\S+\.\S+ · https?:\/\/)|\(ctrl\+o to expand\)\s*$/i
+// 1257, 1539, 1805, 39; its docs' pictures, docs/cli/modes), each at the start of its line (its
+// replies are indented, so nothing the model writes can pass for one): its steps, a row of their own
+// in its own shapes ("● Bash(npm test)", "● github/search_issues(…)", "● Explored 2 files (…)",
+// "○ Running (…)", "● Requested Permission: …"), with what they printed right under them ("<output
+// +31 lines>", "⎿ Read 3 lines", a row it wrapped) down to the next blank line; its thinking,
+// "▸ Thought for 6s, 212 tokens" with its title indented under it ("○ Thought for 3s (…)" is a row);
+// "… 3 more actions (…) …"; its "2/5 steps" checklist, its "1 artifact · /artifact to review", its
+// tips ("└ Tip: …") and a source it cites ("▸ example.com · https://…").
+const AGY_STEP = /^[●○◉] (?:[A-Z][A-Za-z]*\(|[\w.-]+\/[\w.-]+\(|(?:Explored|Ran|Called|Spawned|Edited|Created|Wrote|Read|Searched|Fetched|Listed|Updated|Deleted) \d+ |Requested Permission: |Thought for \d|Running \(|Wrote |Edit |Create )/
+const AGY_THOUGHT = /^[▸▾] Thought for \d[\dms. ]*s(?:, [\d.]+k? tokens)?\s*$|^Thought for \d+(?:\.\d+)?s\s*$/
+const AGY_NOISE = /^(?:∴ Thinking|\d+\/\d+ steps\s*$|… \d+ more actions? \(.*\) …\s*$|└ Tip: |\d+ artifacts? · \/artifact to review\s*$|▸ [\w.-]+\.\w+ · https?:\/\/\S+\s*$)/
 function agySteps(lines) {
   const out = []
   let inStep = false // under a step row, until a blank line
@@ -124,7 +125,7 @@ function agySteps(lines) {
     if (AGY_THOUGHT.test(l)) { inStep = false; title = true; continue }
     if (!l.trim()) { inStep = false; title = false; out.push(l); continue }
     if (inStep) continue
-    if (title) { title = false; if (/^\s+\S/.test(l)) continue }
+    if (title) { title = false; if (/^ {2}\S/.test(l)) continue }
     if (AGY_NOISE.test(l)) continue
     out.push(l)
   }
