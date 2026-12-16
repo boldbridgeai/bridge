@@ -335,7 +335,9 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     }
     st.flush = () => {
       if (st.config) { const f = st.config; st.config = null; send(f) }
-      if (st.held) { const f = st.held; st.held = null; if (f.epoch < st.okFrom) st.skipping = true; else if (st.inflight < 2) send(f); else st.latest = f }
+      // (A JPEG picture from before the filter is just dropped: each one stands alone, so there's no
+      // key frame to wait for, and nothing is asked again.)
+      if (st.held) { const f = st.held; st.held = null; if (f.epoch >= st.okFrom) { if (st.inflight < 2) send(f); else st.latest = f } }
       if (st.skipping) wantKey()
     }
     const stale = (e) => st.cleared && e < st.okFrom
