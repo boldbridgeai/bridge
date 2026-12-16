@@ -184,6 +184,8 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
   async function approve({ machine = null, id, who = null, hand = null }, by, h = []) {
     if (!machine) return { ok: remote().approveCountdown(String(id), by, { who, hand }) }
     if (!linked().some((m) => m.id === machine)) throw Object.assign(new Error('That computer isn\'t linked to this one any more'), { status: 404 })
+    // (Through this computer to another: only with that screen open in Remote Screen here, its proof sent.)
+    if (!hand) throw Object.assign(new Error('Open that computer\'s screen in Remote Screen first, then approve it there.'), { status: 403, code: 'password' })
     return machines.callOn(machine, 'POST', '/api/remote/countdown-approve', { id: String(id), ...(hand ? { hand } : {}) }, 12000, h)
   }
   // Block This Device on a session that came through another of your computers (hop: that one, as a

@@ -273,6 +273,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   let secureOn = false // macOS's Secure Input on (a password field): the watch hears no keys, so agents wait
   let refusedAt = 0 // the helper last refused an agent's text or ⌘V there
   let stopKeyOk = null // the app's Stop key: registered (true), held by another app (false), not tried yet
+  let overlayHidden = true // the app's companion and badge are left out of the screen's pictures (false: the helper couldn't)
   // Whether the input helper sees someone here (remoteinput.js onWatch): true, false (its watch
   // didn't start), 'pointer' (X11: only where the pointer is), null (not said yet).
   let watching = null
@@ -1342,6 +1343,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
         pausedUntil = Date.now() + PAUSE_MS
         // (Esc twice within a second, from the keyboard here: every agent's use of this screen ends.)
         if (j?.esc) { escAt = escAt.filter((t) => localAt - t <= 1000); escAt.push(localAt); if (escAt.length >= 2 && agents().length) { escAt = []; stopAgents(`Esc Esc at ${thisName()}`) } }
+        // (An agent's drag under way: called off, back where its button went down, never dropped
+        // where the pointer is now.)
+        for (const a of agents()) if (a.pressAt && sink && a.source?.bounds) { try { sink.send({ t: 'move', x: a.pressAt.x, y: a.pressAt.y }, a.source.bounds, { agent: true }); sink.send({ t: 'up', b: a.pressAt.b, x: a.pressAt.x, y: a.pressAt.y }, a.source.bounds, { agent: true }) } catch { /* gone */ } a.pressAt = null }
         const let_ = sink?.releaseAll() || 0
         // (What an agent held, let go of now, finishes a press of its own: their next touch is what
         // counts as them for widen. And the screen may have changed under them: it looks again.)
@@ -1456,6 +1460,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     try { if (s.viewer && s.viewer.readyState <= 1) s.viewer.close(1000, why) } catch { /* closed */ }
     if (s.provider === 'capture') tell(capture?.ws, { t: 'stop', session: s.id })
     if (s.provider === 'desktop') toDesktop({ t: 'page-stop', session: s.id })
+    // (An agent's drag under way as it ends, stops, or Esc twice: called off, back where the button went
+    // down and let go there, never dropped wherever the pointer is.)
+    if (s.kind === 'agent' && s.may && s.pressAt && sink) { try { sink.send({ t: 'move', x: s.pressAt.x, y: s.pressAt.y }, s.source.bounds, { agent: true }); sink.send({ t: 'up', b: s.pressAt.b, x: s.pressAt.x, y: s.pressAt.y }, s.source.bounds, { agent: true }) } catch { /* gone */ } s.pressAt = null }
     if ((s.kind === 'screen' || s.kind === 'agent') && s.may) sink?.releaseAll(s.source.bounds)
     if (s.kind === 'agent') { s.may = false; agentAt = Date.now(); if (s.countdown) { const c = s.countdown; s.countdown = null; c.done(false) } toCompanion() }
     stopSinkIfIdle()
@@ -2030,9 +2037,13 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // its shape kept. It goes to the agent and nowhere else: never kept here, nor in a log. From then on
   // what it presses is at the pixels of this still (s.last). { type, data (base64), w, h, screen: {
   // name, n }, screens: [their names] }, or throws why (with a code).
+  // (The app couldn't leave its companion and badge out of the screen's pictures: none for an agent,
+  // saying why, rather than ones it could read them in.)
+  const overlayErr = () => coded('overlay', `Bridge AI couldn't keep its own bar and drawings out of ${thisName()}'s screen pictures, so it shows the agent none until it can. Reopen Bridge AI there.`)
   async function agentStill(id, { screen = null, region = null } = {}) {
     const s = liveAgent(id)
     if (agentLocked()) throw lockErr()
+    if (!overlayHidden) throw overlayErr()
     if (!FAKE || capture) {
       try { await needCapture() } catch (e) { throw coded(e.code || 'noCapture', e.message) }
       const sc = screenStatus()
@@ -2140,6 +2151,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
         if (!ev || !sink) continue
         if (ev.t === 'text' || ev.t === 'key') typed = true
         sink.send(ev, s.source.bounds, { agent: true })
+        if (ev.t === 'down') s.pressAt = { x: ev.x, y: ev.y, b: ev.b }
+        else if (ev.t === 'up') s.pressAt = null
         if (ev.x != null) pointerAt(s, ev)
         agentAt = Date.now()
         n++
@@ -2165,6 +2178,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   async function agentLook(id, { region = null, side = 48 } = {}) {
     const s = liveAgent(id)
     if (agentLocked()) throw lockErr()
+    if (!overlayHidden) throw overlayErr()
     const l = s.last
     if (!l) throw coded('noShot', 'Take a screenshot first.')
     const n = Math.max(8, Math.min(64, Math.round(side) || 48))
@@ -2289,8 +2303,14 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return true
   }
   function approveOf(s, by, { who = null, here = false, hand = null } = {}) {
+    // (Where only the pointer is seen, X11, someone's own keyboard can't be told from an agent's:
+    // the window's Approve stays refused, and says so.)
+    if (here && watching === 'pointer') throw Object.assign(new Error(`On ${thisName()} Bridge AI can't tell your own mouse and keyboard from an agent's (Linux with X11), so Approve isn't taken from its window. Approve it on your phone instead.`), { status: 403, code: 'pointer' })
     if (here) widen()
-    else {
+    else if (who?.dev?.kind === 'computer' || who?.forId) {
+      // (Through another of your computers: only with a session of its own that controls this screen.)
+      if (!agentMay(who, { hand })) throw Object.assign(new Error(`Through another computer, a step is approved only with ${thisName()}'s screen open in Remote Screen there.`), { status: 403, code: 'password' })
+    } else {
       const mine = !!who?.dev && !!s.key && asking(who).key === s.key && !agentStillMay(s.from)
       if (!mine && !agentMay(who, { hand })) throw Object.assign(new Error(`Only someone at ${thisName()}, the device that gave this agent the screen, or one controlling it in Remote Screen approves this.`), { status: 403, code: 'password' })
     }
@@ -2315,6 +2335,16 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return p && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height ? `That point is under Bridge AI's own bar with Stop (at the top of the screen, not in your screenshot). Scroll, or move the window, instead.` : null
   }
   const agentCovered = (id, at) => coveredWhy(sessions.get(id), at)
+  // The focused control (Accessibility, through the input helper): what it is, what it holds and its
+  // cursor, the app in front. For typing's checks (screenexec.js).
+  async function agentFocus(id) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may) return null
+    startSink()
+    return sink?.focus ? sink.focus().catch(() => null) : null
+  }
+  // The app's word on its companion and badge being left out of the screen's pictures.
+  const setOverlayHidden = (ok) => { const was = overlayHidden; overlayHidden = ok !== false; if (was !== overlayHidden) { note(null, overlayHidden ? 'The companion is left out of the screen\'s pictures again' : 'The companion couldn\'t be left out of the screen\'s pictures: agents are shown none'); onChange() } return true }
   // The control at a point of the agent's latest still (Accessibility, through the input helper): its
   // title and role, or null. It names a step and can raise its risk (screenexec.js).
   async function agentAxAt(id, at) {
@@ -2497,7 +2527,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return { ok: true }
   }
 
-  return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
+  return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, agentFocus, setOverlayHidden, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
     agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
 }

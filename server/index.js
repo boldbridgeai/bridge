@@ -5955,6 +5955,9 @@ app.post('/api/remote/countdown-approve', wrap((req) => {
   return { ok: remote.approveCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req), { who, here, hand }) }
 }))
 // The app's Stop key: registered, or held by another app (said where it's advertised).
+// The app: whether its companion and badge are left out of the screen's pictures (agents are shown
+// none while they aren't).
+app.post('/api/remote/overlay-hidden', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setOverlayHidden(req.body?.ok) }) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/stop-key', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setStopKey(req.body?.ok) }) } catch (e) { sayErr(res, e) } })
 // The app here: where its badge is (an agent's click there is refused: it isn't in its screenshot),
 // and its Stop key (every agent's use of this screen ends).
