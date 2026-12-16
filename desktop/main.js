@@ -197,7 +197,9 @@ const bridgeScreen = screenHelper.create({
   // (None in this build is trouble only once something's been handed to it; a second copy never is;
   // nor macOS stopping it while you allow it (its Quit & Reopen): it's started again by itself. Nor
   // its stopping as the app closes: an update's installer stops the app and Bridge AI Screen together
-  // (install.sh), and the computer shutting down stops every app, often before the app hears.)
+  // (install.sh), and the computer shutting down stops every app, often before the app hears. So a
+  // stop is weighed a few seconds on (settleMs), once the app has heard it's closing, if it lives.)
+  settleMs: 4000,
   quiet: (why) => why === 'second' || (why === 'missing' && !anyHanded()) || (!!guide && ['stopped', 'crashed'].includes(why)) || (['stopped', 'crashed'].includes(why) && appClosing()),
   // Each start on record: who macOS counts as responsible for it (itself, once it's its own), how
   // it became so, and as what it runs (Diagnose Bridge AI Screen says the same, and more).
@@ -1059,10 +1061,13 @@ function onFixAsk(a) {
 // Screen (Allow Bridge AI Screen: one step that goes through each). Once Bridge AI Screen has been seen
 // holding one and able to use it (started again by itself when macOS gave it one after it started:
 // screenhelper.js status), it's handed for good, kept sealed (appstate.js, which no other program can
-// write): from then on Bridge AI's own is taken off (tccutil, by its own bundle id: no password, no
-// other app touched), whether Bridge AI Screen answers or not and whether Bridge AI's own could be read
-// or not, and the app's own is never used for it again; turned on for Bridge AI again while Bridge AI
-// Screen lacks it, it's left on and the card asks for Bridge AI Screen instead. Looked at every 15
+// write). From then on Bridge AI's own is taken off (tccutil, by its own bundle id: no password) only
+// at a look where Bridge AI Screen answers holding it and a new process of it (a probe) can use it:
+// never while it's starting, stopped, slow or without it, so what you turn on for Bridge AI stays on
+// until Bridge AI Screen can do it. Turned on for Bridge AI while Bridge AI Screen lacks it, it's left
+// on, Bridge AI's features use it meanwhile (ownUsable), and the card says calmly that agents could
+// use it too, with Allow Bridge AI Screen. A reset that takes it off Bridge AI Screen too (a probe
+// right after) is never made again here (tied, sealed), and said. Looked at every 15
 // seconds (posting and listening to keys, which only a program run as the app can say, each minute),
 // every two seconds while you're allowing one, as each server starts, and whenever you come back to a
 // window. owngrants.js has the steps; nothing is ever turned on. Each change is said (a notification,
@@ -1106,12 +1111,16 @@ const handedNow = ({ forRoute = false } = {}) => {
   const h = st.get('handed')
   return h && typeof h === 'object' ? { ...h } : {}
 }
-// What of Bridge AI's own its features may use meanwhile: what macOS says it has, never one handed.
+// What of Bridge AI's own its features may use meanwhile: what macOS says it has, for one not handed
+// yet, or one handed that's on for Bridge AI while Bridge AI Screen answered without it at the last
+// look (instead: what you turned on keeps working; agents could use it anyway). Never one Bridge AI
+// Screen holds, nor one while it can't be reached.
 function ownUsable() {
   const v = ownSaid.v || {}
   const h = handedNow({ forRoute: true })
+  const instead = handover.helperDown ? [] : handover.instead || []
   const out = {}
-  for (const [g, kinds] of Object.entries(GROUP_KINDS)) for (const k of kinds) out[k] = h !== 'all' && !h[g] && v[k] === true
+  for (const [g, kinds] of Object.entries(GROUP_KINDS)) for (const k of kinds) out[k] = ((h !== 'all' && !h[g]) || instead.includes(g)) && v[k] === true
   return out
 }
 // Control from your devices, when it was on before the app kept it itself: asked once
@@ -1164,7 +1173,7 @@ ipc.handle('bridge:control-asked', (e) => (fromApp(e) ? appState()?.get('control
 ipc.handle('bridge:control-answer', (e, on) => { if (!fromApp(e) || typeof on !== 'boolean') return false; answerControl(on, 'in the app'); return true })
 let ownLooking = false
 let ownFullAt = 0
-let handover = { pending: [], managed: [], lost: [], instead: [], taken: [], stale: [], helperDown: false, stuck: false, since: null, at: 0, guide: null }
+let handover = { pending: [], managed: [], lost: [], instead: [], taken: [], stale: [], tied: [], helperDown: false, stuck: false, since: null, at: 0, guide: null }
 const ownSeen = ownGrants.newSeen()
 // bridgekeys own-access, run as the app's own, checked by its process before it's told to answer
 // (owngrants.js ownAccess): what macOS lets Bridge AI post and listen to, or null (taken as maybe on).
@@ -1191,7 +1200,8 @@ function sayHandover(x) {
   n.show()
 }
 const tellHandover = () => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('bridge:screen-handover', handoverNow()) } catch { /* gone */ } } }
-const handoverNow = () => ({ ...handover, trouble: IS_MAC ? bridgeScreen.state().trouble : null, helper: IS_MAC ? bridgeScreen.state() : null })
+// (helperPath: where Bridge AI Screen is, for the card's + in System Settings when it isn't listed.)
+const handoverNow = () => ({ ...handover, trouble: IS_MAC ? bridgeScreen.state().trouble : null, helper: IS_MAC ? bridgeScreen.state() : null, helperPath: IS_MAC && BUNDLED ? SCREEN_APP : null })
 // Something other than the app stopped Bridge AI Screen, or it couldn't start: said, never passed
 // over (the card says it too, with what happened lately: Show Details). A notification for each cause
 // the first time, then at most once an hour for that cause.
@@ -1220,9 +1230,14 @@ async function keepOwnGrantsOff({ full = false } = {}) {
       id: bundleId(),
       own: (o) => ownNow(o || {}),
       helper: () => bridgeScreen.status({ fresh: true }),
+      // (A new process of Bridge AI Screen's: before a reset, this look's; right after one, a new one.)
+      probe: ({ again = false } = {}) => bridgeScreen.probe({ maxAge: again ? 0 : 3000 }),
       tccutil: (args) => new Promise((resolve) => execFile('/usr/bin/tccutil', args, { timeout: 10000 }, (err) => resolve(!err))),
       handed: handedNow,
       hand: (g) => { const h = handedNow(); if (h !== 'all' && !h[g]) st?.set('handed', { ...h, [g]: Date.now() }) },
+      // (Where a reset of Bridge AI's own reached Bridge AI Screen too: never reset again, sealed.)
+      tied: () => { const t = st && !st.damaged ? st.get('tied') : null; return t && typeof t === 'object' ? t : {} },
+      tie: (g) => { if (!st || st.damaged) return; const t = st.get('tied'); st.set('tied', { ...(t && typeof t === 'object' ? t : {}), [g]: Date.now() }) },
       managed: managedMac,
       seen: ownSeen,
     })
@@ -1230,13 +1245,15 @@ async function keepOwnGrantsOff({ full = false } = {}) {
     let since = st?.get('pendingSince') || null
     if (r.pending.length && !since) { since = Date.now(); st?.set('pendingSince', since) } else if (!r.pending.length && since) { since = null; st?.set('pendingSince', undefined) }
     const stuck = !!since && Date.now() - since > 24 * 60 * 60_000
-    const was = JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.helperDown, handover.stuck, handover.guide])
-    handover = { ...handover, pending: r.pending, managed: r.managed, lost: r.lost, instead: r.instead, taken: r.taken, stale: r.stale, helperDown: r.helperDown, stuck, since, at: Date.now() }
+    const was = JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.tied, handover.helperDown, handover.stuck, handover.guide])
+    // (Bridge AI Screen not answering this look: what it lacked at the last look that answered is kept.)
+    const kept = r.helperDown ? { lost: handover.lost, instead: handover.instead, taken: handover.taken, tied: handover.tied } : { lost: r.lost, instead: r.instead, taken: r.taken, tied: r.tied }
+    handover = { ...handover, pending: r.pending, managed: r.managed, ...kept, stale: r.stale, helperDown: r.helperDown, stuck, since, at: Date.now() }
     guideOn(r)
     for (const x of r.said) sayHandover(x)
     if (stuck && !ownSeen.stuck) { ownSeen.stuck = true; sayHandover({ title: 'Finish setting up Bridge AI Screen', body: 'Turn on Bridge AI Screen so meeting slide capture, speaker names, dictation paste and Remote Screen keep running through it.', log: `The hand-over to Bridge AI Screen has waited since ${new Date(since).toISOString()} (${r.pending.join(', ')}).` }) }
     if (r.said.some((x) => x.kind === 'managed')) st?.set('managedSaid', [...ownSeen.managed])
-    if (was !== JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.helperDown, handover.stuck, handover.guide])) tellHandover()
+    if (was !== JSON.stringify([handover.pending, handover.managed, handover.lost, handover.instead, handover.taken, handover.stale, handover.tied, handover.helperDown, handover.stuck, handover.guide])) tellHandover()
   } catch (e) { desktopLog(`Couldn't look at what Bridge AI itself is allowed: ${e.message}`) } finally { ownLooking = false }
 }
 // The card's: what's still Bridge AI's (pending), what a profile keeps on it (managed), what Bridge AI
@@ -1266,7 +1283,8 @@ async function askFor(kind) {
 // The step on: the first of the ones asked for that's still to be turned on for Bridge AI Screen.
 function guideOn(r) {
   if (!guide) return
-  const left = guide.kinds.filter((k) => r.pending.includes(k) || r.lost.includes(k) || r.instead.includes(k))
+  // (As the card has it: while Bridge AI Screen starts again, what it lacked at the last look it answered.)
+  const left = guide.kinds.filter((k) => [...(handover.pending || []), ...(handover.lost || []), ...(handover.instead || [])].includes(k))
   if (!left.length || Date.now() - guide.since > GUIDE_MS) { clearInterval(guide.timer); guide = null; handover = { ...handover, guide: null }; return }
   if (left[0] !== guide.at) { guide.at = left[0]; askFor(guide.at) }
   handover = { ...handover, guide: { at: guide.at, left } }
@@ -1317,7 +1335,7 @@ ipc.handle('bridge:screen-diagnose', async (e) => (fromApp(e) && IS_MAC ? diagno
 let managedIs = null
 function managedMac() {
   if (managedIs) return managedIs
-  managedIs = new Promise((resolve) => execFile('/usr/bin/profiles', ['status', '-type', 'enrollment'], { timeout: 10000 }, (err, out) => resolve(!err && /MDM enrollment:\s*Yes/i.test(String(out)))))
+  managedIs = new Promise((resolve) => execFile('/usr/bin/profiles', ['status', '-type', 'enrollment'], { timeout: 10000 }, (err, out) => resolve(!err && ownGrants.enrolled(out))))
   return managedIs
 }
 // Try again, from the card when something stopped Bridge AI Screen.
@@ -1682,8 +1700,13 @@ const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true 
 const macMode = macModeDesk.create({
   app, globalShortcut,
   openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
-  // (The Computer Use box only: nothing starts until you say what to do in it.)
-  openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot'))`, true).catch(() => {}) },
+  // The Computer Use Key (macmode.js): tapped, the box to type in; held, the box listening for the
+  // task (src/components/ScreenPilot.jsx takeKey), which starts as it's let go. It's heard as
+  // dictation's key is (bridgekeys' hotkey: no permission), once the app's copy is as built (rootOk).
+  openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) },
+  pilotDown: (at) => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at: ${Number(at) || 0} } }))`, true, true).catch(() => {}) },
+  pilotUp: (at) => { tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0} } }))`, false).catch(() => {}) },
+  listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })
 

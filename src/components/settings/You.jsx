@@ -222,7 +222,9 @@ function QuickActions({ quick, onSaid }) {
 
 // A key as macOS writes it: ⌃⌥T.
 const KEY_MARKS = { Control: '⌃', Alt: '⌥', Shift: '⇧', Command: '⌘' }
-const keyLabel = (k) => String(k || '').split('+').map((p) => KEY_MARKS[p] || p).join('')
+// (Its modifiers in macOS's own order, ⌃⌥⇧⌘, whichever order the key names them in.)
+const KEY_ORDER = ['Control', 'Alt', 'Shift', 'Command']
+const keyLabel = (k) => { const p = String(k || '').split('+'); return [...p.slice(0, -1).sort((a, b) => KEY_ORDER.indexOf(a) - KEY_ORDER.indexOf(b)), p[p.length - 1]].map((x) => KEY_MARKS[x] || x).join('') }
 
 function ToolsKey({ app, onSaid }) {
   const [busy, err, ask] = useAsk(onSaid)
@@ -244,21 +246,26 @@ function ToolsKey({ app, onSaid }) {
   )
 }
 
-// The Computer Use key: the Computer Use box from any app (on unless turned off; desktop/macmode.js).
+// The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless another is picked, or Off): from any app,
+// held, you say the task and it starts as you let go; tapped, the Computer Use box. Held by another
+// app, or the same as your dictation key or Ask From Any App's, said, to pick another.
+const CLASH = { dictation: tx('Your dictation key is {key} too: pick another for one of them.'), ask: tx("Ask From Any App's key is {key} too: pick another for one of them.") }
 function PilotKey({ app, onSaid }) {
   const [busy, err, ask] = useAsk(onSaid)
   const said = app.said
-  const held = said && said.pilotKey === app.pilotKey && app.pilotKey && said.pilotKeyOk === false
+  const clash = app.pilotKey && CLASH[app.pilotClash] ? app.pilotClash : null
+  const held = !clash && said && said.pilotKey === app.pilotKey && app.pilotKey && said.pilotKeyOk === false
   return (
     <section className="st-sec st-mac" data-setting="pilot-key">
-      <Line label={t('Computer Use Key')} hint={t('The Computer Use box from any app. It only opens the box: nothing starts until you say what to do.')}>
+      <Line label={t('Computer Use Key')} hint={t('Hold it in any app and say what to do on the screen; tap it for the Computer Use box.')}>
         <div className="seg ap-seg" role="radiogroup" aria-label={t('Computer Use Key')}>
           {[null, ...app.pilotKeys].map((k) => (
             <button key={k || 'off'} type="button" role="radio" aria-checked={app.pilotKey === k} className={app.pilotKey === k ? 'on' : ''} disabled={busy} onClick={() => ask('/mac/keys', { pilotKey: k })}>{k ? keyLabel(k) : t('Off')}</button>
           ))}
         </div>
       </Line>
-      {app.pilotKey && !held && <p className="st-mac-line muted small">{app.stopKeyOk === false ? t('While it works, Esc twice stops it from any app (another app has ⌃⌥⌘.).') : t('While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
+      {app.pilotKey && !held && !clash && <p className="st-mac-line muted small">{app.stopKeyOk === false ? t('Like dictation: held, it listens until you let go, then starts. While it works, Esc twice stops it from any app (another app has ⌃⌥⌘.).') : t('Like dictation: held, it listens until you let go, then starts. While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
+      {clash && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t(CLASH[clash], { key: keyLabel(app.pilotKey) })}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.pilotKey) })}</p>}
       {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
     </section>

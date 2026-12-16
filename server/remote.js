@@ -363,8 +363,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // Screen Recording (System Settings, opened here for someone at this computer), Reopen Bridge AI here.
   const canOpen = () => !!conf.password && !conf.quit && typeof openApp === 'function' && !!openApp(false)
   const permissionWhy = () => `macOS doesn't let Bridge AI record the screen on ${thisName()}. On ${thisName()}, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.`
-  function screenStatus() {
-    if (!trialOn()) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.` }
+  // local: for an agent at this computer's own screen, given it from this computer's own window (Computer
+  // Use's box, or @screen typed here), which needs no Remote Screen and Preview: that's for your other
+  // devices only.
+  function screenStatus({ local = false } = {}) {
+    if (!trialOn() && !local) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.` }
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { can: false, code: 'noDisplay', why: `${thisName()} has no screen to show (Bridge AI runs there without a desktop, as on a server or in Docker).` }
     const permission = capture?.permission || null
     if (permission === 'denied' || permission === 'restricted') return { can: false, code: 'screenPermission', permission, why: permissionWhy(), ...(permission === 'denied' && os === 'mac' && desktopOpen() ? { fix: 'allow' } : {}) }
@@ -1907,7 +1910,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }
     const st = look ? { can: true, allowed: true } : await input.status()
     if (!st.can) return { code: 'input', why: st.why, never: st.via !== 'xdotool' && !st.later }
-    if (!trialOn()) return { code: 'trial', why: here ? 'Remote Screen and Preview is off here. Turn it on to let an agent use this screen.' : `Remote Screen and Preview is off on ${name}. It's turned on at ${name} itself, in ${placeEn('remote-screen-on')}.`, ...(here ? { fix: 'turn-on' } : {}) }
+    // (From this computer's own window, a person here: no Remote Screen and Preview needed. From one
+    // of your devices it is, with control and its password, below and in agentReady.)
+    if (!here && !trialOn()) return { code: 'trial', why: `Remote Screen and Preview is off on ${name}. It's turned on at ${name} itself, in ${placeEn('remote-screen-on')}.` }
     if (here && heldForAgent()) return { code: 'agentScreen', why: `An agent is using this screen now: only someone at ${name} gives another one the screen (use its mouse or keyboard first), or stop that one.` }
     if (!here) {
       const s = asking(who)
@@ -1917,18 +1922,20 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       if (!controlOn()) return { code: 'control', why: controlOffWhy() }
     }
     if (os === 'mac' && !look && (st.allowed === false || sinkError === 'accessibility')) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
-    const sc = screenStatus()
+    const sc = screenStatus({ local: here })
     if (sc.code === 'screenPermission') return { code: 'screenPermission', why: here ? 'macOS doesn\'t let Bridge AI Screen record this screen, so an agent couldn\'t see it. Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.' : permissionWhy(), ...(here ? { fix: 'screen' } : {}) }
     if (!sc.can) return { code: sc.code, why: sc.why }
     return null
   }
-  // Computer Use's first-run list (src/components/ScreenPilot.jsx), each thing this computer needs for
-  // it and whether it's so now, whatever else is missing: remote (Remote Screen and Preview on), and on
-  // a Mac Bridge AI Screen's screen (Screen Recording) and access (Accessibility), null while it isn't
-  // known (Bridge AI Screen not connected yet). fresh: macOS asked again now, as the list ticks each
-  // one by itself while you turn it on.
+  // Computer Use's setup (src/components/ComputerUseSetup.jsx: the box's first run and Settings ›
+  // Permissions), each thing this computer needs for it and whether it's so now, whatever else is
+  // missing: on a Mac Bridge AI Screen's screen (Screen Recording) and access (Accessibility), null
+  // while it isn't known (Bridge AI Screen not connected yet); and for your other devices only, remote
+  // (Remote Screen and Preview on) and control (Let my other devices control this computer, which
+  // needs the Remote Access Password). fresh: macOS asked again now, as the list ticks each one by
+  // itself while you turn it on.
   async function agentSetup({ fresh = false } = {}) {
-    const out = { remote: trialOn() }
+    const out = { remote: trialOn(), control: controlOn() && !!conf.password }
     if (os !== 'mac') return out
     const st = await input.status({ fresh })
     out.access = sinkError === 'accessibility' ? false : st.can && typeof st.allowed === 'boolean' ? st.allowed : null
@@ -2010,14 +2017,14 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // holds now, for a message held until the agent is free (screenuse.js deliver): null, or why not.
   const agentChangedWhy = () => `Remote Access changed on ${thisName()} since this was sent, so the agent wasn't given its screen. Give it again with @screen.`
   function agentStillMay(from) {
-    if (!trialOn()) return screenStatus().why
     if (from?.here) return null
+    if (!trialOn()) return screenStatus().why
     const s = asking(from.who)
     return !controlOn() || !mayGive(s) || lockedFor(s) || (from.pw ?? null) !== (conf.password?.at || null) || (conf.askFirst && !from.ask) ? agentChangedWhy() : null
   }
   // look: a session that only sees (Computer Use's Guide mode): nothing is pressed for it, ever.
   function agentBegin({ pane, name, task, from, look = false }) {
-    if (!trialOn()) throw coded('trial', screenStatus().why)
+    if (!trialOn() && !from?.here) throw coded('trial', screenStatus().why)
     let s
     if (from?.here) s = { by: { id: null, name: thisName(), kind: 'computer' }, for: null, forId: null, forKind: null, key: null, here: true, told: [] }
     else {
@@ -2073,7 +2080,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (overlayHidden === false) throw overlayErr()
     if (!FAKE || capture) {
       try { await needCapture() } catch (e) { throw coded(e.code || 'noCapture', e.message) }
-      const sc = screenStatus()
+      const sc = screenStatus({ local: !!s.here })
       if (!sc.can) throw coded(sc.code, sc.why)
     }
     // (The app up by now: what it says of its companion and badge, waited for a moment if not said yet.)
@@ -2587,7 +2594,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // let in to nothing meanwhile either.
   function trialChanged() {
     if (trialOn()) { sync(); for (const id of [...conf.fresh, ...conf.blocked]) if (devices().some((d) => d.id === id)) onBlocked(id); return }
-    for (const s of [...sessions.values()]) end(s, 'off', 'Remote Screen and Preview was turned off on this computer.')
+    // (An agent given this screen from its own window here carries on: that never needed it.)
+    for (const s of [...sessions.values()]) if (!(s.kind === 'agent' && s.here)) end(s, 'off', 'Remote Screen and Preview was turned off on this computer.')
     for (const s of [...opening]) endWaiting(s, 'off', 'Remote Screen and Preview was turned off on this computer.')
     for (const a of [...asks.values()]) a.done('deny')
     poke() // (a device waiting for this screen to be unlocked is told too)

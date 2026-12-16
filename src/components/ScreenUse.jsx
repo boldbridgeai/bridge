@@ -1,6 +1,7 @@
-// @screen, how an agent gets Computer Use (part of Remote Screen and Preview, off until turned on at
-// the computer; server/screenuse.js): an agent given the screen of the computer it runs on, for the
-// task in the message that gives it.
+// @screen, how an agent gets Computer Use (server/screenuse.js): an agent given the screen of the
+// computer it runs on, for the task in the message that gives it. From that computer's own window it
+// needs only Computer Use's setup there (ComputerUseSetup.jsx); from a phone or another computer, Remote
+// Screen and Preview on there too, control from your devices and its Remote Access Password.
 //   useScreenRow, screenItem, fixScreen  the message box's @ menu: the Computer Use row, where it can work
 //                 on that computer, saying what's needed first and doing that with one click
 //   useScreenGate  before a message with @screen goes from a phone or another computer: that
@@ -34,7 +35,7 @@ export function useScreenRow(pane, open) {
   const done = asked?.pane === pane ? asked : null
   return { st: open && done ? st : null, asked: open ? done : null, refresh: () => setN((x) => x + 1) }
 }
-const FIXES = { 'turn-on': tx('Turn On'), accessibility: tx('Allow'), screen: tx('Allow'), restart: tx('Start Again') }
+const FIXES = { 'turn-on': tx('Turn On'), accessibility: tx('Set Up'), screen: tx('Set Up'), restart: tx('Start Again') }
 // The row, Computer Use: picked when it's ready, @screen goes in (its badge, so it's plain that's how
 // an agent gets it); else what one click does (its badge), or what's needed where it's done (picked,
 // it's said in full).
@@ -72,6 +73,12 @@ export async function fixScreen(st, pane, { note, restarted }) {
   const fix = st?.need?.fix
   try {
     if (fix === 'turn-on') { await api('/settings', { method: 'PATCH', body: { remoteScreen: { on: true } } }); settingsChanged(); note(t('Remote Screen and Preview is on.')); return true }
+    // From the @ menu in this computer's own window: Computer Use's setup, the one place for all of it.
+    if ((fix === 'accessibility' || fix === 'screen') && pane && window.bridgeApp?.desktop) {
+      window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { setup: true } }))
+      note(t('Computer Use\'s setup is open: once it\'s all ticked, pick Computer Use again.'))
+      return false
+    }
     if (fix === 'accessibility') {
       if (!window.bridgeApp?.permission?.ask) { note(st.need.why); return false }
       await window.bridgeApp.permission.ask('accessibility').catch(() => null)

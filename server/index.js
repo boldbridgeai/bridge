@@ -237,6 +237,12 @@ if (appKeys().listen) Object.assign(cfg, appKeys().listen)
 // remoteTrialKept): this screen seen, and controlled once that's allowed too, from your other
 // devices, and an agent's Preview served to them (remote.js, devpreview.js, screentools.js).
 const remoteOn = () => cfg.remoteScreen?.on === true
+// Computer Use on this computer itself (computerUse.here): set the first time a person opens it in
+// Bridge AI's own window here (the box, its key, ⌘K, the @screen row: /api/screen-pilot/here), never at
+// install. It needs no Remote Screen and Preview (remote.js agentNeeds); agents started from then on
+// are given the screen tools (screentools.js), which do nothing until a person's @screen gives one the
+// screen for a task.
+const computerUseHere = () => cfg.computerUse?.here === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
 agentsConfigure(cfg) // your own agents (customAgents), beside the built-in ones
 llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
@@ -267,7 +273,7 @@ pointers.useCli(agentNote.CLI)
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
 // from the settings themselves: agents are reopened before the rest of this file has run.)
-screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() })
+screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() || computerUseHere() })
 screenTools.resetKeys()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
@@ -4895,11 +4901,25 @@ let quickError = null
 // The Tools key and the menu bar only (desktop/macmode.js, whose TOOLS_KEYS these are): as set, and
 // what the app said came of them (macSaid: the key another app holds, said; null until it says).
 const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
-// The Computer Use key: the first unless another is picked, or 'off' (desktop/macmode.js PILOT_KEYS).
-const PILOT_KEYS = ['Control+Alt+Command+P', 'Shift+Alt+Command+P', 'Control+Shift+Command+P']
-const pilotKey = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
+// The Computer Use Key: the first unless another is picked, or 'off' (desktop/macmode.js PILOT_KEYS).
+// ⌥⇧Space, by dictation's ⌥Space: held, you say the task; tapped, the box. Each is one macOS and its
+// own apps leave free (⌃Space and ⌃⌥Space switch input sources, ⌘Space is Spotlight, ⌥⌘Space Finder's
+// search, ⌃⌘Space Emoji & Symbols), as Bridge AI's own are (⌥Space, ⌥⌘A, ⌘⇧J, the Tools keys, the
+// Stop key ⌃⌥⌘.). One that's your dictation key or Ask From Any App's too isn't taken (pilotClash):
+// Settings says so, to pick another.
+const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
+const keyParts = (k) => String(k || '').split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
+const pilotPicked = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
+function pilotClash() {
+  const k = keyParts(pilotPicked())
+  if (!k) return null
+  if (cfg.dictation?.on !== false && keyParts(cfg.dictation?.key || 'Alt+Space') === k) return 'dictation'
+  if (cfg.trials?.['ask-anywhere'] === true && [cfg.ask?.shortcut || 'Command+Shift+J', cfg.ask?.key].some((x) => x && keyParts(x) === k)) return 'ask'
+  return null
+}
+const pilotKey = () => (pilotClash() ? null : pilotPicked())
 let macSaid = null
-const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotKey(), pilotKeys: PILOT_KEYS, stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotPicked(), pilotKeys: PILOT_KEYS, pilotClash: pilotClash(), stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
 const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
@@ -5933,7 +5953,16 @@ app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.p
 app.get('/api/screen-pilot/models', wrap(async (req) => {
   const fresh = req.query.fresh === '1'
   const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
-  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup }
+  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKey() : null } : setup }
+}))
+// Computer Use opened in this computer's own window for the first time (src/components/ScreenPilot.jsx):
+// noted, so agents started from now on have the screen tools for @screen. From the app's window here
+// only, a person at it (not while an agent has the screen): never a program with the key, a device or
+// a browser tab, and never at install.
+app.post('/api/screen-pilot/here', wrap((req) => {
+  if (!windowkey.fromWindow(req, atThisComputer(req)) || remote.heldForAgent()) throw Object.assign(new Error(`Computer Use is set up in Bridge AI's own window on ${relay.thisName()}.`), { status: 403, code: 'window' })
+  if (!computerUseHere()) { afterChange(settings.patch({ computerUse: { here: true } })) }
+  return { ok: true }
 }))
 app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
 app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
@@ -5977,7 +6006,10 @@ app.post('/api/agents/:pane/screen-tools', wrap(async (req) => {
   const label = adapter(a.kind).label
   if (!screenTools.canHave(a.kind, a.access) || rt.name !== 'builtin') throw new Error(`${label} can't be given the screen tools.`)
   if (a.screenTools) return { paneId: a.paneId, already: true }
-  if (!remoteOn()) throw new Error(`Turn on Remote Screen and Preview first, in ${placeEn('remote-screen-on')}.`)
+  // (Asked for in this computer's own window, a person here: that's Computer Use opened here too.)
+  const fromHere = windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()
+  if (fromHere && !computerUseHere()) afterChange(settings.patch({ computerUse: { here: true } }))
+  if (!remoteOn() && !computerUseHere()) throw new Error(`Open Computer Use on ${relay.thisName()} first, or turn on Remote Screen and Preview there, in ${placeEn('remote-screen-on')}.`)
   if (!adapter(a.kind).resume || !a.sessionId) throw new Error(`${label} can be started again with them once it has a conversation to resume.`)
   if (a.status === 'working') throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
   if (a.status === 'blocked') throw new Error('The agent is waiting on you. Answer it first, then try again.')
@@ -6923,7 +6955,8 @@ const screenKept = (req, next) => {
 // On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
 // settings, as their own routes are (/api/mac/*). Turned off by anyone.
-const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden']]
+// (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -6952,7 +6985,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {

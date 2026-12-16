@@ -11,7 +11,8 @@
 // bridgecapture, which are inside this helper's own app, under its seal; and macOS's screencapture for
 // a part of the screen you drag out), as its own children, so macOS counts them as Bridge AI Screen's,
 // and passes what they read and write to the app over its stdin and stdout. Nothing else: it runs no
-// other program, opens no socket, and takes nothing from the command line but --probe (below).
+// other program, opens no socket, and takes nothing from the command line but --probe and --ask
+// (below).
 //
 // A probe (--probe, which this helper starts of itself when the app asks: probe, diag): this program
 // again, a new process that is its own responsible process, which says what macOS lets Bridge AI
@@ -19,6 +20,15 @@
 // turned on in System Settings after it started only once it's started again (it says so: Quit &
 // Reopen), so the running helper can say no while the switch is on; a new process says what's so.
 // The app then starts the helper again by itself (desktop/screenhelper.js status).
+//
+// Asking through LaunchServices (--ask <what>, which this helper starts of itself when the app asks:
+// ask): System Settings lists an app under Screen & System Audio Recording, Accessibility and Input
+// Monitoring by what LaunchServices knows of it, and this helper is started by the app, not by
+// LaunchServices. So for macOS's question it opens itself as an app (NSWorkspace, a new instance of
+// Bridge AI Screen.app, which registers it with LaunchServices), and that instance asks macOS once, as
+// Bridge AI Screen, and exits within seconds; it answers nobody and runs nothing. Only when that can't
+// be opened does the running helper ask itself, as before. A test build with made-up answers never
+// opens anything (BRIDGESCREEN_TEST_LISTED says what it would have opened).
 //
 // Who it answers: only the Bridge AI app that started it, over the pipes it was started with.
 //   - It makes itself its own responsible process as it starts (macOS's
@@ -87,6 +97,9 @@ let MAX_CHILDREN = 32
 let MAX_LINE = 4 * 1024 * 1024
 let env = ProcessInfo.processInfo.environment
 let PROBE = CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--probe"
+let ASKS = ["screen", "accessibility", "listen", "post"]
+// --ask <what>: macOS's question for one of them, as Bridge AI Screen opened through LaunchServices.
+let ASK: String? = CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--ask" && ASKS.contains(CommandLine.arguments[2]) ? CommandLine.arguments[2] : nil
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -170,7 +183,7 @@ func respawn(exec inPlace: Bool, stage: String) -> pid_t? {
   defer { posix_spawn_file_actions_destroy(&acts) }
   for fd: Int32 in [0, 1, 2] { posix_spawn_file_actions_addinherit_np(&acts, fd) }
   let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
-  var argv = cStrings(PROBE ? [me, "--probe"] : [me])
+  var argv = cStrings(PROBE ? [me, "--probe"] : ASK.map { [me, "--ask", $0] } ?? [me])
   var envp = cStrings(env.filter { $0.key != "BRIDGESCREEN_STAGE" }.map { "\($0.key)=\($0.value)" } + ["BRIDGESCREEN_STAGE=\(stage)"])
   defer { for p in argv { free(p) }; for p in envp { free(p) } }
   var pid: pid_t = 0
@@ -651,6 +664,34 @@ func ask(_ what: String) -> Bool? {
   #if BRIDGESCREEN_ANY_PARENT
   if testStatus() != nil { return (status()[what] as? Bool) ?? false }
   #endif
+  return askHere(what)
+}
+// Opens Bridge AI Screen.app again through LaunchServices, a new instance of it that asks macOS (--ask)
+// and exits, so System Settings lists it by its name. True once LaunchServices opened it.
+func askListed(_ what: String) -> Bool {
+  #if BRIDGESCREEN_ANY_PARENT
+  if testStatus() != nil {
+    if let f = env["BRIDGESCREEN_TEST_LISTED"] { try? "\(Bundle.main.bundlePath)\n--ask \(what)\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    return true
+  }
+  #endif
+  let cfg = NSWorkspace.OpenConfiguration()
+  cfg.arguments = ["--ask", what]
+  cfg.createsNewApplicationInstance = true
+  cfg.activates = false
+  cfg.addsToRecentItems = false
+  cfg.promptsUserIfNeeded = false
+  let done = DispatchSemaphore(value: 0)
+  var opened = false
+  NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { app, err in
+    opened = app != nil && err == nil
+    if let err = err { queue.async { noteError("opening itself to ask macOS: \(err.localizedDescription)") } }
+    done.signal()
+  }
+  if done.wait(timeout: .now() + 5) == .timedOut { queue.async { noteError("opening itself to ask macOS: no answer from LaunchServices") }; return false }
+  return opened
+}
+func askHere(_ what: String) -> Bool? {
   switch what {
   case "screen": return askScreen()
   case "accessibility": return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
@@ -751,9 +792,21 @@ func handle(_ m: [String: Any]) {
   case "ask":
     let what = m["what"] as? String ?? ""
     guard ["screen", "accessibility", "listen", "post"].contains(what) else { return say(["t": "bad", "why": "ask what?"]) }
-    // Run off the serial queue so a ScreenCaptureKit wait never stalls status, probe or spawn.
+    // Run off the serial queue so a ScreenCaptureKit wait never stalls status, probe or spawn. Asked
+    // through LaunchServices first (askListed, so System Settings lists Bridge AI Screen), here only
+    // when that can't be opened; its answer is what this one may do now (the app's probe sees a switch
+    // turned on after).
     DispatchQueue.global().async {
-      let allowed = ask(what) ?? false
+      let allowed: Bool
+      if (status()[what] as? Bool) == true { allowed = true }
+      else if askListed(what) {
+        #if BRIDGESCREEN_ANY_PARENT
+        if testStatus() == nil { Thread.sleep(forTimeInterval: 1) }
+        #else
+        Thread.sleep(forTimeInterval: 1)
+        #endif
+        allowed = (status()[what] as? Bool) ?? false
+      } else { allowed = ask(what) ?? false }
       queue.async { say(["t": "asked", "what": what, "allowed": allowed]) }
     }
   case "spawn":
@@ -791,6 +844,19 @@ if PROBE {
   for (k, v) in identity(how) { o[k] = v }
   o["t"] = "probe"
   say(o)
+  exit(0)
+}
+// Opened through LaunchServices to ask macOS (askListed): asks once, as Bridge AI Screen, and goes. It
+// stays a few seconds so macOS's question is shown as this app's; it answers nobody and runs nothing.
+if let what = ASK {
+  #if BRIDGESCREEN_ANY_PARENT
+  if testStatus() != nil { say(["t": "asked", "what": what, "allowed": ask(what) ?? false]); exit(0) }
+  #endif
+  _ = NSApplication.shared
+  NSApp.setActivationPolicy(.accessory)
+  let allowed = ask(what) ?? false
+  say(["t": "asked", "what": what, "allowed": allowed])
+  if !allowed { RunLoop.main.run(until: Date().addingTimeInterval(8)) }
   exit(0)
 }
 guard let peer = answering() else { fail("parent", 2) }

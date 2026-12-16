@@ -50,6 +50,7 @@ import { mailDo } from './components/today.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { openComputerUse } from './components/remote/remote.js'
+import { heard as heardKey } from './computerUseKey.js'
 import { takeReturn } from './permissions.js'
 import { takeEarlyLink } from './earlyLink.js'
 import CloudHome from './components/CloudHome.jsx'
@@ -985,12 +986,16 @@ function App() {
     window.addEventListener('bridge-view-screen', on)
     return () => window.removeEventListener('bridge-view-screen', on)
   }, [])
-  // Computer Use's box (screenpilot.js): from the sidebar, ⌘K, Settings, or its key from any app
-  // (desktop/macmode.js). (A phone's opens beside its computer's screen: remote.js openComputerUse.)
+  // Computer Use's box (screenpilot.js): from the sidebar, ⌘K, Settings, the @screen row, or its key
+  // from any app (desktop/macmode.js: tapped, the box; held, the box listening for the task, kept in
+  // computerUseKey.js until the box takes it). (A phone's opens beside its computer's screen: remote.js
+  // openComputerUse.)
   useEffect(() => {
     const on = () => { setSettings(null); setPilotOpen(true) }
+    const key = (e) => { heardKey(e.detail); if (e.detail?.type === 'down') on() }
     window.addEventListener('bridge-open-screen-pilot', on)
-    return () => window.removeEventListener('bridge-open-screen-pilot', on)
+    window.addEventListener('bridge-computer-use-key', key)
+    return () => { window.removeEventListener('bridge-open-screen-pilot', on); window.removeEventListener('bridge-computer-use-key', key) }
   }, [])
   // Back from a restart to apply a permission: Settings where it was asked for, to see it's on (the
   // agent you had open comes back by itself).

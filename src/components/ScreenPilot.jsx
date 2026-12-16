@@ -6,20 +6,29 @@
 // Steer (typed, or said: Bridge AI's own dictation, on this computer, never typed into the screen),
 // Stop (Esc twice, or the Stop key, from any app), and Resume afterwards. Spoken replies are off
 // unless you turn them on (your system's own voice).
-//   ScreenPilot      the box: a window of its own here (the sidebar, ⌘K, its key), or beside Remote
-//                    Screen's view (a phone's More › Computer Use opens it there); the first time,
-//                    with what's missing listed above the task (Setup)
+//   ScreenPilot      the box: a window of its own here (the sidebar, ⌘K, its key, the @screen row), or
+//                    beside Remote Screen's view (a phone's More › Computer Use opens it there); the
+//                    first time, with what's missing listed above the task (ComputerUseSetup.jsx, the
+//                    same list as Settings › Permissions), and straight on into the task once it's all
+//                    ticked
+// The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless you pick another): tapped, this box to type
+// in; held, the box listening (Bridge AI's own dictation, on this computer) for the task, which starts
+// as it's let go, in the mode you last picked (Safe until you've picked one: it does it, waiting for
+// your Approve on each batch that clicks or types). Held while a task runs, what you say steers it.
+// With something still to set up, the list comes first, the words are kept, and it starts once all
+// of it is ticked.
 //   PilotOverlays    its pins and drawings over Remote Screen's picture
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { t, tx } from '../i18n/index.js'
 import { KillSwitch } from '../../shared/screenpilot.js'
-import { press, release, finish, cancel as cancelDictation, targetFromFocus, useDictation } from '../dictation/controller.js'
+import { press, release, finish, cancel as cancelDictation, targetFromFocus, useDictation, getState } from '../dictation/controller.js'
 import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
-import { desktopApp, useRecheck } from '../permissions.js'
-import { api, settingsChanged } from '../api.js'
+import { useRecheck } from '../permissions.js'
+import ComputerUseSetup, { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import { keyNow, keyTaken, onKey } from '../computerUseKey.js'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -30,6 +39,13 @@ const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting:
 const ACTIVE = new Set(['starting', 'thinking', 'acting', 'paused', 'confirm'])
 const STEP_ICON = { executed: 'check', planned: 'dot', failed: 'x', blocked: 'ban', rejected: 'x', skipped: 'minus', paused: 'pause', confirm: 'alert', acting: 'working', done: 'check' }
 const SPEAK_KEY = 'cc-pilot-speak'
+// The mode last picked here (the key's task starts in it; Safe until one is picked: Dry-run only plans).
+const MODE_KEY = 'cc-pilot-mode'
+const keptMode = () => { try { const m = localStorage.getItem(MODE_KEY); return MODES[m] ? m : null } catch { return null } }
+// A key as macOS writes it: ⌥⇧Space.
+const MARKS = { Control: '⌃', Alt: '⌥', Shift: '⇧', Command: '⌘' }
+const ORDER = ['Control', 'Alt', 'Shift', 'Command']
+export const keyMarks = (k) => { const parts = String(k || '').split('+'); const mods = parts.slice(0, -1).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)); return `${mods.map((p) => MARKS[p] || p).join('')}${parts[parts.length - 1] || ''}` }
 const secondsLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 1000))
 
 // hand: a Remote Screen session's proof (another computer's screen, seen here): every ask about a
@@ -66,83 +82,12 @@ export function PilotOverlays({ overlays = [], drawings = [] }) {
 }
 
 // ---------- the first run: what's missing, above the task ----------
-// Each thing Computer Use needs on the computer it works (server/remote.js agentSetup) and a model of
-// yours that can see pictures, with one line on why, one click that does it, and a tick that comes by
-// itself once it's done (asked again every few seconds while the list shows, and as you come back to
-// the window). Shown only in the box, the first times it's opened: nothing at install, nothing while it
-// works. Once all are ticked, gone for good on this device (READY_KEY); what goes missing after that
-// is said in the box's line instead (need), with its fix.
-//   here    this computer's own window: each is a click here (Remote Screen on, System Settings at
-//           Bridge AI Screen's pane, Settings at Model Providers); else it's done at that computer
-//   name    that computer's name
-//   mine    the models of yours that can see pictures
+// The list (ComputerUseSetup.jsx) shows only in the box, the first times it's opened: nothing at
+// install, nothing while it works. Once all are ticked, gone for good on this device (READY_KEY); what
+// goes missing after that is said in the box's line instead (need), with its fix. (Settings ›
+// Permissions shows the same list whenever you look.)
 export const READY_KEY = 'cc-computer-use-ready'
 export const setUpForGood = () => { try { return localStorage.getItem(READY_KEY) === '1' } catch { return false } }
-const PANES = { screen: tx('Screen & System Audio Recording'), access: tx('Accessibility') }
-export function setupItems(setup, mine) {
-  if (!setup) return []
-  const list = [{ id: 'remote', done: !!setup.remote }]
-  if ('screen' in setup) list.push({ id: 'screen', done: setup.screen === true })
-  if ('access' in setup) list.push({ id: 'access', done: setup.access === true })
-  list.push({ id: 'model', done: mine.length > 0 })
-  return list
-}
-function Setup({ items, here, name, mine, standalone, onChanged, onLeave }) {
-  const [busy, setBusy] = useState(null)
-  const [err, setErr] = useState(null)
-  const app = desktopApp()
-  const at = name || t('that computer')
-  const doIt = async (id, fn) => { setErr(null); setBusy(id); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(null); onChanged() } }
-  const turnOn = () => doIt('remote', async () => { await api('/settings', { method: 'PATCH', body: { remoteScreen: { on: true } } }); settingsChanged() })
-  // System Settings at Bridge AI Screen's own pane: macOS asked first where it hasn't been (so Bridge
-  // AI Screen is in its list), then that pane, whatever macOS's question did.
-  const allow = (id) => doIt(id, async () => {
-    const kind = id === 'access' ? 'accessibility' : 'screen'
-    const r = await app.permission.ask(kind).catch(() => null)
-    if (r !== 'opened') await app.permission.open(kind)
-  })
-  const providers = () => { onLeave?.(); window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } })) }
-  const seeing = mine.slice(0, 3).map((m) => m.label).join(', ') + (mine.length > 3 ? ` ${t('and {n} more', { n: mine.length - 3 })}` : '')
-  const row = (x) => {
-    let label = null
-    let why = null
-    let act = null
-    if (x.id === 'remote') {
-      label = t('Remote Screen and Preview')
-      why = t('Lets a model of yours see this screen and use it, only for a task you give it.')
-      if (!x.done) act = here ? <button type="button" className="btn small" disabled={busy === 'remote'} onClick={turnOn}>{t('Turn On')}</button>
-        : <span className="sp-setup-there">{t('Turned on at {name} itself, in {place}.', { name: at, place: where('remote-screen-on') })}</span>
-    } else if (x.id === 'screen' || x.id === 'access') {
-      label = x.id === 'screen' ? t('Screen Recording for Bridge AI Screen') : t('Accessibility for Bridge AI Screen')
-      why = x.id === 'screen' ? t('So it can see the screen. Bridge AI Screen is the helper inside Bridge AI that alone sees it, never your agents.') : t('So it can click and type. Bridge AI Screen alone does, never your agents.')
-      const place = t('System Settings › Privacy & Security › {pane}', { pane: t(PANES[x.id]) })
-      if (!x.done) act = here && app?.permission?.open ? <button type="button" className="btn small" disabled={busy === x.id} onClick={() => allow(x.id)}>{t('Open System Settings')}</button>
-        : <span className="sp-setup-there">{here ? t('Turn on Bridge AI Screen in {place}.', { place }) : t('Turned on at {name} itself: Bridge AI Screen, in {place}.', { name: at, place })}</span>
-    } else {
-      label = t('A model that can see pictures')
-      why = x.done ? t('Yours that can: {list}.', { list: seeing }) : t('It works from pictures of the screen, and none of your models can see them yet. Add one from Anthropic, OpenAI or Google, say, in {place}.', { place: where('providers') })
-      if (!x.done && standalone && here) act = <button type="button" className="btn small" onClick={providers}>{t('Add One')}</button>
-    }
-    return (
-      <li key={x.id} className={`sp-setup-item${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'}>
-        <span className="sp-tick" role="img" aria-label={x.done ? t('Done') : t('Not yet')}>{x.done && <Icon name="check" size={11} />}</span>
-        <div className="sp-setup-body">
-          <b>{label}</b>
-          {/* (Once done, only which models: the rest has nothing more to say.) */}
-          {(!x.done || x.id === 'model') && <span className="sp-setup-why">{why}</span>}
-          {act && <div className="sp-setup-act">{act}</div>}
-        </div>
-      </li>
-    )
-  }
-  return (
-    <section className="sp-setup" aria-label={t('Before the first task')}>
-      <p className="sp-setup-head">{t('Before the first task')}</p>
-      <ol className="sp-setup-list">{items.map(row)}</ol>
-      {err && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
-    </section>
-  )
-}
 
 // The mic beside a box: Bridge AI's dictation into it (a tap listens until you tap again or press
 // Enter). onWords: once it's done.
@@ -171,13 +116,18 @@ function Mic({ field, label, onWords, onListening }) {
 }
 
 export default function ScreenPilot({ base = '', name = '', screenId = null, hand = null, phone = false, standalone = false, onOverlaysChange = null, onClose }) {
-  const [mode, setMode] = useState('dry-run')
+  const [mode, setModeNow] = useState(() => keptMode() || 'dry-run')
+  const setMode = (m) => { setModeNow(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* this time */ } }
   const [models, setModels] = useState(null)
   const [need, setNeed] = useState(null)
   const [setup, setSetup] = useState(null) // what Computer Use needs on that computer: Setup
   const [ready, setReady] = useState(setUpForGood) // all of it was done once, here: no list
   const [justReady, setJustReady] = useState(false)
   const listedOnce = useRef(false) // the list showed in this box: its last tick says Ready
+  const carry = useRef(false) // a task said with the key while something was still to set up: it starts once all of it is ticked
+  const [kept, setKept] = useState(false) // ...said so under the box
+  const keyed = useRef(null) // the key's dictation, going now: 'task' or 'steer'
+  const opened = useRef(false) // Computer Use noted as opened here (server: agents get the screen tools)
   const [model, setModel] = useState('demo')
   const [prompt, setPrompt] = useState('')
   const [steerText, setSteerText] = useState('')
@@ -202,10 +152,14 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     setModels(list)
     setNeed(d?.here || null)
     setSetup(d?.setup || null)
+    // (The first time it's opened in this computer's own window: from now, agents get the screen tools.)
+    if (d?.setup?.where === 'here' && d.setup.opened === false && !opened.current) { opened.current = true; fetch(`${base}/api/screen-pilot/here`, { method: 'POST' }).catch(() => {}) }
     // (A model of yours over the demo, once there is one.)
     setModel((m) => (m === 'demo' && list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : m))
   }).catch(() => setModels([{ id: 'demo', label: 'Demo', via: 'demo' }]))
   useEffect(() => { load() }, [base]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (Opened here, its key tapped say: the cursor in the task box, to type.)
+  useEffect(() => { if (standalone) setTimeout(() => { if (!keyNow() && !document.activeElement?.closest?.('.sp-panel')) goalRef.current?.focus() }, 0) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Opened again while one works: back to it.
   useEffect(() => {
     let live = true
@@ -246,13 +200,18 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const toggleSpeak = () => setSpeak((v) => { try { localStorage.setItem(SPEAK_KEY, v ? '0' : '1') } catch { /* this time */ } if (v) try { speechSynthesis.cancel() } catch { /* none */ } return !v })
 
   const act = async (fn) => { setErr(null); try { const s = await fn(); if (s?.id) setSession(s) } catch (e) { setErr(e.message) } }
-  const start = (e) => {
+  // (said: the key's words, in the mode last picked, Safe until one is: Dry-run only plans.)
+  const start = (e, said = null) => {
     e?.preventDefault?.()
-    const goal = prompt.trim()
+    const goal = (said ?? prompt).trim()
     if (!goal || busy) return
     kill.current.reset()
+    carry.current = false
+    setKept(false)
     setBusy(true)
-    act(() => call(base, '/start', { method: 'POST', body: { prompt: goal, mode, model, ...(screenId ? { screen: screenId } : {}), ...(hand ? { hand } : {}) } })).finally(() => setBusy(false))
+    const m = said != null && mode === 'dry-run' && !keptMode() ? 'safe' : mode
+    if (m !== mode) setModeNow(m)
+    act(() => call(base, '/start', { method: 'POST', body: { prompt: goal, mode: m, model, ...(screenId ? { screen: screenId } : {}), ...(hand ? { hand } : {}) } })).finally(() => setBusy(false))
   }
   const steer = (e, said = null) => {
     e?.preventDefault?.()
@@ -274,17 +233,60 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   // The first-run list: until all of it is done once (then never again here; all done already, it
   // never shows), and not while it works, nor where it can't be used at all (the box's line says why
   // instead).
-  const items = setupItems(setup, mine)
+  const here = setup?.where === 'here'
+  const handover = useHandover(here)
+  const items = setupItems(setup, mine, handover.wrong)
   const missing = items.some((x) => !x.done)
-  const showSetup = !ready && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current)
+  // (Set up once, then Screen Recording or Accessibility gone: the list again, with what's missing.)
+  const again = ready && here && ['accessibility', 'screenPermission'].includes(need?.code)
+  const showSetup = (!ready || again) && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current)
   useEffect(() => {
-    if (ready || !models || !items.length || missing) return
+    if (ready || !models || !items.length || missing || !handover.known) return
     try { localStorage.setItem(READY_KEY, '1') } catch { /* asked again next time */ }
     setReady(true)
     setJustReady(listedOnce.current)
-  }, [ready, models, items.length, missing])
+    // All of it ticked: straight on into the task (one said with the key starts now).
+    const said = goalRef.current?.value?.trim()
+    if (carry.current && said) start(null, said)
+    else setTimeout(() => goalRef.current?.focus(), 0)
+  }, [ready, models, items.length, missing, handover.known]) // eslint-disable-line react-hooks/exhaustive-deps
   if (showSetup) listedOnce.current = true
-  useRecheck(() => load(true), 3000, showSetup && missing)
+  // (Looked at again every couple of seconds while the list waits on something, and whenever you come
+  // back to the window, so what changed meanwhile is said: Remote Screen and Preview turned off, say.)
+  useRecheck(() => load(true), showSetup && missing ? 2000 : 0, !active)
+
+  // ---------- the Computer Use Key, held ----------
+  // Held: Bridge AI's dictation into the task box (or, while one works, into Steer), from when it went
+  // down; let go, the words are in, and it starts (or steers). Still something to set up: kept, and
+  // started once that's done.
+  const d = useDictation((x) => x.phase)
+  const takeKey = () => {
+    const h = keyNow()
+    if (!h) return
+    if (!h.pressed) {
+      const field = active ? steerRef.current : goalRef.current
+      if (!field) return // (not drawn yet: taken once it is)
+      h.pressed = true
+      keyed.current = active ? 'steer' : 'task'
+      field.focus()
+      // (Nothing heard after all, the mic refused or voice not set up: said by dictation, and the key's
+      // hold forgotten here.)
+      Promise.resolve(press(targetFromFocus(), h.down)).finally(() => { if (getState().phase === 'idle' && keyed.current && !h.released) keyed.current = null })
+    }
+    if (h.up != null && !h.released) { h.released = true; release(h.up); keyTaken() }
+  }
+  useEffect(() => onKey(takeKey), [active]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { takeKey() }) // (each render: a press that came before the box was drawn)
+  useEffect(() => {
+    if (d !== 'idle' || !keyed.current) return
+    const was = keyed.current
+    keyed.current = null
+    if (was === 'steer') { const v = steerRef.current?.value?.trim(); if (v) steer(null, v); return }
+    const said = goalRef.current?.value?.trim()
+    if (!said) return
+    if (showSetup && missing) { carry.current = true; setKept(true); return }
+    start(null, said)
+  }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
   // (What the list says isn't said again in the line under it.)
   const listed = showSetup && ['trial', 'accessibility', 'screenPermission'].includes(need?.code)
   // Never startable from here (a browser tab, not the app; a device not a person's): not even the demo.
@@ -305,8 +307,9 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Computer Use')}><Icon name="x" size={14} /></button>}
       </div>
 
-      {showSetup && <Setup items={items} here={setup?.where === 'here'} name={name} mine={mine} standalone={standalone} onChanged={() => load(true)} onLeave={onClose} />}
+      {showSetup && <ComputerUseSetup items={items} here={here} name={name} mine={mine} place={handover.place} onChanged={() => load(true)} onLeave={onClose} />}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
+      {kept && showSetup && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts once everything above is ticked.')}</span></p>}
 
       {/* (While the list shows, the task box alone under it: the mode and model come after.) */}
       {!active && (!showSetup || needLine) && (
@@ -414,6 +417,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         ) : !session && (
           <div className="sp-empty">
             <p>{t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen. Try Dry-run first to see its plan.')}</p>
+            {here && setup?.key && <p className="sp-agents" data-key={setup.key}>{t('From any app: hold {key} and say it, or tap it for this box.', { key: keyMarks(setup.key) })}</p>}
             <p className="sp-agents">{t('An agent gets Computer Use too: @screen in its message.')}</p>
           </div>
         )}
