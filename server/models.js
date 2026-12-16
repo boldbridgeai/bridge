@@ -14,29 +14,30 @@
 // What you pick is kept per conversation in the data folder (models.json), so a restart, a
 // resume from Closed agents, or Continue on another account keeps it.
 import fs from 'node:fs'
-import { adapter, caps, modelsFor } from './agents.js'
+import { adapter, modelsFor } from './agents.js'
 import { modelOf, locate } from './transcripts.js'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
-import { promptSafe } from './promptsafe.js'
+import { promptSafe, readsBox } from './promptsafe.js'
 import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
 import { BUILTINS } from './commands.js'
 import { effortsFor, defaultEffort, agyParts, CODEX_MODELS, EFFORTS } from '../src/recommended.js'
 
 // How a running agent's model, reasoning level and speed change in place: its own /model, as its
-// docs and source give it. Each command goes in as a message does.
+// docs and source give it. Each command goes in as a message does, once the agent is free and at
+// its box (switchInPlace).
 //   claude  /model <name> and /effort <level> (code.claude.com/docs/en/commands): each also kept as
 //           your default for new sessions, as typed in its terminal (max for this session only).
 //   codex   /model <model> --reasoning=<level> --speed=<standard|fast>: for this session only; with
 //           no model, the one it's on (codex-rs/tui/src/slash_command_settings.rs,
-//           chatwidget/model_command.rs, 0.178). Taken while it works, for its next turn.
+//           chatwidget/model_command.rs, 0.178).
 //   agy     /model <id>, its ids carrying the level (gemini-4-neon-high), and /effort <level>: each
 //           kept as your default too (antigravity.google/docs/cli/reference, cli/commands/effort;
-//           its changelog, 1.1.22). Sent once it's free: its docs don't say it takes one mid-turn.
+//           its changelog, 1.1.22).
 const LIVE = {
   claude: { model: (m) => `/model ${m}`, effort: (l) => `/effort ${l}` },
   codex: { all: ({ model, effort, speed }) => ['/model', model, effort && `--reasoning=${effort}`, speed && `--speed=${speed}`].filter(Boolean).join(' ') },
-  agy: { model: (m) => `/model ${m}`, effort: (l) => `/effort ${l}`, waits: true },
+  agy: { model: (m) => `/model ${m}`, effort: (l) => `/effort ${l}` },
 }
 export const LEVELS = [...EFFORTS, 'ultra', 'persistent']
 const SPEEDS = ['standard', 'fast']
@@ -133,11 +134,49 @@ const screenLines = (ansi) => plain(ansi).split('\n').map((l) => l.trim()).filte
 const SAID = /(set model to\b.*|kept model as\b.*|set effort level to\b.*|main model:\s*\S+.*|model changed to\b.*|model already set to\b.*)$/i
 const REFUSED = /((?:reasoning level|speed|model) '[^']*' is unavailable\b.*|unexpected argument\b.*|session is still starting\b.*|model arguments are unavailable\b.*|invalid effort\b.*|effort isn't adjustable\b.*|unknown model\b.*|not a valid model\b.*)$/i
 const DONE = /^(set model to|main model:|set effort level to|model changed to|model already set to)/i
-// Codex's own list, opened instead (a version whose /model takes no name).
-const CODEX_PICKER = /Select (Model and Effort|Model|Reasoning Level for)\b/
+// Codex's own list, opened instead (a version whose /model takes no name): its title on a line of
+// its own, numbered rows under it, and its hint ("esc …") the last line of the screen, as its
+// selection views draw them (bottom_pane/list_selection_view.rs). Never a line of a reply.
+const CODEX_PICKER = /^\s*Select (Model and Effort|Model|Reasoning Level for .+)\s*$/
+const codexPicker = (all) => {
+  const tail = all.slice(-14)
+  const at = tail.findIndex((l) => CODEX_PICKER.test(l))
+  return at >= 0 && tail.slice(at + 1).some((l) => /^\s*(?:›\s*)?\d+\.\s+\S/.test(l)) && /\besc\b/i.test(tail[tail.length - 1] || '')
+}
 // Codex's footer: its model and level, and fast when it's on ("GPT-6.3-Astra high fast · Context 0%
 // used · ~/shop": chatwidget/status_surfaces.rs; model-with-reasoning, shown unless you changed it).
-const CODEX_FOOT = /^(.+?) (none|minimal|low|medium|high|xhigh|max|ultra|persistent|default)(?: (fast|priority|flex))?(?: · |$)/
+// Only ever the screen's last line, under its box: nothing the agent says is drawn there.
+const CODEX_FOOT = /^(.+?) (none|minimal|low|medium|high|xhigh|max|ultra|persistent|default)(?: (fast|priority|flex))?(?: · .*)?$/
+// What an agent prints about a switch from here, looked for only in the first seconds after it went
+// in and only in the lines it prints itself about it, never in a reply: Codex's error cells ("■
+// Reasoning level 'ultra' is unavailable for gpt-6-luna…", chatwidget/model_command.rs), naming what
+// was asked (its success is read from its log and footer); Claude Code's command output ("⎿  Set
+// effort level to high …"); Antigravity CLI's "Model already set to <id>" and "Invalid effort
+// "<level>" …" (its changelog 1.1.26; docs/cli/commands/effort). { said, ok } or null.
+const SCREEN_MS = 10000
+const q = (x) => String(x || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function screenSays(kind, s, fresh) {
+  for (const raw of [...fresh].reverse()) {
+    const l = raw.trim()
+    if (kind === 'codex') {
+      const m = /^■\s+(.+)$/.exec(l)
+      if (!m) continue
+      const named = (s.effort && new RegExp(`^Reasoning level '${q(s.effort)}' is unavailable\\b`).test(m[1])) || (s.speed && new RegExp(`^Speed '${q(s.speed)}' is unavailable\\b`).test(m[1]))
+        || (s.model && new RegExp(`^Model '${q(s.model)}' is unavailable\\b`).test(m[1])) || /^(Unexpected argument '|Session is still starting|Model arguments are unavailable)/.test(m[1])
+      if (named) return { said: m[1].slice(0, 200), ok: false }
+    } else if (kind === 'claude') {
+      const m = /^⎿\s+(Set (?:model|effort level) to .+)$/.exec(l)
+      if (m && (s.what === 'effort' ? new RegExp(`^Set effort level to ${q(s.effort)}\\b`, 'i').test(m[1]) : /^Set model to/i.test(m[1]))) return { said: m[1].slice(0, 200), ok: true }
+    } else if (kind === 'agy') {
+      if (s.model && l === `Model already set to ${s.model}`) return { said: l, ok: true }
+      if (s.effort && l.startsWith(`Invalid effort "${s.effort}"`)) return { said: l.slice(0, 200), ok: false }
+    } else {
+      const m = SAID.exec(l) || REFUSED.exec(l)
+      if (m && /^(main model:|set model to|kept model as)/i.test(l)) return { said: m[1].trim(), ok: /^(main model:|set model to)/i.test(l) }
+    }
+  }
+  return null
+}
 const codexSlug = (name) => {
   const n = String(name || '').trim()
   const hit = Object.entries(CODEX_MODELS).find(([id, [label]]) => id === n.toLowerCase() || label.toLowerCase() === n.toLowerCase())
@@ -148,10 +187,15 @@ const speedOf = (tier) => (tier == null ? null : /^(priority|fast)$/i.test(tier)
 // restart(a, { model }): the agent started again on that model, in its conversation and its tab's
 // place (index.js restartAgent: the effort it starts with is a.effort). autoOf(a): what a chat's
 // Auto starts with and falls back on (index.js chatAuto), for its menu to say.
-export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null }) {
+// How a pick goes in, as a message does (index.js): onPane(pane, fn), the one lock each agent's
+// typing goes through; holdFor(pane, agent, text), why it waits ('behind' messages still waiting for
+// it, 'working', or the moment after one went in), or null; typedLately(pane), you typed in its
+// terminal a moment ago; noteSent(pane), one went in now; hold(req, pane), the check typing that
+// answers something gets (inputHold: with someone at this computer while an agent has its screen).
+export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null, onPane = (id, fn) => fn(), holdFor = () => null, typedLately = () => false, noteSent = () => {}, hold = async () => {} }) {
   // A switch in progress or just finished, per pane: { model, effort, speed, at, state, said, queueId }.
   // state: queued (waiting for the agent to be free), sent, confirm (the agent asks you to
-  // confirm), done, failed, unconfirmed (no word back).
+  // confirm), done, failed, unconfirmed (no word back), replaced (another set in its terminal since).
   const switching = new Map()
   const ms = (iso) => (iso ? new Date(iso).getTime() || 0 : 0)
   const lines = async (paneId, n = 40) => { try { return screenLines(await rt.read(paneId, n)) } catch { return null } }
@@ -160,11 +204,9 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
   // of your own, or its screen covered).
   async function codexFoot(paneId) {
     const all = await lines(paneId, 30)
-    for (const l of (all || []).slice(-6).reverse()) {
-      const m = CODEX_FOOT.exec(l)
-      if (m && /\d/.test(m[1]) && m[1].split(' ').length <= 3 && !/^[›>❯/]/.test(m[1])) return { model: codexSlug(m[1]), effort: m[2] === 'default' ? null : m[2], speed: speedOf(m[3] || 'standard') }
-    }
-    return null
+    const l = all?.[all.length - 1] || ''
+    const m = CODEX_FOOT.exec(l)
+    return m && /\d/.test(m[1]) && m[1].split(' ').length <= 3 && !/^[›>❯/•■]/.test(m[1]) ? { model: codexSlug(m[1]), effort: m[2] === 'default' ? null : m[2], speed: speedOf(m[3] || 'standard') } : null
   }
 
   // How the switch went: Claude Code says it in its transcript, Codex in its log and on its screen,
@@ -173,7 +215,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     const t0 = Date.now()
     let idleSince = null
     const tick = async () => {
-      if (switching.get(paneId) !== s || ['done', 'failed', 'unconfirmed'].includes(s.state)) return
+      if (switching.get(paneId) !== s || ['done', 'failed', 'unconfirmed', 'replaced'].includes(s.state)) return
       const a = await findAgent(paneId).catch(() => null)
       if (!a) { switching.delete(paneId); return }
       const waiting = s.queueId && (queue.all()[paneId] || []).some((x) => x.id === s.queueId)
@@ -183,20 +225,31 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       try {
         const m = modelOf(a)
         if (a.kind === 'claude' && s.what === 'effort') {
-          if (m?.effort?.said && ms(m.effort.at) >= s.at - 2000) { said = m.effort.said; ok = m.effort.ok !== false }
+          if (m?.effort?.said && ms(m.effort.at) >= s.at && (m.effort.ok === false || m.effort.level === s.effort)) { said = m.effort.said; ok = m.effort.ok !== false }
+          // Another level set since in its terminal, after this one went in: what it's on is that
+          // one now (view), and this switch is over without a word of its own.
+          else if (m?.effort?.ok && ms(m.effort.at) >= s.at && s.state === 'sent') { s.state = 'replaced'; pushFleet(); return }
         } else if (a.kind === 'codex') {
           // Its log: the change it applied (written once its log is there).
           // (Only one written since it was sent, for what was asked: a change typed in its terminal
           // just before isn't taken for it.)
           if (m?.switched?.at && ms(m.switched.at) >= s.at && (!s.model || m.switched.model === s.model) && (!s.effort || (m.effort?.level === s.effort && ms(m.effort.at) >= s.at))) said = `Model changed to ${m.switched.model}${s.effort ? ` ${s.effort}` : ''}`
-        } else if (m?.set?.at && ms(m.set.at) >= s.at - 2000) { said = m.set.said; ok = m.set.ok }
+          // Changed again since, to something else (in its terminal): this switch is over.
+          else if (m?.switched?.at && ms(m.switched.at) >= s.at + 1500 && s.state === 'sent') { s.state = 'replaced'; pushFleet(); return }
+        } else if (m?.set?.at && ms(m.set.at) >= s.at && (!s.model || !m.set.arg || m.set.arg === s.model)) { said = m.set.said; ok = m.set.ok }
       } catch { /* no transcript yet */ }
-      if (!said && s.state !== 'queued') {
-        const fresh = (await lines(paneId, 40) || []).filter((l) => !before.has(l) && !/^[›>❯]?\s*\//.test(l))
-        const hit = [...fresh].reverse().map((l) => REFUSED.exec(l) || SAID.exec(l)).find(Boolean)
-        if (hit) said = hit[1].trim()
-        // A Codex whose /model takes no name opens its own list instead: closed, and said so.
-        else if (a.kind === 'codex' && fresh.some((l) => CODEX_PICKER.test(l))) {
+      // Codex's footer, its last line, showing what was asked.
+      if (!said && a.kind === 'codex' && s.state !== 'queued') {
+        const foot = await codexFoot(paneId)
+        if (foot && (!s.model || foot.model === s.model) && (!s.effort || foot.effort === s.effort) && (!s.speed || foot.speed === s.speed) && (s.model || s.effort || s.speed)) said = `Model changed to ${foot.model}${foot.effort ? ` ${foot.effort}` : ''}${s.speed ? ` ${foot.speed}` : ''}`
+      }
+      if (!said && s.state !== 'queued' && Date.now() - (s.sentAt || s.at) < SCREEN_MS) {
+        const all = await lines(paneId, 40) || []
+        const hit = screenSays(a.kind, s, all.filter((l) => !before.has(l)))
+        if (hit) ({ said, ok } = hit)
+        // A Codex whose /model takes no name opens its own list instead: closed (only while it isn't
+        // working, so the Esc can't stop a turn), and said so.
+        else if (a.kind === 'codex' && a.status !== 'working' && a.status !== 'blocked' && codexPicker(all)) {
           await rt.input?.(paneId, [{ keys: ['esc'] }])?.catch?.(() => {})
           said = 'This Codex opens its own list for /model and takes no name after it. Update Codex, or pick in its Terminal tab.'
           ok = false
@@ -204,7 +257,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       }
       if (said) {
         s.said = said
-        s.state = ok && DONE.test(said) && !REFUSED.test(said) ? 'done' : 'failed'
+        s.state = ok ? 'done' : 'failed'
         if (s.state === 'done') await settle(a, s)
         pushFleet()
         return
@@ -412,9 +465,11 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     let text
     const what = model ? 'model' : effort ? 'effort' : 'speed'
     if (live?.all) {
-      // Codex: a model picked keeps the level it's on where the new one has it (else its default).
+      // Codex: a model picked keeps the level it's on where the new one has it (else its default),
+      // as its own log last said it (never as read from its screen, which its output can stand in for).
       if (model && !effort) {
-        const now = (await view(a.paneId).catch(() => null))?.level?.current
+        let now = null
+        try { now = modelOf(a)?.effort?.level || null } catch { /* no log yet */ }
         if (now && effortsFor(a.kind, model).includes(now)) effort = now
       }
       text = live.all({ model, effort, speed })
@@ -431,31 +486,40 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     } else if (effort && live?.effort) text = live.effort(effort)
     else throw new Error(`${ad.label} has no ${speed ? 'speed' : 'reasoning level'} to change from here`)
     if (a.kind === 'agy' && model) { const p = agyParts(model); if (p.level) effort = p.level }
-    let before = new Set()
-    try { before = new Set(screenLines(await rt.read(a.paneId, 40))) } catch { /* unreadable */ }
-    const s = { model, effort, speed, what, asked, at: Date.now(), state: 'sent' }
-    let out
-    if (a.status === 'working' && (!caps(a.kind).typeAhead || live?.waits)) {
-      const item = queue.add(a.paneId, text)
-      Object.assign(s, { state: 'queued', queueId: item.id })
-      out = { ok: true, queued: true, reason: 'working' }
-    } else {
-      try {
-        out = await promptSafe(rt, a.paneId, text, a)
-        for (const t of [150, 700, 1600]) setTimeout(pushFleet, t)
-      } catch (e) {
-        if (e.code !== 'not_at_prompt') throw e
-        const item = queue.add(a.paneId, text)
+    // Typed in as a message is, in the same lock (never into one going in at that moment), and only
+    // to an agent at its box: held while it waits on you (a permission, a question: Enter would
+    // answer it), while it works or messages wait for it (holdFor), and, for one whose box Bridge
+    // AI can't read (Antigravity CLI), while you're typing in its terminal. The queue sends a held
+    // one once it's free (queue.js deliver).
+    return onPane(a.paneId, async () => {
+      const now = (await findAgent(a.paneId).catch(() => null)) || a
+      let before = new Set()
+      try { before = new Set(screenLines(await rt.read(a.paneId, 40))) } catch { /* unreadable */ }
+      const s = { model, effort, speed, what, asked, at: Date.now(), state: 'sent' }
+      const why = (now.asking?.status || now.status) === 'blocked' ? 'it waits on your answer'
+        : holdFor(a.paneId, now, text) || (!readsBox(now.kind) && typedLately(a.paneId) ? 'you\'re typing in its Terminal tab' : null)
+      let out
+      const held = (reason) => {
+        const item = queue.add(a.paneId, text, { pick: true }) // (not sent while you type in its terminal, nor shown as a message: index.js)
         Object.assign(s, { state: 'queued', queueId: item.id })
-        out = { ok: true, queued: true, reason: e.reason }
+        return { ok: true, queued: true, reason }
       }
-    }
-    // Claude Code takes it while it works and switches once the turn is done (or asks first).
-    if (a.status === 'working' && s.state === 'sent') s.working = true
-    switching.set(a.paneId, s)
-    pushFleet()
-    watch(a.paneId, s, before)
-    return { ...out, mode: 'switch', command: text }
+      if (why) out = held(why)
+      else {
+        try {
+          out = await promptSafe(rt, a.paneId, text, now)
+          noteSent(a.paneId)
+          for (const t of [150, 700, 1600]) setTimeout(pushFleet, t)
+        } catch (e) {
+          if (e.code !== 'not_at_prompt') throw e
+          out = held(e.reason)
+        }
+      }
+      switching.set(a.paneId, s)
+      pushFleet()
+      watch(a.paneId, s, before)
+      return { ...out, mode: 'switch', command: text }
+    })
   }
 
   // Restart on the model: the agent stops and starts again with it, resuming the same conversation.
@@ -488,6 +552,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     if (!model && !effort && !speed) throw new Error('That isn\'t a model name')
     const mode = modeOf(a.kind)
     if ((effort || speed) && !LIVE[a.kind]) throw new Error(`${ad.label} takes its reasoning level when it starts. Start a new agent to use another one.`)
+    // (Codex takes them in one command; the others one at a time.)
+    if (model && (effort || speed) && !LIVE[a.kind]?.all) throw new Error(`${ad.label} changes its model and its level one at a time. Pick one, then the other.`)
     if (mode === 'switch' && !body.restart) return switchInPlace(a, { model, effort, speed })
     if (!model) throw new Error('That isn\'t a model name')
     if (mode === 'restart' || (mode === 'switch' && body.restart)) return restartOn(a, model)
@@ -496,7 +562,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
 
   function routes(app, wrap) {
     app.get('/api/agents/:pane/model', wrap((req) => { looked(); return view(req.params.pane) }))
-    app.post('/api/agents/:pane/model', wrap((req) => set(req.params.pane, req.body || {})))
+    // (Typing that can answer what an agent waits on: checked as /keys is.)
+    app.post('/api/agents/:pane/model', wrap(async (req) => { await hold(req, req.params.pane); return set(req.params.pane, req.body || {}) }))
   }
   return { routes, view, set }
 }

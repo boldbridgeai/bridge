@@ -17,7 +17,8 @@ const save = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); writ
 // Filed per herdr session (scope.js): only the session in view's messages show and go out.
 const ours = () => { if (adopt(q)) save(); return Object.keys(q).filter(inView) }
 
-// What's waiting, by pane: { id, text, at, now?, cid?, sending?, editing? } each, first to go first.
+// What's waiting, by pane: { id, text, at, now?, cid?, pick?, sending?, editing? } each, first to go
+// first (pick: a model menu's, models.js, not a message).
 export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k]]))
 export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
 
@@ -54,14 +55,14 @@ let added = null
 export const onAdd = (fn) => { added = fn }
 // { now: true } puts it first and sends it as soon as the agent is back at its prompt: "send now",
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
-export function add(paneId, text, { now = false, cid = null } = {}) {
+export function add(paneId, text, { now = false, cid = null, pick = false } = {}) {
   ours()
   const k = paneKey(paneId)
   if (cid) {
     const had = (q[k] || []).find((x) => x.cid === cid) || (sent.get(k) || []).find((x) => x.cid === cid)
     if (had) return had
   }
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}) }
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }
@@ -162,7 +163,8 @@ export async function deliver(agents, prompt, readScreen) {
       await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString() }])
+      // (A model menu's pick isn't a message: its chip says how it went, not the chat.)
+      if (!next.pick) sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString() }])
       readySince.delete(k)
       a.status = 'working'
       changed = true

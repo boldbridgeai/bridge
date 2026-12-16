@@ -202,6 +202,11 @@ export class NotTaken extends Error {
 // box, which Enter would answer. { taken: true } once it's seen in the box and then leaving it. A box
 // that can't be seen (something covers it, or no reader): sent as before, and no more is said.
 export async function typeIn(rt, paneId, text, agent) {
+  // An agent whose box Bridge AI can read (Claude Code's, Codex's): typed into only while its box
+  // shows. Whatever covers it (an approval, a question, its own list) would take the paste, and
+  // Enter would answer it ("Yes, proceed"), so it's held instead (NotAtPrompt: the queue sends it
+  // once the box is back). Looked at a few times first: a repaint can come in pieces.
+  if (readsBox(agent?.kind) && !(await boxShows(rt, paneId, agent.kind))) throw new NotAtPrompt('its input box isn\'t showing')
   const how = adapter(agent?.kind).submit || {}
   const read = BOX[how.box]
   const look = async () => { try { return read(await rt.read(paneId, 40)) } catch { return null } }
@@ -229,4 +234,16 @@ export async function typeIn(rt, paneId, text, agent) {
     if (again) throw new NotTaken(name, true)
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
+}
+
+// Whether Bridge AI can read this kind of agent's input box (agents.js submit.box), and whether it
+// shows now (looked at again a moment later before it's taken as covered).
+export const readsBox = (kind) => !!BOX[adapter(kind).submit?.box]
+async function boxShows(rt, paneId, kind) {
+  const read = BOX[adapter(kind).submit?.box]
+  for (const ms of [0, 150, 300]) {
+    if (ms) await sleep(ms)
+    try { if (read(await rt.read(paneId, 40)) !== null) return true } catch { /* not read: looked at again */ }
+  }
+  return false
 }

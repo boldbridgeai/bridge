@@ -37,6 +37,8 @@ const EFFORT_TAG = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh',
 // A reasoning level by name ("Extra high"), and Codex's speeds.
 export const levelName = (l) => (EFFORT_LABEL[l] ? t(EFFORT_LABEL[l]) : l)
 const SPEED = { standard: tx('Standard'), fast: tx('Fast') }
+// The level row's own short names, where the full one is long (its title and spoken name say it whole).
+const SHORT = { xhigh: 'XHigh' }
 const cap = (w) => w[0].toUpperCase() + w.slice(1).toLowerCase()
 // Names the server gives (a chat's "gpt-5 (OpenAI)", agy's "Gemini 4 Neon (High)"), by model id.
 const NAMES = {}
@@ -183,7 +185,9 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
       } else {
         started.current = { key: keyOf(body), name, t: Date.now() }
         if (!r.queued) onSent?.()
-        onNote?.(r.queued ? (r.reason && r.reason !== 'working' ? t('Queued {command}. It goes in when {agent} is free ({reason}).', { command: r.command, agent: data.label, reason: heldWhy(r.reason) }) : t('Queued {command}. It goes in when {agent} is free.', { command: r.command, agent: data.label })) : t('Sent {command}', { command: r.command }))
+        const said = r.queued ? (r.reason && r.reason !== 'working' && r.reason !== 'behind' ? t('Queued {command}. It goes in when {agent} is free ({reason}).', { command: r.command, agent: data.label, reason: heldWhy(r.reason) }) : t('Queued {command}. It goes in when {agent} is free.', { command: r.command, agent: data.label })) : t('Sent {command}', { command: r.command })
+        // Something already typed in its box was cleared to make room: said, as a message says it.
+        onNote?.(r.cleared ? `${said} ${t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared })}` : said)
       }
       refresh()
     } catch (e) { onNote?.(e.message) } finally { setSending(null) }
@@ -220,6 +224,17 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
 function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAccount, handoff = null, onPicker = null }) {
   const ref = useRef(null)
   const [other, setOther] = useState(null) // the typed name while "Other…" is open
+  // More of the menu above or below what shows (it's taller than the room): a fade at that edge,
+  // so it plainly scrolls.
+  const [more, setMore] = useState({ up: false, down: false })
+  const edges = () => {
+    const el = ref.current
+    if (!el) return
+    const up = el.scrollTop > 2
+    const down = el.scrollHeight - el.clientHeight - el.scrollTop > 2
+    setMore((m) => (m.up === up && m.down === down ? m : { up, down }))
+  }
+  useLayoutEffect(edges)
   const restart = data.mode === 'restart'
   // Restarting waits for a quiet agent with a conversation to resume.
   const blocked = restart && (agent.status === 'working' ? t('It\'s working. Restarting waits until it\'s done (or press Stop).')
@@ -234,7 +249,8 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
     if (!el || !box) return
     const room = el.getBoundingClientRect().bottom - Math.max(0, box.getBoundingClientRect().top) - 8
     el.style.maxHeight = `${Math.max(160, Math.min(460, room))}px`
-  }, [])
+    edges()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // The ticked item, else the first; with every item off (it's busy), the menu itself, so Esc still closes it.
     ;(ref.current?.querySelector('[data-item][aria-checked="true"]:not(:disabled)') || items()[0] || ref.current)?.focus()
@@ -291,7 +307,7 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
   const pickedRow = data.checked !== 'default' && !models.includes(data.checked) && data.checked !== current && !(autoRow && data.checked === 'auto')
     && row(data.checked, modelLabel(data.checked, data.labels), modelLabel(data.checked, data.labels) !== data.checked ? data.checked : null, `pick:${data.checked}`)
   return (
-    <div className="acct-pop model-pop" ref={ref} role="menu" tabIndex={-1} aria-label={switches ? t('{agent} model', { agent: data.label }) : data.label} onKeyDown={onKeyDown}>
+    <div className={`acct-pop model-pop ${more.up ? 'more-up' : ''} ${more.down ? 'more-down' : ''}`} ref={ref} role="menu" tabIndex={-1} aria-label={switches ? t('{agent} model', { agent: data.label }) : data.label} onKeyDown={onKeyDown} onScroll={edges}>
       {data.mode === 'fixed' && <>
         <div className="acct-sec" aria-hidden="true">{t('{agent} model', { agent: data.label })}</div>
         <p className="model-note muted">{data.current ? t('On {name}. {agent} picks its model when it starts.', { name: modelLabel(data.current, data.labels), agent: data.label }) : t('{agent} picks its model when it starts.', { agent: data.label })}</p>
@@ -349,9 +365,9 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
       {data.level && <Levels data={data} onPick={onPick} />}
       <p className="model-note muted">{restart
         ? t("{agent} can't switch while it runs, so it restarts on the model and picks up the same conversation.", { agent: data.label })
-        : data.kind === 'claude' ? t('Sent as /model and /effort, like typing them in the terminal. Claude Code also keeps them as your default for new sessions (Max only for this session).')
-        : data.kind === 'codex' ? t('Sent as /model with its level and speed, like typing it in the terminal. For this session only.')
-        : data.kind === 'agy' ? t('Sent as /model and /effort, like typing them in the terminal. Antigravity CLI also keeps them as your default.')
+        : data.kind === 'claude' ? t('Sent as /model and /effort, as if typed in its terminal. Claude Code keeps them as your default (Max: this session).')
+        : data.kind === 'codex' ? t('Sent as /model, as if typed in its terminal. For this session only.')
+        : data.kind === 'agy' ? t('Sent as /model and /effort, as if typed in its terminal. It keeps them as your default.')
         : data.kind === 'aider' ? t('Sent as /model, like typing it in the terminal.') : t('Sent as its switch command, like typing it in the terminal.')}</p>
       </>}
       {account && <>
@@ -388,8 +404,8 @@ function Levels({ data, onPick }) {
   const seg = (items, cur, name, pick, title) => (
     <div className="mc-levels" role="group" aria-label={name}>
       {items.map((x) => (
-        <button type="button" key={x} data-item data-level={x} role="menuitemradio" aria-checked={cur === x} className={`mc-lvl ${cur === x ? 'on' : ''}`} onClick={() => pick(x)} title={title(x)}>
-          {cur === x && <Icon name="check" size={11} />}<span>{x in SPEED ? t(SPEED[x]) : levelName(x)}</span>
+        <button type="button" key={x} data-item data-level={x} role="menuitemradio" aria-checked={cur === x} aria-label={x in SPEED ? t(SPEED[x]) : levelName(x)} className={`mc-lvl ${cur === x ? 'on' : ''}`} onClick={() => pick(x)} title={title(x)}>
+          {cur === x && <Icon name="check" size={11} />}<span>{x in SPEED ? t(SPEED[x]) : SHORT[x] || levelName(x)}</span>
         </button>
       ))}
     </div>
