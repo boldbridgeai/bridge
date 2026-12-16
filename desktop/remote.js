@@ -325,10 +325,18 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     streams.set(sid, st)
     const send = (m) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, ...m }) } catch { stop(sid) } }
     const askKey = () => { try { child.stdin.write('key\n') } catch { /* gone */ } }
+    // (After the filter changed: a key frame asked for again and again until one taken with the new
+    // filter comes, rather than waiting for the encoder's own, up to 4 s away.)
+    const wantKey = () => {
+      if (st.keyTimer) return
+      askKey()
+      st.keyTimer = setInterval(() => { if (st.ended || !st.skipping) { clearInterval(st.keyTimer); st.keyTimer = null } else askKey() }, 250)
+      st.keyTimer.unref?.()
+    }
     st.flush = () => {
       if (st.config) { const f = st.config; st.config = null; send(f) }
       if (st.held) { const f = st.held; st.held = null; if (f.epoch < st.okFrom) st.skipping = true; else if (st.inflight < 2) send(f); else st.latest = f }
-      if (st.skipping) askKey()
+      if (st.skipping) wantKey()
     }
     const stale = (e) => st.cleared && e < st.okFrom
     if (!st.cleared) holdFor(st)
@@ -337,6 +345,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       if (st.ended) return
       st.ended = true
       clearTimeout(st.waitTimer)
+      clearInterval(st.keyTimer)
       streams.delete(sid)
       if (st.failed) sayOverlay()
       try { wc.removeListener?.('destroyed', gone); wc.removeListener?.('did-navigate', gone) } catch { /* gone */ }
@@ -361,7 +370,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
         if (!st.cleared) st.config = f; else send(f)
       } else if (kind === 3 && b.length >= 9) {
         const key = b[0] === 1
-        if (!st.cleared || stale(st.epoch)) { if (!st.skipping) { st.skipping = true; if (st.cleared) askKey() } return }
+        if (!st.cleared || stale(st.epoch)) { st.skipping = true; if (st.cleared) wantKey(); return }
         if (st.skipping && !key) return
         if (!key && st.inflight > MAX_WAITING) { st.skipping = true; askKey(); return }
         st.skipping = false
