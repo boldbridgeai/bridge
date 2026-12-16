@@ -684,6 +684,11 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //                                             Accessibility call: out of time, "timeout":true
 //     {"t":"chars","id":n}                    what each key types in the keyboard layout in use:
 //                                             {"axid":n,"chars":{"<key code>":[plain, with shift]}}
+//     {"t":"elements","id":n}                 the front window's controls (Computer Use's list):
+//                                             {"axid":n,"app","appName","window":{title,frame},
+//                                             "elements":[{role,name,value,frame,…}]}, within four
+//                                             tenths of a second ("timeout":true when cut short); and
+//                                             "ax" says the frame and chain (what holds it) too
 //     {"t":"focus","id":n}                    the focused control: {"axid":n,"focus":{role, subrole,
 //                                             identifier, description, title, value (up to 4000
 //                                             characters, none for a secure field), sel: [start,
@@ -813,13 +818,20 @@ func control() -> Never {
   }
   let TEXTISH: Set<String> = ["AXTextField", "AXComboBox", "AXSearchField", "AXTextArea"]
   // The control at a point: its title, or what it says, up to two levels out (a label inside a button),
-  // whether it's a text field in a toolbar, the app it's in and its identifier.
+  // whether it's a text field in a toolbar, the app it's in and its identifier; and, for Computer Use's
+  // check of a control by number, what's there and what holds it (chain: role, name and frame each).
+  // (Out of time, it says so: set on what's returned, as a defer runs after the value is taken.)
   func control(at p: CGPoint) -> [String: Any] {
     let dl = Deadline(lookMs)
+    var out = controlLook(at: p, dl)
+    if dl.over { out["timeout"] = true }
+    return out
+  }
+  func controlLook(at p: CGPoint, _ dl: Deadline) -> [String: Any] {
     var out: [String: Any] = ["title": "", "role": ""]
-    defer { if dl.over { out["timeout"] = true } }
     var el: AXUIElement?
     guard dl.ok(), AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &el) == .success, var e = el else { return out }
+    let start = e
     var pid: pid_t = 0
     if AXUIElementGetPid(e, &pid) == .success, let running = NSRunningApplication(processIdentifier: pid) {
       if let app = running.bundleIdentifier { out["app"] = String(app.prefix(120)) }
@@ -843,14 +855,86 @@ func control() -> Never {
       if dl.ok(), let id = attr(h, "AXIdentifier") ?? (dl.ok() ? attr(h, "AXDOMIdentifier") : nil), !id.isEmpty { out["identifier"] = String(id.prefix(120)) }
       if inToolbar(h, dl) { out["toolbar"] = true }
     }
+    // (The chain with what's left: only when the look itself was quick, so the answer still comes
+    // within the server's wait for it.)
+    if dl.ok() && Date().timeIntervalSince(dl.start) < 0.12 { out["chain"] = chainAt(start) }
     return out
+  }
+  // What's at a point and what holds it, up to eight levels out: role, name and frame each, within a
+  // tenth of a second of its own (a chain cut short only means a control by number isn't confirmed,
+  // so it isn't pressed).
+  func chainAt(_ start: AXUIElement) -> [[String: Any]] {
+    let dl = Deadline(0.1)
+    var chain: [[String: Any]] = []
+    var cur = start
+    for _ in 0..<8 {
+      guard dl.ok() else { break }
+      let role = attr(cur, kAXRoleAttribute) ?? ""
+      var item: [String: Any] = ["role": role, "name": nameOf(cur, role, dl)]
+      if let f = frameOf(cur, dl) { item["frame"] = f }
+      chain.append(item)
+      var parent: CFTypeRef?
+      guard dl.ok(), AXUIElementCopyAttributeValue(cur, kAXParentAttribute as CFString, &parent) == .success, let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+      cur = up as! AXUIElement
+      if role == "AXWindow" { break }
+    }
+    return chain
+  }
+  // The name a control goes by, the same in the list and in the check: its title, what it describes
+  // itself as, a text field's placeholder (never its value, which typing changes), another control's
+  // value, else (a row, a cell) the first text inside it, two levels down at most.
+  func nameOf(_ e: AXUIElement, _ role: String, _ dl: Deadline) -> String {
+    for a in [kAXTitleAttribute, kAXDescriptionAttribute] {
+      guard dl.ok() else { return "" }
+      if let s = attr(e, a), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(s.prefix(120)) }
+    }
+    if TEXTISH.contains(role) || role == "AXSecureTextField" {
+      guard dl.ok() else { return "" }
+      return String((attr(e, "AXPlaceholderValue") ?? "").prefix(120))
+    }
+    guard dl.ok() else { return "" }
+    if let v = attr(e, kAXValueAttribute), !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(v.prefix(120)) }
+    guard ["AXRow", "AXCell", "AXOutlineRow"].contains(role) else { return "" }
+    var level = [e]
+    for _ in 0..<2 {
+      var next: [AXUIElement] = []
+      for x in level.prefix(8) {
+        var kids: CFTypeRef?
+        guard dl.ok(), AXUIElementCopyAttributeValue(x, kAXChildrenAttribute as CFString, &kids) == .success, let list = kids as? [AXUIElement] else { continue }
+        for k in list.prefix(8) {
+          guard dl.ok() else { return "" }
+          if attr(k, kAXRoleAttribute) == "AXStaticText" {
+            guard dl.ok() else { return "" }
+            if let v = attr(k, kAXValueAttribute), !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(v.prefix(120)) }
+          }
+          next.append(k)
+        }
+      }
+      level = next
+    }
+    return ""
+  }
+  // A control's frame, in the desktop's points.
+  func frameOf(_ e: AXUIElement, _ dl: Deadline) -> [String: Double]? {
+    var p: CFTypeRef?
+    var z: CFTypeRef?
+    guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXPositionAttribute as CFString, &p) == .success, let pv = p, CFGetTypeID(pv) == AXValueGetTypeID() else { return nil }
+    guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXSizeAttribute as CFString, &z) == .success, let zv = z, CFGetTypeID(zv) == AXValueGetTypeID() else { return nil }
+    var pt = CGPoint.zero
+    var sz = CGSize.zero
+    guard AXValueGetValue(pv as! AXValue, .cgPoint, &pt), AXValueGetValue(zv as! AXValue, .cgSize, &sz) else { return nil }
+    return ["x": Double(pt.x), "y": Double(pt.y), "width": Double(sz.width), "height": Double(sz.height)]
   }
   // The focused control: what it is, what's in it and where the cursor is (the secret check runs on
   // the field's contents, not only what was typed), whether it's in a toolbar, and the app in front.
   func focusInfo() -> [String: Any] {
     let dl = Deadline(lookMs)
+    var out = focusLook(dl)
+    if dl.over { out["timeout"] = true }
+    return out
+  }
+  func focusLook(_ dl: Deadline) -> [String: Any] {
     var out: [String: Any] = ["front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""]
-    defer { if dl.over { out["timeout"] = true } }
     var v: CFTypeRef?
     guard dl.ok(), AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &v) == .success, let f = v, CFGetTypeID(f) == AXUIElementGetTypeID() else { return out }
     let e = f as! AXUIElement
@@ -874,6 +958,78 @@ func control() -> Never {
         if AXValueGetValue(rv as! AXValue, .cfRange, &range) { out["sel"] = [range.location, range.length] }
       }
     }
+    return out
+  }
+  // The front window's controls, for Computer Use's list ({"t":"elements"}): the app in front's
+  // focused window, walked breadth first, what's on it and acted on or read (buttons, links, fields,
+  // rows, text), each with its role, name, a short value (never a password field's), its state and
+  // frame; at most 120, within four tenths of a second (cut short, it says so: timeout). Never Bridge
+  // AI's own windows (the server lists none of them either).
+  let listMs = 0.4
+  let LISTED: Set<String> = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXMenuItem", "AXTab", "AXRow", "AXCell", "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXSwitch", "AXDateField", "AXColorWell", "AXOutline", "AXList", "AXTable", "AXScrollArea", "AXStaticText", "AXHeading", "AXImage"]
+  func elementsInfo() -> [String: Any] {
+    let dl = Deadline(listMs)
+    var out = elementsLook(dl)
+    if dl.over { out["timeout"] = true }
+    return out
+  }
+  func elementsLook(_ dl: Deadline) -> [String: Any] {
+    var out: [String: Any] = ["elements": [[String: Any]]()]
+    guard let front = NSWorkspace.shared.frontmostApplication else { return out }
+    let bundle = front.bundleIdentifier ?? ""
+    out["app"] = String(bundle.prefix(120))
+    out["appName"] = String((front.localizedName ?? "").prefix(80))
+    if bundle.hasPrefix("dev.bridge-ai.app") { return out }
+    let app = AXUIElementCreateApplication(front.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.1)
+    var w: CFTypeRef?
+    guard dl.ok(), AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &w) == .success, let wv = w, CFGetTypeID(wv) == AXUIElementGetTypeID() else { return out }
+    let win = wv as! AXUIElement
+    var wi: [String: Any] = [:]
+    guard dl.ok() else { return out }
+    wi["title"] = String((attr(win, kAXTitleAttribute) ?? "").prefix(120))
+    if let f = frameOf(win, dl) { wi["frame"] = f }
+    out["window"] = wi
+    var items: [[String: Any]] = []
+    var queue: [AXUIElement] = [win]
+    var seen = 0
+    while !queue.isEmpty && items.count < 120 && seen < 2500 {
+      guard dl.ok() else { break }
+      let e = queue.removeFirst()
+      seen += 1
+      var kids: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &kids) == .success, let list = kids as? [AXUIElement] { queue.append(contentsOf: list.prefix(200)) }
+      if seen == 1 { continue }
+      guard dl.ok() else { break }
+      let role = attr(e, kAXRoleAttribute) ?? ""
+      guard LISTED.contains(role) else { continue }
+      guard let f = frameOf(e, dl), f["width"] ?? 0 > 1, f["height"] ?? 0 > 1 else { continue }
+      let name = nameOf(e, role, dl)
+      // (Text, a heading or a picture with nothing to say: not worth a line.)
+      if ["AXStaticText", "AXHeading", "AXImage", "AXCell"].contains(role) && name.isEmpty { continue }
+      var item: [String: Any] = ["role": role, "name": name, "frame": f]
+      if TEXTISH.contains(role) {
+        guard dl.ok() else { break }
+        if let v = attr(e, kAXValueAttribute) { item["value"] = String(v.prefix(200)) }
+        guard dl.ok() else { break }
+        if let id = attr(e, "AXIdentifier"), !id.isEmpty { item["identifier"] = String(id.prefix(120)) }
+        if inToolbar(e, dl) { item["toolbar"] = true }
+      } else if ["AXCheckBox", "AXRadioButton", "AXSwitch"].contains(role) {
+        var cv: CFTypeRef?
+        if dl.ok(), AXUIElementCopyAttributeValue(e, kAXValueAttribute as CFString, &cv) == .success, let n = cv as? NSNumber { item["checked"] = n.intValue != 0 }
+      } else if ["AXPopUpButton", "AXSlider", "AXComboBox"].contains(role) {
+        guard dl.ok() else { break }
+        if let v = attr(e, kAXValueAttribute) { item["value"] = String(v.prefix(200)) }
+      }
+      var b: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXEnabledAttribute as CFString, &b) == .success, let on = b as? Bool, !on { item["enabled"] = false }
+      var fo: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXFocusedAttribute as CFString, &fo) == .success, let yes = fo as? Bool, yes { item["focused"] = true }
+      var se: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXSelectedAttribute as CFString, &se) == .success, let yes = se as? Bool, yes { item["selected"] = true }
+      items.append(item)
+    }
+    out["elements"] = items
     return out
   }
   // The character a key types in the keyboard layout in use (no modifiers): ⌘ with the key that
@@ -935,6 +1091,13 @@ func control() -> Never {
       let info = focusInfo()
       let body = String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
       say("{\"axid\":\(id),\"focus\":\(body)}")
+    case "elements":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      var info = elementsInfo()
+      info["axid"] = id
+      let body = JSONSerialization.isValidJSONObject(info) ? String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data(), encoding: .utf8) : nil
+      say(body ?? "{\"axid\":\(id),\"elements\":[]}")
     case "ax":
       let rawId = num(d, "id")
       let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0

@@ -100,9 +100,13 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     const x = j.focus
     // (What each key types in the layout in use, by the Mac's key code: { code: [plain, shifted] }.)
     if (j.chars !== undefined) return f(j.chars && typeof j.chars === 'object' ? j.chars : null)
+    // (The front window's controls: Computer Use's list.)
+    if (j.elements !== undefined) return f(Array.isArray(j.elements) ? { app: str(j.app, 120), appName: str(j.appName, 80), window: j.window && typeof j.window === 'object' ? { title: str(j.window.title, 120), frame: rect(j.window.frame) } : null, elements: j.elements.slice(0, 200).map((e) => (e && typeof e === 'object' ? { role: str(e.role, 40), name: str(e.name, 120), ...(typeof e.value === 'string' ? { value: e.value.slice(0, 200) } : {}), ...(e.focused === true ? { focused: true } : {}), ...(e.enabled === false ? { enabled: false } : {}), ...(typeof e.checked === 'boolean' ? { checked: e.checked } : {}), ...(e.selected === true ? { selected: true } : {}), ...(e.identifier ? { identifier: str(e.identifier, 120) } : {}), ...(e.toolbar === true ? { toolbar: true } : {}), frame: rect(e.frame) } : null)).filter((e) => e?.frame), ...(j.timeout === true ? { timeout: true } : {}) } : null)
     f(x && typeof x === 'object' ? { role: str(x.role, 40), subrole: str(x.subrole, 40), identifier: str(x.identifier, 120), description: str(x.description, 120), title: str(x.title, 120), placeholder: str(x.placeholder, 120), front: str(x.front, 120), secure: x.secure === true, ...(x.toolbar === true ? { toolbar: true } : {}), ...(typeof x.value === 'string' ? { value: x.value.slice(0, 4000) } : {}), ...(Array.isArray(x.sel) ? { sel: x.sel.slice(0, 2).map((n) => Number(n) || 0) } : {}) }
-      : { title: str(j.title, 80), role: str(j.role, 40), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.appName ? { appName: str(j.appName, 80) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}) })
+      : { title: str(j.title, 80), role: str(j.role, 40), ...(j.toolbar === true ? { toolbar: true } : {}), ...(j.app ? { app: str(j.app, 120) } : {}), ...(j.appName ? { appName: str(j.appName, 80) } : {}), ...(j.identifier ? { identifier: str(j.identifier, 120) } : {}), ...(j.timeout === true ? { timeout: true } : {}), ...(rect(j.frame) ? { frame: rect(j.frame) } : {}), ...(Array.isArray(j.chain) ? { chain: j.chain.slice(0, 6).map((c) => ({ role: str(c?.role, 40), name: str(c?.name, 120), frame: rect(c?.frame) })) } : {}) })
   }
+  // (A frame in the desktop's points: { x, y, width, height }, numbers only.)
+  function rect(f) { return f && typeof f === 'object' && [f.x, f.y, f.width, f.height].every((n) => typeof n === 'number' && Number.isFinite(n)) ? { x: f.x, y: f.y, width: f.width, height: f.height } : null }
   const hooks = { onSecure, onRefused, onAx }
   const out = os === 'test' ? testWriter(onLocal, onWatch, hooks) : os === 'mac' ? helperWriter(HELPER, ['control'], onLocal, onError, { tool: 'bridgekeys' }, onWatch, hooks) : os === 'windows' ? powershellWriter(onLocal, onError, onWatch) : xdotoolWriter(onLocal, onError, onWatch)
   // (late: what it is when no answer came in time.)
@@ -118,6 +122,9 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
   // The focused control: { role, subrole, identifier, description, title, placeholder, front, secure,
   // value, sel } or null (a Mac's helper only).
   const focus = () => look({ t: 'focus' }, 400)
+  // The front window's controls, for Computer Use (a Mac's helper only): within the helper's own
+  // deadline, and null when no answer comes.
+  const elements = () => look({ t: 'elements' }, 900)
   // One action, in that system's own words.
   const word = (ev, b) => {
     if (ev.t === 'move') return { t: 'move', ...at(ev, b) }
@@ -149,7 +156,7 @@ export function start({ onLocal = () => {}, onError = () => {}, onWatch = () => 
     held.buttons.clear()
     return n
   }
-  return { send, releaseAll, ax, focus, chars, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
+  return { send, releaseAll, ax, focus, chars, elements, stop: () => { try { releaseAll() } catch { /* gone */ } out.stop() }, os }
 }
 
 // The tests' stand-in: each action a line in the file; <file>.local touched is someone here, and
@@ -206,6 +213,13 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
         setTimeout(() => hooks.onAx?.({ axid: w.id, chars: c }), 5)
         return
       }
+      // (<file>.elements: the front window's controls, as the helper would say them.)
+      if (w.t === 'elements') {
+        let e = null
+        try { e = JSON.parse(fs.readFileSync(`${TEST_INPUT}.elements`, 'utf8')) } catch { /* none */ }
+        if (e) setTimeout(() => hooks.onAx?.({ axid: w.id, ...e }), 5)
+        return
+      }
       if (w.t === 'focus') {
         let f = null
         try { f = JSON.parse(fs.readFileSync(`${TEST_INPUT}.focus`, 'utf8')) } catch { /* none */ }
@@ -216,7 +230,7 @@ function testWriter(onLocal, onWatch = () => {}, hooks = {}) {
       try { list = JSON.parse(fs.readFileSync(`${TEST_INPUT}.ax`, 'utf8')) } catch { /* none */ }
       const hit = list.find((r) => w.x >= r.x && w.y >= r.y && w.x < r.x + r.width && w.y < r.y + r.height)
       if (hit?.late) return
-      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '', ...(hit?.toolbar ? { toolbar: true } : {}), ...(hit?.app ? { app: hit.app } : {}), ...(hit?.appName ? { appName: hit.appName } : {}), ...(hit?.timeout ? { timeout: true } : {}) }), 5)
+      setTimeout(() => hooks.onAx?.({ axid: w.id, title: hit?.title || '', role: hit?.role || '', ...(hit?.toolbar ? { toolbar: true } : {}), ...(hit?.app ? { app: hit.app } : {}), ...(hit?.appName ? { appName: hit.appName } : {}), ...(hit?.timeout ? { timeout: true } : {}), ...(hit ? { frame: { x: hit.x, y: hit.y, width: hit.width, height: hit.height }, chain: [{ role: hit.role || '', name: hit.title || '', frame: { x: hit.x, y: hit.y, width: hit.width, height: hit.height } }] } : {}) }), 5)
     },
     stop: () => { stopped = true; clearInterval(timer) },
   }

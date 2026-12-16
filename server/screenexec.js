@@ -25,7 +25,8 @@
 // Drawings, say and confirm's countdown go to the companion on this computer (remote.js
 // agentCompanion: the desktop app draws them over the screen, left out of every capture) and to the
 // person's Screen Pilot and phone.
-import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, budgetOf, pressedText, mono, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
+import crypto from 'node:crypto'
+import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, budgetOf, pressedText, mono, numberElements, elementsText, roleWord, TEXT_ROLES, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
 import { KEYS, plainName } from '../shared/remote.js'
 
 const SETTLE_MS = Number(process.env.BRIDGE_PILOT_SETTLE_MS) || 1000
@@ -69,7 +70,9 @@ export const dragStep = (a, z, b = 0) => ({ t: 'drag', b, x: a.x, y: a.y, x2: z.
 // each line's piece with its letters and digits: budgetOf), approvedAt (the person's last approval),
 // bar (the last keys, or a click, focused a browser's address bar), fieldKey and fieldTyped (the
 // focused field, what was typed since it got focus).
-export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] } }) {
+// lookFirst: a point by the grid needs a screenshot taken since the screen last changed (Computer Use,
+// whose turns may come with the list of controls alone; an agent's computer tool always gets one).
+export function makeExecutor({ remote, sid, thisName = () => 'This computer', os = 'mac', mode = 'drive', approve = async () => false, onLine = () => {}, screen = null, typed = { text: '', pieces: [] }, lookFirst = false }) {
   const ex = {
     typed,
     mode,
@@ -79,12 +82,17 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     screen, // the display it looks at (a name or number, as remote.js takes it)
     last: null, // the latest screenshot: { w, h, screens, n }
     stale: true, // a display was picked since: a screenshot before pointing
+    els: null, // the front window's controls as last listed (numberElements), by number
+    wantLook: false, // the model wrote look: a screenshot with its next turn
+    unseen: false, // the screen may have changed since the model last saw a screenshot of it
+    sentHash: null, // the last screenshot shown, so the same one isn't sent twice
   }
   void thisName
   const cmdKey = os === 'mac' ? 'cmd' : 'ctrl'
 
-  async function still() {
-    const r = await remote.agentStill(sid, { screen: ex.screen, region: null })
+  // (max: at most this size, for a provider's best resolution; the grid is over whichever was last.)
+  async function still({ max = null } = {}) {
+    const r = await remote.agentStill(sid, { screen: ex.screen, region: null, ...(max ? { max } : {}) })
     ex.last = { w: r.w, h: r.h, screens: r.screens || [], n: r.screen?.n || 1 }
     ex.stale = false
     return r
@@ -95,6 +103,8 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   // Steps into the screen, through remote.js: paused (someone here) or ended stops the batch.
   async function send(steps, at = null) {
     if (!steps.length) return
+    // (Guide mode shows the person what to do: it never presses anything.)
+    if (ex.mode === 'guide') throw fail('Guide mode doesn\'t press anything.')
     if (at && remote.agentCovered) { const why = remote.agentCovered(sid, at); if (why) throw fail(why) }
     let r
     try { r = await remote.agentInput(sid, steps) } catch (e) {
@@ -136,6 +146,64 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     if (r?.timeout) return { unnamed: true }
     return r ? { title: r.title ? String(r.title).trim().slice(0, 80) : null, ax: r } : null
   }
+  // ---------- the front window's controls, by number ----------
+  // The list (remote.js agentElements, through the helper's Accessibility, frames in the latest still's
+  // pixels), numbered as the model sees it. Null where there's none (no helper, another system, the
+  // screen locked): then the model works from screenshots, as before.
+  async function elements() {
+    if (!remote.agentElements) { ex.els = null; return null }
+    await sure()
+    const r = await remote.agentElements(sid).catch(() => null)
+    ex.els = r ? { ...numberElements(r, { w: ex.last.w, h: ex.last.h }), at: mono() } : null
+    // (Frames on the grid too, so a look later at another size still compares.)
+    if (ex.els) for (const e of [...ex.els.list, ...(ex.els.window ? [ex.els.window] : [])]) e.g = gridFrame(e.frame)
+    return ex.els
+  }
+  const gridFrame = (f) => (f && ex.last ? { x: (f.x / ex.last.w) * 1000, y: (f.y / ex.last.h) * 1000, w: (f.width / ex.last.w) * 1000, h: (f.height / ex.last.h) * 1000 } : null)
+  const near = (a, b) => !!a && !!b && Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4 && Math.abs(a.w - b.w) <= 4 && Math.abs(a.h - b.h) <= 4
+  const norm = (t) => String(t || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()
+  // Whether what Accessibility finds at a control's middle now is that control: one of what's there
+  // (the control under the point, or what holds it) with its role, its frame and its name (a text
+  // field's name may be its value, which typing changes: its role and frame do).
+  function sameEl(e, ax) {
+    const nameOk = (n) => TEXT_ROLES.has(e.role) || norm(n) === norm(e.name)
+    if (Array.isArray(ax?.chain) && ax.chain.length) return ax.chain.some((c) => c.role === e.role && (!c.frame || near(gridFrame(c.frame), e.g)) && nameOk(c.name))
+    return !!ax && ax.role === e.role && (!ax.frame || near(gridFrame(ax.frame), e.g)) && nameOk(ax.name ?? ax.title)
+  }
+  // A control by its number, found again now: { gx, gy, el, ax } (ax: what's at its middle now,
+  // { unnamed } when Accessibility couldn't say in time), or why not (fail). #0 is the front window.
+  async function target(n) {
+    if (n === 0) { const w = ex.els?.window; return { gx: w?.gx ?? 500, gy: w?.gy ?? 500, el: { n: 0, role: 'AXWindow', name: w?.title || '' }, ax: null } }
+    const e = ex.els?.list.find((x) => x.n === n)
+    if (!e) throw fail(`There's no #${n} in the latest list of controls: use a number from the list as it is now.`)
+    await sure()
+    if (!remote.agentAxAt) return { gx: e.gx, gy: e.gy, el: e, ax: null }
+    const ax = await remote.agentAxAt(sid, toPx(e.gx, e.gy)).catch(() => null)
+    if (ax?.timeout) return { gx: e.gx, gy: e.gy, el: e, ax: { unnamed: true } }
+    if (!sameEl(e, ax)) { ex.els.changed = true; throw Object.assign(fail(`#${n} (${roleWord(e.role)} "${e.name}") changed or is gone since it was listed, so it wasn't pressed. Here is the list as it is now.`), { changed: true }) }
+    return { gx: e.gx, gy: e.gy, el: e, ax }
+  }
+  // A line with its controls found again: the same line with their points (and what's there), else
+  // why not. (soft: Safe mode's look ahead, where a control that changed is shown as such, not thrown.)
+  async function resolve(c, { soft = false } = {}) {
+    const has = c.el != null || c.from?.el != null || c.to?.el != null
+    if (!has) return c
+    if (!ex.els) await elements()
+    try {
+      if (c.do === 'drag') {
+        const a = c.from.el != null ? await target(c.from.el) : null
+        const z = c.to.el != null ? await target(c.to.el) : null
+        return { ...c, from: a ? { gx: a.gx, gy: a.gy } : c.from, to: z ? { gx: z.gx, gy: z.gy } : c.to, ...(a ? { role: a.el.role, elName: a.el.name, _ax: a.ax } : {}), ...(z ? { dropRole: z.el.role, dropName: z.el.name, _axTo: z.ax } : {}) }
+      }
+      const t = await target(c.el)
+      return { ...c, gx: t.gx, gy: t.gy, norm: { x: t.gx, y: t.gy }, role: t.el.role, elName: t.el.name, _ax: t.ax, _field: TEXT_ROLES.has(t.el.role) ? { role: t.el.role, value: t.el.value, identifier: t.el.identifier, toolbar: t.el.toolbar, front: ex.els?.app || null, description: t.el.name } : null }
+    } catch (e) {
+      if (!soft || !e.changed) throw e
+      const el = ex.els?.list.find((x) => x.n === (c.el ?? c.from?.el ?? c.to?.el))
+      return { ...c, gx: el?.gx ?? 500, gy: el?.gy ?? 500, from: c.from?.el != null ? { gx: el?.gx ?? 500, gy: el?.gy ?? 500 } : c.from, to: c.to?.el != null ? { gx: el?.gx ?? 500, gy: el?.gy ?? 500 } : c.to, role: el?.role, elName: el?.name, _changed: true }
+    }
+  }
+
   // What the keys type in the keyboard layout in use (the helper's word, a batch at a time), else a
   // US layout's: { code: [plain, shifted] } or null.
   let layout = null
@@ -157,24 +225,37 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   // (And the budget: letters and digits typed lately, across fields, since the person last approved.)
   // (A key that types a character is typing: pressText, what it types.) (A drag, at both ends.)
   async function ctxOf(c, sim = null) {
-    const at = await titleAt(c, sim)
-    const drop = c.do === 'drag' ? await titleAt(c, sim, c.to) : null
+    // (A control by its number: what's at its middle was read as it was found again.)
+    const at = c._ax !== undefined ? (c._ax?.unnamed ? { unnamed: true } : c._ax ? { title: c._ax.title ? String(c._ax.title).trim().slice(0, 80) : null, ax: c._ax } : null) : await titleAt(c, sim)
+    const drop = c.do === 'drag' ? (c._axTo !== undefined ? (c._axTo?.unnamed ? { unnamed: true } : c._axTo ? { title: c._axTo.title || null, ax: c._axTo } : null) : await titleAt(c, sim, c.to)) : null
     const t = sim ? sim.t : ex.typed
     const held = sim ? sim.held : heldNames()
     const keys = c.do === 'key' ? normalizeKeyCombo(c.keys, held) : ''
     const pressText = c.do === 'key' ? pressedText(c, held, await layoutNow()) : ''
     const typing = c.do === 'type' || !!pressText
-    const field = typing || keys === 'cmd+h' ? await focusNow() : null
+    const field = typing || keys === 'cmd+h' ? (sim && sim.field !== undefined ? sim.field : await focusNow()) : null
     // (An address bar: the field says so, or the keys, or a click, put the focus there.)
     const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
     // (A drag: each end named by its control, else by its app, "Finder" or the window's.)
-    const title = at?.title || (c.do === 'drag' ? at?.ax?.appName : null) || null
-    const dropTitle = drop?.title || drop?.ax?.appName || null
-    return { held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, unnamed: !!at?.unnamed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
+    // (A control by its number: its own name first, and what the point says where that differs; both
+    // judged. One that changed since it was listed, in Safe mode's look ahead: high, and not pressed.)
+    const hit = at?.title || (c.do === 'drag' ? at?.ax?.appName : null) || null
+    const title = c.elName || hit
+    const title2 = c.elName && hit && norm(hit) !== norm(c.elName) ? hit : null
+    const dropHit = drop?.title || drop?.ax?.appName || null
+    const dropTitle = c.dropName || dropHit
+    return { held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted),
   // and a drag's drop target.
   const named = (c, title, dropTitle = null) => (title || dropTitle ? { ...c, ...(title ? { title } : {}), ...(dropTitle ? { dropTitle } : {}) } : c)
+  // (What a line is judged by: classifyAction, with a control by number that's for typing into, and one
+  // that changed since it was listed.)
+  function judge(c, ctx) {
+    if (c.forType && ctx.role === 'AXSecureTextField') return { risk: 'blocked', reason: 'That\'s a password field: Computer Use never types into one.' }
+    const cls = classifyAction(c, ctx)
+    return ctx.changed ? { risk: cls.risk === 'blocked' ? 'blocked' : 'high', reason: 'That control changed since it was listed: it isn\'t pressed unless it\'s back as it was.' } : cls
+  }
   // A click there puts the focus in a browser's address bar: a text field in its toolbar.
   const barAt = (ax) => !!ax && isAddressBar({ role: ax.role, identifier: ax.identifier, toolbar: ax.toolbar, app: ax.app, description: ax.title })
   // What a line leaves behind for the next (Safe mode's look ahead): held keys, where the pointer is,
@@ -184,12 +265,13 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     else if (c.do === 'release') st.held = []
     else if (c.do === 'key') { st.bar = ADDRESS_KEYS.has(normalizeKeyCombo(c.keys, st.held)); if (normalizeKeyCombo(c.keys) === 'backspace') typedBack(st.t, Math.min(20, c.repeat || 1)); if (ctx?.pressText) typedAdd(st.t, ctx.pressText) }
     else if (c.do === 'type') typedAdd(st.t, c.text)
-    else if (c.do === 'click') st.bar = barAt(ctx?.ax)
+    else if (c.do === 'click') { st.bar = barAt(ctx?.ax) || (!!c._field && isAddressBar(c._field)); st.field = c._field || undefined }
     else if (['open', 'url', 'drag'].includes(c.do)) st.bar = false
     if (c.do === 'move') st.focus = c.by ? (st.focus ? { gx: Math.max(0, Math.min(1000, Math.round(st.focus.gx + c.by.dx))), gy: Math.max(0, Math.min(1000, Math.round(st.focus.gy + c.by.dy))) } : null) : { gx: Math.round(c.gx), gy: Math.round(c.gy) }
     else if (['click', 'scroll'].includes(c.do) && !c.here) st.focus = { gx: c.gx, gy: c.gy }
     else if (c.do === 'drag') st.focus = { gx: c.to.gx, gy: c.to.gy }
     else if (['display', 'open'].includes(c.do)) st.focus = null
+    if (['open', 'url', 'key', 'display'].includes(c.do)) st.field = undefined
   }
 
   // The field as it is after typing (a line, or a key that types): something like a key or card number
@@ -314,6 +396,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         ex.screen = String(n || d)
         ex.stale = true
         ex.focus = null
+        ex.els = null
         return `the next screenshot shows display ${n || d}`
       }
       case 'confirm': {
@@ -335,11 +418,18 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       case 'say':
         remote.agentCompanion?.(sid, { caption: c.text })
         return null
+      case 'look':
+        ex.wantLook = true
+        return 'a screenshot comes with the next turn'
       default:
         throw fail(`"${c.do}" isn't something this computer does.`)
     }
   }
-  const touches = (c) => !['say', 'done', 'wait', 'draw', 'annotate', 'clear', 'confirm', 'display'].includes(c.do)
+  const touches = (c) => !['say', 'done', 'wait', 'draw', 'annotate', 'clear', 'confirm', 'display', 'look'].includes(c.do)
+  // A line that points by the grid (not a control by number, nor where the pointer already is).
+  const byGrid = (c) => c.el == null && ((['click', 'move', 'scroll'].includes(c.do) && !c.here && !c.by && c.gx != null) || (c.do === 'drag' && (c.from?.el == null || c.to?.el == null)))
+  // What Guide mode can do itself (it presses nothing): the rest it shows the person.
+  const NO_PRESS = new Set(['say', 'draw', 'annotate', 'clear', 'wait', 'look', 'done', 'display', 'confirm'])
 
   // The lines of one batch. { results: [{ line, ok, note, status, cmd? }], finished, said, touched,
   // paused, ended, report }.
@@ -350,11 +440,18 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const skipRest = async () => { skipping = true; await letGo() }
     // Every line first (8 at most), so Safe mode can show the whole batch, and confirm the step after it.
     const items = []
+    let n = 0
     for (const raw of lines) {
       const line = String(raw ?? '').trim()
       const parsed = parseLine(line, { width: ex.last?.w || 1280, height: ex.last?.h || 800 })
       if (!parsed) continue
-      items.push({ line, parsed, over: items.filter((x) => !x.over).length >= 8 })
+      const over = n >= 8
+      if (!over) n++
+      // (type #N TEXT: a click on that control, which must take typing, then the typing.)
+      if (parsed.cmd?.do === 'type' && parsed.cmd.el != null) {
+        items.push({ line: `click #${parsed.cmd.el} (to type into it)`, parsed: { cmd: { do: 'click', el: parsed.cmd.el, button: 'left', clicks: 1, forType: true, raw: line } }, over })
+        items.push({ line: `type ${parsed.cmd.text}`, parsed: { cmd: { do: 'type', text: parsed.cmd.text, raw: line } }, over, part: true })
+      } else items.push({ line, parsed, over })
     }
     // A key held goes in one batch: one that would end with a key still down is refused whole as it's
     // read, nothing pressed (and nothing held carries over to the next).
@@ -375,6 +472,9 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   async function runItems(items, batch, skipRest, skippingNow) {
     layout = null
     let typedOnCard = false
+    // (The screen may have changed since the model's last screenshot: points by the grid wait for a look.)
+    const unseen = lookFirst && ex.unseen
+    if (!ex.els && items.some((it) => !it.over && (it.parsed.cmd?.el != null || it.parsed.cmd?.from?.el != null || it.parsed.cmd?.to?.el != null))) await elements()
     // Safe mode: one Approve or Skip for a batch that can change anything, each line in words (named
     // by its control where the helper can read it) with its risk.
     let approved = null
@@ -385,9 +485,10 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         if (it.over || it.parsed.error) continue
         // (Nothing is free while a key is held: a word typed with a key down is a shortcut.)
         const holding = sim.held.length > 0
-        const ctx = await ctxOf(it.parsed.cmd, sim)
-        const c = named(it.parsed.cmd, ctx.title, ctx.dropTitle)
-        const cls = classifyAction(c, ctx)
+        const rc = await resolve(it.parsed.cmd, { soft: true }).catch(() => it.parsed.cmd)
+        const ctx = await ctxOf(rc, sim)
+        const c = named(rc, ctx.title, ctx.dropTitle)
+        const cls = judge(c, ctx)
         plan.push({ it, c, cls, holding, typing: c.do === 'type' || !!ctx.pressText })
         after(c, sim, ctx)
       }
@@ -412,9 +513,28 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       const was = approved?.get(it)?.step
       if (skippingNow()) { const st = was || { line, cmd: parsed.cmd || null, description: parsed.cmd ? describeCommand(parsed.cmd) : line }; Object.assign(st, { ok: false, note: 'skipped', status: 'skipped' }); batch.results.push(st); onLine(st); continue }
       if (parsed.error) { batch.results.push({ line, ok: false, note: parsed.error, status: 'failed' }); await skipRest(); continue }
-      const ctx = await ctxOf(parsed.cmd)
-      const c = named(parsed.cmd, ctx.title, ctx.dropTitle)
-      const cls = classifyAction(c, ctx)
+      // (A point by the grid needs a screenshot taken since the screen last changed.)
+      if (unseen && byGrid(parsed.cmd) && ex.mode !== 'guide') {
+        const st = was || { line, cmd: parsed.cmd, description: describeCommand(parsed.cmd) }
+        Object.assign(st, { ok: false, status: 'failed', note: 'not done: the screen may have changed since your last screenshot. Use a control\'s number, or write look and point once you\'ve seen it.' })
+        batch.results.push(st); onLine(st); ex.wantLook = true; await skipRest(); continue
+      }
+      // (A control by its number: found again now, and not pressed if it changed or went.)
+      let rc
+      try { rc = await resolve(parsed.cmd) } catch (e) {
+        const st = was || { line, cmd: parsed.cmd, description: describeCommand(parsed.cmd) }
+        Object.assign(st, { ok: false, status: 'failed', note: e.line ? e.message : 'not done: that control couldn\'t be found again.' })
+        if (e.changed) batch.changed = true
+        batch.results.push(st); onLine(st); await skipRest(); continue
+      }
+      if (rc.forType && !TEXT_ROLES.has(rc.role || '')) {
+        const st = was || { line, cmd: rc, description: describeCommand(rc) }
+        Object.assign(st, { ok: false, status: 'failed', note: `#${rc.el} is a ${roleWord(rc.role)}, not something that takes typing: click it, or type into a text field.` })
+        batch.results.push(st); onLine(st); await skipRest(); continue
+      }
+      const ctx = await ctxOf(rc)
+      const c = named(rc, ctx.title, ctx.dropTitle)
+      const cls = judge(c, ctx)
       // (Safe mode: the batch was approved, so it runs; blocked lines never.)
       const gate = ex.mode === 'safe' ? (cls.risk === 'blocked' ? 'block' : 'execute') : shouldGateAction(ex.mode, cls)
       const step = was || { line, cmd: c, ok: true, note: null }
@@ -436,6 +556,25 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const next = items[i + 1]?.parsed?.cmd
         const nextCtx = next ? await ctxOf(next) : null
         c.next = next ? describeCommand(named(next, nextCtx.title, nextCtx.dropTitle)) : null
+      }
+      // (Guide mode: one step at a time shown to the person, where and what, and they do it: nothing
+      // is pressed. Words, drawings and looks go on as they are.)
+      if (gate === 'guide' && !NO_PRESS.has(c.do)) {
+        if (batch.guided) { Object.assign(step, { ok: false, status: 'skipped', note: 'skipped: Guide mode shows one step at a time' }); batch.results.push(step); onLine(step); continue }
+        const p = c.do === 'drag' ? c.from : c.gx != null ? { gx: c.gx, gy: c.gy } : c.here && ex.focus ? ex.focus : null
+        const words = describeCommand(c)
+        remote.agentCompanion?.(sid, { ink: { clear: 'guide' } })
+        if (p) remote.agentCompanion?.(sid, { ink: { add: { shape: 'circle', pts: [[p.gx, p.gy]], r: 22, color: 'blue', id: 'guide', text: null } } })
+        remote.agentCompanion?.(sid, { ink: { add: { shape: 'label', pts: [[p?.gx ?? 500, Math.max(0, (p?.gy ?? 500) - 45)]], r: null, color: 'blue', id: 'guide', text: words } }, caption: words })
+        Object.assign(step, { status: 'guided', note: 'shown to the person, who does it' })
+        batch.guided = { description: words, gx: p?.gx ?? null, gy: p?.gy ?? null }
+        batch.results.push(step)
+        onLine(step)
+        continue
+      }
+      if (gate === 'guide') {
+        if (c.do === 'done') { step.status = 'done'; batch.finished = c.summary; batch.results.push(step); onLine(step); break }
+        if (c.do === 'confirm') { Object.assign(step, { status: 'executed', note: 'Guide mode: the person decides each step' }); batch.results.push(step); onLine(step); continue }
       }
       if (gate === 'preview') {
         // (Dry-run: drawings and words still show; nothing is pressed.)
@@ -467,6 +606,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         step.status = 'executed'
         step.ms = Date.now() - t0
         if (touches(c)) batch.touched = true
+        if (byGrid(c)) batch.usedGrid = true
         ex.ran.push(line)
         if (ex.ran.length > RAN_KEPT) ex.ran.splice(0, ex.ran.length - RAN_KEPT)
       } catch (e) {
@@ -486,6 +626,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     if (approved && typedOnCard) ex.typed.approvedAt = mono()
     // (Ended by done, or by the screen taken back, with a key held: let go of, never kept.)
     if (ex.held.length) await letGo()
+    if (batch.touched) ex.unseen = true
     batch.report = report(batch)
     return batch
   }
@@ -495,9 +636,12 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     return lines.join('\n') || '(No commands: one command a line.)'
   }
 
-  // The screenshot after a batch: settled where it touched, with the context header.
-  async function look({ touched = true } = {}) {
-    await sleep(touched ? 120 : 40)
+  // The screen after a batch: settled where it touched, then the front window's controls (where the
+  // helper can list them) and the screenshot, with the context header. image: false for no screenshot
+  // (the model works from the list), and one the same as the last shown isn't sent again (unchanged).
+  // max: the screenshot's size at most. The agent's computer tool always gets one.
+  async function look({ touched = true, image = true, max = null, list = true, pause = true } = {}) {
+    if (pause) await sleep(touched ? 120 : 40)
     if (touched && remote.agentLook && ex.last) {
       const region = ex.focus ? regionAround(ex.focus.gx, ex.focus.gy, 350) : { x: 0, y: 0, w: 1, h: 1 }
       const t0 = Date.now()
@@ -511,8 +655,19 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       }
       ex.settledMs = Date.now() - t0
     }
-    const r = await still()
-    return { image: { type: r.type, data: r.data }, w: r.w, h: r.h, screens: r.screens || [], header: header() }
+    ex.wantLook = false
+    let shot = null
+    let unchanged = false
+    if (image) {
+      const r = await still({ max })
+      const hash = crypto.createHash('sha1').update(String(r.data || '')).digest('base64')
+      if (r.data && hash === ex.sentHash) unchanged = true
+      else { shot = { type: r.type, data: r.data }; ex.sentHash = hash }
+      ex.unseen = false
+    }
+    // (Then the controls, in that still's pixels: their middles on the grid.)
+    if (list) await elements()
+    return { image: shot, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: ex.els ? elementsText(ex.els) : null, thin: !ex.els || ex.els.thin, unchanged }
   }
   function header() {
     return contextHeader({ now: new Date(), held: heldNames(), ran: ex.ran, displays: ex.last?.screens?.length || 1, shown: ex.last?.n || 1, pointer: ex.focus })

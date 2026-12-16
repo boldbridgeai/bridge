@@ -443,8 +443,11 @@ function anthropicMessages(messages) {
   for (const m of out) if (m.role === 'user') m.content.sort((a, b) => (a.type === 'tool_result' ? 0 : 1) - (b.type === 'tool_result' ? 0 : 1))
   return out
 }
-async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system }) {
-  const body = { ...body0, max_tokens: 8192, system, messages: anthropicMessages(messages) }
+// cache: the tools and the system prompt are the same on every call of a job (Computer Use's turns),
+// so they're marked for Anthropic's prompt cache (cache_control on the system prompt's block, which
+// covers the tools before it: platform.claude.com, prompt caching). Read back at a tenth of the price.
+async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system, cache = false }) {
+  const body = { ...body0, max_tokens: 8192, system: cache && system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system, messages: anthropicMessages(messages) }
   if (tools?.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
   const r = await fetch(url, { method: 'POST', signal: until(signal), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
@@ -754,12 +757,13 @@ export const SMALLEST = 8192
 // (insteadOf), and so does one the provider says it doesn't know (a 404) when its current one then
 // answers, which is remembered (learnGone): the answer says so, in retired ({ id, since, how,
 // instead, provider, label, insteadLabel }), for the job to note and Settings to show.
-export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false } = {}) {
+// cache: the system prompt and tools are a job's own, the same each call (anthropicStyle).
+export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache })
   let gone = retiredInfo(id)
   let use = gone?.instead || id
   let got
