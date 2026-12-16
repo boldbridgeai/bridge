@@ -53,10 +53,12 @@ const firstLine = (file) => {
     } finally { fs.closeSync(fd) }
   } catch { return null }
 }
-const PATH_KEYS = new Set(['Path', 'ScriptPath', 'file_path', 'filePath', 'path', 'dir_path'])
-const HINT_KEYS = ['toolSummary', 'CommandLine', 'Description', 'Path', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'pattern', 'query', 'url', 'dir_path']
+// (Antigravity CLI's retired tools named theirs AbsolutePath, TargetFile, DirectoryPath and
+// SearchPath; its search and fetch, Query and Url.)
+const PATH_KEYS = new Set(['Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'file_path', 'filePath', 'path', 'dir_path', 'DirectoryPath', 'SearchPath'])
+const HINT_KEYS = ['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath']
 const fileOf = (a = {}) => {
-  const f = a.Path || a.ScriptPath || a.file_path || a.filePath || a.path || a.dir_path || ''
+  const f = a.Path || a.AbsolutePath || a.TargetFile || a.ScriptPath || a.file_path || a.filePath || a.path || a.dir_path || ''
   return typeof f === 'string' && f ? f.split('\n')[0].slice(0, 2000) : ''
 }
 const hintOf = (a = {}) => {
@@ -71,9 +73,9 @@ const hintOf = (a = {}) => {
   }
   return ''
 }
-const tool = (name, args, ts, edits) => {
+const tool = (name, args, ts, edits, hint = hintOf(args)) => {
   const file = fileOf(args)
-  return { role: 'tool', tool: name, hint: hintOf(args), ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ts }
+  return { role: 'tool', tool: name, hint, ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ts }
 }
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('') : '').trim()
 
@@ -290,8 +292,45 @@ const cursor = {
 // ---------- Antigravity CLI ----------
 // ~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl (or compact
 // transcript.jsonl): step-ordered JSONL with USER_INPUT (<USER_REQUEST>...</USER_REQUEST>),
-// PLANNER_RESPONSE (content, tool_calls, model, input_tokens/output_tokens/cache_read_tokens),
-// GENERIC (tool outputs) and CHECKPOINT (compaction summaries).
+// PLANNER_RESPONSE (content, its thinking beside it, tool_calls, model, input_tokens/output_tokens/
+// cache_read_tokens), GENERIC (tool outputs), SYSTEM_MESSAGE and CHECKPOINT (compaction summaries)
+// (antigravity.google/docs/hooks; captures in its issues 1796, 2415, 2615). Shown as Claude Code's
+// log is: its thinking left out, its steps by plain names (Read, Edit, Command…) rather than its
+// tools' own (read_file, edit_file, run_command…), and a reply cut where the model went on to
+// write your next message itself, wrappers and all (issue 2406), which isn't yours or its reply.
+// Its tools, current and retired (docs/hooks; changelog 1.1.12, 1.2.7, 1.5.16), each as a step's name.
+const AGY_TOOLS = {
+  read_file: 'Read', view_file: 'Read', view_file_outline: 'Read', view_code_item: 'Read', read_resource: 'Read',
+  write_file: 'Write', write_to_file: 'Write', edit_file: 'Edit', replace_file_content: 'Edit', multi_replace_file_content: 'Edit',
+  run_command: 'Command', command_status: 'Command', send_command_input: 'Command', manage_task: 'Task',
+  grep_search: 'Search', codebase_search: 'Search', find_by_name: 'Find', list_dir: 'List', list_resources: 'List',
+  search_web: 'Web search', read_url_content: 'Fetch', call_mcp_tool: 'MCP',
+  invoke_subagent: 'Subagent', define_subagent: 'Subagent', send_message: 'Subagent', manage_subagents: 'Subagent',
+  update_steps: 'Plan', ask_question: 'Question', generate_image: 'Image', schedule: 'Schedule',
+}
+// One it doesn't name: its own name in words ("browser_click": "Browser click"; an MCP server's
+// tool, mcp_<server>_<tool>, under MCP).
+const agyToolName = (n) => {
+  const s = String(n || '')
+  if (AGY_TOOLS[s]) return AGY_TOOLS[s]
+  if (/^mcp_/.test(s)) return 'MCP'
+  const w = s.replace(/[_-]+/g, ' ').trim()
+  return w ? w[0].toUpperCase() + w.slice(1) : 'Step'
+}
+// What a step was about, where its own words aren't among the usual hints: a question it asked,
+// the subagent it started (its role), an MCP tool's server and name.
+function agyHint(name, a) {
+  if (name === 'ask_question' && Array.isArray(a.questions) && a.questions[0]?.question) return String(a.questions[0].question).split('\n')[0].slice(0, 140)
+  if (name === 'invoke_subagent' && Array.isArray(a.Subagents) && a.Subagents.length) return a.Subagents.map((x) => x?.Role || x?.TypeName).filter(Boolean).join(', ').slice(0, 140)
+  if (name === 'call_mcp_tool' && a.ServerName) return `${a.ServerName} ${a.ToolName || ''}`.trim().slice(0, 140)
+  if (/^mcp_/.test(String(name)) && !hintOf(a)) return String(name).slice(4).replace(/_/g, ' ').slice(0, 140)
+  if (name === 'update_steps' && Array.isArray(a.steps)) { const d = a.steps.filter((x) => x?.status === 'done').length; return `${d} of ${a.steps.length} done` }
+  return hintOf(a)
+}
+// Its reply, up to where it wrote a turn of yours itself (a bare USER_REQUEST line, or the tags
+// it wraps yours in).
+const AGY_WRAPPER = /(?:^|\n)[ \t]*(?:USER_REQUEST[ \t]*\n|<USER_REQUEST>|<ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>|<SYSTEM_MESSAGE>)/
+const agyReply = (c) => { const t = textOf(c); const m = AGY_WRAPPER.exec(t); return (m ? t.slice(0, m.index) : t).trim() }
 const agyRoot = () => path.join(process.env.AGY_HOME || path.join(os.homedir(), '.gemini', 'antigravity-cli'), 'brain')
 function agyFile(id) {
   if (!/^[\w-]{8,64}$/.test(String(id || ''))) return null
@@ -334,8 +373,21 @@ function agyEdit(name, a) {
   return null
 }
 const agyFailed = (r) => r && r.type === 'GENERIC' && (r.status === 'ERROR' || r.status === 'FAILED' || r.status === 'CANCELED')
+// Each step once, where it first was, as it was last written.
+function agySteps(file) {
+  const all = readLines(file)
+  const at = new Map()
+  const out = []
+  for (const e of all) {
+    const k = e && typeof e === 'object' && Number.isInteger(e.step_index) ? e.step_index : null
+    if (k != null && at.has(k)) { out[at.get(k)] = e; continue }
+    if (k != null) at.set(k, out.length)
+    out.push(e)
+  }
+  return out
+}
 function agyRead(file) {
-  const entries = readLines(file)
+  const entries = agySteps(file)
   const compact = !file.endsWith('transcript_full.jsonl')
   const out = []
   for (let i = 0; i < entries.length; i++) {
@@ -350,7 +402,7 @@ function agyRead(file) {
       const t = agyUserText(e.content)
       if (t) add({ role: 'user', text: t, ts })
     } else if (e.type === 'PLANNER_RESPONSE') {
-      const t = textOf(e.content)
+      const t = agyReply(e.content)
       if (t) add({ role: 'assistant', text: t, ts })
       const calls = Array.isArray(e.tool_calls) ? e.tool_calls : []
       for (let j = 0; j < calls.length; j++) {
@@ -358,7 +410,7 @@ function agyRead(file) {
         if (!c?.name) continue
         const a = agyArgs(c.args, compact)
         const edit = !agyFailed(entries[i + 1 + j]) ? agyEdit(c.name, a) : null
-        const m = tool(c.name, a, ts, edit ? [edit] : null)
+        const m = tool(agyToolName(c.name), a, ts, edit ? [edit] : null, agyHint(c.name, a))
         if (edit) m.call = `agy_${step}_${j}`
         add(m)
       }
@@ -371,7 +423,7 @@ function agyRead(file) {
 }
 function agyDiffs(file, ids) {
   const want = new Set(ids)
-  const entries = readLines(file)
+  const entries = agySteps(file)
   const compact = !file.endsWith('transcript_full.jsonl')
   const byId = new Map()
   for (let i = 0; i < entries.length; i++) {

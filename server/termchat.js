@@ -104,9 +104,30 @@ function echoEnd(lines, at, text) {
 // a reply (✦, ⏺, ●, Codex's •) off its first line and the indent under it off the rest; blank lines
 // at its ends and more than one together gone.
 const REPLY_MARK = /^(\s*)[✦⏺●◆•](\s?)/
-function cleanReply(lines) {
-  const kept = []
+// Antigravity CLI's own lines between its words (antigravity.google/docs/cli/modes; its changelog
+// 1.4.5, 1.5.16): its steps, each a "●" row ("● Ran 2 commands (git status · git log) (ctrl+o to
+// expand)", "● Edit(src/app.js)") with what they printed under them ("⎿", or indented deeper),
+// "Thought for 4s" over its folded thinking, its "2/5 steps" checklist and the subagent tray.
+// Its replies have no mark of their own.
+const AGY_STEP = /^\s*[●○◉]\s/
+const AGY_NOISE = /^\s*(?:⎿|∴\s*Thinking|Thought for \d|\d+\/\d+ steps\b)|\(ctrl\+o to expand\)\s*$/i
+function agySteps(lines) {
+  const out = []
+  let under = -1 // the indent of the step row above, while its output goes on
   for (const l of lines) {
+    const ind = l.match(/^ */)[0].length
+    if (AGY_STEP.test(l)) { under = ind; continue }
+    if (under >= 0 && l.trim() && ind > under + 2) continue
+    if (under >= 0 && /^\s*⎿/.test(l)) continue
+    if (l.trim()) under = -1
+    if (AGY_NOISE.test(l)) continue
+    out.push(l)
+  }
+  return out
+}
+function cleanReply(lines, kind) {
+  const kept = []
+  for (const l of kind === 'agy' ? agySteps(lines) : lines) {
     if (RULE.test(l) || /^[\s╭╮╰╯┌┐└┘│─━]+$/.test(l)) continue
     const w = unboxed(l)
     if (WORKING.test(w)) continue
@@ -123,17 +144,17 @@ function cleanReply(lines) {
 }
 
 // What a terminal shows last, as words: its box, hints and working line left out (40 lines at most).
-export function screenEnd(screen) {
+export function screenEnd(screen, kind) {
   const lines = plain(screen).split('\n')
   const end = chromeFrom(lines)
-  return cleanReply(lines.slice(Math.max(0, end - 40), end))
+  return cleanReply(lines.slice(Math.max(0, end - 40), end), kind)
 }
 
 // The replies on screen, for messages sent in this order: { [id]: text } for each found. Looked for
 // from the newest up, each above the one after it (a message sent twice, "yes", is the newest's
 // where it shows last). A message's reply is what's between it and the next one found, or the box at
 // the bottom for the last.
-export function repliesFrom(screen, turns) {
+export function repliesFrom(screen, turns, kind) {
   const lines = plain(screen).split('\n')
   const end = chromeFrom(lines)
   const placed = []
@@ -148,7 +169,7 @@ export function repliesFrom(screen, turns) {
   for (let k = 0; k < placed.length; k++) {
     const f = placed[k]
     const stop = k + 1 < placed.length ? placed[k + 1].at : end
-    const text = f.after < stop ? cleanReply(lines.slice(f.after, stop)) : ''
+    const text = f.after < stop ? cleanReply(lines.slice(f.after, stop), kind) : ''
     if (text) out[f.id] = text
   }
   return out
@@ -188,7 +209,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
       if (!end || Date.now() - end.at > 1500) {
         let s = null
         try { s = await read(agent.paneId, 200) } catch { /* gone */ }
-        end = { at: Date.now(), text: s == null ? end?.text || '' : screenEnd(s) }
+        end = { at: Date.now(), text: s == null ? end?.text || '' : screenEnd(s, agent.kind) }
         ends.set(k, end)
         if (ends.size > PANES) ends.delete(ends.keys().next().value)
       }
@@ -200,7 +221,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
       let screen = null
       try { screen = await read(agent.paneId, LINES) } catch { /* gone: what was kept */ }
       if (screen != null) {
-        const got = repliesFrom(screen, list)
+        const got = repliesFrom(screen, list, agent.kind)
         let changed = false
         for (const t of list) {
           if (got[t.id] && got[t.id] !== t.reply?.text) { t.reply = { text: got[t.id], at: t.reply?.text && got[t.id].startsWith(t.reply.text) ? t.reply.at : new Date().toISOString() }; changed = true }
