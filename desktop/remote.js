@@ -554,6 +554,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     companionList = [...live, ...done]
     if (done.length) { lingerTimer = setTimeout(() => companion(live), lingerMs); lingerTimer.unref?.() }
     setStopKey(live.length > 0)
+    keepUpShown(live.length > 0)
     if (!companionList.length) {
       for (const w of companions.values()) if (!w.isDestroyed()) w.destroy()
       companions.clear()
@@ -585,18 +586,38 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   }
   // A stream said what it found of what it was asked to leave out: one it didn't find yet (the
   // window not on the system's list yet) is asked for again, a few times, a moment apart.
+  // Still not found after those: the server is told, and shows agents no picture of the screen
+  // until it is (never a picture they could read the badge or the drawings in); found, told again.
+  let overlaySaid = true
+  const sayOverlay = (ok) => { if (ok === overlaySaid) return; overlaySaid = ok; post('/api/remote/overlay-hidden', { ok }).catch(() => {}) }
   function heardMatched(st, j) {
     const want = String(st.out || '').split(',').filter(Boolean).map(Number)
     const found = new Set(j.matched.map(Number))
     st.matched = [...found]
-    if (!want.length || want.every((x) => found.has(x)) || (st.tries || 0) >= 4 || st.ended) return
+    if (!want.length || want.every((x) => found.has(x))) { st.tries = 0; sayOverlay(true); return }
+    if (st.ended) return
+    if ((st.tries || 0) >= 4) { sayOverlay(false); return }
     st.tries = (st.tries || 0) + 1
     setTimeout(() => { if (!st.ended) { try { st.child.stdin.write(`exclude ${st.out}\n`) } catch { /* gone */ } } }, 250).unref?.()
+  }
+  // An app window shown, moved or sized while an agent has the screen: the companion keeps clear of
+  // where it is now.
+  function windowsChanged() { if (companions.size) tellCompanions() }
+  // While an agent has the screen, the badge and the companion stay shown (hidden, by ⌘H or anything
+  // else: shown again).
+  let keepShown = null
+  function keepUpShown(on) {
+    if (!on) { clearInterval(keepShown); keepShown = null; return }
+    if (keepShown) return
+    keepShown = setInterval(() => {
+      for (const w of [badge, ...companions.values()]) { try { if (w && !w.isDestroyed() && w.isVisible?.() === false) w.showInactive() } catch { /* gone */ } }
+    }, 1000)
+    keepShown.unref?.()
   }
   // The Stop key: while an agent has this screen only.
   // (Whether it took is told to the server, so Screen Pilot and Settings say Esc twice alone when
   // another app holds it; a stop that doesn't reach the server is tried again, then said.)
-  const post = (pathname, body) => Promise.resolve(fetch(`${URL_BASE}${pathname}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+  function post(pathname, body) { try { return Promise.resolve(fetch(`${URL_BASE}${pathname}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })) } catch (e) { return Promise.reject(e) } }
   async function stopNow() {
     for (let i = 0; i < 2; i++) {
       try { const r = await post('/api/remote/stop-agents', {}); if (!r || r.status < 400) return } catch { /* again */ }
@@ -752,7 +773,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'page-stop') pageStop(ev)
     else if (ev.t === 'lock?') { const n = lock.n; lookAgain(); if (lock.n === n) tellLock() }
   }
-  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values(), ...companions.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size, leftOut, companions: () => [...companions.values()], STOP_KEY }
+  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values(), ...companions.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size, leftOut, companions: () => [...companions.values()], windowsChanged, STOP_KEY }
 }
 
 module.exports = { create, fitWindow, displayFor, STOP_KEY }
