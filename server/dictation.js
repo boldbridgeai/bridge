@@ -4,9 +4,9 @@
 // the server already has; a git repo is only asked for its branches where looking can't bring up a
 // macOS question (projects.mayLook), and never with a blocking call.
 import path from 'node:path'
-import { execFile } from 'node:child_process'
 import { AGENTS } from './agents.js'
 import { mayLook } from './projects.js'
+import { git as gitSafe } from './gitsafe.js'
 import * as memory from './meetmemory.js'
 import { placeEn } from '../shared/places.js'
 
@@ -14,7 +14,8 @@ import { placeEn } from '../shared/places.js'
 const KNOWN = ['Bridge AI', 'Chief of Staff', 'Claude Code', 'Codex', 'Gemini', 'Copilot', 'GitHub', 'OpenCode', 'Cursor', 'Grok', 'Qwen', 'DeepSeek', 'Kimi', 'Ollama', 'LM Studio', 'OpenAI', 'Anthropic', 'Opus', 'Sonnet', 'Haiku', 'worktree', 'herdr', 'npm', 'pnpm', 'TypeScript', 'JavaScript', 'README']
 
 const branches = new Map() // repo folder -> { at, list }
-const git = (cwd, args) => new Promise((resolve) => execFile('git', ['-C', cwd, ...args], { timeout: 2000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out))))
+// (Through gitsafe.js: nothing the repository's settings name is run, and not before git can run.)
+const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout: 2000 }); return r.ok ? r.out : '' }
 async function branchesOf(cwd) {
   const hit = branches.get(cwd)
   if (hit && Date.now() - hit.at < 60_000) return hit.list
