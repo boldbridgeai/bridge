@@ -363,8 +363,8 @@ try {
     && firstTranscript.messages.some((m) => m.role === 'tool' && m.tool === 'Write' && m.changes?.length === 1),
   'Antigravity CLI session is discovered and its transcript is served for Chat', firstTranscript)
   const agyModelView = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/model`)
-  ok(agyModelView.mode === 'restart' && agyModelView.canResume === true && agyModelView.current === 'gemini-4-neon-xhigh',
-    'Antigravity model menu detects current model from transcript and supports restart-to-switch', agyModelView)
+  ok(agyModelView.mode === 'switch' && agyModelView.current === 'gemini-4-neon' && agyModelView.level?.current === 'xhigh',
+    'Antigravity model menu detects current model and level from transcript and switches in place (its /model)', agyModelView)
 
   // CLI invalid-model auto-recovery: launching with unknown model retries once without --model.
   const agyBad = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Bad Model Agy', model: 'bad-model-xyz', prompt: 'hello fallback' })
@@ -546,8 +546,8 @@ try {
   await claudeFam.hover()
   const agyFly = p.locator('.mf-flyout[data-mf-flyout="claude"]')
   await agyFly.waitFor({ timeout: 5000 })
-  ok(/Claude Opus 5\.5 \(High\)/.test(await agyFly.innerText()),
-    'hovering a family row in Antigravity ModelChip opens its portaled flyout submenu', await agyFly.innerText())
+  ok(/Claude Opus 5\.5/.test(await agyFly.innerText()) && !/\((High|Low)\)/.test(await agyFly.innerText()),
+    'hovering a family row in Antigravity ModelChip opens its portaled flyout submenu (each model once: its level beside, model-sync)', await agyFly.innerText())
   const mfSearch = agyPop.locator('.mf-search input')
   await mfSearch.fill('orchestrator')
   const searchRes = await agyPop.locator('.mf-results').innerText()
@@ -658,7 +658,7 @@ try {
   await backBtn.waitFor({ timeout: 5000 })
   const backText = await backBtn.innerText()
   const drillText = await pPop.locator('.mf-drill').innerText()
-  ok(rowHeight >= 48 && /Back\s*·\s*Claude/.test(backText) && /Claude Opus 5\.5 \(High\)/.test(drillText) && (await pp.locator('.mf-flyout').count()) === 0,
+  ok(rowHeight >= 48 && /Back\s*·\s*Claude/.test(backText) && /Claude Opus 5\.5/.test(drillText) && (await pp.locator('.mf-flyout').count()) === 0,
     'mobile (.app.narrow) uses 48px drill-in with Back · <Provider> header and no hover flyout',
     { rowHeight, backText, drillText })
   // First Escape exits the mobile drill-in; second closes the model popover.

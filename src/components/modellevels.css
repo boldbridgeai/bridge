@@ -1,0 +1,21 @@
+/* The model chip's reasoning level, beside its model ("Opus 5.5 · High"), and the level and speed
+   rows in its menu (ModelChip.jsx Levels): a row of plain buttons, the one it's on ticked. */
+.mc-level { flex: none; padding-left: 6px; margin-left: 1px; border-left: 1px solid var(--line); color: var(--ink-3); }
+.mc-levels { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px 6px; }
+.mc-lvl { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.mc-lvl:hover, .mc-lvl:focus-visible { background: var(--pane-3); color: var(--ink); outline: none; }
+.mc-lvl:focus-visible { border-color: var(--accent); }
+.mc-lvl.on { background: var(--pane-3); border-color: var(--line-2); color: var(--ink); font-weight: 600; }
+.mc-lvl .icon, .mc-lvl svg { color: var(--accent); flex: none; }
+.mc-level-note { margin-top: 0; }
+/* Phone: bigger to tap. */
+.app.narrow .mc-lvl { min-height: 40px; min-width: 40px; justify-content: center; padding: 0 9px; font-size: 13px; }
+.app.narrow .mc-level { display: none; }
+/* Taller than the room it has: a fade over the edge with more past it, so it plainly scrolls (the
+   menu's own background, so its edge and shadow stay as they are). */
+.model-pop.more-down::after, .model-pop.more-up::before { content: ''; display: block; position: sticky; z-index: 1; height: 28px; pointer-events: none; }
+.model-pop.more-down::after { bottom: -5px; margin-top: -28px; background: linear-gradient(to bottom, transparent, var(--pane)); }
+.model-pop.more-up::before { top: -5px; margin-bottom: -28px; background: linear-gradient(to top, transparent, var(--pane)); }
+/* A model menu's change held with your messages (Console.jsx QueuedMsg): what it will type. */
+.queued-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.queued-pick svg { color: var(--accent); flex: none; }

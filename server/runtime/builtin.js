@@ -555,7 +555,7 @@ export async function fleet() {
       paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId,
       workspace: wsLabel(p.workspaceId), tab: tabOf(p.tabId)?.label || '',
       kind: p.kind, status: statusOf(p), title: p.title, cwd: p.cwd, account: accounts.labelOf(p.account), accountId: p.account, accountSure: !!p.account,
-      sessionId: p.sessionId, model: p.model, effort: p.effort || null, focused: false, seq: p.seq,
+      sessionId: p.sessionId, model: p.model, effort: p.effort || null, focused: false, seq: p.seq, ...(p.modelSeen ? { modelSeen: p.modelSeen } : {}),
       // (How much it may do, as it was started: a bot's session is looked at before a turn is typed in.)
       access: p.access === 'read' || p.access === 'change' || p.access === 'owner' ? p.access : null,
       // (Started with Full Access, so it asks before nothing: a meeting's action item waits for your OK
@@ -689,6 +689,11 @@ export async function focusAgent(paneId) { need(paneId).seen = true }
 export async function setSession(paneId, sessionId) { need(paneId).sessionId = sessionId; save() }
 // It switched model (from the message box): reopen it on that one after a restart (null: its default).
 export async function setModel(paneId, model) { need(paneId).model = model || null; save() }
+// How hard it thinks now (changed while it runs: models.js), so a restart starts it the same.
+export async function setEffort(paneId, effort) { need(paneId).effort = effort || null; save() }
+// What it's on as last read from it (its model and level: models.js follow), in the fleet, so a page
+// shows a change made in its terminal as it comes, without asking every few seconds. Not kept.
+export async function setModelSeen(paneId, seen) { const p = panes.get(paneId); if (p) p.modelSeen = seen || null }
 export async function focusTab() {}
 
 function renameIn(list, key, idv, label) {
