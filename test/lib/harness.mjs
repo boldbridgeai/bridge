@@ -289,6 +289,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // Nor Granola, for Bring In From Granola: a test gives a stand-in (stand-ins/granola.mjs,
     // startGranola), or its sign-in reaches nothing.
     BRIDGE_GRANOLA_MCP: 'http://127.0.0.1:9/mcp',
+    // Nor Markets and News' sources (Yahoo Finance, the rates agencies, the news feeds): a test
+    // gives a stand-in (stand-ins/feeds.mjs, startFeeds), or each answers that it can't be reached.
+    BRIDGE_FEEDS_URL: 'http://127.0.0.1:9',
     BRIDGE_SHERPA: path.join(TEST, 'stand-ins', 'sherpa.cjs'),
     // Nor the computer's own apps, which Studio offers to open a file in (server/studioapps.js): a
     // Mac's Applications folder is one of the kit's, and Windows' registry a stand-in that knows
@@ -518,6 +521,20 @@ export async function startSlack(name) {
     home: (o) => ctl('home', o), stopButton: (o) => ctl('stop', o),
     stop: () => stopTree(p),
   }
+}
+
+// Markets and News' sources (stand-ins/feeds.mjs: Yahoo Finance at both its addresses, the rates
+// agencies, Hacker News and RSS feeds) on a port of its own: reached with BRIDGE_FEEDS_URL: url.
+// host(name, mode, o): how one host answers (ok, slow { ms }, hang, down, 429 { retryAfter }, 500;
+// '*' for all); bump(): prices move; reset(): every host ok, no requests counted; state(): the
+// requests it had ({ counts: { 'host path': n }, requests }).
+export async function startFeeds() {
+  const port = await freePort()
+  const p = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'feeds.mjs'), String(port)], { stdio: 'ignore' })
+  const url = `http://127.0.0.1:${port}`
+  if (!await until(async () => (await fetch(`${url}/_test/state`)).ok, 15000, 150)) throw new Error('the stand-in feeds didn\'t start')
+  const ctl = (what, body) => fetch(`${url}/_test/${what}`, { method: what === 'state' ? 'GET' : 'POST', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) }).then((r) => r.json())
+  return { url, port, host: (host, mode, o = {}) => ctl('host', { host, mode, ...o }), bump: () => ctl('bump', {}), reset: () => ctl('reset', {}), state: () => ctl('state'), stop: () => stopTree(p) }
 }
 
 // A Granola (stand-ins/granola.mjs: its MCP server and its sign-in) on a port of its own, never the

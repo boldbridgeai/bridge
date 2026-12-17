@@ -17,8 +17,8 @@ const PRIVACY = fs.readFileSync(path.join(ROOT, 'PRIVACY.md'), 'utf8').replace(/
 const CATEGORIES = {
   weather: { says: /the weather \(Open-Meteo/, hosts: ['api.open-meteo.com', 'geocoding-api.open-meteo.com'] },
   markets: {
-    says: /market prices and news headlines \(Yahoo Finance, the Federal\s+Reserve and public news feeds\)/,
-    hosts: ['finance.yahoo.com', '*.finance.yahoo.com', 'fred.stlouisfed.org', 'www.federalreserve.gov', 'feeds.arstechnica.com', 'feeds.content.dowjones.io', 'hn.algolia.com', 'news.ycombinator.com', 'search.cnbc.com', 'simonwillison.net', 'techcrunch.com', 'www.canarymedia.com', 'www.theverge.com', 'www.utilitydive.com'],
+    says: /market prices, rates and news headlines \(Yahoo Finance, the\s+Federal Reserve, the U\.S\. Treasury, the Bureau of Labor Statistics, Freddie Mac and public news\s+feeds\)/,
+    hosts: ['finance.yahoo.com', 'query1.finance.yahoo.com', 'query2.finance.yahoo.com', 'markets.newyorkfed.org', 'home.treasury.gov', 'api.bls.gov', 'www.freddiemac.com', 'www.federalreserve.gov', 'feeds.arstechnica.com', 'feeds.content.dowjones.io', 'hn.algolia.com', 'news.ycombinator.com', 'search.cnbc.com', 'simonwillison.net', 'techcrunch.com', 'www.canarymedia.com', 'www.theverge.com', 'www.utilitydive.com'],
   },
   downloads: { says: /one download each from Hugging Face/, hosts: ['huggingface.co'] },
   updates: { says: /check on\s+GitHub for a newer version[\s\S]{0,200}the new version from GitHub/, hosts: ['api.github.com', 'github.com', 'raw.githubusercontent.com'] },

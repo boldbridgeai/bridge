@@ -5,6 +5,8 @@ import { localBin, IS_WIN } from './paths.js'
 import { loginPath } from './agents.js'
 import * as accounts from './accounts.js'
 import { hiddenProvider } from './labs.js'
+import { kept } from './keptfeed.js'
+import { pmms } from './macro.js'
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 
@@ -225,7 +227,7 @@ export function makeWeather(cfg) {
   })
 }
 
-// ---------- Mortgage (Freddie Mac PMMS via FRED, no key) ----------
+// ---------- Mortgage (Freddie Mac PMMS, no key) ----------
 
 function payment(principal, ratePct, years = 30) {
   const r = ratePct / 100 / 12
@@ -233,22 +235,16 @@ function payment(principal, ratePct, years = 30) {
   return r === 0 ? principal / n : (principal * r * (1 + r) ** n) / ((1 + r) ** n - 1)
 }
 
+// Kept between asks and restarts (keptfeed.js): the numbers come from the last good weekly survey,
+// and the comparison with yours from your settings now.
 export function makeMortgage(cfg) {
-  return cached(6 * 60 * 60 * 1000, async () => {
-    const res = await fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US,MORTGAGE15US', {
-      headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
-    })
-    if (!res.ok) throw new Error(`FRED ${res.status}`)
-    const rows = (await res.text()).trim().split('\n').slice(1)
-      .map((l) => l.split(','))
-      .map(([date, f30, f15]) => ({ date, fixed30: parseFloat(f30), fixed15: parseFloat(f15) }))
-      .filter((r) => Number.isFinite(r.fixed30))
-    // Full weekly history (since 1971) so the chart can show any range.
-    const history = rows
+  // Full weekly history (since 1971) so the chart can show any range.
+  const load = async () => ({ history: await pmms() })
+  const view = ({ history }) => {
     const latest = history.at(-1)
     const yearAgo = history.at(-53)
     const out = {
-      source: 'Freddie Mac PMMS (FRED)',
+      source: 'Freddie Mac PMMS',
       latest,
       yearAgo,
       history,
@@ -268,5 +264,6 @@ export function makeMortgage(cfg) {
       }
     }
     return out
-  })
+  }
+  return kept('mortgage', { ttl: 6 * 60 * 60 * 1000, load, view, source: 'Freddie Mac', area: 'Mortgage' })
 }

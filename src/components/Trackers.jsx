@@ -7,6 +7,7 @@ import { UsageEverywhereBrief } from './UsageEverywhere.jsx'
 import { useFeature } from '../trials.js'
 import { openToday } from './today.js'
 import Markets, { RangePicker } from './Markets.jsx'
+import FeedNote, { useFeed } from './FeedNote.jsx'
 import { api, usePoll, fmtTime, refetch, settingsChanged } from '../api.js'
 import LocationPicker from './settings/LocationPicker.jsx'
 import SignInButton from './SignIn.jsx'
@@ -236,7 +237,8 @@ const MORTGAGE_RANGES = [['3mo', '3M'], ['6mo', '6M'], ['1y', '1Y'], ['2y', '2Y'
 const RANGE_DAYS = { '3mo': 92, '6mo': 183, '1y': 366, '2y': 731, '5y': 1827, '10y': 3653 }
 
 export function Mortgage() {
-  const { data, error } = usePoll('/mortgage', 60 * 60 * 1000)
+  const poll = useFeed('/mortgage', 60 * 60 * 1000)
+  const { data, error, errorCode, refresh } = poll
   const [mRange, setMRange] = usePersisted('cc-mortgage-range', '2y')
   const mine = data?.mine
   const cutoff = RANGE_DAYS[mRange] ? new Date(Date.now() - RANGE_DAYS[mRange] * 864e5).toISOString().slice(0, 10) : ''
@@ -246,9 +248,9 @@ export function Mortgage() {
   const stepN = Math.ceil(inRange.length / 260)
   const shown = stepN > 1 ? inRange.filter((_, i) => i % stepN === 0 || i === inRange.length - 1) : inRange
   return (
-    <Card icon="home" title={t('Mortgage')} summary={data ? t('30-yr {rate}%', { rate: data.latest.fixed30.toFixed(2) }) : ''} right={<Updated data={data} />}>
-      {!data && !error && <Loading />}
-      {error && <p className="error-text">{error}</p>}
+    <Card icon="home" title={t('Mortgage')} summary={data ? t('30-yr {rate}%', { rate: data.latest.fixed30.toFixed(2) }) : ''} right={<Updated data={data} onRefresh={() => refresh('?refresh=1')} />}>
+      {!data && (!error || errorCode === 'feedLoading') && <Loading />}
+      <FeedNote poll={poll} source="Freddie Mac" onRetry={() => refresh('?refresh=1')} />
       {data && (
         <>
           <div className="stat-row">
