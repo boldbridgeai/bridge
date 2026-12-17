@@ -81,10 +81,13 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
   const cuOwn = new Set(cu ? Object.values(CU_PANE) : [])
   // What the feature needs here: what applies on this computer (and Accessibility, which the desktop
   // app can ask for whenever something needs it, listed or not).
-  const want = needs || (feature ? [...feature.needs, ...(feature.maybe || [])] : [])
-  // (The desktop app's own it can ask for: listed or not, as an older app can too.)
+  // (The desktop app's own it can ask for: listed or not, as an older app can too. What it only
+  // uses when it's there, a call's sound say, only when it's listed here.)
   const appCan = (k) => here && mac && !!app && !!KINDS[k]?.app && appSide(k) != null
-  const needed = want.filter((k, i) => want.indexOf(k) === i && !cuOwn.has(k) && (panes.includes(k) || appCan(k)))
+  const must = (needs || feature?.needs || []).filter((k) => panes.includes(k) || appCan(k))
+  const maybe = needs ? [] : (feature?.maybe || []).filter((k) => panes.includes(k))
+  const want = [...must, ...maybe]
+  const needed = want.filter((k, i) => want.indexOf(k) === i && !cuOwn.has(k))
   const rest = panes.filter((k) => !needed.includes(k) && !cuOwn.has(k))
   const cuItems = cu?.items || []
   const isOk = (pane) => states[pane] === 'ok' || cuItems.some((x) => CU_PANE[x.id] === pane && x.done)
