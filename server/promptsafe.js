@@ -126,7 +126,12 @@ export class NotAtPrompt extends Error {
 }
 
 // Only agents whose input box Bridge can read (caps.inputBox) are checked; others are sent to as is.
-export async function promptSafe(rt, paneId, text, agent) {
+// keep: what's already typed in the box is never cleared to make room (a model menu's pick, which
+// isn't worth anyone's half-typed message): held instead (NotAtPrompt).
+const DRAFT = 'there\'s something typed in its box'
+// (What's there is this very text, left by a try that something covered before its Enter: cleared.)
+const ours = (left, text) => left.trim() === String(text).trim()
+export async function promptSafe(rt, paneId, text, agent, { keep = false } = {}) {
   let cleared = null
   let screen = null
   // One whose questions are read from its screen (agents.js prompt: Antigravity CLI): never pasted
@@ -156,6 +161,7 @@ export async function promptSafe(rt, paneId, text, agent) {
     }
     // Pasting while a panel or menu covers the box loses the message, so hold it instead.
     if (left === null) throw new NotAtPrompt(coverName(screen))
+    if (left && keep && !ours(left, text)) throw new NotAtPrompt(DRAFT)
     if (left) {
       if (!(await clearBox(rt, paneId, left))) throw new Error(`The agent's input box already has text in it ("${left.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
       cleared = left
@@ -171,6 +177,7 @@ export async function promptSafe(rt, paneId, text, agent) {
       for (let i = 0; i < 2; i++) {
         const left = codexBox(await rt.read(paneId, 40))
         if (!left) break
+        if (keep && !ours(left, text)) throw new NotAtPrompt(DRAFT)
         cleared = cleared || left
         await rt.input(paneId, [{ keys: Array(Math.min(left.length + 2, 2000)).fill('backspace') }])
         for (let waited = 0; waited < 2000; waited += 100) {
@@ -178,7 +185,7 @@ export async function promptSafe(rt, paneId, text, agent) {
           if (!codexBox(await rt.read(paneId, 40))) break
         }
       }
-    } catch { /* couldn't read the screen: send as before */ }
+    } catch (e) { if (e.code === 'not_at_prompt') throw e /* else couldn't read the screen: typeIn looks again */ }
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
   }
   return { ...(await typeIn(rt, paneId, text, agent)), cleared }
@@ -211,6 +218,11 @@ export class NotTaken extends Error {
 // box, which Enter would answer. { taken: true } once it's seen in the box and then leaving it. A box
 // that can't be seen (something covers it, or no reader): sent as before, and no more is said.
 export async function typeIn(rt, paneId, text, agent) {
+  // An agent whose box Bridge AI can read (Claude Code's, Codex's): typed into only while its box
+  // shows. Whatever covers it (an approval, a question, its own list) would take the paste, and
+  // Enter would answer it ("Yes, proceed"), so it's held instead (NotAtPrompt: the queue sends it
+  // once the box is back). Looked at a few times first: a repaint can come in pieces.
+  if (readsBox(agent?.kind) && !(await boxShows(rt, paneId, agent.kind))) throw new NotAtPrompt('its input box isn\'t showing')
   const how = adapter(agent?.kind).submit || {}
   const read = BOX[how.box]
   const look = async () => { try { return read(await rt.read(paneId, 40)) } catch { return null } }
@@ -226,7 +238,9 @@ export async function typeIn(rt, paneId, text, agent) {
     told(paneId, text, agent)
     return { ok: true }
   }
-  if (!read || (await look()) === null) { await rt.prompt(paneId, text, how); told(paneId, text, agent); return { ok: true } }
+  // (No reader: sent as it is. A box that can be read and isn't showing: held, never sent blind.)
+  if (!read) { await rt.prompt(paneId, text, how); told(paneId, text, agent); return { ok: true } }
+  if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
   const name = adapter(agent.kind).label
   const at = Date.now()
   const r = await rt.prompt(paneId, text, { ...how, enter: !how.shown })
@@ -234,7 +248,12 @@ export async function typeIn(rt, paneId, text, agent) {
   if (!r?.entered) {
     while (Date.now() - at < SHOW_MS && !(seen = await look())) await sleep(60)
     if (seen === '') throw new NotTaken(name, false)
+    // Covered since it was pasted (an approval, a question): what covers it took the paste, and
+    // Enter would answer it. Held, never pressed.
+    if (seen === null) throw new NotAtPrompt('its input box isn\'t showing')
     await sleep(Math.max(0, (how.enterAfter ?? 120) - (Date.now() - at)))
+    // Looked at once more just before Enter: one that came up in that wait would take it.
+    if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
   for (let again = false; ; again = true) {
@@ -250,4 +269,16 @@ export async function typeIn(rt, paneId, text, agent) {
     if (again) throw new NotTaken(name, true)
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
+}
+
+// Whether Bridge AI can read this kind of agent's input box (agents.js submit.box), and whether it
+// shows now (looked at again a moment later before it's taken as covered).
+export const readsBox = (kind) => !!BOX[adapter(kind).submit?.box]
+async function boxShows(rt, paneId, kind) {
+  const read = BOX[adapter(kind).submit?.box]
+  for (const ms of [0, 150, 300]) {
+    if (ms) await sleep(ms)
+    try { if (read(await rt.read(paneId, 40)) !== null) return true } catch { /* not read: looked at again */ }
+  }
+  return false
 }

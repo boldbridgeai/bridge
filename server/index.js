@@ -67,7 +67,8 @@ import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
 import { MEETING_KEYS } from '../shared/mentions.js'
-import { promptSafe, draftIn, typeIn, onTyped } from './promptsafe.js'
+import { promptSafe, draftIn, typeIn, onTyped, readsBox } from './promptsafe.js'
+import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
@@ -425,6 +426,10 @@ const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
 // the terminal sends it). The same, with someone at this computer (the keys route, live typing, the
 // terminal's socket: attach.js).
 const CYCLE = '\x1b[Z'
+// What you've typed in each agent's terminal and not sent (drafts.js): a model menu's pick is never
+// typed onto it (models.js). With herdr, what's typed in its own window goes by unseen, so for an
+// agent whose box can't be read there's never a time Bridge AI is sure there's none.
+const drafting = (pane) => rt.name === 'herdr' ? null : drafts.drafting(pane)
 async function inputHold(req, pane, { keys = [], text = '' } = {}) {
   if (!atThisComputer(req) || !remote.heldForAgent()) return
   if (keys.includes('shift+tab') || String(text).includes(CYCLE)) return remote.widen()
@@ -725,7 +730,8 @@ async function fleetView() {
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
   f.queue = queue.all()
-  f.delivered = queue.delivered()
+  // (A model menu's held change, once it's gone in, isn't a message in the chat: its chip says how it went.)
+  f.delivered = Object.fromEntries(Object.entries(queue.delivered()).map(([k, list]) => [k, list.filter((x) => !x.pick)]).filter(([, list]) => list.length))
   pruneReplaced()
   if (replaced.size) f.replaced = Object.fromEntries([...replaced.entries()].map(([k, v]) => [k, v.to]))
   return f
@@ -847,7 +853,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   await rt.input(req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
-  if (!req.body?.setup) touched(req.params.pane)
+  if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps) }
   if (!want) return { ok: true }
   const known = typeof want.known === 'string' ? want.known : ''
   const until = Date.now() + 250
@@ -1892,6 +1898,7 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, text), agent)
     screenUse.begin(paneId, agent, want, text)
     wentIn.set(paneId, Date.now())
+    drafts.sent(paneId)
     // Show "working" right away rather than at the next fleet poll.
     for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
     return { ...r, at }
@@ -2005,6 +2012,7 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   await inputHold(req, req.params.pane, { keys })
   await rt.keys(req.params.pane, keys)
   touched(req.params.pane)
+  drafts.typed(req.params.pane, [{ keys }])
   answeredFrom(req, req.params.pane)
   return { ok: true }
 }))
@@ -2236,7 +2244,12 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
 }))
 app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
 // The message box's model menu: what the agent is on, and switching it (models.js).
-makeModels({ rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet(), autoOf: (a) => chatAuto({ project: chatInFolder(a.cwd) }) }).routes(app, wrap)
+// (A pick from its model menu goes in as a message does: in the agent's typing lock, held as a
+// message is, and checked as typing that could answer it is.)
+makeModels({
+  rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet(), autoOf: (a) => chatAuto({ project: chatInFolder(a.cwd) }),
+  onPane, holdFor, drafting, noteSent: (pane) => { wentIn.set(pane, Date.now()); drafts.sent(pane) }, hold: (req, pane) => inputHold(req, pane, { keys: ['enter'] }),
+}).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 const handoff = makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
@@ -2943,7 +2956,7 @@ async function pollFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => promptSafe(rt, id, t, a))).then((r) => { wentIn.set(id, Date.now()); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => promptSafe(rt, id, t, a, { keep: !!item?.pick }))).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.title, a.seq, a.muted, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => w.label), f.queue, f.delivered])
         lastFleet = f
@@ -9419,7 +9432,7 @@ const server = http.createServer(app)
 // (`bridge-ai attach`, built-in runtime). Each checked by the guard first.
 const upgrades = [
   ...(rt.name === 'herdr' ? [['/api/tty', ttyHandler()]] : []),
-  ...(rt.attach ? [['/api/panes/', attachHandler(rt, { hold: (req, pane, data) => inputHold(req, pane, { text: data }) })]] : []),
+  ...(rt.attach ? [['/api/panes/', attachHandler(rt, { hold: (req, pane, data) => { drafts.typed(pane, [{ text: String(data) }]); return inputHold(req, pane, { text: data }) } })]] : []),
 ]
 const onUpgrade = async (req, socket, head) => {
   if (!(await guard.upgrade(req)) || !pages.upgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy() }

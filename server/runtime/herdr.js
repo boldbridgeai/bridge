@@ -107,6 +107,8 @@ const keepAs = (paneId, v) => { kept[paneKey(paneId)] = v; saveKept() }
 // How much one Bridge AI started may do without asking, as it was started (Edit freely, Full Access,
 // a bot's), for starting it again so (index.js restartAgent); null for one it didn't start.
 export const accessOf = (paneId) => { const k = kept[paneKey(paneId)]; return k?.access || (k?.free ? 'full' : k?.edits ? 'edits' : null) }
+// How hard it thinks now (changed while it runs: models.js), for one it started, so a restart starts it the same.
+export function setEffort(paneId, effort) { const k = paneKey(paneId); if (kept[k]) { kept[k] = { ...kept[k], effort: effort || null }; saveKept() } }
 
 // session: the herdr session in view (the sidebar's session menu). When it isn't running, an
 // empty fleet that says so (down), so the last session's agents don't linger on screen.

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { api, settingsChanged, usePoll } from '../api.js'
 import { modelLabel, modelOption } from './ModelChip.jsx'
-import { EFFORTS, EFFORT_LABEL, EFFORT_NOTE, suggestEffort } from '../recommended.js'
+import { EFFORT_LABEL, effortsFor, effortNote, fitEffort, suggestEffort } from '../recommended.js'
 import { t, midSentence } from '../i18n/index.js'
 import { where as placeIn } from './settings/search.js'
 import './recommended.css'
@@ -112,7 +112,7 @@ export function StartsWith({ r, runtime, onSave }) {
           <span className="muted small">{t('Effort')}</span>
           <select className="st-input" value={r.effort || ''} onChange={(e) => save({ effort: e.target.value || null })} aria-label={t('{agent} effort', { agent: r.label })}>
             <option value="">{t("{agent}'s default", { agent: r.label })}</option>
-            {EFFORTS.map((e) => <option key={e} value={e}>{effortName(e)}</option>)}
+            {effortsFor(r.kind, r.model).map((e) => <option key={e} value={e}>{effortName(e)}</option>)}
           </select>
         </label>
       </div>
@@ -131,18 +131,23 @@ export function useUsualEffort(kind) {
 
 // A task's effort, as a chip by its message: the level suggested from what it says (src/recommended.js
 // suggestEffort), or the one you picked, which then stays until the message is sent. value: the
-// level picked, 'usual', or null (follow the suggestion). launchEffort() says what to start with.
-export function launchEffort(text, value) {
+// level picked, 'usual', or null (follow the suggestion). launchEffort() says what to start with:
+// a level this agent has (kind; model, when it's picked), as its model menu offers them while it
+// runs (src/recommended.js effortsFor, the same list for both).
+export function launchEffort(text, value, kind = null, model = null) {
   if (value === 'usual') return 'default'
-  return value || suggestEffort(text)?.effort || undefined
+  const e = value || suggestEffort(text)?.effort || undefined
+  return e && kind ? fitEffort(kind, e, model) || undefined : e
 }
-export function EffortChip({ kind, label, text, value, onPick, className = '', up = false }) {
+export function EffortChip({ kind, label, text, value, onPick, className = '', up = false, model = null }) {
   const usual = useUsualEffort(kind)
+  const levels = effortsFor(kind, model)
   const [open, setOpen] = useState(false)
   const [upward, setUpward] = useState(up)
   const ref = useRef(null)
   const popRef = useRef(null)
-  const sugg = suggestEffort(text)
+  const asked = suggestEffort(text)
+  const sugg = asked && { ...asked, effort: fitEffort(kind, asked.effort, model) || asked.effort }
   const picked = value && value !== 'usual' ? value : null
   const level = picked || (value === 'usual' ? null : sugg?.effort) || null
   useEffect(() => {
@@ -187,9 +192,9 @@ export function EffortChip({ kind, label, text, value, onPick, className = '', u
           <button type="button" role="menuitemradio" aria-checked={!level} className={!level ? 'on' : ''} onClick={() => pick('usual')}>
             <span className="eff-main"><b>{t('Usual')}</b><small>{usual ? t('{effort}, as set in {place}.', { place: placeIn('agents'), effort: effortName(usual) }) : t('{agent} decides, as when you start it yourself.', { agent: label })}</small></span>
           </button>
-          {EFFORTS.map((e) => (
+          {levels.map((e) => (
             <button type="button" key={e} role="menuitemradio" aria-checked={level === e} className={level === e ? 'on' : ''} onClick={() => pick(e)}>
-              <span className="eff-main"><b>{effortName(e)}{sugg?.effort === e && <span className="eff-tag">{t('Suggested')}</span>}</b><small>{t(EFFORT_NOTE[e])}</small></span>
+              <span className="eff-main"><b>{effortName(e)}{sugg?.effort === e && <span className="eff-tag">{t('Suggested')}</span>}</b><small>{t(effortNote(kind, e))}</small></span>
             </button>
           ))}
         </div>
