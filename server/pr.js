@@ -6,7 +6,7 @@ import { loginPath, which } from './agents.js'
 import * as consult from './consult.js'
 import { safePath, push } from './files.js'
 import { IS_WIN } from './paths.js'
-import { git as gitSafe, guardEnv } from './gitsafe.js'
+import { git as gitSafe, guardEnv, remoteName } from './gitsafe.js'
 
 // A program run in the repo goes through a shell that enters the folder once it has started: on
 // macOS the server waits while a new program enters its folder, so a folder macOS is still asking
@@ -44,7 +44,7 @@ async function repoInfo(root) {
   const top = await git(realRoot, ['rev-parse', '--show-toplevel'])
   if (!top) return null
   const branch = await git(top, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
-  const remotes = (await git(top, ['remote']) || '').split('\n').filter(Boolean)
+  const remotes = (await git(top, ['remote']) || '').split('\n').filter(remoteName)
   const up = branch && await git(top, ['config', '--get', `branch.${branch}.remote`])
   const remote = remotes.includes(up) ? up : remotes.includes('origin') ? 'origin' : remotes[0] || null
   const url = remote ? await git(top, ['remote', 'get-url', remote]) : null

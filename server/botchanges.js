@@ -17,7 +17,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { NO_GIT } from './gitready.js'
-import { git as gitSafe, withFiles, guardEnv } from './gitsafe.js'
+import { git as gitSafe, withFiles, guardEnv, remoteName } from './gitsafe.js'
 import { loginPath, which } from './agents.js'
 import { launch } from './consult.js'
 import { IS_WIN } from './paths.js'
@@ -101,7 +101,7 @@ export async function repoOf(dir) {
   const top = await git(dir, ['rev-parse', '--show-toplevel'])
   if (!top.ok) return top.skipped ? { problem: top.err, said: true } : { problem: top.err === NO_GIT ? NO_GIT : 'isn\'t a git repository' }
   const t = path.resolve(top.out)
-  const remotes = (await git(t, ['remote'])).out.split('\n').filter(Boolean)
+  const remotes = (await git(t, ['remote'])).out.split('\n').filter(remoteName)
   const remote = remotes.includes('origin') ? 'origin' : remotes[0] || null
   let base = remote ? (await git(t, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`])).out.replace(`${remote}/`, '') : ''
   if (!base) for (const b of ['main', 'master']) if ((await git(t, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`])).ok || (remote && (await git(t, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${b}`])).ok)) { base = b; break }
@@ -128,7 +128,7 @@ export async function prepare({ repo, dir, branch }) {
   const r = await repoOf(repo)
   if (!r.top) throw Object.assign(new Error(r.said ? r.problem : `${repo} ${r.problem}`), { step: 'worktree' })
   if (!branch.startsWith('bot/') || branch === r.base) throw Object.assign(new Error(`Won't work on ${branch}`), { step: 'worktree' })
-  if (r.remote) await git(r.top, ['fetch', '--quiet', '--no-recurse-submodules', r.remote, r.base], { timeout: 30000, net: true }) // (offline: what's here)
+  if (r.remote) await git(r.top, ['fetch', '--quiet', '--no-recurse-submodules', '--end-of-options', r.remote, r.base], { timeout: 30000, net: true }) // (offline: what's here)
   const has = (await git(r.top, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).ok
   const from = r.remote && (await git(r.top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${r.remote}/${r.base}`])).ok ? `${r.remote}/${r.base}` : r.base
   fs.rmSync(dir, { recursive: true, force: true })
@@ -224,7 +224,7 @@ export async function publish(c, { title, body, sha = null }) {
   if (!c.remote) throw Object.assign(new Error('The repository has no remote to push the branch to'), { step: 'push' })
   if (sha != null && !/^[0-9a-f]{40,64}$/.test(String(sha))) throw Object.assign(new Error('That isn\'t a commit to push'), { step: 'push' })
   // (Pushed from your repository, which has the branch: nothing in the worktree is read for it.)
-  const pushed = await git(c.top, ['push', '--quiet', ...(sha ? [] : ['-u']), c.remote, `${sha || `refs/heads/${c.branch}`}:refs/heads/${c.branch}`], { timeout: 120000, net: true })
+  const pushed = await git(c.top, ['push', '--quiet', ...(sha ? [] : ['-u']), '--end-of-options', c.remote, `${sha || `refs/heads/${c.branch}`}:refs/heads/${c.branch}`], { timeout: 120000, net: true })
   if (!pushed.ok) throw Object.assign(new Error(`Couldn't push ${c.branch}: ${firstLine(pushed.err)}`), { step: 'push' })
   const PATH = await loginPath()
   const gh = await which('gh', PATH)
@@ -305,7 +305,7 @@ export async function publishHere(top, { sha, title, body }) {
   const p = await pushPlan(top)
   if (p.problem) throw Object.assign(new Error(`Couldn't push: ${p.problem}`), { step: 'push' })
   if (!/^[0-9a-f]{40,64}$/.test(String(sha || '')) || sha !== p.head) throw Object.assign(new Error('Its branch has moved on since: look at it again'), { step: 'push' })
-  const pushed = await git(p.top, ['push', '--quiet', p.remote, `${sha}:refs/heads/${p.branch}`], { timeout: 120000, net: true })
+  const pushed = await git(p.top, ['push', '--quiet', '--end-of-options', p.remote, `${sha}:refs/heads/${p.branch}`], { timeout: 120000, net: true })
   if (!pushed.ok) throw Object.assign(new Error(`Couldn't push ${p.branch}: ${firstLine(pushed.err)}`), { step: 'push' })
   if (p.branch === p.base) return { url: null, number: null, branch: p.branch }
   const PATH = await loginPath()

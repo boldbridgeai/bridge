@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
-import { git, files as onFiles, withFiles, yours, SKIPPED, SKIPPED_WHY } from './gitsafe.js'
+import { git, files as onFiles, withFiles, yours, SKIPPED, SKIPPED_WHY, remoteName } from './gitsafe.js'
 import { DATA } from './paths.js'
 import { openToRead } from './openread.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -445,14 +445,14 @@ export async function push(root) {
   const { top } = await repoOf(root, '')
   const branch = (await gitOut(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']))?.trim()
   if (!branch) throw new Error("You're not on a branch (detached HEAD), so there's nothing to push")
-  const remotes = (await gitOut(top, ['remote']) || '').split('\n').filter(Boolean)
+  const remotes = (await gitOut(top, ['remote']) || '').split('\n').filter(remoteName)
   if (!remotes.length) throw new Error('This repository has no remote to push to. Add one first (git remote add origin <url>)')
   const upRemote = (await gitOut(top, ['config', '--get', `branch.${branch}.remote`]))?.trim()
   const upMerge = (await gitOut(top, ['config', '--get', `branch.${branch}.merge`]))?.trim()
   const tracked = remotes.includes(upRemote) && upMerge === `refs/heads/${branch}`
   const remote = tracked ? upRemote : remotes.includes('origin') ? 'origin' : remotes[0]
   const env = { ...process.env, PATH: await loginPath(), GIT_TERMINAL_PROMPT: '0' }
-  const p = await yours(top, ['push', ...(tracked ? [] : ['--set-upstream']), remote, branch], { timeout: 90000, env })
+  const p = await yours(top, ['push', ...(tracked ? [] : ['--set-upstream']), '--end-of-options', remote, branch], { timeout: 90000, env })
   const r = { ok: p.ok, out: said(p), timedOut: p.timedOut }
   if (r.timedOut) throw new Error(`The push to ${remote} took over 90 seconds and was stopped. It may be waiting for a password or passphrase; try git push in a terminal once`)
   if (!r.ok) { const msg = pushError(r.out, remote, branch); throw Object.assign(new Error(msg), SIGN_IN.test(msg) ? { code: 'pushAuth' } : {}) }
