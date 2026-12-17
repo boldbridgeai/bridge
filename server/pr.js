@@ -24,14 +24,18 @@ const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout:
 const ghPath = async () => which('gh', await loginPath())
 // gh reads the repository with git of its own (its remotes, its branches, and for gh pr create how
 // many changes aren't committed): that git gets Bridge AI's settings too (gitsafe.js guardEnv: no
-// hooks, no file-system monitor, the repository's own hooks and filters off by name, no network).
-// Where they can't all hold, gh isn't run there: { ok: false, refused: why }.
+// hooks, no file-system monitor, Bridge AI's own copy of the repository's settings in place of its
+// own, no network). Where they can't, gh isn't run there: { ok: false, refused: why }.
 async function gh(cwd, args, input = '') {
   const bin = await ghPath()
   if (!bin) throw new Error("GitHub's gh isn't installed")
   const g = await guardEnv(cwd)
   if (g.refused) return { ok: false, out: '', err: '', refused: g.why }
-  return run(bin, args, { cwd, input, env: { ...g.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
+  try {
+    return await run(bin, args, { cwd, input, env: { ...g.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
+  } finally {
+    g.done()
+  }
 }
 
 // The repo, branch and remote a pull request would come from (the branch's upstream, else origin).
@@ -205,6 +209,7 @@ export async function create(root, { title, body = '', base, draft: asDraft = fa
   // (Asked before the push, so nothing's pushed for a pull request gh won't be run to open.)
   const g = await guardEnv(r.top)
   if (g.refused) throw new Error(`Bridge AI didn't open the pull request: ${g.why}. Open it in a terminal with gh pr create`)
+  g.done()
   await push(root)
   // --flag=value, so a title that starts with "-" stays a title.
   const x = await gh(r.top, ['pr', 'create', `--title=${t}`, '--body-file=-', `--base=${b}`, `--head=${r.branch}`, ...(asDraft ? ['--draft'] : [])], String(body))

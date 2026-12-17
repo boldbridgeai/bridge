@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
-import { git, files as onFiles, withFiles, yours, SKIPPED } from './gitsafe.js'
+import { git, files as onFiles, withFiles, yours, SKIPPED, SKIPPED_WHY } from './gitsafe.js'
 import { DATA } from './paths.js'
 import { openToRead } from './openread.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -290,7 +290,7 @@ export async function gitStatus(root) {
   })
   if (r.noGit) return { repo: false, noGit: true }
   if (r.notRepo) return { repo: false }
-  if (r.skipped) return { repo: false, skipped: r.skipped }
+  if (r.skipped) return { repo: false, skipped: r.skipped, ...(SKIPPED_WHY[r.skipped] ? { why: SKIPPED_WHY[r.skipped] } : {}) }
   if (!r.at) return { repo: false, skipped: 'unreadable', why: firstErr(r.err) }
   if (r.failed != null) return { repo: false, skipped: 'unreadable', why: firstErr(r.failed) }
   const { top, branch: onBranch, sha } = r.at
@@ -359,8 +359,9 @@ export async function gitDiff(root, rel) {
 // ---------- Acting on changes (the Changes tab) ----------
 async function repoOf(root, rel) {
   const { realRoot } = await safePath(root, '')
-  const top = (await gitOut(realRoot, ['rev-parse', '--show-toplevel']))?.trim()
-  if (!top) throw new Error("This folder isn't a git repository")
+  const t = await git(realRoot, ['rev-parse', '--show-toplevel'], { timeout: 10000 })
+  if (!t.ok) throw new Error(t.skipped ? SKIPPED[t.skipped] : "This folder isn't a git repository")
+  const top = t.out.trim()
   // A path that no longer exists (deleted) can't go through realpath; check it lexically.
   const abs = path.resolve(realRoot, String(rel || '').replace(/^\/+/, ''))
   if (rel && abs !== realRoot && !abs.startsWith(realRoot + path.sep)) throw new Error('Outside the agent folder')
@@ -383,7 +384,10 @@ export async function discardFile(root, rel) {
       const co = await run(['checkout', 'HEAD', '--', relTop], { write: true, cwd: top, timeout: 20000 })
       if (!co.ok) throw new Error(said(co) || "Couldn't restore the file")
     } else {
-      await run(['rm', '--cached', '--quiet', '--', relTop], { write: true, cwd: top, timeout: 20000 })
+      // (-f: git rm would otherwise look at a nested repository's files by starting a git inside it,
+      // with that repository's own programs. Only the index is changed: the file itself is taken away
+      // below, and only a plain file.)
+      await run(['rm', '--cached', '-f', '--quiet', '--', relTop], { write: true, cwd: top, timeout: 20000 })
       // Its folder, links followed, must be in the agent's: a link in the repo to your home folder isn't.
       const dir = await fsp.realpath(path.dirname(abs)).catch(() => null)
       if (!dir || (dir !== realRoot && !dir.startsWith(realRoot + path.sep))) throw new Error('Outside the agent folder')
