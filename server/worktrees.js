@@ -206,6 +206,24 @@ export async function restore(cwd) {
   return { folder, branch: t.branch, setup: setupFor(t.repo, folder) }
 }
 
+// Whether a folder git's worktree list names is really one of this repository's worktrees: its main
+// checkout, or a folder whose .git names this repository's own folder for it (in its worktrees folder),
+// which names that .git back. (The list is read from .git/worktrees, which an agent can write: a
+// folder named there could be any folder of yours.)
+const readSmall = (p) => { try { const st = fs.lstatSync(p); return st.isFile() && st.size < 4096 ? fs.readFileSync(p, 'utf8') : null } catch { return null } }
+async function isWorktreeOf(repo, at) {
+  const realAt = await real(at)
+  if (realAt === await real(repo.main) || realAt === await real(repo.top)) return true
+  const c = await git(repo.top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const common = c.ok ? await real(c.out.trim()) : null
+  const said = /^gitdir:\s*(.+)$/m.exec(readSmall(path.join(realAt, '.git')) || '')?.[1]?.trim()
+  if (!common || !said) return false
+  const own = await real(path.resolve(realAt, said))
+  if (path.dirname(own) !== path.join(common, 'worktrees')) return false
+  const back = readSmall(path.join(own, 'gitdir'))?.trim()
+  return !!back && await real(path.resolve(own, back)) === await real(path.join(realAt, '.git'))
+}
+
 // A worktree for a branch that's there already: a pull request's, whose agent is gone (Fix the checks
 // and review comments with no agent running, issues.js). The one Bridge AI made for it, brought back
 // if it was removed; else where it's checked out now (the repo's own checkout, say); else a new one,
@@ -225,7 +243,7 @@ export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
   const list = await git(repo.top, ['worktree', 'list', '--porcelain'])
   for (const block of (list.ok ? list.out : '').split('\n\n')) {
     const at = /^worktree (.+)$/m.exec(block)?.[1]
-    if (at && new RegExp(`^branch refs/heads/${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(block) && fs.existsSync(at)) return { cwd: at, folder: at, branch, setup: null }
+    if (at && new RegExp(`^branch refs/heads/${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(block) && fs.existsSync(at) && await isWorktreeOf(repo, at)) return { cwd: at, folder: at, branch, setup: null }
   }
   if (!(await hasBranch(repo.top, branch))) {
     const f = await git(repo.top, ['fetch', '--quiet', '--no-recurse-submodules', remote, `refs/heads/${branch}:refs/remotes/${remote}/${branch}`], '', { net: true })
