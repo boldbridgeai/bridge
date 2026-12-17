@@ -360,7 +360,7 @@ try {
     return tr.supported && tr.messages.some((m) => m.role === 'assistant' && /Agy reply to: check tests/.test(m.text)) ? tr : null
   }, 10000)
   ok(!!firstTranscript && firstTranscript.messages.some((m) => m.role === 'user' && m.text === 'check tests')
-    && firstTranscript.messages.some((m) => m.role === 'tool' && m.tool === 'write_file' && m.changes?.length === 1),
+    && firstTranscript.messages.some((m) => m.role === 'tool' && m.tool === 'Write' && m.changes?.length === 1),
   'Antigravity CLI session is discovered and its transcript is served for Chat', firstTranscript)
   const agyModelView = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/model`)
   ok(agyModelView.mode === 'restart' && agyModelView.canResume === true && agyModelView.current === 'gemini-4-neon-xhigh',
