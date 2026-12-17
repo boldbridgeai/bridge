@@ -355,11 +355,11 @@ try {
     const s = await settings(d.p)
     const shown = await s.locator('.perm-row').evaluateAll((els) => els.map((e) => e.dataset.pane))
     ok(shown.join() === ALL.join(), 'Settings › You › Permissions: each one Bridge AI may use on this Mac', shown)
-    ok(/Voice notes, dictation and meeting notes/.test(await row(s, 'microphone').innerText()) && /On/.test(await row(s, 'calendars').innerText()) && /Not asked yet/.test(await row(s, 'microphone').innerText()), 'what each is for, and whether it\'s on', await s.innerText())
+    ok(/Hears you when you dictate/.test(await row(s, 'microphone').innerText()) && /On/.test(await row(s, 'calendars').innerText()) && /Next|Not yet/.test(await row(s, 'microphone').innerText()), 'what each is for, and whether it\'s on', await s.innerText())
     await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-list`)
     await row(s, 'microphone').locator('button', { hasText: 'Allow' }).click()
     ok(!!(await until(async () => (await row(s, 'microphone').getAttribute('data-state')) === 'ok', 4000, 100)) && (await calls(d.p)).join() === 'ask:microphone' && !d.ctx.__seen.some((x) => /POST \/settings/.test(x)), 'Allow (the mic): macOS\'s own question, nothing opened, and it\'s on', [await calls(d.p), d.ctx.__seen])
-    await row(s, 'accessibility').locator('button', { hasText: 'Allow' }).click()
+    await row(s, 'accessibility').locator('button', { hasText: 'Open System Settings' }).click()
     ok(!!(await until(async () => /macOS is asking: choose Open System Settings, then turn on Bridge AI/.test(await row(s, 'accessibility').innerText()), 4000, 100)), 'Allow (Accessibility): macOS\'s prompt, and what to do there', await row(s, 'accessibility').innerText())
     // The person turns it on in System Settings; nobody clicks anything here.
     await d.p.evaluate(() => { window.__perm.st.accessibility = 'ok' })
@@ -380,7 +380,7 @@ try {
     const card = s.locator('.perm-handover')
     const allowBtn = () => card.locator('button', { hasText: 'Allow Bridge AI Screen' })
     ok(!!(await until(() => card.isVisible(), 6000, 100)) && /Turn on Bridge AI Screen/.test(await card.innerText()) && /capture slides and see who's speaking in meetings/.test(await card.innerText()) && !/which agents run as/.test(await card.innerText()) && /Quick setup for Screen Recording, Accessibility/.test(await card.innerText()) && await allowBtn().count() === 1, 'Bridge AI Screen not allowed yet: warm, benefit-focused card above the list with security details tucked under Show Details and one Allow for all of them', await card.innerText().catch(() => ''))
-    ok(/Until then Bridge AI keeps using its own permission, which agents you run could use too\./.test(await card.innerText()) && (await card.innerText()).includes(`Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. It's at ${place}.`) && await card.locator('.perm-handover-add button').count() === 0, 'waiting for Bridge AI Screen: says calmly that agents could use Bridge AI\'s own meanwhile; if System Settings doesn\'t list it, the tile to drag it from, and its place as plain text (nothing copied)', await card.innerText().catch(() => ''))
+    ok(/Until then Bridge AI keeps using its own permission, which agents you run could use too\./.test(await card.innerText()) && (await s.locator('.perm-panel .perm-handover-add').innerText()).includes(`Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. Or click + under the list, press ⌘⇧G and go to ${place}.`) && await s.locator('.perm-handover-add button').count() === 0 && /On for Bridge AI for now, which your agents could use too/.test(await row(s, 'accessibility').innerText()), 'waiting for Bridge AI Screen: says calmly that agents could use Bridge AI\'s own meanwhile (on the card and its row); if System Settings doesn\'t list it, the tile to drag it from, or + and ⌘⇧G to its place as plain text (nothing copied), once, in the panel', await card.innerText().catch(() => ''))
     await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-handover`)
     await allowBtn().click()
     ok(!!(await until(async () => (await calls(d.p)).includes('handover:all'), 4000, 100)), 'Allow: one step, asked for Bridge AI Screen (never Bridge AI)', await calls(d.p))
@@ -391,7 +391,7 @@ try {
     ok(!!(await until(async () => /Now: Accessibility\./.test(await card.innerText()), 4000, 100)), 'one turned on: on to the next by itself', await card.innerText().catch(() => ''))
     // Turned on for Bridge AI instead of Bridge AI Screen: left on, and said warmly, with the button.
     await d.p.evaluate(() => window.__perm.tell({ pending: [], guide: null, instead: ['screen'] }))
-    ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is on for Bridge AI, so meeting capture, dictation and Remote Screen keep working with it for now, and agents you run could use it too\. Allow Bridge AI Screen to move it over/.test(await card.innerText()) && (await card.innerText()).includes('Drag it from the small window beside System Settings') && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead (after Quit & Reopen): it keeps working, said calmly that agents could use it too, with Allow Bridge AI Screen to move it over and the way to add it with +', await card.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Turn on Bridge AI Screen instead/.test(await card.innerText()) && /Screen Recording is on for Bridge AI, so meeting capture, dictation and Remote Screen keep working with it for now, and agents you run could use it too\. Allow Bridge AI Screen to move it over/.test(await card.innerText()) && await allowBtn().isVisible(), 4000, 100)) && (await card.getAttribute('data-instead')) === 'screen', 'turned on for Bridge AI instead (after Quit & Reopen): it keeps working, said calmly that agents could use it too, with Allow Bridge AI Screen to move it over and the way to add it with +', await card.innerText().catch(() => ''))
     // H2: a reset that seemed twice to take it off Bridge AI Screen too: the person is asked (Keep It
     // on Bridge AI, where agents could use it, or Try Again); a refusal (an agent has the screen) says why.
     await d.p.evaluate(() => { window.__perm.tiedRefuse = 'An agent is using this computer\'s screen, so this is done only by someone at it.'; window.__perm.tell({ instead: [], ask: ['screen'] }) })
@@ -437,7 +437,7 @@ try {
     ok(!!(await until(async () => /Waiting since/.test(await card.innerText()), 4000, 100)), 'still waiting a day on: said, with since when', await card.innerText().catch(() => ''))
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], lost: [], trouble: null, stuck: false }))
     const quietLine = s.locator('.perm-helper')
-    ok(!!(await until(async () => await card.count() === 0 && await quietLine.isVisible(), 4000, 100)) && /handles meeting slides and speaker names, dictation paste, and Remote Screen/.test(await quietLine.innerText()), 'nothing left to hand over or say: no card, one warm line about Bridge AI Screen', await s.innerText().catch(() => ''))
+    ok(!!(await until(async () => await card.count() === 0 && await quietLine.isVisible(), 4000, 100)) && /go to Bridge AI Screen, a helper inside Bridge AI, so the agents you run never get your screen or keyboard/.test(await s.locator('.perm-panel').innerText()), 'nothing left to hand over or say: no card; what Bridge AI Screen is, said once at the panel\'s top', await s.innerText().catch(() => ''))
     // (Details stay open as they were: opened above while something stopped it.)
     if (await quietLine.locator('button', { hasText: 'Show Details' }).count()) await quietLine.locator('button', { hasText: 'Show Details' }).click()
     ok(/Why a separate helper:/.test(await quietLine.innerText()), '...with the security explanation inside Show Details')
@@ -456,7 +456,7 @@ try {
     const d = await open({ list: rows(ALL), app: { st: { accessibility: 'denied' }, stuck: true } })
     const s = await settings(d.p)
     const ax = row(s, 'accessibility')
-    await ax.locator('button', { hasText: 'Allow' }).click()
+    await ax.locator('button', { hasText: 'Open System Settings' }).click()
     ok(!!(await until(async () => /Turn on Bridge AI Screen in the list/.test(await ax.innerText()), 4000, 100)) && (await calls(d.p)).includes('open:accessibility'), 'asked before: its page of System Settings, with the tile', [await calls(d.p), await ax.innerText()])
     await ax.locator('button', { hasText: 'I\'ve turned it on' }).click()
     ok(!!(await until(async () => /still off for Bridge AI/.test(await ax.innerText()) && await ax.locator('button', { hasText: 'Reset and ask again' }).isVisible(), 8000, 200)), 'said it\'s on, and a moment later it still isn\'t: Reset and ask again, with why', await ax.innerText())
@@ -477,14 +477,12 @@ try {
     })
     const s = await settings(d.p)
     const fd = row(s, 'full-disk')
-    await fd.locator('button', { hasText: 'Allow' }).click()
+    await fd.locator('button', { hasText: 'Open System Settings' }).click()
     ok(!!(await until(async () => /Drag Bridge AI from the tile/.test(await fd.innerText()), 4000, 100)) && d.ctx.__seen.some((x) => /POST \/settings .*full-disk/.test(x)) && (await calls(d.p)).includes('tile:full-disk'), 'Full Disk Access (macOS has no question for it): its page of System Settings and the tile to drag in', [d.ctx.__seen, await calls(d.p)])
     await fd.locator('button', { hasText: 'I\'ve turned it on' }).click()
-    ok(!!(await until(async () => /On after a restart/.test(await fd.innerText()) && await fd.locator('button', { hasText: 'Restart to apply' }).isVisible(), 4000, 100)), 'on, but only after a restart: Restart to apply', await fd.innerText())
-    await fd.locator('button', { hasText: 'Restart to apply' }).click()
-    const now = d.p.locator('.update-pop button', { hasText: 'Restart now' })
-    ok(!!(await until(() => now.isVisible(), 4000, 100)), 'the top bar\'s Restart to apply, with what it\'ll do')
-    await now.click()
+    const again = s.locator('.perm-restart button', { hasText: 'Restart Bridge AI' })
+    ok(!!(await until(async () => /On after a restart/.test(await fd.innerText()) && await again.isVisible(), 4000, 100)) && /Full Disk Access is on\. Bridge AI starts using it after a restart/.test(await s.locator('.perm-restart').innerText()), 'on, but only after a restart: the panel says so once, with one Restart Bridge AI', await fd.innerText())
+    await again.click()
     ok(!!(await until(async () => (await calls(d.p)).includes('restart'), 3000, 100)) && (await d.p.evaluate(() => JSON.parse(localStorage.getItem('cc-perm-return') || 'null')?.section)) === 'permissions', 'restarted, remembering where it was asked from', await d.p.evaluate(() => localStorage.getItem('cc-perm-return')))
     // The app comes back (a reload stands in for the restart): Settings, at Permissions.
     await d.p.reload()
@@ -497,7 +495,7 @@ try {
     const d = await open({ list: rows(['microphone']), fix: { mac: false, win: false, canReset: false }, app: { st: { microphone: 'denied' } } })
     const s = await settings(d.p)
     const mic = row(s, 'microphone')
-    await mic.locator('button', { hasText: 'Allow' }).click({ timeout: 8000 })
+    await mic.locator('button', { hasText: 'Open System Settings' }).click({ timeout: 8000 })
     ok(!!(await until(async () => (await calls(d.p)).includes('ask:microphone'), 4000, 100)), 'a Mac\'s desktop app with its server elsewhere: the mic is still the Mac\'s to allow, asked of macOS', await calls(d.p))
     await d.ctx.close()
   } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
@@ -506,7 +504,7 @@ try {
     const w = await open({ list: rows(['microphone', 'notifications'], { microphone: 'denied' }), fix: { mac: false, win: true, canReset: false }, app: { platform: 'win32', st: { microphone: 'denied' }, kinds: ['microphone', 'notifications'] } })
     let s = await settings(w.p)
     const panes = await s.locator('.perm-row').evaluateAll((els) => els.map((e) => e.dataset.pane))
-    await row(s, 'microphone').locator('button', { hasText: 'Allow' }).click()
+    await row(s, 'microphone').locator('button', { hasText: 'Open Windows Settings' }).click()
     ok(panes.join() === 'microphone,notifications' && !!(await until(async () => /Windows Settings › Privacy & security › Microphone, turn it on for desktop apps/.test(await row(s, 'microphone').innerText()), 4000, 100)), 'Windows: the mic and notifications, and its own Settings to turn the mic on', [panes, await row(s, 'microphone').innerText()])
     await w.ctx.close()
     const br = await open({ list: rows(ALL), app: null, fix: { app: { name: 'Terminal', bundle: null, desktop: false }, canReset: false } })
@@ -581,10 +579,11 @@ try {
     const d = await device(true)
     const s = await settings(d.p)
     const mic = row(s, 'microphone')
-    ok(!!(await until(async () => /on Studio Mac/.test(await s.innerText()) && await mic.locator('button', { hasText: 'Ask Studio Mac' }).isVisible(), 8000, 200)) && /allowed on the computer it's for: Studio Mac/.test(await mic.innerText()), 'another device\'s page: the mic is Studio Mac\'s, so Ask Studio Mac, not Allow', await s.innerText().catch(() => ''))
+    const there = s.locator('.perm-there')
+    ok(!!(await until(async () => /on Studio Mac/.test(await s.innerText()) && await there.isVisible(), 8000, 200)) && await s.locator('.perm-row button').count() === 0 && /Finish on Studio Mac: in Bridge AI there, Settings › You › Permissions/.test(await there.innerText()) && /Off/.test(await mic.innerText()), 'another device\'s page: the same rows, read-only (no button on any), what\'s missing, and to finish on Studio Mac', await s.innerText().catch(() => ''))
     await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-other-device`)
-    await mic.locator('button', { hasText: 'Ask Studio Mac' }).click()
-    ok(!!(await until(() => asks.length === 1 && asks[0].pane === 'microphone', 4000, 100)) && !!(await until(async () => /Asked\. Answer on Studio Mac/.test(await mic.innerText()), 3000, 100)), 'Ask Studio Mac: that computer is asked to show its own question', [asks, await mic.innerText()])
+    await there.locator('button', { hasText: 'Open It on Studio Mac' }).click()
+    ok(!!(await until(() => asks.length === 1 && asks[0].pane === 'microphone', 4000, 100)) && !!(await until(async () => /Asked\. Answer on Studio Mac/.test(await there.innerText()), 3000, 100)), 'Open It on Studio Mac: that computer shows its Permissions, asking for the first one missing there', [asks, await there.innerText().catch(() => '')])
     micOn = true
     ok(!!(await until(async () => (await mic.getAttribute('data-state')) === 'ok', 8000, 200)), 'allowed there: noticed here')
     ok((await calls(d.p)).length === 0, 'and this window\'s own app was never asked anything', await calls(d.p))
@@ -592,10 +591,100 @@ try {
     micOn = false
     const q = await device(false)
     const s2 = await settings(q.p)
-    const m2 = row(s2, 'microphone')
-    ok(!!(await until(async () => /On Studio Mac, open Bridge AI and allow it in Settings › You › Permissions/.test(await m2.innerText()), 8000, 200)) && await m2.locator('button').count() === 0, 'a device whose app can\'t be asked: what to do there, and no button', await m2.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Finish on Studio Mac/.test(await s2.locator('.perm-there').innerText().catch(() => '')), 8000, 200)) && await s2.locator('.perm-there button').count() === 0 && await s2.locator('.perm-row button').count() === 0, 'a device whose app can\'t be asked: where to finish, and no button', await s2.innerText().catch(() => ''))
     await q.ctx.close()
   } catch (e) { ok(false, `crashed: ${String(e.message).split('\n')[0]}`) }
+  try {
+    // The one Permissions panel (PermissionsPanel.jsx): every row missing, then on by itself, with the
+    // count; Bridge AI Screen said once at the top; Quit & Reopen said plainly while Screen Recording
+    // is off; a feature's lens opens it at that feature's rows; Bridge AI Screen's buttons go through
+    // the desktop app's hand-over and on to the next one by themselves; one Restart button, only for
+    // what Bridge AI itself must restart for.
+    const place = '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app'
+    const server = { calendars: 'ask', 'full-disk': 'ask' }
+    const PANES = ['microphone', 'screen', 'accessibility', 'calendars', 'full-disk', 'notifications']
+    const d = await open({
+      list: rows(PANES, { calendars: 'ask', 'full-disk': 'ask' }),
+      app: { kinds: ['microphone', 'screen', 'accessibility', 'notifications'], st: { screen: 'ask' }, handover: { pending: [], instead: [], lost: [], helperPath: place } },
+      server: { check: (pn) => server[pn] || null },
+    })
+    const s = await settings(d.p)
+    const panel = s.locator('.perm-panel')
+    await panel.waitFor({ timeout: 8000 })
+    const shown = await panel.locator('.perm-row').evaluateAll((l) => l.map((e) => e.dataset.pane))
+    ok(shown.join() === PANES.join(), 'the panel: one row for each permission that applies here', shown)
+    const WHY = { microphone: /Hears you when you dictate/, screen: /Lets Bridge AI Screen see your screen/, accessibility: /Lets Bridge AI Screen click, type and paste/, calendars: /Shows your day/, 'full-disk': /Reads Mail/, notifications: /Tells you when an agent needs you/ }
+    const USES = { microphone: /Dictation · Meetings · Voice notes/, screen: /Computer Use · Meeting slides · Remote Screen/, accessibility: /Computer Use · Dictation · Remote Screen/ }
+    for (const pn of PANES) {
+      const r = row(s, pn)
+      const txt = await r.innerText()
+      ok(WHY[pn].test(txt) && (!USES[pn] || USES[pn].test(txt)) && /Not yet|Next/.test(txt) && await r.locator('.sp-setup-act button').count() === 1 && await r.locator('.perm-gi').count() === 1, `${pn}: its icon, name, what it's for, which features use it, not on yet, and one button`, txt)
+    }
+    const text = await panel.innerText()
+    ok((text.match(/go to Bridge AI Screen/g) || []).length === 1 && /turn on Bridge AI Screen, not Bridge AI/.test(text), 'Bridge AI Screen explained once, at the top', text)
+    ok(/If macOS offers Quit & Reopen, either button is fine: only Bridge AI Screen restarts, Bridge AI starts it again by itself/.test(text), 'Quit & Reopen said plainly while Screen Recording is off')
+    ok((await row(s, 'microphone').getAttribute('class')).includes('s-next') && /^Allow$/.test((await row(s, 'microphone').locator('button').innerText()).trim()) && /^Open System Settings$/.test((await row(s, 'screen').locator('button').innerText()).trim()), 'the first one left is Next; the mic says Allow (macOS asks in place), Screen Recording says where it goes')
+    ok(/0 of 6 on/.test(await panel.locator('.sp-setup-count').innerText()), 'how many are on', await panel.locator('.sp-setup-count').innerText())
+    await s.scrollIntoViewIfNeeded().catch(() => {}); await shot(d.p, `${tag}permissions-panel`)
+    // Each turned on elsewhere (System Settings, stood in for): ticked by itself, no click here.
+    await d.p.evaluate(() => { window.__perm.st.microphone = 'ok' })
+    server.calendars = 'ok'
+    ok(!!(await until(async () => (await row(s, 'microphone').getAttribute('data-state')) === 'ok' && (await row(s, 'calendars').getAttribute('data-state')) === 'ok', 8000, 150)), 'turned on: each row ticks by itself, the app\'s and the server\'s')
+    ok(!!(await until(async () => /2 of 6 on/.test(await panel.locator('.sp-setup-count').innerText()), 4000, 100)) && /On/.test(await row(s, 'microphone').locator('.perm-tag').innerText()) && await row(s, 'microphone').locator('.sp-setup-act').count() === 0 && (await row(s, 'screen').getAttribute('class')).includes('s-next'), 'the count goes up, a ticked row says On with no button, and Next moves on', await panel.innerText())
+    // Computer Use's lens: its rows first, the rest calmly below; Bridge AI Screen's button is the
+    // hand-over, and the next one is asked by itself once the first is on.
+    await s.locator('.perm-lens', { hasText: 'Computer Use' }).click()
+    const cu = s.locator('.perm-panel[data-focus="computer-use"]')
+    ok(!!(await until(() => cu.isVisible(), 6000, 100)) && /0 of 2 ready for Computer Use/.test(await cu.locator('.sp-setup-count').innerText()) && (await cu.locator(':scope > .perm-list .perm-row').evaluateAll((l) => l.map((e) => e.dataset.pane))).join() === 'screen,accessibility' && await cu.locator('details.perm-rest').count() === 1, 'a feature\'s lens: its rows first, "0 of 2 ready for Computer Use", the rest below', await cu.innerText().catch(() => ''))
+    await shot(d.p, `${tag}permissions-panel-computer-use`)
+    await row(cu, 'screen').locator('button', { hasText: 'Open System Settings' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('handover:screen'), 4000, 100)) && !(await calls(d.p)).some((c) => /^ask:screen/.test(c)), 'Screen Recording\'s button: the desktop app\'s hand-over for Bridge AI Screen (never Bridge AI)', await calls(d.p))
+    await d.p.evaluate(() => { window.__perm.st.screen = 'ok' })
+    ok(!!(await until(async () => (await calls(d.p)).includes('handover:accessibility'), 8000, 150)), 'Screen Recording on: Accessibility asked by itself, as the hand-over goes on to the next', await calls(d.p))
+    ok(!(await cu.innerText()).includes('Quit & Reopen'), 'Screen Recording on: nothing more said about Quit & Reopen')
+    await d.p.evaluate(() => { window.__perm.st.accessibility = 'ok' })
+    ok(!!(await until(async () => /Ready for Computer Use/.test(await cu.locator('.sp-setup-count').innerText().catch(() => '')), 8000, 150)), 'both on: Ready for Computer Use')
+    await s.locator('.perm-lens', { hasText: 'All' }).click()
+    // One Restart, only for what reaches Bridge AI itself after a restart (Full Disk Access).
+    ok(await s.locator('.perm-restart').count() === 0, 'nothing to restart for yet: no Restart')
+    server['full-disk'] = 'restart'
+    ok(!!(await until(async () => await s.locator('.perm-restart').isVisible().catch(() => false), 40000, 300)), 'Full Disk Access on, which Bridge AI uses after a restart: one Restart for it')
+    ok(/Full Disk Access is on\. Bridge AI starts using it after a restart/.test(await s.locator('.perm-restart').innerText()) && await s.locator('.perm-restart button').count() === 1 && await row(s, 'full-disk').locator('button', { hasText: /Restart/ }).count() === 0, 'said once, with one Restart Bridge AI button (none on the row)', await s.locator('.perm-restart').innerText())
+    await s.locator('.perm-restart button', { hasText: 'Restart Bridge AI' }).click()
+    ok(!!(await until(async () => (await calls(d.p)).includes('restart'), 3000, 100)) && (await d.p.evaluate(() => JSON.parse(localStorage.getItem('cc-perm-return') || 'null')?.section)) === 'permissions', 'Restart Bridge AI: the app restarts, coming back to Permissions', await calls(d.p))
+    ok(d.errors.length === 0, 'no page errors', d.errors)
+    await d.ctx.close()
+  } catch (e) { ok(false, `panel crashed: ${String(e.message).split('\n')[0]}`) }
+  try {
+    // A feature's first use (askPermissions, src/permissions.js): the panel in a sheet at that
+    // feature's rows, the one just picked asked at once, the rest calmly below; gone by itself once
+    // all of it is on, carrying on what waited. Not Now closes it. Never in a browser tab.
+    const d = await open({ list: rows(['microphone', 'accessibility', 'calendars', 'notifications']), app: { kinds: ['microphone', 'accessibility', 'notifications'] } })
+    await d.p.locator('.topbar').waitFor({ timeout: 10000 })
+    const firstUse = (o) => d.p.evaluate((o) => window.dispatchEvent(new CustomEvent('bridge-permissions', { detail: { feature: 'dictation', needs: ['microphone', 'accessibility'], ask: o.ask || null, then: () => { window.__then = (window.__then || 0) + 1 } } })), o)
+    await firstUse({})
+    const sheet = d.p.locator('.perm-sheet')
+    ok(!!(await until(() => sheet.isVisible(), 8000, 100)) && /Set Up Dictation/.test(await sheet.innerText()) && /0 of 2 ready for Dictation/.test(await sheet.innerText()), 'a feature\'s first use: the panel, opened at what it needs, with how many are ready', await sheet.innerText().catch(() => ''))
+    const top = await sheet.locator('.perm-panel > .perm-list .perm-row').evaluateAll((l) => l.map((e) => e.dataset.pane))
+    ok(top.join() === 'microphone,accessibility' && await sheet.locator('details.perm-rest').count() === 1 && !(await sheet.locator('details.perm-rest').evaluate((e) => e.open)), 'its rows first; the rest listed calmly below, folded', top)
+    ok((await calls(d.p)).length === 0, 'opened without a pick that asks: nothing asked yet', await calls(d.p))
+    await shot(d.p, `${tag}permissions-first-use`)
+    await sheet.locator('button', { hasText: 'Not Now' }).click()
+    ok(!!(await until(async () => !(await sheet.count()), 4000, 100)) && !(await d.p.evaluate(() => window.__then)), 'Not Now: gone, and nothing carried on')
+    // Picked a setting that needs it: that one asked at once (macOS's own question).
+    await firstUse({ ask: 'accessibility' })
+    ok(!!(await until(async () => (await calls(d.p)).includes('ask:accessibility'), 6000, 100)), 'with the pick that needs it: that one asked at once', await calls(d.p))
+    await d.p.evaluate(() => { window.__perm.st.microphone = 'ok'; window.__perm.st.accessibility = 'ok' })
+    ok(!!(await until(async () => !(await sheet.count()) && (await d.p.evaluate(() => window.__then)) === 1, 10000, 150)), 'all on: it says so, goes by itself, and what waited carries on', await d.p.evaluate(() => window.__then))
+    ok(d.errors.length === 0, 'no page errors', d.errors)
+    await d.ctx.close()
+    const tab = await open({ list: rows(['calendars']), app: null })
+    await tab.p.locator('.topbar').waitFor({ timeout: 10000 })
+    await tab.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-permissions', { detail: { feature: 'meetings' } })))
+    await sleep(1200)
+    ok(await tab.p.locator('.perm-sheet').count() === 0, 'a browser tab: no sheet (nothing of the app\'s to allow from there)')
+    await tab.ctx.close()
+  } catch (e) { ok(false, `first use crashed: ${String(e.message).split('\n')[0]}`) }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

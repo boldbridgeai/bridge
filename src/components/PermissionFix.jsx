@@ -73,7 +73,7 @@ const STATE = { ok: tx('On'), restart: tx('On after a restart'), ask: tx('Not ye
 // What its one button says: Allow where macOS (or the server) asks in place the first time, else the
 // exact page of System Settings it opens.
 const ASKS = new Set(['calendars', 'reminders', 'audio', 'automation'])
-const buttonFor = (pane, state, helper) => (pane === 'notifications' || (pane === 'microphone' && state === 'ask') || (ASKS.has(pane) && state !== 'denied' && !helper) ? tx('Allow') : tx('Open System Settings'))
+const buttonFor = (pane, state, helper, win) => (pane === 'notifications' || (pane === 'microphone' && state === 'ask') || (ASKS.has(pane) && state !== 'denied' && !helper) ? tx('Allow') : win ? tx('Open Windows Settings') : tx('Open System Settings'))
 
 // Something the computer asks you to allow, the same everywhere (src/permissions.js asks):
 //   pane      a key of KINDS: microphone, accessibility, calendars, full-disk, files, audio,
@@ -196,7 +196,7 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
     let act = null
     if (!readOnly && here && !settled && !p.update && step !== 'resetting' && step !== 'stuck') {
       const go = onHelper ? () => { onHelper(pane); p.opened() } : p.allow
-      act = <button type="button" className={`btn small${next ? ' primary' : ''}`} disabled={p.busy} onClick={go}>{t(buttonFor(pane, state, !!onHelper))}</button>
+      act = <button type="button" className={`btn small${next ? ' primary' : ''}`} disabled={p.busy} onClick={go}>{t(buttonFor(pane, state, !!onHelper, win))}</button>
     } else if (!readOnly && primary && state !== 'restart') act = primary
     const more = readOnly ? null : (from || lead || doing) && <div className="perm-row-more">{from}{lead}{doing}</div>
     const uses = (k.uses || []).map((u) => t(u)).join(' · ')

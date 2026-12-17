@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, refetch, usePoll } from '../../api.js'
 import { ANY } from '../dictations/shared.jsx'
 import Icon from '../Icon.jsx'
@@ -68,7 +68,9 @@ export default function Dictation() {
   useEffect(() => { app?.dictateStatus?.().then(setStatus, () => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // What a choice here needs from macOS: the Permissions panel at dictation's rows (askPermissions),
   // the one just picked asked at once (macOS's own question), and the rest of dictation's with it.
-  const reconfigure = async () => { const st = await app?.dictateConfigure?.(s?.effective?.dictation || {}).catch(() => null); if (st) setStatus(st) }
+  const latest = useRef(null) // (the settings as they are by then: a key just picked is in)
+  latest.current = s?.effective?.dictation || {}
+  const reconfigure = async () => { const st = await app?.dictateConfigure?.(latest.current).catch(() => null); if (st) setStatus(st) }
   const setUp = (pane, now = false) => askPermissions('dictation', { needs: ['microphone', pane], ask: now ? pane : null, then: pane === 'input-monitoring' ? reconfigure : refresh })
   // Live words: whether they can work on this computer (server/livewords.js), asked again after a
   // change here (a new speech model, say).

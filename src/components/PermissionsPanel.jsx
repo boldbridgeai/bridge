@@ -35,7 +35,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import PermissionFix from './PermissionFix.jsx'
 import { usePoll, machineId, viaRelay, api } from '../api.js'
-import { KINDS, FEATURES, HELPER_KIND, desktopApp, useFix, rememberReturn, keepReturn } from '../permissions.js'
+import { KINDS, FEATURES, HELPER_KIND, desktopApp, appSide, useFix, rememberReturn, keepReturn } from '../permissions.js'
 import { CuItems } from './ComputerUseSetup.jsx'
 import { useScreenHandover, handoverOf, HandoverStates, HelperPlace } from './ScreenHandover.jsx'
 import { SettingsAt } from './settings/where.js'
@@ -80,9 +80,11 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
   // Computer Use's box: its Screen Recording and Accessibility are its own rows (as its server sees them).
   const cuOwn = new Set(cu ? Object.values(CU_PANE) : [])
   // What the feature needs here: what applies on this computer (and Accessibility, which the desktop
-  // app can ask for Bridge AI Screen whenever something needs it, listed or not).
+  // app can ask for whenever something needs it, listed or not).
   const want = needs || (feature ? [...feature.needs, ...(feature.maybe || [])] : [])
-  const needed = want.filter((k, i) => want.indexOf(k) === i && !cuOwn.has(k) && (panes.includes(k) || (here && mac && !!app?.permission && k === 'accessibility')))
+  // (The desktop app's own it can ask for: listed or not, as an older app can too.)
+  const appCan = (k) => here && mac && !!app && !!KINDS[k]?.app && appSide(k) != null
+  const needed = want.filter((k, i) => want.indexOf(k) === i && !cuOwn.has(k) && (panes.includes(k) || appCan(k)))
   const rest = panes.filter((k) => !needed.includes(k) && !cuOwn.has(k))
   const cuItems = cu?.items || []
   const isOk = (pane) => states[pane] === 'ok' || cuItems.some((x) => CU_PANE[x.id] === pane && x.done)
@@ -103,17 +105,12 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
     return () => clearTimeout(id)
   }, [focus, known, left, counted.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Bridge AI Screen's button: the desktop app's hand-over for that one (or all that are waiting to
-  // move over from Bridge AI, one step for each in turn); once it's on, the next one this panel is
-  // for is asked by itself, as the hand-over goes on to the next (only after a click here, and for
-  // five minutes).
+  // Bridge AI Screen's button: the desktop app's hand-over for that one; once it's on, the next one
+  // this panel is for is asked by itself, as the hand-over goes on to the next (only after a click
+  // here, and for five minutes).
   const canHand = here && mac && typeof app?.screenHandoverAsk === 'function'
   const chain = useRef(null) // { at, left, until }
-  const handOver = (pane) => {
-    const kind = HELPER_KIND[pane]
-    const moving = [...v.pending, ...v.instead, ...v.lost]
-    Promise.resolve(app.screenHandoverAsk(moving.includes(kind) ? 'all' : kind)).catch(() => {})
-  }
+  const handOver = (pane) => { Promise.resolve(app.screenHandoverAsk(HELPER_KIND[pane])).catch(() => {}) }
   const onHelper = canHand ? (pane) => {
     const order = [...cuItems.filter((x) => CU_PANE[x.id]).map((x) => CU_PANE[x.id]), ...(focus ? needed : [])].filter((k) => HELPER.has(k))
     chain.current = { at: pane, left: order.filter((k) => k !== pane), until: Date.now() + 5 * 60_000 }
@@ -132,7 +129,9 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
   if (!items) return null
   if (!needed.length && !rest.length && !cuItems.length) return null
   const helperShown = mac && [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].some((k) => HELPER.has(k))
-  const helperLeft = [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].some((k) => HELPER.has(k) && !isOk(k))
+  // (Not on for Bridge AI Screen yet: off, or on for Bridge AI itself still, or lost.)
+  const moving = [...v.pending, ...v.instead, ...v.lost].map((k) => Object.keys(HELPER_KIND).find((p) => HELPER_KIND[p] === k))
+  const helperLeft = [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].some((k) => HELPER.has(k) && (!isOk(k) || moving.includes(k)))
   const screenLeft = [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].includes('screen') && !isOk('screen')
   const device = fix?.device || t('that computer')
   const restarting = Object.keys(states).filter((k) => states[k] === 'restart')
