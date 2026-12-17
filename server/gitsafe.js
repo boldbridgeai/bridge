@@ -744,19 +744,42 @@ async function nestedRepository(at, s) {
   const folders = others.out.split('\0').filter((p) => p.endsWith('/')).map((p) => p.slice(0, -1))
   return [...gitlinks, ...folders].find((p) => fs.lstatSync(path.join(s.top, p, '.git'), { throwIfNoEntry: false })) || null
 }
-// The folder git worktree add makes (its first argument that isn't an option), as it will be: the
-// first of it and the folders on its way that isn't there yet, under the realpath of the one that is
-// (git makes the rest). null when there's none.
-function newWorktree(rest) {
+// The folder a git worktree add makes (its first argument that isn't an option), as a path.
+const newWorktree = (dir, rest) => {
   for (let i = 1; i < rest.length; i++) {
     const a = rest[i]
     if (a === '-b' || a === '-B' || a === '--reason') { i++; continue }
-    if (a.startsWith('-')) continue
-    let made = path.resolve(a)
-    while (!fs.lstatSync(path.dirname(made), { throwIfNoEntry: false }) && path.dirname(made) !== made) made = path.dirname(made)
-    const parent = realOf(path.dirname(made))
-    return parent ? path.join(parent, path.basename(made)) : null
+    if (!a.startsWith('-')) return path.resolve(dir || '.', a)
   }
+  return null
+}
+// Where a new worktree's folder will be, for its sandbox: the first of it and the folders on its way
+// that isn't there yet, under the realpath of the one that is (git makes the rest).
+function beingMade(made) {
+  let at = made
+  while (!fs.lstatSync(path.dirname(at), { throwIfNoEntry: false }) && path.dirname(at) !== at) at = path.dirname(at)
+  const parent = realOf(path.dirname(at))
+  return parent ? path.join(parent, path.basename(at)) : null
+}
+// A new worktree's .git file, pointed at the repository's own folder for it. git from 2.55 on
+// writes there the path it was given for the repository's worktrees folder, which for Bridge AI's
+// own worktree add is through its copy of the settings (gone once git finishes), where earlier git
+// wrote its realpath: so it's written as earlier git wrote it, when it names that copy's worktrees
+// folder and the repository's own folder for it names the new worktree back. null, or why not.
+function ownWorktreeLink(made, s) {
+  const dotGit = path.join(made, '.git')
+  const said = /^gitdir:\s*(.+)$/m.exec(small(dotGit) || '')?.[1]?.trim()
+  if (!said) return `its folder has no .git file naming the repository (${made})`
+  const named = path.resolve(made, said)
+  if (!s.shadow || !s.w?.realCommon) return 'Bridge AI lost track of its copy of the settings'
+  const copies = [s.shadow, realOf(s.shadow)].filter(Boolean).map((x) => path.join(x, 'worktrees'))
+  if (!copies.includes(path.dirname(named))) return null
+  const id = path.basename(named)
+  const own = path.join(s.w.realCommon, 'worktrees', id)
+  const back = small(path.join(own, 'gitdir'))?.trim()
+  if (!back || !realOf(dotGit) || realOf(path.resolve(own, back)) !== realOf(dotGit)) return `the repository's own folder for it (${own}) doesn't name it back`
+  const fd = fs.openSync(dotGit, fs.constants.O_WRONLY | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW || 0))
+  try { fs.writeSync(fd, `gitdir: ${own}\n`) } finally { fs.closeSync(fd) }
   return null
 }
 // A fetch or push's remote when it's a folder on this computer and your own settings allow one
@@ -798,11 +821,19 @@ async function owned(base, dir, args, o, env, { sub, rest }) {
   // folder for it and the temporary folder; in its files only for what changes them (bots' add,
   // commit, reset, checkout); and in the folder a new worktree goes in.)
   const files = WITH_FILES.has(sub)
-  const made = add ? newWorktree(rest) : null
+  const made = add ? newWorktree(dir, rest) : null
+  const madeAt = made ? beingMade(made) : null
   const there = o.net ? await remoteFolder(base, at, sub, rest, s) : null
-  const jail = repoJail(s.w, { read: [s.shadow, ...(made ? [made] : []), ...(there ? [there] : [])], write: [s.w.real.gitDir, s.w.real.common, s.shadow, realOrSelf(os.tmpdir()), ...(files ? [s.w.real.top] : []), ...(made ? [made] : []), ...(there && sub === 'push' ? [there] : [])], net: !!o.net })
+  const jail = repoJail(s.w, { read: [s.shadow, ...(madeAt ? [madeAt] : []), ...(there ? [there] : [])], write: [s.w.real.gitDir, s.w.real.common, s.shadow, realOrSelf(os.tmpdir()), ...(files ? [s.w.real.top] : []), ...(madeAt ? [madeAt] : []), ...(there && sub === 'push' ? [there] : [])], net: !!o.net })
   try {
-    const r = await run([...at, ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins }, jail })
+    // (A new worktree's paths written absolute, whatever your settings say: git would write relative
+    // ones from Bridge AI's copy of the settings, not from the repository.)
+    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins }, jail })
+    if (r.ok && add) {
+      let why = made ? null : 'git didn\'t say where'
+      try { why ||= ownWorktreeLink(made, s) } catch (e) { why = e.message }
+      if (why) return s.clean({ ok: false, out: r.out, err: `git made the worktree, but Bridge AI couldn't point it at its repository: ${why}` })
+    }
     if (r.ok && (add || (sub === 'push' && rest.some((a) => a === '-u' || a === '--set-upstream')))) await s.back()
     return s.clean(r)
   } finally {
@@ -923,6 +954,9 @@ export const SKIPPED = {
   linked: 'This repository\'s git folder links to another folder where git keeps its branches, objects or settings, so Bridge AI doesn\'t read it here',
   borrows: 'This repository takes objects from another repository (objects/info/alternates), so Bridge AI doesn\'t read it here',
 }
+// A folder git couldn't read as a repository, as a sentence: why Bridge AI didn't read it, or git's
+// own reason (its first line).
+export const NOT_REPO = (r) => (r?.skipped && SKIPPED[r.skipped]) || `This folder isn't a git repository${String(r?.err || '').trim() ? ` (git said: ${String(r.err).trim().split('\n')[0].slice(0, 300)})` : ''}`
 // Why, as a few words, for a line that says the changes weren't read.
 export const SKIPPED_WHY = { gitfile: WHY.gitfile, common: WHY.common, linked: WHY.linked, borrows: WHY.borrows }
 
