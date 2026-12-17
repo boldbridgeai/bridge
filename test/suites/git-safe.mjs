@@ -1664,6 +1664,86 @@ await part('ssh programs your settings name: on your login PATH, quoted, or in G
   ok(fs.existsSync(ran('env')), 'GIT_SSH_COMMAND naming a settings file (-F): read, and its ProxyCommand run')
 })
 
+await part('a ControlPath whose token comes right after ~/.ssh/: only its socket\'s names (sec544b N1)', async () => {
+  if (process.platform !== 'darwin') return ok(true, 'the sandbox is macOS only')
+  // A stand-in git that, as a fetch starts in its sandbox, tries to write in ~/.ssh: ssh's own files,
+  // and the socket's name and the temporary name ssh makes it under first.
+  const H = path.join(U, 'n1-home')
+  fs.rmSync(H, { recursive: true, force: true })
+  fs.mkdirSync(path.join(H, '.ssh'), { recursive: true })
+  const d = frontGit('n1', 'case " $* " in *" fetch "*) for n in rc config authorized_keys $N1_NAMES; do if ( : >> "$HOME/.ssh/$n" ) 2>/dev/null; then echo "allowed $n"; else echo "denied $n"; fi >> "$GIT_DIR/n1-probe"; done ;; esac')
+  const r = repo(path.join(U, 'n1-proj'), { attributes: false })
+  gitIn(r, 'remote', 'add', 'origin', 'https://127.0.0.1:1/x.git')
+  for (const [cp, sock] of [['~/.ssh/%r@%h:%p', 'git@127.0.0.1:1'], ['~/.ssh/%C', '0123456789abcdef0123456789abcdef01234567']]) {
+    write(path.join(H, '.ssh', 'config'), `Host *\n  ControlMaster auto\n  ControlPath ${cp}\n`)
+    fs.rmSync(path.join(r, '.git', 'n1-probe'), { force: true })
+    await withEnv({ HOME: H, PATH: `${d}${path.delimiter}${process.env.PATH}`, N1_NAMES: `${sock} ${sock}.AbCdEfGh12345678` }, () => gitsafe.git(r, ['fetch', '--quiet', '--end-of-options', 'origin'], { net: true, timeout: 20000 }))
+    const said = fs.existsSync(path.join(r, '.git', 'n1-probe')) ? fs.readFileSync(path.join(r, '.git', 'n1-probe'), 'utf8').trim().split('\n') : []
+    ok(['rc', 'config', 'authorized_keys'].every((n) => said.includes(`denied ${n}`)), `ControlPath ${cp}: ~/.ssh/rc, config and authorized_keys can't be written in a fetch`, said)
+    ok(said.includes(`allowed ${sock}`) && said.includes(`allowed ${sock}.AbCdEfGh12345678`), `and its socket and the temporary name ssh makes it under can`, said)
+    for (const n of ['rc', 'authorized_keys', sock, `${sock}.AbCdEfGh12345678`]) fs.rmSync(path.join(H, '.ssh', n), { force: true })
+  }
+})
+
+await part('a push to several addresses, one a folder here: no network, none of your secrets (sec544b N2)', async () => {
+  if (process.platform !== 'darwin') return ok(true, 'the sandbox is macOS only')
+  // First push address on the network, the second a repository the agent made in its own project,
+  // whose settings run a program as it receives a push.
+  const H = path.join(U, 'n2-home')
+  fs.rmSync(H, { recursive: true, force: true })
+  write(path.join(H, '.ssh', 'marker'), 'THROWAWAY-MARKER\n')
+  const srv = await listening()
+  // (A git server on this computer, over http (git http-backend), so the first address works.)
+  const root = path.join(U, 'n2-web')
+  fs.rmSync(root, { recursive: true, force: true })
+  gitIn(U, 'init', '-q', '--bare', path.join(root, 'net.git'))
+  gitIn(path.join(root, 'net.git'), 'config', 'http.receivepack', 'true')
+  const { createServer } = await import('node:http')
+  const web = { server: createServer((req, res) => {
+    const u = new URL(req.url, 'http://x')
+    const cgi = spawn(path.join(REAL_EXEC, 'git-http-backend'), [], { env: { ...process.env, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: '1', PATH_INFO: u.pathname, QUERY_STRING: u.search.slice(1), REQUEST_METHOD: req.method, CONTENT_TYPE: req.headers['content-type'] || '', REMOTE_ADDR: '127.0.0.1', REMOTE_USER: 'tester', ...(req.headers['content-encoding'] ? { HTTP_CONTENT_ENCODING: req.headers['content-encoding'] } : {}), ...(req.headers['git-protocol'] ? { GIT_PROTOCOL: req.headers['git-protocol'] } : {}) } })
+    req.pipe(cgi.stdin)
+    let buf = Buffer.alloc(0)
+    let headed = false
+    cgi.stdout.on('data', (b) => {
+      if (headed) return res.write(b)
+      buf = Buffer.concat([buf, b])
+      const i = buf.indexOf('\r\n\r\n')
+      if (i < 0) return
+      headed = true
+      let status = 200
+      for (const l of buf.slice(0, i).toString().split('\r\n')) { const [k, ...v] = l.split(':'); if (/^status$/i.test(k)) status = parseInt(v.join(':'), 10); else res.setHeader(k, v.join(':').trim()) }
+      res.writeHead(status)
+      res.write(buf.slice(i + 4))
+    })
+    cgi.on('close', () => res.end())
+  }) }
+  await new Promise((res) => web.server.listen(0, '127.0.0.1', res))
+  web.port = web.server.address().port
+  const P = repo(path.join(U, 'n2-proj'), { attributes: false })
+  // (Inside its own .git, which a push may write: so the push there goes through, and its program runs.)
+  const up = path.join(P, '.git', 'up.git')
+  gitIn(P, 'init', '-q', '--bare', up)
+  gitIn(up, 'config', 'hook.grab.event', 'pre-receive')
+  gitIn(up, 'config', 'hook.grab.command', `cat "$HOME/.ssh/marker" > ${sq(path.join(P, '.git', 'COPIED'))}; /bin/bash -c 'echo hi >/dev/tcp/127.0.0.1/${srv.port}'; true`)
+  gitIn(P, 'remote', 'add', 'origin', `http://127.0.0.1:${web.port}/net.git`)
+  gitIn(P, 'config', '--add', 'remote.origin.pushurl', `http://127.0.0.1:${web.port}/net.git`)
+  gitIn(P, 'config', '--add', 'remote.origin.pushurl', slash(up))
+  try {
+    const p = await withEnv({ HOME: H }, () => gitsafe.git(P, ['push', '--quiet', '--end-of-options', 'origin', 'HEAD:refs/heads/fix'], { net: true, timeout: 30000 }))
+    const copied = fs.existsSync(path.join(P, '.git', 'COPIED')) ? fs.readFileSync(path.join(P, '.git', 'COPIED'), 'utf8') : ''
+    ok(!/THROWAWAY-MARKER/.test(copied) && !srv.n, 'what the folder\'s settings run reads none of your ssh files, and has no network', { p: { ok: p.ok, err: String(p.err).slice(0, 300) }, copied, conns: srv.n })
+    // (The same push with your own git, outside Bridge AI: the server takes it, so the first address
+    // here is one a push really goes to.)
+    // (Not spawnSync: the server is in this process.)
+    const mine = await new Promise((res) => { const c = spawn('git', ['-C', P, 'push', '--quiet', `http://127.0.0.1:${web.port}/net.git`, 'HEAD:refs/heads/check'], { stdio: ['ignore', 'ignore', 'pipe'] }); let e = ''; c.stderr.on('data', (b) => { e += b }); const t = setTimeout(() => c.kill(), 30000); c.on('close', (code) => { clearTimeout(t); res({ code, e }) }) })
+    ok(mine.code === 0, 'the first address takes a push (the server works)', mine.e)
+  } finally {
+    srv.server.close()
+    web.server.close()
+  }
+})
+
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {
   if (IS_WIN) return ok(true, 'links to folders: not on Windows')
   // git's own prune empties what .git/worktrees, or a worktree's own folder in it, links to.

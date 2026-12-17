@@ -255,20 +255,61 @@ function sshSettings(files, { home, PATH, SHELL }, net) {
       } else if (k === 'identityagent') {
         if (words[0] && !/^(?:none|SSH_AUTH_SOCK|\$SSH_AUTH_SOCK)$/.test(words[0])) net.sockets.push(at(words[0]))
       } else if (k === 'controlpath') {
-        // (Only the names the socket can have: the path up to its first % token, as a prefix of the
-        // folder's realpath (ssh makes the socket under a longer name and renames it). Never a folder
-        // that is your home or holds it, or the disk's top; a whole folder only in ~/.ssh or ~/.cache.)
         if (words[0] && !/^none$/i.test(words[0])) {
-          const p = full(words[0])
-          const cut = p.includes('%') ? p.slice(0, p.indexOf('%')) : p
-          const folder = realOf(cut.endsWith('/') ? cut.slice(0, -1) : path.dirname(cut))
-          const you = realOrSelf(home)
-          const whole = cut.endsWith('/')
-          if (folder && folder !== '/' && !inside(you, folder) && (!whole || ['.ssh', '.cache'].some((d) => inside(folder, path.join(you, d))))) net.prefixes.push(whole ? `${folder}/` : path.join(folder, path.basename(cut)))
+          const c = controlPattern(full(words[0]), home)
+          if (c) { net.patterns.push(c.names); if (c.never) net.never.push(c.never) }
         }
       }
     }
   }
+}
+// An ssh ControlPath as the names its socket can have, a pattern for the profile ({ names, never }), or
+// null. Made from the ControlPath itself: the realpath of its folder (the part before the first %
+// token), never your home or a folder holding it, or the disk's top; then its fixed parts as they
+// are, %C as the 40 hex digits it stands for, any other token as a name with no slash in it, and the
+// temporary name ssh makes the socket under first (a dot and 16 letters and digits). never: when a
+// name is a token alone (~/.ssh/%h), the files of ssh's own that name could be (rc, config,
+// authorized_keys, id_*), denied even so. (Literal characters a pattern can't hold plainly are
+// bracketed; ones it can't hold at all mean no pattern, and ssh then can't make its socket.)
+const HEX40 = '[0-9a-f]'.repeat(40)
+const SSH_TEMP = `([.]${'[A-Za-z0-9]'.repeat(16)})?`
+const plainly = (s) => {
+  let out = ''
+  for (const ch of s) {
+    if (/[A-Za-z0-9/_@:,=+~%-]/.test(ch)) out += ch
+    else if (/[ .*?(){}|$!#&';<>`]/.test(ch)) out += `[${ch}]`
+    else if (/[^\0-\x1f\x7f"\\^[\]]/.test(ch) && ch.charCodeAt(0) > 127) out += ch
+    else return null
+  }
+  return out
+}
+function controlPattern(p, home) {
+  const first = p.indexOf('%')
+  const head = first < 0 ? p : p.slice(0, first)
+  const cut = head.lastIndexOf('/')
+  const folder = realOf(head.slice(0, cut) || '/')
+  const you = realOrSelf(home)
+  const rest = p.slice(cut)
+  if (!folder || folder === '/' || inside(you, folder) || /\/\.\.?(?:\/|$)/.test(rest)) return null
+  const base = plainly(folder)
+  if (base == null) return null
+  const parts = []
+  for (const seg of rest.split('/').slice(1)) {
+    let re = ''
+    for (let i = 0; i < seg.length; i++) {
+      if (seg[i] !== '%') { const lit = plainly(seg[i]); if (lit == null || seg[i] === '%') return null; re += lit; continue }
+      const t = seg[++i]
+      if (t === '%') re += '%'
+      else if (t === 'C') re += HEX40
+      else if (t && /[A-Za-z]/.test(t)) re += '[^/]+'
+      else return null
+    }
+    if (!re) return null
+    parts.push({ seg, re })
+  }
+  const last = parts.pop()
+  const above = `${base}${parts.map((x) => `/${x.re}`).join('')}`
+  return { names: `^${above}/${last.re}${SSH_TEMP}$`, never: /^%[A-BD-Za-z]$/.test(last.seg) ? `^${above}/(rc|environment|config|authorized_keys[^/]*|id_[^/]*)$` : null }
 }
 // Your own git settings files (and what they bring in, includeIf's files too, whatever folder those
 // are for), and what they name: an excludes or attributes file; for a fetch or push your ssh
@@ -288,7 +329,7 @@ async function yourFiles(env) {
   if (yourMemo.v && yourMemo.key === key && Date.now() - yourMemo.at < 60_000) return yourMemo.v
   const read = [path.join(home, '.gitconfig'), ...['config', 'ignore', 'attributes'].map((n) => path.join(gitXdg, n)), own.GIT_CONFIG_GLOBAL]
   // (ssh's own helpers for FIDO and PKCS#11 keys too.)
-  const net = { read: [path.join(home, '.ssh'), path.join(home, '.netrc'), path.join(home, '.config', 'gh'), path.join(home, 'Library', 'Keychains'), path.join(home, '.cache', 'git')], write: [path.join(home, '.ssh', 'known_hosts'), path.join(home, '.cache', 'git')], exec: ['/usr/bin/ssh', '/usr/bin/env', '/usr/libexec/ssh-sk-helper', '/usr/libexec/ssh-pkcs11-helper'], sockets: ['/private/var/run/mDNSResponder', own.SSH_AUTH_SOCK], socketDirs: [path.join(home, '.cache', 'git')], prefixes: [], bare: [], pathDirs: [] }
+  const net = { read: [path.join(home, '.ssh'), path.join(home, '.netrc'), path.join(home, '.config', 'gh'), path.join(home, 'Library', 'Keychains'), path.join(home, '.cache', 'git')], write: [path.join(home, '.ssh', 'known_hosts'), path.join(home, '.cache', 'git')], exec: ['/usr/bin/ssh', '/usr/bin/env', '/usr/libexec/ssh-sk-helper', '/usr/libexec/ssh-pkcs11-helper'], sockets: ['/private/var/run/mDNSResponder', own.SSH_AUTH_SOCK], socketDirs: [path.join(home, '.cache', 'git')], patterns: [], never: [], bare: [], pathDirs: [] }
   const gpgHome = own.GNUPGHOME || path.join(home, '.gnupg')
   const sign = { read: [gpgHome], write: [gpgHome], exec: ['/usr/bin/ssh-keygen', ...programOf('gpg', own.PATH).map(stable)] }
   const ask = (args) => run(['-C', looks(), ...args], { env: { ...own, GIT_CEILING_DIRECTORIES: path.dirname(looks()) }, timeout: 10000, jail: 'none' })
@@ -426,11 +467,12 @@ async function profileOf(jail, env) {
   return [
     '(version 1)',
     '(allow default)',
-    `(deny file-write* (require-not (require-any (literal "/dev/null") (literal "/dev/tty") ${anyOf(write)} ${anyOf(net?.prefixes || [], 'prefix')})))`,
+    `(deny file-write* (require-not (require-any (literal "/dev/null") (literal "/dev/tty") ${anyOf(write)} ${(net?.patterns || []).map((r) => `(regex #"${r}")`).join(' ')})))`,
+    ...(net?.never || []).map((r) => `(deny file-write* (regex #"${r}"))`),
     `(deny file-read-data (require-all (require-any ${anyOf(ROOTS())}) (require-not (require-any (literal "/dev/null") ${anyOf(read)}))))`,
     `(deny process-exec* (require-not (require-any ${anyOf(exec)})))`,
     ...(net
-      ? [`(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...yours(net.sockets).map((p) => `(remote unix-socket (path-literal ${sbq(p)}))`), ...yours(net.socketDirs).map((p) => `(remote unix-socket (subpath ${sbq(p)}))`), ...net.prefixes.map((p) => `(remote unix-socket (path-prefix ${sbq(p)}))`)].join(' ')}))))`]
+      ? [`(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...yours(net.sockets).map((p) => `(remote unix-socket (path-literal ${sbq(p)}))`), ...yours(net.socketDirs).map((p) => `(remote unix-socket (subpath ${sbq(p)}))`), ...net.patterns.map((r) => `(remote unix-socket (path-regex #"${r}"))`)].join(' ')}))))`]
       : sign ? ['(deny network-outbound (remote ip))', '(deny network-inbound (local ip))', '(deny network-bind (local ip))'] : ['(deny network*)']),
     net || sign ? `(deny mach-lookup ${services(NEVER)})` : `(deny mach-lookup (require-not (require-any ${services(QUIET)})))`,
     '(deny signal (require-not (target same-sandbox)))',
@@ -1033,10 +1075,12 @@ async function remoteFolder(base, at, sub, rest, s) {
   if (!name) return null
   const jail = repoJail(s.w, { read: [s.shadow] })
   const env = { ...s.env, GIT_OPTIONAL_LOCKS: '0' }
-  const r = sub === 'push' ? await run([...at, 'remote', 'get-url', '--push', name], { env, timeout: 10000, jail }) : await run([...at, 'ls-remote', '--get-url', name], { env, timeout: 10000, jail })
-  const url = r.ok ? r.out.trim() : ''
+  // (Every address a push goes to: git pushes to each of a remote's push addresses.)
+  const r = sub === 'push' ? await run([...at, 'remote', 'get-url', '--push', '--all', '--end-of-options', name], { env, timeout: 10000, jail }) : await run([...at, 'ls-remote', '--get-url', '--end-of-options', name], { env, timeout: 10000, jail })
+  const urls = r.ok ? r.out.split('\n').map((u) => u.trim()).filter(Boolean) : []
   // (git's own rule: file://, or no scheme and no host: before the first slash.)
-  const local = /^file:\/\//i.test(url) ? decodeURIComponent(url.slice(7)) : url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]*:/.test(url) ? path.resolve(s.top || s.w.gitDir, url) : null
+  const localOf = (url) => (/^file:\/\//i.test(url) ? decodeURIComponent(url.slice(7)) : !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]*:/.test(url) ? path.resolve(s.top || s.w.gitDir, url) : null)
+  const local = urls.map(localOf).find(Boolean)
   if (!local) return null
   const allow = s.mine.filter((e) => e.key === 'protocol.file.allow').pop()?.value
   const folder = /^(?:always|user)$/.test(allow || '') ? realOf(local) : null
@@ -1087,7 +1131,9 @@ async function owned(base, dir, args, o, env, { sub, rest }) {
   try {
     // (A new worktree's paths written absolute, whatever your settings say: git would write relative
     // ones from Bridge AI's copy of the settings, not from the repository.)
-    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins }, jail })
+    // (A run with the network never uses a remote that's a folder here, whatever your settings
+    // allow: only a run with none does, and then without your secrets.)
+    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...(jail.net ? ['-c', 'protocol.file.allow=never'] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins }, jail })
     if (r.ok && add) {
       let why = made ? null : 'git didn\'t say where'
       try { why ||= ownWorktreeLink(made, s) } catch (e) { why = e.message }
@@ -1286,7 +1332,7 @@ export async function withFiles(dir, fn) {
     return { ok: false, out: '', err: `Bridge AI couldn't make its copy of the repository's settings: ${e.message}` }
   }
   const theirs = await yourFlagsFor(env, [real.gitDir, gitDir], branch ? branch.slice('refs/heads/'.length) : null).catch(() => [])
-  const inShadow = (args, { write = false, cwd = dir, env: more = {}, ...o } = {}) => run([...base, ...theirs, '-C', cwd, ...plainDiffs(args)], {
+  const inShadow = (args, { write = false, cwd = dir, env: more = {}, ...o } = {}) => run([...base, ...theirs, ...(lfsNet && write ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
     ...o,
     // (Its sandbox: it writes its files and the index only when asked to, and Bridge AI's copy.)
     // (Git LFS keeps what it cleans in the repository's own lfs folder, and a change to files may
