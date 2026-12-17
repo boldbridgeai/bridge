@@ -92,7 +92,8 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
   const counted = focus || cu ? [...needed, ...cuItems.map((x) => x.id)] : rest
   const ready = (focus || cu ? [...needed.filter(isOk), ...cuItems.filter((x) => x.done)] : rest.filter(isOk)).length
   const left = counted.length - ready
-  const next = [...cuItems.filter((x) => !x.done && x.off !== 'down').map((x) => x.id), ...(focus || cu ? needed : rest).filter((k) => !isOk(k) && states[k] !== 'restricted' && states[k] !== 'restart')][0] || null
+  // (The first one left, with the filled button: only where it can be turned on, here.)
+  const next = !here ? null : [...cuItems.filter((x) => !x.done && x.off !== 'down').map((x) => x.id), ...(focus || cu ? needed : rest).filter((k) => !isOk(k) && states[k] !== 'restricted' && states[k] !== 'restart')][0] || null
   const named = feature ? t(feature.label) : null
 
   // All of a feature's on: said, then out of the way (the caller carries on).
@@ -169,7 +170,7 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
       {children}
       {here
         ? helperShown && helperLeft && <p className="sp-setup-lead perm-lead">{t('Screen Recording, Accessibility and Input Monitoring go to Bridge AI Screen, a helper inside Bridge AI, so the agents you run never get your screen or keyboard. That\'s why System Settings lists it on its own: turn on Bridge AI Screen, not Bridge AI.')}</p>
-        : <p className="sp-setup-lead perm-lead">{t('What Bridge AI may use on {device}. Permissions are turned on at that computer.', { device })}</p>}
+        : at !== 'settings' && <p className="sp-setup-lead perm-lead">{t('What Bridge AI may use on {device}. Permissions are turned on at that computer.', { device })}</p>}
       {here && mac && at !== 'settings' && <HandoverStates h={h} compact />}
       <SettingsAt.Provider value="permissions">
         {(needed.length > 0 || cuItems.length > 0 || !calmRest) && (

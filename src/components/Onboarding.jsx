@@ -231,7 +231,7 @@ export default function Onboarding({ onDone }) {
           {steps.map((sid, i) => (
             <li key={sid} className={i === step ? 'now' : i < step ? 'did' : ''}>
               <button type="button" onClick={() => i < step && setStep(i)} disabled={i >= step}>
-                <span className="wiz-num">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>{t(STEPS[sid])}
+                <span className="wiz-num">{i < step ? <Icon name="check" size={11} /> : i + 1}</span><span className="wiz-step-name">{t(STEPS[sid])}</span>
               </button>
             </li>
           ))}
