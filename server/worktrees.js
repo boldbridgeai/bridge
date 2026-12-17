@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { git as gitSafe, files } from './gitsafe.js'
+import { git as gitSafe, files, remoteName } from './gitsafe.js'
 import * as conductor from './conductor.js'
 
 const FILE = dataFile('worktrees.json')
@@ -228,7 +228,8 @@ export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
     if (at && new RegExp(`^branch refs/heads/${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(block) && fs.existsSync(at)) return { cwd: at, folder: at, branch, setup: null }
   }
   if (!(await hasBranch(repo.top, branch))) {
-    const f = await git(repo.top, ['fetch', '--quiet', '--no-recurse-submodules', remote, `refs/heads/${branch}:refs/remotes/${remote}/${branch}`], '', { net: true })
+    if (!remoteName(remote)) throw new Error(`"${remote}" can't be a remote's name`)
+    const f = await git(repo.top, ['fetch', '--quiet', '--no-recurse-submodules', '--end-of-options', remote, `refs/heads/${branch}:refs/remotes/${remote}/${branch}`], '', { net: true })
     if (!f.ok) throw new Error(f.refused ? f.out : `git couldn't fetch ${branch} from ${remote}: ${f.out.split('\n').pop()}`)
   }
   const { parent, folder } = await placeFor(repo, branch)

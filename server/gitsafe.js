@@ -121,6 +121,17 @@ const plainDiffs = (args) => {
   const rest = end < 0 ? args.slice(at + 1) : args.slice(at + 1, end)
   return [...args.slice(0, at + 1), ...add, ...rest.filter((a) => !theirs.test(a) && !add.includes(a)), ...(end < 0 ? [] : args.slice(end))]
 }
+// A remote's name, as git allows one (no space, control character, ~ ^ : ? * [ \, .., @{, //, a
+// part starting with a dot or ending .lock) and never one that starts with "-", which git would take
+// as an option (--upload-pack=<a command>). Callers check every remote name they take from a
+// repository's settings with this, and put --end-of-options before the remote in what they run.
+export const remoteName = (n) => typeof n === 'string' && n.length > 0 && n.length <= 200 && !n.startsWith('-') && n !== '@'
+  && !/[\x00-\x20\x7f~^:?*[\\]/.test(n) && !/\.\.|@\{|\/\/|^\/|\/$|\.lock(?:\/|$)|(?:^|\/)\./.test(n)
+// The options that name a program for the other end of a fetch or push (git takes any unambiguous
+// start of an option's name too: --upload-p=<a command>). Never passed: refused.
+const PROGRAMS = ['upload-pack', 'receive-pack', 'exec']
+const NETS = new Set(['fetch', 'push', 'ls-remote', 'pull', 'clone', 'archive', 'remote', 'submodule'])
+const namesProgram = (a) => { const m = /^--(?:no-)?([a-z][a-z-]*)(?:=|$)/.exec(String(a)); return !!m && PROGRAMS.some((o) => o.startsWith(m[1])) }
 // Commands that only read what git keeps (never a file's contents, never a change).
 const READS = new Set(['rev-parse', 'show-ref', 'for-each-ref', 'log', 'rev-list', 'ls-files', 'check-ignore', 'check-attr', 'check-ref-format', 'cat-file', 'merge-base', 'ls-tree', 'version'])
 const readOnly = (sub, rest) => READS.has(sub)
@@ -603,6 +614,12 @@ export async function git(dir, args, o = {}) {
   const rest = args.slice(at + 1)
   if (!o.repoFilters && (WITH_FILES.has(sub) || (sub === 'diff' && !treeDiff(rest)))) throw new Error(`git ${sub} reads or writes the folder's files: run it with files()`)
   if (sub === 'config' && !readOnly(sub, rest)) throw new Error('git config that changes a setting would change only Bridge AI\'s own copy of them here')
+  // (A fetch or push never takes a program for the other end from its arguments, whatever a remote's
+  // name says: any option naming one, before --end-of-options, and it isn't run.)
+  if (o.net || NETS.has(sub)) {
+    const end = rest.indexOf('--end-of-options')
+    if ([...args.slice(0, at), ...(end < 0 ? rest : rest.slice(0, end))].some(namesProgram)) return { ok: false, out: '', err: 'Bridge AI doesn\'t run git with an option that names a program for the other end (a remote whose name starts with --?)', refused: 'option' }
+  }
   const top = sub === 'rev-parse' && rest.includes('--show-toplevel')
   if (top && rest.find((a) => !a.startsWith('--path-format=')) !== '--show-toplevel') throw new Error('git rev-parse --show-toplevel goes first, so the top it says can be checked')
   const env = { ...ENV({ net: o.net }), ...(o.attributes === 'repo' ? { GIT_ATTR_NOSYSTEM: '1' } : {}) }
