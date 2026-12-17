@@ -6018,6 +6018,8 @@ app.post('/api/screen-pilot/endpoint', wrap(async (req) => {
   if (!signWindow(req) || remote.heldForAgent()) throw Object.assign(new Error(`Where Computer Use sends your screen is allowed in Bridge AI's own window on ${relay.thisName()}, while no agent is using the screen.`), { status: 403, code: 'window' })
   const ep = chatModels.endpointOf(String(req.body?.model || ''))
   if (!ep) return { ok: true, allowed: true }
+  // (Only the address the person saw in the box: one changed since isn't allowed for it.)
+  if (String(req.body?.host || '') !== ep.host) throw Object.assign(new Error(`That model's address changed since the box showed it: it's ${ep.host} now. Look at it again before allowing it.`), { status: 409, code: 'changed' })
   return appLimits.allowEndpoint(ep)
 }))
 app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))

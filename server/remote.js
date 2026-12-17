@@ -2074,9 +2074,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     await askSources(1500).catch(() => {})
     const list = sourceList()
     const screens = list.filter((x) => x.kind === 'screen')
-    const named = screen == null ? '' : String(screen).trim().toLowerCase()
-    const n = /^\d+$/.test(named) ? Number(named) : null
-    const src = named ? (n ? screens[n - 1] : screens.find((x) => String(x.id).toLowerCase() === named || x.name.toLowerCase().includes(named))) : screens.find((x) => x.id === s.source?.id) || screens.find((x) => x.primary) || screens[0]
+    const src = pickScreen(screens, screen, s.source?.id)
     const b = src?.bounds
     if (!b) return null
     const windows = list.filter((x) => x.kind === 'window')
@@ -2138,13 +2136,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     let list = sourceList().filter((x) => x.kind === 'screen')
     if (!list.length && capture) { await askSources(); list = sourceList().filter((x) => x.kind === 'screen') }
     if (!list.length) throw coded('noScreens', noScreens().why)
-    let src
-    const named = screen == null ? '' : String(screen).trim().toLowerCase()
-    if (named) {
-      const n = /^\d+$/.test(named) ? Number(named) : null
-      src = n ? list[n - 1] : list.find((x) => String(x.id).toLowerCase() === named) || list.find((x) => x.name.toLowerCase() === named) || list.find((x) => x.name.toLowerCase().includes(named))
-      if (!src) throw coded('screen', `There's no screen "${clean(String(screen), 40)}" on ${thisName()}. Its screens: ${list.map((x, i) => `${i + 1}. ${x.name}`).join(', ')}.`)
-    } else src = list.find((x) => x.id === s.source?.id) || list.find((x) => x.primary) || list[0]
+    // (The same picker as the Never check's, agentWindows: the windows checked are this picture's.)
+    const src = pickScreen(list, screen, s.source?.id)
+    if (!src) throw coded('screen', `There's no screen "${clean(String(screen), 40)}" on ${thisName()}. Its screens: ${list.map((x, i) => `${i + 1}. ${x.name}`).join(', ')}.`)
     // The part of it, as units of that screen: region, in the pixels of its last still of it.
     let u = { x: 0, y: 0, w: 1, h: 1 }
     if (region) {
@@ -2701,6 +2695,16 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
 
 // The test stand-in's screens: its main one, one beside it, a 5K one at twice its points (as a
 // Retina display is), one turned on its side to the left, one below, and a window.
+// One of a computer's screens by what an agent named (screen: its number, its id, its whole name, else
+// the first whose name has it), else the one it last saw, else the main one: the one picker for a
+// picture and for what's checked on it (agentStill, agentWindows). Undefined when none is so named.
+export function pickScreen(list, screen, current = null) {
+  const named = screen == null ? '' : String(screen).trim().toLowerCase()
+  if (!named) return list.find((x) => x.id === current) || list.find((x) => x.primary) || list[0]
+  const n = /^\d+$/.test(named) ? Number(named) : null
+  return n ? list[n - 1] : list.find((x) => String(x.id).toLowerCase() === named) || list.find((x) => x.name.toLowerCase() === named) || list.find((x) => x.name.toLowerCase().includes(named))
+}
+
 const FAKE_SOURCES = [
   { id: 'fake-1', name: 'Test screen', kind: 'screen', w: 1280, h: 800, primary: true, scale: 1, bounds: { x: 0, y: 0, width: 1280, height: 800 } },
   { id: 'fake-2', name: 'Second screen', kind: 'screen', w: 1024, h: 768, scale: 1, bounds: { x: 1280, y: 0, width: 1024, height: 768 } },

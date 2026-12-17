@@ -223,13 +223,21 @@ const most = (...r) => r.filter(Boolean).sort((a, b) => RISK[b.risk] - RISK[a.ri
 const VIEW_APPS = /^(?:com\.1password\.|com\.agilebits\.|com\.bitwarden\.|com\.lastpass\.|com\.dashlane\.|org\.keepassxc\.|com\.apple\.Passwords(?:\.|$)|com\.apple\.keychainaccess$|com\.(?:chase|bankofamerica|wellsfargo|citi|capitalone|usbank|schwab|fidelity|vanguard|americanexpress|discover|ally|sofi)\b|com\.(?:revolut|monzo|starlingbank|transferwise|wise|n26|paypal|venmo|squareup\.cash|coinbase|robinhood|kraken|binance)\b)/i
 const CLICK_APPS = /^(?:com\.apple\.Terminal|com\.googlecode\.iterm2|dev\.warp\.Warp(?:-Stable)?|co\.zeit\.hyper|net\.kovidgoyal\.kitty|com\.mitchellh\.ghostty|org\.alacritty|io\.alacritty|com\.github\.wez\.wezterm|com\.microsoft\.WindowsTerminal|org\.tabby|com\.termius-dmg\.mac)$/i
 const WARN_APPS = /^(?:com\.apple\.finder|com\.apple\.systempreferences|com\.apple\.Settings|com\.apple\.DiskUtility|com\.apple\.ActivityMonitor|com\.apple\.ScriptEditor2|com\.apple\.Automator|com\.apple\.shortcuts)$/i
+// Code editors, which run what's typed into them (a terminal of their own, a file run with F5, a
+// notebook cell with ⇧⏎): Asks First, and a key or a control that runs something there is high risk.
+const EDITOR_APPS = /^(?:com\.microsoft\.VSCode(?:Insiders)?|com\.visualstudio\.code\.oss|com\.vscodium|com\.todesktop\.230313mzl4w4u92|dev\.zed\.Zed(?:-Preview)?|com\.jetbrains\.[\w.-]+|com\.google\.android\.studio|com\.apple\.dt\.Xcode|com\.exafunction\.windsurf|com\.sublimetext\.\d|com\.panic\.Nova)$/i
+export const isEditor = (app) => EDITOR_APPS.test(String(app || ''))
+// A notebook's cell or a code editor's text, as a field describes itself in a browser (Jupyter, Colab).
+const NOTEBOOK = /\bnotebook\b|\bcode cell\b|\bjupyter\b|\bcolab\b/i
+// The keys that run what's in an editor or a notebook cell (Enter, and with a modifier, F5, ⌘R...).
+const RUN_KEYS = new Set(['enter', 'shift+enter', 'ctrl+enter', 'cmd+enter', 'alt+enter', 'f5', 'ctrl+f5', 'cmd+f5', 'shift+f5', 'cmd+r', 'ctrl+r', 'shift+f10', 'ctrl+shift+f10', 'cmd+shift+r', 'cmd+shift+d'])
 // The levels, from the loosest to the strictest. A change toward the end tightens.
 export const APP_LEVELS = ['allow', 'warn', 'click', 'view', 'never']
 export const levelRank = (l) => Math.max(0, APP_LEVELS.indexOf(l))
 // What an app is limited to by default: 'view', 'click', 'warn' or 'allow'.
 export function defaultLimit(app) {
   const a = String(app || '')
-  return !a ? 'allow' : VIEW_APPS.test(a) ? 'view' : CLICK_APPS.test(a) ? 'click' : WARN_APPS.test(a) ? 'warn' : 'allow'
+  return !a ? 'allow' : VIEW_APPS.test(a) ? 'view' : CLICK_APPS.test(a) ? 'click' : WARN_APPS.test(a) || EDITOR_APPS.test(a) ? 'warn' : 'allow'
 }
 // Its limit now: the person's choice for it (limits, by bundle id, any case), else its default; null
 // when there's none. (Bundle ids are compared without case, as macOS finds apps by them.)
@@ -278,8 +286,18 @@ export function classifyAction(cmd, ctx = {}) {
   // clicks only, as in a terminal app.)
   if (ctx.terminal && TYPES.has(action)) return { risk: 'blocked', reason: 'That\'s a terminal: Computer Use only clicks and scrolls in one, as what\'s typed there runs.', limit: 'click' }
   let out = ctx.app ? limited(base, action, ctx) : base
-  // (Typing or keys where Bridge AI couldn't tell which app is in front: the person sees it first.)
+  // (Typing or keys where Bridge AI couldn't tell which app is in front, or what the focused field is
+  // (its look cut short): the person sees it first.)
   if (ctx.frontUnknown && TYPES.has(action) && out.risk !== 'blocked') out = most(out, { risk: 'high', reason: 'Bridge AI couldn\'t tell in time which app is in front.' })
+  if (ctx.fieldUnknown && TYPES.has(action) && out.risk !== 'blocked') out = most(out, { risk: 'high', reason: 'Bridge AI couldn\'t tell in time what the focused field is.' })
+  // (In a code editor, or a notebook's cell: a key that runs what's there, or a control that runs or
+  // debugs it, is asked first.)
+  const coding = isEditor(ctx.app || ctx.front) || NOTEBOOK.test(`${ctx.field?.description || ''} ${ctx.field?.title || ''} ${ctx.field?.identifier || ''}`)
+  if (coding && out.risk !== 'blocked') {
+    if (action === 'key' && RUN_KEYS.has(normalizeKeyCombo(cmd.keys, ctx.held || []))) out = most(out, { risk: 'high', reason: 'In a code editor or a notebook, that key runs what\'s there.' })
+    if (action === 'click' && /\b(?:run|execute|debug)\b/i.test(`${nfkc(ctx.title)} ${nfkc(cmd.label)}`)) out = most(out, { risk: 'high', reason: 'That runs code in the editor.' })
+    if (action === 'type' && /[\r\n]/.test(nfkc(cmd.text))) out = most(out, { risk: 'high', reason: 'A line break typed in a code editor or a notebook can run what\'s there.' })
+  }
   // (A drag is judged where it drops too: into an app it may not type in, never.)
   if (action === 'drag' && ctx.dropApp && out.risk !== 'blocked') {
     const lim = appLimit(ctx.dropApp, ctx.limits)
@@ -384,9 +402,9 @@ function classifyBase(cmd, ctx = {}) {
     try { decoded = decodeURIComponent(address.replace(/\+/g, ' ')) } catch { /* as it is */ }
     const found = secretIn(address) || secretIn(decoded) || secretIn(`${nfkc(ctx.typed).slice(-400)}${address}`)
     if (found) return { risk: 'blocked', reason: `${found.reason} Computer Use never types secrets, credentials or payment details.` }
-    // (Judged as the address it is: one without a scheme, such as localhost:3000, is a web one.)
-    const asWeb = /^\s*[a-z][\w+.-]*:\/\//i.test(address) ? address : `http://${address.trim()}`
-    const typing = classifyBase({ do: 'type', text: asWeb, label: cmd.label }, { ...ctx, held: [], addressBar: true, field: null, fieldTyped: '' })
+    // (Judged as typing it would be, past the address bar's own check: WEB above already took only a
+    // web address, and one without a scheme, such as localhost:3000, isn't a scheme of its own.)
+    const typing = classifyBase({ do: 'type', text: address, label: cmd.label }, { ...ctx, held: [], addressBar: false, field: null, fieldTyped: '' })
     return most({ risk: 'medium', reason: 'Opens a web address in the browser in front.' }, typing)
   }
   if (action === 'open') return most({ risk: 'medium', reason: 'Opens an app.' }, /^(?:terminal|iterm2?|warp|script editor|automator|shortcuts|system settings|system preferences|keychain access|disk utility|activity monitor|console)$/i.test(String(cmd.app || '').trim()) ? { risk: 'high', reason: `${String(cmd.app).trim()} can change the computer itself.` } : null)
