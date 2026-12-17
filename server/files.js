@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
-import { git, files as onFiles, withFiles, yours, SKIPPED, SKIPPED_WHY, remoteName } from './gitsafe.js'
+import { git, files as onFiles, withFiles, yours, SKIPPED_WHY, remoteName, NOT_REPO } from './gitsafe.js'
 import { DATA } from './paths.js'
 import { openToRead } from './openread.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -360,7 +360,7 @@ export async function gitDiff(root, rel) {
 async function repoOf(root, rel) {
   const { realRoot } = await safePath(root, '')
   const t = await git(realRoot, ['rev-parse', '--show-toplevel'], { timeout: 10000 })
-  if (!t.ok) throw new Error(t.skipped ? SKIPPED[t.skipped] : "This folder isn't a git repository")
+  if (!t.ok) throw new Error(NOT_REPO(t))
   const top = t.out.trim()
   // A path that no longer exists (deleted) can't go through realpath; check it lexically.
   const abs = path.resolve(realRoot, String(rel || '').replace(/^\/+/, ''))
@@ -371,7 +371,7 @@ async function repoOf(root, rel) {
 // the repository's settings name (git-crypt, say) isn't, rather than being written wrong, and says so.
 const ownFilterRefused = (rel, name) => new Error(`Bridge AI didn't undo ${rel}: this repository's own git settings have a program of theirs write it (filter "${name}"), which Bridge AI doesn't run. Undo it in a terminal with git checkout -- ${rel}`)
 // withFiles' answer when it couldn't read the folder at all, as an error.
-const unread = (r) => new Error(r.skipped ? SKIPPED[r.skipped] : r.notRepo ? "This folder isn't a git repository" : r.err || "git couldn't read this folder")
+const unread = (r) => new Error(r.skipped || r.notRepo ? NOT_REPO(r) : r.err || "git couldn't read this folder")
 
 // Throw away every change to one file: back to the last commit, or gone if it's new.
 export async function discardFile(root, rel) {
