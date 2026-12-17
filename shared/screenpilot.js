@@ -384,9 +384,9 @@ function classifyBase(cmd, ctx = {}) {
     try { decoded = decodeURIComponent(address.replace(/\+/g, ' ')) } catch { /* as it is */ }
     const found = secretIn(address) || secretIn(decoded) || secretIn(`${nfkc(ctx.typed).slice(-400)}${address}`)
     if (found) return { risk: 'blocked', reason: `${found.reason} Computer Use never types secrets, credentials or payment details.` }
-    // (Judged as the address it is: one without a scheme, such as localhost:3000, is a web one.)
-    const asWeb = /^\s*[a-z][\w+.-]*:\/\//i.test(address) ? address : `http://${address.trim()}`
-    const typing = classifyBase({ do: 'type', text: asWeb, label: cmd.label }, { ...ctx, held: [], addressBar: true, field: null, fieldTyped: '' })
+    // (Judged as typing it would be, past the address bar's own check: WEB above already took only a
+    // web address, and one without a scheme, such as localhost:3000, isn't a scheme of its own.)
+    const typing = classifyBase({ do: 'type', text: address, label: cmd.label }, { ...ctx, held: [], addressBar: false, field: null, fieldTyped: '' })
     return most({ risk: 'medium', reason: 'Opens a web address in the browser in front.' }, typing)
   }
   if (action === 'open') return most({ risk: 'medium', reason: 'Opens an app.' }, /^(?:terminal|iterm2?|warp|script editor|automator|shortcuts|system settings|system preferences|keychain access|disk utility|activity monitor|console)$/i.test(String(cmd.app || '').trim()) ? { risk: 'high', reason: `${String(cmd.app).trim()} can change the computer itself.` } : null)
