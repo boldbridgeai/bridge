@@ -6,12 +6,14 @@ zero=0000000000000000000000000000000000000000
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac # deleting a branch: nothing to check
-  # The commits the remote doesn't have yet: since its head of the branch, or, for a new branch or
-  # one whose head on the remote isn't here (a shallow clone, as the Model Catalog Sync's, or a force
-  # push over commits never fetched), those no remote branch here has.
+  # The commits no remote has yet: since its head of the branch, leaving out those any remote branch
+  # here has (main's, merged in: published already, so checking them again only stopped every branch
+  # that merged main); or, for a new branch or one whose head on the remote isn't here (a shallow
+  # clone, as the Model Catalog Sync's, or a force push over commits never fetched), those no remote
+  # branch here has.
   range="$local_sha --not --remotes"
   case "$remote_sha" in
-    *[!0]*) if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then range="$remote_sha..$local_sha"; fi ;;
+    *[!0]*) if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then range="$local_sha ^$remote_sha --not --remotes"; fi ;;
   esac
   # shellcheck disable=SC2086
   node scripts/check-private.js --commits $range || status=1

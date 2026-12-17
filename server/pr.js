@@ -6,7 +6,7 @@ import { loginPath, which } from './agents.js'
 import * as consult from './consult.js'
 import { safePath, push } from './files.js'
 import { IS_WIN } from './paths.js'
-import { gitReady } from './gitready.js'
+import { git as gitSafe, guardEnv } from './gitsafe.js'
 
 // A program run in the repo goes through a shell that enters the folder once it has started: on
 // macOS the server waits while a new program enters its folder, so a folder macOS is still asking
@@ -18,12 +18,20 @@ const run = (bin, args, { cwd, input = '', env, timeout = 30000 } = {}) => new P
   p.stdin?.on('error', () => {}) // gone before its input is written: its own answer says so
   p.stdin?.end(input)
 })
-const git = async (cwd, args) => { if (!(await gitReady())) return null; const r = await run('git', args, { cwd, timeout: 15000 }); return r.ok ? r.out : null }
+// git through gitsafe.js (it enters the folder itself, -C): only what git keeps is read here, and
+// nothing a repository's settings name is run.
+const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout: 15000 }); return r.ok ? r.out.trim() : null }
 const ghPath = async () => which('gh', await loginPath())
+// gh reads the repository with git of its own (its remotes, its branches, and for gh pr create how
+// many changes aren't committed): that git gets Bridge AI's settings too (gitsafe.js guardEnv: no
+// hooks, no file-system monitor, the repository's own hooks and filters off by name, no network).
+// Where they can't all hold, gh isn't run there: { ok: false, refused: why }.
 async function gh(cwd, args, input = '') {
   const bin = await ghPath()
   if (!bin) throw new Error("GitHub's gh isn't installed")
-  return run(bin, args, { cwd, input, env: { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
+  const g = await guardEnv(cwd)
+  if (g.refused) return { ok: false, out: '', err: '', refused: g.why }
+  return run(bin, args, { cwd, input, env: { ...g.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
 }
 
 // The repo, branch and remote a pull request would come from (the branch's upstream, else origin).
@@ -97,7 +105,8 @@ export async function status(root, { refresh = false, branch = null } = {}) {
     let error = null
     if (x.ok) {
       try { const j = JSON.parse(x.out); pr = { number: j.number, state: j.state, url: j.url, title: j.title, draft: !!j.isDraft, checks: checks(j.statusCheckRollup) } } catch { error = "Couldn't read gh's answer" }
-    } else if (!/no (open )?pull requests? found/i.test(x.err)) error = ghError(x.err)
+    } else if (x.refused) error = `Bridge AI didn't ask GitHub about this branch: ${x.refused}. Use gh in a terminal`
+    else if (!/no (open )?pull requests? found/i.test(x.err)) error = ghError(x.err)
     // signIn: gh needs signing in to GitHub (the app offers it in a terminal tab).
     const data = { github: true, gh: true, branch: r.branch, base, pr, error, signIn: !x.ok && AUTH.test(x.err) }
     prs.set(key, { at: Date.now(), ttl: pr?.state === 'OPEN' ? 60_000 : 180_000, data })
@@ -193,13 +202,16 @@ export async function create(root, { title, body = '', base, draft: asDraft = fa
   if (!r.github) throw new Error("This repository's remote isn't on GitHub")
   const b = String(base || '').trim() || await defaultBase(r)
   if (b === r.branch) throw new Error(`You're on ${b} itself. Put these changes on their own branch first`)
+  // (Asked before the push, so nothing's pushed for a pull request gh won't be run to open.)
+  const g = await guardEnv(r.top)
+  if (g.refused) throw new Error(`Bridge AI didn't open the pull request: ${g.why}. Open it in a terminal with gh pr create`)
   await push(root)
   // --flag=value, so a title that starts with "-" stays a title.
   const x = await gh(r.top, ['pr', 'create', `--title=${t}`, '--body-file=-', `--base=${b}`, `--head=${r.branch}`, ...(asDraft ? ['--draft'] : [])], String(body))
   prs.delete(`${r.top}\n${r.branch}`)
   if (!x.ok) {
     const there = /already exists:?\s*(\S+)/i.exec(x.err)?.[1]
-    throw new Error(there ? `This branch already has a pull request: ${there}` : ghError(x.err))
+    throw new Error(there ? `This branch already has a pull request: ${there}` : x.refused ? `Bridge AI didn't open the pull request: ${x.refused}. Open it in a terminal with gh pr create` : ghError(x.err))
   }
   const url = x.out.split('\n').map((l) => l.trim()).filter((l) => /^https?:\/\//.test(l)).pop() || null
   return { ok: true, url, number: Number(url?.match(/\/pull\/(\d+)/)?.[1]) || null }

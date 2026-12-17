@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
-import { gitReady, NO_GIT } from './gitready.js'
+import { git, files as onFiles, withFiles, yours, SKIPPED } from './gitsafe.js'
 import { DATA } from './paths.js'
 import { openToRead } from './openread.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -233,23 +233,20 @@ export async function siteFile(root, rel) {
   return { file: real, type: SITE[ext] || IMAGE[ext] || PDF[ext] || 'application/octet-stream', html: ext === '.html' || ext === '.htm' }
 }
 
-// git enters the folder itself (-C) rather than being started in it: on macOS the server waits
-// while a new program enters its folder, so one macOS is still asking about (your Desktop, say)
-// would freeze everything, not just this call.
-const inRepo = (cwd, args) => (cwd ? ['-C', cwd, ...args] : args)
-
-async function git(cwd, args, timeout = 10000) {
-  if (!(await gitReady())) return null
-  return new Promise((resolve) => {
-    execFile('git', inRepo(cwd, args), { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout))
-  })
-}
+// Every git here goes through gitsafe.js, and enters the folder itself (-C) rather than being
+// started in it: on macOS the server waits while a new program enters its folder, so one macOS is
+// still asking about (your Desktop, say) would freeze everything, not just this call. What git keeps
+// goes through git(); what reads or writes your files (status, a diff, undoing a change) through
+// withFiles(), so nothing a repository's own settings name is ever run for them; your own commit
+// and push through yours(), as in your terminal.
+const gitOut = async (cwd, args, timeout = 10000) => { const r = await git(cwd, args, { timeout }); return r.ok ? r.out : null }
+const said = (r) => `${r.out || ''}${r.err ? `${r.out ? '\n' : ''}${r.err}` : ''}`.trim()
 
 // File-name search: git's index when it's a repo, otherwise a bounded walk.
 export async function findFiles(root, q, limit = 60) {
   const { realRoot } = await safePath(root, '')
   let files = null
-  const tracked = await git(realRoot, ['ls-files', '--cached', '--others', '--exclude-standard'])
+  const tracked = await gitOut(realRoot, ['ls-files', '--cached', '--others', '--exclude-standard'])
   if (tracked != null) files = tracked.split('\n').filter(Boolean)
   if (!files) {
     files = []
@@ -280,16 +277,29 @@ export async function findFiles(root, q, limit = 60) {
   return files.map((f) => [score(f), f]).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0] || a[1].length - b[1].length).slice(0, limit).map(([, f]) => f)
 }
 
+// The folder's changes (Changes). skipped: they weren't read, and why, said in Changes in a line of
+// its own ('elsewhere': the repository's settings keep its files in another folder, which is never
+// looked at; 'unreadable': git couldn't read them, with why). filters: the changed files that go
+// through a program only the repository's settings name, which isn't run here, so they can read as
+// changed when they aren't (filtered on each).
 export async function gitStatus(root) {
   const { realRoot } = await safePath(root, '')
-  const top = (await git(realRoot, ['rev-parse', '--show-toplevel']))?.trim()
-  if (!top) return (await gitReady()) ? { repo: false } : { repo: false, noGit: true }
-  const out = await git(realRoot, ['status', '--porcelain=v1', '-b', '--untracked-files=all', '--', '.'])
-  const lines = (out || '').split('\n').filter(Boolean)
-  const head = lines[0]?.startsWith('## ') ? lines.shift().slice(3) : ''
-  const branch = head.split('...')[0]
-  const ahead = Number(head.match(/ahead (\d+)/)?.[1] || 0)
-  const behind = Number(head.match(/behind (\d+)/)?.[1] || 0)
+  const r = await withFiles(realRoot, async (run, at) => {
+    const st = await run(['status', '--porcelain=v1', '--untracked-files=all', '--', '.'], { timeout: 10000 })
+    return st.ok ? { at, out: st.out, stat: at.sha ? await run(['diff', 'HEAD', '--numstat', '--', '.'], { timeout: 10000 }) : null } : { at, failed: st.err }
+  })
+  if (r.noGit) return { repo: false, noGit: true }
+  if (r.notRepo) return { repo: false }
+  if (r.skipped) return { repo: false, skipped: r.skipped }
+  if (!r.at) return { repo: false, skipped: 'unreadable', why: firstErr(r.err) }
+  if (r.failed != null) return { repo: false, skipped: 'unreadable', why: firstErr(r.failed) }
+  const { top, branch: onBranch, sha } = r.at
+  // (As git status -b says them: the branch, and where it's pushed to and how far apart they are.)
+  const track = onBranch && sha ? ((await gitOut(realRoot, ['for-each-ref', '--format=%(upstream:short)%00%(upstream:track,nobracket)', `refs/heads/${onBranch}`])) || '').trim().split('\0') : []
+  const branch = !onBranch ? 'HEAD (no branch)' : sha ? onBranch : `No commits yet on ${onBranch}`
+  const ahead = Number(/ahead (\d+)/.exec(track[1] || '')?.[1] || 0)
+  const behind = Number(/behind (\d+)/.exec(track[1] || '')?.[1] || 0)
+  const lines = r.out.split('\n').filter(Boolean)
   const prefix = path.relative(top, realRoot)
   const files = lines.map((l) => {
     const x = l[0], y = l[1]
@@ -300,25 +310,45 @@ export async function gitStatus(root) {
     const status = x === '?' ? 'untracked' : x === 'A' || y === 'A' ? 'added' : x === 'D' || y === 'D' ? 'deleted' : x === 'R' ? 'renamed' : 'modified'
     return { path: rel, status, staged: x !== ' ' && x !== '?' }
   })
-  const stat = await git(realRoot, ['diff', 'HEAD', '--numstat', '--', '.'])
   const counts = {}
-  for (const l of (stat || '').split('\n').filter(Boolean)) {
+  for (const l of (r.stat?.ok ? r.stat.out : '').split('\n').filter(Boolean)) {
     const [a, d, p] = l.split('\t')
     counts[prefix ? path.relative(prefix, p) : p] = { add: Number(a) || 0, del: Number(d) || 0 }
   }
   for (const f of files) Object.assign(f, counts[f.path] || {})
-  const last = (await git(realRoot, ['log', '-1', '--format=%h%x09%s%x09%cr']))?.trim().split('\t')
+  const filters = await filteredBy(realRoot, files, r.at.own)
+  const last = sha ? (await gitOut(realRoot, ['log', '-1', '--format=%h%x09%s%x09%cr']))?.trim().split('\t') : null
   // Where a push would go: the branch's upstream, else origin, else the only remote (none: no push).
-  const upstream = head.match(/\.\.\.(\S+)/)?.[1] || null
-  const remotes = (await git(realRoot, ['remote']) || '').split('\n').filter(Boolean)
-  const remote = remotes.find((r) => upstream?.startsWith(`${r}/`)) || (remotes.includes('origin') ? 'origin' : remotes[0]) || null
-  return { repo: true, branch, ahead, behind, upstream, remote, detached: /^HEAD \(no branch\)|^No commits yet/.test(head), files, lastCommit: last ? { hash: last[0], subject: last[1], when: last[2] } : null }
+  const upstream = track[0] || null
+  const remotes = (await gitOut(realRoot, ['remote']) || '').split('\n').filter(Boolean)
+  const remote = remotes.find((x) => upstream?.startsWith(`${x}/`)) || (remotes.includes('origin') ? 'origin' : remotes[0]) || null
+  return { repo: true, branch, ahead, behind, upstream, remote, detached: !onBranch || !sha, files, lastCommit: last ? { hash: last[0], subject: last[1], when: last[2] } : null, ...(filters.length ? { filters } : {}) }
+}
+// git's own last words, for a line in Changes.
+const firstErr = (s) => String(s || '').split('\n').map((l) => l.replace(/^(fatal|error):\s*/, '').trim()).filter(Boolean)[0]?.slice(0, 200) || ''
+// The filters only the repository's settings name (own) that the changed files go through, each
+// file marked filtered: as they aren't run here, those files can read as changed when they aren't.
+async function filteredBy(dir, list, own) {
+  if (!own?.length || !list.length) return []
+  const r = await git(dir, ['check-attr', '-z', 'filter', '--', ...list.slice(0, 500).map((f) => f.path)])
+  const parts = r.ok ? r.out.split('\0') : []
+  const by = new Map()
+  for (let i = 0; i + 2 < parts.length; i += 3) if (own.includes(parts[i + 2])) by.set(parts[i], parts[i + 2])
+  for (const f of list) if (by.has(f.path)) f.filtered = true
+  return [...new Set(by.values())]
+}
+// The filter only the repository's settings name that a file goes through (as git writes it), or null.
+async function ownFilterOn(top, relTop, own) {
+  if (!own?.length) return null
+  const parts = (await git(top, ['check-attr', '-z', 'filter', '--', relTop])).out.split('\0')
+  return own.includes(parts[2]) ? parts[2] : null
 }
 
 export async function gitDiff(root, rel) {
   const { real, realRoot } = await safePath(root, rel)
   const relToRoot = path.relative(realRoot, real)
-  const diff = await git(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
+  const d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
+  const diff = d.ok ? d.out : null
   if (diff) return { diff }
   // Untracked: show the whole file as added.
   const f = await readFile(root, rel)
@@ -327,88 +357,99 @@ export async function gitDiff(root, rel) {
 }
 
 // ---------- Acting on changes (the Changes tab) ----------
-// Run git with input on stdin; resolves { ok, out } instead of throwing.
-async function gitIn(cwd, args, input = '', timeout = 20000, env = undefined) {
-  if (!(await gitReady())) return { ok: false, out: NO_GIT, timedOut: false }
-  return new Promise((resolve) => {
-    const p = execFile('git', inRepo(cwd, args), { timeout, env, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => resolve({ ok: !err, out: `${stdout || ''}${stderr || ''}`.trim(), timedOut: !!err?.killed }))
-    p.stdin.on('error', () => {}) // git gone before its input is written: its own answer says so
-    if (input) p.stdin.end(input); else p.stdin.end()
-  })
-}
 async function repoOf(root, rel) {
   const { realRoot } = await safePath(root, '')
-  const top = (await git(realRoot, ['rev-parse', '--show-toplevel']))?.trim()
+  const top = (await gitOut(realRoot, ['rev-parse', '--show-toplevel']))?.trim()
   if (!top) throw new Error("This folder isn't a git repository")
   // A path that no longer exists (deleted) can't go through realpath; check it lexically.
   const abs = path.resolve(realRoot, String(rel || '').replace(/^\/+/, ''))
   if (rel && abs !== realRoot && !abs.startsWith(realRoot + path.sep)) throw new Error('Outside the agent folder')
   return { realRoot, top, abs, relTop: rel ? path.relative(top, abs) : null }
 }
+// Undoing a change writes the file as git would check it out. One that goes through a program only
+// the repository's settings name (git-crypt, say) isn't, rather than being written wrong, and says so.
+const ownFilterRefused = (rel, name) => new Error(`Bridge AI didn't undo ${rel}: this repository's own git settings have a program of theirs write it (filter "${name}"), which Bridge AI doesn't run. Undo it in a terminal with git checkout -- ${rel}`)
+// withFiles' answer when it couldn't read the folder at all, as an error.
+const unread = (r) => new Error(r.skipped ? SKIPPED[r.skipped] : r.notRepo ? "This folder isn't a git repository" : r.err || "git couldn't read this folder")
 
 // Throw away every change to one file: back to the last commit, or gone if it's new.
 export async function discardFile(root, rel) {
   const { realRoot, top, abs, relTop } = await repoOf(root, rel)
-  const tracked = await gitIn(top, ['cat-file', '-e', `HEAD:${relTop}`])
-  if (tracked.ok) {
-    const r = await gitIn(top, ['checkout', 'HEAD', '--', relTop])
-    if (!r.ok) throw new Error(r.out || "Couldn't restore the file")
-  } else {
-    await gitIn(top, ['rm', '--cached', '--quiet', '--', relTop])
-    // Its folder, links followed, must be in the agent's: a link in the repo to your home folder isn't.
-    const dir = await fsp.realpath(path.dirname(abs)).catch(() => null)
-    if (!dir || (dir !== realRoot && !dir.startsWith(realRoot + path.sep))) throw new Error('Outside the agent folder')
-    if ((await fsp.lstat(abs).catch(() => null))?.isFile()) await fsp.rm(abs)
-  }
+  const r = await withFiles(realRoot, async (run, at) => {
+    const tracked = await git(top, ['cat-file', '-e', `HEAD:${relTop}`])
+    if (tracked.ok) {
+      const own = await ownFilterOn(top, relTop, at.own)
+      if (own) throw ownFilterRefused(rel, own)
+      const co = await run(['checkout', 'HEAD', '--', relTop], { write: true, cwd: top, timeout: 20000 })
+      if (!co.ok) throw new Error(said(co) || "Couldn't restore the file")
+    } else {
+      await run(['rm', '--cached', '--quiet', '--', relTop], { write: true, cwd: top, timeout: 20000 })
+      // Its folder, links followed, must be in the agent's: a link in the repo to your home folder isn't.
+      const dir = await fsp.realpath(path.dirname(abs)).catch(() => null)
+      if (!dir || (dir !== realRoot && !dir.startsWith(realRoot + path.sep))) throw new Error('Outside the agent folder')
+      if ((await fsp.lstat(abs).catch(() => null))?.isFile()) await fsp.rm(abs)
+    }
+    return { ok: true }
+  })
+  if (!r.ok) throw unread(r)
   return { ok: true }
 }
 
 // Throw away one change (hunk) in a file: the hunk-th "@@" block of its diff against HEAD.
 export async function discardHunk(root, rel, hunk) {
-  const { top, relTop } = await repoOf(root, rel)
-  const diff = (await gitIn(top, ['diff', 'HEAD', '--no-color', '-U3', '--', relTop])).out
-  const at = diff.indexOf('\n@@')
-  if (at < 0) throw new Error('No changes to undo in that file')
-  const header = diff.slice(0, at + 1)
-  const hunks = diff.slice(at + 1).split(/\n(?=@@ )/)
-  const h = hunks[Number(hunk)]
-  if (h == null) throw new Error('That change is no longer there; reload the diff')
-  const patch = `${header}${h.endsWith('\n') ? h : `${h}\n`}`
-  const r = await gitIn(top, ['apply', '-R', '--whitespace=nowarn', '-'], patch)
-  if (!r.ok) throw new Error(`Couldn't undo that change: ${r.out.slice(0, 200)}`)
+  const { realRoot, top, relTop } = await repoOf(root, rel)
+  const r = await withFiles(realRoot, async (run, at) => {
+    const own = await ownFilterOn(top, relTop, at.own)
+    if (own) throw ownFilterRefused(rel, own)
+    const diff = (await run(['diff', 'HEAD', '--no-color', '-U3', '--', relTop], { cwd: top, timeout: 20000 })).out
+    const at0 = diff.indexOf('\n@@')
+    if (at0 < 0) throw new Error('No changes to undo in that file')
+    const header = diff.slice(0, at0 + 1)
+    const hunks = diff.slice(at0 + 1).split(/\n(?=@@ )/)
+    const h = hunks[Number(hunk)]
+    if (h == null) throw new Error('That change is no longer there; reload the diff')
+    const patch = `${header}${h.endsWith('\n') ? h : `${h}\n`}`
+    const ap = await run(['apply', '-R', '--whitespace=nowarn', '-'], { write: true, cwd: top, input: patch, timeout: 20000 })
+    if (!ap.ok) throw new Error(`Couldn't undo that change: ${said(ap).slice(0, 200)}`)
+    return { ok: true }
+  })
+  if (!r.ok) throw unread(r)
   return { ok: true }
 }
 
-// Commit the given files (or every change in the folder) with a message. Git's own hooks run.
+// Commit the given files (or every change in the folder) with a message: your own commit, as git
+// commit in your terminal is, so the repository's hooks and filters run (gitsafe.js yours).
 export async function commit(root, { message, paths = null }) {
   const msg = String(message || '').trim()
   if (!msg) throw new Error('Write a commit message')
   const { realRoot, top } = await repoOf(root, '')
   const list = Array.isArray(paths) && paths.length ? paths.map((p) => path.relative(top, path.resolve(realRoot, String(p)))) : [path.relative(top, realRoot) || '.']
   if (list.some((p) => p.startsWith('..'))) throw new Error('Outside the agent folder')
-  const add = await gitIn(top, ['add', '-A', '--', ...list])
-  if (!add.ok) throw new Error(add.out || "Couldn't stage the files")
-  const r = await gitIn(top, ['commit', '-m', msg, '--', ...list], '', 120000)
-  if (!r.ok) throw new Error(r.out.slice(-600) || 'The commit failed')
-  const head = (await git(top, ['log', '-1', '--format=%h']))?.trim()
-  return { ok: true, hash: head, output: r.out.slice(-400) }
+  const add = await yours(top, ['add', '-A', '--', ...list])
+  if (!add.ok) throw new Error(said(add) || "Couldn't stage the files")
+  const r = await yours(top, ['commit', '-m', msg, '--', ...list], { timeout: 120000 })
+  if (!r.ok) throw new Error(said(r).slice(-600) || 'The commit failed')
+  const head = (await gitOut(top, ['log', '-1', '--format=%h']))?.trim()
+  return { ok: true, hash: head, output: said(r).slice(-400) }
 }
 
 // Push the current branch, setting its upstream the first time (or when it tracks another branch,
-// as one made from origin/main does). Never forced. Your login shell's PATH finds credential helpers
-// and ssh, and git fails instead of waiting for a password nobody can type here.
+// as one made from origin/main does). Never forced. Your own push, as in your terminal (gitsafe.js
+// yours). Your login shell's PATH finds credential helpers and ssh, and git fails instead of waiting
+// for a password nobody can type here.
 export async function push(root) {
   const { top } = await repoOf(root, '')
-  const branch = (await git(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']))?.trim()
+  const branch = (await gitOut(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']))?.trim()
   if (!branch) throw new Error("You're not on a branch (detached HEAD), so there's nothing to push")
-  const remotes = (await git(top, ['remote']) || '').split('\n').filter(Boolean)
+  const remotes = (await gitOut(top, ['remote']) || '').split('\n').filter(Boolean)
   if (!remotes.length) throw new Error('This repository has no remote to push to. Add one first (git remote add origin <url>)')
-  const upRemote = (await git(top, ['config', '--get', `branch.${branch}.remote`]))?.trim()
-  const upMerge = (await git(top, ['config', '--get', `branch.${branch}.merge`]))?.trim()
+  const upRemote = (await gitOut(top, ['config', '--get', `branch.${branch}.remote`]))?.trim()
+  const upMerge = (await gitOut(top, ['config', '--get', `branch.${branch}.merge`]))?.trim()
   const tracked = remotes.includes(upRemote) && upMerge === `refs/heads/${branch}`
   const remote = tracked ? upRemote : remotes.includes('origin') ? 'origin' : remotes[0]
   const env = { ...process.env, PATH: await loginPath(), GIT_TERMINAL_PROMPT: '0' }
-  const r = await gitIn(top, ['push', ...(tracked ? [] : ['--set-upstream']), remote, branch], '', 90000, env)
+  const p = await yours(top, ['push', ...(tracked ? [] : ['--set-upstream']), remote, branch], { timeout: 90000, env })
+  const r = { ok: p.ok, out: said(p), timedOut: p.timedOut }
   if (r.timedOut) throw new Error(`The push to ${remote} took over 90 seconds and was stopped. It may be waiting for a password or passphrase; try git push in a terminal once`)
   if (!r.ok) { const msg = pushError(r.out, remote, branch); throw Object.assign(new Error(msg), SIGN_IN.test(msg) ? { code: 'pushAuth' } : {}) }
   return { ok: true, branch, remote, upstream: !tracked, output: r.out.slice(-400) }
