@@ -588,7 +588,7 @@ try {
         // (Its rows once the list and the app have both said what applies here.)
         const panes = await until(async () => { const l = await x.p.locator('.wiz-perms .perm-row').evaluateAll((r) => r.map((e) => e.dataset.pane)); return l.length === 3 && l }, 15000, 150) || []
         ok(there && (await stepNames(x.p)).join() === 'Set up,Your AI,Permissions,Your projects', `${mode}: a Mac's desktop app: Permissions is a step of its own, before the projects`, await stepNames(x.p))
-        ok(panes.join() === 'microphone,screen,calendars' && /Optional/.test(await x.p.innerText('.wiz-perms')) && !!(await until(async () => /go to Bridge AI Screen/.test(await x.p.innerText('.wiz-perms')), 5000, 100)), `${mode}: every one Bridge AI can use here, said to be optional, Bridge AI Screen explained once`, panes)
+        ok(panes.join() === 'microphone,screen,calendars' && /Optional/.test(await x.p.innerText('.wiz-perms')) && !!(await until(() => x.p.evaluate(() => { const n = document.querySelectorAll('.wiz-perms .perm-screen-note'); return n.length === 1 && /^Turn on Bridge AI Screen, not Bridge AI/.test(n[0].innerText.trim()) && n[0].nextElementSibling?.dataset.pane === 'screen' && n[0].previousElementSibling?.dataset.pane === 'microphone' }), 5000, 100)), `${mode}: every one Bridge AI can use here, said to be optional, Bridge AI Screen in one line right above its row (not above the mic)`, panes)
         ok((await calls(x.p)).length === 0, `${mode}: nothing asked by showing it`, await calls(x.p))
         await shot(x.p, `${tag}new-onboarding-permissions-${mode}`)
         if (mode === 'light') {

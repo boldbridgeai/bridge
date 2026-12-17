@@ -437,7 +437,7 @@ try {
     ok(!!(await until(async () => /Waiting since/.test(await card.innerText()), 4000, 100)), 'still waiting a day on: said, with since when', await card.innerText().catch(() => ''))
     await d.p.evaluate(() => window.__perm.tell({ pending: [], managed: [], lost: [], trouble: null, stuck: false }))
     const quietLine = s.locator('.perm-helper')
-    ok(!!(await until(async () => await card.count() === 0 && await quietLine.isVisible(), 4000, 100)) && /go to Bridge AI Screen, a helper inside Bridge AI, so the agents you run never get your screen or keyboard/.test(await s.locator('.perm-panel').innerText()), 'nothing left to hand over or say: no card; what Bridge AI Screen is, said once at the panel\'s top', await s.innerText().catch(() => ''))
+    ok(!!(await until(async () => await card.count() === 0 && await quietLine.isVisible(), 4000, 100)) && /Turn on Bridge AI Screen, not Bridge AI: the helper that sees and clicks\./.test(await s.locator('.perm-panel .perm-screen-note').innerText()), 'nothing left to hand over or say: no card; what Bridge AI Screen is, one line in the panel', await s.innerText().catch(() => ''))
     // (Details stay open as they were: opened above while something stopped it.)
     if (await quietLine.locator('button', { hasText: 'Show Details' }).count()) await quietLine.locator('button', { hasText: 'Show Details' }).click()
     ok(/Why a separate helper:/.test(await quietLine.innerText()), '...with the security explanation inside Show Details')
@@ -621,7 +621,8 @@ try {
       ok(WHY[pn].test(txt) && (!USES[pn] || USES[pn].test(txt)) && /Not yet|Next/.test(txt) && await r.locator('.sp-setup-act button').count() === 1 && await r.locator('.perm-gi').count() === 1, `${pn}: its icon, name, what it's for, which features use it, not on yet, and one button`, txt)
     }
     const text = await panel.innerText()
-    ok((text.match(/go to Bridge AI Screen/g) || []).length === 1 && /turn on Bridge AI Screen, not Bridge AI/.test(text), 'Bridge AI Screen explained once, at the top', text)
+    const note = await panel.evaluate((e) => { const n = e.querySelectorAll('.perm-screen-note'); return { n: n.length, text: n[0]?.innerText.trim() || '', next: n[0]?.nextElementSibling?.dataset.pane || null, before: n[0]?.previousElementSibling?.dataset.pane || null } })
+    ok(note.n === 1 && note.text === 'Turn on Bridge AI Screen, not Bridge AI: the helper that sees and clicks.' && note.next === 'screen' && note.before === 'microphone' && !/Input Monitoring/.test(note.text), 'Bridge AI Screen said once, in one line right above its first row (not above the count or the mic), naming no permission', note)
     ok(/If macOS offers Quit & Reopen, either button is fine: only Bridge AI Screen restarts, Bridge AI starts it again by itself/.test(text), 'Quit & Reopen said plainly while Screen Recording is off')
     ok((await row(s, 'microphone').getAttribute('class')).includes('s-next') && /^Allow$/.test((await row(s, 'microphone').locator('button').innerText()).trim()) && /^Open System Settings$/.test((await row(s, 'screen').locator('button').innerText()).trim()), 'the first one left is Next; the mic says Allow (macOS asks in place), Screen Recording says where it goes')
     ok(/0 of 6 on/.test(await panel.locator('.sp-setup-count').innerText()), 'how many are on', await panel.locator('.sp-setup-count').innerText())
@@ -643,7 +644,7 @@ try {
     ok(!!(await until(async () => (await calls(d.p)).includes('handover:accessibility'), 8000, 150)), 'Screen Recording on: Accessibility asked by itself, as the hand-over goes on to the next', await calls(d.p))
     ok(!(await cu.innerText()).includes('Quit & Reopen'), 'Screen Recording on: nothing more said about Quit & Reopen')
     await d.p.evaluate(() => { window.__perm.st.accessibility = 'ok' })
-    ok(!!(await until(async () => /Ready for Computer Use/.test(await cu.locator('.sp-setup-count').innerText().catch(() => '')), 8000, 150)), 'both on: Ready for Computer Use')
+    ok(!!(await until(async () => /Ready for Computer Use/.test(await cu.locator('.sp-setup-count').innerText().catch(() => '')), 8000, 150)) && await cu.locator('.perm-screen-note').count() === 0, 'both on: Ready for Computer Use, and nothing more said about Bridge AI Screen')
     await s.locator('.perm-lens', { hasText: 'All' }).click()
     // One Restart, only for what reaches Bridge AI itself after a restart (Full Disk Access).
     ok(await s.locator('.perm-restart').count() === 0, 'nothing to restart for yet: no Restart')
@@ -664,8 +665,8 @@ try {
     const firstUse = (o) => d.p.evaluate((o) => window.dispatchEvent(new CustomEvent('bridge-permissions', { detail: { feature: 'dictation', needs: ['microphone', 'accessibility'], ask: o.ask || null, then: () => { window.__then = (window.__then || 0) + 1 } } })), o)
     await firstUse({})
     const sheet = d.p.locator('.perm-sheet')
-    ok(!!(await until(() => sheet.isVisible(), 8000, 100)) && /Set Up Dictation/.test(await sheet.innerText()) && /0 of 2 ready for Dictation/.test(await sheet.innerText()), 'a feature\'s first use: the panel, opened at what it needs, with how many are ready', await sheet.innerText().catch(() => ''))
-    const top = await sheet.locator('.perm-panel > .perm-list .perm-row').evaluateAll((l) => l.map((e) => e.dataset.pane))
+    ok(!!(await until(async () => await sheet.isVisible() && /Set Up Dictation/.test(await sheet.innerText()) && /0 of 2 ready for Dictation/.test(await sheet.innerText()), 8000, 100)), 'a feature\'s first use: the panel, opened at what it needs, with how many are ready', await sheet.innerText().catch(() => ''))
+    const top = await until(async () => { const l = await sheet.locator('.perm-panel > .perm-list .perm-row').evaluateAll((r) => r.map((e) => e.dataset.pane)); return l.length === 2 && l }, 6000, 100) || []
     ok(top.join() === 'microphone,accessibility' && await sheet.locator('details.perm-rest').count() === 1 && !(await sheet.locator('details.perm-rest').evaluate((e) => e.open)), 'its rows first; the rest listed calmly below, folded', top)
     ok((await calls(d.p)).length === 0, 'opened without a pick that asks: nothing asked yet', await calls(d.p))
     await shot(d.p, `${tag}permissions-first-use`)

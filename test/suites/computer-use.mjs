@@ -177,7 +177,8 @@ try {
         if (IS_MAC) {
           ok(/Screen Recording/.test(by.screen?.text) && /Lets Bridge AI Screen see your screen\./.test(by.screen?.text) && /Computer Use · Meeting slides · Remote Screen/.test(by.screen?.text) && /Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: why, and where (no desktop app here to open it)', by.screen)
           ok(/Accessibility/.test(by.access?.text) && /Lets Bridge AI Screen click, type and paste for you\./.test(by.access?.text) && /System Settings › Privacy & Security › Accessibility/.test(by.access?.text), 'Accessibility: why, and where', by.access)
-          ok(/turn on Bridge AI Screen, not Bridge AI\./.test(await p.locator('.sp-setup-lead').innerText().catch(() => '')), 'it names the app to turn on, and the one not to')
+          const note = await p.evaluate(() => { const n = document.querySelectorAll('.sp-panel .perm-screen-note'); return { n: n.length, text: n[0]?.innerText.trim() || '', next: n[0]?.nextElementSibling?.dataset.item || null } })
+          ok(note.n === 1 && note.text === 'Turn on Bridge AI Screen, not Bridge AI: the helper that sees and clicks.' && note.next === 'screen', 'it names the app to turn on, and the one not to, in one line right above Bridge AI Screen\'s first row', note)
         }
         ok(/A model that can see pictures/.test(by.model?.text) && /None of your models can yet/.test(by.model?.text) && /Settings › Agents & Models › Model Providers/.test(by.model?.text) && by.model?.button === 'Add One', 'a model that can see pictures: why, where, and Add One', by.model)
         ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.here === true, 5000, 150)), 'opened in the app\'s window: noted, so agents started from now have the screen tools')

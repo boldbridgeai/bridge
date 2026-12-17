@@ -18,10 +18,11 @@
 //                                  finish on that computer
 //
 // Bridge AI Screen, on a Mac: Screen Recording, Accessibility and Input Monitoring are the helper's
-// inside Bridge AI, never Bridge AI's own (agents run as Bridge AI: desktop/owngrants.js), said once at
-// the top. Their button is the desktop app's hand-over (desktop/main.js screen-handover-ask: macOS
-// asked as Bridge AI Screen, System Settings at the pane, the signed tile beside it to drag it in
-// from); once one is on, the next one a feature needs is asked by itself. macOS's Quit & Reopen for it
+// inside Bridge AI, never Bridge AI's own (agents run as Bridge AI: desktop/owngrants.js), said in
+// one line right above the first of their rows, only while one is left. Their button is the
+// desktop app's hand-over (desktop/main.js screen-handover-ask: macOS asked as Bridge AI Screen,
+// System Settings at the pane, the signed tile beside it to drag it in from); once one is on,
+// the next one a feature needs is asked by itself. macOS's Quit & Reopen for it
 // restarts only Bridge AI Screen, and Bridge AI starts it again by itself either way, so that's said
 // plainly; only what reaches Bridge AI itself after a restart (Full Disk Access, the folders) gets a
 // Restart button, one for all of them.
@@ -132,10 +133,20 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
 
   if (!items) return null
   if (!needed.length && !rest.length && !cuItems.length) return null
-  const helperShown = mac && [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].some((k) => HELPER.has(k))
   // (Not on for Bridge AI Screen yet: off, or on for Bridge AI itself still, or lost.)
   const moving = [...v.pending, ...v.instead, ...v.lost].map((k) => Object.keys(HELPER_KIND).find((p) => HELPER_KIND[p] === k))
   const helperLeft = [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].some((k) => HELPER.has(k) && (!isOk(k) || moving.includes(k)))
+  // Bridge AI Screen, said in one line right above the first of its rows in a list, and only while
+  // one of them there is left to turn on here (nowhere else: the other rows have nothing to do with
+  // it; it names none of them).
+  const helperOff = (k) => HELPER.has(k) && (!isOk(k) || moving.includes(k))
+  const screenNote = <li key="screen-note" className="perm-screen-note" role="note"><Icon name="info" size={12} /><span>{t('Turn on Bridge AI Screen, not Bridge AI: the helper that sees and clicks.')}</span></li>
+  const cuNote = here && mac && cuItems.some((x) => CU_PANE[x.id] && (!x.done || moving.includes(CU_PANE[x.id])))
+  const shownFirst = focus || cu ? needed : rest
+  const withNote = (list, may, o = {}) => {
+    const at = may && here && mac && list.some(helperOff) ? list.findIndex((k) => HELPER.has(k)) : -1
+    return list.flatMap((k, i) => (i === at ? [screenNote, row(k, o)] : [row(k, o)]))
+  }
   const screenLeft = [...needed, ...(focus || cu ? [] : rest), ...cuItems.map((x) => CU_PANE[x.id]).filter(Boolean)].includes('screen') && !isOk('screen')
   const device = fix?.device || t('that computer')
   const restarting = Object.keys(states).filter((k) => states[k] === 'restart')
@@ -172,20 +183,20 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
       )}
       {children}
       {here
-        ? helperShown && helperLeft && <p className="sp-setup-lead perm-lead">{t('Screen Recording, Accessibility and Input Monitoring go to Bridge AI Screen, a helper inside Bridge AI, so the agents you run never get your screen or keyboard. That\'s why System Settings lists it on its own: turn on Bridge AI Screen, not Bridge AI.')}</p>
+        ? null
         : at !== 'settings' && <p className="sp-setup-lead perm-lead">{t('What Bridge AI may use on {device}. Permissions are turned on at that computer.', { device })}</p>}
       {here && mac && at !== 'settings' && <HandoverStates h={h} compact />}
       <SettingsAt.Provider value="permissions">
         {(needed.length > 0 || cuItems.length > 0 || !calmRest) && (
           <ol className="sp-setup-list perm-list">
-            {cu && <CuItems items={cuItems} here={cu.here} name={cu.name} mine={cu.mine || []} next={next} onHelper={onHelper} onChanged={cu.onChanged} onLeave={cu.onLeave} />}
-            {(focus || cu ? needed : rest).map((k) => row(k))}
+            {cu && <CuItems items={cuItems} here={cu.here} name={cu.name} mine={cu.mine || []} next={next} onHelper={onHelper} onChanged={cu.onChanged} onLeave={cu.onLeave} noteBefore={cuNote ? screenNote : null} />}
+            {withNote(focus || cu ? needed : rest, !cuNote)}
           </ol>
         )}
         {calmRest && (
           <details className="perm-rest">
             <summary>{t('Everything else Bridge AI can use here ({n})', { n: rest.length })}</summary>
-            <ol className="sp-setup-list perm-list">{rest.map((k) => row(k, { calm: true }))}</ol>
+            <ol className="sp-setup-list perm-list">{withNote(rest, !cuNote && !shownFirst.some((k) => HELPER.has(k)), { calm: true })}</ol>
           </details>
         )}
       </SettingsAt.Provider>

@@ -82,8 +82,8 @@ export function useHandover(on = true) {
 // mine: the models of yours that can see pictures; next: the id of the first one left (its button the
 // filled one); onHelper(pane): Bridge AI Screen's button, the panel's (the desktop app's hand-over,
 // on to the next by itself); onChanged(): something was done, asked again; onLeave(): the box steps
-// aside for Settings.
-export function CuItems({ items, here, name, mine, next, onHelper, onChanged, onLeave }) {
+// aside for Settings; noteBefore: what goes right above its first Bridge AI Screen row.
+export function CuItems({ items, here, name, mine, next, onHelper, onChanged, onLeave, noteBefore = null }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   const app = desktopApp()
@@ -162,5 +162,7 @@ export function CuItems({ items, here, name, mine, next, onHelper, onChanged, on
       </li>
     )
   }
-  return items.map(row)
+  // (noteBefore: the panel's one line about Bridge AI Screen, right above its first row.)
+  const first = items.findIndex((x) => x.id === 'screen' || x.id === 'access')
+  return items.flatMap((x, i) => (noteBefore && i === first ? [noteBefore, row(x)] : [row(x)]))
 }
