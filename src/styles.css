@@ -2376,6 +2376,10 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-need { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
 .sp-need svg { flex: none; color: var(--ink-3); }
 .sp-need span { flex: 1; min-width: 160px; }
+/* Where a model whose address was set by hand sends the screen (and, until allowed here, Allow). */
+.sp-endpoint { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.sp-endpoint svg { flex: none; color: var(--ink-3); }
+.sp-endpoint span { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
 .sp-said { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
 .sp-said svg { flex: none; margin-top: 2px; color: var(--ink-3); }
 .sp-guided { color: var(--ink); }

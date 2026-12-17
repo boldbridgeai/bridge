@@ -273,6 +273,15 @@ try {
     ok(/gpt-5 · OpenAI/i.test(await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '')), 'with that model picked for it', await p.locator('.sp-select').evaluate((e) => [...e.options].map((o) => o.textContent)))
     ok(!(await p.locator('.sp-need').count()), 'and nothing left to say under it, with Remote Screen and Preview off')
     ok(await p.evaluate(() => document.activeElement?.classList.contains('sp-input')), 'straight into the task: the cursor in its box')
+    // (The stand-in answers at an address set by hand in Settings: said, and allowed here, in the box,
+    // as a person at the computer would; a program with the key can't.)
+    const ep = p.locator('.sp-endpoint')
+    const host = new URL(model.url).host
+    ok(!!(await until(async () => (await ep.innerText().catch(() => '')).includes(`It would send your screen to ${host}, an address set in Settings rather than OpenAI's own.`), 8000, 150)) && (await ep.getAttribute('data-allowed')) === '0', 'M4: a model at an address set by hand: the box says where it would send the screen', await ep.innerText().catch(() => ''))
+    let byKey = null
+    try { await kit.api('/screen-pilot/endpoint', { model: 'openai:gpt-5' }) } catch (e) { byKey = e.status }
+    await ep.locator('button', { hasText: `Allow ${host}` }).click()
+    ok(byKey === 403 && !!(await until(async () => (await ep.getAttribute('data-allowed').catch(() => null)) === '1' && (await ep.innerText()).includes(`It sends your screen to ${host}`), 8000, 150)), 'M4: allowed in the box, here; a program with the key refused', byKey)
     await shot(p, `${tag}computer-use-ready-light`)
     ok(await closeBox(p), 'closed')
     await p.locator('.rail-nav-btn[data-place="computer-use"]').click()

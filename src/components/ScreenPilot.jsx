@@ -355,7 +355,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               </label>
               {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
               {endpoint && (
-                <p className={`sp-need sp-endpoint${endpoint.allowed ? ' ok' : ''}`} role="note" data-allowed={endpoint.allowed ? '1' : '0'}>
+                <p className={`sp-endpoint${endpoint.allowed ? ' ok' : ''}`} role="note" data-allowed={endpoint.allowed ? '1' : '0'}>
                   <Icon name="info" size={13} />
                   <span>{endpoint.allowed
                     ? t('It sends your screen to {host}, an address set in Settings.', { host: endpoint.host })
