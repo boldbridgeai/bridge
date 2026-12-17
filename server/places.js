@@ -11,7 +11,9 @@ import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 
 // Each folder's branch and how many changes it has, through gitsafe.js (nothing the repository's
 // settings name is run). skipped: the changes weren't read, and why ('elsewhere': its settings keep
-// its files in another folder; 'unreadable': git couldn't read them), never a count that looks clean.
+// its files in another folder; 'gitfile', 'common', 'linked', 'borrows': its git folder, branches or
+// objects aren't its own, gitsafe.js; 'unreadable': git couldn't read them), never a count that
+// looks clean.
 const gitCache = new Map()
 export async function gitSummary(cwds) {
   const out = {}
@@ -21,7 +23,8 @@ export async function gitSummary(cwds) {
     if (!(await gitReady())) { out[cwd] = null; return }
     const r = await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 5000 })
     const branch = r.ok ? r.out.trim() || null : null
-    let v = null
+    // (A repository git won't be run in at all, saying why: not read, never as clean.)
+    let v = !r.ok && r.skipped ? { branch: null, dirty: null, root: null, skipped: r.skipped } : null
     if (branch) {
       const root = (await git(cwd, ['rev-parse', '--show-toplevel'], { timeout: 5000 })).out.trim() || null
       const st = await files(cwd, ['status', '--porcelain'], { timeout: 5000 })

@@ -51,10 +51,11 @@ const URL_ = 'https://github.com/acme/app.git'
 const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, HOME: kit.home, GIT_CONFIG_NOSYSTEM: '1' } }); return (r.stdout || '').trim() }
 fs.mkdirSync(APP, { recursive: true })
 git(kit.dir, 'init', '-q', '--bare', '-b', 'main', ORIGIN)
+git(kit.dir, 'config', '--file', path.join(kit.home, '.gitconfig'), 'protocol.file.allow', 'always') // (yours: Bridge AI's own fetch and push take a remote that's a folder here only when your settings allow it)
 git(APP, 'init', '-q', '-b', 'main')
 git(APP, 'config', 'user.name', 'Tester')
 git(APP, 'config', 'user.email', 'tester@example.com')
-git(APP, 'config', `url.${ORIGIN}.insteadOf`, URL_)
+git(APP, 'config', '--file', path.join(kit.home, '.gitconfig'), `url.${ORIGIN}.insteadOf`, URL_) // (yours: Bridge AI's own git takes a repository's insteadOf only to a network address)
 fs.writeFileSync(path.join(APP, 'README.md'), 'The app\n')
 git(APP, 'add', '-A')
 git(APP, 'commit', '-q', '-m', 'First')

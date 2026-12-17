@@ -34,7 +34,7 @@ const run = (bin, args, { cwd, input = '', env, timeout = 60000, raw = false, by
 // here, with your own ssh command and credential helpers.
 const safely = async (dir, args, { prefix = [], raw = false, bytes = false, ...o } = {}) => {
   const r = await gitSafe(dir, args, { ...o, bytes, prefix, attributes: 'repo', repoFilters: true })
-  return { ok: r.ok, out: bytes ? r.out : raw ? r.out : String(r.out).trim(), err: r.err }
+  return { ok: r.ok, out: bytes ? r.out : raw ? r.out : String(r.out).trim(), err: r.err, ...(r.skipped ? { skipped: r.skipped } : {}) }
 }
 const git = (dir, args, o = {}) => safely(dir, args, o)
 // git on the agent's worktree: its own folder in your repository named outright, so a .git file the
@@ -99,7 +99,7 @@ export const branchOf = (botName, thread) => `bot/${slug(botName)}/${slug(String
 // when it isn't one, with why.
 export async function repoOf(dir) {
   const top = await git(dir, ['rev-parse', '--show-toplevel'])
-  if (!top.ok) return { problem: top.err === NO_GIT ? NO_GIT : 'isn\'t a git repository' }
+  if (!top.ok) return top.skipped ? { problem: top.err, said: true } : { problem: top.err === NO_GIT ? NO_GIT : 'isn\'t a git repository' }
   const t = path.resolve(top.out)
   const remotes = (await git(t, ['remote'])).out.split('\n').filter(Boolean)
   const remote = remotes.includes('origin') ? 'origin' : remotes[0] || null
@@ -126,7 +126,7 @@ export async function githubOf(dir) {
 // already, on that branch again, so a follow-up adds to the same pull request.
 export async function prepare({ repo, dir, branch }) {
   const r = await repoOf(repo)
-  if (!r.top) throw Object.assign(new Error(`${repo} ${r.problem}`), { step: 'worktree' })
+  if (!r.top) throw Object.assign(new Error(r.said ? r.problem : `${repo} ${r.problem}`), { step: 'worktree' })
   if (!branch.startsWith('bot/') || branch === r.base) throw Object.assign(new Error(`Won't work on ${branch}`), { step: 'worktree' })
   if (r.remote) await git(r.top, ['fetch', '--quiet', '--no-recurse-submodules', r.remote, r.base], { timeout: 30000, net: true }) // (offline: what's here)
   const has = (await git(r.top, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).ok
@@ -156,7 +156,8 @@ export async function collect(c0, { message, checked = null }) {
     if (unseen.length) throw Object.assign(new Error(`It changed ${unseen.slice(0, 3).join(', ')} without going through the checks every change goes through, so nothing was taken`), { step: 'commit', code: 'unchecked' })
   }
   if (st.out) {
-    await wt(c, ['add', '-A'])
+    const added = await wt(c, ['add', '-A'])
+    if (!added.ok) throw Object.assign(new Error(`Couldn't take what it changed: ${firstLine(added.err)}`), { step: 'commit' })
     const done = await wt(c, ['commit', '--no-verify', '-q', '-F', '-'], { input: message })
     if (!done.ok) throw Object.assign(new Error(/tell me who you are|user\.email/i.test(done.err) ? 'git doesn\'t know your name and email: set them with git config --global user.name and user.email' : `Couldn't commit it: ${firstLine(done.err)}`), { step: 'commit' })
   }
@@ -232,11 +233,17 @@ export async function publish(c, { title, body, sha = null }) {
   const g = await guardEnv(c.top)
   if (g.refused) throw Object.assign(new Error(`The branch is pushed, but no pull request was opened: ${g.why}`), { step: 'pr' })
   const env = { ...g.env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
-  // (gh in your checkout, which it reads the repository from; never in the agent's worktree.)
-  const x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${c.base}`, `--head=${c.branch}`], { cwd: c.top, input: String(body || ''), env, timeout: 120000 })
   const urlIn = (s) => String(s || '').split(/\s+/).find((w) => /^https?:\/\/\S+\/pull\/\d+/.test(w)) || null
-  let url = x.ok ? urlIn(x.out) : /already exists/i.test(x.err) ? urlIn(x.err) : null
-  if (!url && /already exists/i.test(x.err)) { const v = await run(gh, ['pr', 'view', c.branch, '--json', 'url', '-q', '.url'], { cwd: c.top, env }); url = v.ok ? urlIn(v.out) : null }
+  let x
+  let url
+  try {
+    // (gh in your checkout, which it reads the repository from; never in the agent's worktree.)
+    x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${c.base}`, `--head=${c.branch}`], { cwd: c.top, input: String(body || ''), env, timeout: 120000 })
+    url = x.ok ? urlIn(x.out) : /already exists/i.test(x.err) ? urlIn(x.err) : null
+    if (!url && /already exists/i.test(x.err)) { const v = await run(gh, ['pr', 'view', c.branch, '--json', 'url', '-q', '.url'], { cwd: c.top, env }); url = v.ok ? urlIn(v.out) : null }
+  } finally {
+    g.done()
+  }
   if (!url) throw Object.assign(new Error(/gh auth login|not logged in|authentication|HTTP 401/i.test(x.err) ? 'gh isn\'t signed in to GitHub, so the pull request couldn\'t be opened (the branch is pushed)' : `Couldn't open the pull request: ${firstLine(x.err || x.out)}`), { step: 'pr' })
   return { url, number: Number(/\/pull\/(\d+)/.exec(url)?.[1]) || null, again: !x.ok }
 }
@@ -307,10 +314,16 @@ export async function publishHere(top, { sha, title, body }) {
   const g = await guardEnv(p.top)
   if (g.refused) return { url: null, number: null, branch: p.branch, problem: `the branch is pushed, but no pull request was opened: ${g.why}` }
   const env = { ...g.env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
-  const x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${p.base}`, `--head=${p.branch}`], { cwd: p.top, input: String(body || ''), env, timeout: 120000 })
   const urlIn = (s) => String(s || '').split(/\s+/).find((w) => /^https?:\/\/\S+\/pull\/\d+/.test(w)) || null
-  let url = x.ok ? urlIn(x.out) : /already exists/i.test(x.err) ? urlIn(x.err) : null
-  if (!url && /already exists/i.test(x.err)) { const v = await run(gh, ['pr', 'view', p.branch, '--json', 'url', '-q', '.url'], { cwd: p.top, env }); url = v.ok ? urlIn(v.out) : null }
+  let x
+  let url
+  try {
+    x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${p.base}`, `--head=${p.branch}`], { cwd: p.top, input: String(body || ''), env, timeout: 120000 })
+    url = x.ok ? urlIn(x.out) : /already exists/i.test(x.err) ? urlIn(x.err) : null
+    if (!url && /already exists/i.test(x.err)) { const v = await run(gh, ['pr', 'view', p.branch, '--json', 'url', '-q', '.url'], { cwd: p.top, env }); url = v.ok ? urlIn(v.out) : null }
+  } finally {
+    g.done()
+  }
   return { url, number: Number(/\/pull\/(\d+)/.exec(url || '')?.[1]) || null, branch: p.branch, ...(url ? {} : { problem: `the branch is pushed, but no pull request was opened: ${firstLine(x.err) || 'gh said nothing'}` }) }
 }
 
