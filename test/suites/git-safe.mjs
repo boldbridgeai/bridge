@@ -1007,6 +1007,76 @@ await part('a remote whose name is an option for the other end (sec544 H1)', asy
   ok(!h.ok && h.refused === 'option', 'nor git\'s own short form of it (--upload-p=...)', h)
 })
 
+await part('a new worktree with git 2.55 and later, whose .git names the folder through Bridge AI\'s copy of the settings', async () => {
+  if (IS_WIN) return ok(true, 'the stand-in git is a shell script: not on Windows')
+  // A stand-in for newer git: after a worktree add, the new worktree's .git names its folder in the
+  // repository's worktrees folder through GIT_COMMON_DIR as given (Homebrew's git 2.56 does this).
+  const NG = path.join(U, 'newer-git-bin')
+  fs.mkdirSync(NG, { recursive: true })
+  const real = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim()
+  fs.writeFileSync(path.join(NG, 'git'), `#!/bin/sh
+${JSON.stringify(path.join(real, 'git'))} "$@"; s=$?
+case " $* " in *" worktree add "*)
+  if [ $s = 0 ] && [ -n "$GIT_COMMON_DIR" ]; then
+    id=$(/bin/ls -t "$GIT_COMMON_DIR/worktrees" | /usr/bin/head -1)
+    g=$(/bin/cat "$GIT_COMMON_DIR/worktrees/$id/gitdir")
+    [ -n "$id" ] && [ -f "$g" ] && printf 'gitdir: %s/worktrees/%s\\n' "$GIT_COMMON_DIR" "$id" > "$g"
+  fi ;;
+esac
+exit $s
+`, { mode: 0o755 })
+  const works = (f) => !!f && spawnSync(path.join(real, 'git'), ['-C', f, 'status', '--porcelain'], { encoding: 'utf8' }).status === 0
+  const r = repo(path.join(U, 'newer-git'), { attributes: false })
+  const was = process.env.PATH
+  process.env.PATH = `${NG}${path.delimiter}${was}`
+  try {
+    const t = await worktrees.create(r, { label: 'Newer' }).catch((e) => ({ error: e.message }))
+    const said = t.folder ? fs.readFileSync(path.join(t.folder, '.git'), 'utf8').trim() : null
+    ok(works(t.folder) && said === `gitdir: ${path.join(fs.realpathSync(r), '.git', 'worktrees', path.basename(t.folder))}`, 'Own branch: the new worktree is a repository once git has finished, its .git naming the repository\'s own folder for it', { t, said })
+    const f = t.folder ? await gitsafe.files(t.folder, ['status', '--porcelain']) : null
+    ok(!!f?.ok, 'and Changes reads it', f)
+    const c = await botchanges.prepare({ repo: r, dir: path.join(U, 'newer-git-bot'), branch: 'bot/newer/1' }).catch((e) => ({ error: e.message }))
+    ok(c?.branch === 'bot/newer/1' && works(c.dir), 'a bot\'s copy: the same', c)
+  } finally {
+    process.env.PATH = was
+  }
+})
+
+await part('worktrees git keeps with relative paths (git 2.48 and later)', async () => {
+  const r = repo(path.join(U, 'relwt'), { attributes: false })
+  const wt = path.join(U, 'relwt-other')
+  const add = spawnSync('git', ['-C', r, 'worktree', 'add', '-q', '--relative-paths', '-b', 'rel', wt], { encoding: 'utf8' })
+  if (add.status !== 0) return ok(true, `this git can't make one: ${add.stderr.trim()}`)
+  const named = fs.readFileSync(path.join(wt, '.git'), 'utf8').replace(/^gitdir:\s*/, '').trim()
+  ok(/extensions\.relativeworktrees=true/i.test(gitIn(r, 'config', '--list')) && !path.isAbsolute(named), 'git made a worktree with relative paths (extensions.relativeWorktrees)', named)
+  const a = await gitsafe.files(wt, ['status', '--porcelain'])
+  ok(a.ok, 'Changes reads that worktree', a)
+  const b = await gitsafe.git(wt, ['rev-parse', '--show-toplevel'])
+  ok(b.ok && fs.realpathSync(b.out.trim()) === fs.realpathSync(wt), 'and git() does', b)
+  const works = (f) => !!f && spawnSync('git', ['-C', f, 'status', '--porcelain'], { encoding: 'utf8' }).status === 0
+  const t = await worktrees.create(r, { label: 'Rel' }).catch((e) => ({ error: e.message }))
+  ok(works(t.folder), 'Own branch in that repository: a worktree that works once git has finished', t)
+  // Your own settings asking for relative paths: Bridge AI's worktrees still work (git would write
+  // them relative to its copy of the settings).
+  const had = fs.readFileSync(process.env.GIT_CONFIG_GLOBAL, 'utf8')
+  fs.appendFileSync(process.env.GIT_CONFIG_GLOBAL, '[worktree]\n\tuseRelativePaths = true\n')
+  try {
+    const u = await worktrees.create(r, { label: 'Rel two' }).catch((e) => ({ error: e.message }))
+    ok(works(u.folder), 'your settings asking for relative paths: a worktree that works too', u)
+  } finally {
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, had)
+  }
+  // A worktree's .git naming, relatively, another repository's folder for one of its worktrees: still
+  // not read.
+  const v = repo(path.join(U, 'relwt-victim'), { attributes: false })
+  gitIn(v, 'worktree', 'add', '-q', '-b', 'vw', path.join(U, 'relwt-victim-wt'))
+  const bad = path.join(U, 'relwt-bad')
+  fs.mkdirSync(bad, { recursive: true })
+  fs.writeFileSync(path.join(bad, '.git'), `gitdir: ${path.relative(bad, path.join(v, '.git', 'worktrees', 'relwt-victim-wt'))}\n`)
+  const x = await gitsafe.files(bad, ['status', '--porcelain'])
+  ok(!x.ok && !!x.skipped, 'a .git naming another repository\'s worktree folder relatively: not read', x)
+})
+
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {
   if (IS_WIN) return ok(true, 'links to folders: not on Windows')
   // git's own prune empties what .git/worktrees, or a worktree's own folder in it, links to.
