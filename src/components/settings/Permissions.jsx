@@ -1,20 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
-import PermissionFix from '../PermissionFix.jsx'
-import { usePoll, machineId, viaRelay, api } from '../../api.js'
-import { KINDS, desktopApp, useFix, useRecheck } from '../../permissions.js'
-import ComputerUseSetup, { setupItems, useHandover } from '../ComputerUseSetup.jsx'
-import { HANDED, named, handoverOf, statesToSay, useScreenHandover, HandoverStates, HelperPlace } from '../ScreenHandover.jsx'
-import { SettingsAt } from './where.js'
+import PermissionsPanel, { usePanes } from '../PermissionsPanel.jsx'
+import { machineId, viaRelay, api } from '../../api.js'
+import { FEATURES, desktopApp, useFix, useRecheck } from '../../permissions.js'
+import { setupItems, useHandover } from '../ComputerUseSetup.jsx'
+import { HANDED, named, handoverOf, statesToSay, useScreenHandover, HandoverStates } from '../ScreenHandover.jsx'
 import { t } from '../../i18n/index.js'
 
-// Settings › General › Permissions: everything Bridge AI may be allowed on this computer (or on the
-// computer this page is for, from your phone or another device), what each is for, whether it's on,
-// and one button, the same way to allow it as anywhere else (PermissionFix). Only what applies: the
-// server lists its computer's (server/fixes.js list: nothing on Linux or in Docker, where nothing
-// asks), and the desktop app adds what only it asks for when this is its own window. Opening it asks
-// nothing: each is looked at without asking, and the folders aren't looked at until you click.
-const ORDER = Object.keys(KINDS)
+// Settings › You › Permissions: the one Permissions panel (PermissionsPanel.jsx), everything Bridge AI
+// may be allowed on this computer (or on the computer this page is for, from your phone or another
+// device, read-only), what each is for, which features use it, whether it's on, and one button. Above
+// it, each feature's own count (Computer Use, Dictation, Meetings, Remote Screen): picked, the panel
+// is opened at that feature's rows, as it is at the feature's first use, with the rest below (Computer
+// Use's with its model row). Opening it asks nothing: each is looked at without asking, and the
+// folders aren't looked at until you click.
 
 // Handing the screen and the keyboard over (a Mac's desktop app: desktop/owngrants.js): while Bridge AI
 // itself still has Screen Recording, Accessibility or Input Monitoring that Bridge AI Screen hasn't,
@@ -33,7 +32,7 @@ const ORDER = Object.keys(KINDS)
 // responsible for it, what it and a new process of it may do: desktop/main.js diagnoseScreen, in
 // logs/desktop.log too). What needs you and Bridge AI Screen's place come from ScreenHandover.jsx,
 // which Computer Use's setup shows too, so the two always say the same.
-function Handover({ placeShown = false }) {
+function Handover() {
   const app = desktopApp()
   const h = useScreenHandover(true)
   const [details, setDetails] = useState(false)
@@ -62,14 +61,9 @@ function Handover({ placeShown = false }) {
     </>
   )
   const quiet = !asking && !managed.length && !statesToSay(v)
-  if (quiet) {
-    return (
-      <div className="perm-helper" data-handover="">
-        <p className="muted small">{t('Bridge AI Screen handles meeting slides and speaker names, dictation paste, and Remote Screen on this Mac.')}</p>
-        {more()}
-      </div>
-    )
-  }
+  // (Nothing to say: the panel's line at its top says what Bridge AI Screen is; here, only the
+  // details, small, at the end.)
+  if (quiet) return <div className="perm-helper" data-handover="">{more()}</div>
   return (
     <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={v.taken.join(',')} data-tied={v.tied.join(',')} data-ask={v.ask.join(',')} data-down={v.down ? '1' : ''} data-trouble={v.trouble ? v.trouble.why : ''} data-guide={guide ? guide.at : ''}>
       <HandoverStates h={h} />
@@ -90,49 +84,40 @@ function Handover({ placeShown = false }) {
         ? <p className="muted">{t("Now: {what}. Turn on the Bridge AI Screen switch in System Settings — this continues automatically once it's on.", { what: t(HANDED[guide.at]) })}</p>
         : <p className="muted">{t('Quick setup for {what}.', { what: named([...pending, ...instead, ...lost]) })}</p>)}
       {pending.length > 0 && <p className="muted small">{t('Until then Bridge AI keeps using its own permission, which agents you run could use too.')}</p>}
-      {asking && !placeShown && <HelperPlace h={h} />}
       {managed.length > 0 && <p>{t("This Mac's management profile allows {what} for Bridge AI. Ask your administrator to allow Bridge AI Screen instead.", { what: named(managed) })}</p>}
       {more(asking ? allow(guide ? t('Open System Settings Again') : undefined) : null)}
     </div>
   )
 }
 
-// Computer Use's list, the same as its box shows the first time (ComputerUseSetup.jsx), from the same
-// source (/api/screen-pilot/models): what it needs on this computer (or the one this page is for),
-// each ticked by itself. Only where Computer Use can be asked about at all (this computer's window, a
-// paired device).
-function ComputerUse({ name, onPlace }) {
+// Computer Use's own rows, from the same source as its box (/api/screen-pilot/models): Screen
+// Recording and Accessibility as its server sees them, and a model that can see pictures (and from
+// another device, Remote Screen and control there), each ticked by itself.
+function useComputerUse(on) {
   const [d, setD] = useState(null)
   const load = (fresh = false) => api(`/screen-pilot/models${fresh ? '?fresh=1' : ''}`).then(setD, () => setD(null))
-  useEffect(() => { load() }, [])
+  useEffect(() => { if (on) load() }, [on]) // eslint-disable-line react-hooks/exhaustive-deps
   const here = d?.setup?.where === 'here'
-  const handover = useHandover(here)
+  const handover = useHandover(on && here)
   const mine = (d?.models || []).filter((m) => m.id !== 'demo')
   const items = setupItems(d?.setup, mine, handover)
-  const missing = items.some((x) => !x.done)
-  useRecheck(() => load(true), 3000, !!d?.setup && missing)
-  // (Only where it has something of its own to turn on: a Mac's Screen Recording and Accessibility, or
-  // from another device, Remote Screen and control there. A model alone is said in the box.)
-  const shown = !!d?.setup && !d.here?.never && items.some((x) => x.id !== 'model')
-  // (Bridge AI Screen's place shown in this list: the card under it doesn't say it again.)
-  const placeHere = shown && here && items.some((x) => (x.id === 'screen' || x.id === 'access') && !x.done)
-  useEffect(() => { onPlace?.(placeHere) }, [placeHere]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shown) return null
-  return (
-    <div className="st-cu-setup" data-setting="computer-use-setup">
-      <ComputerUseSetup items={items} here={here} name={name} mine={mine} h={handover.h} inSettings onChanged={() => load(true)} />
-    </div>
-  )
+  useRecheck(() => load(true), 2000, on && !!d?.setup && items.some((x) => !x.done))
+  const usable = !!d?.setup && !d.here?.never && items.some((x) => x.id !== 'model')
+  return usable ? { items, here, mine, onChanged: () => load(true) } : null
 }
 
+// Each feature's lens: its name, picked to open the panel at what it needs. Computer Use's is where
+// Set Up Computer Use (⌘K, Settings' search) lands.
+const LENSES = ['computer-use', 'dictation', 'meetings', 'remote-screen']
+
 export default function Permissions() {
-  const { data } = usePoll('/fix/list', 60000)
   const { data: fix } = useFix()
-  const [kinds, setKinds] = useState(null) // the desktop app's own, when this window is its own
   const [ask, setAsk] = useState(null) // { pane, n }: asked for from another device: asked here now
-  const [placeShown, setPlaceShown] = useState(false) // Computer Use's list shows Bridge AI Screen's place
+  const [lens, setLens] = useState(null)
+  const cuRef = useRef(null)
   const app = desktopApp()
-  useEffect(() => { app?.permission?.kinds?.().then(setKinds, () => setKinds([])) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const here = !machineId && !viaRelay
+  const cu = useComputerUse(lens === 'computer-use')
   // Another of your devices asked this computer to allow something (desktop/main.js brings this
   // window forward here): that one asks right away, macOS's own question when there is one.
   useEffect(() => {
@@ -140,37 +125,44 @@ export default function Permissions() {
       const a = window.__bridgePermAsk
       if (!a || Date.now() - a.at > 60000) return
       window.__bridgePermAsk = null
+      setLens(null)
       setAsk((x) => ({ pane: a.pane, n: (x?.n || 0) + 1 }))
     }
     take()
     window.addEventListener('bridge-permission-ask', take)
     return () => window.removeEventListener('bridge-permission-ask', take)
   }, [])
-  if (!data) return null
-  const here = !machineId && !viaRelay
-  const byPane = new Map((data.items || []).map((i) => [i.pane, i]))
-  // The app's own, as the app says (it knows before the server's told).
-  if (here && app) for (const k of kinds || []) if (!byPane.has(k)) byPane.set(k, { pane: k })
-  let items = ORDER.filter((k) => byPane.has(k)).map((k) => byPane.get(k))
-  // In a browser on this computer, the app's own aren't this page's to allow: the browser asks.
-  if (here && !app) items = items.filter((i) => !KINDS[i.pane]?.app)
-  if (!items.length) return null
+  // Set Up Computer Use found (Settings' search, ⌘K, opened at it): its lens. (Listening as soon as
+  // it's drawn, and found already if it was found before that.)
+  useLayoutEffect(() => {
+    const el = cuRef.current
+    if (!el) return undefined
+    const on = () => setLens('computer-use')
+    if (el.classList.contains('st-found')) on()
+    el.addEventListener('st-found', on)
+    return () => el.removeEventListener('st-found', on)
+  })
+  const panes = usePanes()
   const device = fix?.device
+  const mac = app ? app.platform === 'darwin' : !!fix?.mac
+  // (Nothing that applies here, Linux or Docker say: no Permissions at all, nothing asks there.)
+  if (!panes?.length) return null
   return (
     <section className="st-sec st-perms" id="permissions" data-setting="permissions">
       <h4>{t('Permissions')}</h4>
       <p className="muted small">{here
-        ? t('Each is asked for the first time something needs it; nothing here asks until you click.')
+        ? t('What Bridge AI can use on this computer, and why. Nothing is asked until you click; each one ticks here by itself once it\'s on.')
         : t('What Bridge AI may use on {device}, and whether it\'s allowed there. A permission is allowed on the computer it\'s for.', { device: device || t('that computer') })}</p>
-      <ComputerUse name={device || ''} onPlace={setPlaceShown} />
-      {here && app && <Handover placeShown={placeShown} />}
-      {/* A restart asked for here comes back here (src/permissions.js). */}
-      <SettingsAt.Provider value="permissions">
-        <div className="perm-list">
-          {/* The folders: looking at Desktop is what makes macOS ask, so not until you click. */}
-          {items.map((i) => <PermissionFix key={i.pane} pane={i.pane} row quiet={i.pane === 'files'} initial={i.state || null} ask={ask?.pane === i.pane ? ask.n : 0} />)}
+      {mac && (
+        <div className="perm-lenses" role="group" aria-label={t('Show what a feature needs')}>
+          <button type="button" className={`perm-lens${lens ? '' : ' on'}`} aria-pressed={!lens} onClick={() => setLens(null)}>{t('All')}</button>
+          {LENSES.map((f) => (
+            <button key={f} type="button" ref={f === 'computer-use' ? cuRef : undefined} data-setting={f === 'computer-use' ? 'computer-use-setup' : undefined} className={`perm-lens${lens === f ? ' on' : ''}`} aria-pressed={lens === f} onClick={() => setLens((x) => (x === f ? null : f))}>{t(FEATURES[f].label)}</button>
+          ))}
         </div>
-      </SettingsAt.Provider>
+      )}
+      <PermissionsPanel key={lens || 'all'} focus={lens} cu={lens === 'computer-use' ? cu && { ...cu, name: device || '' } : null} at="settings" ask={ask} />
+      {here && app && <Handover />}
       {here && fix?.app && !fix.app.desktop && fix.mac && <p className="muted small"><Icon name="info" size={12} /> {fix.app.name ? t('Bridge AI runs from {name} here, so macOS asks about {name}.', { name: fix.app.name }) : t('Bridge AI runs from a terminal here, so macOS asks about that terminal.')}</p>}
     </section>
   )

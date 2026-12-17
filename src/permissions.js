@@ -27,17 +27,41 @@ import { tx } from './i18n/index.js'
 //          and presses keys (desktop/screenhelper.js): macOS lists it by that name, and agents, which
 //          run as Bridge AI, never have it
 export const KINDS = {
-  microphone: { label: tx('Microphone'), why: tx('Voice notes, dictation and meeting notes.'), app: true, reset: true, win: true },
-  screen: { label: tx('Screen Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx("Meeting slides, who's speaking on a call, and viewing this Mac from another device."), app: true, reset: true, helper: true },
-  accessibility: { label: tx('Accessibility'), why: tx('Pasting what you dictate where you\'re typing.'), app: true, reset: true, helper: true },
-  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Fn or the right ⌥ held as the dictation key, from other apps.'), app: true, reset: true, helper: true },
-  calendars: { label: tx('Calendars'), why: tx('Your schedule in Today, and meeting notes named after their event.'), reset: true },
-  reminders: { label: tx('Reminders'), why: tx('Your own to-dos from meetings, in the Reminders list you pick.'), reset: true },
-  'full-disk': { label: tx('Full Disk Access'), why: tx('Reading Mail, for your inbox and for meeting notes.'), reset: true, restart: true },
-  files: { label: tx('Files & Folders'), why: tx('Agents working in your Desktop, Documents or Downloads folder.'), reset: true, restart: true },
-  audio: { label: tx('Screen & System Audio Recording'), why: tx('Recording the other side of calls for complete meeting notes.'), reset: true },
-  automation: { label: tx('Automation'), why: tx('Moving files to the Trash through Finder.'), reset: true },
-  notifications: { label: tx('Notifications'), why: tx('When an agent needs you or finishes.'), app: true, win: true },
+  microphone: { label: tx('Microphone'), why: tx('Hears you when you dictate, leave a voice note or take meeting notes.'), uses: [tx('Dictation'), tx('Meetings'), tx('Voice notes')], icon: 'mic', color: 'red', app: true, reset: true, win: true },
+  screen: { label: tx('Screen Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx('Lets Bridge AI Screen see your screen.'), uses: [tx('Computer Use'), tx('Meeting slides'), tx('Remote Screen')], icon: 'screen', color: 'indigo', app: true, reset: true, helper: true },
+  accessibility: { label: tx('Accessibility'), why: tx('Lets Bridge AI Screen click, type and paste for you.'), uses: [tx('Computer Use'), tx('Dictation'), tx('Remote Screen')], icon: 'pointer', color: 'indigo', app: true, reset: true, helper: true },
+  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Hears your dictation key (Fn or the right ⌥) while you\'re in other apps.'), uses: [tx('Dictation')], icon: 'keyboard', color: 'indigo', app: true, reset: true, helper: true },
+  calendars: { label: tx('Calendars'), why: tx('Shows your day, and names meeting notes after their event.'), uses: [tx('Today'), tx('Meetings')], icon: 'calendar', color: 'red', reset: true },
+  reminders: { label: tx('Reminders'), why: tx('Adds your own to-dos from meetings to the Reminders list you pick.'), uses: [tx('Meetings')], icon: 'check', color: 'orange', reset: true },
+  'full-disk': { label: tx('Full Disk Access'), why: tx('Reads Mail, for your inbox and for meeting notes.'), uses: [tx('Mail')], icon: 'mail', color: 'blue', reset: true, restart: true },
+  files: { label: tx('Files & Folders'), why: tx('Lets agents work in your Desktop, Documents or Downloads folder.'), uses: [tx('Agents')], icon: 'folder', color: 'blue', reset: true, restart: true },
+  audio: { label: tx('System Audio Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx('Records the other side of a call, for complete meeting notes.'), uses: [tx('Meetings')], icon: 'volume', color: 'red', reset: true },
+  automation: { label: tx('Automation'), why: tx('Moves files to the Trash through Finder.'), uses: [tx('Files')], icon: 'trash', color: 'gray', reset: true },
+  notifications: { label: tx('Notifications'), why: tx('Tells you when an agent needs you or finishes.'), uses: [tx('Agents')], icon: 'bell', color: 'pink', app: true, win: true },
+}
+
+// What each feature needs, for the panel opened at a feature's first use (PermissionsPanel.jsx): its
+// rows first, with how many are ready, and the rest listed calmly below. Only what applies on this
+// computer is shown (the list the server and the desktop app give); a caller can say exactly which
+// (dictation's Accessibility only when it pastes, Input Monitoring only for a lone key).
+//   needs    what it can't work without
+//   maybe    what it uses when it's there (a call's sound for meetings, where it can be recorded)
+export const FEATURES = {
+  'computer-use': { label: tx('Computer Use'), needs: ['screen', 'accessibility'] },
+  dictation: { label: tx('Dictation'), needs: ['microphone', 'accessibility'], maybe: ['input-monitoring'] },
+  meetings: { label: tx('Meetings'), needs: ['microphone'], maybe: ['audio'] },
+  'remote-screen': { label: tx('Remote Screen'), needs: ['screen', 'accessibility'] },
+}
+// Bridge AI Screen's names for them, in the desktop app's hand-over (desktop/main.js screen-handover-ask).
+export const HELPER_KIND = { screen: 'screen', accessibility: 'accessibility', 'input-monitoring': 'listen' }
+
+// The panel at a feature's first use (PermissionsSheet.jsx, in App.jsx): opened at what that feature
+// needs, it closes by itself once all of it is on, and then() carries on what was waiting. Only for
+// this computer's own window (anywhere else there's nothing to allow here). needs: the exact rows.
+// ask: the one row to ask for at once, when the click that opened it was that ask (a setting just
+// picked that needs it: macOS's own question then, as before).
+export function askPermissions(feature, { needs = null, ask = null, then = null } = {}) {
+  window.dispatchEvent(new CustomEvent('bridge-permissions', { detail: { feature, needs, ask, then } }))
 }
 
 export const useFix = () => usePoll('/fix', 10 * 60 * 1000)
@@ -107,8 +131,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // which (Desktop, Documents, Downloads). onAllowed: what was waiting for it, carried on once it's on.
 // stale: the system says it's on and it doesn't take (the mic turned down anyway): straight to Reset.
 // quiet: not looked at until you act, where looking could itself ask (a look into Desktop is what
-// makes macOS ask about it); initial: what it is meanwhile (the server's list says).
-export function usePermission(pane, { folder = null, onAllowed, stale = false, quiet = false, initial = null } = {}) {
+// makes macOS ask about it); initial: what it is meanwhile (the server's list says). live: looked at
+// every couple of seconds while it's off, as the Permissions panel does, so its tick comes by itself.
+export function usePermission(pane, { folder = null, onAllowed, stale = false, quiet = false, initial = null, live = false } = {}) {
   const { data: fix } = useFix()
   const section = useContext(SettingsAt)
   const k = KINDS[pane] || {}
@@ -166,7 +191,7 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
   // Every few seconds while it's being allowed (for ten minutes), now and then otherwise, and when
   // you come back to the window.
   const waiting = state !== 'ok' && state !== 'restart' && !update
-  useRecheck(check, fast ? 2500 : 30000, waiting && looking)
+  useRecheck(check, fast || live ? 2000 : 30000, waiting && looking)
   useEffect(() => { if (!fast) return; const t = setTimeout(() => setFast(false), 10 * 60 * 1000); return () => clearTimeout(t) }, [fast])
   useEffect(() => () => { if (where === 'here') window.bridgeApp?.closeFixTile?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const watch = (s) => { setStep(s); setFast(true); setSince(Date.now()); setLooking(true) }
@@ -268,6 +293,8 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
     listening: !!fix?.desktop?.listening,
     askedFrom: fix?.asked?.pane === pane ? fix.asked.from || '' : null,
     allow, turnedOn, reset, restart, askThere, check,
+    // System Settings opened from elsewhere (Bridge AI Screen's hand-over): watched closely, as Allow does.
+    opened: () => watch('settings'),
   }
 }
 

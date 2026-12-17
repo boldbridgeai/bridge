@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon, { Gi } from '../Icon.jsx'
 import { api, usePoll } from '../../api.js'
-import PermissionFix, { useRecheck } from '../PermissionFix.jsx'
-import { appSide } from '../../permissions.js'
+import { useRecheck } from '../PermissionFix.jsx'
+import { appSide, askPermissions } from '../../permissions.js'
 import { CalendarSetup } from '../Agenda.jsx'
 import { t } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
@@ -84,7 +84,10 @@ function useMic() {
     else try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()) } catch { /* turned down: the step says how to allow it */ }
     check()
   }
-  return can ? { state, check, allow } : null
+  // In the desktop app's window: the Permissions panel at meetings' rows (askPermissions), the mic
+  // asked at once when now; elsewhere, as before.
+  const setUp = (now) => (window.bridgeApp?.desktop && window.bridgeApp.permission ? askPermissions('meetings', { ask: now ? 'microphone' : null, then: check }) : allow())
+  return can ? { state, check, allow, setUp } : null
 }
 
 const Step = ({ ok, title, detail, optional, children }) => (
@@ -130,8 +133,10 @@ export function MeetingsSetup({ onDone }) {
         </Step>
         {mic && (
           <Step ok={micOk} title={t('Your mic')} detail={d.canRecordCall ? t("And the call's sound, so the transcript knows who said what. macOS asks once to allow System Audio Recording, the first time you record a call.") : t('It hears a call on your speakers too.')}>
-            {mic.state === 'not-determined' && <span className="mt-step-acts"><button type="button" className="btn small primary" onClick={mic.allow}>{t('Allow the mic')}</button></span>}
-            {(mic.state === 'denied' || mic.state === 'restricted') && <PermissionFix pane="microphone" onCheck={mic.check}><p className="small">{t('The mic is turned off for Bridge AI in System Settings.')}</p></PermissionFix>}
+            {/* (The Permissions panel at what meetings need: the mic asked at once, as Allow the mic
+                always did, and the call's sound with it where it can be recorded.) */}
+            {mic.state === 'not-determined' && <span className="mt-step-acts"><button type="button" className="btn small primary" onClick={() => mic.setUp(true)}>{t('Allow the mic')}</button></span>}
+            {(mic.state === 'denied' || mic.state === 'restricted') && <span className="mt-step-acts"><span className="small">{t('The mic is turned off for Bridge AI in System Settings.')}</span> <button type="button" className="btn small" onClick={() => mic.setUp(false)}>{t('Set Up')}</button></span>}
           </Step>
         )}
         <Step ok={notesOk} title={t('Writing the notes')} detail={models == null ? t('Looking…') : notesOk ? t('The summary, decisions and action items, by your sign-in or key. Pick which in {place}.', { place: where('notes-model') }) : t('The summary needs a model: sign in to an agent like Claude Code, or add a key.')}>

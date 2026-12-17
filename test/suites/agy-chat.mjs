@@ -46,7 +46,7 @@ const same = (name) => PAIRS[name] || name
   process.env.HOME = realHome
   const { repliesFrom, screenEnd } = await import('../../server/termchat.js')
   const { parseScreen } = await import('../../src/components/questionParse.js')
-  const work = '/Users/someone/code/dates'
+  const work = '/Users/someone/code/dates' // private-ok: a made-up folder for the test
   const at = (i) => new Date(Date.UTC(2026, 11, 16, 9, 0, i * 5)).toISOString()
   const write = (name, rows) => { const f = path.join(base, name, 'transcript_full.jsonl'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, rows.map((x) => JSON.stringify(x)).join('\n') + '\n'); return f }
   const agy = OTHER.agy.read(write('short', AGY_LOG(work, at)))

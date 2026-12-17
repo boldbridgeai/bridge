@@ -16,7 +16,7 @@ import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -967,6 +967,14 @@ function App() {
     window.addEventListener('bridge-open-settings', on)
     return () => window.removeEventListener('bridge-open-settings', on)
   }, [])
+  // A feature's first use, something it needs not on yet (askPermissions, src/permissions.js): the
+  // Permissions panel at its rows, in this computer's own window only.
+  const [permAsk, setPermAsk] = useState(null)
+  useEffect(() => {
+    const on = (e) => { const d = e.detail || {}; if (window.bridgeApp?.desktop && !machineId) setPermAsk((x) => ({ feature: d.feature, needs: Array.isArray(d.needs) ? d.needs : null, ask: typeof d.ask === 'string' ? d.ask : null, then: typeof d.then === 'function' ? d.then : null, n: (x?.n || 0) + 1 })) }
+    window.addEventListener('bridge-permissions', on)
+    return () => window.removeEventListener('bridge-permissions', on)
+  }, [])
   // ...or Help, at a part of the manual (⌘K's answers to a question: Palette.jsx).
   useEffect(() => {
     const on = (e) => { picked.current = true; setSettings(null); setManual({ at: e.detail?.at || null }) }
@@ -1311,6 +1319,8 @@ function App() {
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
       <CallPrompt />
+      {/* A feature's first use without what it needs: the Permissions panel at its rows (askPermissions). */}
+      {permAsk && <ErrorBoundary name="Permissions"><PermissionsSheet ask={permAsk} onClose={() => setPermAsk(null)} /></ErrorBoundary>}
       <Quiet name="Model loading"><ModelLoading /></Quiet>
       {/* Your OK before what you send goes on to an AI provider (AiConsent.jsx): asked of a phone
           by your computer, by the demo and by Cloud Agents, which sends from this phone, once at
