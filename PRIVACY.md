@@ -21,8 +21,9 @@ providers with your own sign-ins, under those providers' terms; Bridge AI reads 
 transcripts on your computer and types into them for you.
 
 The outside requests Bridge AI makes itself are for what it shows you: the weather (Open-Meteo,
-with only the coordinates you picked), market prices and news headlines (Yahoo Finance, the Federal
-Reserve and public news feeds), speech models when you download one, the first time you use the
+with only the coordinates you picked), market prices, rates and news headlines (Yahoo Finance, the
+Federal Reserve, the U.S. Treasury, the Bureau of Labor Statistics, Freddie Mac and public news
+feeds), speech models when you download one, the first time you use the
 mic, a meeting or a file you transcribe, or from Settings › Voice & Meetings
 (one download each from Hugging Face; what you say, and the files you transcribe, are turned into
 text on your computer and never sent anywhere, unless you pick a speech service for meetings or

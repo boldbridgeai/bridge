@@ -5260,26 +5260,32 @@ app.post('/api/calendar/prep', wrap(async (req) => {
 app.get('/api/usage-everywhere', featureOff('usage-everywhere'), wrap((req) => everywhere({ days: req.query.days, force: !!req.query.refresh })))
 app.get('/api/usage/:provider/stats', wrap((req) => usageStats(req.params.provider, { force: !!req.query.refresh })))
 app.get('/api/usage/:provider', wrap((req) => usage(req.params.provider, req.query.refresh ? { ttlMs: 0 } : {})))
+// Markets and News answer from what's kept, at once, and refresh in the background (keptfeed.js);
+// ?refresh=1 (Refresh, Try again) waits for the source. A watchlist edit changes what's kept: no
+// quote is asked for again but the one added.
 app.get('/api/market', wrap((req) => market(req.query.refresh === '1')))
 app.get('/api/market/search', wrap(async (req) => ({ results: await mk.search(String(req.query.q || '').slice(0, 40)) })))
-app.get('/api/market/history', wrap((req) => mk.history(String(req.query.symbol || ''), String(req.query.range || '3mo'))))
+app.get('/api/market/history', wrap((req) => mk.history(String(req.query.symbol || ''), String(req.query.range || '3mo'), { force: req.query.refresh === '1' })))
 app.get('/api/market/news', wrap(async (req) => {
   const symbols = String(req.query.symbols || '').split(',').map((x) => x.trim()).filter(Boolean)
-  const m = await market().catch(() => null)
+  // (Names for crypto's headlines, from the quotes kept: never waiting on them.)
+  const m = market.peek()
   const names = Object.fromEntries([...(m?.watchlist || []), ...(m?.indices || [])].map((q) => [q.symbol, q.name]))
-  return { items: await mk.news(symbols.length ? symbols : mk.readWatchlist(cfg), (sym) => names[sym]) }
+  return mk.news(symbols.length ? symbols : mk.readWatchlist(cfg), (sym) => names[sym], { force: req.query.refresh === '1' })
 }))
-app.post('/api/market/watchlist', wrap(async (req) => { const r = await mk.addSymbol(cfg, req.body?.symbol); market.invalidate(); return r }))
-app.delete('/api/market/watchlist/:symbol', wrap(async (req) => { const r = mk.removeSymbol(cfg, req.params.symbol); market.invalidate(); return r }))
-app.post('/api/market/watchlist/:symbol/move', wrap(async (req) => { const r = mk.moveSymbol(cfg, req.params.symbol, req.body?.dir); market.invalidate(); return r }))
-app.get('/api/mortgage', wrap(() => mortgage()))
+app.post('/api/market/watchlist', wrap(async (req) => { const { quote, ...r } = await mk.addSymbol(cfg, req.body?.symbol); if (quote) market.add(quote); return r }))
+app.delete('/api/market/watchlist/:symbol', wrap((req) => mk.removeSymbol(cfg, req.params.symbol)))
+app.post('/api/market/watchlist/:symbol/move', wrap((req) => mk.moveSymbol(cfg, req.params.symbol, req.body?.dir)))
+app.get('/api/mortgage', wrap((req) => mortgage(req.query.refresh === '1')))
 
 // Morning brief: composed only from the live feeds above, nothing invented.
 app.get('/api/brief', wrap(async (req) => {
   const celsius = req.query.unit === 'c'
   const deg = (f) => `${Math.round(celsius ? (f - 32) * 5 / 9 : f)}°${celsius ? 'C' : 'F'}`
   const settle = async (p) => { try { return await p } catch { return null } }
-  const [f, q, w, m, mo, r, cal, ml] = await Promise.all([settle(fleetView()), settle(quota()), settle(weather()), settle(market()), settle(mortgage()), settle(routines.list()), settle(calendar()), settle(mail())])
+  // (Markets and the mortgage rate as they're kept: a source that's slow to answer the first time
+  // leaves its line out rather than holding up the brief.)
+  const [f, q, w, m, mo, r, cal, ml] = await Promise.all([settle(fleetView()), settle(quota()), settle(weather()), settle(market(false, { cold: 1500 })), settle(mortgage(false, { cold: 1500 })), settle(routines.list()), settle(calendar()), settle(mail())])
   const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: TZ }).format(new Date()))
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const lines = []
