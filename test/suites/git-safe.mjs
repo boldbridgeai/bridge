@@ -1664,24 +1664,26 @@ await part('ssh programs your settings name: on your login PATH, quoted, or in G
   ok(fs.existsSync(ran('env')), 'GIT_SSH_COMMAND naming a settings file (-F): read, and its ProxyCommand run')
 })
 
-await part('a ControlPath whose token comes right after ~/.ssh/: only its socket\'s names (sec544b N1)', async () => {
+await part('a ControlPath in your ssh settings: nothing in ~/.ssh writable, whatever its form (sec544b N1)', async () => {
   if (process.platform !== 'darwin') return ok(true, 'the sandbox is macOS only')
   // A stand-in git that, as a fetch starts in its sandbox, tries to write in ~/.ssh: ssh's own files,
-  // and the socket's name and the temporary name ssh makes it under first.
+  // and names a socket could have (with ssh's temporary name for one). Bridge AI's ssh makes no
+  // socket (ControlMaster=no), so none of them may be written.
   const H = path.join(U, 'n1-home')
   fs.rmSync(H, { recursive: true, force: true })
   fs.mkdirSync(path.join(H, '.ssh'), { recursive: true })
   const d = frontGit('n1', 'case " $* " in *" fetch "*) for n in rc config authorized_keys $N1_NAMES; do if ( : >> "$HOME/.ssh/$n" ) 2>/dev/null; then echo "allowed $n"; else echo "denied $n"; fi >> "$GIT_DIR/n1-probe"; done ;; esac')
   const r = repo(path.join(U, 'n1-proj'), { attributes: false })
   gitIn(r, 'remote', 'add', 'origin', 'https://127.0.0.1:1/x.git')
-  for (const [cp, sock] of [['~/.ssh/%r@%h:%p', 'git@127.0.0.1:1'], ['~/.ssh/%C', '0123456789abcdef0123456789abcdef01234567']]) {
+  const socks = ['git@127.0.0.1:1', 'git@127.0.0.1:1.AbCdEfGh12345678', '0123456789abcdef0123456789abcdef01234567', '127.0.0.11', 'git127.0.0.11']
+  for (const cp of ['~/.ssh/%r@%h:%p', '~/.ssh/%C', '~/.ssh/%h%p', '~/.ssh/%r%h%p', '~/.ssh/%h_%p', '~/.ssh/%n.%p']) {
     write(path.join(H, '.ssh', 'config'), `Host *\n  ControlMaster auto\n  ControlPath ${cp}\n`)
     fs.rmSync(path.join(r, '.git', 'n1-probe'), { force: true })
-    await withEnv({ HOME: H, PATH: `${d}${path.delimiter}${process.env.PATH}`, N1_NAMES: `${sock} ${sock}.AbCdEfGh12345678` }, () => gitsafe.git(r, ['fetch', '--quiet', '--end-of-options', 'origin'], { net: true, timeout: 20000 }))
+    await withEnv({ HOME: H, PATH: `${d}${path.delimiter}${process.env.PATH}`, N1_NAMES: socks.join(' ') }, () => gitsafe.git(r, ['fetch', '--quiet', '--end-of-options', 'origin'], { net: true, timeout: 20000 }))
     const said = fs.existsSync(path.join(r, '.git', 'n1-probe')) ? fs.readFileSync(path.join(r, '.git', 'n1-probe'), 'utf8').trim().split('\n') : []
     ok(['rc', 'config', 'authorized_keys'].every((n) => said.includes(`denied ${n}`)), `ControlPath ${cp}: ~/.ssh/rc, config and authorized_keys can't be written in a fetch`, said)
-    ok(said.includes(`allowed ${sock}`) && said.includes(`allowed ${sock}.AbCdEfGh12345678`), `and its socket and the temporary name ssh makes it under can`, said)
-    for (const n of ['rc', 'authorized_keys', sock, `${sock}.AbCdEfGh12345678`]) fs.rmSync(path.join(H, '.ssh', n), { force: true })
+    ok(socks.every((n) => said.includes(`denied ${n}`)), 'nor any name a socket could have', said)
+    for (const n of ['rc', 'authorized_keys', ...socks]) fs.rmSync(path.join(H, '.ssh', n), { force: true })
   }
 })
 
@@ -1741,6 +1743,82 @@ await part('a push to several addresses, one a folder here: no network, none of 
   } finally {
     srv.server.close()
     web.server.close()
+  }
+})
+
+await part('ssh with your ControlMaster settings: Bridge AI\'s makes no socket, still uses an open one (sec544b re-check)', async () => {
+  if (process.platform !== 'darwin') return ok(true, 'the sandbox is macOS only')
+  // A stand-in for OpenSSH: ControlMaster from its command line first, then ~/.ssh/config, as ssh takes
+  // them; an open connection's socket used, or one made (ssh stops when it can't); then the command run
+  // on this computer, as the host would.
+  const B = path.join(U, 'fake-ssh-bin')
+  fs.rmSync(B, { recursive: true, force: true })
+  fs.mkdirSync(B, { recursive: true })
+  // (Its arguments kept where the test reads them: git clears GIT_DIR for the ssh it starts.)
+  const LOG = path.join(U, 'cm-proj', '.git', 'ssh-args')
+  fs.writeFileSync(path.join(B, 'ssh'), `#!/bin/sh
+echo "$*" >> ${JSON.stringify(LOG)}
+cm=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) case "$2" in ControlMaster=*) [ -z "$cm" ] && cm=\${2#ControlMaster=} ;; esac; shift 2 ;;
+    -p|-F|-i|-l|-E|-J) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+host=\${1#*@}; cmd=$2; cp=
+while read -r k v; do case "$k" in ControlMaster) [ -z "$cm" ] && cm=$v ;; ControlPath) cp=$v ;; esac; done < "$HOME/.ssh/config"
+cp=\${cp/#\\~/$HOME}; cp=\${cp//%h/$host}; cp=\${cp//%p/22}; cp=\${cp//%r/git}
+if [ -n "$cp" ] && [ -S "$cp" ]; then
+  ( cd "\${cp%/*}" && ${JSON.stringify(path.join(REAL_EXEC, 'git-credential-cache'))} --socket "./\${cp##*/}" exit ) >/dev/null 2>&1
+elif [ -n "$cp" ] && { [ "$cm" = auto ] || [ "$cm" = yes ]; }; then
+  ( : > "$cp" ) 2>/dev/null || { echo "unix_listener: cannot bind to path $cp: Operation not permitted" >&2; exit 255; }
+  rm -f "$cp"
+fi
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_INDEX_FILE
+exec /bin/sh -c "PATH=${REAL_EXEC}:\\$PATH; $cmd"
+`, { mode: 0o755 })
+  const H = path.join(U, 'cm-home')
+  fs.rmSync(H, { recursive: true, force: true })
+  fs.mkdirSync(path.join(H, '.ssh'), { recursive: true })
+  const P = repo(path.join(U, 'cm-proj'), { attributes: false })
+  // (The "remote" in the repository's own git folder, which a fetch may read.)
+  const remote = path.join(P, '.git', 'remote.git')
+  gitIn(P, 'init', '-q', '--bare', remote)
+  gitIn(P, 'push', '-q', remote, 'main:refs/heads/from-ssh')
+  gitIn(P, 'remote', 'add', 'origin', `ssh://git@fakehost${slash(remote)}`)
+  const fetched = () => spawnSync('git', ['-C', P, 'rev-parse', '-q', '--verify', 'refs/remotes/origin/from-ssh'], { encoding: 'utf8' }).status === 0
+  const said = () => (fs.existsSync(path.join(P, '.git', 'ssh-args')) ? fs.readFileSync(path.join(P, '.git', 'ssh-args'), 'utf8') : '')
+  const fresh = () => { fs.rmSync(path.join(P, '.git', 'ssh-args'), { force: true }); spawnSync('git', ['-C', P, 'update-ref', '-d', 'refs/remotes/origin/from-ssh']) }
+  const had = fs.readFileSync(process.env.GIT_CONFIG_GLOBAL, 'utf8')
+  try {
+    // A ControlPath no pattern can say (in your home itself), ControlMaster auto: your own ssh command.
+    write(path.join(H, '.ssh', 'config'), 'Host *\n  ControlMaster auto\n  ControlPath ~/.ssh_mux_%h_%p_%r\n')
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, `${had}[core]\n\tsshCommand = ${path.join(B, 'ssh')}\n`)
+    fresh()
+    const a = await withEnv({ HOME: H }, () => gitsafe.git(P, ['fetch', '--quiet', '--end-of-options', 'origin'], { net: true, timeout: 30000 }))
+    ok(a.ok && fetched() && /-o ControlMaster=no/.test(said()), 'a ControlPath it can\'t allow, your own ssh command: the fetch goes through, with ControlMaster=no', { a, said: said() })
+    // The same with no ssh command of yours: ssh as PATH finds it.
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, had)
+    fresh()
+    const b = await withEnv({ HOME: H, PATH: `${B}${path.delimiter}${process.env.PATH}` }, () => gitsafe.git(P, ['fetch', '--quiet', '--end-of-options', 'origin'], { net: true, timeout: 30000 }))
+    ok(b.ok && fetched() && /-o ControlMaster=no/.test(said()), 'and with none: ssh as PATH finds it, the same', { b, said: said() })
+    // A connection you have open already (its socket where your ControlPath says): used.
+    write(path.join(H, '.ssh', 'config'), 'Host *\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%h\n')
+    const { createServer } = await import('node:net')
+    const master = { n: 0 }
+    master.server = createServer((c) => { master.n++; c.destroy() })
+    const was = process.cwd()
+    process.chdir(path.join(H, '.ssh'))
+    try { master.server.listen('cm-fakehost') } finally { process.chdir(was) }
+    await new Promise((res) => master.server.once('listening', res))
+    fresh()
+    const c = await withEnv({ HOME: H, PATH: `${B}${path.delimiter}${process.env.PATH}` }, () => gitsafe.git(P, ['fetch', '--quiet', '--end-of-options', 'origin'], { net: true, timeout: 30000 }))
+    master.server.close()
+    ok(c.ok && fetched() && master.n > 0, 'a connection you have open (its socket there): ssh still reaches it', { c, conns: master.n, said: said() })
+  } finally {
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, had)
   }
 })
 

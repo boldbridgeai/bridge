@@ -257,27 +257,25 @@ function sshSettings(files, { home, PATH, SHELL }, net) {
       } else if (k === 'controlpath') {
         if (words[0] && !/^none$/i.test(words[0])) {
           const c = controlPattern(full(words[0]), home)
-          if (c) { net.patterns.push(c.names); if (c.never) net.never.push(c.never) }
+          if (c) net.patterns.push(c)
         }
       }
     }
   }
 }
-// An ssh ControlPath as the names its socket can have, a pattern for the profile ({ names, never }), or
-// null. Made from the ControlPath itself: the realpath of its folder (the part before the first %
-// token), never your home or a folder holding it, or the disk's top; then its fixed parts as they
-// are, %C as the 40 hex digits it stands for, any other token as a name with no slash in it, and the
-// temporary name ssh makes the socket under first (a dot and 16 letters and digits). never: when a
-// name is a token alone (~/.ssh/%h), the files of ssh's own that name could be (rc, config,
-// authorized_keys, id_*), denied even so. (Literal characters a pattern can't hold plainly are
-// bracketed; ones it can't hold at all mean no pattern, and ssh then can't make its socket.)
+// An ssh ControlPath as the names its socket can have, a pattern for the profile, or null: what a
+// fetch or push may connect to, to use a connection you have open already (ControlMaster). Bridge AI's
+// own ssh never makes one (ControlMaster=no, sshFor), so nothing is ever written there. Made from the
+// ControlPath itself: the realpath of its folder (the part before the first % token), never your home
+// or a folder holding it, or the disk's top; then its fixed parts as they are, %C as the 40 hex digits
+// it stands for, any other token as a name with no slash in it. (Literal characters a pattern can't
+// hold plainly are bracketed; ones it can't hold at all mean no pattern: ssh then connects directly.)
 const HEX40 = '[0-9a-f]'.repeat(40)
-const SSH_TEMP = `([.]${'[A-Za-z0-9]'.repeat(16)})?`
 const plainly = (s) => {
   let out = ''
   for (const ch of s) {
-    if (/[A-Za-z0-9/_@:,=+~%-]/.test(ch)) out += ch
-    else if (/[ .*?(){}|$!#&';<>`]/.test(ch)) out += `[${ch}]`
+    if (/[A-Za-z0-9/_@:,=~%-]/.test(ch)) out += ch
+    else if (/[ .+*?(){}|$!#&';<>`]/.test(ch)) out += `[${ch}]`
     else if (/[^\0-\x1f\x7f"\\^[\]]/.test(ch) && ch.charCodeAt(0) > 127) out += ch
     else return null
   }
@@ -307,9 +305,7 @@ function controlPattern(p, home) {
     if (!re) return null
     parts.push({ seg, re })
   }
-  const last = parts.pop()
-  const above = `${base}${parts.map((x) => `/${x.re}`).join('')}`
-  return { names: `^${above}/${last.re}${SSH_TEMP}$`, never: /^%[A-BD-Za-z]$/.test(last.seg) ? `^${above}/(rc|environment|config|authorized_keys[^/]*|id_[^/]*)$` : null }
+  return `^${base}${parts.map((x) => `/${x.re}`).join('')}$`
 }
 // Your own git settings files (and what they bring in, includeIf's files too, whatever folder those
 // are for), and what they name: an excludes or attributes file; for a fetch or push your ssh
@@ -329,7 +325,9 @@ async function yourFiles(env) {
   if (yourMemo.v && yourMemo.key === key && Date.now() - yourMemo.at < 60_000) return yourMemo.v
   const read = [path.join(home, '.gitconfig'), ...['config', 'ignore', 'attributes'].map((n) => path.join(gitXdg, n)), own.GIT_CONFIG_GLOBAL]
   // (ssh's own helpers for FIDO and PKCS#11 keys too.)
-  const net = { read: [path.join(home, '.ssh'), path.join(home, '.netrc'), path.join(home, '.config', 'gh'), path.join(home, 'Library', 'Keychains'), path.join(home, '.cache', 'git')], write: [path.join(home, '.ssh', 'known_hosts'), path.join(home, '.cache', 'git')], exec: ['/usr/bin/ssh', '/usr/bin/env', '/usr/libexec/ssh-sk-helper', '/usr/libexec/ssh-pkcs11-helper'], sockets: ['/private/var/run/mDNSResponder', own.SSH_AUTH_SOCK], socketDirs: [path.join(home, '.cache', 'git')], patterns: [], never: [], bare: [], pathDirs: [] }
+  const net = { read: [path.join(home, '.ssh'), path.join(home, '.netrc'), path.join(home, '.config', 'gh'), path.join(home, 'Library', 'Keychains'), path.join(home, '.cache', 'git')], write: [path.join(home, '.ssh', 'known_hosts'), path.join(home, '.cache', 'git')], exec: ['/usr/bin/ssh', '/usr/bin/env', '/usr/libexec/ssh-sk-helper', '/usr/libexec/ssh-pkcs11-helper'], sockets: ['/private/var/run/mDNSResponder', own.SSH_AUTH_SOCK], socketDirs: [path.join(home, '.cache', 'git')], patterns: [], bare: [], pathDirs: [] }
+  // (ssh as PATH finds it, Homebrew's say, as git starts it.)
+  net.exec.push(...programOf('ssh', own.PATH).map(stable))
   const gpgHome = own.GNUPGHOME || path.join(home, '.gnupg')
   const sign = { read: [gpgHome], write: [gpgHome], exec: ['/usr/bin/ssh-keygen', ...programOf('gpg', own.PATH).map(stable)] }
   const ask = (args) => run(['-C', looks(), ...args], { env: { ...own, GIT_CEILING_DIRECTORIES: path.dirname(looks()) }, timeout: 10000, jail: 'none' })
@@ -345,6 +343,9 @@ async function yourFiles(env) {
   if (!all.ok) throw new Error(`Bridge AI couldn't read your own git settings: ${all.timedOut ? 'git took too long' : String(all.err || '').trim().split('\n')[0] || 'git said nothing'}`)
   const parts = all.out.split('\0')
   for (let i = 0; i + 2 < parts.length; i += 3) if (!/^(?:local|worktree|command)$/.test(parts[i])) add(parts[i + 1], parts[i + 2])
+  // (Your ssh command and ssh variant as git sees them everywhere: not an includeIf's, kept apart.)
+  const always = entries.slice()
+  const lastOf = (key) => always.filter((e) => e.key === key).pop()?.value
   // (A file an includeIf brings in for other folders, never this one: read too, and what it says,
   // kept with its condition, for files() (whose git folder is Bridge AI's copy, which git can't
   // match a condition against).)
@@ -402,7 +403,7 @@ async function yourFiles(env) {
     const PATH = await yourPath(own)
     for (const name of net.bare) { const p = programOf(name, PATH); if (p.length) { net.exec.push(...p.map(stable)); net.pathDirs.push(path.dirname(p[0])) } }
   }
-  yourMemo = { at: Date.now(), key, v: { read, net, sign, signs, conditional } }
+  yourMemo = { at: Date.now(), key, v: { read, net, sign, signs, conditional, sshCommand: lastOf('core.sshcommand') || null, sshVariant: lastOf('ssh.variant') || null } }
   return yourMemo.v
 }
 // Your settings an includeIf brings in for this repository (by its git folder, or its branch), the
@@ -410,22 +411,52 @@ async function yourFiles(env) {
 // of the repository's, which git can't match a gitdir: condition against.
 const FILE_KEYS = new Set(['core.excludesfile', 'core.attributesfile', 'core.autocrlf', 'core.eol', 'core.safecrlf', 'core.quotepath', 'core.precomposeunicode'])
 const wild = (pattern, i) => new RegExp(`^${pattern.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*\*\/|\/\*\*$|\*\*|\*|\?/g, (m) => ({ '**/': '(?:.*/)?', '/**': '/.*', '**': '.*', '*': '[^/]*', '?': '[^/]' })[m])}$`, i ? 'i' : '')
+// Whether an includeIf of yours applies to this repository: true, false, or null when Bridge AI can't
+// tell (a condition of another kind, or a branch it wasn't given).
+function applies(c, gitDirs, branch) {
+  const m = /^(gitdir|gitdir\/i|onbranch):(.+)$/.exec(c.cond)
+  if (!m) return null
+  let p = m[2]
+  if (p.endsWith('/')) p += '**'
+  if (m[1] === 'onbranch') return branch ? wild(p).test(branch) : null
+  if (p.startsWith('~/')) p = path.join(c.home, p.slice(2))
+  else if (p.startsWith('./')) p = path.join(c.base, p.slice(2))
+  else if (!p.startsWith('/')) p = `**/${p}`
+  const re = wild(p, m[1] === 'gitdir/i')
+  return gitDirs.filter(Boolean).some((g) => re.test(g))
+}
+// Bridge AI's own ssh, for a run with the network: never a connection-sharing master of its own
+// (ControlMaster=no), so ssh writes no socket or file where your ControlPath says. A connection you
+// have open already is still used (the profile lets it connect to its socket), else ssh connects
+// directly. { config } (core.sshCommand for the run), { env } (GIT_SSH_COMMAND), or null (left as it
+// is): -o ControlMaster=no goes after the first word of your own ssh command when that's OpenSSH
+// (named ssh, as git itself tells: GIT_SSH_VARIANT or ssh.variant unset, ssh, auto or simple), or
+// "ssh -o ControlMaster=no" when you have none; nothing for a program given by GIT_SSH (it takes no
+// options), PuTTY's, or an includeIf of yours Bridge AI can't tell applies.
+const openSsh = (cmd) => /^ssh(?:\.exe)?$/i.test(path.basename(firstWord(cmd) || ''))
+const noMaster = (cmd) => { const m = /^\s*(?:"[^"]*"|'[^']*'|\S+)/.exec(cmd); return m ? `${m[0]} -o ControlMaster=no${cmd.slice(m[0].length)}` : null }
+async function sshFor(env, gitDirs) {
+  const mine = await yourFiles(env)
+  const here = []
+  for (const c of mine.conditional) {
+    if (!c.entries.some((e) => e.key === 'core.sshcommand' || e.key === 'ssh.variant')) continue
+    const a = applies(c, gitDirs, null)
+    if (a == null) return null
+    if (a) here.push(...c.entries)
+  }
+  const lastHere = (key) => here.filter((e) => e.key === key).pop()?.value
+  const variant = env.GIT_SSH_VARIANT || lastHere('ssh.variant') || mine.sshVariant
+  if (variant && !/^(?:ssh|auto|simple)$/i.test(variant)) return null
+  if (env.GIT_SSH_COMMAND) return openSsh(env.GIT_SSH_COMMAND) ? { env: noMaster(env.GIT_SSH_COMMAND) } : null
+  const cmd = lastHere('core.sshcommand') || mine.sshCommand
+  if (cmd) return openSsh(cmd) ? { config: noMaster(cmd) } : null
+  if (env.GIT_SSH) return null
+  return { config: 'ssh -o ControlMaster=no' }
+}
 async function yourFlagsFor(env, gitDirs, branch) {
   const flags = []
   for (const c of (await yourFiles(env)).conditional) {
-    const m = /^(gitdir|gitdir\/i|onbranch):(.+)$/.exec(c.cond)
-    if (!m) continue
-    let p = m[2]
-    if (p.endsWith('/')) p += '**'
-    if (m[1] === 'onbranch') {
-      if (!branch || !wild(p).test(branch)) continue
-    } else {
-      if (p.startsWith('~/')) p = path.join(c.home, p.slice(2))
-      else if (p.startsWith('./')) p = path.join(c.base, p.slice(2))
-      else if (!p.startsWith('/')) p = `**/${p}`
-      const re = wild(p, m[1] === 'gitdir/i')
-      if (!gitDirs.filter(Boolean).some((g) => re.test(g))) continue
-    }
+    if (!applies(c, gitDirs, branch)) continue
     for (const e of c.entries) {
       if (!FILE_KEYS.has(e.key) || !PLAIN.test(e.value)) continue
       const v = /file$/.test(e.key) ? tilde(e.value, c.home) : e.value
@@ -467,8 +498,7 @@ async function profileOf(jail, env) {
   return [
     '(version 1)',
     '(allow default)',
-    `(deny file-write* (require-not (require-any (literal "/dev/null") (literal "/dev/tty") ${anyOf(write)} ${(net?.patterns || []).map((r) => `(regex #"${r}")`).join(' ')})))`,
-    ...(net?.never || []).map((r) => `(deny file-write* (regex #"${r}"))`),
+    `(deny file-write* (require-not (require-any (literal "/dev/null") (literal "/dev/tty") ${anyOf(write)})))`,
     `(deny file-read-data (require-all (require-any ${anyOf(ROOTS())}) (require-not (require-any (literal "/dev/null") ${anyOf(read)}))))`,
     `(deny process-exec* (require-not (require-any ${anyOf(exec)})))`,
     ...(net
@@ -1133,7 +1163,8 @@ async function owned(base, dir, args, o, env, { sub, rest }) {
     // ones from Bridge AI's copy of the settings, not from the repository.)
     // (A run with the network never uses a remote that's a folder here, whatever your settings
     // allow: only a run with none does, and then without your secrets.)
-    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...(jail.net ? ['-c', 'protocol.file.allow=never'] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins }, jail })
+    const ssh = jail.net ? await sshFor(s.env, [s.w.real.gitDir, s.w.gitDir]).catch(() => null) : null
+    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...(jail.net ? ['-c', 'protocol.file.allow=never'] : []), ...(ssh?.config ? ['-c', `core.sshCommand=${ssh.config}`] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...(ssh?.env ? { GIT_SSH_COMMAND: ssh.env } : {}), ...s.pins }, jail })
     if (r.ok && add) {
       let why = made ? null : 'git didn\'t say where'
       try { why ||= ownWorktreeLink(made, s) } catch (e) { why = e.message }
