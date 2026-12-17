@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
-import PermissionsPanel from '../PermissionsPanel.jsx'
+import PermissionsPanel, { usePanes } from '../PermissionsPanel.jsx'
 import { machineId, viaRelay, api } from '../../api.js'
 import { FEATURES, desktopApp, useFix, useRecheck } from '../../permissions.js'
 import { setupItems, useHandover } from '../ComputerUseSetup.jsx'
@@ -132,16 +132,21 @@ export default function Permissions() {
     window.addEventListener('bridge-permission-ask', take)
     return () => window.removeEventListener('bridge-permission-ask', take)
   }, [])
-  // Set Up Computer Use found (Settings' search, ⌘K): its lens.
-  useEffect(() => {
+  // Set Up Computer Use found (Settings' search, ⌘K, opened at it): its lens. (Listening as soon as
+  // it's drawn, and found already if it was found before that.)
+  useLayoutEffect(() => {
     const el = cuRef.current
     if (!el) return undefined
     const on = () => setLens('computer-use')
+    if (el.classList.contains('st-found')) on()
     el.addEventListener('st-found', on)
     return () => el.removeEventListener('st-found', on)
   })
+  const panes = usePanes()
   const device = fix?.device
   const mac = app ? app.platform === 'darwin' : !!fix?.mac
+  // (Nothing that applies here, Linux or Docker say: no Permissions at all, nothing asks there.)
+  if (!panes?.length) return null
   return (
     <section className="st-sec st-perms" id="permissions" data-setting="permissions">
       <h4>{t('Permissions')}</h4>

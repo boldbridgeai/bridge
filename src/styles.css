@@ -2372,7 +2372,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .perm-item .sp-setup-act { margin-top: 8px; align-items: center; }
 .perm-lead { max-width: 52em; }
 .perm-rest { display: grid; gap: 8px; }
-.perm-rest > summary { cursor: pointer; width: max-content; max-width: 100%; font-size: 12.5px; color: var(--ink-2); }
+.perm-rest > summary { cursor: pointer; width: max-content; max-width: 100%; padding-block: 6px; font-size: 12.5px; color: var(--ink-2); }
 .perm-rest[open] > summary { margin-bottom: 6px; }
 .perm-restart, .perm-there { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
 .perm-restart > svg, .perm-there > svg { flex: none; color: var(--ink-3); }
@@ -2390,6 +2390,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 @media (max-width: 600px) {
   .perm-item.sp-setup-item { padding: 12px; gap: 10px; }
   .perm-lens { min-height: 36px; }
+  .perm-rest > summary { min-height: 40px; padding-block: 10px; box-sizing: border-box; }
   .perm-restart .btn, .perm-there .btn, .perm-needs .btn { min-height: 40px; }
 }
 .sp-ready { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
