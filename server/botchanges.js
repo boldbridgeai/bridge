@@ -99,7 +99,7 @@ export const branchOf = (botName, thread) => `bot/${slug(botName)}/${slug(String
 // when it isn't one, with why.
 export async function repoOf(dir) {
   const top = await git(dir, ['rev-parse', '--show-toplevel'])
-  if (!top.ok) return { problem: top.err === NO_GIT ? NO_GIT : top.skipped ? 'has git settings that keep its files in another folder, so Bridge AI doesn\'t change anything in it' : 'isn\'t a git repository' }
+  if (!top.ok) return top.skipped ? { problem: top.err, said: true } : { problem: top.err === NO_GIT ? NO_GIT : 'isn\'t a git repository' }
   const t = path.resolve(top.out)
   const remotes = (await git(t, ['remote'])).out.split('\n').filter(Boolean)
   const remote = remotes.includes('origin') ? 'origin' : remotes[0] || null
@@ -126,7 +126,7 @@ export async function githubOf(dir) {
 // already, on that branch again, so a follow-up adds to the same pull request.
 export async function prepare({ repo, dir, branch }) {
   const r = await repoOf(repo)
-  if (!r.top) throw Object.assign(new Error(`${repo} ${r.problem}`), { step: 'worktree' })
+  if (!r.top) throw Object.assign(new Error(r.said ? r.problem : `${repo} ${r.problem}`), { step: 'worktree' })
   if (!branch.startsWith('bot/') || branch === r.base) throw Object.assign(new Error(`Won't work on ${branch}`), { step: 'worktree' })
   if (r.remote) await git(r.top, ['fetch', '--quiet', '--no-recurse-submodules', r.remote, r.base], { timeout: 30000, net: true }) // (offline: what's here)
   const has = (await git(r.top, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).ok

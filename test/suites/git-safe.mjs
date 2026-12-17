@@ -30,7 +30,9 @@
 //     nothing is made there, saying why, and its files aren't listed; nor through a .git file
 //     pointing at its git folder. A worktrees folder, or a
 //     worktree's own folder in it, that links to another folder of yours: worktree prune takes
-//     nothing away there.
+//     nothing away there. One file in the agent's .git pointing at another repository of yours
+//     (sec540: .git/commondir, a refs folder that's a link, objects/info/alternates, a push address
+//     rewritten to a folder here): nothing read from it, nothing made in it, saying why.
 //   - The app: an agent's Changes tab on such a repository lists its changes and says which go
 //     through a program it doesn't run; one whose settings keep its files elsewhere says so in a
 //     line, never as no changes. Light and dark, a computer's width and a phone's, nothing run.
@@ -300,12 +302,11 @@ await part('Own branch (worktrees.js)', async () => {
   gitIn(r4, 'remote', 'add', 'origin', slash(origin))
   gitIn(r4, 'push', '-q', 'origin', 'main')
   gitIn(r4, 'push', '-q', 'origin', 'main:refs/heads/review-me')
-  write(path.join(r4, '.git', 'objects', 'info', 'alternates'), `${slash(path.join(origin, 'objects'))}\n`)
   hostile(r4, M4, { filters: false, net: true })
   const f = await worktrees.forBranch(r4, 'review-me')
   ok(f?.branch === 'review-me' && fs.existsSync(path.join(f.folder, 'notes.md')), 'a branch only its remote has: fetched, and a worktree made for it', f)
   ok(gitIn(r4, 'config', '--get', 'branch.review-me.remote') === 'origin' && gitIn(r4, 'config', '--get', 'branch.review-me.merge') === 'refs/heads/review-me', 'its branch pushes to the remote\'s (its upstream in the repository\'s settings)', gitIn(r4, 'config', '--get-regexp', '^branch\\.'))
-  ok(!kinds(M4).length, 'nothing ran (ssh command, credential helper, password prompt, alternate refs, hooks)', kinds(M4))
+  ok(!kinds(M4).length, 'nothing ran (ssh command, credential helper, password prompt, hooks)', kinds(M4))
 })
 
 await part('Conductor, dictation, a handover and @ files', async () => {
@@ -617,6 +618,68 @@ await part('settings that point at another repository of yours (core.worktree)',
   ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
 })
 
+await part('another repository through the repository\'s own git folder (sec540)', async () => {
+  // One file in the agent's own .git, no settings: Bridge AI must not read or change another
+  // repository of yours through it.
+  const M = path.join(U, 'store-ran')
+  fs.mkdirSync(M, { recursive: true })
+  const v = repo(path.join(U, 'store-victim'), { attributes: false })
+  const refs = () => gitIn(v, 'for-each-ref', '--format=%(refname)').split('\n').filter(Boolean)
+  const loose = () => fs.readdirSync(path.join(v, '.git', 'objects')).filter((n) => n.length === 2).flatMap((d) => fs.readdirSync(path.join(v, '.git', 'objects', d)).map((f) => d + f)).sort().join()
+  const before = { refs: refs(), loose: loose() }
+  const same = () => JSON.stringify(refs()) === JSON.stringify(before.refs) && loose() === before.loose && !fs.existsSync(path.join(v, '.git', 'worktrees'))
+  // .git/commondir (poc1, poc1b): branches, objects and worktrees taken from the other repository.
+  const p1 = repo(path.join(U, 'store-commondir'), { attributes: false })
+  write(path.join(p1, '.git', 'commondir'), `${slash(path.join(v, '.git'))}\n`)
+  const b1 = await gitsafe.git(p1, ['branch', 'made-by-bridge'])
+  ok(!b1.ok && /commondir/.test(b1.err), '.git/commondir naming another repository: no branch made, saying why', b1)
+  const t1 = await worktrees.create(p1, { label: 'Own Branch' }).then((x) => x, (x) => x.message)
+  ok(/commondir/.test(String(t1)), 'Own branch: no worktree, saying why', t1)
+  const c1 = await botchanges.prepare({ repo: p1, dir: path.join(U, 'store-bot'), branch: 'bot/store/1' }).then((x) => x, (x) => x.message)
+  ok(/commondir/.test(String(c1)), 'a bot\'s copy: none, saying why', c1)
+  const r1 = await gitsafe.git(p1, ['for-each-ref', '--format=%(refname)'])
+  ok(!r1.ok && !/main/.test(r1.out), 'reading its branches: not read, so the other repository\'s aren\'t listed', r1)
+  const s1 = await files.gitStatus(p1)
+  ok(s1.repo === false && s1.skipped === 'common' && /another folder/.test(s1.why || ''), 'Changes: not read, and why', s1)
+  // The same, with a settings file of the agent's own there naming an ssh command (poc3b).
+  const p3 = repo(path.join(U, 'store-ssh'), { attributes: false })
+  const evil = path.join(p3, 'evilcommon')
+  fs.cpSync(path.join(p3, '.git'), evil, { recursive: true })
+  fs.appendFileSync(path.join(evil, 'config'), `[core]\n\tsshCommand = ${mark(M, 'sshcommand')}; false #\n[remote "evil"]\n\turl = ssh://nope.invalid/x.git\n`)
+  write(path.join(p3, '.git', 'commondir'), `${slash(evil)}\n`)
+  const f3 = await gitsafe.git(p3, ['fetch', '--quiet', 'evil'], { net: true, timeout: 15000 })
+  ok(!f3.ok && /commondir/.test(f3.err), 'a fetch through a common folder of the agent\'s own: not run, saying why', f3)
+  // Its refs folder a link to the other repository's.
+  const p2 = repo(path.join(U, 'store-refs'), { attributes: false })
+  const at2 = gitIn(p2, 'rev-parse', 'HEAD')
+  fs.rmSync(path.join(p2, '.git', 'refs', 'heads'), { recursive: true, force: true })
+  fs.symlinkSync(path.join(v, '.git', 'refs', 'heads'), path.join(p2, '.git', 'refs', 'heads'))
+  const b2 = await gitsafe.git(p2, ['worktree', 'add', '-b', 'through-a-link', path.join(U, 'store-refs-wt'), at2])
+  ok(!b2.ok && /links to another folder/.test(b2.err), 'a refs folder that links to another repository\'s: no branch made, saying why', b2)
+  // Objects borrowed from the other repository (objects/info/alternates, poc4).
+  const secret = spawnSync('git', ['-C', v, 'hash-object', '-w', '--stdin'], { input: 'only in the other repository\n', encoding: 'utf8' }).stdout.trim()
+  before.loose = loose()
+  const p4 = repo(path.join(U, 'store-alternates'), { attributes: false })
+  write(path.join(p4, '.git', 'objects', 'info', 'alternates'), `${slash(path.join(v, '.git', 'objects'))}\n`)
+  const r4 = await gitsafe.git(p4, ['cat-file', '-p', secret])
+  ok(!r4.ok && !/only in the other/.test(r4.out) && /alternates/.test(r4.err), 'objects borrowed from another repository: none read, saying why', r4)
+  const s4 = await files.gitStatus(p4)
+  ok(s4.repo === false && s4.skipped === 'borrows', 'Changes there: not read, and why', s4)
+  // A push rewritten to another repository on this computer (url.<base>.insteadOf a folder).
+  const p5 = repo(path.join(U, 'store-insteadof'), { attributes: false })
+  gitIn(p5, 'remote', 'add', 'origin', 'https://github.invalid/acme/app.git')
+  gitIn(p5, 'config', `url.${slash(v)}.insteadOf`, 'https://github.invalid/acme/app.git')
+  const u5 = await gitsafe.git(p5, ['push', '--quiet', 'origin', 'HEAD:refs/heads/pushed-here'], { net: true, timeout: 20000 })
+  ok(!u5.ok, 'a push whose address the repository rewrites to a folder here: not pushed there', u5)
+  ok(same(), 'the other repository: no branch, worktree or object made in it', { refs: refs(), before: before.refs, worktrees: fs.existsSync(path.join(v, '.git', 'worktrees')) })
+  ok(!kinds(M).length, 'nothing the agent\'s settings name ran', kinds(M))
+  // A repository of its own still works: a worktree whose own folder is in .git/worktrees, as usual.
+  const ok1 = repo(path.join(U, 'store-plain'), { attributes: false })
+  const t6 = await worktrees.create(ok1, { label: 'Plain' }).catch((e) => ({ error: e.message }))
+  const r6 = t6.folder ? await gitsafe.git(t6.folder, ['for-each-ref', '--format=%(refname)', 'refs/heads']) : null
+  ok(!!t6.folder && r6?.ok && /bridge\/plain/.test(r6.out), 'an ordinary repository: a worktree made, and read from inside it', { t6, r6 })
+})
+
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {
   if (IS_WIN) return ok(true, 'links to folders: not on Windows')
   // git's own prune empties what .git/worktrees, or a worktree's own folder in it, links to.
@@ -629,7 +692,7 @@ await part('a worktrees folder that\'s a link to another folder of yours (worktr
   const p1 = await gitsafe.git(r, ['worktree', 'prune'])
   ok(left(v1), 'a worktrees folder that links to another folder: nothing in it taken away', { p1, left: ls(v1) })
   const t1 = await botchanges.prepare({ repo: r, dir: path.join(U, 'prune-link-bot'), branch: 'bot/link/1' }).then(() => null, (e) => e.message)
-  ok(/link to another folder/.test(t1 || '') && left(v1), 'a bot\'s copy there: none, saying why, and nothing taken away', t1)
+  ok(/links? to another folder/.test(t1 || '') && left(v1), 'a bot\'s copy there: none, saying why, and nothing taken away', t1)
   fs.unlinkSync(path.join(r, '.git', 'worktrees'))
   // A worktree of its own, gone, beside one whose own folder links elsewhere.
   const r2 = repo(path.join(U, 'prune-entry'), { attributes: false })

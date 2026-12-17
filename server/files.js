@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
-import { git, files as onFiles, withFiles, yours, SKIPPED } from './gitsafe.js'
+import { git, files as onFiles, withFiles, yours, SKIPPED, SKIPPED_WHY } from './gitsafe.js'
 import { DATA } from './paths.js'
 import { openToRead } from './openread.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -290,7 +290,7 @@ export async function gitStatus(root) {
   })
   if (r.noGit) return { repo: false, noGit: true }
   if (r.notRepo) return { repo: false }
-  if (r.skipped) return { repo: false, skipped: r.skipped }
+  if (r.skipped) return { repo: false, skipped: r.skipped, ...(SKIPPED_WHY[r.skipped] ? { why: SKIPPED_WHY[r.skipped] } : {}) }
   if (!r.at) return { repo: false, skipped: 'unreadable', why: firstErr(r.err) }
   if (r.failed != null) return { repo: false, skipped: 'unreadable', why: firstErr(r.failed) }
   const { top, branch: onBranch, sha } = r.at

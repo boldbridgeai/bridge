@@ -32,7 +32,7 @@ import * as queue from './queue.js'
 import { question } from './notify.js'
 import { promptSafe } from './promptsafe.js'
 import { gitReady } from './gitready.js'
-import { git as gitSafe, withFiles } from './gitsafe.js'
+import { git as gitSafe, withFiles, SKIPPED_WHY } from './gitsafe.js'
 import { validModel, remember } from './models.js'
 
 const HOME = os.homedir()
@@ -55,8 +55,11 @@ const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout:
 // branch of its own, since its base).
 export async function gitState(cwd, since) {
   if (!cwd || !(await gitReady())) return null
-  if (!(await git(cwd, ['rev-parse', '--git-dir']))) return null
+  const where = await gitSafe(cwd, ['rev-parse', '--git-dir'], { timeout: 5000 })
   const tree = worktrees.describe(cwd)
+  // (A repository git isn't run in at all, saying why: its changes said as not read.)
+  if (!where.ok && where.skipped) return { branch: null, tree, status: [], stat: [], log: [], unread: where.skipped === 'elsewhere' ? 'not read: this repository\'s git settings keep its files in another folder' : `not read: ${SKIPPED_WHY[where.skipped] || 'git couldn\'t read them here'}` }
+  if (!where.ok) return null
   const files = await withFiles(cwd, async (run) => {
     const out = async (args) => { const r = await run(args, { timeout: 5000 }); return r.ok ? r.out : null }
     return { ok: true, status: await out(['status', '--porcelain=v1', '--untracked-files=normal']), stat: (await out(['diff', 'HEAD', '--stat=100,70'])) ?? (await out(['diff', '--cached', '--stat=100,70'])) }
