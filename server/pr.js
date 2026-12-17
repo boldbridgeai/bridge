@@ -6,7 +6,7 @@ import { loginPath, which } from './agents.js'
 import * as consult from './consult.js'
 import { safePath, push } from './files.js'
 import { IS_WIN } from './paths.js'
-import { git as gitSafe, guardEnv, remoteName } from './gitsafe.js'
+import { git as gitSafe, guardEnv, remoteName, NOT_REPO } from './gitsafe.js'
 
 // A program run in the repo goes through a shell that enters the folder once it has started: on
 // macOS the server waits while a new program enters its folder, so a folder macOS is still asking
@@ -39,10 +39,12 @@ async function gh(cwd, args, input = '') {
 }
 
 // The repo, branch and remote a pull request would come from (the branch's upstream, else origin).
-async function repoInfo(root) {
+// (why: a folder that isn't one throws, saying git's reason, rather than giving null.)
+async function repoInfo(root, { why = false } = {}) {
   const { realRoot } = await safePath(root, '')
-  const top = await git(realRoot, ['rev-parse', '--show-toplevel'])
-  if (!top) return null
+  const t = await gitSafe(realRoot, ['rev-parse', '--show-toplevel'], { timeout: 15000 })
+  if (!t.ok) { if (why) throw new Error(NOT_REPO(t)); return null }
+  const top = t.out.trim()
   const branch = await git(top, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   const remotes = (await git(top, ['remote']) || '').split('\n').filter(remoteName)
   const up = branch && await git(top, ['config', '--get', `branch.${branch}.remote`])
@@ -156,8 +158,7 @@ export async function draft(root, { base, route = null, reply = null, closes = n
   return closing(await drafted(root, { base, route, reply }), closes)
 }
 async function drafted(root, { base, route = null, reply = null } = {}) {
-  const r = await repoInfo(root)
-  if (!r) throw new Error("This folder isn't a git repository")
+  const r = await repoInfo(root, { why: true })
   if (!r.branch) throw new Error("You're not on a branch")
   const b = String(base || '').trim() || await defaultBase(r)
   const ref = await baseRef(r, b)
@@ -201,8 +202,8 @@ async function drafted(root, { base, route = null, reply = null } = {}) {
 export async function create(root, { title, body = '', base, draft: asDraft = false } = {}) {
   const t = String(title || '').trim()
   if (!t) throw new Error('Give the pull request a title')
-  const r = await repoInfo(root)
-  if (!r?.branch) throw new Error("You're not on a branch")
+  const r = await repoInfo(root, { why: true })
+  if (!r.branch) throw new Error("You're not on a branch")
   if (!r.github) throw new Error("This repository's remote isn't on GitHub")
   const b = String(base || '').trim() || await defaultBase(r)
   if (b === r.branch) throw new Error(`You're on ${b} itself. Put these changes on their own branch first`)
