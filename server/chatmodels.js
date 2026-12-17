@@ -108,7 +108,9 @@ function aws() {
   const e = env()
   const profile = e.AWS_PROFILE || 'default'
   const conf = iniSections(e.AWS_CONFIG_FILE || path.join(os.homedir(), '.aws', 'config'))[profile === 'default' ? 'default' : `profile ${profile}`] || {}
-  const region = e.AWS_REGION || e.AWS_DEFAULT_REGION || conf.region || 'us-east-1'
+  const region0 = e.AWS_REGION || e.AWS_DEFAULT_REGION || conf.region || 'us-east-1'
+  // (Only a region as AWS writes one: anything else would make the request's host another's.)
+  const region = REGION.test(String(region0).trim()) ? String(region0).trim() : 'bad-region'
   if (e.AWS_BEARER_TOKEN_BEDROCK) return { region, bearer: e.AWS_BEARER_TOKEN_BEDROCK }
   if (e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY) return { region, creds: { id: e.AWS_ACCESS_KEY_ID, secret: e.AWS_SECRET_ACCESS_KEY, token: e.AWS_SESSION_TOKEN } }
   const c = { ...conf, ...(iniSections(e.AWS_SHARED_CREDENTIALS_FILE || path.join(os.homedir(), '.aws', 'credentials'))[profile] || {}) }
@@ -139,6 +141,7 @@ function sigv4({ method, host, pathname, query = {}, body = '', region, creds, s
 async function bedrock(host, pathname, { method = 'GET', query = {}, body, signal, ms } = {}) {
   const a = aws()
   if (a.none) throw new Error(a.sso ? `Your AWS profile signs in with SSO, which Bridge AI can't use yet. Add a Bedrock API key in ${placeEn('providers')} instead.` : `No AWS access keys or Bedrock API key found. Add a Bedrock API key in ${placeEn('providers')}.`)
+  if (!REGION.test(a.region)) throw new Error(`The AWS region set isn't one of AWS's (such as us-east-1): set it again in ${placeEn('providers')} or your AWS config.`)
   const h = `${host}.${a.region}.amazonaws.com`
   const text = body == null ? '' : JSON.stringify(body)
   const qs = Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''
@@ -203,10 +206,19 @@ async function googleToken() {
   gtoken = got
   return got
 }
+// A Vertex AI location and an AWS region only as Google and AWS write them (europe-west4, global;
+// us-east-1, us-gov-west-1): a value from the keys file is never let make the request's host another's.
+export const LOCATION = /^(?:global|[a-z]{2,12}-[a-z]{2,12}\d{1,2})$/
+export const REGION = /^[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]{2,10}-\d{1,2}$/
+// (bad: why no address is made of them, said where a request would go; root is null then.)
 const vertex = () => {
   const e = env()
-  const loc = e.GOOGLE_CLOUD_LOCATION || 'global'
-  return { project: e.GOOGLE_CLOUD_PROJECT, loc, root: `https://${loc === 'global' ? '' : `${loc}-`}aiplatform.googleapis.com/v1/projects/${e.GOOGLE_CLOUD_PROJECT}/locations/${loc}` }
+  const loc = String(e.GOOGLE_CLOUD_LOCATION || 'global').trim()
+  const project = String(e.GOOGLE_CLOUD_PROJECT || '')
+  // (A project with nothing in it that would end the path, or start a query or another address.)
+  const bad = !LOCATION.test(loc) ? `Vertex AI's location "${loc.slice(0, 40)}" isn't one of Google's (such as us-central1 or global): set it again in ${placeEn('providers')}.`
+    : project && !/^[A-Za-z0-9._:-]{1,100}$/.test(project) ? `Vertex AI's project "${project.slice(0, 40)}" isn't a Google Cloud project ID: set it again in ${placeEn('providers')}.` : null
+  return { project, loc, bad, root: bad ? null : `https://${loc === 'global' ? '' : `${loc}-`}aiplatform.googleapis.com/v1/projects/${project}/locations/${loc}` }
 }
 // No model list on Vertex's OpenAI-compatible endpoint (Model Garden's is every publisher's whole
 // catalogue, not your project's): Google's and Anthropic's current ones on Vertex, as their model
@@ -574,6 +586,10 @@ export function endpointOf(id) {
   if (route === 'lmstudio') return set(e.LM_STUDIO_BASE_URL, 'http://127.0.0.1:1234/v1')
   if (route === 'ollama') { const h = e.OLLAMA_HOST ? (/^https?:\/\//.test(e.OLLAMA_HOST) ? e.OLLAMA_HOST : `http://${e.OLLAMA_HOST}`) : ''; return set(h, 'http://127.0.0.1:11434') }
   if (route === 'azure') { const base = azure().endpoint; return base && !/\.(?:openai\.azure\.com|cognitiveservices\.azure\.com)$/i.test(hostOf(base)) ? { route, base, host: hostOf(base) || base.slice(0, 80) } : null }
+  // (Vertex AI's and Bedrock's hosts are made from a location and a region: one that isn't Google's
+  // or AWS's own form is said as where it would go, so it's asked about, though the request refuses it too.)
+  if (route === 'vertex') { const loc = String(e.GOOGLE_CLOUD_LOCATION || 'global').trim(); return LOCATION.test(loc) ? null : { route, base: `location:${loc.slice(0, 120)}`, host: loc.slice(0, 80) } }
+  if (route === 'bedrock') { const r = String(e.AWS_REGION || e.AWS_DEFAULT_REGION || '').trim(); return !r || REGION.test(r) ? null : { route, base: `region:${r.slice(0, 120)}`, host: r.slice(0, 80) } }
   return null
 }
 const LMS_ROOT = () => LMSTUDIO().replace(/\/v1$/, '')
@@ -985,6 +1001,7 @@ async function answer(id, messages, o) {
   if (route === 'vertex') {
     const v = vertex()
     if (!v.project) throw new Error(`Vertex AI needs your Google Cloud project. Add it in ${placeEn('providers')}.`)
+    if (v.bad) throw new Error(v.bad)
     const headers = await vertexHeaders()
     if (/^claude/.test(model)) return anthropicStyle(PROVIDER.vertex, `${v.root}/publishers/anthropic/models/${encodeURIComponent(model)}:rawPredict`, headers, { anthropic_version: 'vertex-2023-10-16' }, messages, o)
     return openaiStyle(PROVIDER.vertex, `${v.root}/endpoints/openapi/chat/completions`, headers, model, messages, o)

@@ -232,7 +232,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   // (Where the model picked sends the screen, when its address was set by hand: allowed here only.)
   const chosen = (models || []).find((m) => m.id === model) || null
   const endpoint = chosen?.endpoint || null
-  const allowEndpoint = () => act(async () => { await call(base, '/endpoint', { method: 'POST', body: { model } }); await load(); return null })
+  const allowEndpoint = () => act(async () => { try { await call(base, '/endpoint', { method: 'POST', body: { model, host: endpoint?.host || '' } }) } finally { await load() } return null })
 
   const st = session?.state || 'idle'
   const cd = session?.countdown && secondsLeft(session.countdown.until) > 0 ? session.countdown : null

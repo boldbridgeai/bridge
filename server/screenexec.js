@@ -292,11 +292,16 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const pointed = ['click', 'drag', 'scroll', 'move'].includes(c.do)
     const scrolled = (c.do === 'scroll' || c.do === 'move') && c._ax === undefined && anyNever() ? await titleAt(c, sim, pointAt(c, sim)) : null
     const under = scrolled || at
-    const inFront = !pointed && keyed ? field?.front || (sim ? null : (await focusNow())?.front) || ex.els?.app || null : null
+    // (The controls listed stand in for the app in front only when listed since the last step that
+    // touched the screen: else, as the focus look didn't answer, it isn't known.)
+    const listedSince = !!ex.els && (ex.els.at || 0) >= (ex.touchedAt || 0) && !(sim && sim.touched)
+    const inFront = !pointed && keyed ? field?.front || (sim ? null : (await focusNow())?.front) || (listedSince ? ex.els?.app : null) || null : null
     const app = pointed ? under?.ax?.app || null : inFront
     const appName = pointed ? under?.ax?.appName || null : inFront && inFront === ex.els?.app ? ex.els.appName : null
     // (Typing or keys on a Mac with the app in front not known: asked first, never taken as plain.)
     const frontUnknown = !pointed && keyed && os === 'mac' && !!remote.agentFocus && !inFront
+    // (A focus look cut short: what the field is, a terminal say, isn't known either.)
+    const fieldUnknown = !pointed && keyed && os === 'mac' && !!field?.timeout
     seen(app, appName)
     // (An address bar: the field says so, or the keys, or a click, put the focus there.)
     const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
@@ -310,7 +315,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const dropTitle = c.dropName || dropHit
     let neverNames = []
     try { neverNames = c.do === 'open' ? apps.neverNames?.() || [] : [] } catch { /* none */ }
-    return { app, appName, limits: limits(), neverNames, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || inFront || null, frontUnknown, terminal: keyed && isTerminalField(field), title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null, dropAppName: drop?.ax?.appName || null }
+    return { app, appName, limits: limits(), neverNames, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || inFront || null, frontUnknown, fieldUnknown, terminal: keyed && isTerminalField(field), title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null, dropAppName: drop?.ax?.appName || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted),
   // and a drag's drop target.
@@ -637,6 +642,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const cls = judge(c, ctx)
         plan.push({ it, c, cls, holding, typing: c.do === 'type' || !!ctx.pressText })
         after(c, sim, ctx)
+        if (touches(c) && !FREE.has(c.do)) sim.touched = true
         if (ctx.app && appLimit(ctx.app, ctx.limits) && !FREE.has(c.do) && cls.risk !== 'blocked') sim.warned.add(ctx.app)
       }
       if (plan.some((p) => (!FREE.has(p.c.do) || p.holding) && p.cls.risk !== 'blocked')) {
@@ -765,7 +771,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         step.ms = Date.now() - t0
         if (ex.noted && touches(c)) { ex.noted = false; remote.agentCompanion?.(sid, { note: null }) }
         if (ctx.app && appLimit(ctx.app, ctx.limits) && !FREE.has(c.do)) ex.warned.add(ctx.app)
-        if (touches(c)) batch.touched = true
+        if (touches(c)) { batch.touched = true; ex.touchedAt = mono() }
         if (byGrid(parsed.cmd)) batch.usedGrid = true
         ex.ran.push(line)
         if (ex.ran.length > RAN_KEPT) ex.ran.splice(0, ex.ran.length - RAN_KEPT)

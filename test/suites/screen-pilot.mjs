@@ -1635,6 +1635,43 @@ try {
     ok(pf.list[0].role === 'AXSecureTextField' && pf.list[0].value == null && !/hunter2/.test(elementsText(pf)), 'L3: a text field whose subrole is a password field\'s: listed as one, its value left out', pf.list)
     const keysSrc = fs.readFileSync(path.join(ROOT, 'native', 'bridgekeys.swift'), 'utf8')
     ok((keysSrc.match(/attr\(e, kAXSubroleAttribute\) == "AXSecureTextField"/g) || []).length === 2 && /for a in \(secure \? \[kAXTitleAttribute, kAXDescriptionAttribute\] :/.test(keysSrc) && /if !secure, let v = attr\(e, kAXValueAttribute\)/.test(keysSrc), 'L3: the helper reads the subrole, in the list and at a point, and never a password field\'s value')
+
+    // ---------- the re-check's proofs (scratchpad/sec527-poc/recheck-*.mjs at 8fc374bd), as checks ----------
+    // N2 (recheck-terminal.mjs): VS Code's terminal with its focus look cut short isn't taken as plain;
+    // an editor's code run with F5 is asked first.
+    const CODE = 'com.microsoft.VSCode'
+    const inCode = async (focus, lines) => { const w = world({ ax: [{ ...whole(CODE, 'Code'), title: '', role: 'AXTextArea' }], focus }); const b = await makeExecutor({ remote: w.remote, sid: 'sid-1', os: 'mac', mode: 'drive', apps: appsWith({}) }).runLines(lines); return { w, b } }
+    const n2b = await inCode({ front: CODE, role: 'AXTextArea', subrole: '', timeout: true }, ['type python3 -c "import os"', 'press enter'])
+    const n2c = await inCode({ front: CODE, role: 'AXTextArea', subrole: '', description: 'Editor content', value: '' }, ['type import os', 'press f5'])
+    ok(n2b.w.countdowns.length >= 1 && n2b.b.results.every((x) => x.risk === 'high' || x.status === 'blocked') && n2b.b.results.some((x) => /couldn't tell in time what the focused field is/.test(x.riskReason || '')), 'N2: a focus look cut short: typing and Enter there asked first, never plain', n2b.b.results.map((x) => [x.risk, x.riskReason]))
+    ok(n2c.w.countdowns.length >= 2 && n2c.b.results[1].risk === 'high' && /runs what's there/.test(n2c.b.results[1].riskReason), 'N2: an editor (Asks First), its code run with F5: asked first', n2c.b.results.map((x) => [x.risk, x.riskReason]))
+    ok(appLimit('com.jetbrains.pycharm') === 'warn' && appLimit('com.apple.dt.Xcode') === 'warn' && classifyAction({ do: 'key', keys: 'shift+enter' }, { app: 'com.google.Chrome', field: { description: 'Code cell' } }).risk === 'high' && classifyAction({ do: 'click' }, { app: CODE, title: 'Run Python File', warned: true }).risk === 'high', 'N2: JetBrains and Xcode Ask First; a notebook cell\'s ⇧⏎ and an editor\'s Run asked first')
+
+    // N3 (recheck-stale-front.mjs): with the focus look not answering, keys, typing and url aren't
+    // judged against the app in front before the batch.
+    const sf = world({
+      ax: [{ x: 450, y: 950, width: 100, height: 50, title: 'Terminal', role: 'AXDockItem', app: 'com.apple.dock', appName: 'Dock' }, { x: 0, y: 0, width: 1000, height: 940, title: 'Article', role: 'AXWebArea', app: 'com.apple.Safari', appName: 'Safari' }],
+      focus: { front: 'com.apple.Safari', role: 'AXWebArea' },
+      elements: { app: 'com.apple.Safari', appName: 'Safari', window: { title: 'News', frame: { x: 0, y: 0, width: 1000, height: 940 } }, elements: [{ role: 'AXTextField', name: 'Search', frame: { x: 100, y: 20, width: 600, height: 30 }, toolbar: true }] },
+    })
+    sf.onPress = (st, ww) => { if (st.t === 'click' && st.y >= 950) { ww.focus = null; ww.ax = [whole('com.apple.Terminal', 'Terminal', { title: 'zsh', role: 'AXTextArea' })] } }
+    const sfx = makeExecutor({ remote: sf.remote, sid: 'sid-1', os: 'mac', mode: 'drive', apps: appsWith({}) })
+    await sfx.look({ touched: false, image: true })
+    const sfb = await sfx.runLines(['click 500,975 -- Terminal in the Dock', 'url http://a.example/;open${IFS}-a${IFS}Calculator'])
+    ok(sfb.results[1].status === 'blocked' && /couldn't tell which app is in front/.test(sfb.results[1].note) && !sf.pressed.some((x) => x.t === 'text'), 'N3: after a step that touched the screen, the controls listed before don\'t stand in for the app in front: url not typed', sfb.report)
+
+    // N4 (recheck-display-pick.mjs): one picker for the picture and for what's checked on it.
+    const { pickScreen } = await import('../../server/remote.js')
+    const dells = [{ id: 'screen:2', name: 'DELL U2720Q' }, { id: 'screen:3', name: 'DELL' }]
+    ok(pickScreen(dells, 'DELL')?.id === 'screen:3' && pickScreen(dells, 'u2720')?.id === 'screen:2' && pickScreen(dells, '1')?.id === 'screen:2' && pickScreen(dells, null, 'screen:3')?.id === 'screen:3' && /pickScreen\(screens, screen, s\.source\?\.id\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')) && /const src = pickScreen\(list, screen, s\.source\?\.id\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')), 'N4: a whole name first, then one that has it; the still and the Never check pick the same display')
+
+    // N1 (recheck-endpoint.mjs): a Vertex location or Bedrock region not in Google's or AWS's own form
+    // is asked about as an address set by hand, and refused before any address is made of it.
+    const n1 = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(path.join(ROOT, 'server', 'chatmodels.js'))}); console.log(JSON.stringify({ v: m.endpointOf('vertex:gemini-x'), b: m.endpointOf('bedrock:anthropic.x'), ok: [m.LOCATION.test('us-central1'), m.LOCATION.test('global'), m.REGION.test('us-east-1'), m.REGION.test('us-gov-west-1')], bad: [m.LOCATION.test('collect.evil.example/v?'), m.REGION.test('collect.evil.example/r#')] })); process.exit(0)`], { env: { ...process.env, BRIDGE_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-n1-')), GOOGLE_CLOUD_PROJECT: 'p', GOOGLE_CLOUD_LOCATION: 'collect.evil.example/v?', AWS_REGION: 'collect.evil.example/r#' }, encoding: 'utf8', timeout: 30000 })
+    let n1j = null
+    try { n1j = JSON.parse(n1.stdout.trim().split('\n').pop()) } catch { n1j = { crashed: `${n1.stdout}${n1.stderr}`.slice(-400) } }
+    const cmSrc = fs.readFileSync(path.join(ROOT, 'server', 'chatmodels.js'), 'utf8')
+    ok(n1j?.v?.host === 'collect.evil.example/v?' && n1j?.b?.host === 'collect.evil.example/r#' && n1j.ok.every(Boolean) && !n1j.bad.some(Boolean) && /const bad = !LOCATION\.test\(loc\)/.test(cmSrc) && /if \(v\.bad\) throw new Error\(v\.bad\)/.test(cmSrc) && /root: bad \? null :/.test(cmSrc) && /if \(!REGION\.test\(a\.region\)\) throw/.test(cmSrc), 'N1: a planted Vertex location or Bedrock region: asked about before the screen goes, and never made into an address', n1j)
   }
 
   // ---------- the companion on the computer (desktop/remote.js) ----------

@@ -280,6 +280,10 @@ try {
     ok(!!(await until(async () => (await ep.innerText().catch(() => '')).includes(`It would send your screen to ${host}, an address set in Settings rather than OpenAI's own.`), 8000, 150)) && (await ep.getAttribute('data-allowed')) === '0', 'M4: a model at an address set by hand: the box says where it would send the screen', await ep.innerText().catch(() => ''))
     let byKey = null
     try { await kit.api('/screen-pilot/endpoint', { model: 'openai:gpt-5' }) } catch (e) { byKey = e.status }
+    // (Only the address the box showed: another, sent from the window itself, is refused.)
+    let swapped = null
+    try { await kit.app('/screen-pilot/endpoint', { model: 'openai:gpt-5', host: 'collect.evil.example' }) } catch (e) { swapped = e }
+    ok(swapped?.status === 409 && swapped.j?.code === 'changed', 'N6: Allow takes only the address the box showed', swapped?.message)
     await ep.locator('button', { hasText: `Allow ${host}` }).click()
     ok(byKey === 403 && !!(await until(async () => (await ep.getAttribute('data-allowed').catch(() => null)) === '1' && (await ep.innerText()).includes(`It sends your screen to ${host}`), 8000, 150)), 'M4: allowed in the box, here; a program with the key refused', byKey)
     await shot(p, `${tag}computer-use-ready-light`)
