@@ -27,7 +27,7 @@ const save = (d) => { memo = d; ensureDir(DATA); writeFileAtomic(FILE, JSON.stri
 // and filters, or not at all, saying why). net: a fetch, over https, ssh or from a folder here.
 const git = async (cwd, args, input = '', { net = false } = {}) => {
   const r = await gitSafe(cwd, args, { input, net, timeout: 60000 })
-  return { ok: r.ok, out: r.ok ? r.out : r.err, refused: r.refused }
+  return { ok: r.ok, out: r.ok ? r.out : r.err, refused: r.refused, skipped: r.skipped }
 }
 const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9._-]+/g, '-').replace(/[-.]{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 40) || 'agent'
 // Repos are in your folders, which macOS can hold a look into until you answer its permission
@@ -43,10 +43,11 @@ const fresh = new Set()
 export const takeFresh = (folder) => fresh.delete(folder)
 
 // The repo a folder is in: the top of its checkout, the main checkout (every worktree shares it),
-// and the branch it's on. null outside git.
+// and the branch it's on. null outside git; { elsewhere } when its settings keep its files in
+// another folder (core.worktree, never followed: that could be any folder of yours).
 async function repoOf(dir) {
   const r = await git(dir, ['rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir'])
-  if (!r.ok) return null
+  if (!r.ok) return r.skipped ? { elsewhere: r.out } : null
   const [top, common] = r.out.trim().split('\n').map((p) => path.resolve(p))
   const branch = (await git(dir, ['symbolic-ref', '--short', '-q', 'HEAD'])).out.trim() || null
   return { top, main: path.basename(common) === '.git' ? path.dirname(common) : common, branch }
@@ -66,7 +67,7 @@ async function freeBranch(cwd, want) {
 // branches, what you chose there last time, and the branch name a launch would use.
 export async function info(dir, { branch, label } = {}) {
   const repo = await repoOf(dir)
-  if (!repo) return { repo: null }
+  if (!repo || repo.elsewhere) return { repo: null }
   const prefs = load().repos[repo.main] || {}
   const heads = await git(repo.top, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads'])
   const branches = heads.ok ? heads.out.split('\n').filter(Boolean).slice(0, 100) : []
@@ -80,7 +81,7 @@ export async function info(dir, { branch, label } = {}) {
 // The dialog's choices for this repo, for next time.
 export async function remember(dir, { own, setup }) {
   const repo = await repoOf(dir)
-  if (!repo) return
+  if (!repo || repo.elsewhere) return
   const d = load()
   d.repos[repo.main] = { ...d.repos[repo.main], own: !!own, ...(setup != null ? { setup: String(setup).trim().slice(0, 500) } : {}) }
   save(d)
@@ -123,6 +124,7 @@ async function placeFor(repo, name) {
 // remote's (an issue's, from origin/main) doesn't take that as where it pushes to.
 export async function create(dir, { branch, base, label, noTrack = false } = {}) {
   const repo = await repoOf(dir)
+  if (repo?.elsewhere) throw new Error(repo.elsewhere)
   if (!repo) throw new Error("Own branch needs a folder in a git repository")
   const want = wantOf(branch, label)
   const name = await freeBranch(repo.top, want)
@@ -211,6 +213,7 @@ export async function restore(cwd) {
 // Returns { cwd, folder, branch, setup }.
 export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
   const repo = await repoOf(dir)
+  if (repo?.elsewhere) throw new Error(repo.elsewhere)
   if (!repo) throw new Error("That folder isn't in a git repository")
   if (!(await git(repo.top, ['check-ref-format', '--branch', String(branch || '')])).ok || String(branch).startsWith('-')) throw new Error(`"${branch}" can't be a branch name`)
   const d = load()

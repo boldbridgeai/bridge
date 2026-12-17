@@ -359,8 +359,9 @@ export async function gitDiff(root, rel) {
 // ---------- Acting on changes (the Changes tab) ----------
 async function repoOf(root, rel) {
   const { realRoot } = await safePath(root, '')
-  const top = (await gitOut(realRoot, ['rev-parse', '--show-toplevel']))?.trim()
-  if (!top) throw new Error("This folder isn't a git repository")
+  const t = await git(realRoot, ['rev-parse', '--show-toplevel'], { timeout: 10000 })
+  if (!t.ok) throw new Error(t.skipped ? SKIPPED[t.skipped] : "This folder isn't a git repository")
+  const top = t.out.trim()
   // A path that no longer exists (deleted) can't go through realpath; check it lexically.
   const abs = path.resolve(realRoot, String(rel || '').replace(/^\/+/, ''))
   if (rel && abs !== realRoot && !abs.startsWith(realRoot + path.sep)) throw new Error('Outside the agent folder')

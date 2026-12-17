@@ -55,7 +55,7 @@ const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout:
 // branch of its own, since its base).
 export async function gitState(cwd, since) {
   if (!cwd || !(await gitReady())) return null
-  if (!(await git(cwd, ['rev-parse', '--show-toplevel']))) return null
+  if (!(await git(cwd, ['rev-parse', '--git-dir']))) return null
   const tree = worktrees.describe(cwd)
   const files = await withFiles(cwd, async (run) => {
     const out = async (args) => { const r = await run(args, { timeout: 5000 }); return r.ok ? r.out : null }
