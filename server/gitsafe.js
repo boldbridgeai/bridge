@@ -110,7 +110,7 @@ const run = async (args, { env, timeout = 60000, input = '', bytes = false, jail
     file = SANDBOX
     cwd = jail.cwd || here() // (started in a folder of Bridge AI's own it may read: -C says where git works)
     if (jail.tmp) env = { ...env, TMPDIR: jail.tmp }
-    const dirs = jail.net ? (await yourFiles(env)).net.pathDirs : []
+    const dirs = jail.net ? (await yourFiles(env).catch(() => null))?.net.pathDirs || [] : []
     if (dirs.length) env = { ...env, PATH: [...String(env.PATH || '').split(path.delimiter), ...dirs].filter(Boolean).join(path.delimiter) }
   }
   return new Promise((resolve) => {
@@ -197,7 +197,9 @@ function gitPrograms(PATH) {
   if (execPath) { exec.push(stable(execPath), stable(realOf(path.join(execPath, 'git')))); read.push(stable(path.resolve(execPath, '..', '..'))) }
   for (const p of programOf('git-lfs', PATH)) exec.push(stable(p))
   const r = { at: Date.now(), bin, exec: exec.filter(Boolean), read: read.filter(Boolean) }
-  programs.set(PATH, r)
+  // (Kept for a minute only when git answered: a slow answer is asked for again next time, never
+  // a minute of git without its own programs.)
+  if (execPath) programs.set(PATH, r)
   return r
 }
 // What a file of yours says, when it's a file of a sensible size (followed through a link: these are
@@ -297,7 +299,10 @@ async function yourFiles(env) {
     entries.push({ file, key: n < 0 ? kv : kv.slice(0, n), value: n < 0 ? '' : kv.slice(n + 1), rel: (p) => path.resolve(file ? path.dirname(file) : home, tilde(p, home)) })
   }
   const all = await ask(['config', '--list', '--show-origin', '--show-scope', '-z'])
-  const parts = all.ok ? all.out.split('\0') : []
+  // (Not read: git isn't run, saying why, rather than in a sandbox that leaves your settings out.
+  // Nothing's kept, so the next run asks again.)
+  if (!all.ok) throw new Error(`Bridge AI couldn't read your own git settings: ${all.timedOut ? 'git took too long' : String(all.err || '').trim().split('\n')[0] || 'git said nothing'}`)
+  const parts = all.out.split('\0')
   for (let i = 0; i + 2 < parts.length; i += 3) if (!/^(?:local|worktree|command)$/.test(parts[i])) add(parts[i + 1], parts[i + 2])
   // (A file an includeIf brings in for other folders, never this one: read too, and what it says,
   // kept with its condition, for files() (whose git folder is Bridge AI's copy, which git can't
