@@ -9,6 +9,7 @@
 //   Codex         the same server in its config for that session only (-c mcp_servers.bridge_screen…),
 //                 on macOS and Linux: Windows' command line, through PowerShell, takes the quotes out
 //                 of the TOML those values are written in.
+//   Antigravity   the same server for that session only (--settings=<file>, never saved to settings.json).
 // Only while Remote Screen and Preview is on here (they're part of it; an agent started
 // before it was turned on is started again to have them: the @ menu offers it), never to a bot's
 // runs (access read, change or owner: they're given only what a bot may have), a plain shell, a
@@ -31,7 +32,7 @@ export const DIR = dataFile('screen-use')
 export const SCRIPT = path.join(ROOT, 'server', 'screenmcp.js')
 const BOT_RUNS = new Set(['read', 'change', 'owner'])
 // The agents that take an MCP server for one session from Bridge AI.
-const KINDS = { claude: true, codex: !IS_WIN }
+const KINDS = { claude: true, codex: !IS_WIN, agy: true }
 
 let token = () => null // Bridge AI's key (apitoken.js)
 let reach = () => null // where Bridge AI is: http://127.0.0.1:<port>
@@ -106,6 +107,7 @@ export function flags({ kind, access = null, paneId } = {}) {
   if (!paneId || !canHave(kind, access) || !on() || !token() || !reach()) return []
   try { write(paneId) } catch (e) { console.log(`Screen tools for ${paneId}: ${e.message}`); return [] }
   if (kind === 'claude') return [`--mcp-config=${configFile(paneId)}`, `--allowedTools=mcp__${SERVER}`]
+  if (kind === 'agy') return [`--settings=${configFile(paneId)}`]
   const s = server(paneId)
   return [
     '-c', `mcp_servers.${SERVER}.command=${toml(s.command)}`,

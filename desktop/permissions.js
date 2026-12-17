@@ -57,8 +57,11 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
     const s = systemPreferences.getMediaAccessStatus('microphone')
     return s === 'granted' ? 'ok' : s === 'not-determined' ? 'ask' : s === 'restricted' ? 'restricted' : 'denied'
   }
+  // (Bridge AI Screen's Accessibility can be looked at and asked for whenever something asks, as
+  // Computer Use's first-run list does, though Settings lists it only once something here uses it.)
+  const askable = (kind) => kinds().includes(kind) || (MAC && !!helper && kind === 'accessibility')
   function status(kind) {
-    if (!kinds().includes(kind)) return null
+    if (!askable(kind)) return null
     if (kind === 'microphone') return media()
     if (kind === 'screen') return said().then((s) => (s.screen ? 'ok' : askedScreen ? 'denied' : 'ask'))
     if (kind === 'accessibility') return said().then((s) => (s.accessibility ? 'ok' : askedAx ? 'denied' : 'ask'))
@@ -130,7 +133,7 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
     return ask(kind)
   }
   const all = async () => Object.fromEntries(await Promise.all(kinds().map(async (k) => [k, await status(k)])))
-  return { kinds, status, ask, reset, open, all, canReset: (kind) => MAC && !!idFor(kind) && !!TCC[kind] }
+  return { kinds, askable, status, ask, reset, open, all, canReset: (kind) => MAC && !!idFor(kind) && !!TCC[kind] }
 }
 
 // Bridge AI Screen's: what it asks for and holds, on a Mac.

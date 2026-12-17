@@ -12,7 +12,17 @@
 //                                itself, which agents run as, never records the screen. Elsewhere,
 //                                desktopCapturer's sources, as before.
 //   sessions                     the badge: a small window over everything, while anyone sees this
-//                                screen, saying who, with Stop (?remote=badge)
+//                                screen, saying who, with Stop (?remote=badge); for an agent, what
+//                                it's doing, its words, and Cancel during a countdown
+//   companion                    an agent at this screen (@screen, Screen Pilot): a click-through
+//                                window over each display (?remote=companion) with a tile where its
+//                                pointer is, its state and words, the drawings it made for you and a
+//                                countdown before a step you can cancel. The companion's windows and
+//                                the badge are left out of every picture of the screen (bridgecapture
+//                                --exclude, and "exclude" to a stream already going), so an agent
+//                                never sees them; the badge's place is told to the server, where an
+//                                agent's click is refused. While an agent has the screen, the Stop key
+//                                (STOP_KEY) ends it from any app.
 //   page-start/-input/-stop      a project's app for a phone, drawn in a window off screen, its pictures
 //                                sent to the server; taps and typing go to that page only (no
 //                                permission: it's this app's own window, not the computer)
@@ -37,6 +47,12 @@ const OWN_TITLES = /^Bridge AI (screen sharing|is being viewed)$/
 // A lock or unlock heard from the system: what it says when asked is taken over it only this long
 // after (it may not have caught up yet).
 const LOCK_HEARD_MS = 5000
+// Every agent's use of this screen ends with this, from any app, while one has it.
+const STOP_KEY = 'Control+Alt+Command+.'
+// An agent that finished: its companion says Done this long before it goes.
+const DONE_LINGER_MS = 2600
+// A window's id as macOS's window server has it (getMediaSourceId: "window:<id>:0").
+const windowId = (w) => { try { const m = /^window:(\d+):/.exec(w.getMediaSourceId()); return m ? Number(m[1]) : null } catch { return null } }
 
 // A window for a picture w x h, with chrome (the toolbar, a frame) around it, as big as fits in
 // most of area (a display's work area, { x, y, width, height }), its shape kept, centred there.
@@ -83,7 +99,9 @@ function displayFor(screens, displays, primary) {
 // views this screen, so the capture page takes it (main.js: macOS's picker for Watch a screen isn't
 // used after that, until the app restarts). powerMonitor: Electron's, for whether the screen is
 // locked (none in tests: then it isn't known, as on Linux).
-function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {}, onControlAnswer = () => {} }) {
+// appWindows(): the app's own windows on screen (the companion draws nothing over them); notify(title,
+// body): a notification of the system's (the Stop key's request failing).
+function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, session, nativeTheme, URL_BASE, preload, fetch, platform = process.platform, keyFor, sizes = null, restart = () => {}, allowScreen = () => {}, power = null, wake = () => {}, taken = () => {}, powerMonitor = null, listMs = LIST_MS, helper = null, ipc = null, mayStream = () => false, controlKept = null, onControlAsk = () => {}, onControlAnswer = () => {}, globalShortcut = null, lingerMs = DONE_LINGER_MS, appWindows = () => [], notify = () => {} }) {
   const MAC = platform === 'darwin'
   // A Mac's screen, through Bridge AI Screen (screenhelper.js): never Chromium's capture in this app.
   const H = MAC && helper ? helper : null
@@ -244,8 +262,9 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       const { d = null, name = '' } = shown.get(x) || {}
       return { id: x.id, name: name || 'Screen', kind: 'screen', w: Math.round(Number(x.w)) || 0, h: Math.round(Number(x.h)) || 0, primary: d ? d.id === primary.id : !!x.primary, scale: d ? d.scaleFactor : Number(x.scale) || null, bounds: d ? { ...d.bounds } : x.bounds || null }
     })
-    for (const x of windows) out.push({ id: x.id, name: String(x.name || x.app || 'Window').slice(0, 80), kind: 'window', w: 0, h: 0, primary: false, scale: null, bounds: null })
-    return { sources: out.slice(0, 40), permission: 'ok', ...(screens.length ? {} : { none: 'none', ...(problem ? { problem: problem.slice(0, 200) } : {}) }), ...lockOf }
+    // (Whose each window is and where, for Computer Use's apps set to Never: server/remote.js agentWindows.)
+    for (const x of windows) out.push({ id: x.id, name: String(x.name || x.app || 'Window').slice(0, 80), kind: 'window', w: 0, h: 0, primary: false, scale: null, bounds: null, app: String(x.app || '').slice(0, 80), bundle: String(x.bundle || '').slice(0, 120), frame: { x: Number(x.x) || 0, y: Number(x.y) || 0, width: Number(x.w) || 0, height: Number(x.h) || 0 } })
+    return { sources: out.slice(0, 80), permission: 'ok', ...(screens.length ? {} : { none: 'none', ...(problem ? { problem: problem.slice(0, 200) } : {}) }), ...lockOf }
   }
   // A small still of each screen, for the viewer's Which screen? (asked only during a session, once
   // the guardrails let it in: server/remote.js): JPEG, inside 320 x 320, its shape kept.
@@ -294,16 +313,44 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const n = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d))
     const codec = o.codec === 'jpeg' ? 'jpeg' : 'h264'
     const sid = `s${Math.random().toString(36).slice(2, 10)}`
-    const child = H.spawn('bridgecapture', ['stream', id, String(n(o.w, 16, 7680, 1920)), String(n(o.h, 16, 4320, 1200)), String(n(o.fps, 1, 60, 30)), String(n(o.quality, 10, 100, 75)), codec])
-    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false }
+    const out = leftOut()
+    const child = H.spawn('bridgecapture', ['stream', id, String(n(o.w, 16, 7680, 1920)), String(n(o.h, 16, 4320, 1200)), String(n(o.fps, 1, 60, 30)), String(n(o.quality, 10, 100, 75)), codec, ...(out.length ? ['--exclude', out.join(',')] : [])])
+    // (A whole display's stream, whose pictures could show the companion and badge: its pictures go
+    // to the page only once the helper has said it left them out, or the server knows it couldn't.
+    // One window's stream shows that window alone.)
+    // (epoch: the helper's filter the pictures arriving now were taken with, as it says before each
+    // one's first; okFrom: the first that leaves out all it was asked to. A picture from before it is
+    // never sent, a held one included.)
+    const display = id.startsWith('screen:')
+    const st = { child, wc, inflight: 0, latest: null, skipping: false, ended: false, out: out.join(','), display, cleared: !display || !out.length, failed: false, epoch: 1, okFrom: 0 }
     streams.set(sid, st)
     const send = (m) => { st.inflight++; try { wc.send('bridge:remote-frame', { sid, ...m }) } catch { stop(sid) } }
     const askKey = () => { try { child.stdin.write('key\n') } catch { /* gone */ } }
+    // (After the filter changed: a key frame asked for again and again until one taken with the new
+    // filter comes, rather than waiting for the encoder's own, up to 4 s away.)
+    const wantKey = () => {
+      if (st.keyTimer) return
+      askKey()
+      st.keyTimer = setInterval(() => { if (st.ended || !st.skipping) { clearInterval(st.keyTimer); st.keyTimer = null } else askKey() }, 250)
+      st.keyTimer.unref?.()
+    }
+    st.flush = () => {
+      if (st.config) { const f = st.config; st.config = null; send(f) }
+      // (A JPEG picture from before the filter is just dropped: each one stands alone, so there's no
+      // key frame to wait for, and nothing is asked again.)
+      if (st.held) { const f = st.held; st.held = null; if (f.epoch >= st.okFrom) { if (st.inflight < 2) send(f); else st.latest = f } }
+      if (st.skipping) wantKey()
+    }
+    const stale = (e) => st.cleared && e < st.okFrom
+    if (!st.cleared) holdFor(st)
     const gone = () => end(null)
     const end = (why) => {
       if (st.ended) return
       st.ended = true
+      clearTimeout(st.waitTimer)
+      clearInterval(st.keyTimer)
       streams.delete(sid)
+      if (st.failed) sayOverlay()
       try { wc.removeListener?.('destroyed', gone); wc.removeListener?.('did-navigate', gone) } catch { /* gone */ }
       try { child.kill('SIGTERM') } catch { /* gone */ }
       try { if (!wc.isDestroyed()) wc.send('bridge:remote-frame-end', { sid, why: why || null }) } catch { /* gone */ }
@@ -313,14 +360,20 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       if (st.latest && st.inflight < 2) { const f = st.latest; st.latest = null; send(f) }
     }
     const take = (kind, b) => {
-      if (kind === 1 && b.length >= 8) {
+      if (kind === 4 && b.length >= 4) st.epoch = b.readUInt32BE(0)
+      else if (kind === 1 && b.length >= 8) {
         const f = { kind: 'jpeg', w: b.readUInt32BE(0), h: b.readUInt32BE(4), data: Buffer.from(b.subarray(8)) }
-        if (st.inflight < 2) send(f); else st.latest = f
+        Object.defineProperty(f, 'epoch', { value: st.epoch })
+        if (!st.cleared) st.held = f
+        else if (stale(st.epoch)) return
+        else if (st.inflight < 2) send(f); else st.latest = f
       } else if (kind === 2 && b.length >= 9) {
         const len = b[8]
-        send({ kind: 'config', w: b.readUInt32BE(0), h: b.readUInt32BE(4), codec: b.subarray(9, 9 + len).toString('latin1'), description: Buffer.from(b.subarray(9 + len)) })
+        const f = { kind: 'config', w: b.readUInt32BE(0), h: b.readUInt32BE(4), codec: b.subarray(9, 9 + len).toString('latin1'), description: Buffer.from(b.subarray(9 + len)) }
+        if (!st.cleared) st.config = f; else send(f)
       } else if (kind === 3 && b.length >= 9) {
         const key = b[0] === 1
+        if (!st.cleared || stale(st.epoch)) { st.skipping = true; if (st.cleared) wantKey(); return }
         if (st.skipping && !key) return
         if (!key && st.inflight > MAX_WAITING) { st.skipping = true; askKey(); return }
         st.skipping = false
@@ -350,6 +403,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
           said = said.slice(i + 1)
           let j = null
           try { j = JSON.parse(line) } catch { continue }
+          // (What it left out, and found: one not found yet, told again a moment later.)
+          if (Array.isArray(j.matched)) heardMatched(st, j)
           if (j.ready) { clearTimeout(t); answer({ sid, w: Number(j.w) || 0, h: Number(j.h) || 0, codec: j.codec === 'h264' ? 'h264' : 'jpeg' }) } else if (j.error) {
             if (j.error === 'not-allowed') helperScreen = false
             clearTimeout(t)
@@ -439,11 +494,16 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     displayAwake()
   }
   // While anyone sees this screen, or asks to (Ask Here First, answered on it).
+  // While an agent has this screen the badge stays where it is (it can't be dragged over what the
+  // agent clicks, nor away from where the server refuses clicks).
+  const pin = () => { try { badge?.setMovable?.(!agentLive) } catch { /* gone */ } }
+  let agentLive = false
   function sessions(list, asks) {
     viewing(Array.isArray(list) && list.length > 0)
+    agentLive = Array.isArray(list) && list.some((x) => x?.kind === 'agent')
     const any = (Array.isArray(list) && list.length > 0) || (Array.isArray(asks) && asks.length > 0)
     if (!any) { if (badge && !badge.isDestroyed()) badge.destroy(); badge = null; return }
-    if (badge && !badge.isDestroyed()) { if (asks?.length) badge.showInactive?.(); return }
+    if (badge && !badge.isDestroyed()) { pin(); if (asks?.length) badge.showInactive?.(); return }
     const wa = screen.getPrimaryDisplay().workArea
     const W = 520
     badge = new BrowserWindow({
@@ -453,12 +513,188 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1e25' : '#ffffff',
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
-    badge.setAlwaysOnTop(true, 'screen-saver')
+    // (Above the companion, always: nothing an agent draws covers it.)
+    badge.setAlwaysOnTop(true, 'screen-saver', 1)
     try { badge.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
+    // (Out of every picture of the screen: Windows' capture too.)
+    try { badge.setContentProtection(true) } catch { /* not here */ }
     badge.on('page-title-updated', (e) => e.preventDefault())
-    badge.on('closed', () => { badge = null })
-    badge.once('ready-to-show', () => badge?.showInactive())
+    badge.on('closed', () => { badge = null; badgePlace(null); excludeNow() })
+    badge.on('moved', () => badgePlace(badge))
+    badge.once('ready-to-show', () => { badge?.showInactive(); pin(); badgePlace(badge); excludeNow(true) })
     badge.loadURL(`${URL_BASE}/?remote=badge`).catch(() => {})
+  }
+  // Where it is, for the server: an agent's click there is refused (the badge isn't in its screenshot).
+  let badgeSaid = false
+  function badgePlace(w) {
+    const at = w && !w.isDestroyed() ? w.getBounds() : null
+    // (Gone: said only when its place was.)
+    if (!at && !badgeSaid) return
+    badgeSaid = !!at
+    try { Promise.resolve(fetch(`${URL_BASE}/api/remote/badge-at`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ at }) })).catch(() => {}) } catch { /* said next time */ }
+  }
+
+  // ---------- the companion ----------
+  // One window over each display while an agent has this screen: see-through, never focused, every
+  // click going through it. What it draws comes from the server's companion list, sent to each page
+  // with that display's place (bridge:companion).
+  const companions = new Map() // display id -> BrowserWindow
+  let companionList = []
+  let lingerTimer = null
+  let stopKey = false
+  const companionPage = () => `${URL_BASE}/?remote=companion`
+  // Where the companion draws nothing: the badge and the app's own windows (the Pilot box, its
+  // Approve), so nothing an agent draws covers what you read there.
+  function avoidRects() {
+    const list = []
+    for (const w of [badge, ...(() => { try { return appWindows() || [] } catch { return [] } })()]) {
+      try { if (w && !w.isDestroyed() && (w.isVisible?.() ?? true)) list.push(w.getBounds()) } catch { /* gone */ }
+    }
+    return list.slice(0, 20)
+  }
+  function tellCompanions() {
+    for (const [id, w] of companions) {
+      if (w.isDestroyed()) continue
+      const d = screen.getAllDisplays().find((x) => String(x.id) === id)
+      try { w.webContents.send('bridge:companion', { list: companionList, display: d ? d.bounds : null, avoid: avoidRects() }) } catch { /* loading */ }
+    }
+  }
+  function companionWindow(d) {
+    const b = d.bounds
+    const w = new BrowserWindow({
+      x: b.x, y: b.y, width: b.width, height: b.height, frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, title: 'Bridge AI companion', backgroundColor: '#00000000', enableLargerThanScreen: true,
+      ...(MAC ? { type: 'panel' } : {}),
+      webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
+    })
+    // (Over other apps, below the badge.)
+    w.setAlwaysOnTop(true, 'pop-up-menu')
+    try { w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
+    w.setIgnoreMouseEvents(true)
+    try { w.setContentProtection(true) } catch { /* not here */ }
+    w.on('page-title-updated', (e) => e.preventDefault())
+    w.on('closed', () => { if (companions.get(String(d.id)) === w) companions.delete(String(d.id)); excludeNow() })
+    w.webContents.on('did-finish-load', () => tellCompanions())
+    w.once('ready-to-show', () => { excludeNow(true); w.showInactive(); excludeNow(true) })
+    w.loadURL(companionPage()).catch(() => {})
+    return w
+  }
+  function companion(list) {
+    const live = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string')
+    const was = companionList
+    clearTimeout(lingerTimer)
+    // (One that finished says Done, or why it stopped (Bridge AI's note), a moment before it goes.)
+    const done = was.filter((x) => (x.state === 'done' || x.note) && !x.leaving && !live.some((y) => y.id === x.id)).map((x) => ({ ...x, countdown: null, leaving: true }))
+    companionList = [...live, ...done]
+    if (done.length) { lingerTimer = setTimeout(() => companion(live), lingerMs); lingerTimer.unref?.() }
+    setStopKey(live.length > 0)
+    keepUpShown(live.length > 0)
+    // (Only where its window can be left out of the screen's pictures, a Mac's: on Windows and Linux
+    // nothing is drawn over the screen, and the Pilot box, the phone and the cards show each step.)
+    if (!companionList.length || !MAC) {
+      for (const w of companions.values()) if (!w.isDestroyed()) w.destroy()
+      companions.clear()
+      excludeNow()
+      return
+    }
+    const ds = screen.getAllDisplays()
+    let made = false
+    for (const d of ds) if (!companions.has(String(d.id)) || companions.get(String(d.id)).isDestroyed()) { companions.set(String(d.id), companionWindow(d)); made = true }
+    // (Left out of the stream as they're made, before anything shows in them; again once shown.)
+    if (made) excludeNow()
+    for (const [id, w] of companions) {
+      const d = ds.find((x) => String(x.id) === id)
+      if (!d) { if (!w.isDestroyed()) w.destroy(); companions.delete(id) } else if (!w.isDestroyed()) { const b = w.getBounds(); if (b.x !== d.bounds.x || b.y !== d.bounds.y || b.width !== d.bounds.width || b.height !== d.bounds.height) w.setBounds(d.bounds) }
+    }
+    tellCompanions()
+  }
+  // The windows left out of every picture of the screen: the companion's and the badge.
+  function leftOut() { return [...companions.values(), badge].filter((w) => w && !w.isDestroyed()).map(windowId).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b) }
+  // Told to every stream going, each time (shown since, or not found by the helper yet: again). A
+  // display's stream asked to leave out one it wasn't: its pictures wait until the helper says.
+  function excludeNow(again = false) {
+    const ids = leftOut().join(',')
+    for (const st of streams.values()) {
+      if (st.out === ids && !again) continue
+      const added = ids.split(',').filter(Boolean).some((x) => !String(st.out || '').split(',').includes(x))
+      st.out = ids
+      st.tries = 0
+      if (added && st.display && !st.failed) { st.cleared = false; holdFor(st) }
+      try { st.child.stdin.write(`exclude ${ids}\n`) } catch { /* gone */ }
+    }
+  }
+  // A stream said what it found of what it was asked to leave out: one it didn't find yet (the
+  // window not on the system's list yet) is asked for again, a few times, a moment apart.
+  // Still not found after those (or nothing said within 2 s): the server is told, and shows agents no
+  // picture of the screen until it is (never a picture they could read the badge or the drawings
+  // in); found, told so. The server hears it on every report, as the app starts and whenever it
+  // asks (overlay?), so it can't stick either way; one window's stream doesn't count.
+  const overlayNow = () => ![...streams.values()].some((st) => st.display && !st.ended && st.failed)
+  const sayOverlay = () => post('/api/remote/overlay-hidden', { ok: overlayNow() }).catch(() => {})
+  function holdFor(st) {
+    clearTimeout(st.waitTimer)
+    st.waitTimer = setTimeout(() => { if (!st.ended && !st.cleared) failed(st) }, 2000)
+    st.waitTimer.unref?.()
+  }
+  // (Pictures again only once the server knows: it shows agents none from then.)
+  function failed(st) {
+    st.failed = true
+    clearTimeout(st.waitTimer)
+    Promise.resolve(sayOverlay()).finally(() => { if (!st.ended && !st.cleared) { st.okFrom = 0; st.cleared = true; st.flush?.() } })
+  }
+  function heardMatched(st, j) {
+    if (!st.display) return
+    const want = String(st.out || '').split(',').filter(Boolean).map(Number)
+    const found = new Set(j.matched.map(Number))
+    st.matched = [...found]
+    if (!want.length || want.every((x) => found.has(x))) {
+      st.tries = 0
+      st.failed = false
+      clearTimeout(st.waitTimer)
+      // (The helper's filter from then on leaves them out: pictures from before it never go.)
+      st.okFrom = Number.isInteger(j.epoch) ? j.epoch : st.epoch
+      sayOverlay()
+      if (!st.cleared) { st.cleared = true; st.flush?.() }
+      return
+    }
+    if (st.ended) return
+    if ((st.tries || 0) >= 4) { failed(st); return }
+    st.tries = (st.tries || 0) + 1
+    holdFor(st)
+    setTimeout(() => { if (!st.ended) { try { st.child.stdin.write(`exclude ${st.out}\n`) } catch { /* gone */ } } }, 250).unref?.()
+  }
+  // An app window shown, moved or sized while an agent has the screen: the companion keeps clear of
+  // where it is now.
+  function windowsChanged() { if (companions.size) tellCompanions() }
+  // While an agent has the screen, the badge and the companion stay shown (hidden, by ⌘H or anything
+  // else: shown again).
+  let keepShown = null
+  function keepUpShown(on) {
+    if (!on) { clearInterval(keepShown); keepShown = null; return }
+    if (keepShown) return
+    keepShown = setInterval(() => {
+      for (const w of [badge, ...companions.values()]) { try { if (w && !w.isDestroyed() && w.isVisible?.() === false) w.showInactive() } catch { /* gone */ } }
+    }, 1000)
+    keepShown.unref?.()
+  }
+  // The Stop key: while an agent has this screen only.
+  // (Whether it took is told to the server, so Screen Pilot and Settings say Esc twice alone when
+  // another app holds it; a stop that doesn't reach the server is tried again, then said.)
+  function post(pathname, body) { try { return Promise.resolve(fetch(`${URL_BASE}${pathname}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })) } catch (e) { return Promise.reject(e) } }
+  async function stopNow() {
+    for (let i = 0; i < 2; i++) {
+      try { const r = await post('/api/remote/stop-agents', {}); if (!r || r.status < 400) return } catch { /* again */ }
+    }
+    try { notify('Bridge AI couldn\'t stop the agent', 'Press Esc twice, or Stop on the bar at the top of the screen.') } catch { /* none */ }
+  }
+  function setStopKey(on) {
+    if (!globalShortcut || on === stopKey) return
+    stopKey = on
+    let ok = null
+    try {
+      if (on) { ok = !!globalShortcut.register(STOP_KEY, () => { stopNow() }); if (!ok) stopKey = false } else globalShortcut.unregister(STOP_KEY)
+    } catch { stopKey = false; ok = false }
+    if (on) post('/api/remote/stop-key', { ok }).catch(() => {})
   }
 
   // ---------- a project's app, drawn off screen ----------
@@ -587,6 +823,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'allow-screen') { if (MAC) allowScreen() }
     else if (ev.t === 'capture-idle') captureIdle()
     else if (ev.t === 'sessions') sessions(ev.list, ev.asks)
+    else if (ev.t === 'companion') companion(ev.list)
     // (The server saying it's off turns it off here, nothing kept: never an answer to the app's question.)
     else if (ev.t === 'control') { serverWord = !!ev.on; if (!ev.on) { control = false; if (controlKept && controlKept.get() === true) keep(false) } else if (!controlKept) control = true; else if (controlKept.get() === undefined) onControlAsk() }
     // A phone's answer to the app's question, passed on by the server (main.js takes it only from a
@@ -598,8 +835,11 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     else if (ev.t === 'page-go') pageGo(ev)
     else if (ev.t === 'page-stop') pageStop(ev)
     else if (ev.t === 'lock?') { const n = lock.n; lookAgain(); if (lock.n === n) tellLock() }
+    else if (ev.t === 'overlay?') sayOverlay()
   }
-  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size }
+  // (As the app starts: whether what it shows over the screen is left out of its pictures, said.)
+  sayOverlay()
+  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values(), ...companions.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size, leftOut, companions: () => [...companions.values()], windowsChanged, STOP_KEY }
 }
 
-module.exports = { create, fitWindow, displayFor }
+module.exports = { create, fitWindow, displayFor, STOP_KEY }

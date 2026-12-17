@@ -220,6 +220,8 @@ import * as manual from './manual.js'
 import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
+import { makeScreenPilot } from './screenpilot.js'
+import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 
 ownDataFolder()
@@ -237,6 +239,12 @@ if (appKeys().listen) Object.assign(cfg, appKeys().listen)
 // remoteTrialKept): this screen seen, and controlled once that's allowed too, from your other
 // devices, and an agent's Preview served to them (remote.js, devpreview.js, screentools.js).
 const remoteOn = () => cfg.remoteScreen?.on === true
+// Computer Use on this computer itself (computerUse.here): set the first time a person opens it in
+// Bridge AI's own window here (the box, its key, ⌘K, the @screen row: /api/screen-pilot/here), never at
+// install. It needs no Remote Screen and Preview (remote.js agentNeeds); agents started from then on
+// are given the screen tools (screentools.js), which do nothing until a person's @screen gives one the
+// screen for a task.
+const computerUseHere = () => cfg.computerUse?.here === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
 agentsConfigure(cfg) // your own agents (customAgents), beside the built-in ones
 llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
@@ -267,7 +275,7 @@ pointers.useCli(agentNote.CLI)
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
 // from the settings themselves: agents are reopened before the rest of this file has run.)
-screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() })
+screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() || computerUseHere() })
 screenTools.resetKeys()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
@@ -363,7 +371,7 @@ const shutOut = (id) => {
 }
 const remote = makeRemote({
   trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
-  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: () => (IS_MAC ? calls.screen() : Promise.resolve(null)),
+  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
   // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
   // a phone paired here is kept out of your other computers it reached through this one too, now or as
@@ -373,7 +381,7 @@ const remote = makeRemote({
   onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
-  onAgentEnd: (x) => screenUse.onRemoteEnd(x),
+  onAgentEnd: (x) => { screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x) },
 })
 // @screen (screenuse.js): an agent given this computer's screen for one task, by a person's message
 // with @screen in it: from one of the app's own windows here (windowkey.js), or from one of your
@@ -384,6 +392,14 @@ const screenUse = makeScreenUse({
   remote, tools: screenTools, thisName: () => relay.thisName(), findAgent, os: machines.OS, label: (kind) => adapter(kind).label,
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker,
   page: (req) => guard.viaTailnet(req) || (!req.headers.authorization && !!req.headers.cookie), builtin: () => rt.name === 'builtin',
+  apps: appLimits.forExecutor,
+})
+// Computer Use (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
+// live mid-task steering, Esc×2 kill-switch, and command-level risk gating.
+const screenPilot = makeScreenPilot({
+  remote, chatModels, thisName: () => relay.thisName(),
+  fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker, os: machines.OS,
+  apps: appLimits.forExecutor,
 })
 // A person here asked what goes on to another of your computers (machines.js personOf): this app's
 // own window (its proof over the request), never while an agent has this screen with nobody at it
@@ -4061,7 +4077,7 @@ app.get('/api/calls', wrap(() => {
     menuBar: cfg.desktop?.menuBar !== false,
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
     // set; heard: whether the app has said what came of them since this server started.
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -4896,8 +4912,25 @@ let quickError = null
 // The Tools key and the menu bar only (desktop/macmode.js, whose TOOLS_KEYS these are): as set, and
 // what the app said came of them (macSaid: the key another app holds, said; null until it says).
 const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T']
+// The Computer Use Key: the first unless another is picked, or 'off' (desktop/macmode.js PILOT_KEYS).
+// ⌥⇧Space, by dictation's ⌥Space: held, you say the task; tapped, the box. Each is one macOS and its
+// own apps leave free (⌃Space and ⌃⌥Space switch input sources, ⌘Space is Spotlight, ⌥⌘Space Finder's
+// search, ⌃⌘Space Emoji & Symbols), as Bridge AI's own are (⌥Space, ⌥⌘A, ⌘⇧J, the Tools keys, the
+// Stop key ⌃⌥⌘.). One that's your dictation key or Ask From Any App's too isn't taken (pilotClash):
+// Settings says so, to pick another.
+const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
+const keyParts = (k) => String(k || '').split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
+const pilotPicked = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
+function pilotClash() {
+  const k = keyParts(pilotPicked())
+  if (!k) return null
+  if (cfg.dictation?.on !== false && keyParts(cfg.dictation?.key || 'Alt+Space') === k) return 'dictation'
+  if (cfg.trials?.['ask-anywhere'] === true && [cfg.ask?.shortcut || 'Command+Shift+J', cfg.ask?.key].some((x) => x && keyParts(x) === k)) return 'ask'
+  return null
+}
+const pilotKey = () => (pilotClash() ? null : pilotPicked())
 let macSaid = null
-const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotPicked(), pilotKeys: PILOT_KEYS, pilotClash: pilotClash(), stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
 const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
@@ -4937,6 +4970,14 @@ app.post('/api/mac/quick', wrap(async (req) => {
 const macAsk = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' }) }
 app.post('/api/mac/keys', wrap(async (req) => {
   if (!IS_MAC) throw Object.assign(new Error('The Tools key is a Mac\'s.'), { status: 400 })
+  // The Computer Use key: picked by a person, turned off by anyone.
+  if (req.body && 'pilotKey' in req.body) {
+    const pk = req.body.pilotKey == null ? null : String(req.body.pilotKey)
+    if (pk !== null && !PILOT_KEYS.includes(pk)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
+    if (pk) macAsk(req, 'The Computer Use key is picked')
+    afterChange(settings.patch({ desktop: { pilotKey: pk || 'off' } }))
+    return macStatus()
+  }
   const key = req.body?.toolsKey == null ? null : String(req.body.toolsKey)
   if (key !== null && !TOOLS_KEYS.includes(key)) throw Object.assign(new Error('That key isn\'t one Bridge AI offers.'), { status: 400 })
   if (key) macAsk(req, 'The Tools key is picked')
@@ -4957,7 +4998,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -5884,6 +5925,26 @@ app.post('/api/remote/live/end', async (req, res) => {
     res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
+// Approve a step from a card (here, or another of your computers'), as that computer checks it.
+app.post('/api/remote/live/countdown-approve', async (req, res) => {
+  try {
+    const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
+    if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
+    const who = screenAsker(req)
+    const here = !who && windowkey.fromWindow(req, atThisComputer(req))
+    if (!here && !who?.person) throw Object.assign(new Error(`Approve a step in the Bridge AI app, or on a phone paired with ${relay.thisName()}.`), { status: 403, code: 'person' })
+    if (!machine && here) { res.json({ ok: remote.approveCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req), { here: true }) }); return }
+    res.json(await screenTell.approve({ machine, id: String(req.body?.id || '').slice(0, 40), who, hand: typeof req.body?.hand === 'string' ? req.body.hand.slice(0, 100) : null, person: machine ? machines.personHere(req) : null }, whoProven(req), onBehalf(req)))
+  } catch (e) { sayErr(res, e) }
+})
+// Cancel an agent's countdown from a card (here, or another of your computers'), as Stop is.
+app.post('/api/remote/live/countdown-cancel', async (req, res) => {
+  try {
+    const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
+    if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
+    res.json(await screenTell.cancel({ machine, id: String(req.body?.id || '').slice(0, 40) }, whoProven(req), onBehalf(req)))
+  } catch (e) { sayErr(res, e) }
+})
 // ---------- @screen: an agent on this computer's screen, for one task (screenuse.js) ----------
 // The @ menu's Screen row for an agent: whether it's offered there, and what's needed first, with
 // what one click does about it; the steps before a device's message gives it (the password, Ask
@@ -5898,6 +5959,103 @@ app.post('/api/screen-use/act', wrap((req) => {
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
 app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.pane || ''), whoProven(req))))
+// ---------- Computer Use (screenpilot.js, its routes keeping the name it had) ----------
+// A person's only (the app's own window here, or a device marked as a person's): starting, steering,
+// approving, resuming and reading a session; Stop and Cancel from anything that may ask (they only
+// narrow). Nothing a bot, a routine or an agent holding the key sends starts one.
+// The box's models, what stops it now (here) and its first-run list (setup; ?fresh=1 asks macOS again,
+// while the list waits for something to come on).
+app.get('/api/screen-pilot/models', wrap(async (req) => {
+  const fresh = req.query.fresh === '1'
+  const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
+  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKey() : null } : setup }
+}))
+// Computer Use opened in this computer's own window for the first time (src/components/ScreenPilot.jsx):
+// noted, so agents started from now on have the screen tools for @screen. From the app's window here
+// only, a person at it (not while an agent has the screen): never a program with the key, a device or
+// a browser tab, and never at install.
+app.post('/api/screen-pilot/here', wrap((req) => {
+  if (!windowkey.fromWindow(req, atThisComputer(req)) || remote.heldForAgent()) throw Object.assign(new Error(`Computer Use is set up in Bridge AI's own window on ${relay.thisName()}.`), { status: 403, code: 'window' })
+  if (!computerUseHere()) { afterChange(settings.patch({ computerUse: { here: true } })) }
+  return { ok: true }
+}))
+// Computer Use's limits by app (applimits.js: Settings › You › App Limits). Seen by a person (the app's
+// window here, or a phone or computer of yours marked as a person's), changed from the window here
+// (a device's is read only: it says they're changed at this computer). Tightening one is taken from
+// anything that may ask (it only narrows); loosening one only from Bridge AI's own window here while
+// no agent is using the screen (it could click there), never a program with the key, an agent's
+// tools, a device or a browser tab.
+const appLimitsWho = (req) => {
+  const who = screenAsker(req)
+  if (who) { if (!who.person) throw Object.assign(new Error('Only a person sees Computer Use\'s app limits.'), { status: 403, code: 'person' }); return 'device' }
+  if (signWindow(req)) return 'window'
+  throw Object.assign(new Error(`Computer Use's app limits are in Bridge AI's own window on ${relay.thisName()}.`), { status: 403, code: 'window' })
+}
+app.get('/api/screen-pilot/apps', wrap(async (req) => {
+  const by = appLimitsWho(req)
+  const held = remote.heldForAgent()
+  return { ...(await appLimits.list()), mac: IS_MAC, computer: relay.thisName(), can: { change: by === 'window', loosen: by === 'window' && !held, ...(by === 'window' && held ? { why: `An agent is using the screen, so no app's limit is loosened until someone at ${relay.thisName()} uses its mouse or keyboard, or stops it.` } : {}) } }
+}))
+app.post('/api/screen-pilot/apps', wrap(async (req) => {
+  const id = String(req.body?.app || '').trim()
+  const level = req.body?.level == null ? null : String(req.body.level)
+  const loosen = signWindow(req) && !remote.heldForAgent()
+  const r = await appLimits.set(id, level, { name: typeof req.body?.name === 'string' ? req.body.name : null, loosen, where: relay.thisName() })
+  console.log(`Computer Use: an app's limit set (${r.level}) from ${loosen ? 'this computer\'s window' : 'elsewhere (tightening only)'}`)
+  return { ...r, ...(await appLimits.list()) }
+}))
+// App Limits taken away outside Bridge AI (applimits.js lost): set again from the window here, someone
+// at it, as loosening is.
+app.post('/api/screen-pilot/apps/again', wrap(async (req) => {
+  if (!signWindow(req) || remote.heldForAgent()) throw Object.assign(new Error(`App Limits are set again in Bridge AI's own window on ${relay.thisName()}, while no agent is using the screen.`), { status: 403, code: 'window' })
+  await appLimits.again()
+  return appLimits.list()
+}))
+// A model whose address was set by hand (chatmodels.js endpointOf): Computer Use sends it the screen
+// only once someone at this computer allows that address, in Bridge AI's own window, with no agent
+// holding the screen (it could click there); a program with the key, a device or a browser tab can't.
+app.post('/api/screen-pilot/endpoint', wrap(async (req) => {
+  if (!signWindow(req) || remote.heldForAgent()) throw Object.assign(new Error(`Where Computer Use sends your screen is allowed in Bridge AI's own window on ${relay.thisName()}, while no agent is using the screen.`), { status: 403, code: 'window' })
+  const ep = chatModels.endpointOf(String(req.body?.model || ''))
+  if (!ep) return { ok: true, allowed: true }
+  // (Only the address the person saw in the box: one changed since isn't allowed for it.)
+  if (String(req.body?.host || '') !== ep.host) throw Object.assign(new Error(`That model's address changed since the box showed it: it's ${ep.host} now. Look at it again before allowing it.`), { status: 409, code: 'changed' })
+  return appLimits.allowEndpoint(ep)
+}))
+app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
+app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
+// (The same, from a device that shows its Remote Screen session's proof: hand, in the body.)
+app.post('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
+app.post('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
+app.post('/api/screen-pilot/start', wrap((req) => screenPilot.start(req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/steer', wrap((req) => screenPilot.steer(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/listening', wrap((req) => screenPilot.listening(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/confirm', wrap((req) => screenPilot.confirm(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/resume', wrap((req) => screenPilot.resume(req.params.id, req.body || {}, req)))
+app.post('/api/screen-pilot/sessions/:id/cancel', wrap((req) => screenPilot.cancel(req.params.id)))
+app.post('/api/screen-pilot/sessions/:id/approve-step', wrap((req) => screenPilot.approveStep(req.params.id, req)))
+app.post('/api/screen-pilot/sessions/:id/stop', wrap((req) => screenPilot.stop(req.params.id, req.body || {})))
+// An agent's countdown before a step (confirm, or a high-risk line): Cancel from the badge, a card in
+// any window or your phone (it only narrows).
+app.post('/api/remote/countdown-cancel', wrap((req) => ({ ok: remote.cancelCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req)) })))
+// Approve a step that waits for one (nobody at the computer): someone here (the app's window, their
+// own mouse or keyboard lately), or a person's device as remote.js approveCountdown takes it.
+app.post('/api/remote/countdown-approve', wrap((req) => {
+  const who = screenAsker(req)
+  const here = !who && windowkey.fromWindow(req, atThisComputer(req))
+  if (!here && !who?.person) throw Object.assign(new Error(`Approve a step at ${relay.thisName()} itself, or on a phone paired with it.`), { status: 403, code: 'person' })
+  const hand = typeof req.body?.hand === 'string' ? req.body.hand.slice(0, 100) : null
+  return { ok: remote.approveCountdown(String(req.body?.id || '').slice(0, 40), whoProven(req), { who, here, hand }) }
+}))
+// The app's Stop key: registered, or held by another app (said where it's advertised).
+// The app: whether its companion and badge are left out of the screen's pictures (agents are shown
+// none while they aren't).
+app.post('/api/remote/overlay-hidden', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setOverlayHidden(req.body?.ok) }) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/stop-key', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setStopKey(req.body?.ok) }) } catch (e) { sayErr(res, e) } })
+// The app here: where its badge is (an agent's click there is refused: it isn't in its screenshot),
+// and its Stop key (every agent's use of this screen ends).
+app.post('/api/remote/badge-at', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ ok: remote.setBadgeAt(req.body?.at || null) }) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/stop-agents', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json({ stopped: remote.stopAgents(`the Stop key at ${relay.thisName()}`) }) } catch (e) { sayErr(res, e) } })
 // An agent started before it could have the screen tools (before this version, or before Remote
 // Screen and Preview was on): started again in its conversation, with them. As restarting on another
 // model is (models.js): not while it works or waits on you, nor with other panes in its tab.
@@ -5906,7 +6064,10 @@ app.post('/api/agents/:pane/screen-tools', wrap(async (req) => {
   const label = adapter(a.kind).label
   if (!screenTools.canHave(a.kind, a.access) || rt.name !== 'builtin') throw new Error(`${label} can't be given the screen tools.`)
   if (a.screenTools) return { paneId: a.paneId, already: true }
-  if (!remoteOn()) throw new Error(`Turn on Remote Screen and Preview first, in ${placeEn('remote-screen-on')}.`)
+  // (Asked for in this computer's own window, a person here: that's Computer Use opened here too.)
+  const fromHere = windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()
+  if (fromHere && !computerUseHere()) afterChange(settings.patch({ computerUse: { here: true } }))
+  if (!remoteOn() && !computerUseHere()) throw new Error(`Open Computer Use on ${relay.thisName()} first, or turn on Remote Screen and Preview there, in ${placeEn('remote-screen-on')}.`)
   if (!adapter(a.kind).resume || !a.sessionId) throw new Error(`${label} can be started again with them once it has a conversation to resume.`)
   if (a.status === 'working') throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
   if (a.status === 'blocked') throw new Error('The agent is waiting on you. Answer it first, then try again.')
@@ -6852,7 +7013,8 @@ const screenKept = (req, next) => {
 // On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
 // settings, as their own routes are (/api/mac/*). Turned off by anyone.
-const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'dockHidden']]
+// (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -6881,7 +7043,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {

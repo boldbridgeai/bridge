@@ -1,6 +1,7 @@
 // The phone's tabs (src/components/PhoneTabs.jsx), in the browser named by BRIDGE_TEST_BROWSER: five
 // slots along the bottom that never scroll (Home, or Today with Home turned off; Chief; Agents;
-// Meetings; More), More's sheet holding Tools, Studio, Devices, Bots, Usage and Settings.
+// Meetings; More), More's sheet holding Tools, Computer Use, Studio, Devices, Bots, Usage and Settings
+// (Computer Use opens its box over the page: no place of its own).
 //
 // The five are real tabs (role tab, icon and name, 44 px or more, the body their tab panel), each the
 // same width, at 320, 375, 390 and 430 px and with Appearance's largest text, no name cut short and
@@ -28,9 +29,11 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const NAMES = { home: 'Home', today: 'Today', mate: 'Chief', agents: 'Agents', meetings: 'Meetings', more: 'More' }
 const BAR = ['today', 'mate', 'agents', 'meetings', 'more']
 const MORE = ['tools', 'studio', 'devices', 'bots', 'usage', 'settings']
-const MORE_NAMES = { tools: 'Tools', studio: 'Studio', devices: 'Devices', bots: 'Bots', usage: 'Usage', settings: 'Settings' }
+// The sheet: More's places, and Computer Use (its box over the page) after Tools.
+const SHEET = ['tools', 'computer-use', ...MORE.slice(1)]
+const MORE_NAMES = { tools: 'Tools', 'computer-use': 'Computer Use', studio: 'Studio', devices: 'Devices', bots: 'Bots', usage: 'Usage', settings: 'Settings' }
 // Each place's colour, as the sidebar and Settings have it.
-const COLORS = { tools: 'teal', studio: 'orange', devices: 'green', bots: 'purple', usage: 'indigo', settings: 'gray' }
+const COLORS = { tools: 'teal', 'computer-use': 'indigo', studio: 'orange', devices: 'green', bots: 'purple', usage: 'indigo', settings: 'gray' }
 // What each place shows in the page.
 const SHOWS = {
   home: '.m-body .hm', mate: '.m-body :is(.mate-hero, .console)', agents: '.m-body .pane.board', meetings: '.m-body .m-meetings', today: '.m-body .m-today',
@@ -126,7 +129,7 @@ try {
     await openMore(p)
     let s = await sheet(p)
     ok(s.role === 'dialog' && s.modal === 'true' && s.label === 'More' && (await bar(p)).tabs.find((x) => x.id === 'more').expanded === 'true', 'More opens its sheet, a dialog named More', s)
-    ok(s.items.map((x) => x.id).join() === MORE.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Studio, Devices, Bots, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
+    ok(s.items.map((x) => x.id).join() === SHEET.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Computer Use, Studio, Devices, Bots, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
     ok(s.items.find((x) => x.id === 'bots')?.badge === '3' && s.items.filter((x) => x.badge).length === 1, 'Bots\' count on its squircle', s.items.map((x) => [x.id, x.badge]))
     ok(s.items.every((x) => x.h >= 44 && x.w >= 44 && !x.cut) && s.box.b <= 844 + 1 && s.box.t > 844 / 2, 'each a whole target with its name whole, the sheet from the bottom', s)
     ok(s.focus === 'tools', 'the focus on its first place', s.focus)
@@ -152,6 +155,13 @@ try {
       if (!shown || h.labelled !== 'm-tab-more' || over || h.page.wide > 1 || marked.join() !== id) missing.push({ id, shown, place: h.place, on: h.tabs.find((x) => x.on)?.id, labelled: h.labelled, over, marked })
     }
     ok(!missing.length, 'each tab shows its place in the page, and each of More\'s too (More lit, the place marked in the sheet next time, the sheet closed), nothing wider than the phone', missing)
+    // Computer Use: its box over the page (no place of its own), the sheet closed; its × closes it.
+    await openMore(p)
+    await p.locator('.more-item[data-more="computer-use"]').click()
+    const box = await until(async () => !(await p.locator('.more-sheet').count()) && await p.locator('.sp-panel.standalone').isVisible().catch(() => false) && (await p.locator('.sp-title-wrap b').innerText().catch(() => '')) === 'Computer Use', 8000, 100)
+    ok(!!box, 'Computer Use from More: its box over the page, named Computer Use, the sheet closed')
+    await p.locator('.sp-close').click()
+    ok(!!(await until(async () => !(await p.locator('.sp-panel').count()), 5000, 100)), 'and its × closes it')
     ok(await p.locator('.m-body .st-bar h3').innerText() === 'Settings', 'Settings from More, after Devices: Settings\' list', await p.locator('.m-body .st-bar h3').innerText().catch(() => ''))
     // Devices: Settings at Devices & Access, at Computers, ‹ Settings beside it.
     await tapPlace(p, 'devices')
@@ -321,7 +331,7 @@ try {
     const inSheet = []
     inSheet.push(await focused())
     for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'End', 'Home', 'Tab', 'Shift+Tab', 'Shift+Tab']) { await p.keyboard.press(key); inSheet.push(await focused()) }
-    ok(inSheet.map((x) => x.id).join() === 'tools,studio,usage,bots,settings,tools,studio,tools,settings', 'Enter on More opens its sheet, the focus on its first place; arrow keys across and down, Home and End, and Tab kept inside it, round', inSheet)
+    ok(inSheet.map((x) => x.id).join() === 'tools,computer-use,bots,devices,settings,tools,computer-use,tools,settings', 'Enter on More opens its sheet, the focus on its first place; arrow keys across and down, Home and End, and Tab kept inside it, round', inSheet)
     ok(inSheet.every((x) => x.ring === 'solid'), 'the focus shown there too', inSheet)
     await p.keyboard.press('ArrowLeft')
     await p.keyboard.press('Enter')
@@ -390,10 +400,10 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { phone: true })
     await ready(p)
-    await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return s.items.length === 4 }, 10000, 300)
+    await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return s.items.length === 5 }, 10000, 300)
     await openMore(p)
     const s = await sheet(p)
-    ok(s.items.map((x) => x.id).join() === 'studio,devices,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
+    ok(s.items.map((x) => x.id).join() === 'computer-use,studio,devices,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
     await shot(p, `${tag}phone-tabs-more-fewer`)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()

@@ -16,7 +16,7 @@ import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -49,6 +49,8 @@ import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
+import { openComputerUse } from './components/remote/remote.js'
+import { heard as heardKey } from './computerUseKey.js'
 import { takeReturn } from './permissions.js'
 import { takeEarlyLink } from './earlyLink.js'
 import CloudHome from './components/CloudHome.jsx'
@@ -460,6 +462,7 @@ function App() {
   const [settings, setSettings] = useState(null) // null = closed, else where it opens: 'all' (Settings itself) or a section
   const [manual, setManual] = useState(null) // Help, Bridge AI's manual: null = closed, else { at: a part of it }
   const [screenOf, setScreenOf] = useState(null) // another computer's screen, seen here: { machine, name } (remote/ScreenView.jsx)
+  const [pilotOpen, setPilotOpen] = useState(false)
   const [L, setL] = usePersisted('cc-layout', LAYOUT)
   const [W, setW] = usePersisted('cc-ws', WS)
   const [primary, setPrimary] = useShared('cc-primary', 'claude')
@@ -705,6 +708,8 @@ function App() {
   // says which one this window shows: the Dock and the Window menu list each window by it.
   const { data: macs } = useMachines(60_000, !cloudOnly)
   const shownName = !macs?.machines?.length ? null : machineId ? macs.machines.find((x) => x.id === machineId)?.name : macs.here?.name
+  // (This computer's name, for Computer Use's box: a phone's computer, from the phone.)
+  const hereName = macs?.here?.name || fleet?.computer || ''
   const allNeeds = needN + needElse
   useEffect(() => { document.title = `${allNeeds ? `(${allNeeds}) ` : ''}Bridge AI${shownName ? ` · ${shownName}` : ''}` }, [allNeeds, shownName])
   // A notification about an agent that needs you (pwa.js openLink, ?inbox=1): the inbox, at it.
@@ -975,9 +980,22 @@ function App() {
   }, [])
   // ...or another computer's screen (View screen, in Settings and the devices menu), over everything.
   useEffect(() => {
-    const on = (e) => { setSettings(null); setScreenOf({ machine: e.detail?.machine || null, name: e.detail?.name || '' }) }
+    // (pilot: with Computer Use's box open beside it, as a phone opens Computer Use: a new number each
+    // time, so it opens again over a screen already showing.)
+    const on = (e) => { setSettings(null); setScreenOf({ machine: e.detail?.machine || null, name: e.detail?.name || '', pilot: e.detail?.pilot ? Date.now() : 0 }) }
     window.addEventListener('bridge-view-screen', on)
     return () => window.removeEventListener('bridge-view-screen', on)
+  }, [])
+  // Computer Use's box (screenpilot.js): from the sidebar, ⌘K, Settings, the @screen row, or its key
+  // from any app (desktop/macmode.js: tapped, the box; held, the box listening for the task, kept in
+  // computerUseKey.js until the box takes it). (A phone's opens beside its computer's screen: remote.js
+  // openComputerUse.)
+  useEffect(() => {
+    const on = () => { setSettings(null); setPilotOpen(true) }
+    const key = (e) => { heardKey(e.detail); if (e.detail?.type === 'down') on() }
+    window.addEventListener('bridge-open-screen-pilot', on)
+    window.addEventListener('bridge-computer-use-key', key)
+    return () => { window.removeEventListener('bridge-open-screen-pilot', on); window.removeEventListener('bridge-computer-use-key', key) }
   }, [])
   // Back from a restart to apply a permission: Settings where it was asked for, to see it's on (the
   // agent you had open comes back by itself).
@@ -1259,6 +1277,9 @@ function App() {
     // On a phone, both open its Usage tab: plan usage first, then the stats.
     { id: 'a:usage', label: t('Show usage'), icon: 'gauge', keywords: 'quota tokens cost', run: () => (wide ? showCard('gauge') : phoneUsage()) },
     { id: 'a:stats', label: t('Usage stats and history'), icon: 'gauge', keywords: 'stats heatmap tokens cost models projects', run: () => (wide ? openToday('usage') : phoneUsage()) },
+    // (This computer's box; from a phone, beside its computer's screen in Remote Screen. Where the
+    // screen can't be used, the box says why.)
+    !cloudOnly && { id: 'a:screen-pilot', label: t('Computer Use'), sub: t('A model of yours uses the screen for a task'), icon: 'pointer', keywords: 'computer use control my computer use my screen screen agent operator automate click type do it for me drive dry run voice steer @screen screen pilot', run: () => openComputerUse(hereName) },
     { id: 'a:tour', label: t('Take the tour'), icon: 'sparkle', keywords: 'help guide walkthrough intro getting started how', run: takeTour },
     { id: 'a:help', label: t('Help'), sub: t('Bridge AI\'s manual'), icon: 'help', keywords: 'help manual how do i where is guide docs documentation question faq shortcut keyboard setting explain', run: () => setManual({}) },
   ].filter(Boolean)
@@ -1282,7 +1303,8 @@ function App() {
   const overlays = (
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
-      {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
+      {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
+      {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
@@ -1567,8 +1589,8 @@ function App() {
     const rawAgent = byId[mobileAgent]
     const mAgent = rawAgent?.remote ? null : rawAgent
     // Five tabs that never scroll (PhoneTabs.jsx): Home (Today while Home is turned off), Chief,
-    // Agents, Meetings and More, whose sheet has Tools, Studio, Devices, Bots, Usage and Settings (a
-    // place turned off isn't in it). Each place shows in the page; one tapped again goes to its top
+    // Agents, Meetings and More, whose sheet has Tools, Computer Use, Studio, Devices, Bots, Usage and
+    // Settings (a place turned off isn't in it; Computer Use opens its box over the page instead). Each place shows in the page; one tapped again goes to its top
     // (pickTab): an agent, a meeting, a file or a bot closed, Settings' list, Devices at Computers.
     // The rest are reached from these, a link, Search or the top bar, each lighting the tab it's
     // reached from (slotOf): Needs You Home's (Agents' with Home off, which has its count then),
@@ -1582,6 +1604,9 @@ function App() {
     // (Devices is Settings at Devices & Access, as a computer's sidebar has it with no other device.)
     const moreItems = [
       shownTabs.tools && { id: 'tools', icon: 'toolbox', label: t('Tools') },
+      // Computer Use: its box, beside the computer's screen (a phone's), or over the page (this
+      // computer's own narrow window). Where that screen can't be used, the box says why.
+      !cloudOnly && { id: 'computer-use', icon: 'pointer', label: t('Computer Use') },
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio') },
       { id: 'devices', icon: 'laptop', label: t('Devices') },
       // Bots (on unless turned off in Settings › Bots): its Connections, Bots and Sessions, as the computer's.
@@ -1603,6 +1628,7 @@ function App() {
       settingsWas.current = x || 'all'
     }
     const pickTab = (id) => {
+      if (id === 'computer-use') { openComputerUse(hereName); return }
       // Devices: Settings at Devices & Access, where Devices was left (tapped again, at Computers).
       if (id === 'devices') {
         setSettingsTab((x) => ({ at: devicesShown ? 'machines' : devicesWas.current, n: x.n + 1, via: 'devices' }))

@@ -108,7 +108,9 @@ function aws() {
   const e = env()
   const profile = e.AWS_PROFILE || 'default'
   const conf = iniSections(e.AWS_CONFIG_FILE || path.join(os.homedir(), '.aws', 'config'))[profile === 'default' ? 'default' : `profile ${profile}`] || {}
-  const region = e.AWS_REGION || e.AWS_DEFAULT_REGION || conf.region || 'us-east-1'
+  const region0 = e.AWS_REGION || e.AWS_DEFAULT_REGION || conf.region || 'us-east-1'
+  // (Only a region as AWS writes one: anything else would make the request's host another's.)
+  const region = REGION.test(String(region0).trim()) ? String(region0).trim() : 'bad-region'
   if (e.AWS_BEARER_TOKEN_BEDROCK) return { region, bearer: e.AWS_BEARER_TOKEN_BEDROCK }
   if (e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY) return { region, creds: { id: e.AWS_ACCESS_KEY_ID, secret: e.AWS_SECRET_ACCESS_KEY, token: e.AWS_SESSION_TOKEN } }
   const c = { ...conf, ...(iniSections(e.AWS_SHARED_CREDENTIALS_FILE || path.join(os.homedir(), '.aws', 'credentials'))[profile] || {}) }
@@ -139,6 +141,7 @@ function sigv4({ method, host, pathname, query = {}, body = '', region, creds, s
 async function bedrock(host, pathname, { method = 'GET', query = {}, body, signal, ms } = {}) {
   const a = aws()
   if (a.none) throw new Error(a.sso ? `Your AWS profile signs in with SSO, which Bridge AI can't use yet. Add a Bedrock API key in ${placeEn('providers')} instead.` : `No AWS access keys or Bedrock API key found. Add a Bedrock API key in ${placeEn('providers')}.`)
+  if (!REGION.test(a.region)) throw new Error(`The AWS region set isn't one of AWS's (such as us-east-1): set it again in ${placeEn('providers')} or your AWS config.`)
   const h = `${host}.${a.region}.amazonaws.com`
   const text = body == null ? '' : JSON.stringify(body)
   const qs = Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''
@@ -203,10 +206,19 @@ async function googleToken() {
   gtoken = got
   return got
 }
+// A Vertex AI location and an AWS region only as Google and AWS write them (europe-west4, global;
+// us-east-1, us-gov-west-1): a value from the keys file is never let make the request's host another's.
+export const LOCATION = /^(?:global|[a-z]{2,12}-[a-z]{2,12}\d{1,2})$/
+export const REGION = /^[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]{2,10}-\d{1,2}$/
+// (bad: why no address is made of them, said where a request would go; root is null then.)
 const vertex = () => {
   const e = env()
-  const loc = e.GOOGLE_CLOUD_LOCATION || 'global'
-  return { project: e.GOOGLE_CLOUD_PROJECT, loc, root: `https://${loc === 'global' ? '' : `${loc}-`}aiplatform.googleapis.com/v1/projects/${e.GOOGLE_CLOUD_PROJECT}/locations/${loc}` }
+  const loc = String(e.GOOGLE_CLOUD_LOCATION || 'global').trim()
+  const project = String(e.GOOGLE_CLOUD_PROJECT || '')
+  // (A project with nothing in it that would end the path, or start a query or another address.)
+  const bad = !LOCATION.test(loc) ? `Vertex AI's location "${loc.slice(0, 40)}" isn't one of Google's (such as us-central1 or global): set it again in ${placeEn('providers')}.`
+    : project && !/^[A-Za-z0-9._:-]{1,100}$/.test(project) ? `Vertex AI's project "${project.slice(0, 40)}" isn't a Google Cloud project ID: set it again in ${placeEn('providers')}.` : null
+  return { project, loc, bad, root: bad ? null : `https://${loc === 'global' ? '' : `${loc}-`}aiplatform.googleapis.com/v1/projects/${project}/locations/${loc}` }
 }
 // No model list on Vertex's OpenAI-compatible endpoint (Model Garden's is every publisher's whole
 // catalogue, not your project's): Google's and Anthropic's current ones on Vertex, as their model
@@ -408,12 +420,15 @@ export const unthink = (s) => String(s || '')
 // turns it down gets the question again without it, as plain text.
 // extra: more of the request, for one server's own fields (llama-server's chat_template_kwargs).
 // onStats: told how fast it read and wrote, when the server says (llama-server's timings).
-async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats }) {
+// stream (with onPartial): the answer as it's written, each tool call's arguments so far handed on as
+// they grow (Computer Use runs each line as it comes); the same answer at the end.
+async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats, stream = false, onPartial = null }) {
   const body = { model, messages: openaiMessages(messages, system), ...extra }
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (json) body.response_format = { type: 'json_schema', json_schema: { name: 'answer', ...(strict ? { strict: true } : {}), schema: json } }
+  if (stream && !json) Object.assign(body, { stream: true, stream_options: { include_usage: true } })
   const r = await fetch(url, { method: 'POST', signal: until(signal, ms), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({}))
+  const j = body.stream && r.ok ? await openaiStream(r, onPartial) : await r.json().catch(() => ({}))
   if (!r.ok && json && (r.status === 400 || r.status === 422) && !tooLongSaid(j)) return openaiStyle(who, url, headers, model, messages, { signal, tools, system, ms, extra, onStats })
   if (!r.ok) throw Object.assign(failed(who, r.status, j), { body: j })
   if (j.timings && onStats) onStats(j.timings)
@@ -425,6 +440,62 @@ async function openaiStyle(who, url, headers, model, messages, { signal, tools, 
   return { text, calls, usage: usagelog.usageOf(j) }
 }
 const bearer = (k) => (k ? { authorization: `Bearer ${k}` } : {})
+// A streamed answer's server-sent events, each event's data as JSON.
+async function* sse(r) {
+  const dec = new TextDecoder()
+  let buf = ''
+  for await (const chunk of r.body) {
+    buf = `${buf}${dec.decode(chunk, { stream: true })}`.replace(/\r\n/g, '\n')
+    for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+      const data = buf.slice(0, i).split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n')
+      buf = buf.slice(i + 2)
+      if (!data || data === '[DONE]') continue
+      try { yield JSON.parse(data) } catch { /* not an event of ours */ }
+    }
+  }
+}
+// OpenAI's chat completions, streamed (platform.openai.com: streaming, function calling): the deltas
+// put back together as the answer it would have sent whole, usage from its last chunk.
+async function openaiStream(r, onPartial) {
+  let text = ''
+  let usage = null
+  let model = null
+  const calls = []
+  for await (const ev of sse(r)) {
+    if (ev.error) throw new Error(ev.error.message || 'The stream failed')
+    model ||= ev.model || null
+    if (ev.usage) usage = ev.usage
+    const d = ev.choices?.[0]?.delta
+    if (!d) continue
+    if (typeof d.content === 'string') text += d.content
+    for (const t of d.tool_calls || []) {
+      const c = (calls[t.index ?? 0] ||= { id: '', name: '', args: '' })
+      if (t.id) c.id = t.id
+      if (t.function?.name) c.name += t.function.name
+      if (t.function?.arguments) { c.args += t.function.arguments; try { onPartial?.({ name: c.name, argsText: c.args, index: t.index ?? 0 }) } catch { /* its own */ } }
+    }
+  }
+  return { model, usage, choices: [{ message: { content: text, tool_calls: calls.filter(Boolean).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } }] }
+}
+// (For the tests: each stream read from a made-up answer.)
+export const streamsForTests = { openai: (r, f) => openaiStream(r, f), anthropic: (r, f) => anthropicStream(r, f) }
+// Anthropic's Messages API, streamed (platform.claude.com: streaming messages): its content blocks
+// put back together, a tool's input from its JSON deltas, usage from message_start and message_delta.
+async function anthropicStream(r, onPartial) {
+  const blocks = []
+  let usage = {}
+  let model = null
+  for await (const ev of sse(r)) {
+    if (ev.type === 'error') throw new Error(ev.error?.message || 'The stream failed')
+    if (ev.type === 'message_start') { usage = { ...(ev.message?.usage || {}) }; model = ev.message?.model || null } else if (ev.type === 'content_block_start') blocks[ev.index] = { ...ev.content_block, json: '', text: ev.content_block?.text || '' }
+    else if (ev.type === 'content_block_delta') {
+      const b = blocks[ev.index]
+      if (!b) continue
+      if (ev.delta?.type === 'input_json_delta') { b.json += ev.delta.partial_json || ''; try { onPartial?.({ name: b.name, argsText: b.json, index: ev.index }) } catch { /* its own */ } } else if (ev.delta?.type === 'text_delta') b.text += ev.delta.text || ''
+    } else if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage }
+  }
+  return { model, usage, content: blocks.filter(Boolean).map((b) => (b.type === 'tool_use' ? { type: 'tool_use', id: b.id, name: b.name, input: parseArgs(b.json || '{}') } : { type: b.type, text: b.text })) }
+}
 
 // Anthropic's Messages API (also Claude on Vertex): one role at a time, tool results first.
 function anthropicMessages(messages) {
@@ -443,11 +514,14 @@ function anthropicMessages(messages) {
   for (const m of out) if (m.role === 'user') m.content.sort((a, b) => (a.type === 'tool_result' ? 0 : 1) - (b.type === 'tool_result' ? 0 : 1))
   return out
 }
-async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system }) {
-  const body = { ...body0, max_tokens: 8192, system, messages: anthropicMessages(messages) }
+// cache: the tools and the system prompt are the same on every call of a job (Computer Use's turns),
+// so they're marked for Anthropic's prompt cache (cache_control on the system prompt's block, which
+// covers the tools before it: platform.claude.com, prompt caching). Read back at a tenth of the price.
+async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system, cache = false, stream = false, onPartial = null }) {
+  const body = { ...body0, max_tokens: 8192, system: cache && system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system, messages: anthropicMessages(messages), ...(stream ? { stream: true } : {}) }
   if (tools?.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
   const r = await fetch(url, { method: 'POST', signal: until(signal), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({}))
+  const j = stream && r.ok ? await anthropicStream(r, onPartial) : await r.json().catch(() => ({}))
   if (!r.ok) throw failed(who, r.status, j)
   const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim()
   const calls = (j.content || []).filter((c) => c.type === 'tool_use').map((c) => ({ id: c.id, name: c.name, args: c.input || {} }))
@@ -495,6 +569,29 @@ async function converse(model, messages, { signal, tools, system }) {
 // before they answer (Qwen3.5 and others) are asked not to for Bridge AI's own jobs, which would
 // otherwise wait on minutes of reasoning nobody reads; a chat leaves that to the model.
 export const isLocal = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
+// Where a model's requests go when its address is one set in Settings or the keys file (OpenAI's,
+// Z.ai's, LM Studio's or Ollama's base URL, Azure's endpoint) rather than its provider's own: { route,
+// base, host } (Computer Use sends the screen only to one the person allowed at the computer:
+// server/applimits.js endpointOk), or null for a provider's own address, a sign-in's, or Bridge AI's.
+const hostOf = (u) => { try { return new URL(u).host.toLowerCase() } catch { return '' } }
+export function endpointOf(id) {
+  const route = String(id || '').split(':')[0]
+  const e = env()
+  const set = (v, def) => {
+    const base = trim(v || '')
+    return base && hostOf(base) !== hostOf(def) ? { route, base, host: hostOf(base) || base.slice(0, 80) } : null
+  }
+  if (route === 'openai') return set(e.OPENAI_BASE_URL, API.openai.base)
+  if (route === 'zai') return set(e.ZAI_BASE_URL, 'https://api.z.ai/api/paas/v4')
+  if (route === 'lmstudio') return set(e.LM_STUDIO_BASE_URL, 'http://127.0.0.1:1234/v1')
+  if (route === 'ollama') { const h = e.OLLAMA_HOST ? (/^https?:\/\//.test(e.OLLAMA_HOST) ? e.OLLAMA_HOST : `http://${e.OLLAMA_HOST}`) : ''; return set(h, 'http://127.0.0.1:11434') }
+  if (route === 'azure') { const base = azure().endpoint; return base && !/\.(?:openai\.azure\.com|cognitiveservices\.azure\.com)$/i.test(hostOf(base)) ? { route, base, host: hostOf(base) || base.slice(0, 80) } : null }
+  // (Vertex AI's and Bedrock's hosts are made from a location and a region: one that isn't Google's
+  // or AWS's own form is said as where it would go, so it's asked about, though the request refuses it too.)
+  if (route === 'vertex') { const loc = String(e.GOOGLE_CLOUD_LOCATION || 'global').trim(); return LOCATION.test(loc) ? null : { route, base: `location:${loc.slice(0, 120)}`, host: loc.slice(0, 80) } }
+  if (route === 'bedrock') { const r = String(e.AWS_REGION || e.AWS_DEFAULT_REGION || '').trim(); return !r || REGION.test(r) ? null : { route, base: `region:${r.slice(0, 120)}`, host: r.slice(0, 80) } }
+  return null
+}
 const LMS_ROOT = () => LMSTUDIO().replace(/\/v1$/, '')
 // LM Studio picks a model's context when it loads it (4,096 tokens unless you set more for that
 // model), and its API can't change it per request: until it's loaded, Bridge AI plans for that.
@@ -754,12 +851,15 @@ export const SMALLEST = 8192
 // (insteadOf), and so does one the provider says it doesn't know (a 404) when its current one then
 // answers, which is remembered (learnGone): the answer says so, in retired ({ id, since, how,
 // instead, provider, label, insteadLabel }), for the job to note and Settings to show.
-export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false } = {}) {
+// cache: the system prompt and tools are a job's own, the same each call (anthropicStyle).
+// onPartial({ name, argsText, index }): a tool call's arguments as they're written (index: which call), where the provider's
+// answer can be streamed (Anthropic's and OpenAI's own APIs); elsewhere it's never called.
+export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
   let gone = retiredInfo(id)
   let use = gone?.instead || id
   let got
@@ -879,7 +979,7 @@ async function answer(id, messages, o) {
   if (route === 'anthropic') {
     const key = keyFor(API.anthropic)
     if (!key) throw new Error(`No Anthropic key saved. Add one in ${placeEn('providers')}.`)
-    return anthropicStyle('Anthropic', `${anthropicUrl()}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, { model }, messages, o)
+    return anthropicStyle('Anthropic', `${anthropicUrl()}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, { model }, messages, { ...o, stream: typeof o.onPartial === 'function' })
   }
   if (route === 'ollama') return ollamaChat(model, messages, o)
   if (route === 'lmstudio') return lmsChat(model, messages, o)
@@ -901,6 +1001,7 @@ async function answer(id, messages, o) {
   if (route === 'vertex') {
     const v = vertex()
     if (!v.project) throw new Error(`Vertex AI needs your Google Cloud project. Add it in ${placeEn('providers')}.`)
+    if (v.bad) throw new Error(v.bad)
     const headers = await vertexHeaders()
     if (/^claude/.test(model)) return anthropicStyle(PROVIDER.vertex, `${v.root}/publishers/anthropic/models/${encodeURIComponent(model)}:rawPredict`, headers, { anthropic_version: 'vertex-2023-10-16' }, messages, o)
     return openaiStyle(PROVIDER.vertex, `${v.root}/endpoints/openapi/chat/completions`, headers, model, messages, o)
@@ -910,5 +1011,6 @@ async function answer(id, messages, o) {
   const key = keyFor(a)
   if (!key) throw new Error(`No ${a.label} key saved. Add one in ${placeEn('providers')}.`)
   const base = route === 'openai' ? trim(env().OPENAI_BASE_URL || a.base) : a.base
-  return openaiStyle(PROVIDER[route] || a.label, `${base}/chat/completions`, bearer(key), model, messages, o)
+  // (Streamed only from OpenAI itself, whose stream this reads as documented; elsewhere, whole.)
+  return openaiStyle(PROVIDER[route] || a.label, `${base}/chat/completions`, bearer(key), model, messages, { ...o, stream: route === 'openai' && !env().OPENAI_BASE_URL && typeof o.onPartial === 'function' })
 }

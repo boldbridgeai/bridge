@@ -1676,6 +1676,16 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-handover-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .perm-handover-why { margin: 0; font-size: 12px; line-height: 1.5; max-width: 46em; }
 .perm-handover-log { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+/* What needs you about Bridge AI Screen (ScreenHandover.jsx), the card's and Computer Use's setup's:
+   each its title, a line or two, and its button; the place to drag it from, as text. */
+.perm-states { display: grid; gap: 12px; justify-items: stretch; width: 100%; }
+.perm-state { display: grid; gap: 6px; justify-items: start; }
+.perm-states p { margin: 0; }
+.perm-handover-add { overflow-wrap: anywhere; }
+.perm-states.compact { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); }
+.perm-states.compact b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.perm-states.compact p { font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+.sp-setup-add .perm-handover-add { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
 .perm-helper { display: grid; gap: 6px; justify-items: start; margin: 0 0 12px; }
 .perm-helper p { margin: 0; max-width: 46em; }
 .perm-diag { overflow-wrap: anywhere; user-select: text; }
@@ -2140,6 +2150,9 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .app.narrow .slash-menu:not(.mention-menu) .slash-item b { grid-row: 1; grid-column: 1; font-size: 13.5px; }
 .app.narrow .slash-menu:not(.mention-menu) .slash-desc { grid-row: 2; grid-column: 1 / -1; font-size: 13px; line-height: 1.45; }
 .app.narrow .slash-menu:not(.mention-menu) .slash-badge { grid-row: 1; grid-column: 2; display: inline-block; align-self: center; justify-self: end; margin-top: 0; }
+/* What a row puts in as it's typed (Computer Use's @screen): as written, on a phone too. */
+.slash-badge.token { font: 500 11px var(--font-mono); text-transform: none; letter-spacing: 0; }
+.app.narrow .mention-menu .slash-badge.token { display: inline-block; justify-self: start; }
 
 /* ============ Inside the Bridge AI desktop app ============ */
 /* The title bar is hidden; the top bar becomes the drag area and makes room for the window buttons. */
@@ -2247,6 +2260,166 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .screen-gate-btns { display: inline-flex; gap: 6px; margin-left: auto; }
 .app.narrow .screen-use-bar .btn, .app.narrow .screen-gate .btn, .app.narrow .screen-gate .st-input { min-height: 40px; }
 .app.narrow .screen-gate .st-input { max-width: none; flex-basis: 100%; font-size: 16px; }
+
+/* ============ Computer Use (ScreenPilot.jsx: multi-model fast screen control) ============ */
+.sp-modal-backdrop { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .48); }
+.sp-panel { display: flex; flex-direction: column; width: 344px; max-width: 100%; min-height: 0; background: var(--pane); color: var(--ink); border-left: 1px solid var(--line); overflow: hidden; }
+.sp-panel.standalone { width: min(460px, 100%); max-height: min(680px, calc(100vh - 32px)); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: var(--shadow-lg, 0 14px 42px rgb(0 0 0 / .35)); }
+.sp-panel.phone:not(.standalone) { width: 100%; max-height: 52vh; border-left: 0; border-top: 1px solid var(--line); }
+.sp-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.sp-title-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font-size: 13.5px; }
+.sp-title-wrap b { white-space: nowrap; }
+.sp-title-wrap svg { flex: none; color: var(--accent); }
+.sp-host { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; padding: 2px 9px 2px 8px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--ink-2); background: var(--pane-2); white-space: nowrap; }
+/* (Calm: the colour is in its dot only.) */
+.sp-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+.sp-state.s-thinking::before, .sp-state.s-acting::before, .sp-state.s-starting::before { background: var(--accent); }
+.sp-state.s-confirm::before, .sp-state.s-guiding::before, .sp-state.s-paused::before { background: var(--warning); }
+.sp-state.s-done::before { background: var(--good); }
+.sp-state.s-error::before, .sp-state.s-stopped::before { background: var(--critical); }
+.sp-controls { flex: none; display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.sp-modes { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+.sp-modes button { justify-content: center; height: 28px; font-size: 12px; }
+.sp-mode-desc { margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.sp-field { display: grid; gap: 4px; }
+.sp-label { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.sp-select { width: 100%; height: 32px; padding: 0 8px; font: inherit; font-size: 12.5px; color: var(--ink); background: var(--pane-2); border: 1px solid var(--line-2); border-radius: 7px; }
+.sp-form { flex: none; display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.sp-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.45; color: var(--ink); background: var(--pane-2); border: 1px solid var(--line-2); border-radius: 8px; }
+.sp-input:focus, .sp-steer-input:focus, .sp-select:focus { outline: none; border-color: var(--accent); }
+.sp-actions { display: flex; align-items: center; gap: 6px; }
+.sp-mic.on, .sp-mic-icon.on { color: var(--accent); border-color: var(--accent); }
+.sp-steer-row { display: flex; align-items: center; gap: 6px; }
+.sp-steer-input { flex: 1; min-width: 0; height: 32px; padding: 0 9px; font: inherit; font-size: 12.5px; color: var(--ink); background: var(--pane-2); border: 1px solid var(--line-2); border-radius: 7px; }
+.sp-kill-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-kill-hint { font-size: 11.5px; color: var(--ink-3); }
+.sp-err { display: flex; align-items: flex-start; gap: 6px; margin: 8px 12px 0; padding: 8px 10px; border-radius: 8px; font-size: 12px; color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, var(--pane)); border: 1px solid color-mix(in srgb, var(--critical) 30%, transparent); }
+.sp-err svg { flex: none; margin-top: 2px; }
+.sp-confirm { flex: none; display: grid; gap: 8px; margin: 10px 12px 0; padding: 12px; border-radius: 10px; background: var(--pane); border: 1px solid var(--line-2); box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+.sp-confirm-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink); }
+.sp-confirm-head svg { flex: none; color: var(--warning); }
+.sp-confirm-desc { margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
+.sp-confirm-why { margin: 0; font-size: 12px; color: var(--ink-2); }
+.sp-confirm-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+.sp-log { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 10px 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
+.sp-summary { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink); background: var(--pane-2); border: 1px solid var(--line); }
+.sp-summary.s-done svg { color: var(--good); flex: none; margin-top: 2px; }
+.sp-summary.s-stopped svg { color: var(--critical); flex: none; margin-top: 2px; }
+.sp-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sp-step { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--pane-2); font-size: 12.5px; }
+.sp-step.st-confirm { border-color: var(--line-2); }
+.sp-step.st-confirm .sp-step-idx { color: var(--warning); }
+.sp-step-idx { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--pane); color: var(--ink-2); border: 1px solid var(--line-2); }
+.sp-step-body { display: grid; gap: 3px; min-width: 0; }
+.sp-step-desc { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.sp-step-ms { margin-left: 6px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sp-step-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); }
+.sp-risk { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line-2); font-size: 11px; font-weight: 500; color: var(--ink-2); text-transform: capitalize; }
+/* (Its sign carries the colour, not the words.) */
+.sp-risk.r-high svg { color: var(--warning); }
+.sp-risk.r-blocked svg { color: var(--critical); }
+.sp-empty { margin: 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+.sp-empty p { margin: 0; overflow-wrap: anywhere; }
+.sp-empty .sp-agents { margin-top: 6px; }
+/* The first run: what's missing, each ticked by itself once it's done (colour in the tick only). */
+/* (The list whole, the box scrolling as one meanwhile, a phone's too.) */
+.sp-panel.setting-up { overflow-y: auto; }
+.sp-panel.setting-up > * { flex-shrink: 0; }
+/* (Its own height then, so no scroller of its own: where scroll bars always show, as on a Mac with a
+   mouse, one that came for a fraction of a pixel took its width from the text beside it.) */
+.sp-panel.setting-up .sp-log { flex: none; overflow: visible; }
+/* Computer Use's setup (ComputerUseSetup.jsx): done ones fold to a line, the first one left is Next. */
+.sp-setup { flex: none; display: grid; align-content: start; gap: 10px; padding: 14px 14px 12px; border-bottom: 1px solid var(--line); }
+.sp-setup-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sp-setup-head { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.sp-setup-count { flex: none; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sp-setup-lead { margin: -2px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+.sp-setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sp-setup-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.sp-setup-item.s-next { border-color: var(--accent); background: var(--accent-soft); }
+.sp-setup-item.done { padding-block: 7px; border-color: transparent; }
+.sp-tick { width: 16px; height: 16px; margin-top: 1px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; color: #fff; }
+.sp-setup-item.s-next .sp-tick { border-color: var(--accent); }
+.sp-setup-item.done .sp-tick { background: var(--good); border-color: var(--good); }
+.sp-setup-body { display: grid; gap: 3px; min-width: 0; font-size: 12.5px; line-height: 1.4; }
+.sp-setup-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sp-setup-line b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sp-setup-tag { flex: none; font-size: 11px; color: var(--ink-3); }
+.sp-setup-item.s-next .sp-setup-tag { color: var(--accent); font-weight: 600; }
+.sp-setup-item.done .sp-setup-body b { font-weight: 500; color: var(--ink-2); }
+.sp-setup-why { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.sp-setup-wrong { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+.sp-setup-wrong svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.sp-setup-there { font-size: 12px; color: var(--ink-3); }
+.sp-setup-act { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.sp-setup-hint { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+.sp-setup-add { display: grid; justify-items: start; gap: 6px; }
+@media (max-width: 600px) { .sp-setup-act .btn, .sp-setup-add .btn { min-height: 40px; } }
+.sp-kept { display: flex; align-items: center; gap: 6px; margin: 10px 14px 0; font-size: 12.5px; color: var(--ink-2); }
+.sp-kept svg { flex: none; color: var(--ink-3); }
+.st-cu-setup { margin: 4px 0 14px; }
+.sp-setup.in-settings { padding: 12px 0; border-bottom: 0; }
+.sp-ready { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
+/* The key held: the box says it listens, and how it starts. */
+.sp-listening { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
+.sp-listening svg { flex: none; color: var(--accent); animation: sp-listen 1.4s ease-in-out infinite; }
+@keyframes sp-listen { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .sp-listening svg { animation: none; } }
+/* Bridge AI Screen's hand-over, in the box once its list is gone (ScreenHandover.jsx). */
+.sp-handover { margin: 10px 12px 0; }
+.sp-handover:empty { display: none; }
+/* Stop: calm, its sign in the colour. */
+.sp-stop-btn svg { color: var(--critical); }
+.sp-ready svg { flex: none; color: var(--good); }
+.sp-goal { display: flex; align-items: flex-start; gap: 6px; }
+.sp-goal .sp-input { flex: 1; min-width: 0; }
+.sp-speak.on { color: var(--accent); }
+.sp-need { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.sp-need svg { flex: none; color: var(--ink-3); }
+.sp-need span { flex: 1; min-width: 160px; }
+/* Where a model whose address was set by hand sends the screen (and, until allowed here, Allow). */
+.sp-endpoint { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.sp-endpoint svg { flex: none; color: var(--ink-3); }
+.sp-endpoint span { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+.sp-said { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.sp-said svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.sp-guided { color: var(--ink); }
+.sp-guided svg { color: var(--accent); }
+.sp-step-note { font-size: 11.5px; line-height: 1.35; color: var(--ink-3); overflow-wrap: anywhere; }
+.sp-step.st-failed, .sp-step.st-blocked, .sp-step.st-rejected { border-color: var(--line-2); }
+.sp-step.st-failed .sp-step-idx, .sp-step.st-blocked .sp-step-idx, .sp-step.st-rejected .sp-step-idx { color: var(--critical); }
+.sp-step.st-executed .sp-step-idx, .sp-step.st-done .sp-step-idx { color: var(--good); }
+.sp-step.st-skipped { opacity: .65; }
+.sp-risk { justify-self: start; }
+.sp-count .sp-confirm-head { color: var(--ink); }
+.sp-batch { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 12.5px; color: var(--ink); }
+.sp-batch li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; }
+.sp-batch-n { width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; color: var(--ink-2); background: var(--pane-2); border: 1px solid var(--line-2); font-variant-numeric: tabular-nums; }
+.sp-batch-body { display: grid; gap: 3px; min-width: 0; line-height: 1.4; }
+.sp-batch .sp-risk { margin-left: 8px; vertical-align: 1px; }
+.sp-full { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-weight: 400; }
+.sp-line { font-size: 11px; color: var(--ink-3); overflow-wrap: anywhere; white-space: pre-wrap; }
+.sp-words { font-style: italic; color: var(--ink-2); }
+.sp-ink-label { position: absolute; transform: translate(-4px, -50%); padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #1c2024; background: rgb(255 255 255 / .94); border: 2px solid var(--accent); white-space: nowrap; }
+.sp-ink-rect { position: absolute; border: 2px solid var(--accent); border-radius: 5px; }
+.sp-ink-circle { position: absolute; width: 36px; height: 36px; transform: translate(-50%, -50%); border: 2px solid var(--accent); border-radius: 50%; }
+
+/* Visual target pins overlaid on the Remote Screen canvas */
+.sp-overlays { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.sp-pin { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 5px; }
+.sp-pin-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; background: var(--accent); box-shadow: 0 0 0 3px rgb(0 0 0 / .35), 0 2px 8px rgb(0 0 0 / .4); }
+.sp-pin.r-high .sp-pin-dot, .sp-pin.r-blocked .sp-pin-dot { background: var(--critical); }
+.sp-pin.r-medium .sp-pin-dot { background: var(--warning); }
+.sp-pin-tag { max-width: 170px; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; background: rgb(15 17 21 / .86); border: 1px solid rgb(255 255 255 / .18); }
+
+@media (max-width: 760px) {
+  .sp-host { display: none; }
+  .sp-modes button { height: 40px; font-size: 13px; }
+  .sp-select, .sp-steer-input, .sp-input { font-size: 16px; }
+  .sp-select, .sp-steer-input { height: 42px; }
+  .sp-panel .btn, .sp-panel .win-btn { min-height: 40px; min-width: 40px; }
+}
 
 /* ============ Usage stats ============ */
 :root { --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4; --series-6: #008300; --series-7: #4a3aa7; --series-8: #e34948; --series-other: #a3a7b0;

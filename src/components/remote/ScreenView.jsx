@@ -23,12 +23,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { useMedia, store } from '../layout.jsx'
 import { t, tn, locale } from '../../i18n/index.js'
-import { baseFor, remoteStatus, connect, pointOn, setViewing } from './remote.js'
+import { baseFor, remoteStatus, connect, pointOn, setViewing, handFor } from './remote.js'
 import { hostApi, viaRelay } from '../../api.js'
 import { newer } from '../../../shared/version.js'
 import { SWAP, swapsKeys, RATE, ACCESS, LOCKED_WAIT_MINUTES, fitIn } from '../../../shared/remote.js'
 import { where } from '../settings/search.js'
 import { HandToAgent } from '../ScreenUse.jsx'
+import ScreenPilot, { PilotOverlays } from '../ScreenPilot.jsx'
 import ControlQuestion from './ControlQuestion.jsx'
 import { heldHere } from '../screenWords.js'
 import './remote.css'
@@ -96,7 +97,7 @@ function Chooser({ name, list, cur, thumbs, start, onPick, onClose }) {
 }
 
 // windowed: the desktop app's window of its own (closing it is the window's own button too).
-export default function ScreenView({ machine, name, onClose, windowed = false }) {
+export default function ScreenView({ machine, name, onClose, windowed = false, pilot = 0 }) {
   const phone = useMedia('(max-width: 760px)')
   const base = baseFor(machine)
   const [st, setSt] = useState(null) // that computer's word on its screen (GET /api/remote)
@@ -121,6 +122,11 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   const [choose, setChoose] = useState(null) // Which screen? up: 'start' (as the session starts) | 'pick'
   const [thumbs, setThumbs] = useState({}) // a still of each screen: id -> picture
   const [locked, setLocked] = useState(null) // that computer's screen locked: { os }
+  // Computer Use's box beside the picture: opened from here, or with it (pilot: a phone's way in, a
+  // new number each time).
+  const [pilotOpen, setPilotOpen] = useState(!!pilot)
+  useEffect(() => { if (pilot) setPilotOpen(true) }, [pilot])
+  const [pilotMarks, setPilotMarks] = useState({ overlays: [], drawings: [] })
   const [, tick] = useState(0)
   const root = useRef(null)
   const bar = useRef(null)
@@ -243,6 +249,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
           if (m.source?.w && m.source?.h) setSize({ w: m.source.w, h: m.source.h })
           session.current = m.session
           setViewing(m.session, true)
+          if (m.hand) handFor.set(machine || '', m.hand)
           // Behind a password or Ask Here First, which screens there are comes only now: the one
           // picked last time, taken now (nothing to connect again).
           const back = !was && last && last !== m.source?.id && (m.sources || []).find((x) => x.kind === 'screen' && x.id === last)
@@ -267,7 +274,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
       },
     })
     conn.current = c
-    return () => { mine = false; c.close(); conn.current = null; setViewing(session.current, false); session.current = null; if (lastUrl.current) { URL.revokeObjectURL(lastUrl.current); lastUrl.current = null } }
+    return () => { mine = false; c.close(); conn.current = null; setViewing(session.current, false); handFor.delete(machine || ''); session.current = null; if (lastUrl.current) { URL.revokeObjectURL(lastUrl.current); lastUrl.current = null } }
   }, [can, base, run]) // eslint-disable-line react-hooks/exhaustive-deps
   // Which screen? up: a still of each, asked for (that computer sends them only in a session).
   useEffect(() => { if (choose && sess.phase === 'live') conn.current?.send({ t: 'thumbs?' }) }, [choose, sess.phase])
@@ -383,7 +390,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
   // screen: it leaves that).
   useEffect(() => {
     const key = (e) => {
-      if (e.key !== 'Escape' || controlling || e.target.closest?.('input, select')) return
+      if (e.key !== 'Escape' || controlling || pilotOpen || e.target.closest?.('input, select, textarea')) return
       if (choose) { setChoose(null); return }
       if (full) { toggleFull(); return }
       if (!windowed) onClose()
@@ -740,6 +747,18 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
               this session may control that screen (that computer gives it as it would this). In a
               window of its own (the desktop app), this stays open to watch it work. */}
           {live && allowed && st?.agents && <HandToAgent base={base} machine={machine} name={name} phone={phone} hand={hello?.hand || null} onOpened={windowed ? undefined : onClose} />}
+          {live && (
+            <button
+              type="button"
+              className={`btn small rs-pilot${pilotOpen ? ' primary' : ''}`}
+              aria-pressed={pilotOpen}
+              onClick={() => setPilotOpen((v) => !v)}
+              title={t('Computer Use: a model of yours uses this screen for a task')}
+              aria-label={t('Computer Use')}
+            >
+              <Icon name="pointer" size={12} /> {!phone && <span>{t('Computer Use')}</span>}
+            </button>
+          )}
           <button type="button" className={phone ? 'win-btn rs-stop' : 'btn small rs-stop'} onClick={onClose} aria-label={t('Stop viewing')} title={t('Stop viewing')}><Icon name="x" size={phone ? 16 : 12} />{!phone && <span>{t('Stop viewing')}</span>}</button>
         </div>
       </header>
@@ -753,14 +772,28 @@ export default function ScreenView({ machine, name, onClose, windowed = false })
               : <><Icon name="info" size={12} /> <span>{ctlWhy}</span></>}
         </div>
       )}
-      <div className={`rs-stage${controlling && allowed ? ' controlling' : ''}${scrolls ? ' scrolls' : ''}${actual ? ' actual' : ''}`} ref={stage} tabIndex={0} data-mode={actual ? 'actual' : zoom > 1.01 ? 'zoom' : 'fit'}
-        onPointerDown={pointer('down')} onPointerUp={pointer('up')} onPointerMove={pointer('move')} onPointerCancel={pointer('cancel')}
-        onKeyDown={key(true)} onKeyUp={key(false)} onBlur={releaseAll} onContextMenu={(e) => { if (controlling) e.preventDefault() }}>
-        <div className="rs-canvas" ref={canvas} hidden={!viewing} style={{ width: `${Math.round(shown.w)}px`, height: `${Math.round(shown.h)}px` }}>
-          <video ref={video} className="rs-media" muted playsInline autoPlay hidden={sess.mode !== 'p2p'} />
-          <img ref={img} className="rs-media" alt="" hidden={sess.mode === 'p2p'} draggable={false} />
+      <div className="rs-body">
+        <div className={`rs-stage${controlling && allowed ? ' controlling' : ''}${scrolls ? ' scrolls' : ''}${actual ? ' actual' : ''}`} ref={stage} tabIndex={0} data-mode={actual ? 'actual' : zoom > 1.01 ? 'zoom' : 'fit'}
+          onPointerDown={pointer('down')} onPointerUp={pointer('up')} onPointerMove={pointer('move')} onPointerCancel={pointer('cancel')}
+          onKeyDown={key(true)} onKeyUp={key(false)} onBlur={releaseAll} onContextMenu={(e) => { if (controlling) e.preventDefault() }}>
+          <div className="rs-canvas" ref={canvas} hidden={!viewing} style={{ width: `${Math.round(shown.w)}px`, height: `${Math.round(shown.h)}px` }}>
+            <video ref={video} className="rs-media" muted playsInline autoPlay hidden={sess.mode !== 'p2p'} />
+            <img ref={img} className="rs-media" alt="" hidden={sess.mode === 'p2p'} draggable={false} />
+            {pilotOpen && <PilotOverlays {...pilotMarks} />}
+          </div>
+          {card && <div className={`rs-over${(choose || locked) && viewing ? ' dim' : ''}`}>{card}</div>}
         </div>
-        {card && <div className={`rs-over${(choose || locked) && viewing ? ' dim' : ''}`}>{card}</div>}
+        {pilotOpen && (
+          <ScreenPilot
+            base={base}
+            name={name}
+            screenId={cur?.id || null}
+            hand={hello?.hand || null}
+            phone={phone}
+            onOverlaysChange={setPilotMarks}
+            onClose={() => setPilotOpen(false)}
+          />
+        )}
       </div>
       {phone && live && allowed && controlling && (
         <div className="rs-type">

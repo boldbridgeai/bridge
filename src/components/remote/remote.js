@@ -18,10 +18,21 @@ export const viewScreen = (machine, name) => {
   window.dispatchEvent(new CustomEvent('bridge-view-screen', { detail: { machine: machine || null, name: name || '' } }))
 }
 
+// Computer Use (ScreenPilot.jsx), from each way in (the sidebar, a phone's More, ⌘K, Settings): this
+// computer's own box; on a phone, beside its computer's screen in Remote Screen, as a phone sees what
+// it does there, and gives it that screen with its own session's proof.
+export const openComputerUse = (name = '') => {
+  if (viaRelay && !machineId) { window.dispatchEvent(new CustomEvent('bridge-view-screen', { detail: { machine: null, name: name || '', pilot: true } })); return }
+  window.dispatchEvent(new Event('bridge-open-screen-pilot'))
+}
+
 // The sessions this page is viewing (ScreenView): the card in this window leaves them out, as it's
 // showing them (Here.jsx ScreenLive). Each change said with bridge-viewing.
 export const viewing = new Set()
 export const setViewing = (id, on) => { if (!id) return; if (on) viewing.add(id); else viewing.delete(id); window.dispatchEvent(new Event('bridge-viewing')) }
+// Each computer whose screen is open here, its session's proof (hand): what approving a step there
+// from a card takes (it's that computer's to check: server/remote.js approveCountdown).
+export const handFor = new Map() // machine ('' for this computer's own) -> hand
 
 // That computer's word on its screen, its control and its sessions (GET /api/remote).
 export async function remoteStatus(base, { sources = false } = {}) {

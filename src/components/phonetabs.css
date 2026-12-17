@@ -33,7 +33,8 @@
 .more-item.on { background: var(--pane-2); color: var(--ink); }
 .more-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .more-item .gi-b { top: -5px; right: -6px; background: var(--needs-fill); } /* the colour of the tabs' counts, More's its sum */
-.more-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--text-size, 13.5px) - 1px); line-height: 1.3; }
+/* (A long name, Computer Use at the largest text, goes onto a second line rather than being cut.) */
+.more-label { display: block; max-width: 100%; text-align: center; overflow-wrap: anywhere; text-wrap: balance; font-size: calc(var(--text-size, 13.5px) - 1px); line-height: 1.3; }
 @media (prefers-reduced-motion: reduce) {
   .more-back, .more-sheet { animation: none; transition: none; }
 }

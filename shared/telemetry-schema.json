@@ -491,6 +491,7 @@
     "ai.files": "Answers from a model for AI Assist in Files",
     "ai.tools": "Answers from a model for Translate (Tools)",
     "ai.widgets": "Answers from a model for a widget on Home (made from a sentence, or an Agent widget's run)",
+    "ai.screen-pilot": "Answers from a model for Computer Use",
     "ai.other": "Answers from a model for anything else",
     "agents.model.claude-opus": "Agents started on, or switched to, Claude Opus models",
     "agents.model.claude-sonnet": "Agents started on, or switched to, Claude Sonnet models",

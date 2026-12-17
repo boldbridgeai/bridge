@@ -1483,7 +1483,9 @@ try {
         BrowserWindow: Win, desktopCapturer: { getSources: async (q) => (q.types.includes('screen') ? [{ id: 'screen:1:0', name: 'Entire Screen', display_id: '1' }] : []) },
         screen: { getAllDisplays: () => [main], getPrimaryDisplay: () => main }, systemPreferences: { getMediaAccessStatus: () => 'granted' },
         session: { fromPartition: () => ({ setPermissionRequestHandler: () => {} }) }, nativeTheme: { shouldUseDarkColors: false }, URL_BASE: 'http://127.0.0.1:1', preload: '/preload.js', platform, keyFor,
-        fetch: async (u, x) => { posts.push({ u, ...JSON.parse(x.body) }); return { status: 200 } },
+        // (What it says of the lock; its word on the companion being left out of pictures, said as it
+        // starts, is screen-pilot's.)
+        fetch: async (u, x) => { if (/\/screen-lock$/.test(u)) posts.push({ u, ...JSON.parse(x.body) }); return { status: 200 } },
         power: { start: (kind) => { blocks.push({ kind, on: true }); return blocks.length - 1 }, stop: (id) => { blocks[id].on = false } },
         wake: () => { o.woke++ }, powerMonitor: pm,
       })
