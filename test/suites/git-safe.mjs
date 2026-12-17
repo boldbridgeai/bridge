@@ -476,9 +476,11 @@ exec ${sq(path.join(REAL_EXEC, 'git'))} "$@"
 for (const n of IS_WIN ? [] : fs.readdirSync(REAL_EXEC)) {
   if (n !== 'git' && !fs.lstatSync(path.join(STAND_IN, n), { throwIfNoEntry: false })) fs.symlinkSync(path.join(REAL_EXEC, n), path.join(STAND_IN, n))
 }
-// The helper: at each turn of a gate, the action, then the stand-in goes on.
+// The helper: at each turn of a gate, the action, then the stand-in goes on. (It ignores SIGPIPE: a
+// stand-in that went away while it waited (a git stopped under load) would otherwise end the helper,
+// and every git after it would wait at that gate until it was stopped too.)
 const HELPER = path.join(U, 'gate-helper.sh')
-fs.writeFileSync(HELPER, '#!/bin/sh\nwhile :; do\n  exec 3>"$1" || exit 0\n  /bin/sh "$2"\n  echo go >&3\n  exec 3>&-\ndone\n')
+fs.writeFileSync(HELPER, '#!/bin/sh\ntrap \'\' PIPE\nwhile :; do\n  exec 3>"$1" || exit 0\n  /bin/sh "$2"\n  echo go >&3 2>/dev/null\n  exec 3>&-\ndone\n')
 const RAN = path.join(STAND_IN, 'ran')
 let gates = []
 // A gate at a stage, with the shell action the agent's loop takes there (once each turn).
