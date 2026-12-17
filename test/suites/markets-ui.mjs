@@ -17,8 +17,8 @@ const NEWS = { sections: [
 const LAYOUT = { railW: 232, railOpen: true, dockW: 380, dockMin: false, boardH: 280, boardMin: false, sideW: 560, max: 'dock', todayOpen: true }
 
 const feeds = await startFeeds()
-const kit = await startKit('markets-ui', { env: { BRIDGE_FEEDS_URL: feeds.url }, config: { news: NEWS } })
-const { b } = await browser()
+let kit = null
+let b = null
 const tag = process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit-' : ''
 // (page() turns these away for every other test; here they reach the kit, and its stand-in sources.)
 const letThrough = async (c) => { await noServiceWorker(c); await c.route(/\/api\/(market|macro|news|mortgage)(\/|\?|$)/, (r) => r.continue()) }
@@ -27,6 +27,8 @@ const prices = (p) => p.locator('.q-row .q-price .num').allInnerTexts()
 const pages = []
 
 try {
+  kit = await startKit('markets-ui', { env: { BRIDGE_FEEDS_URL: feeds.url }, config: { news: NEWS } })
+  ;({ b } = await browser())
   await kit.api('/setup', { name: 'Tester' }) // (past the first-run setup)
   // ---------- everything there, asked for once ----------
   const asked = []
@@ -123,8 +125,8 @@ try {
   ok(false, `crashed: ${e.stack}`)
 } finally {
   for (const c of pages) await c.close().catch(() => {})
-  await b.close()
-  kit.stop()
+  await b?.close()
+  kit?.stop()
   feeds.stop()
 }
 process.exit(done().fail ? 1 : 0)
