@@ -42,6 +42,8 @@
 //     sparse checkout, Git LFS as git-lfs sets itself up) pointed at the repository's objects and
 //     index. git never reads the repository's own settings for these, so nothing written there, even
 //     while it runs, counts.
+//   On a Mac each of those git runs (not yours) is in a sandbox of its own, made from the paths
+//     checked for that run: see "The sandbox every git runs in here" below.
 //   guardEnv(dir): the same for a program that runs git there itself (gh), for as long as it runs,
 //     with an empty folder for the repository's files (gh's command line can't be told about
 //     submodules).
@@ -51,7 +53,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { gitReady, gitNothing, NO_GIT } from './gitready.js'
 import { dataFile, ensureDir, IS_MAC, IS_WIN } from './paths.js'
 
@@ -162,6 +164,8 @@ function gitPrograms(PATH) {
   const reads = []
   for (const p of programOf('git', PATH)) { out.push(p, path.dirname(p)); reads.push(path.dirname(p)) }
   for (const p of programOf('git-lfs', PATH)) out.push(p)
+  // (git's own helpers, git-remote-https and the like, in its exec path: Homebrew's is in its Cellar.)
+  try { const e = realOf(execFileSync('git', ['--exec-path'], { env: { PATH }, encoding: 'utf8', timeout: 5000 }).trim()); if (e) out.push(e) } catch { /* no git there */ }
   const r = { exec: out, read: reads }
   programs.set(PATH, r)
   return r
