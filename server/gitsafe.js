@@ -205,8 +205,8 @@ async function ownsGit(gitDir, top) {
 // writes in its own .git could otherwise point both at another repository of yours.) null, or
 // { refused, skipped, err }. They're looked at just before git runs: a link swapped in between that
 // and git's own look is a race in the agent's own git folder, as for any program that reads it.
-const IN_COMMON = ['config', 'HEAD', 'index', 'objects', 'refs', 'packed-refs', 'logs', 'reftable', 'worktrees', 'shallow', 'info', 'hooks']
-const IN_OWN = ['HEAD', 'index', 'refs', 'logs', 'info']
+const IN_COMMON = ['config', 'HEAD', 'index', 'objects', 'refs', 'packed-refs', 'logs', 'reftable', 'worktrees', 'shallow']
+const IN_OWN = ['HEAD', 'index', 'refs', 'logs']
 const isLink = (p) => !!fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()
 // A link anywhere below dir (none followed), or more than `most` things in it.
 function linkBelow(dir, most = 100000) {
