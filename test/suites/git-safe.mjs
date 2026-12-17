@@ -43,6 +43,15 @@ process.env.BRIDGE_HOME = path.join(U, 'data') // (this process's own: nothing o
 process.env.GIT_CONFIG_GLOBAL = path.join(U, 'global.gitconfig')
 process.env.GIT_CONFIG_NOSYSTEM = '1'
 fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = Tester\n\temail = tester@example.com\n[init]\n\tdefaultBranch = main\n')
+// The programs the server finds (BRIDGE_PATH): a stand-in gh that writes down each call, and the
+// system's own folders. Never a real gh, nor your login shell's PATH.
+const BIN = path.join(U, 'bin')
+const GH_CALLS = path.join(U, 'gh-calls.log')
+fs.mkdirSync(BIN, { recursive: true })
+fs.writeFileSync(path.join(BIN, 'gh'), `#!/bin/sh\necho "$*" >> "${slash(GH_CALLS)}"\necho https://github.invalid/owner/app/pull/1\n`, { mode: 0o755 })
+if (IS_WIN) fs.writeFileSync(path.join(BIN, 'gh.cmd'), `@echo %* >> "${GH_CALLS}"\r\n@echo https://github.invalid/owner/app/pull/1\r\n`)
+process.env.BRIDGE_PATH = [BIN, ...(IS_WIN ? [] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(path.delimiter)
+const ghCalls = () => (fs.existsSync(GH_CALLS) ? fs.readFileSync(GH_CALLS, 'utf8').split('\n').filter(Boolean) : [])
 
 // Where what ran says so: one file for each kind of program, in a folder of its own (MARKS).
 const kinds = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => f.replace(/-\d+$/, '')).sort() : [])
@@ -338,6 +347,59 @@ await part('bots\' copies (botchanges.js, botwrite.js)', async () => {
   ok(st?.parts?.[0]?.how === 'git' && fs.readFileSync(path.join(st.parts[0].copy, 'notes.md'), 'utf8').includes('From a session'), 'a bot that writes: its staging copy, checked out with what isn\'t committed laid over it', st?.parts?.[0] && { how: st.parts[0].how })
   await botwrite.tidy(st)
   ok(!kinds(M).length, 'no hook ran (core.hooksPath and hook.evil), nor the monitor or a signature check', kinds(M))
+})
+
+await part('gh isn\'t run where its own git can\'t be kept from the repository\'s programs (pr.js, botchanges.js)', async () => {
+  const M = path.join(U, 'gh-ran')
+  // A repository on GitHub (an address that reaches nothing) whose settings bring in a file in its own
+  // folder, which a sandboxed command can write: in it, a clean filter for a.txt.
+  const r = repo(path.join(U, 'gh-include'))
+  gitIn(r, 'remote', 'add', 'origin', 'https://github.invalid/owner/app.git')
+  gitIn(r, 'checkout', '-q', '-b', 'feature')
+  fs.mkdirSync(M, { recursive: true })
+  gitIn(r, 'config', '--file', 'team.gitconfig', 'filter.x.clean', `sh -c '${mark(M, 'clean')}; cat'`)
+  gitIn(r, 'config', 'include.path', '../team.gitconfig')
+  work(r)
+  const s = await pr.status(r)
+  ok(s.gh && /^Bridge AI didn't ask GitHub about this branch: this repository's own git settings bring in another file of settings, which could have its git run a program of theirs\. Use gh in a terminal$/.test(s.error || ''), 'the Changes tab\'s pull request: gh not asked, and a line says why', s)
+  const e = await pr.create(r, { title: 'Ship it' }).then(() => null, (x) => x.message)
+  ok(/^Bridge AI didn't open the pull request: this repository's own git settings bring in another file of settings.*Open it in a terminal with gh pr create$/.test(e || ''), 'Open Pull Request: not opened (nothing pushed first), saying why', e)
+  const head = gitIn(r, 'rev-parse', 'HEAD')
+  const e2 = await botchanges.publishHere(r, { sha: head, title: 'Ship it', body: '' }).then((x) => x.problem || null, (x) => x.message)
+  ok(/bring in another file of settings/.test(e2 || ''), 'a bot\'s push with Full Access: nothing pushed, no pull request, saying why', e2)
+  // Settings that name more hooks and filters than Bridge AI turns off.
+  const r2 = repo(path.join(U, 'gh-many'))
+  gitIn(r2, 'remote', 'add', 'origin', 'https://github.invalid/owner/app.git')
+  gitIn(r2, 'checkout', '-q', '-b', 'feature')
+  fs.appendFileSync(path.join(r2, '.git', 'config'), Array.from({ length: 401 }, (_, i) => `[filter "f${i}"]\n\tclean = cat\n`).join(''))
+  const s2 = await pr.status(r2)
+  ok(/didn't ask GitHub about this branch: this repository's own git settings name more hooks and filters than Bridge AI turns off/.test(s2.error || ''), 'more hooks and filters than it turns off: gh not asked, saying why', s2)
+  ok(!ghCalls().length, 'gh was never run', ghCalls())
+  ok(!kinds(M).length, 'nothing the repository names ran', kinds(M))
+  // A repository with none of that: gh is asked, its own git with Bridge AI's settings.
+  const r3 = repo(path.join(U, 'gh-plain'))
+  gitIn(r3, 'remote', 'add', 'origin', 'https://github.invalid/owner/app.git')
+  gitIn(r3, 'checkout', '-q', '-b', 'feature')
+  const s3 = await pr.status(r3)
+  ok(ghCalls().some((l) => /^pr view feature/.test(l)) && !/didn't ask/.test(s3.error || ''), 'one whose settings can be kept: gh asked as before', { calls: ghCalls(), s3 })
+})
+
+await part('a fetch or push: your own proxy and certificate check, not the repository\'s', async () => {
+  const r = repo(path.join(U, 'http'), { attributes: false })
+  const url = 'https://127.0.0.1:9/app.git'
+  gitIn(r, 'remote', 'add', 'origin', url)
+  gitIn(r, 'config', 'http.proxy', 'http://127.0.0.1:1')
+  gitIn(r, 'config', 'http.sslVerify', 'false')
+  gitIn(r, 'config', `http.${url}.sslVerify`, 'false')
+  gitIn(r, 'config', 'http.https://127.0.0.1:9.proxy', 'http://127.0.0.1:2')
+  const said = async (key, o) => (await gitsafe.git(r, ['config', '--get-urlmatch', key, url], o)).out.trim()
+  ok(await said('http.sslverify', {}) === 'false' && await said('http.proxy', {}) === 'http://127.0.0.1:2', 'what the repository says, read as it is', { verify: await said('http.sslverify', {}), proxy: await said('http.proxy', {}) })
+  ok(await said('http.sslverify', { net: true }) === 'true' && await said('http.proxy', { net: true }) === '', 'for a fetch or push: certificates checked and no proxy, whatever it says (for that address too)', { verify: await said('http.sslverify', { net: true }), proxy: await said('http.proxy', { net: true }) })
+  const was = fs.readFileSync(process.env.GIT_CONFIG_GLOBAL, 'utf8')
+  fs.appendFileSync(process.env.GIT_CONFIG_GLOBAL, '[http]\n\tproxy = http://proxy.example:3128\n')
+  const yours = await said('http.proxy', { net: true })
+  fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, was)
+  ok(yours === 'http://proxy.example:3128', 'your own proxy, when you have one', yours)
 })
 
 await part('the runner itself (gitsafe.js)', async () => {

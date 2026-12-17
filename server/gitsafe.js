@@ -86,7 +86,7 @@ const plainDiffs = (args) => {
 const READS = new Set(['rev-parse', 'show-ref', 'for-each-ref', 'log', 'rev-list', 'ls-files', 'check-ignore', 'check-attr', 'check-ref-format', 'cat-file', 'merge-base', 'ls-tree', 'version'])
 const readOnly = (sub, rest) => READS.has(sub)
   || (sub === 'symbolic-ref' && rest.filter((a) => !a.startsWith('-')).length <= 1)
-  || (sub === 'config' && rest.some((a) => /^(--get|--get-all|--get-regexp|--list|-l)$/.test(a)))
+  || (sub === 'config' && rest.some((a) => /^(--get|--get-all|--get-regexp|--get-urlmatch|--list|-l)$/.test(a)))
   || (sub === 'remote' && (!rest.length || /^(get-url|-v)$/.test(rest[0])))
   || (sub === 'worktree' && rest[0] === 'list')
   || (sub === 'diff' && treeDiff(rest))
@@ -132,6 +132,13 @@ const bringsIn = (c) => c.repo.some(({ key }) => key === 'include.path' || /^inc
 
 export const BRINGS_IN = 'This repository\'s own git settings bring in another file of settings, so Bridge AI doesn\'t change anything in it. Do it in a terminal'
 const READ_SETTINGS = 'git couldn\'t read this repository\'s settings'
+const TOO_MANY = 'This repository\'s own git settings name more hooks and filters than Bridge AI turns off, so it doesn\'t change anything in it. Do it in a terminal'
+// Why a program that runs git there (gh) isn't run, as a sentence's end, by guarded()'s refusal.
+const WHY = {
+  brings: 'this repository\'s own git settings bring in another file of settings, which could have its git run a program of theirs',
+  many: 'this repository\'s own git settings name more hooks and filters than Bridge AI turns off',
+  settings: 'git couldn\'t read this repository\'s settings',
+}
 // Your ssh command, quoted for the shell git runs it with.
 const quoted = (p) => `'${String(p).replace(/'/g, '\'\\\'\'')}'`
 
@@ -158,8 +165,15 @@ async function guarded(prefix, env, { net = false, checkout = false, repoFilters
     // (A remote that's a folder here: git's own programs at its end, not ones the settings name. That
     // repository's own hooks still run on a push to it, as they do for any push there.)
     for (const n of new Set(c.repo.map(({ key }) => /^remote\.(.+)\.[a-z]+$/.exec(key)?.[1]).filter(Boolean))) pairs.push([`remote.${n}.uploadpack`, 'git-upload-pack'], [`remote.${n}.receivepack`, 'git-receive-pack'])
+    // (The repository's proxy and certificate check, for every address it names them for, as yours
+    // are: your own for that address, else your own for any, else none and checked.)
+    const yoursFor = (key) => c.mine.filter((e) => e.key === key).pop()?.value
+    for (const { key } of c.repo) {
+      const m = /^http\.(?:.+\.)?(proxy|sslverify)$/.exec(key)
+      if (m) pairs.push([key, yoursFor(key) ?? yoursFor(`http.${m[1]}`) ?? (m[1] === 'proxy' ? '' : 'true')])
+    }
   }
-  if (pairs.length > 400) return { refused: 'settings', err: READ_SETTINGS }
+  if (pairs.length > 400) return { refused: 'many', err: TOO_MANY }
   return { env: { ...out, ...asEnv(pairs) } }
 }
 
@@ -186,16 +200,16 @@ export async function git(dir, args, o = {}) {
 }
 
 // The environment for a program that runs git in a repository itself (gh): the settings git() gives a
-// command that changes something, as environment variables, and no network for git. { env, refused,
-// err }: refused, the repository's hooks and filters couldn't be turned off (env has the rest), so
-// nothing that could write or read its files should run.
+// command that changes something, as environment variables, and no network for git. { env } or
+// { refused, why }: the repository's hooks and filters couldn't all be turned off, so the program
+// isn't to be run there at all (why: the reason, to end a sentence that says what wasn't done).
 export async function guardEnv(dir) {
   let base
-  try { base = SAFE() } catch (e) { return { env: ENV(), refused: 'nothing', err: e.message } }
-  const env = ENV()
-  const g = await guarded([...base, '-C', dir], env)
-  const named = Array.from({ length: Number(g.env?.GIT_CONFIG_COUNT || 0) }, (_, i) => [g.env[`GIT_CONFIG_KEY_${i}`], g.env[`GIT_CONFIG_VALUE_${i}`]])
-  return { env: { ...(g.env || env), ...asEnv([...fromFlags(base), ...named]) }, refused: g.refused || null, err: g.err || null }
+  try { base = SAFE() } catch (e) { return { refused: 'nothing', why: e.message } }
+  const g = await guarded([...base, '-C', dir], ENV())
+  if (g.refused) return { refused: g.refused, why: WHY[g.refused] || g.err }
+  const named = Array.from({ length: Number(g.env.GIT_CONFIG_COUNT || 0) }, (_, i) => [g.env[`GIT_CONFIG_KEY_${i}`], g.env[`GIT_CONFIG_VALUE_${i}`]])
+  return { env: { ...g.env, ...asEnv([...fromFlags(base), ...named]) } }
 }
 
 // ---------- Bridge AI's own copy of a repository's settings ----------

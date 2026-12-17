@@ -228,7 +228,10 @@ export async function publish(c, { title, body, sha = null }) {
   const PATH = await loginPath()
   const gh = await which('gh', PATH)
   if (!gh) throw Object.assign(new Error('GitHub\'s gh isn\'t installed, so the pull request couldn\'t be opened (the branch is pushed)'), { step: 'pr' })
-  const env = { ...(await guardEnv(c.top)).env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
+  // (gh's own git with Bridge AI's settings; none at all where they can't all hold.)
+  const g = await guardEnv(c.top)
+  if (g.refused) throw Object.assign(new Error(`The branch is pushed, but no pull request was opened: ${g.why}`), { step: 'pr' })
+  const env = { ...g.env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
   // (gh in your checkout, which it reads the repository from; never in the agent's worktree.)
   const x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${c.base}`, `--head=${c.branch}`], { cwd: c.top, input: String(body || ''), env, timeout: 120000 })
   const urlIn = (s) => String(s || '').split(/\s+/).find((w) => /^https?:\/\/\S+\/pull\/\d+/.test(w)) || null
@@ -301,7 +304,9 @@ export async function publishHere(top, { sha, title, body }) {
   const PATH = await loginPath()
   const gh = await which('gh', PATH)
   if (!gh) return { url: null, number: null, branch: p.branch, problem: 'GitHub\'s gh isn\'t installed, so no pull request was opened' }
-  const env = { ...(await guardEnv(p.top)).env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
+  const g = await guardEnv(p.top)
+  if (g.refused) return { url: null, number: null, branch: p.branch, problem: `the branch is pushed, but no pull request was opened: ${g.why}` }
+  const env = { ...g.env, PATH, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
   const x = await run(gh, ['pr', 'create', '--draft', `--title=${String(title).slice(0, 200)}`, '--body-file=-', `--base=${p.base}`, `--head=${p.branch}`], { cwd: p.top, input: String(body || ''), env, timeout: 120000 })
   const urlIn = (s) => String(s || '').split(/\s+/).find((w) => /^https?:\/\/\S+\/pull\/\d+/.test(w)) || null
   let url = x.ok ? urlIn(x.out) : /already exists/i.test(x.err) ? urlIn(x.err) : null
