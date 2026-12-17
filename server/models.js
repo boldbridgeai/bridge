@@ -40,6 +40,8 @@ const LIVE = {
   agy: { model: (m) => `/model ${m}`, effort: (l) => `/effort ${l}` },
 }
 export const LEVELS = [...EFFORTS, 'ultra', 'persistent']
+// Why a pick waits for what you've typed (said on its chip).
+const DRAFTING = 'there\'s something typed in its box'
 const SPEEDS = ['standard', 'fast']
 
 const FILE = dataFile('models.json')
@@ -155,10 +157,13 @@ const CODEX_FOOT = /^(.+?) (none|minimal|low|medium|high|xhigh|max|ultra|persist
 // "<level>" …" (its changelog 1.1.26; docs/cli/commands/effort). { said, ok } or null.
 const SCREEN_MS = 10000
 const q = (x) => String(x || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-function screenSays(kind, s, fresh) {
-  for (const raw of [...fresh].reverse()) {
+function screenSays(kind, s, fresh, { busy = false } = {}) {
+  for (const [i, raw] of [...fresh].reverse().entries()) {
     const l = raw.trim()
     if (kind === 'codex') {
+      // (Its error cell is the newest line over its box, drawn at once while it's idle; a line of a
+      // reply shaped like one comes only while it works.)
+      if (busy || i > 4) return null
       const m = /^■\s+(.+)$/.exec(l)
       if (!m) continue
       const named = (s.effort && new RegExp(`^Reasoning level '${q(s.effort)}' is unavailable\\b`).test(m[1])) || (s.speed && new RegExp(`^Speed '${q(s.speed)}' is unavailable\\b`).test(m[1]))
@@ -189,13 +194,15 @@ const speedOf = (tier) => (tier == null ? null : /^(priority|fast)$/i.test(tier)
 // Auto starts with and falls back on (index.js chatAuto), for its menu to say.
 // How a pick goes in, as a message does (index.js): onPane(pane, fn), the one lock each agent's
 // typing goes through; holdFor(pane, agent, text), why it waits ('behind' messages still waiting for
-// it, 'working', or the moment after one went in), or null; typedLately(pane), you typed in its
-// terminal a moment ago; noteSent(pane), one went in now; hold(req, pane), the check typing that
-// answers something gets (inputHold: with someone at this computer while an agent has its screen).
-export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null, onPane = (id, fn) => fn(), holdFor = () => null, typedLately = () => false, noteSent = () => {}, hold = async () => {} }) {
+// it, 'working', or the moment after one went in), or null; drafting(pane), whether you've typed
+// in its terminal and not sent it (drafts.js; null: Bridge AI can't tell, as with herdr); noteSent(pane),
+// one went in now; hold(req, pane), the check typing that answers something gets (inputHold: with
+// someone at this computer while an agent has its screen).
+export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null, onPane = (id, fn) => fn(), holdFor = () => null, drafting = () => false, noteSent = () => {}, hold = async () => {} }) {
   // A switch in progress or just finished, per pane: { model, effort, speed, at, state, said, queueId }.
   // state: queued (waiting for the agent to be free), sent, confirm (the agent asks you to
-  // confirm), done, failed, unconfirmed (no word back), replaced (another set in its terminal since).
+  // confirm), done, failed, unconfirmed (no word back), replaced (another set in its terminal since),
+  // removed (taken back while it was held).
   const switching = new Map()
   const ms = (iso) => (iso ? new Date(iso).getTime() || 0 : 0)
   const lines = async (paneId, n = 40) => { try { return screenLines(await rt.read(paneId, n)) } catch { return null } }
@@ -215,11 +222,15 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     const t0 = Date.now()
     let idleSince = null
     const tick = async () => {
-      if (switching.get(paneId) !== s || ['done', 'failed', 'unconfirmed', 'replaced'].includes(s.state)) return
+      if (switching.get(paneId) !== s || ['done', 'failed', 'unconfirmed', 'replaced', 'removed'].includes(s.state)) return
       const a = await findAgent(paneId).catch(() => null)
       if (!a) { switching.delete(paneId); return }
       const waiting = s.queueId && (queue.all()[paneId] || []).some((x) => x.id === s.queueId)
-      if (s.state === 'queued' && !waiting) { s.state = 'sent'; s.sentAt = Date.now() }
+      // Gone from the queue: typed in (it's among what went in lately), or taken back (Remove).
+      if (s.state === 'queued' && !waiting) {
+        if (!(queue.delivered()[paneId] || []).some((x) => x.id === s.queueId)) { s.state = 'removed'; pushFleet(); return }
+        s.state = 'sent'; s.sentAt = Date.now()
+      }
       let said = null
       let ok = true
       try {
@@ -245,7 +256,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       }
       if (!said && s.state !== 'queued' && Date.now() - (s.sentAt || s.at) < SCREEN_MS) {
         const all = await lines(paneId, 40) || []
-        const hit = screenSays(a.kind, s, all.filter((l) => !before.has(l)))
+        const hit = screenSays(a.kind, s, all.filter((l) => !before.has(l)), { busy: a.status === 'working' })
         if (hit) ({ said, ok } = hit)
         // A Codex whose /model takes no name opens its own list instead: closed (only while it isn't
         // working, so the Esc can't stop a turn), and said so.
@@ -488,16 +499,19 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     if (a.kind === 'agy' && model) { const p = agyParts(model); if (p.level) effort = p.level }
     // Typed in as a message is, in the same lock (never into one going in at that moment), and only
     // to an agent at its box: held while it waits on you (a permission, a question: Enter would
-    // answer it), while it works or messages wait for it (holdFor), and, for one whose box Bridge
-    // AI can't read (Antigravity CLI), while you're typing in its terminal. The queue sends a held
-    // one once it's free (queue.js deliver).
+    // answer it), while it works or messages wait for it (holdFor), and while something you typed is
+    // in its box and not sent: never cleared or added to for a pick (promptSafe keep; for one whose
+    // box Bridge AI can't read, Antigravity CLI, as far as it saw you type: drafts.js). Where it
+    // can't know that at all, it's not typed in: said so. The queue sends a held one once it's free
+    // (queue.js deliver), and lists it with your messages, to take back.
+    if (!readsBox(a.kind) && drafting(a.paneId) === null) throw new Error(`Bridge AI can't see what's typed in ${ad.label}'s box here (herdr), so it doesn't type a change into it. Use ${what === 'model' ? '/model' : '/effort'} in its terminal.`)
     return onPane(a.paneId, async () => {
       const now = (await findAgent(a.paneId).catch(() => null)) || a
       let before = new Set()
       try { before = new Set(screenLines(await rt.read(a.paneId, 40))) } catch { /* unreadable */ }
       const s = { model, effort, speed, what, asked, at: Date.now(), state: 'sent' }
       const why = (now.asking?.status || now.status) === 'blocked' ? 'it waits on your answer'
-        : holdFor(a.paneId, now, text) || (!readsBox(now.kind) && typedLately(a.paneId) ? 'you\'re typing in its Terminal tab' : null)
+        : holdFor(a.paneId, now, text) || (!readsBox(now.kind) && drafting(a.paneId) !== false ? DRAFTING : null)
       let out
       const held = (reason) => {
         const item = queue.add(a.paneId, text, { pick: true }) // (not sent while you type in its terminal, nor shown as a message: index.js)
@@ -507,7 +521,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       if (why) out = held(why)
       else {
         try {
-          out = await promptSafe(rt, a.paneId, text, now)
+          out = await promptSafe(rt, a.paneId, text, now, { keep: true })
           noteSent(a.paneId)
           for (const t of [150, 700, 1600]) setTimeout(pushFleet, t)
         } catch (e) {

@@ -387,7 +387,10 @@ function QueuedMsg({ q, agent, actions }) {
         {editing
           ? <textarea className="queued-edit" value={draft} autoFocus rows={Math.min(8, Math.max(2, draft.split('\n').length))} onChange={(e) => { setDraft(e.target.value); enter.box.onSelect(e) }} aria-label={t('Change this message')}
             {...enter.box} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); stop() } else enter.onKeyDown(e) }} />
-          : <UserText text={q.text} paneId={agent.paneId} />}
+          : q.pick
+            // A model menu's change, held with your messages (server/models.js): what it will type.
+            ? <span className="queued-pick"><Icon name="gauge" size={12} /> {t('Model change: {command}', { command: q.text })}</span>
+            : <UserText text={q.text} paneId={agent.paneId} />}
       </div>
       <div className="msg-time">
         <Icon name="clock" size={11} />
@@ -396,7 +399,7 @@ function QueuedMsg({ q, agent, actions }) {
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
-          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}<button className="link" onClick={start}>{t('Edit')}</button><button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
+          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
       </div>
     </div>
   )

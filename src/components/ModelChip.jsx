@@ -185,7 +185,9 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
       } else {
         started.current = { key: keyOf(body), name, t: Date.now() }
         if (!r.queued) onSent?.()
-        const said = r.queued ? (r.reason && r.reason !== 'working' && r.reason !== 'behind' ? t('Queued {command}. It goes in when {agent} is free ({reason}).', { command: r.command, agent: data.label, reason: heldWhy(r.reason) }) : t('Queued {command}. It goes in when {agent} is free.', { command: r.command, agent: data.label })) : t('Sent {command}', { command: r.command })
+        // (Held for what you typed in its box: it goes once that's sent or cleared, never over it.)
+        const said = r.queued && r.reason === "there's something typed in its box" ? t('Held {command}: there\'s something typed in its box. It goes in once that\'s sent or cleared, and shows with your queued messages until then.', { command: r.command })
+          : r.queued ? (r.reason && r.reason !== 'working' && r.reason !== 'behind' ? t('Queued {command}. It goes in when {agent} is free ({reason}).', { command: r.command, agent: data.label, reason: heldWhy(r.reason) }) : t('Queued {command}. It goes in when {agent} is free.', { command: r.command, agent: data.label })) : t('Sent {command}', { command: r.command })
         // Something already typed in its box was cleared to make room: said, as a message says it.
         onNote?.(r.cleared ? `${said} ${t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared })}` : said)
       }

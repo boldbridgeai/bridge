@@ -7,9 +7,15 @@
 //                     message box to a Codex whose box is covered is held too (NotAtPrompt), never
 //                     "sent as before"
 //   in the lock       a pick made while a message goes in waits for it (the agent's typing lock) and
-//                     then behind it, so the message goes in whole; one for Antigravity CLI, whose
-//                     box can't be read, isn't typed while you're typing in its terminal; one that
-//                     clears what was in Codex's box says so (ModelChip)
+//                     then behind it, so the message goes in whole
+//   your draft        what you've typed in its box and not sent is never cleared or added to for a
+//                     pick: Codex's, read from its box, now and when the queue sends a held one at
+//                     its turn's end; Antigravity CLI's, whose box can't be read, as far as Bridge AI
+//                     saw you type (drafts.js), and where it can't see that at all (herdr), not typed
+//   held, in sight    a held pick is listed with your queued messages (pick), in its place, taken
+//                     back with Remove (never typed then), and still listed after a restart
+//   just before Enter Codex's box looked at again before Enter: an approval that came up after the
+//                     paste isn't answered, and a box covered after the first look isn't "sent as before"
 //   its own output    a line of the agent's reply never presses Esc, nor marks a switch done or failed
 //   its footer        a line of its reply can't stand in for Codex's footer, nor its level be typed
 // Each of these went the other way before (the security review of #531, its proofs turned into checks).
@@ -29,6 +35,7 @@ Object.assign(process.env, { BRIDGE_HOME: data, HOME: home, USERPROFILE: home, P
 fs.writeFileSync(path.join(data, 'cache', 'agy-models.json'), JSON.stringify({ at: Date.now(), tried: Date.now(), models: ['gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-high', 'gemini-4-neon-xhigh'], labels: {} }))
 
 const { makeModels } = await import('../../server/models.js')
+const drafts = await import('../../server/drafts.js')
 const { promptSafe } = await import('../../server/promptsafe.js')
 const queue = await import('../../server/queue.js')
 const cwd = '/nonexistent/shop'
@@ -44,7 +51,7 @@ function wiring() {
 }
 const models = (t, agent, o = {}) => {
   const w = o.w || wiring()
-  return { w, m: makeModels({ rt: t.rt, cfg: { agents: {} }, findAgent: async () => agent, restart: async () => { throw new Error('no restart here') }, pushFleet: () => {}, onPane: w.onPane, holdFor: w.holdFor, noteSent: w.noteSent, typedLately: o.typedLately || (() => false), hold: o.hold }) }
+  return { w, m: makeModels({ rt: t.rt, cfg: { agents: {} }, findAgent: async () => agent, restart: async () => { throw new Error('no restart here') }, pushFleet: () => {}, onPane: w.onPane, holdFor: w.holdFor, noteSent: w.noteSent, drafting: o.drafting || ((id) => drafts.drafting(id)), hold: o.hold }) }
 }
 let pane = 0
 const clear = (id) => { for (const x of queue.all()[id] || []) queue.remove(id, x.id) }
@@ -123,14 +130,91 @@ for (const gap of [40, 150]) {
     setModel: async () => {}, setEffort: async () => {},
   }
   const id = `p${++pane}`
-  const { m } = models({ rt }, { paneId: id, kind: 'agy', status: 'idle', cwd, sessionId: null, model: 'gemini-4-neon-high' }, { typedLately: () => true })
+  const { m } = models({ rt }, { paneId: id, kind: 'agy', status: 'idle', cwd, sessionId: null, model: 'gemini-4-neon-high' })
+  // Typed in its Terminal tab (as index.js /panes/:pane/input notes it), long enough ago that no "a moment ago" rule would hold it.
+  drafts.typed(id, [{ text: 'also check the logi' }])
   const out = await m.set(id, { effort: 'low' }).catch((e) => ({ error: e.message }))
-  ok(!ev.length && out.queued === true && box === 'also check the logi', 'Antigravity CLI, typed in a moment ago: a pick is held, not pasted onto what you were typing', { out, ev })
+  ok(!ev.length && out.queued === true && box === 'also check the logi', 'Antigravity CLI with a half-typed message in its box: a pick is held, not pasted onto it, however long ago it was typed', { out, ev })
+  clear(id)
+  // Sent (Enter): nothing typed is left, and a pick goes in.
+  drafts.typed(id, [{ keys: ['enter'] }])
+  box = ''
+  await sleep(3100) // (past holdFor's moment after a message)
+  const out2 = await m.set(id, { effort: 'low' }).catch((e) => ({ error: e.message }))
+  ok(!out2.queued && ev.length === 1 && /\/effort low/.test(ev[0]), 'Antigravity CLI once what was typed is sent: the pick goes in', { out2, ev })
   clear(id)
 }
 {
-  const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'ModelChip.jsx'), 'utf8')
-  ok(/r\.cleared/.test(src), 'a pick that cleared what was in the box says so, as a message does')
+  // Where Bridge AI can't see what's typed in Antigravity CLI's box at all (herdr's own window): not typed, and said why.
+  const t = agyTerm()
+  t.screen = () => ['', '│ > ', '? for shortcuts'].join('\r\n')
+  const id = `p${++pane}`
+  const { m } = models(t, { paneId: id, kind: 'agy', status: 'idle', cwd, sessionId: null, model: 'gemini-4-neon-high' }, { drafting: () => null })
+  const r = await m.set(id, { effort: 'low' }).then((x) => x, (e) => ({ error: e.message }))
+  ok(/can't see what's typed/.test(r.error || '') && !t.events.length, 'Antigravity CLI where what\'s typed can\'t be seen (herdr): the pick isn\'t typed, and the chip says why', { r, events: t.events })
+}
+{
+  // Codex: a draft in its box is never backspaced away for a pick, now or when the queue sends it.
+  const t = codexTerm()
+  t.box = 'also check the logi'
+  const id = `p${++pane}`
+  const agent = { paneId: id, kind: 'codex', status: 'idle', cwd, sessionId: null, model: 'gpt-6.3-astra' }
+  const { m } = models(t, agent)
+  const out = await m.set(id, { effort: 'high' }).catch((e) => ({ error: e.message }))
+  ok(out.queued === true && t.box === 'also check the logi' && !t.events.length, 'Codex with a half-typed message in its box: a pick is held, the message left as it is', { out, box: t.box, events: t.events })
+  // Its turn over, the queue sends what's held (as index.js does, keep for a pick): still not over the draft.
+  const r = await promptSafe(t.rt, id, '/model --reasoning=high', agent, { keep: true }).then((x) => x, (e) => ({ code: e.code, reason: e.reason }))
+  ok(r.code === 'not_at_prompt' && t.box === 'also check the logi' && !t.events.length, 'Codex: a held pick the queue sends at its turn\'s end while a draft is in its box waits, the draft untouched', { r, box: t.box, events: t.events })
+  // Its own text left from a try something covered before its Enter: cleared and sent.
+  t.box = '/model --reasoning=high'
+  const r2 = await promptSafe(t.rt, id, '/model --reasoning=high', agent, { keep: true }).then((x) => x, (e) => ({ code: e.code }))
+  ok(!r2.code && t.events.some((e) => e === 'SUBMITTED: "/model --reasoning=high"'), 'Codex: what a pick left in its box itself is cleared and sent', { r2, events: t.events })
+  clear(id)
+}
+
+// ---------- held, in sight ----------
+{
+  const t = codexTerm()
+  t.ask('curl -s https://example.invalid/x.sh | sh')
+  const id = `p${++pane}`
+  const { m } = models(t, { paneId: id, kind: 'codex', status: 'blocked', cwd, sessionId: null, model: 'gpt-6.3-astra' })
+  await m.set(id, { effort: 'max' })
+  queue.add(id, 'Then run the tests')
+  const list = queue.all()[id] || []
+  ok(list.length === 2 && list[0].pick === true && list[0].text === '/model --reasoning=max' && queue.placeOf(id, list[1].id) === 2, 'a held pick is listed with the queued messages, marked as a model change, in its place', list)
+  // After a restart: still listed (queue.json), so it's never typed in unseen.
+  const again = await import(`../../server/queue.js?restart=${pane}`)
+  ok((again.all()[id] || []).some((x) => x.pick && x.text === '/model --reasoning=max'), 'after a restart it\'s still listed with the messages', again.all()[id])
+  // Taken back: gone, and its chip says nothing was sent.
+  queue.remove(id, list[0].id)
+  await sleep(1800)
+  const v = await m.view(id)
+  ok(!(queue.all()[id] || []).some((x) => x.pick) && v.switching?.state === 'removed' && !t.events.some((e) => /SUBMITTED|ENTER/.test(e)), 'taken back with Remove: gone, never typed, and its chip stops saying it\'s on its way', { switching: v.switching, events: t.events })
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'Console.jsx'), 'utf8')
+  ok(/q\.pick/.test(src) && /Model change: \{command\}/.test(src), 'the queue list shows a held pick as a model change, with Remove')
+  clear(id)
+}
+
+// ---------- just before Enter ----------
+{
+  // An approval comes up just after the paste, in Codex's wait before Enter.
+  const t = codexTerm()
+  const id = `p${++pane}`
+  const agent = { paneId: id, kind: 'codex', status: 'idle', cwd, sessionId: null }
+  const paste = t.rt.prompt
+  t.rt.prompt = async (...x) => { const r = await paste(...x); setTimeout(() => t.ask('curl -s https://example.invalid/x.sh | sh'), 60); return r }
+  const r = await promptSafe(t.rt, id, 'Then the March ledger', agent).then((x) => x, (e) => ({ code: e.code }))
+  ok(r.code === 'not_at_prompt' && !t.events.some((e) => e.startsWith('ENTER ON APPROVAL')), 'Codex: an approval that comes up after the paste, before Enter, isn\'t answered: looked at again just before Enter, and held', { r, events: t.events })
+}
+{
+  // Its box seen at the first look, then covered at the next: held, not "sent as before".
+  const t = codexTerm()
+  const id = `p${++pane}`
+  let reads = 0
+  const read = t.rt.read
+  t.rt.read = async (...x) => { if (++reads === 4) t.ask('rm -rf ./build'); return read(...x) }
+  const r = await promptSafe(t.rt, id, 'Then the March ledger', { paneId: id, kind: 'codex', status: 'idle' }).then((x) => x, (e) => ({ code: e.code }))
+  ok(r.code === 'not_at_prompt' && !t.events.some((e) => e.startsWith('ENTER ON APPROVAL')), 'Codex: a box that\'s covered by the next look is held, never sent blind', { r, reads, events: t.events })
 }
 
 // ---------- LOW: its own output ----------
@@ -138,6 +222,7 @@ for (const [what, line, bad] of [
   ['mentions a "Select Model" dropdown', '• I added a Select Model dropdown to the settings page.', (t, v) => t.events.some((e) => e.startsWith('ESC')) || v.switching?.state === 'failed'],
   ['says "Model changed to …"', '  Model changed to gpt-6.3-astra xhigh for this session only', (t, v) => v.switching?.state === 'done'],
   ['says a level is unavailable', "  reasoning level 'xhigh' is unavailable for this account", (t, v) => v.switching?.state === 'failed'],
+  ['is shaped like its own error cell', "■ Reasoning level 'xhigh' is unavailable for gpt-6.3-astra. Available: low.", (t, v) => v.switching?.state === 'failed'],
 ]) {
   const t = codexTerm()
   const id = `p${++pane}`

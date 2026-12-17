@@ -16,3 +16,6 @@
 .model-pop.more-down::after, .model-pop.more-up::before { content: ''; display: block; position: sticky; z-index: 1; height: 28px; pointer-events: none; }
 .model-pop.more-down::after { bottom: -5px; margin-top: -28px; background: linear-gradient(to bottom, transparent, var(--pane)); }
 .model-pop.more-up::before { top: -5px; margin-bottom: -28px; background: linear-gradient(to top, transparent, var(--pane)); }
+/* A model menu's change held with your messages (Console.jsx QueuedMsg): what it will type. */
+.queued-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.queued-pick svg { color: var(--accent); flex: none; }

@@ -33,7 +33,7 @@ export function delivered() {
     const fresh = list.filter((x) => now - Date.parse(x.at) < SENT_MS)
     if (fresh.length) sent.set(k, fresh)
     else sent.delete(k)
-    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at }) => ({ id, ...(cid ? { cid } : {}), text, at }))
+    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(pick ? { pick: true } : {}) }))
   }
   return out
 }
@@ -163,8 +163,7 @@ export async function deliver(agents, prompt, readScreen) {
       await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      // (A model menu's pick isn't a message: its chip says how it went, not the chat.)
-      if (!next.pick) sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString() }])
+      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(next.pick ? { pick: true } : {}) }])
       readySince.delete(k)
       a.status = 'working'
       changed = true
