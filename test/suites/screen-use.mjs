@@ -216,6 +216,10 @@ try {
   const inputs = path.join(TEST, '.out', `screen-use-input-${process.pid}.jsonl`)
   const pushed = path.join(TEST, '.out', `screen-use-push-${process.pid}.jsonl`)
   for (const f of [inputs, `${inputs}.local`, pushed]) fs.rmSync(f, { force: true })
+  // (The input helper answers what's focused as a Mac's does, the app in front at least, here with no
+  // field read: one that doesn't answer is taken as not knowing what typing goes into, and a step that
+  // types or presses keys is asked first, as Computer Use has done since its security review.)
+  fs.writeFileSync(`${inputs}.focus`, JSON.stringify({ front: 'com.apple.TextEdit', role: '', subrole: '' }))
   let keys = null
   const studio = await startKit('screen-use-studio', {
     // (A meeting's video kept whatever this computer has free: a meeting deleted, below. Bots off, to
