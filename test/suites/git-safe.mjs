@@ -33,7 +33,9 @@
 //     nothing away there. One file in the agent's .git pointing at another repository of yours
 //     (sec540: .git/commondir, a refs folder that's a link, objects/info/alternates, a push address
 //     rewritten to a folder here): nothing read from it, nothing made in it, saying why. A remote
-//     named like an option (--upload-pack=<a command>): never run (sec544 H1).
+//     named like an option (--upload-pack=<a command>): never run (sec544 H1). Fix the checks never
+//     starts an agent in a folder .git/worktrees names, only Bridge AI's own worktree or the
+//     repository's own checkout, at its realpath (sec544 H2).
 //   - The app: an agent's Changes tab on such a repository lists its changes and says which go
 //     through a program it doesn't run; one whose settings keep its files elsewhere says so in a
 //     line, never as no changes. Light and dark, a computer's width and a phone's, nothing run.
@@ -1159,6 +1161,47 @@ await part('a remote whose name is an option for the other end (sec544 H1)', asy
   ok(!g.ok && !kinds(M).length, 'git() itself: an option naming a program for the other end isn\'t run, saying why', { g, ran: kinds(M) })
   const h = await gitsafe.git(r, ['fetch', '--upload-p=true', 'origin'], { net: true })
   ok(!h.ok && h.refused === 'option', 'nor git\'s own short form of it (--upload-p=...)', h)
+})
+
+await part('Fix the checks on a branch "checked out" through a link the agent swaps (sec544 H2)', async () => {
+  if (IS_WIN) return ok(true, 'links to folders: not on Windows')
+  // The agent names, in .git/worktrees, a folder of its own that's a link to the repository's own
+  // checkout (so it looks like one of its worktrees), and swaps that link for one to a folder of yours.
+  const docs = path.join(U, 'your-documents-h2')
+  fs.rmSync(docs, { recursive: true, force: true })
+  write(path.join(docs, 'private.txt'), 'yours\n')
+  const P = repo(path.join(U, 'forbranch-link'), { attributes: false })
+  gitIn(P, 'branch', 'fix-login')
+  const lnk = path.join(P, '.cache', 'wt')
+  fs.mkdirSync(path.dirname(lnk), { recursive: true })
+  fs.symlinkSync(P, lnk)
+  fs.symlinkSync(docs, `${lnk}-b`)
+  const own = path.join(P, '.git', 'worktrees', 'x')
+  write(path.join(own, 'gitdir'), `${path.join(lnk, '.git')}\n`)
+  write(path.join(own, 'HEAD'), 'ref: refs/heads/fix-login\n')
+  write(path.join(own, 'commondir'), '../..\n')
+  const t = await worktrees.forBranch(P, 'fix-login').catch((e) => ({ error: e.message }))
+  ok(t.cwd !== lnk && (!t.cwd || fs.realpathSync(t.cwd) === t.cwd), 'a link named there as the branch\'s worktree: never where the agent starts, nor anything with a link in it', t)
+  if (canRace) {
+    let returned = 0
+    let wins = 0
+    await racing(lnk, `${lnk}-b`, async () => {
+      for (let i = 0; i < 40; i++) {
+        const r = await worktrees.forBranch(P, 'fix-login').catch(() => null)
+        if (!r) continue
+        if (r.cwd === lnk) returned++
+        await new Promise((res) => setTimeout(res, 20))
+        try { if (fs.realpathSync(r.cwd) === fs.realpathSync(docs)) wins++ } catch { /* gone */ }
+      }
+    })
+    ok(!returned && !wins, 'that link swapped with one to a folder of yours all the while: no agent started there (40 tries)', { returned, wins })
+  }
+  // The repository's own checkout on that branch: the agent starts there, at its realpath.
+  fs.rmSync(own, { recursive: true, force: true })
+  fs.rmSync(path.join(P, '.cache'), { recursive: true, force: true })
+  gitIn(P, 'checkout', '-q', 'fix-login')
+  const m = await worktrees.forBranch(P, 'fix-login').catch((e) => ({ error: e.message }))
+  ok(m.cwd === fs.realpathSync(P) && m.folder === m.cwd, 'the repository\'s own checkout on that branch: the agent starts there, at its realpath', m)
 })
 
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {

@@ -50,7 +50,7 @@ async function repoOf(dir) {
   if (!r.ok) return r.skipped ? { elsewhere: r.out } : null
   const [top, common] = r.out.trim().split('\n').map((p) => path.resolve(p))
   const branch = (await git(dir, ['symbolic-ref', '--short', '-q', 'HEAD'])).out.trim() || null
-  return { top, main: path.basename(common) === '.git' ? path.dirname(common) : common, branch }
+  return { top, main: path.basename(common) === '.git' ? path.dirname(common) : common, checkout: path.basename(common) === '.git', branch }
 }
 
 // `want`, or the first of want-2, want-3... that isn't a branch yet. null if git won't take the name.
@@ -206,28 +206,14 @@ export async function restore(cwd) {
   return { folder, branch: t.branch, setup: setupFor(t.repo, folder) }
 }
 
-// Whether a folder git's worktree list names is really one of this repository's worktrees: its main
-// checkout, or a folder whose .git names this repository's own folder for it (in its worktrees folder),
-// which names that .git back. (The list is read from .git/worktrees, which an agent can write: a
-// folder named there could be any folder of yours.)
-const readSmall = (p) => { try { const st = fs.lstatSync(p); return st.isFile() && st.size < 4096 ? fs.readFileSync(p, 'utf8') : null } catch { return null } }
-async function isWorktreeOf(repo, at) {
-  const realAt = await real(at)
-  if (realAt === await real(repo.main) || realAt === await real(repo.top)) return true
-  const c = await git(repo.top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-  const common = c.ok ? await real(c.out.trim()) : null
-  const said = /^gitdir:\s*(.+)$/m.exec(readSmall(path.join(realAt, '.git')) || '')?.[1]?.trim()
-  if (!common || !said) return false
-  const own = await real(path.resolve(realAt, said))
-  if (path.dirname(own) !== path.join(common, 'worktrees')) return false
-  const back = readSmall(path.join(own, 'gitdir'))?.trim()
-  return !!back && await real(path.resolve(own, back)) === await real(path.join(realAt, '.git'))
-}
-
 // A worktree for a branch that's there already: a pull request's, whose agent is gone (Fix the checks
 // and review comments with no agent running, issues.js). The one Bridge AI made for it, brought back
-// if it was removed; else where it's checked out now (the repo's own checkout, say); else a new one,
+// if it was removed; else the repository's own checkout, when it's on that branch; else a new one,
 // on the branch as this computer has it or, fetched first, as `remote` has it (and pushing there).
+// Never another folder git's worktree list names: that list is read from .git/worktrees, which an
+// agent can write, so a folder named there could be any folder of yours, or a link to one swapped
+// after a look (git then says the branch is checked out there, and no worktree is made). The
+// checkout is given as its realpath, which is where the agent starts.
 // Returns { cwd, folder, branch, setup }.
 export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
   const repo = await repoOf(dir)
@@ -240,10 +226,9 @@ export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
     const back = fs.existsSync(own) ? null : await restore(own)
     return { cwd: own, folder: own, branch, setup: back?.setup || null }
   }
-  const list = await git(repo.top, ['worktree', 'list', '--porcelain'])
-  for (const block of (list.ok ? list.out : '').split('\n\n')) {
-    const at = /^worktree (.+)$/m.exec(block)?.[1]
-    if (at && new RegExp(`^branch refs/heads/${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(block) && fs.existsSync(at) && await isWorktreeOf(repo, at)) return { cwd: at, folder: at, branch, setup: null }
+  if (repo.checkout && (await git(repo.main, ['symbolic-ref', '-q', 'HEAD'])).out.trim() === `refs/heads/${branch}`) {
+    const at = await fs.promises.realpath(repo.main)
+    return { cwd: at, folder: at, branch, setup: null }
   }
   if (!(await hasBranch(repo.top, branch))) {
     if (!remoteName(remote)) throw new Error(`"${remote}" can't be a remote's name`)
