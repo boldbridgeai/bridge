@@ -28,12 +28,19 @@
 //              worker is done, what it changed is kept as a commit on that branch and its copy goes:
 //              its check runs in a fresh checkout of that commit, made once it's OK'd, and that
 //              commit is what's applied, so nothing the worker left running changes what's checked.
-//   Git        Run in a copy only with its git folder as recorded when it was made, core.fsmonitor
-//              off, no hooks, no external diff or textconv: nothing a worker writes in its copy (a
-//              .git file pointing elsewhere, a config of its own) is run by the server, and a copy
-//              whose .git changed is set aside. Applied after a merge check that touches nothing (git
-//              merge-tree --write-tree), with plain git apply (all or nothing, never conflict
-//              markers); a link that points out of the repository is refused.
+//   Git        All of it through gitsafe.js, in your repository and in a copy: nothing its own
+//              settings name (hooks, hook.<name>.command, clean, smudge and process filters, merge
+//              drivers, a file-system monitor, diff programs) is run, since an agent that may write
+//              only in its folder can write its .git/config and a .gitattributes. What reads or writes
+//              files (your folder as it is, what a worker changed, git apply) uses Bridge AI's own copy
+//              of the repository's settings; making a copy is refused, saying why, where gitsafe
+//              won't (a filter that writes files as they're checked out, settings that bring in
+//              another file). In a copy, only with its git folder as recorded when it was made:
+//              nothing a worker writes in its copy (a .git file pointing elsewhere, a config of its
+//              own) is run by the server, and a copy whose .git changed is set aside. Applied after a
+//              merge check that touches nothing (git merge-tree --write-tree), with plain git apply
+//              (all or nothing, never conflict markers); a link that points out of the repository is
+//              refused.
 //   Held       Changes that add a link out of the project are never applied; ones to settings that
 //              tools run commands from (.claude, .mcp.json, .vscode, git hooks and attributes...) only
 //              by a person choosing to. At most 5 workers' changes wait in a session at once.
@@ -53,6 +60,7 @@ import { agentEnv } from './runtime/spawn.js'
 import { launch as launchCli, isLimit } from './consult.js'
 import * as accounts from './accounts.js'
 import { copyIncluded } from './worktrees.js'
+import { git as gitSafe, withFiles } from './gitsafe.js'
 import * as usagelog from './usagelog.js'
 import * as aiConsent from './aiconsent.js'
 
@@ -458,41 +466,58 @@ function hold(paneId, id) {
 
 // ---------- git ----------
 
-// git in your checkout, as you'd run it there: { ok, code, out, err }.
-const git = (cwd, args, { input = '', env = null, timeout = 60_000 } = {}) => new Promise((resolve) => {
-  const p = execFile('git', ['-C', cwd, ...args], { timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) }, (err, stdout, stderr) => {
-    resolve({ ok: !err, code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, out: String(stdout || ''), err: String(stderr || err?.message || '').trim() })
-  })
-  p.stdin.on('error', () => {})
-  p.stdin.end(input || '')
-})
-// ...and in a subagent's copy: never by what's in it (its .git file, a config of its own), nothing of
-// it run (an fsmonitor, a hook, an external diff or textconv).
-const NO_RUN = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${IS_WIN ? 'NUL' : '/dev/null'}`, '-c', 'diff.external=']
-// (And what Bridge AI does in your repository for them, making and removing a copy, keeping a
-// commit: none of its hooks run, its post-checkout's among them.)
-const QUIET = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${IS_WIN ? 'NUL' : '/dev/null'}`]
-const gitIn = (t, args, o) => git(t.folder, [`--git-dir=${t.admin}`, `--work-tree=${t.folder}`, ...NO_RUN, ...args], o)
+// Every git run here is gitsafe.js's: nothing a repository's own settings name runs (an agent that
+// may write only in its own folder can write those: its .git/config, a .gitattributes), whether in
+// your repository or in a subagent's copy. git(dir, args): what git keeps (refs, commits, a worktree
+// made or removed), never a file's contents: { ok, out, err, refused }, with refused (and why in err)
+// when gitsafe wouldn't run it. What reads or writes the folder's files goes through withFiles, with
+// Bridge AI's own copy of the repository's settings, so none of its filters or merge drivers run.
+const git = (dir, args, o = {}) => gitSafe(dir, args, o)
+// In a repository's own git folder: a subagent's kept work, by its ref.
+const inGitDir = (common, args, o = {}) => gitSafe(null, args, { ...o, prefix: [`--git-dir=${common}`] })
+// What git keeps of a subagent's copy, by its git folder as recorded when it was made: never by what's
+// in it (its .git file).
+const gitIn = (t, args, o = {}) => gitSafe(t.folder, [`--git-dir=${t.admin}`, `--work-tree=${t.folder}`, ...args], o)
+const realOf = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+
+// Why gitsafe wouldn't make a copy (git()'s { refused, err }), in a subagent's words: what isn't made.
+function refusedCopy(r, what) {
+  const filter = /filter "([^"]+)"/.exec(r.err || '')?.[1]
+  const why = r.refused === 'filters' ? `This repository's own git settings have a program of their own write its files as they're checked out${filter ? ` (filter "${filter}")` : ''}, which Bridge AI doesn't run`
+    : r.refused === 'brings' ? 'This repository\'s own git settings bring in another file of settings, which could have git run a program of theirs'
+      : r.refused === 'many' ? 'This repository\'s own git settings name more hooks and filters than Bridge AI turns off'
+        : 'Git couldn\'t read this repository\'s settings'
+  return plain(`${why}, so ${what}. Change those settings in a terminal to use subagents here.`, 'gitSafe')
+}
+const ELSEWHERE = 'This repository\'s git settings keep its files in another folder, so a subagent can\'t have its own copy of it.'
 
 const tmpFile = (what) => { fs.mkdirSync(TMP, { recursive: true, mode: 0o700 }); return path.join(TMP, `${what}-${crypto.randomBytes(6).toString('hex')}`) }
 const inside = (p, root) => path.resolve(p).startsWith(path.resolve(root) + path.sep)
 
 // Your folder's tracked files as they are now, uncommitted changes too, as a commit (HEAD itself
-// when nothing changed), made with an index of its own: your checkout and its index untouched.
+// when nothing changed), made with an index of its own: your checkout and its index untouched. Its
+// files are read with Bridge AI's own copy of the repository's settings (withFiles): none of the
+// repository's filters run on them. (No signature on it: it never leaves this computer.)
 async function snapshot(top) {
-  const head = await git(top, ['rev-parse', '--verify', '-q', 'HEAD^{commit}'])
-  if (!head.ok) throw plain("This folder's repository has no commits yet, so a subagent has nothing to start from.", 'noCommit')
-  const h = head.out.trim()
   const idx = tmpFile('index')
   try {
-    const own = await git(top, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
-    try { if (own.ok) fs.copyFileSync(own.out.trim(), idx) } catch { /* none yet */ }
-    const env = { GIT_INDEX_FILE: idx }
-    if (!(await git(top, [...QUIET, 'add', '-u'], { env })).ok) return h
-    const tree = (await git(top, ['write-tree'], { env })).out.trim()
-    if (!tree || tree === (await git(top, ['rev-parse', `${h}^{tree}`])).out.trim()) return h
-    const c = await git(top, ['commit-tree', tree, '-p', h, '-m', 'Your folder as it was (Bridge AI subagent)'], { env: IDENT })
-    return c.ok ? c.out.trim() : h
+    const r = await withFiles(top, async (run, { gitDir, sha }) => {
+      if (!sha) return { noCommit: true }
+      try { fs.copyFileSync(path.join(gitDir, 'index'), idx) } catch { /* none yet */ }
+      const env = { GIT_INDEX_FILE: idx }
+      if (!(await run(['add', '-u'], { write: true, env })).ok) return { head: sha }
+      const tree = (await run(['write-tree'], { write: true, env })).out.trim()
+      if (!tree || tree === (await run(['rev-parse', `${sha}^{tree}`])).out.trim()) return { head: sha }
+      const c = await run(['commit-tree', '--no-gpg-sign', tree, '-p', sha, '-m', 'Your folder as it was (Bridge AI subagent)'], { write: true, env: IDENT })
+      return { head: c.ok ? c.out.trim() : sha }
+    })
+    if (r.noCommit) throw plain("This folder's repository has no commits yet, so a subagent has nothing to start from.", 'noCommit')
+    if (r.skipped) throw plain(ELSEWHERE, 'copy')
+    if (!r.head) {
+      console.log(`Subagent snapshot: ${r.err || 'no answer'}`)
+      throw plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
+    }
+    return r.head
   } finally {
     fs.rmSync(idx, { force: true })
   }
@@ -529,7 +554,7 @@ async function makeCopy(run, cwd, { includes = false } = {}) {
   const top0 = await git(cwd, ['rev-parse', '--show-toplevel'])
   if (!top0.ok) throw plain('A subagent works in a copy of a git repository, and this folder is not in one.', 'noRepo')
   const top = path.resolve(top0.out.trim())
-  const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+  const real = realOf
   const common = real((await git(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).out.trim())
   const base = await snapshot(top)
   const folder = path.join(sessionDir(run.paneId), run.id)
@@ -537,11 +562,12 @@ async function makeCopy(run, cwd, { includes = false } = {}) {
   const record = path.join(recordsDir(), `${run.id}.json`)
   // (Written first: a server stopped midway leaves what the sweep needs to tidy it.)
   writeFileAtomic(record, `${JSON.stringify({ top, common, folder, ref, admin: null })}\n`, { mode: 0o600 })
-  const add = await git(top, [...QUIET, 'worktree', 'add', '--detach', folder, base])
+  // (gitsafe: none of the repository's hooks or filters run as it's checked out, or it isn't made.)
+  const add = await git(top, ['worktree', 'add', '--detach', folder, base])
   if (!add.ok) {
     console.log(`Subagent ${run.id}: git worktree add: ${add.err}`)
     await removeCopy({ top, common, folder, ref, admin: null, record })
-    throw plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
+    throw add.refused ? refusedCopy(add, 'a subagent can\'t have its own copy of this folder') : plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
   }
   let dotgit = ''
   try { dotgit = fs.readFileSync(path.join(folder, '.git'), 'utf8') } catch { /* below */ }
@@ -565,7 +591,8 @@ async function keepOnly(run) {
   const t = run.tree
   if (inside(t.folder, copiesRoot())) await fs.promises.rm(t.folder, { recursive: true, force: true }).catch(() => {})
   if (t.admin && inside(t.admin, path.join(t.common, 'worktrees'))) await fs.promises.rm(t.admin, { recursive: true, force: true }).catch(() => {})
-  if (!(await git(t.common, ['--git-dir=.', ...QUIET, 'update-ref', t.ref, run.commit])).ok) throw plain("Git couldn't keep what the subagent changed.", 'git')
+  const kept = await inGitDir(t.common, ['update-ref', t.ref, run.commit])
+  if (!kept.ok) throw kept.refused ? refusedCopy(kept, 'Bridge AI couldn\'t keep what the subagent changed') : plain("Git couldn't keep what the subagent changed.", 'git')
   writeFileAtomic(t.record, `${JSON.stringify({ top: t.top, common: t.common, folder: null, ref: t.ref, admin: null })}\n`, { mode: 0o600 })
   run.kept = { top: t.top, common: t.common, ref: t.ref, base: t.base, record: t.record, sub: t.sub }
   run.tree = null
@@ -578,8 +605,8 @@ async function makeCheckout(run) {
   const folder = path.join(sessionDir(run.paneId), name)
   const record = path.join(recordsDir(), `${name}.json`)
   writeFileAtomic(record, `${JSON.stringify({ top: k.top, common: k.common, folder, ref: null, admin: null })}\n`, { mode: 0o600 })
-  const add = await git(k.top, [...QUIET, 'worktree', 'add', '--detach', folder, run.commit])
-  const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+  const add = await git(k.top, ['worktree', 'add', '--detach', folder, run.commit])
+  const real = realOf
   let admin = null
   try { admin = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(folder, '.git'), 'utf8'))?.[1]?.trim() } catch { /* below */ }
   const t = { top: k.top, common: k.common, folder, ref: null, record, admin: admin ? real(path.resolve(folder, admin)) : null }
@@ -587,7 +614,7 @@ async function makeCheckout(run) {
   if (!add.ok || !t.admin || !inside(t.admin, path.join(k.common, 'worktrees'))) {
     console.log(`Subagent ${run.id}: git worktree add for its check: ${add.err}`)
     await removeCopy(t)
-    throw plain("Git couldn't make a fresh copy of its changes for the check.", 'copy')
+    throw add.refused ? refusedCopy(add, 'its check has no fresh copy of its changes to run in') : plain("Git couldn't make a fresh copy of its changes for the check.", 'copy')
   }
   await copyIncluded(k.top, folder).catch(() => 0)
   const sub = path.join(folder, k.sub || '')
@@ -605,8 +632,8 @@ async function removeCopy(t) {
   if (t.folder && inside(t.folder, copiesRoot())) await fs.promises.rm(t.folder, { recursive: true, force: true }).catch(() => {})
   if (t.admin && t.common && inside(t.admin, path.join(t.common, 'worktrees'))) await fs.promises.rm(t.admin, { recursive: true, force: true }).catch(() => {})
   if (t.common && fs.existsSync(t.common)) {
-    if (/^refs\/bridge-subagent\/ms-[\w-]+$/.test(t.ref || '')) await git(t.common, ['--git-dir=.', ...QUIET, 'update-ref', '-d', t.ref])
-    if (/^bridge-subagent\/ms-[\w-]+$/.test(t.branch || '')) await git(t.common, ['--git-dir=.', ...QUIET, 'branch', '-D', t.branch])
+    if (/^refs\/bridge-subagent\/ms-[\w-]+$/.test(t.ref || '')) await inGitDir(t.common, ['update-ref', '-d', t.ref])
+    if (/^bridge-subagent\/ms-[\w-]+$/.test(t.branch || '')) await inGitDir(t.common, ['branch', '-D', t.branch])
   }
   if (t.record && inside(t.record, recordsDir())) fs.rmSync(t.record, { force: true })
 }
@@ -640,20 +667,29 @@ export async function sweep() {
   return n
 }
 
-// What the worker made, as a commit on its branch from where it started (built with an index of its
-// own, nothing of the copy run); null when it changed nothing.
+// What the worker made, as a commit from where it started (built with an index of its own, its files
+// read with Bridge AI's own copy of the repository's settings: nothing of the copy or the repository
+// run); null when it changed nothing. Only with the git folders recorded when the copy was made.
 async function commitOf(t, role) {
   const idx = tmpFile('index')
+  const READ = "Git couldn't read what the subagent changed."
+  const KEEP = "Git couldn't keep what the subagent changed."
   try {
-    const env = { GIT_INDEX_FILE: idx }
-    if (!(await gitIn(t, ['read-tree', t.base], { env })).ok) throw plain("Git couldn't read what the subagent changed.", 'git')
-    if (!(await gitIn(t, ['add', '-A', '--', '.'], { env, timeout: 120_000 })).ok) throw plain("Git couldn't read what the subagent changed.", 'git')
-    const tree = (await gitIn(t, ['write-tree'], { env })).out.trim()
-    if (!tree) throw plain("Git couldn't read what the subagent changed.", 'git')
-    if (tree === (await gitIn(t, ['rev-parse', `${t.base}^{tree}`])).out.trim()) return null
-    const c = await gitIn(t, ['commit-tree', tree, '-p', t.base, '-m', `Subagent: ${role}`], { env: IDENT })
-    if (!c.ok) throw plain("Git couldn't keep what the subagent changed.", 'git')
-    return c.out.trim()
+    const r = await withFiles(t.folder, async (run, at) => {
+      if (realOf(at.top) !== realOf(t.folder) || realOf(at.gitDir) !== realOf(t.admin) || realOf(at.common) !== realOf(t.common)) return { tampered: true }
+      const env = { GIT_INDEX_FILE: idx }
+      if (!(await run(['read-tree', t.base], { write: true, env })).ok) return { err: READ }
+      if (!(await run(['add', '-A', '--', '.'], { write: true, env, timeout: 120_000 })).ok) return { err: READ }
+      const tree = (await run(['write-tree'], { write: true, env })).out.trim()
+      if (!tree) return { err: READ }
+      if (tree === (await run(['rev-parse', `${t.base}^{tree}`])).out.trim()) return { commit: null }
+      const c = await run(['commit-tree', '--no-gpg-sign', tree, '-p', t.base, '-m', `Subagent: ${role}`], { write: true, env: IDENT })
+      return c.ok ? { commit: c.out.trim() } : { err: KEEP }
+    })
+    // (Its git folders not the ones recorded, or kept somewhere else: what's there isn't read.)
+    if (r.tampered || r.skipped) throw plain('The subagent changed its copy\'s own git settings, so its work was set aside.', 'tampered')
+    if (!('commit' in r)) throw plain(r.err === KEEP ? KEEP : READ, 'git')
+    return r.commit
   } finally {
     fs.rmSync(idx, { force: true })
   }
@@ -662,7 +698,7 @@ async function commitOf(t, role) {
 // Links it adds or changes that point out of the repository, and repositories put inside it: never
 // applied.
 async function outsideLinks(t, commit) {
-  const raw = await gitIn(t, ['diff', '--raw', '-z', '--no-abbrev', '--no-renames', t.base, commit])
+  const raw = await gitIn(t, ['diff', '--raw', '-z', '--no-abbrev', '--no-renames', `${t.base}..${commit}`])
   const parts = raw.out.split('\0')
   const bad = []
   for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -679,15 +715,18 @@ async function outsideLinks(t, commit) {
 }
 
 // Whether it still fits your folder: git merge-tree against your folder as it is now, from where it
-// started (nothing touched). { clean, files }; clean with checked false where git can't tell (before
-// 2.40), and git apply --check is all there is.
+// started (nothing touched; with Bridge AI's own copy of the repository's settings, so no merge
+// driver of the repository's runs). { clean, files }; clean with checked false where git can't tell
+// (before 2.40), and git apply --check is all there is.
 async function overlap(run) {
   const t = run.kept
   const head = await snapshot(t.top).catch(() => null)
   if (!head) return { clean: true, checked: false, files: [] }
-  const r = await git(t.top, ['-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${t.base}`, head, run.commit])
-  if (r.code === 0) return { clean: true, checked: true, files: [] }
-  if (r.code === 1) return { clean: false, checked: true, files: r.out.split('\n').slice(1).map((l) => l.trim()).filter(Boolean).slice(0, 20) }
+  const r = await withFiles(t.top, (g) => g(['-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${t.base}`, head, run.commit], { write: true }))
+  if (r.ok) return { clean: true, checked: true, files: [] }
+  // (A conflict: the tree it would make first, then the files; anything else, git couldn't tell.)
+  const lines = String(r.out || '').split('\n')
+  if (/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(lines[0].trim())) return { clean: false, checked: true, files: lines.slice(1).map((l) => l.trim()).filter(Boolean).slice(0, 20) }
   return { clean: true, checked: false, files: [] }
 }
 
@@ -1049,7 +1088,7 @@ async function collect(run) {
   }
   run.commit = await commitOf(t, run.role)
   if (!run.commit) { run.quality = { filesChanged: [], insertions: 0, deletions: 0, diffStat: '', warnings: [] }; return }
-  const range = [t.base, run.commit]
+  const range = [`${t.base}..${run.commit}`]
   const NO_PROG = ['--no-ext-diff', '--no-textconv', '--no-color']
   const [statRes, numRes, diffRes] = await Promise.all([
     gitIn(t, ['-c', 'core.quotePath=false', 'diff', ...NO_PROG, '--stat', ...range]),
@@ -1098,7 +1137,7 @@ async function failed(run, e) {
     run.needs = null
     run.error = e.message || String(e)
     run.detail = e.detail || null
-    if (!['notFound', 'off', 'notPicked', 'mode', 'limit', 'timeout', 'exit', 'tampered', 'noRepo', 'noCommit', 'copy', 'git'].includes(e.code)) console.log(`Subagent ${run.id}: ${e.stack || e.message}`)
+    if (!['notFound', 'off', 'notPicked', 'mode', 'limit', 'timeout', 'exit', 'tampered', 'noRepo', 'noCommit', 'copy', 'git', 'gitSafe'].includes(e.code)) console.log(`Subagent ${run.id}: ${e.stack || e.message}`)
     run.steps.push({ kind: 'text', text: `Error: ${run.error.slice(0, 240)}`, ts: now() })
   }
   if (run.tree) { await removeCopy(run.tree); run.tree = null }
@@ -1220,7 +1259,9 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
   } else if ((!passed || !fit.clean || held) && !anyway) {
     throw plain(held ? `It changes settings that tools run commands from (${held.slice(0, 3).join(', ')}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
   }
-  const check = await git(run.kept.top, ['apply', '--check'], { input: run.patch })
+  // (git apply with Bridge AI's own copy of the repository's settings: none of its filters run as your
+  // files are read and written.)
+  const check = await withFiles(run.kept.top, (g) => g(['apply', '--check'], { input: run.patch }))
   if (!check.ok) {
     console.log(`Subagent ${run.id}: git apply --check: ${check.err}`)
     run.blocked = `Lines it changes were changed in your folder since it started${fit.files.length ? ` (${fit.files.slice(0, 3).join(', ')})` : ''}, so it can't be applied. Discard it, or ask for it again.`
@@ -1229,7 +1270,7 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
     note(run, { kind: 'text', text: 'It no longer fits your folder.' })
     throw plain(run.blocked, 'conflict', 409)
   }
-  const applied = await git(run.kept.top, ['apply'], { input: run.patch })
+  const applied = await withFiles(run.kept.top, (g) => g(['apply'], { input: run.patch, write: true }))
   if (!applied.ok) {
     console.log(`Subagent ${run.id}: git apply: ${applied.err}`)
     throw plain("Git couldn't apply its changes, so nothing in your folder changed.", 'apply', 409)

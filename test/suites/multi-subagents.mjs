@@ -619,6 +619,78 @@ try {
     await ms.applySubagent(L, rl.id, { discard: true }).catch(() => {})
   })
 
+  // With main's gitsafe.js (3.28): an agent that may write only in its own folder writes its
+  // repository's .git/config and .gitattributes (a clean filter, a smudge filter, a hook as a setting,
+  // a merge driver, settings that bring in another file), then calls its subagent tool: nothing they
+  // name runs, and where a copy can't be made without running one, the subagent says why.
+  await part('git settings an agent writes', async () => {
+    if (IS_WIN) return skip('git settings an agent writes', 'its programs are shell commands')
+    const mark = (n) => path.join(HOME, `gitsafe-${n}-ran`)
+    const marks = () => ['clean', 'smudge', 'hook', 'merge', 'brought'].filter((n) => fs.existsSync(mark(n)))
+    const files = { 'hello.txt': 'line1\nline2\nline3\n', 'notes.txt': 'notes\n', '.gitattributes': '*.txt filter=evil merge=evil\n' }
+    const evil = (repo, { smudge = false } = {}) => {
+      git(repo, 'config', 'filter.evil.clean', `touch '${mark('clean')}'; cat`)
+      if (smudge) git(repo, 'config', 'filter.evil.smudge', `touch '${mark('smudge')}'; cat`)
+      git(repo, 'config', 'hook.evil.command', `touch '${mark('hook')}'`)
+      git(repo, 'config', 'hook.evil.event', 'post-checkout')
+      git(repo, 'config', 'merge.evil.driver', `touch '${mark('merge')}'; false`)
+    }
+    // (First, that git itself runs each of them, as it would for any program run in that folder.)
+    const control = makeRepo('gitsafe-control', files)
+    evil(control, { smudge: true })
+    fs.writeFileSync(path.join(control, 'notes.txt'), 'changed\n')
+    tryGit(control, 'add', '-u')
+    tryGit(control, 'worktree', 'add', '-q', '--detach', path.join(scratch, 'gitsafe-control-wt'), 'HEAD')
+    tryGit(control, 'checkout', '-q', '-b', 'side'); fs.writeFileSync(path.join(control, 'hello.txt'), 'line1\nline2\nside\n'); tryGit(control, 'commit', '-qam', 'side')
+    tryGit(control, 'checkout', '-q', 'main'); fs.writeFileSync(path.join(control, 'hello.txt'), 'main\nline2\nline3\n'); tryGit(control, 'commit', '-qam', 'main')
+    tryGit(control, 'merge-tree', '--write-tree', 'main', 'side')
+    const ran0 = marks()
+    ok(['clean', 'smudge', 'hook', 'merge'].every((n) => ran0.includes(n)), 'git itself runs them all from these settings: the clean and smudge filters, the hook and the merge driver', ran0)
+    for (const n of ran0) fs.rmSync(mark(n), { force: true })
+
+    // A clean filter, a hook and a merge driver: the copy is made, the check's checkout too, and the
+    // work applied, with none of them run.
+    const repo = makeRepo('gitsafe', files)
+    evil(repo)
+    fs.writeFileSync(path.join(repo, 'notes.txt'), 'notes, not committed\n')
+    const P = pane('w6:gitsafe', repo, 'full')
+    ms.setWorkers(P, [{ kind: 'claude' }])
+    let r = await ms.runSubagent(P, { kind: 'claude', role: 'Filters', prompt: 'show notes.txt\nwrite notes.txt: from the worker', mode: 'worktree', verifyCommand: 'true' })
+    ok(r.status === 'done' && r.quality?.check?.state === 'passed' && /notes\.txt says: notes, not committed/.test(r.result || ''), 'a clean filter, a hook and a merge driver in its settings: the subagent works in a copy of the folder as it is (uncommitted change too), and its check runs', { status: r.status, check: r.quality?.check?.state, error: r.error })
+    let a = await ms.applySubagent(P, r.id).catch((e) => ({ error: e.message }))
+    ok(a.applied === 'applied' && read(path.join(repo, 'notes.txt')) === 'from the worker\n', 'and its work is applied', a)
+    // (Your change to the lines it changed, since: git merge-tree merges the two, with no driver of the repository's.)
+    r = await ms.runSubagent(P, { kind: 'claude', role: 'Merge', prompt: 'write hello.txt: worker', mode: 'worktree', verifyCommand: 'true' })
+    fs.writeFileSync(path.join(repo, 'hello.txt'), 'line1\nline2\nyours\n')
+    a = await ms.applySubagent(P, r.id).catch((e) => ({ error: e.message }))
+    ok(a.waiting && item(P, r.id)?.applyWhy === 'overlap', 'your change to the same file since: its merge check merges the two (where the repository names its merge driver) and finds the overlap', { a, why: item(P, r.id)?.applyWhy })
+    await ms.applySubagent(P, r.id, { by: 'person', anyway: true }).catch(() => {})
+    await ms.applySubagent(P, r.id, { discard: true }).catch(() => {})
+    ok(!marks().length, 'none of them ran: not the clean filter (your folder as it is, its work, git apply), the hook (its copy, its check\'s checkout) nor the merge driver (the overlap check)', { ran: marks(), apply: a })
+    ok(!copies().length && !branches(repo) && trees(repo) === 1, 'and its copies, entries and refs are gone', { copies: copies(), branches: branches(repo), trees: trees(repo) })
+
+    // A smudge filter (a program that writes files as they're checked out): no copy, saying why.
+    const lock = makeRepo('gitsafe-smudge', files)
+    evil(lock, { smudge: true })
+    const L = pane('w6:smudge', lock, 'full')
+    ms.setWorkers(L, [{ kind: 'claude' }])
+    const n = printed().length
+    const rs = await ms.runSubagent(L, { kind: 'claude', role: 'Smudge', prompt: 'write hello.txt: x', mode: 'worktree', verifyCommand: 'true' })
+    const rr = await ms.runSubagent(L, { kind: 'claude', role: 'Smudge read', prompt: 'show hello.txt', mode: 'readonly' })
+    ok(rs.status === 'failed' && rr.status === 'failed' && /write its files as they're checked out \(filter "evil"\), which Bridge AI doesn't run, so a subagent can't have its own copy of this folder/.test(rs.error || '') && plainWords(rs.error) && printed().length === n, 'a smudge filter: no copy (in a copy or read-only), saying why in plain words, and no worker started', { rs: rs.error, rr: rr.error })
+    ok(!marks().length && !copies().length && !branches(lock) && trees(lock) === 1, 'and nothing ran, and nothing is left', { ran: marks(), copies: copies(), trees: trees(lock) })
+
+    // Settings that bring in another file (which could name any of these): no copy, saying why.
+    const inc = makeRepo('gitsafe-include', { 'hello.txt': 'hello\n' })
+    const extra = path.join(scratch, 'gitsafe-extra.gitconfig')
+    fs.writeFileSync(extra, `[hook "brought"]\n\tcommand = touch '${mark('brought')}'\n\tevent = post-checkout\n`)
+    git(inc, 'config', 'include.path', extra)
+    const I = pane('w6:include', inc, 'full')
+    ms.setWorkers(I, [{ kind: 'claude' }])
+    const ri = await ms.runSubagent(I, { kind: 'claude', role: 'Include', prompt: 'write hello.txt: x', mode: 'worktree', verifyCommand: 'true' })
+    ok(ri.status === 'failed' && /bring in another file of settings/.test(ri.error || '') && plainWords(ri.error) && !marks().length && !copies().length && trees(inc) === 1, 'settings that bring in another file: no copy, saying why, and nothing ran', { error: ri.error, ran: marks() })
+  })
+
   await part('the MCP server', async () => {
     const repo = makeRepo('mcp')
     const P = pane('w1:mcp', repo)
