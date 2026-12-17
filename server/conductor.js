@@ -43,7 +43,7 @@ import net from 'node:net'
 import { spawn, execFile } from 'node:child_process'
 import { parse as parseToml } from 'smol-toml'
 import { DATA, IS_WIN, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { gitReady } from './gitready.js'
+import { git as gitSafe } from './gitsafe.js'
 import { keptEnv } from './botenv.js'
 import { loginPath, which } from './agents.js'
 import { scriptCommand } from './runtime/spawn.js'
@@ -65,9 +65,8 @@ const load = () => {
 }
 const save = () => { ensureDir(DATA); writeFileAtomic(FILE, JSON.stringify(load(), null, 2) + '\n', { mode: 0o600 }) }
 
-const git = async (cwd, args) => (!(await gitReady()) ? { ok: false, out: '' } : new Promise((resolve) => {
-  execFile('git', ['-C', cwd, ...args], { timeout: 20000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, out, errOut) => resolve({ ok: !err, out: err ? String(errOut || err.message) : String(out) }))
-}))
+// (Through gitsafe.js: only what git keeps is read here, and nothing a repository's settings name is run.)
+const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout: 20000 }); return { ok: r.ok, out: r.ok ? r.out : r.err } }
 const inside = (p, dir) => !!dir && (p === dir || p.startsWith(dir + path.sep))
 const realOr = (p) => fs.promises.realpath(p).catch(() => path.resolve(p))
 

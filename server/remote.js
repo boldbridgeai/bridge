@@ -91,10 +91,11 @@ import zlib from 'node:zlib'
 import { totalmem } from 'node:os'
 import path from 'node:path'
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { WebSocketServer } from 'ws'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as input from './remoteinput.js'
-import { cleanInput, iceServers, RATE, MAX_FRAME, PAUSE_MS, ACCESS, LOCKED_WAIT_MINUTES, AGENT_SHOT, captureSize, packFrame, plainName } from '../shared/remote.js'
+import { cleanInput, iceServers, RATE, MAX_FRAME, PAUSE_MS, ACCESS, LOCKED_WAIT_MINUTES, AGENT_SHOT, captureSize, packFrame, plainName, KEYS } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
 import { provenDevice } from './relayproof.js'
 
@@ -160,8 +161,15 @@ const LOCK_LOOK_MS = 1000
 const TICKET_MS = 10 * 60000
 const STILL_MS = Number(process.env.BRIDGE_REMOTE_STILL_MS) || 12000
 const LOCAL_MS = Number(process.env.BRIDGE_REMOTE_LOCAL_MS) || 15000
+// Nobody at the computer this long (or its screen locked): an agent's high-risk step waits for an
+// Approve from the computer or a phone instead of counting down; one waits this long at most.
+const NOBODY_MS = Number(process.env.BRIDGE_REMOTE_NOBODY_MS) || 120000
+const APPROVE_MS = Number(process.env.BRIDGE_REMOTE_APPROVE_MS) || 120000
 // What an agent presses is at the pixels of a screenshot no older than this (the screen moves on).
 const SHOT_MS = 2 * 60000
+// (Those windows, and when someone here or an agent last pressed something, on a monotonic clock:
+// a wall clock set back or forward never opens or shuts one.)
+const mono = () => performance.now()
 const clean = (s, n = 60) => plainName(s, n)
 
 const read = () => {
@@ -263,8 +271,15 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   let sink = null // what presses keys here, while anything controls this computer
   let sinkError = null
   let pausedUntil = 0
-  let localAt = 0 // when someone here last used the mouse or keyboard, as the input helper saw it
+  let localAt = -Infinity // when someone here last used the mouse or keyboard, as the input helper saw it (mono)
   let agentAt = 0 // when an agent last pressed something here (@screen), or let go of what it held
+  let escAt = [] // the Esc key here, its last presses (Esc twice stops agents)
+  let secureOn = false // macOS's Secure Input on (a password field): the watch hears no keys, so agents wait
+  let refusedAt = 0 // the helper last refused an agent's text or ⌘V there
+  let stopKeyOk = null // the app's Stop key: registered (true), held by another app (false), not tried yet
+  // The app's companion and badge left out of the screen's pictures, as the app last said: true, false
+  // (the helper couldn't), null (not said yet: agents are shown nothing, while the app is here, until it says).
+  let overlayHidden = null
   // Whether the input helper sees someone here (remoteinput.js onWatch): true, false (its watch
   // didn't start), 'pointer' (X11: only where the pointer is), null (not said yet).
   let watching = null
@@ -349,8 +364,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // Screen Recording (System Settings, opened here for someone at this computer), Reopen Bridge AI here.
   const canOpen = () => !!conf.password && !conf.quit && typeof openApp === 'function' && !!openApp(false)
   const permissionWhy = () => `macOS doesn't let Bridge AI record the screen on ${thisName()}. On ${thisName()}, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.`
-  function screenStatus() {
-    if (!trialOn()) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.` }
+  // local: for an agent at this computer's own screen, given it from this computer's own window (Computer
+  // Use's box, or @screen typed here), which needs no Remote Screen and Preview: that's for your other
+  // devices only.
+  function screenStatus({ local = false } = {}) {
+    if (!trialOn() && !local) return { can: false, code: 'trial', why: `Remote Screen and Preview is off on ${thisName()}. Turn it on there in ${placeEn('remote-screen-on')}.` }
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { can: false, code: 'noDisplay', why: `${thisName()} has no screen to show (Bridge AI runs there without a desktop, as on a server or in Docker).` }
     const permission = capture?.permission || null
     if (permission === 'denied' || permission === 'restricted') return { can: false, code: 'screenPermission', permission, why: permissionWhy(), ...(permission === 'denied' && os === 'mac' && desktopOpen() ? { fix: 'allow' } : {}) }
@@ -438,13 +456,13 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       // Where its notifications go, at this computer only (a device is told whether they're on).
       notify: { on: conf.notify, ...notifyTo() },
       asks: [...asks.values()].map(shownAsk),
-      paused: pausedUntil > Date.now(),
+      paused: pausedUntil > mono(),
       sessions: [...[...sessions.values()].map(shown), ...[...opening].map(shownWaiting)],
       log: newest([...conf.log.slice(-50), ...conf.refused.slice(-50)]),
       unseen: newest([...conf.log.filter((e) => !e.seen && e.kind === 'screen' && e.ended), ...conf.refused.filter((e) => !e.seen)]),
     }
   }
-  const shown = (s) => ({ id: s.id, kind: s.kind, by: s.by, for: s.for, source: { kind: s.source.kind, name: s.source.name, port: s.source.port }, control: ctl(s), controlled: s.controlled, via: s.via, started: new Date(s.started).toISOString(), told: s.told, ...(s.agent ? { agent: { name: s.agent.name, task: s.agent.task, pane: s.agent.pane, ...(watching === false ? { noWatch: true } : {}) }, ...(s.here ? { here: true } : {}) } : {}) })
+  const shown = (s) => ({ id: s.id, kind: s.kind, by: s.by, for: s.for, source: { kind: s.source.kind, name: s.source.name, port: s.source.port }, control: ctl(s), controlled: s.controlled, via: s.via, started: new Date(s.started).toISOString(), told: s.told, ...(s.agent ? { agent: { name: s.agent.name, task: s.agent.task, pane: s.agent.pane, ...(watching === false ? { noWatch: true } : {}), state: secureOn ? 'paused' : s.companion?.state || 'working', ...(secureOn ? { paused: 'secure' } : {}), ...(s.companion?.caption ? { caption: s.companion.caption } : {}), ...(s.countdown ? { countdown: { id: s.countdown.id, text: s.countdown.text, ...(s.countdown.words ? { words: s.countdown.words } : {}), until: new Date(s.countdown.until).toISOString(), ...(s.countdown.needs ? { needs: s.countdown.needs } : {}) } } : {}) }, ...(s.here ? { here: true } : {}) } : {}) })
   const shownWaiting = (s) => ({ id: s.id, kind: 'screen', by: s.by, for: s.for, source: null, control: false, controlled: false, via: null, started: new Date(s.started).toISOString(), told: s.told, waiting: true })
   // Who asks, what kind of device and how it came (straight, or through which of your computers),
   // and what for: the screen (and control), or an app.
@@ -538,7 +556,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       let m
       try { m = JSON.parse(String(data)) } catch { return }
       if (m.t === 'hello' || m.t === 'sources') {
-        c.sources = Array.isArray(m.sources) ? m.sources.slice(0, 40).map(cleanSource).filter(Boolean) : []
+        c.sources = Array.isArray(m.sources) ? m.sources.slice(0, 80).map(cleanSource).filter(Boolean) : []
         c.permission = typeof m.permission === 'string' ? m.permission : null
         // No screens: why, as far as the app could tell ('reopen': Screen Recording turned on since it
         // started), and what macOS said.
@@ -591,7 +609,12 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const cleanSource = (x) => {
     if (!x || typeof x.id !== 'string') return null
     const b = x.bounds && Number.isFinite(x.bounds.width) ? { x: +x.bounds.x || 0, y: +x.bounds.y || 0, width: +x.bounds.width, height: +x.bounds.height, ...(x.bounds.px && Number.isFinite(x.bounds.px.width) ? { px: { x: +x.bounds.px.x || 0, y: +x.bounds.px.y || 0, width: +x.bounds.px.width, height: +x.bounds.px.height } } : {}) } : null
-    return { id: x.id.slice(0, 120), name: clean(x.name, 80) || 'Screen', kind: x.kind === 'window' ? 'window' : 'screen', w: x.w | 0, h: x.h | 0, primary: !!x.primary, scale: Number.isFinite(x.scale) ? Math.min(8, Math.max(0.5, x.scale)) : null, bounds: b }
+    // (A window's app, as the capture helper says whose it is, and where it is on the desktop, in
+    // points: for an app set to Never, kept out of what Computer Use is shown. Never its bounds, which
+    // a window shared in Remote Screen doesn't have.)
+    const f = x.kind === 'window' && x.frame && Number.isFinite(x.frame.width) ? { x: +x.frame.x || 0, y: +x.frame.y || 0, width: +x.frame.width, height: +x.frame.height } : null
+    const whose = x.kind === 'window' && typeof x.bundle === 'string' && x.bundle ? { bundle: clean(x.bundle, 120), app: clean(x.app, 80) } : {}
+    return { id: x.id.slice(0, 120), name: clean(x.name, 80) || 'Screen', kind: x.kind === 'window' ? 'window' : 'screen', w: x.w | 0, h: x.h | 0, primary: !!x.primary, scale: Number.isFinite(x.scale) ? Math.min(8, Math.max(0.5, x.scale)) : null, bounds: b, ...(f ? { frame: f } : {}), ...whose }
   }
   // (The tests' stand-in's only with no capture page: one that hasn't said yet has none.)
   const sourceList = () => (capture ? readyPage()?.sources || [] : FAKE ? FAKE_SOURCES : [])
@@ -1329,17 +1352,30 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     sinkError = null
     watching = null
     sink = input.start({
-      onLocal: () => {
-        localAt = Date.now()
-        pausedUntil = Date.now() + PAUSE_MS
+      onLocal: (j = {}) => {
+        localAt = mono()
+        pausedUntil = mono() + PAUSE_MS
+        // (Esc twice within a second, from the keyboard here: every agent's use of this screen ends.)
+        if (j?.esc) { escAt = escAt.filter((t) => localAt - t <= 1000); escAt.push(localAt); if (escAt.length >= 2 && agents().length) { escAt = []; stopAgents(`Esc Esc at ${thisName()}`) } }
         const let_ = sink?.releaseAll() || 0
         // (What an agent held, let go of now, finishes a press of its own: their next touch is what
         // counts as them for widen. And the screen may have changed under them: it looks again.)
-        if (agents().length) { if (let_) agentAt = Date.now(); for (const s of agents()) s.last = null }
+        if (agents().length) { if (let_) agentAt = mono(); for (const s of agents()) s.last = null }
         for (const s of controlling()) if (!s.lockedAt && s.viewer) tell(s.viewer, { t: 'paused', ms: PAUSE_MS, why: 'local' })
         onChange()
       },
       onWatch: (on) => { watching = on; onChange() },
+      // (Secure Input on: Esc twice and someone's keys can't be heard, so what agents press waits,
+      // and every card says why.)
+      onSecure: (on) => {
+        if (on === secureOn) return
+        secureOn = on
+        if (on && agents().length) sink?.releaseAll()
+        toCompanion()
+        toBadge()
+        onChange()
+      },
+      onRefused: () => { refusedAt = mono() },
       onError: (e) => {
         sinkError = e
         for (const s of controlling()) if (s.viewer) tell(s.viewer, { t: 'error', code: e === 'accessibility' ? 'accessibility' : 'input', why: e === 'accessibility' ? `macOS doesn't let Bridge AI control ${thisName()}. On ${thisName()}, turn on Bridge AI Screen in System Settings › Privacy & Security › Accessibility.` : `Control stopped on ${thisName()}: ${e}`, keep: true })
@@ -1357,7 +1393,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   function applyInput(s, evs) {
     if (!Array.isArray(evs) || !ctl(s)) return
     if (onLockedScreen(s)) return
-    if (s.kind === 'screen' && Date.now() < pausedUntil) return
+    if (s.kind === 'screen' && mono() < pausedUntil) return
     const cleaned = evs.slice(0, 200).map(cleanInput).filter(Boolean)
     if (!cleaned.length) return
     const now = Date.now()
@@ -1436,7 +1472,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (s.provider === 'capture') tell(capture?.ws, { t: 'stop', session: s.id })
     if (s.provider === 'desktop') toDesktop({ t: 'page-stop', session: s.id })
     if ((s.kind === 'screen' || s.kind === 'agent') && s.may) sink?.releaseAll(s.source.bounds)
-    if (s.kind === 'agent') { s.may = false; agentAt = Date.now() }
+    if (s.kind === 'agent') { s.may = false; agentAt = mono(); if (s.countdown) { const c = s.countdown; s.countdown = null; c.done(false) } toCompanion() }
     stopSinkIfIdle()
     Object.assign(s.entry, { ended: new Date().toISOString(), seconds: Math.round((Date.now() - s.started) / 1000), end: why, ...(error && why !== 'blocked' && why !== 'screenLocked' ? { error: clean(error, 300) } : {}), ...(s.stoppedBy ? { stoppedBy: s.stoppedBy } : {}), controlled: s.controlled, via: s.via, ...(s.kind === 'agent' ? { shots: s.shots, pressed: s.pressed } : {}) })
     save()
@@ -1827,7 +1863,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // agent's own on Allow, or on another agent's Send, isn't theirs). Narrowing (Stop, Deny, turning
   // something off) never waits.
   // (Where the helper can't tell someone here from a program, X11's pointer, or sees nothing: never.)
-  const heldForAgent = () => agents().length > 0 && (watching !== true || Date.now() - localAt > LOCAL_MS || localAt <= agentAt)
+  const heldForAgent = () => agents().length > 0 && (watching !== true || mono() - localAt > LOCAL_MS || localAt <= agentAt)
   function widen() {
     if (heldForAgent()) throw Object.assign(new Error(`An agent is using ${thisName()}'s screen, so this is done only by someone at ${thisName()} itself: use its mouse or keyboard first, or stop the agent's use of the screen.`), { status: 403, code: 'agentScreen' })
   }
@@ -1872,13 +1908,17 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // fix: what one click does about it, at this computer only ('turn-on', 'accessibility', 'screen');
   // never: it can't be on this computer at all (Wayland, no desktop, a build without the input
   // helper), so the @ menu doesn't offer it. who: the device asking (null: this computer's own window).
-  async function agentNeeds(who = null) {
+  // look: Computer Use's Guide mode, which presses nothing: only seeing the screen is needed (no input
+  // helper, no Accessibility).
+  async function agentNeeds(who = null, { look = false } = {}) {
     const here = !who
     const name = thisName()
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }
-    const st = await input.status()
+    const st = look ? { can: true, allowed: true } : await input.status()
     if (!st.can) return { code: 'input', why: st.why, never: st.via !== 'xdotool' && !st.later }
-    if (!trialOn()) return { code: 'trial', why: here ? 'Remote Screen and Preview is off here. Turn it on to let an agent use this screen.' : `Remote Screen and Preview is off on ${name}. It's turned on at ${name} itself, in ${placeEn('remote-screen-on')}.`, ...(here ? { fix: 'turn-on' } : {}) }
+    // (From this computer's own window, a person here: no Remote Screen and Preview needed. From one
+    // of your devices it is, with control and its password, below and in agentReady.)
+    if (!here && !trialOn()) return { code: 'trial', why: `Remote Screen and Preview is off on ${name}. It's turned on at ${name} itself, in ${placeEn('remote-screen-on')}.` }
     if (here && heldForAgent()) return { code: 'agentScreen', why: `An agent is using this screen now: only someone at ${name} gives another one the screen (use its mouse or keyboard first), or stop that one.` }
     if (!here) {
       const s = asking(who)
@@ -1887,11 +1927,29 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       if (lock) return { code: 'locked', why: lockedWhy(lock.until) }
       if (!controlOn()) return { code: 'control', why: controlOffWhy() }
     }
-    if (os === 'mac' && (st.allowed === false || sinkError === 'accessibility')) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
-    const sc = screenStatus()
+    if (os === 'mac' && !look && (st.allowed === false || sinkError === 'accessibility')) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
+    const sc = screenStatus({ local: here })
     if (sc.code === 'screenPermission') return { code: 'screenPermission', why: here ? 'macOS doesn\'t let Bridge AI Screen record this screen, so an agent couldn\'t see it. Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.' : permissionWhy(), ...(here ? { fix: 'screen' } : {}) }
     if (!sc.can) return { code: sc.code, why: sc.why }
     return null
+  }
+  // Computer Use's setup (src/components/ComputerUseSetup.jsx: the box's first run and Settings ›
+  // Permissions), each thing this computer needs for it and whether it's so now, whatever else is
+  // missing: on a Mac Bridge AI Screen's screen (Screen Recording) and access (Accessibility), null
+  // while it isn't known (Bridge AI Screen not connected yet); and for your other devices only, remote
+  // (Remote Screen and Preview on) and control (Let my other devices control this computer, which
+  // needs the Remote Access Password). fresh: macOS asked again now, as the list ticks each one by
+  // itself while you turn it on.
+  async function agentSetup({ fresh = false } = {}) {
+    const out = { remote: trialOn(), control: controlOn() && !!conf.password }
+    if (os !== 'mac') return out
+    const st = await input.status({ fresh })
+    out.access = sinkError === 'accessibility' ? false : st.can && typeof st.allowed === 'boolean' ? st.allowed : null
+    const perm = capture?.permission || null
+    if (perm === 'ok') out.screen = true
+    else if (perm === 'denied' || perm === 'restricted') out.screen = false
+    else out.screen = await screenAllowed({ fresh }).then((a) => (typeof a === 'boolean' ? a : perm === 'ask' ? false : null), () => null)
+    return out
   }
   // What a device will be asked when it gives an agent this screen: nothing (a session of its own
   // that may control this screen, or past the guardrails for that agent already), the password,
@@ -1965,26 +2023,29 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // holds now, for a message held until the agent is free (screenuse.js deliver): null, or why not.
   const agentChangedWhy = () => `Remote Access changed on ${thisName()} since this was sent, so the agent wasn't given its screen. Give it again with @screen.`
   function agentStillMay(from) {
-    if (!trialOn()) return screenStatus().why
     if (from?.here) return null
+    if (!trialOn()) return screenStatus().why
     const s = asking(from.who)
     return !controlOn() || !mayGive(s) || lockedFor(s) || (from.pw ?? null) !== (conf.password?.at || null) || (conf.askFirst && !from.ask) ? agentChangedWhy() : null
   }
-  function agentBegin({ pane, name, task, from }) {
-    if (!trialOn()) throw coded('trial', screenStatus().why)
+  // look: a session that only sees (Computer Use's Guide mode): nothing is pressed for it, ever.
+  function agentBegin({ pane, name, task, from, look = false }) {
+    if (!trialOn() && !from?.here) throw coded('trial', screenStatus().why)
     let s
     if (from?.here) s = { by: { id: null, name: thisName(), kind: 'computer' }, for: null, forId: null, forKind: null, key: null, here: true, told: [] }
     else {
       s = asking(from.who)
       if (agentStillMay(from)) throw coded('changed', agentChangedWhy())
     }
-    Object.assign(s, { id: randomBytes(8).toString('base64url'), kind: 'agent', provider: 'agent', viewer: null, started: Date.now(), agent: { pane, name: clean(name, 80) || 'An agent', task: clean(task, 160) || null }, source: mainScreen(), may: true, controlled: false, via: null, last: null, shots: 0, pressed: 0 })
+    Object.assign(s, { id: randomBytes(8).toString('base64url'), kind: 'agent', provider: 'agent', viewer: null, started: Date.now(), agent: { pane, name: clean(name, 80) || 'An agent', task: clean(task, 160) || null }, source: mainScreen(), may: true, controlled: false, via: null, last: null, shots: 0, pressed: 0, from, lookOnly: look === true })
     sessions.set(s.id, s)
     clearTimeout(idleTimer)
     s.entry = { id: s.id, kind: 'agent', agent: { name: s.agent.name, task: s.agent.task }, by: s.by, for: s.for, ...(s.here ? { here: true } : {}), source: { kind: 'screen', name: s.source.name }, control: true, controlled: false, via: null, started: new Date(s.started).toISOString(), ended: null, seconds: 0, end: null, told: s.told, seen: false, shots: 0, pressed: 0 }
     conf.log = [...conf.log, s.entry].slice(-LOG_MAX)
     save()
     announce(s, 'agent', s.id)
+    s.companion = { state: 'connecting', ink: [] }
+    toCompanion()
     startSink()
     // (Ready for its first look, where there's an app to take it.)
     if (!FAKE || capture) needCapture().catch(() => {})
@@ -2001,31 +2062,83 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const lockErr = () => (screenLocked() ? lockedErr() : coded('locked', `Bridge AI can't tell whether ${thisName()}'s screen is locked, so nothing is seen or pressed there until the Bridge AI app there says.`))
   const noWatchWhy = () => (watching === false ? `Bridge AI can't see when someone at ${thisName()} uses its mouse or keyboard (its input helper's watch didn't start), so it presses nothing for an agent: screenshots still work. Reopen Bridge AI there to try again.` : null)
 
+  // The windows on one of this computer's screens (the one an agent's next still is of: named, else the
+  // one it last saw, else the main one), as the capture helper lists them now: [{ bundle, app, x, y,
+  // width, height }] in points on the desktop, each window's app by its bundle id; null when they
+  // can't be listed with whose each is (no capture page, an app from before that doesn't say, another
+  // system), so the caller doesn't take it as none. (Computer Use's apps set to Never: screenexec.js.)
+  async function agentWindows(id, { screen = null } = {}) {
+    const s = liveAgent(id)
+    if (FAKE && !capture) return []
+    if (!capture || !readyPage()) return null
+    await askSources(1500).catch(() => {})
+    const list = sourceList()
+    const screens = list.filter((x) => x.kind === 'screen')
+    const src = pickScreen(screens, screen, s.source?.id)
+    const b = src?.bounds
+    if (!b) return null
+    const windows = list.filter((x) => x.kind === 'window')
+    // (The helper lists 60 at most: as many as that may not be all of them.)
+    if (windows.length >= 60 || windows.some((x) => !x.bundle || !x.frame)) return null
+    const meets = (f) => f.x < b.x + b.width && b.x < f.x + f.width && f.y < b.y + b.height && b.y < f.y + f.height
+    return windows.filter((x) => meets(x.frame)).map((x) => ({ bundle: x.bundle, app: x.app || '', ...x.frame }))
+  }
+  // An app opened by its name through Launch Services (a Mac's /usr/bin/open -a): only an app, never a
+  // file, a Shortcut or another of Spotlight's hits, with the same guardrails as a key pressed for it.
+  // { opened: true }, { paused }, or null where it can't be done this way (another system: the keys
+  // instead). The tests' stand-in notes it instead (testOpened).
+  const testOpened = []
+  async function agentOpenApp(id, name) {
+    const s = liveAgent(id)
+    if (s.lookOnly) throw coded('look', 'This session only looks (Guide mode): nothing is pressed for it.')
+    if (agentLocked()) throw lockErr()
+    if (noWatchWhy()) throw coded('noWatch', noWatchWhy())
+    if (mono() < pausedUntil) return { paused: pausedUntil - mono(), partial: false }
+    if (secureOn) return { paused: 1000, partial: false, secure: true }
+    const app = String(name || '').trim().replace(/\.app$/i, '')
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u.test(app)) throw coded('bad', 'Which app? Its name, as it\'s called in Applications.')
+    if (FAKE && !capture) { testOpened.push(app); agentAt = mono(); return { opened: true } }
+    if (os !== 'mac') return null
+    await new Promise((resolve, reject) => { execFile('/usr/bin/open', ['-a', app], { timeout: 8000 }, (e) => (e ? reject(coded('open', `There's no app called "${clean(app, 60)}" on ${thisName()}.`)) : resolve())) })
+    agentAt = mono()
+    return { opened: true }
+  }
   // A still of one of this computer's screens for the agent (screenuse.js screenshot): the one it
   // names (by name or number, as a screenshot lists them), else the one it last saw, else the main
   // one; all of it, or region (in the pixels of its last still of that screen), at most AGENT_SHOT,
   // its shape kept. It goes to the agent and nowhere else: never kept here, nor in a log. From then on
   // what it presses is at the pixels of this still (s.last). { type, data (base64), w, h, screen: {
   // name, n }, screens: [their names] }, or throws why (with a code).
-  async function agentStill(id, { screen = null, region = null } = {}) {
+  // (The app couldn't leave its companion and badge out of the screen's pictures: none for an agent,
+  // saying why, rather than ones it could read them in.)
+  const overlayErr = () => coded('overlay', overlayHidden === null ? `The Bridge AI app on ${thisName()} hasn't said yet that its own bar and drawings are kept out of the screen's pictures, so the agent is shown none. Try again in a moment.` : `Bridge AI couldn't keep its own bar and drawings out of ${thisName()}'s screen pictures, so it shows the agent none until it can. Reopen Bridge AI there.`)
+  // Agents are shown the screen only while the app says its companion and badge are left out of its
+  // pictures. Not said yet, with the app here: a moment for it to say, then none. (No app here, and
+  // no capture page: nothing of its is on the screen.)
+  const overlayOpen = () => overlayHidden === true || (overlayHidden === null && !desktopOpen() && !capture)
+  async function overlayReady() {
+    for (let i = 0; i < 40 && overlayHidden === null && !overlayOpen(); i++) await sleep(50)
+    if (!overlayOpen()) throw overlayErr()
+  }
+  // (max: { w, h } smaller than AGENT_SHOT, for Computer Use's picture beside its list of controls.)
+  async function agentStill(id, { screen = null, region = null, max = null } = {}) {
     const s = liveAgent(id)
     if (agentLocked()) throw lockErr()
+    if (overlayHidden === false) throw overlayErr()
     if (!FAKE || capture) {
       try { await needCapture() } catch (e) { throw coded(e.code || 'noCapture', e.message) }
-      const sc = screenStatus()
+      const sc = screenStatus({ local: !!s.here })
       if (!sc.can) throw coded(sc.code, sc.why)
     }
+    // (The app up by now: what it says of its companion and badge, waited for a moment if not said yet.)
+    await overlayReady()
     liveAgent(id)
     let list = sourceList().filter((x) => x.kind === 'screen')
     if (!list.length && capture) { await askSources(); list = sourceList().filter((x) => x.kind === 'screen') }
     if (!list.length) throw coded('noScreens', noScreens().why)
-    let src
-    const named = screen == null ? '' : String(screen).trim().toLowerCase()
-    if (named) {
-      const n = /^\d+$/.test(named) ? Number(named) : null
-      src = n ? list[n - 1] : list.find((x) => x.name.toLowerCase() === named) || list.find((x) => x.name.toLowerCase().includes(named))
-      if (!src) throw coded('screen', `There's no screen "${clean(String(screen), 40)}" on ${thisName()}. Its screens: ${list.map((x, i) => `${i + 1}. ${x.name}`).join(', ')}.`)
-    } else src = list.find((x) => x.id === s.source?.id) || list.find((x) => x.primary) || list[0]
+    // (The same picker as the Never check's, agentWindows: the windows checked are this picture's.)
+    const src = pickScreen(list, screen, s.source?.id)
+    if (!src) throw coded('screen', `There's no screen "${clean(String(screen), 40)}" on ${thisName()}. Its screens: ${list.map((x, i) => `${i + 1}. ${x.name}`).join(', ')}.`)
     // The part of it, as units of that screen: region, in the pixels of its last still of it.
     let u = { x: 0, y: 0, w: 1, h: 1 }
     if (region) {
@@ -2036,17 +2149,20 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       u = { x: l.ux + (x / l.W) * l.uw, y: l.uy + (y / l.H) * l.uh, w: (width / l.W) * l.uw, h: (height / l.H) * l.uh }
     }
     const px = captureSize(src.w, src.h)
-    const k = Math.min(1, AGENT_SHOT.w / Math.max(1, px.w * u.w), AGENT_SHOT.h / Math.max(1, px.h * u.h))
+    const cap = max && max.w > 0 && max.h > 0 ? { w: Math.min(AGENT_SHOT.w, Math.round(max.w)), h: Math.min(AGENT_SHOT.h, Math.round(max.h)) } : AGENT_SHOT
+    const k = Math.min(1, cap.w / Math.max(1, px.w * u.w), cap.h / Math.max(1, px.h * u.h))
     const want = { w: Math.max(1, Math.round(px.w * u.w * k)), h: Math.max(1, Math.round(px.h * u.h * k)) }
     const img = FAKE && !capture ? fakeStill(src, u, want) : await stillFrom(src, u, want)
     liveAgent(id)
     if (agentLocked()) throw lockErr()
+    // (And still so as the picture came: else it's not shown.)
+    if (!overlayOpen()) throw overlayErr()
     if (s.source?.id !== src.id) {
       if (s.source?.id) { sink?.releaseAll(s.source.bounds); s.entry.also = [...new Set([...(s.entry.also || []), src.name])].filter((n) => n !== s.entry.source.name).slice(0, 10) } else s.entry.source.name = src.name
       s.source = pick(src)
       toBadge()
     }
-    s.last = { id: src.id, ux: u.x, uy: u.y, uw: u.w, uh: u.h, W: img.w, H: img.h, at: Date.now() }
+    s.last = { id: src.id, ux: u.x, uy: u.y, uw: u.w, uh: u.h, W: img.w, H: img.h, at: mono() }
     s.shots++
     s.entry.shots = s.shots
     save()
@@ -2077,20 +2193,29 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // What an agent presses (screenuse.js), each step at the pixels of its latest still: through the
   // input helper as a viewer's input goes, one step at a time, never while someone here uses the
   // mouse or keyboard (what's held is let go of then), nor while the screen is locked. steps: { t:
-  // 'move' | 'down' | 'up', x, y, b } | { t: 'wheel', x, y, dx, dy } | { t: 'key', code, down } |
-  // { t: 'text', s } | { t: 'wait', ms }, each with a gap after it (ms). { done: n } | { paused: ms,
-  // partial } | { ended, partial }, or throws why (with a code).
+  // 'move', x, y } | { t: 'click', x, y, b, n } | { t: 'drag', x, y, x2, y2, b } | { t: 'wheel', x, y,
+  // dx, dy } | { t: 'key', code, down } | { t: 'text', s } | { t: 'wait', ms }, each with a gap after
+  // it (ms). A mouse button is pressed only as a whole click or drag, which the helper does in one go
+  // (down, moves, up), so no step ever leaves one down: a stop, someone here or the screen locking
+  // comes between steps, never in one. { done: n } | { paused: ms, partial } | { ended, partial },
+  // or throws why (with a code).
+  const along = (x) => (x.t === 'drag' ? Array.from({ length: 11 }, (_, i) => ({ x: Math.round(x.x + ((x.x2 - x.x) * i) / 10), y: Math.round(x.y + ((x.y2 - x.y) * i) / 10) })) : x.x != null ? [{ x: x.x, y: x.y }] : [])
   async function agentInput(id, steps) {
+    if (steps.some((x) => x.t === 'down' || x.t === 'up')) throw coded('bad', 'A mouse button is pressed only as a whole click or drag.')
     const s = liveAgent(id)
+    if (s.lookOnly) throw coded('look', 'This session only looks (Guide mode): nothing is pressed for it.')
     if (agentLocked()) throw lockErr()
     if (noWatchWhy()) throw coded('noWatch', noWatchWhy())
-    if (Date.now() < pausedUntil) return { paused: pausedUntil - Date.now(), partial: false }
+    if (mono() < pausedUntil) return { paused: pausedUntil - mono(), partial: false }
     const l = s.last
     const pointed = steps.some((x) => x.x != null)
-    if (pointed && (!l || Date.now() - l.at > SHOT_MS)) throw coded('noShot', l ? `Take a screenshot first: your latest is over ${Math.round(SHOT_MS / 60000)} minutes old, and x and y are pixels in your latest screenshot.` : 'Take a screenshot first: x and y are pixels in your latest screenshot (someone at the computer, or the screen locking, means a fresh one).')
+    if (pointed && (!l || mono() - l.at > SHOT_MS)) throw coded('noShot', l ? `Take a screenshot first: your latest is over ${Math.round(SHOT_MS / 60000)} minutes old, and x and y are pixels in your latest screenshot.` : 'Take a screenshot first: x and y are pixels in your latest screenshot (someone at the computer, or the screen locking, means a fresh one).')
     if (pointed && !s.source?.bounds) throw coded('noBounds', `Bridge AI can't tell where ${s.source?.name || 'that screen'} is on ${thisName()}'s desktop, so it can't press anything there.`)
-    for (const x of steps) if (x.x != null && !(x.x >= 0 && x.y >= 0 && x.x < l.W && x.y < l.H)) throw coded('outside', `(${x.x}, ${x.y}) isn't in your latest screenshot, which is ${l.W} × ${l.H} pixels.`)
+    for (const x of steps) for (const q of along(x)) if (!(q.x >= 0 && q.y >= 0 && q.x < l.W && q.y < l.H)) throw coded('outside', `(${q.x}, ${q.y}) isn't in your latest screenshot, which is ${l.W} × ${l.H} pixels.`)
+    // (No step of it under the app's own badge: a move, a click, a drag's way, or a wheel.)
+    for (const x of steps) for (const q of along(x)) { const why = coveredWhy(s, q); if (why) throw coded('covered', why) }
     startSink()
+    if (secureOn) return { paused: 1000, partial: false, secure: true }
     if (sinkError === 'accessibility') throw coded('accessibility', axWhy(false))
     // (Its watch not said yet, just started: a moment for it, and nothing pressed until it's known.)
     for (let i = 0; watching == null && i < 60; i++) await sleep(50)
@@ -2098,16 +2223,25 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     if (noWatchWhy()) throw coded('noWatch', noWatchWhy())
     const unit = (x) => ({ x: l.ux + (x.x / l.W) * l.uw, y: l.uy + (x.y / l.H) * l.uh })
     let n = 0
+    const t0 = mono()
+    let typed = false
+    // (The helper refused an agent's text or ⌘V where a password goes: nothing more.)
+    const refused = () => refusedAt >= t0
     try {
       for (const x of steps) {
         if (!sessions.has(s.id) || !s.may) return { ended: true, partial: n > 0 }
         if (agentLocked()) { sink?.releaseAll(s.source.bounds); throw lockErr() }
-        if (Date.now() < pausedUntil) return { paused: pausedUntil - Date.now(), partial: n > 0 }
+        if (mono() < pausedUntil) return { paused: pausedUntil - mono(), partial: n > 0 }
+        if (secureOn) { sink?.releaseAll(s.source.bounds); return { paused: 1000, partial: n > 0, secure: true } }
+        if (refused()) { sink?.releaseAll(s.source.bounds); return { refused: 'secure', partial: n > 0 } }
         if (x.t === 'wait') { await sleep(Math.min(2000, x.ms || 0)); continue }
-        const ev = cleanInput(x.x != null ? { ...x, ...unit(x) } : x)
+        const ev = x.t === 'click' || x.t === 'drag' ? whole(x, unit) : cleanInput(x.x != null ? { ...x, ...unit(x) } : x)
         if (!ev || !sink) continue
-        sink.send(ev, s.source.bounds)
-        agentAt = Date.now()
+        if (ev.t === 'text' || ev.t === 'key') typed = true
+        sink.send(ev, s.source.bounds, { agent: true })
+        if (ev.t === 'drag') pointerAt(s, { x: ev.x2, y: ev.y2 })
+        else if (ev.x != null) pointerAt(s, ev)
+        agentAt = mono()
         n++
         await sleep(x.gap ?? 12)
       }
@@ -2117,10 +2251,280 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       s.entry.pressed = s.pressed
       if (n) { save(); onChange() }
     }
+    // (The helper's answer to the last of it, a moment behind.)
+    if (typed) await sleep(40)
+    if (refused()) { sink?.releaseAll(s.source.bounds); return { refused: 'secure', partial: n > 0 } }
     return { done: n }
   }
+  // A click or a drag, whole, as the helper takes it (in units of the screen): the button, how many
+  // clicks, where to and from.
+  function whole(x, unit) {
+    const b = [0, 1, 2].includes(x.b) ? x.b : 0
+    const a = unit(x)
+    if (x.t === 'click') return { t: 'click', b, n: Math.min(3, Math.max(1, Math.round(Number(x.n) || 1))), ...a }
+    const z = unit({ x: x.x2, y: x.y2 })
+    return { t: 'drag', b, ...a, x2: z.x, y2: z.y }
+  }
   // Where it stands: still on, paused for someone here (how much longer), the screen locked.
-  const agentState = (id) => { const s = sessions.get(id); return { live: !!s && s.kind === 'agent' && !!s.may, paused: Math.max(0, pausedUntil - Date.now()), locked: agentLocked(), noWatch: noWatchWhy() } }
+  const agentState = (id) => { const s = sessions.get(id); return { live: !!s && s.kind === 'agent' && !!s.may, paused: secureOn ? 1000 : Math.max(0, pausedUntil - mono()), secure: secureOn, locked: agentLocked(), noWatch: noWatchWhy() } }
+
+  // A small grey picture of part of the screen (Screen Pilot's settle: screenexec.js look), side x side,
+  // from the same stream as the agent's stills: region is a part of its latest still of that screen
+  // ({ x, y, w, h } as fractions of it). { look: Buffer } (one byte a pixel), or throws why.
+  async function agentLook(id, { region = null, side = 48 } = {}) {
+    const s = liveAgent(id)
+    if (agentLocked()) throw lockErr()
+    await overlayReady()
+    const l = s.last
+    if (!l) throw coded('noShot', 'Take a screenshot first.')
+    const n = Math.max(8, Math.min(64, Math.round(side) || 48))
+    const r = region && region.w > 0 && region.h > 0 ? region : { x: 0, y: 0, w: 1, h: 1 }
+    const u = { x: l.ux + r.x * l.uw, y: l.uy + r.y * l.uh, w: r.w * l.uw, h: r.h * l.uh }
+    if (FAKE && !capture) return { look: Buffer.alloc(n * n, 128), side: n }
+    const src = sourceList().find((x) => x.id === l.id)
+    if (!src) throw coded('screen', 'That screen is gone.')
+    const c = readyPage()
+    if (!c) throw coded('noCapture', cantStart())
+    const rid = randomBytes(8).toString('base64url')
+    return new Promise((resolve, reject) => {
+      const tm = setTimeout(() => { stills.delete(rid); reject(coded('capture', 'No picture came.')) }, STILL_MS)
+      stills.set(rid, (m) => {
+        clearTimeout(tm)
+        stills.delete(rid)
+        const b = typeof m?.look === 'string' && m.look.length <= 20000 ? Buffer.from(m.look, 'base64') : null
+        if (!b || b.length !== n * n) return reject(coded('capture', m?.error ? clean(String(m.error), 120) : 'No picture came.'))
+        resolve({ look: b, side: n })
+      })
+      tell(c.ws, { t: 'still', id: rid, source: { id: src.id, kind: 'screen', name: src.name, w: src.w, h: src.h }, region: u, look: n })
+    })
+  }
+
+  // ---------- the companion ----------
+  // What an agent using this screen shows the person at it, drawn by the desktop app over the screen
+  // and left out of every picture taken of it (desktop/remote.js companion): its state and its words,
+  // a tile where its own pointer is, the drawings it made for them (rect, circle, line, arrow,
+  // label), and a countdown before a step they can cancel. The cards in every window and on your
+  // phone say the state, the words and the countdown too (shown). Everything is in the desktop's
+  // points, mapped from the grid of the agent's latest still of that screen.
+  let badgeAt = null // the badge's place (points), as the app says: never a place an agent may click
+  const deskPoint = (s, ux, uy) => {
+    const b = s.source?.bounds
+    return b ? { x: Math.round(b.x + ux * Math.max(1, b.width - 1)), y: Math.round(b.y + uy * Math.max(1, b.height - 1)) } : null
+  }
+  const gridPoint = (s, gx, gy) => (s.last ? deskPoint(s, s.last.ux + (gx / 1000) * s.last.uw, s.last.uy + (gy / 1000) * s.last.uh) : null)
+  const companionList = () => agents().filter((s) => s.may).map((s) => ({ id: s.id, name: s.agent.name, state: secureOn ? 'paused' : s.companion?.state || 'working', ...(secureOn ? { paused: 'secure' } : {}), caption: s.companion?.caption || null, note: s.companion?.note || null, at: s.companion?.at || null, display: s.source?.bounds || null, ink: s.companion?.ink || [], countdown: s.countdown ? { id: s.countdown.id, text: s.countdown.text, words: s.countdown.words || null, from: s.countdown.from, until: s.countdown.until, at: s.countdown.at, needs: s.countdown.needs || null } : null }))
+  let companionAt = 0
+  let companionTimer = null
+  // (At most 25 a second: the pointer moves often.)
+  function toCompanion() {
+    const wait = 40 - (Date.now() - companionAt)
+    if (wait > 0) { if (!companionTimer) { companionTimer = setTimeout(() => { companionTimer = null; toCompanion() }, wait); companionTimer.unref?.() } return }
+    companionAt = Date.now()
+    toDesktop({ t: 'companion', list: companionList() })
+  }
+  function pointerAt(s, ev) {
+    const p = deskPoint(s, ev.x, ev.y)
+    if (!p) return
+    s.companion = { ...(s.companion || {}), at: p }
+    toCompanion()
+  }
+  // patch: { state, caption, note, ink: { add } | { clear: id | null } }. state: connecting, working,
+  // listening, paused, confirm, done, stopped. caption: the agent's own words (shown quoted); note:
+  // Bridge AI's, such as why a step wasn't done (an app set to Never, a password field).
+  const STATES = new Set(['connecting', 'working', 'listening', 'paused', 'confirm', 'done', 'stopped'])
+  function agentCompanion(id, patch = {}) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may) return false
+    const c = { ink: [], ...(s.companion || {}) }
+    if (STATES.has(patch.state)) c.state = patch.state
+    if (patch.caption !== undefined) c.caption = patch.caption == null ? null : clean(String(patch.caption), 300)
+    if (patch.note !== undefined) c.note = patch.note == null ? null : clean(String(patch.note), 240)
+    const add = patch.ink?.add
+    if (add && Array.isArray(add.pts) && s.last) {
+      const pts = add.pts.slice(0, 2).map(([gx, gy]) => gridPoint(s, Math.max(0, Math.min(1000, Number(gx) || 0)), Math.max(0, Math.min(1000, Number(gy) || 0)))).filter(Boolean)
+      const r = add.r ? Math.round((Math.max(1, Math.min(1000, Number(add.r))) / 1000) * (s.source?.bounds?.width || 1000) * s.last.uw) : null
+      const one = { shape: ['rect', 'circle', 'line', 'arrow', 'label'].includes(add.shape) ? add.shape : 'label', pts, ...(r ? { r } : {}), color: /^(?:[a-z]{3,6}|#[0-9a-f]{3,8})$/i.test(add.color || '') ? add.color : 'red', ...(add.id ? { id: clean(String(add.id), 40) } : {}), ...(add.text ? { text: clean(String(add.text), 120) } : {}) }
+      if (pts.length) c.ink = [...c.ink.filter((x) => !one.id || x.id !== one.id), one].slice(-24)
+    }
+    if (patch.ink && 'clear' in patch.ink) c.ink = patch.ink.clear ? c.ink.filter((x) => x.id !== patch.ink.clear) : []
+    s.companion = c
+    toCompanion()
+    if (patch.state !== undefined || patch.caption !== undefined || patch.note !== undefined) { toBadge(); onChange() }
+    return true
+  }
+  // A countdown before a step (confirm, or a high-risk one of an agent's): the person has ms to cancel
+  // it (the badge's Cancel, a card's in any window or on your phone, Stop). True if it went by.
+  // Nobody at the computer lately (their own mouse or keyboard), or its screen locked: then a high-risk
+  // step waits for an Approve (needs: 'approve') from the computer or a phone, at most APPROVE_MS,
+  // instead of counting down (fail closed). words: the agent's own, shown quoted beside ours.
+  const nobodyHere = () => mono() - localAt > NOBODY_MS || screenLocked()
+  function agentCountdown(id, { ms = 3000, text = '', words = null, gx = 500, gy = 500, px = null } = {}) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may) return Promise.resolve(false)
+    if (s.countdown) { const old = s.countdown; s.countdown = null; old.done(false) }
+    return new Promise((resolve) => {
+      const cid = randomBytes(6).toString('base64url')
+      const ask = nobodyHere()
+      const wait = ask ? APPROVE_MS : Math.max(3000, Math.min(10000, Number(ms) || 3000))
+      const at = px && s.last ? deskPoint(s, s.last.ux + (px.x / Math.max(1, s.last.W)) * s.last.uw, s.last.uy + (px.y / Math.max(1, s.last.H)) * s.last.uh) : gridPoint(s, gx, gy)
+      const c = { id: cid, text: clean(String(text || 'The next step'), 160), ...(words ? { words: clean(String(words), 160) } : {}), ...(ask ? { needs: 'approve' } : {}), from: Date.now(), until: Date.now() + wait, at }
+      c.done = (go) => { clearTimeout(c.timer); if (s.countdown === c) s.countdown = null; toCompanion(); toBadge(); onChange(); resolve(go) }
+      // (An Approve not given in time is a no.)
+      c.timer = setTimeout(() => c.done(!ask), wait)
+      s.countdown = c
+      toCompanion()
+      toBadge()
+      onChange()
+    })
+  }
+  // Cancel, from the badge, a card or the phone: the countdown's step doesn't happen.
+  function cancelCountdown(cid, by = '') {
+    for (const s of agents()) {
+      if (s.countdown && same(s.countdown.id, String(cid || ''))) { note(s, `${clean(by, 60) || 'Someone'} cancelled a step before it ran`); s.countdown.done(false); return true }
+    }
+    return false
+  }
+  // Approve, where a step waits for one (nobody at the computer): from this computer, someone at it
+  // (widen: their own mouse or keyboard, not the agent's); or a device that's a person's: the one that
+  // gave the agent the screen (still let in as it was then), or one with a session of its own that
+  // controls this screen now (hand). Else refused.
+  function approveCountdown(cid, by = '', o = {}) {
+    const s = agents().find((x) => x.countdown?.needs === 'approve' && same(x.countdown.id, String(cid || '')))
+    return s ? approveOf(s, by, o) : false
+  }
+  // (By the agent's session: Screen Pilot's own Approve, which checked who asks itself.)
+  function approveAgentCountdown(id, by = '') {
+    const s = sessions.get(id)
+    if (s?.kind !== 'agent' || s.countdown?.needs !== 'approve') return false
+    note(s, `${clean(by, 60) || 'Someone'} approved a step`)
+    s.countdown.done('approved')
+    return true
+  }
+  function approveOf(s, by, { who = null, here = false, hand = null } = {}) {
+    // (Where only the pointer is seen, X11, someone's own keyboard can't be told from an agent's:
+    // the window's Approve stays refused, and says so.)
+    if (here && watching === 'pointer') throw Object.assign(new Error(`On ${thisName()} Bridge AI can't tell your own mouse and keyboard from an agent's (Linux with X11), so Approve isn't taken from its window. Approve it on your phone instead.`), { status: 403, code: 'pointer' })
+    if (here) widen()
+    else if (who?.dev?.kind === 'computer' || who?.forId) {
+      // (Through another of your computers: only with a session of its own that controls this screen.)
+      if (!agentMay(who, { hand })) throw Object.assign(new Error(`Through another computer, a step is approved only with ${thisName()}'s screen open in Remote Screen there.`), { status: 403, code: 'password' })
+    } else {
+      const mine = !!who?.dev && !!s.key && asking(who).key === s.key && !agentStillMay(s.from)
+      if (!mine && !agentMay(who, { hand })) throw Object.assign(new Error(`Only someone at ${thisName()}, the device that gave this agent the screen, or one controlling it in Remote Screen approves this.`), { status: 403, code: 'password' })
+    }
+    note(s, `${clean(by, 60) || 'Someone'} approved a step`)
+    s.countdown.done('approved')
+    return true
+  }
+  // The same, by the agent's session (Screen Pilot's Cancel).
+  function cancelAgentCountdown(id, by = '') {
+    const s = sessions.get(id)
+    if (s?.kind !== 'agent' || !s.countdown) return false
+    note(s, `${clean(by, 60) || 'Someone'} cancelled a step before it ran`)
+    s.countdown.done(false)
+    return true
+  }
+  // Where the app has its badge (with Stop): a point of the agent's latest still that lands there
+  // isn't one it may click (it isn't in its screenshot). Why, or null.
+  function coveredWhy(s, at) {
+    if (!s?.last || !badgeAt || !at) return null
+    const p = deskPoint(s, s.last.ux + (at.x / Math.max(1, s.last.W)) * s.last.uw, s.last.uy + (at.y / Math.max(1, s.last.H)) * s.last.uh)
+    const b = badgeAt
+    return p && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height ? `That point is under Bridge AI's own bar with Stop (at the top of the screen, not in your screenshot). Scroll, or move the window, instead.` : null
+  }
+  const agentCovered = (id, at) => coveredWhy(sessions.get(id), at)
+  // The focused control (Accessibility, through the input helper): what it is, what it holds and its
+  // cursor, the app in front. For typing's checks (screenexec.js).
+  async function agentFocus(id) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may) return null
+    startSink()
+    return sink?.focus ? sink.focus().catch(() => null) : null
+  }
+  // The app's word on its companion and badge being left out of the screen's pictures.
+  // (Said on every report of the app's, and as it starts or connects: overlay?.)
+  const setOverlayHidden = (ok) => { const was = overlayHidden; overlayHidden = ok === true ? true : ok === false ? false : null; if (was !== overlayHidden) { if (was !== null || overlayHidden === false) note(null, overlayHidden ? 'The companion is left out of the screen\'s pictures again' : 'The companion couldn\'t be left out of the screen\'s pictures: agents are shown none'); onChange() } return true }
+  // The control at a point of the agent's latest still (Accessibility, through the input helper): its
+  // title and role, or null. It names a step and can raise its risk (screenexec.js).
+  // (With what holds it, a few levels out, each with its frame in the still's pixels: what Computer Use
+  // checks a control by number against, just before it's pressed.)
+  async function agentAxAt(id, at) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may || !s.last || !at) return null
+    const p = deskPoint(s, s.last.ux + (at.x / Math.max(1, s.last.W)) * s.last.uw, s.last.uy + (at.y / Math.max(1, s.last.H)) * s.last.uh)
+    startSink()
+    const r = p && sink?.ax ? await sink.ax(p).catch(() => null) : null
+    if (!r) return null
+    const { chain, frame, ...rest } = r
+    const f = stillFrame(s, frame)
+    return { ...rest, ...(f ? { frame: f } : {}), ...(Array.isArray(chain) ? { chain: chain.slice(0, 6).map((c) => ({ role: clean(String(c?.role || ''), 40), name: clean(String(c?.name || ''), 120), frame: stillFrame(s, c?.frame) })) } : {}) }
+  }
+  // A frame of the desktop's points as the agent's latest still's pixels (deskPoint the other way).
+  function stillFrame(s, f) {
+    const b = s?.source?.bounds
+    const l = s?.last
+    if (!f || !b || !l || ![f.x, f.y, f.width, f.height].every(Number.isFinite)) return null
+    const px = (X, Y) => ({ x: (((X - b.x) / Math.max(1, b.width - 1) - l.ux) / l.uw) * l.W, y: (((Y - b.y) / Math.max(1, b.height - 1) - l.uy) / l.uh) * l.H })
+    const a = px(f.x, f.y)
+    const z = px(f.x + f.width, f.y + f.height)
+    return { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(z.x - a.x), height: Math.round(z.y - a.y) }
+  }
+  // The front window's controls (Accessibility, through the input helper; a Mac's), for Computer Use
+  // to act on by number: { app, appName, window: { title, frame }, elements: [{ role, name, value,
+  // focused, enabled, checked, selected, identifier, toolbar, frame }], timeout }, frames in the
+  // latest still's pixels, only those on it. Never a password field's value (the helper doesn't read
+  // one), never while the screen is or may be locked, and never Bridge AI's own windows (its Approve,
+  // its Stop): with Bridge AI in front, none are listed. Null where there's no list.
+  async function agentElements(id) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may || !s.last) return null
+    if (agentLocked()) return null
+    startSink()
+    const r = sink?.elements ? await sink.elements().catch(() => null) : null
+    if (!r || typeof r !== 'object') return null
+    const app = clean(String(r.app || ''), 120)
+    if (/^dev\.bridge-ai\.app(?:\.|$)/.test(app)) return { app, appName: 'Bridge AI', own: true, elements: [] }
+    const out = []
+    for (const e of Array.isArray(r.elements) ? r.elements.slice(0, 200) : []) {
+      const f = stillFrame(s, e?.frame)
+      if (!f || f.width < 2 || f.height < 2 || f.x + f.width <= 0 || f.y + f.height <= 0 || f.x >= s.last.W || f.y >= s.last.H) continue
+      // (A password field, by its role or its subrole: its value never kept.)
+      const role = e.subrole === 'AXSecureTextField' ? 'AXSecureTextField' : clean(String(e.role || ''), 40)
+      out.push({ role, name: clean(String(e.name || ''), 120), ...(typeof e.value === 'string' && role !== 'AXSecureTextField' ? { value: clean(e.value, 200) } : {}), ...(e.focused === true ? { focused: true } : {}), ...(e.enabled === false ? { enabled: false } : {}), ...(typeof e.checked === 'boolean' ? { checked: e.checked } : {}), ...(e.selected === true ? { selected: true } : {}), ...(e.identifier ? { identifier: clean(String(e.identifier), 120) } : {}), ...(e.toolbar === true ? { toolbar: true } : {}), frame: f })
+    }
+    const wf = stillFrame(s, r.window?.frame)
+    return { app, appName: clean(String(r.appName || ''), 80), window: wf ? { title: clean(String(r.window?.title || ''), 120), frame: wf } : null, elements: out, ...(r.timeout === true ? { timeout: true } : {}) }
+  }
+  // What each key types in the keyboard layout in use here (the input helper's, a Mac's), by its
+  // KeyboardEvent code: { KeyQ: ['a', 'A'], … }, or null (then a US layout's is taken). For an agent's
+  // key that types a character, checked as typing (screenexec.js).
+  async function agentKeyChars(id) {
+    const s = sessions.get(id)
+    if (!s || s.kind !== 'agent' || !s.may) return null
+    startSink()
+    const t = sink?.chars ? await sink.chars().catch(() => null) : null
+    if (!t || typeof t !== 'object') return null
+    const out = {}
+    for (const [code, k] of Object.entries(KEYS)) {
+      const v = t[String(k[0])]
+      if (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'string' && x.length <= 2)) out[code] = v
+    }
+    return out
+  }
+  // A device's own key, and whether it has a session of its own here that may control this screen
+  // now (hand: that session's proof), past the guardrails as they are (Screen Pilot: a session another
+  // device started is that device's, or one's that controls this screen).
+  const deviceKey = (who) => (who?.dev ? asking(who).key : null)
+  const agentMay = (who, { hand = null } = {}) => !!who?.dev && !!ownControl(asking(who), hand)
+  // The app's Stop key, as the app said: registered, or held by another app.
+  const setStopKey = (ok) => { stopKeyOk = ok === true ? true : ok === false ? false : null; onChange(); return true }
+  const setBadgeAt = (r) => { badgeAt = r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: Math.min(2000, r.width), height: Math.min(400, r.height) } : null; return true }
+  // Esc twice here, or the app's Stop key: every agent's use of this screen ends now.
+  function stopAgents(by = thisName()) {
+    const list = agents()
+    for (const s of list) { s.stoppedBy = clean(by, 80); end(s, 'stopped') }
+    return list.length
+  }
 
   // The tests' stand-in's still, with no capture page: a picture of the screen's own colour with a
   // box at its middle, drawn as that part of it would be (a PNG, as the capture page's might be).
@@ -2191,8 +2595,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     takeQuitMark()
     fn({ t: 'control', on: controlOn() })
     fn({ t: 'sessions', list: badgeList(), asks: [...asks.values()].map(shownAsk) })
-    // Whether this computer's screen is locked (it says again each time that changes).
+    fn({ t: 'companion', list: companionList() })
+    // Whether this computer's screen is locked (it says again each time that changes), and whether
+    // its companion and badge are left out of the screen's pictures (overlay-hidden).
     fn({ t: 'lock?' })
+    fn({ t: 'overlay?' })
     // A start waiting on the app (it just started, or reopened): its capture page, asked for now.
     if (starting) fn(needs())
     quitSaid = 0
@@ -2206,8 +2613,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       leaving.delete(fn)
       app.gone = Date.now()
       if (capture && !desktopOpen()) capture.old = true
-      // (No app to say whether the screen is locked: not known, so nothing waits on it.)
-      if (!desktopOpen()) setLocked({ locked: null })
+      // (No app to say whether the screen is locked: not known, so nothing waits on it. Nor whether
+      // what it shows over the screen is left out of its pictures: the next one says again.)
+      if (!desktopOpen()) { setLocked({ locked: null }); overlayHidden = null }
       // (Nor to show an agent is using this screen, with Stop: its use ends.)
       if (!desktopOpen()) for (const s of agents()) end(s, 'app', `The Bridge AI app on ${thisName()} closed.`)
       if (!desktopOpen() && app.gone - quitSaid < 15000) { quitSaid = 0; conf.quit = new Date().toISOString(); save() }
@@ -2232,7 +2640,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // let in to nothing meanwhile either.
   function trialChanged() {
     if (trialOn()) { sync(); for (const id of [...conf.fresh, ...conf.blocked]) if (devices().some((d) => d.id === id)) onBlocked(id); return }
-    for (const s of [...sessions.values()]) end(s, 'off', 'Remote Screen and Preview was turned off on this computer.')
+    // (An agent given this screen from its own window here carries on: that never needed it.)
+    for (const s of [...sessions.values()]) if (!(s.kind === 'agent' && s.here)) end(s, 'off', 'Remote Screen and Preview was turned off on this computer.')
     for (const s of [...opening]) endWaiting(s, 'off', 'Remote Screen and Preview was turned off on this computer.')
     for (const a of [...asks.values()]) a.done('deny')
     poke() // (a device waiting for this screen to be unlocked is told too)
@@ -2279,13 +2688,23 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     return { ok: true }
   }
 
-  return { tellDesktop: (ev) => toDesktop(ev), status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
+  return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, agentElements, agentFocus, agentKeyChars, setOverlayHidden, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
-    agentNeeds, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
+    agentNeeds, agentSetup, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen, agentWindows, agentOpenApp, testOpened: () => [...testOpened] }
 }
 
 // The test stand-in's screens: its main one, one beside it, a 5K one at twice its points (as a
 // Retina display is), one turned on its side to the left, one below, and a window.
+// One of a computer's screens by what an agent named (screen: its number, its id, its whole name, else
+// the first whose name has it), else the one it last saw, else the main one: the one picker for a
+// picture and for what's checked on it (agentStill, agentWindows). Undefined when none is so named.
+export function pickScreen(list, screen, current = null) {
+  const named = screen == null ? '' : String(screen).trim().toLowerCase()
+  if (!named) return list.find((x) => x.id === current) || list.find((x) => x.primary) || list[0]
+  const n = /^\d+$/.test(named) ? Number(named) : null
+  return n ? list[n - 1] : list.find((x) => String(x.id).toLowerCase() === named) || list.find((x) => x.name.toLowerCase() === named) || list.find((x) => x.name.toLowerCase().includes(named))
+}
+
 const FAKE_SOURCES = [
   { id: 'fake-1', name: 'Test screen', kind: 'screen', w: 1280, h: 800, primary: true, scale: 1, bounds: { x: 0, y: 0, width: 1280, height: 800 } },
   { id: 'fake-2', name: 'Second screen', kind: 'screen', w: 1024, h: 768, scale: 1, bounds: { x: 1280, y: 0, width: 1024, height: 768 } },

@@ -7,9 +7,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { execFile } from 'node:child_process'
 import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { gitReady, NO_GIT } from './gitready.js'
+import { git as gitSafe, files } from './gitsafe.js'
 import * as conductor from './conductor.js'
 
 const FILE = dataFile('worktrees.json')
@@ -23,15 +22,13 @@ const load = () => {
 const save = (d) => { memo = d; ensureDir(DATA); writeFileAtomic(FILE, JSON.stringify(d, null, 2) + '\n', { mode: 0o600 }) }
 
 // git, resolving { ok, out } (its output, or what went wrong) instead of throwing. It enters the
-// folder itself (-C), so a folder macOS is still asking about holds only git, not the server.
-const git = async (cwd, args, input = '') => (!(await gitReady()) ? { ok: false, out: NO_GIT } : new Promise((resolve) => {
-  const p = execFile('git', cwd ? ['-C', cwd, ...args] : args, { timeout: 60000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, out: err ? String(stderr || err.message).trim() : stdout }))
-  // git can be gone before its input is written (a folder that isn't there): that's its answer, not
-  // an error to stop the server over.
-  p.stdin.on('error', () => {})
-  if (input) p.stdin.end(input)
-  else p.stdin.end()
-}))
+// folder itself (-C), so a folder macOS is still asking about holds only git, not the server. Through
+// gitsafe.js: nothing a repository's settings name is run (a worktree is made with none of its hooks
+// and filters, or not at all, saying why). net: a fetch, over https, ssh or from a folder here.
+const git = async (cwd, args, input = '', { net = false } = {}) => {
+  const r = await gitSafe(cwd, args, { input, net, timeout: 60000 })
+  return { ok: r.ok, out: r.ok ? r.out : r.err, refused: r.refused }
+}
 const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9._-]+/g, '-').replace(/[-.]{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 40) || 'agent'
 // Repos are in your folders, which macOS can hold a look into until you answer its permission
 // prompt: those are only ever checked without blocking. Worktrees are in the data folder.
@@ -138,7 +135,7 @@ export async function create(dir, { branch, base, label, noTrack = false } = {})
   const r = await git(repo.top, ['worktree', 'add', ...(noTrack ? ['--no-track'] : []), '-b', name, folder, from])
   if (!r.ok) {
     try { fs.rmdirSync(parent) } catch { /* it has other worktrees */ }
-    throw new Error(`git couldn't make the worktree: ${r.out.split('\n').pop()}`)
+    throw new Error(r.refused ? r.out : `git couldn't make the worktree: ${r.out.split('\n').pop()}`)
   }
   const copied = await copyIncluded(repo.top, folder)
   const d = load()
@@ -170,8 +167,10 @@ export async function tidy(folder) {
   const t = load().trees[folder]
   if (!t || !fs.existsSync(folder)) return null
   const keep = (why) => ({ folder, branch: t.branch, kept: why })
-  const st = await git(folder, ['status', '--porcelain'])
-  if (!st.ok) return keep("git couldn't check it")
+  // (Its changes read with Bridge AI's own copy of the repository's settings: an agent's worktree is
+  // its own to write, its .git file too.)
+  const st = await files(folder, ['status', '--porcelain'], { timeout: 60000 })
+  if (!st.ok) return keep(st.skipped ? 'its git settings keep its files in another folder' : "git couldn't check it")
   const changed = st.out.split('\n').filter(Boolean).length
   if (changed) return keep(`${changed} uncommitted change${changed === 1 ? '' : 's'}`)
   const ahead = await git(folder, ['rev-list', '--count', 'HEAD', '--not', '--remotes', t.base, '--'])
@@ -180,7 +179,9 @@ export async function tidy(folder) {
   if (n) return keep(`${n} commit${n === 1 ? '' : 's'} not pushed or on ${t.base}`)
   const archived = await conductor.archive(folder, { base: t.base }).catch((e) => ({ skipped: e.message }))
   const also = archived ? { archive: archived } : {}
-  const r = await git(t.repo, ['worktree', 'remove', folder])
+  // (--force: git's own check that nothing's changed runs git status in the worktree, with its
+  // repository's settings; it was checked above, without them.)
+  const r = await git(t.repo, ['worktree', 'remove', '--force', folder])
   if (!r.ok) return { ...keep(r.out.split('\n').pop()), ...also }
   try { fs.rmdirSync(path.dirname(folder)) } catch { /* other worktrees of this repo are still there */ }
   conductor.released(folder)
@@ -198,7 +199,7 @@ export async function restore(cwd) {
   await git(t.repo, ['worktree', 'prune'])
   if (!(await hasBranch(t.repo, t.branch))) throw new Error(`Its branch ${t.branch} is gone`)
   const r = await git(t.repo, ['worktree', 'add', folder, t.branch])
-  if (!r.ok) throw new Error(`git couldn't bring back its worktree: ${r.out.split('\n').pop()}`)
+  if (!r.ok) throw new Error(r.refused ? r.out : `git couldn't bring back its worktree: ${r.out.split('\n').pop()}`)
   await copyIncluded((await exists(t.from)) ? t.from : t.repo, folder)
   fresh.add(folder)
   return { folder, branch: t.branch, setup: setupFor(t.repo, folder) }
@@ -225,14 +226,14 @@ export async function forBranch(dir, branch, { remote = 'origin' } = {}) {
     if (at && new RegExp(`^branch refs/heads/${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(block) && fs.existsSync(at)) return { cwd: at, folder: at, branch, setup: null }
   }
   if (!(await hasBranch(repo.top, branch))) {
-    const f = await git(repo.top, ['fetch', '--quiet', remote, `refs/heads/${branch}:refs/remotes/${remote}/${branch}`])
-    if (!f.ok) throw new Error(`git couldn't fetch ${branch} from ${remote}: ${f.out.split('\n').pop()}`)
+    const f = await git(repo.top, ['fetch', '--quiet', '--no-recurse-submodules', remote, `refs/heads/${branch}:refs/remotes/${remote}/${branch}`], '', { net: true })
+    if (!f.ok) throw new Error(f.refused ? f.out : `git couldn't fetch ${branch} from ${remote}: ${f.out.split('\n').pop()}`)
   }
   const { parent, folder } = await placeFor(repo, branch)
   const r = (await hasBranch(repo.top, branch)) ? await git(repo.top, ['worktree', 'add', folder, branch]) : await git(repo.top, ['worktree', 'add', '--track', '-b', branch, folder, `${remote}/${branch}`])
   if (!r.ok) {
     try { fs.rmdirSync(parent) } catch { /* it has other worktrees */ }
-    throw new Error(`git couldn't make the worktree: ${r.out.split('\n').pop()}`)
+    throw new Error(r.refused ? r.out : `git couldn't make the worktree: ${r.out.split('\n').pop()}`)
   }
   await copyIncluded(repo.top, folder)
   d.trees[folder] = { repo: repo.main, from: repo.top, branch, base: `${remote}/${branch}`, createdAt: new Date().toISOString() }

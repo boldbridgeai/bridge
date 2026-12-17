@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import PermissionFix from '../PermissionFix.jsx'
-import { usePoll, machineId, viaRelay } from '../../api.js'
-import { KINDS, desktopApp, useFix } from '../../permissions.js'
+import { usePoll, machineId, viaRelay, api } from '../../api.js'
+import { KINDS, desktopApp, useFix, useRecheck } from '../../permissions.js'
+import ComputerUseSetup, { setupItems, useHandover } from '../ComputerUseSetup.jsx'
+import { HANDED, named, handoverOf, statesToSay, useScreenHandover, HandoverStates, HelperPlace } from '../ScreenHandover.jsx'
 import { SettingsAt } from './where.js'
 import { t } from '../../i18n/index.js'
 
@@ -18,39 +20,30 @@ const ORDER = Object.keys(KINDS)
 // itself still has Screen Recording, Accessibility or Input Monitoring that Bridge AI Screen hasn't,
 // Allow Bridge AI Screen, one step that goes through each in turn (macOS's own question, then System
 // Settings at it; on to the next by itself once it's on), and how long that's been waiting once it's a
-// day; one turned on for Bridge AI instead, said plainly, with the same button; one handed over that
-// Bridge AI Screen no longer has, Allow again; something stopping Bridge AI Screen, said, with Try
-// Again; one a profile on this Mac keeps on Bridge AI, said. Show Details, always there: what happened
-// lately, and Diagnose Bridge AI Screen (who macOS counts as responsible for it, what it and a new
-// process of it may do: desktop/main.js diagnoseScreen, in logs/desktop.log too).
-const HANDED = { screen: 'Screen Recording', accessibility: 'Accessibility', listen: 'Input Monitoring' }
-const kindsIn = (v) => (Array.isArray(v) ? v.filter((k) => HANDED[k]) : [])
-const named = (ks) => ks.map((k) => t(HANDED[k])).join(', ')
-function Handover() {
+// day; one turned on for Bridge AI instead, said plainly (it keeps working, and agents could use it
+// too), with the same button; one handed over that Bridge AI Screen no longer has, Allow again; one
+// that seemed twice to go off for Bridge AI Screen too when it was taken off Bridge AI, asked of the
+// person here (Keep It on Bridge AI, which agents could use, or Try Again: desktop/main.js
+// bridge:screen-tied, which only someone at this computer can choose), and one kept so, with Clear
+// Bridge AI's Entry Again; while asking, the small window beside System Settings to drag Bridge AI
+// Screen from when it isn't listed, and its place as text, only once the app has checked it's the one
+// built with it. Bridge AI Screen not answering, said plainly, with what's taken off meanwhile and Try
+// Again; something stopping it, said; one a profile on this Mac keeps on Bridge AI, said. Show
+// Details, always there: what happened lately, and Diagnose Bridge AI Screen (who macOS counts as
+// responsible for it, what it and a new process of it may do: desktop/main.js diagnoseScreen, in
+// logs/desktop.log too). What needs you and Bridge AI Screen's place come from ScreenHandover.jsx,
+// which Computer Use's setup shows too, so the two always say the same.
+function Handover({ placeShown = false }) {
   const app = desktopApp()
-  const [h, setH] = useState(null)
-  const [retrying, setRetrying] = useState(false)
+  const h = useScreenHandover(true)
   const [details, setDetails] = useState(false)
   const [diag, setDiag] = useState(null) // null, 'busy' or { lines }
-  useEffect(() => {
-    if (typeof app?.screenHandover !== 'function') return undefined
-    let live = true
-    Promise.resolve(app.screenHandover()).then((v) => { if (live && v && typeof v === 'object') setH(v) }, () => {})
-    const off = app.onScreenHandover?.((v) => { if (live && v && typeof v === 'object') setH((x) => ({ ...(x || {}), ...v })) })
-    return () => { live = false; if (typeof off === 'function') off() }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   if (typeof app?.screenHandover !== 'function') return null
-  const pending = kindsIn(h?.pending)
-  const instead = kindsIn(h?.instead).filter((k) => !pending.includes(k))
-  const taken = kindsIn(h?.taken).filter((k) => instead.includes(k))
-  const lost = kindsIn(h?.lost).filter((k) => !pending.includes(k) && !instead.includes(k))
-  const managed = kindsIn(h?.managed)
-  const trouble = h?.trouble && typeof h.trouble.said === 'string' ? h.trouble : null
-  const guide = h?.guide && HANDED[h.guide.at] ? h.guide : null
-  const history = Array.isArray(trouble?.history) ? trouble.history : []
+  const v = handoverOf(h)
+  const { pending, instead, lost, insteadOnly, lostOnly, managed, guide, asking } = v
+  const history = Array.isArray(v.trouble?.history) ? v.trouble.history : []
   const allow = (label = t('Allow Bridge AI Screen')) => <button type="button" className="btn small primary" onClick={() => Promise.resolve(app.screenHandoverAsk('all')).catch(() => {})}>{label}</button>
-  const retry = () => { setRetrying(true); Promise.resolve(app.screenRestart?.()).catch(() => {}).finally(() => setRetrying(false)) }
-  const diagnose = () => { setDiag('busy'); Promise.resolve(app.screenDiagnose?.()).then((v) => setDiag(v && Array.isArray(v.lines) ? v : { lines: [] }), () => setDiag({ lines: [] })) }
+  const diagnose = () => { setDiag('busy'); Promise.resolve(app.screenDiagnose?.()).then((x) => setDiag(x && Array.isArray(x.lines) ? x : { lines: [] }), () => setDiag({ lines: [] })) }
   const whySeparate = pending.length > 0
     ? t("Why a separate helper: macOS shares Bridge AI's own permissions with the coding agents you run. Keeping Screen Recording, Accessibility and Input Monitoring on Bridge AI Screen means only Bridge AI's own features use them, not your agents. Until you turn it on, Bridge AI keeps using its existing permission; once Bridge AI Screen is on, Bridge AI cleans up its old entry.")
     : t("Why a separate helper: macOS shares Bridge AI's own permissions with the coding agents you run. Keeping Screen Recording, Accessibility and Input Monitoring on Bridge AI Screen means only Bridge AI's own features use them, not your agents.")
@@ -58,7 +51,6 @@ function Handover() {
     <>
       <div className="perm-handover-acts">
         {first}
-        {trouble && <button type="button" className="btn small" disabled={retrying} onClick={retry}>{t('Try Again')}</button>}
         <button type="button" className="btn small" aria-expanded={details} onClick={() => setDetails((d) => !d)}>{details ? t('Hide Details') : t('Show Details')}</button>
       </div>
       {details && <>
@@ -69,8 +61,7 @@ function Handover() {
       </>}
     </>
   )
-  const quiet = !pending.length && !lost.length && !instead.length && !managed.length && !trouble
-  const asking = pending.length > 0 || instead.length > 0 || lost.length > 0
+  const quiet = !asking && !managed.length && !statesToSay(v)
   if (quiet) {
     return (
       <div className="perm-helper" data-handover="">
@@ -80,34 +71,56 @@ function Handover() {
     )
   }
   return (
-    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={taken.join(',')} data-trouble={trouble ? trouble.why : ''} data-guide={guide ? guide.at : ''}>
-      {trouble && <>
-        <b>{trouble.n > 1 ? t('Bridge AI Screen keeps stopping') : t('Bridge AI Screen stopped')}</b>
-        <p>{trouble.said} {t('Meeting capture, dictation paste and Remote Screen need it.')}</p>
-      </>}
+    <div className="perm-handover" data-handover={pending.join(',')} data-lost={lost.join(',')} data-instead={instead.join(',')} data-taken={v.taken.join(',')} data-tied={v.tied.join(',')} data-ask={v.ask.join(',')} data-down={v.down ? '1' : ''} data-trouble={v.trouble ? v.trouble.why : ''} data-guide={guide ? guide.at : ''}>
+      <HandoverStates h={h} />
       {pending.length > 0 && <>
         <b>{t('Turn on Bridge AI Screen')}</b>
         <p>{t("Bridge AI uses Bridge AI Screen to capture slides and see who's speaking in meetings, paste what you dictate, and show this Mac on your phone. Allow it once so those features keep working smoothly.")}</p>
         {h?.stuck && <p className="muted">{t('Waiting since {when}.', { when: new Date(h.since).toLocaleString() })}</p>}
       </>}
-      {instead.length > 0 && (taken.length > 0
-        ? <>
-          <b>{t('{what} keeps turning off for Bridge AI Screen', { what: named(taken) })}</b>
-          <p>{t("Bridge AI Screen lost {what} more than once in the last hour while it stayed on for Bridge AI. Check what's resetting permissions on this Mac, then turn Bridge AI Screen back on.", { what: named(taken) })}</p>
-        </>
-        : <>
-          <b>{t('Turn on Bridge AI Screen instead')}</b>
-          <p>{t('{what} is turned on for Bridge AI rather than Bridge AI Screen. Allow Bridge AI Screen so meeting capture, dictation and Remote Screen run through it; Bridge AI will clean up its old entry automatically.', { what: named(instead) })}</p>
-        </>)}
-      {lost.length > 0 && <>
-        <b>{t('Turn {what} back on for Bridge AI Screen', { what: named(lost) })}</b>
-        <p>{t('Allow Bridge AI Screen again so meeting capture, dictation and Remote Screen can use {what}.', { what: named(lost) })}</p>
+      {insteadOnly.length > 0 && <>
+        <b>{t('Turn on Bridge AI Screen instead')}</b>
+        <p>{t('{what} is on for Bridge AI, so meeting capture, dictation and Remote Screen keep working with it for now, and agents you run could use it too. Allow Bridge AI Screen to move it over; Bridge AI clears its own entry once Bridge AI Screen has it.', { what: named(insteadOnly) })}</p>
+      </>}
+      {lostOnly.length > 0 && <>
+        <b>{t('Turn {what} back on for Bridge AI Screen', { what: named(lostOnly) })}</b>
+        <p>{t('Allow Bridge AI Screen again so meeting capture, dictation and Remote Screen can use {what}.', { what: named(lostOnly) })}</p>
       </>}
       {asking && (guide
         ? <p className="muted">{t("Now: {what}. Turn on the Bridge AI Screen switch in System Settings — this continues automatically once it's on.", { what: t(HANDED[guide.at]) })}</p>
         : <p className="muted">{t('Quick setup for {what}.', { what: named([...pending, ...instead, ...lost]) })}</p>)}
+      {pending.length > 0 && <p className="muted small">{t('Until then Bridge AI keeps using its own permission, which agents you run could use too.')}</p>}
+      {asking && !placeShown && <HelperPlace h={h} />}
       {managed.length > 0 && <p>{t("This Mac's management profile allows {what} for Bridge AI. Ask your administrator to allow Bridge AI Screen instead.", { what: named(managed) })}</p>}
       {more(asking ? allow(guide ? t('Open System Settings Again') : undefined) : null)}
+    </div>
+  )
+}
+
+// Computer Use's list, the same as its box shows the first time (ComputerUseSetup.jsx), from the same
+// source (/api/screen-pilot/models): what it needs on this computer (or the one this page is for),
+// each ticked by itself. Only where Computer Use can be asked about at all (this computer's window, a
+// paired device).
+function ComputerUse({ name, onPlace }) {
+  const [d, setD] = useState(null)
+  const load = (fresh = false) => api(`/screen-pilot/models${fresh ? '?fresh=1' : ''}`).then(setD, () => setD(null))
+  useEffect(() => { load() }, [])
+  const here = d?.setup?.where === 'here'
+  const handover = useHandover(here)
+  const mine = (d?.models || []).filter((m) => m.id !== 'demo')
+  const items = setupItems(d?.setup, mine, handover)
+  const missing = items.some((x) => !x.done)
+  useRecheck(() => load(true), 3000, !!d?.setup && missing)
+  // (Only where it has something of its own to turn on: a Mac's Screen Recording and Accessibility, or
+  // from another device, Remote Screen and control there. A model alone is said in the box.)
+  const shown = !!d?.setup && !d.here?.never && items.some((x) => x.id !== 'model')
+  // (Bridge AI Screen's place shown in this list: the card under it doesn't say it again.)
+  const placeHere = shown && here && items.some((x) => (x.id === 'screen' || x.id === 'access') && !x.done)
+  useEffect(() => { onPlace?.(placeHere) }, [placeHere]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!shown) return null
+  return (
+    <div className="st-cu-setup" data-setting="computer-use-setup">
+      <ComputerUseSetup items={items} here={here} name={name} mine={mine} h={handover.h} inSettings onChanged={() => load(true)} />
     </div>
   )
 }
@@ -117,6 +130,7 @@ export default function Permissions() {
   const { data: fix } = useFix()
   const [kinds, setKinds] = useState(null) // the desktop app's own, when this window is its own
   const [ask, setAsk] = useState(null) // { pane, n }: asked for from another device: asked here now
+  const [placeShown, setPlaceShown] = useState(false) // Computer Use's list shows Bridge AI Screen's place
   const app = desktopApp()
   useEffect(() => { app?.permission?.kinds?.().then(setKinds, () => setKinds([])) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Another of your devices asked this computer to allow something (desktop/main.js brings this
@@ -148,7 +162,8 @@ export default function Permissions() {
       <p className="muted small">{here
         ? t('Each is asked for the first time something needs it; nothing here asks until you click.')
         : t('What Bridge AI may use on {device}, and whether it\'s allowed there. A permission is allowed on the computer it\'s for.', { device: device || t('that computer') })}</p>
-      {here && app && <Handover />}
+      <ComputerUse name={device || ''} onPlace={setPlaceShown} />
+      {here && app && <Handover placeShown={placeShown} />}
       {/* A restart asked for here comes back here (src/permissions.js). */}
       <SettingsAt.Provider value="permissions">
         <div className="perm-list">

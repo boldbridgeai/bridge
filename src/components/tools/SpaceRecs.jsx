@@ -5,6 +5,7 @@ import PermissionFix from '../PermissionFix.jsx'
 import { api } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { bytes, when, useScreen } from './MachineTool.jsx'
+import { MinimizeAct } from './JobTray.jsx'
 
 // What's Using Space's Recommendations (server/tools/space.js): what can go from the computer it
 // shows, how much each gives back and whether it comes back by itself, in two lists: what comes back
@@ -45,7 +46,7 @@ const sizeOf = (l) => l.reduce((n, x) => n + x.size, 0)
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu
 const shown = (p) => String(p).replace(HIDDEN, (c) => `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`)
 
-export default function SpaceRecs({ door = 'page', here, onOverview }) {
+export default function SpaceRecs({ door = 'page', here, onOverview, onJob = null, onMinimize = null }) {
   const [s, load, loadErr] = useScreen('space-recs', '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -56,6 +57,8 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
   const [done, setDone] = useState(null)
   const job = s?.job || null
   const running = job?.state === 'running'
+  // (Its run, for the screen's Minimize: MachineTool.jsx.)
+  useEffect(() => { onJob?.(job) }, [job?.id, job?.state]) // eslint-disable-line react-hooks/exhaustive-deps
   const kept = s?.kept?.[0] || null
   // What's shown: the look kept (what went to the Trash taken off it), else the one that just ended.
   const fresh = job?.state === 'done' && job.data?.items ? job.data : null
@@ -190,7 +193,7 @@ export default function SpaceRecs({ door = 'page', here, onOverview }) {
         <footer className="modal-foot">
           <span className="muted small tl-where"><Icon name="trash" size={12} /> {t('To the Trash after your OK, never deleted outright.')}</span>
           {running
-            ? <button type="button" className="btn small" onClick={stop}>{t('Stop')}</button>
+            ? <span className="tl-foot-acts">{onMinimize && <MinimizeAct onClick={onMinimize} />}<button type="button" className="btn small" onClick={stop}>{t('Stop')}</button></span>
             : <span className="tl-foot-acts">
               <button type="button" className="btn small" disabled={busy} onClick={() => start()}>{busy ? t('Starting…') : last ? t('Look Again') : t('Look')}</button>
               <button type="button" className="btn small primary" disabled={!picked.length || busy || !mover} onClick={() => { setDone(null); setAsking(true) }}>{picked.length ? t('Move to Trash ({size})', { size: bytes(sizeOf(picked)) }) : t('Move to Trash')}</button>

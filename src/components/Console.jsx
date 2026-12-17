@@ -7,6 +7,7 @@ import Subagents from './Subagents.jsx'
 import ChiefTasks, { ChiefBoard } from './ChiefTasks.jsx'
 import ChiefThreads from './ChiefThreads.jsx'
 import Question, { parseScreen } from './Question.jsx'
+import { expectOf } from './questionParse.js'
 import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
@@ -387,7 +388,10 @@ function QueuedMsg({ q, agent, actions }) {
         {editing
           ? <textarea className="queued-edit" value={draft} autoFocus rows={Math.min(8, Math.max(2, draft.split('\n').length))} onChange={(e) => { setDraft(e.target.value); enter.box.onSelect(e) }} aria-label={t('Change this message')}
             {...enter.box} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); stop() } else enter.onKeyDown(e) }} />
-          : <UserText text={q.text} paneId={agent.paneId} />}
+          : q.pick
+            // A model menu's change, held with your messages (server/models.js): what it will type.
+            ? <span className="queued-pick"><Icon name="gauge" size={12} /> {t('Model change: {command}', { command: q.text })}</span>
+            : <UserText text={q.text} paneId={agent.paneId} />}
       </div>
       <div className="msg-time">
         <Icon name="clock" size={11} />
@@ -396,7 +400,7 @@ function QueuedMsg({ q, agent, actions }) {
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
-          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}<button className="link" onClick={start}>{t('Edit')}</button><button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
+          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
       </div>
     </div>
   )
@@ -407,7 +411,20 @@ function QueuedMsg({ q, agent, actions }) {
 // A long conversation comes as its latest messages first (TAIL), and the rest a page at a time as
 // it's scrolled up to (nearTop): on a phone's slow link, all of it came before the end showed.
 const TAIL = 60
-function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit }) {
+// A reply that ends asking only whether to carry on with its own work ("Shall I continue with the
+// next part?", "say keep going"): not a permission, so no card, but Continue a tap away (agents.js
+// caps.carryOn). Not one that asks to go ahead with something ("proceed with dropping the table",
+// "force-push to main"), nor one that names something risky near it: that's answered in words.
+// Never sent by itself.
+const CARRY_ON = /^(?:(?:shall|should|can|may) i |do you want me to |want me to )?(?:continue|keep going|carry on|go on)(?: with (?:the )?(?:next|remaining|rest of the) (?:part|step|phase|batch|one|file|item)s?)?\s*\?$|\bsay ["“']?(?:keep going|continue)\b/i
+const RISKY = /\b(?:delet|drop|remov|rm\b|reset|force|push|deploy|production|prod\b|wipe|truncat|overwrit|migrat|publish|releas|merg|kill|uninstall|destroy|revert|secret|password|credential)/i
+const asksToGoOn = (m) => {
+  if (m?.role !== 'assistant' || m.terminal) return false
+  const last = String(m.text || '').trim().split('\n').filter((l) => l.trim()).slice(-2)
+  return CARRY_ON.test(String(last.at(-1) || '').trim()) && !RISKY.test(last.join('\n'))
+}
+
+function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
   const onOpenFile = useContext(PathCtx) // a picture under a reply, opened in Files
@@ -628,6 +645,9 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
+        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && asksToGoOn(recent.at(-1)) && (
+          <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
+        )}
         {firstRun}
         {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
       </div>
@@ -678,7 +698,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal }) {
     // the answer for it, and it's only given if the same question is still waiting.
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q?.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     // A menu without numbers is answered with arrows from where its pointer is: that has to match too.
-    const expect = q && { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), ...(q.arrows ? { at: q.at } : {}) }
+    const expect = expectOf(q, steps)
     try { await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } }) } catch { /* the screen poll shows what happened */ }
     setTimeout(() => { refresh?.(); setBusy(false) }, 450)
   }
@@ -1096,7 +1116,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <PathCtx.Provider value={openFromChat}>
               {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
-                accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit} />}
+                accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
+                onContinue={agent.caps?.carryOn ? () => send('Continue') : null} />}
             </PathCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}><Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} /></div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}

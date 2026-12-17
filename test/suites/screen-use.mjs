@@ -70,6 +70,8 @@ const LOCAL_MS = 6000
 const LOCAL_WAIT = LOCAL_MS + 600
 // (Past the pause someone at the computer gives what an agent presses: PAUSE_MS, 3 s.)
 const PAUSE_WAIT = 3300
+// (Nobody at Studio this long: an agent's high-risk step waits for an Approve, in this test.)
+const NOBODY_MS = 9000
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 const lines = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 
@@ -222,7 +224,7 @@ try {
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
-      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) }
+      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS), BRIDGE_REMOTE_NOBODY_MS: String(NOBODY_MS), BRIDGE_REMOTE_APPROVE_MS: '20000' }
     },
   })
   kits.push(studio)
@@ -457,6 +459,151 @@ try {
     ok(!(await T.call('screenshot')).error, 'unlocked: it sees it again')
   })
 
+  await part('the computer tool: Screen Pilot\'s lines', async () => {
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const n = lines(inputs).length
+    const c = await T.call('computer', { commands: 'say Looking at the notes\nclick 500,500\ntype hello\npress cmd+a' })
+    const got = lines(inputs).slice(n)
+    const down = got.find((x) => x.t === 'down')
+    ok(!c.error && /✓ say Looking at the notes\n✓ click 500,500\n✓ type hello → 5 characters\n✓ press cmd\+a/.test(c.text) && !!c.image && /Held: nothing/.test(c.text) && /Ran so far:/.test(c.text) && /Displays: \d/.test(c.text) && !/Built-in|Test screen|Portrait/.test(c.text.split('Displays:')[1] || ''), 'computer: each line ✓, a screenshot once the screen settled, and the context header (no display names)', c.text)
+    ok(down?.x === 640 && down?.y === 400 && got.some((x) => x.t === 'text' && x.s === 'hello'), 'its click at the middle of the grid is the middle of the screen', down)
+    ok((await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'what it says shows on the cards and the badge', (await agentSessions())[0]?.agent)
+    const n2 = lines(inputs).length
+    const f = await T.call('computer', { commands: 'hold shift\nclick 2000,10\ntype never\nrelease' })
+    const after = lines(inputs).slice(n2)
+    ok(f.error === false && /✓ hold shift/.test(f.text) && /✗ click 2000,10 → That point is off the screenshot/.test(f.text) && /✗ type never → skipped/.test(f.text) && /anything held was let go of/.test(f.text), 'the first line that fails skips the rest, saying so', f.text)
+    ok(after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && x.down) && after.some((x) => x.t === 'key' && x.code === 'ShiftLeft' && !x.down) && !after.some((x) => x.t === 'text'), 'and shift, held, is let go of; nothing more typed', after)
+    // (Nothing held carries over to its next call: a batch that would end held is refused as it's read.)
+    const n2b = lines(inputs).length
+    const open = await T.call('computer', { commands: 'hold cmd' })
+    const button = await T.call('computer', { commands: 'hold left' })
+    ok(open.error && /would end with cmd held\. Release in the same batch/.test(open.text) && button.error && /use drag X1,Y1 X2,Y2 for a drag/.test(button.text) && lines(inputs).length === n2b, 'a batch that would leave a key down, or a mouse button held at all: refused, nothing pressed', [open.text, button.text])
+    const secret = ['sk', 'proj', 'abc1234567890abcdef123456'].join('-')
+    const n3 = lines(inputs).length
+    const bl = await T.call('computer', { commands: `type ${secret}` })
+    ok(bl.error && /blocked: Looks like an API key/.test(bl.text) && !lines(inputs).slice(n3).some((x) => x.t === 'text'), 'a secret: never typed', bl.text)
+    // A high-risk line: a countdown on the cards first, which Cancel stops.
+    const n4 = lines(inputs).length
+    const going = T.call('computer', { commands: 'press cmd+q -- Quit the app' })
+    const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    ok(!!cd && cd.text === 'Press cmd+q (Quit the app)' && Date.parse(cd.until) > Date.now(), 'a high-risk line: a countdown on every card first, saying what it\'s about to do', cd)
+    const cancel = await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd.id })
+    const q = await going
+    ok(cancel.ok && /✗ press cmd\+q -- Quit the app → The person cancelled this step/.test(q.text) && !lines(inputs).slice(n4).some((x) => x.code === 'KeyQ'), 'Cancel on a card: that step never happens, and the agent is told', q.text)
+    const going2 = T.call('computer', { commands: 'click 500,500 -- Delete workspace' })
+    const cd2 = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd2?.id })
+    await going2
+    ok(cd2?.text === 'Click Delete workspace', 'a high-risk click\'s countdown says what it\'s about to click, never where on the grid', cd2)
+    // The badge, where the app says it is: not the agent's to click (it isn't in its screenshot).
+    const prog = await studio.api('/remote/badge-at', { at: { x: 0, y: 0, width: 1280, height: 800 } }).catch((e) => e)
+    await appCall('/remote/badge-at', { at: { x: 380, y: 10, width: 520, height: 58 } })
+    const n5 = lines(inputs).length
+    const cov = await T.call('computer', { commands: 'click 500,40' })
+    ok(prog.status === 403 && cov.error && /under Bridge AI's own bar with Stop/.test(cov.text) && !lines(inputs).slice(n5).some((x) => x.t === 'down'), 'a click under the badge: refused, nothing pressed (and only the app here says where the badge is)', [prog.status, cov.text])
+    // Every pointer step, not only a click's own point (badge.mjs): a move there, a drag through it.
+    const n6 = lines(inputs).length
+    const mv = await T.call('computer', { commands: 'move 500,40' })
+    const dr = await T.call('computer', { commands: 'drag 500,500 500,40' })
+    await T.call('screenshot', { screen: 'Test screen' })
+    const px = await T.call('drag', { from_x: 640, from_y: 30, to_x: 1200, to_y: 790 })
+    const got6 = lines(inputs).slice(n6)
+    ok(mv.error && /under Bridge AI's own bar/.test(mv.text) && /✗ drag 500,500 500,40 → That point is under Bridge AI's own bar/.test(dr.text) && px.error && /under Bridge AI's own bar/.test(px.text) && !got6.some((x) => x.t === 'down' && x.y < 70), 'a move under the badge, a drag through it, the pixel drag from it: refused, nothing pressed there', [mv.text, dr.text, px.text])
+    await appCall('/remote/badge-at', { at: null })
+    const free = await T.call('computer', { commands: 'click 500,40' })
+    ok(!free.error && /✓ click 500,40/.test(free.text), 'the badge gone: that point is the agent\'s again', free.text)
+    // The pixel key tool through the same gate as a line (M1): a countdown, here an Approve (nobody here lately).
+    const pk = T.call('key', { keys: 'cmd+q' })
+    const cd3 = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd3?.id })
+    const pkr = await pk
+    ok(cd3?.text === 'Press cmd+q' && pkr.error && /cancelled/.test(pkr.text), 'the key tool\'s cmd+q: a countdown first; cancelled, nothing pressed', [cd3, pkr.text])
+    // P1: a key that types a character is typing, in the layout the helper says it types in (.chars:
+    // the Mac's key 12, Q, types 7): sixteen of them wait for the person; a card pressed key by key is refused.
+    fs.writeFileSync(`${inputs}.chars`, JSON.stringify({ 12: ['7', '&'] }))
+    const n7 = lines(inputs).length
+    const q16 = T.call('key', { keys: 'q', repeat: 16 })
+    const cd7 = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await studio.api('/remote/live/countdown-cancel', { machine: null, id: cd7?.id })
+    const q16r = await q16
+    fs.rmSync(`${inputs}.chars`, { force: true })
+    await T.call('key', { keys: '4' })
+    const card = await T.call('key', { keys: '1', repeat: 15 })
+    const got7 = lines(inputs).slice(n7)
+    ok(!!cd7 && /cancelled/.test(q16r.text) && !got7.some((x) => x.code === 'KeyQ') && card.error && /payment card/.test(card.text) && got7.filter((x) => x.code === 'Digit1').length === 0, 'keys that type: sixteen 7s (Q, in the layout the helper says) wait for the person, cancelled, none pressed; a card number pressed key by key, refused before its last keys', { cd7, q: q16r.text, card: card.text })
+    ok((await agentSessions())[0]?.agent?.state === 'working' && (await agentSessions())[0]?.agent?.caption === 'Looking at the notes', 'the cards: what it\'s doing always, its own words apart from it', (await agentSessions())[0]?.agent)
+  })
+
+  await part('no mouse button left down, whatever comes', async () => {
+    // (Every click and drag written whole, as the helper does it; after each call, as many ups as downs.)
+    const balanced = (from) => { const xs = lines(inputs).slice(from); return xs.filter((x) => x.t === 'down').length === xs.filter((x) => x.t === 'up').length }
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const n = lines(inputs).length
+    const each = []
+    for (const [tool, args] of [['computer', { commands: 'click 300,300\ndoubleclick 320,320\ndrag 300,300 600,600\nrightclick 400,400' }], ['click', { x: 100, y: 100 }], ['drag', { from_x: 100, from_y: 100, to_x: 700, to_y: 500 }], ['act_batch', { actions: [{ do: 'click', x: 50, y: 50 }, { do: 'drag', from_x: 50, from_y: 50, to_x: 60, to_y: 600 }] }], ['computer', { commands: 'drag 100,100 200,200\nclick 2000,1\nclick 300,300' }], ['computer', { commands: 'hold left\nmove 600,600\nrelease left' }]]) {
+      await T.call(tool, args)
+      each.push(balanced(n))
+    }
+    const got = lines(inputs).slice(n)
+    ok(each.every(Boolean) && got.filter((x) => x.t === 'down').length >= 9 && got.filter((x) => x.t === 'down').every((x) => x.whole), 'every click and drag whole, by every tool, a failing line among them: after each call as many ups as downs, and no button held', { each, downs: got.filter((x) => x.t === 'down').length })
+    // Someone at Studio mid-batch: the drag under way was done whole; the click after it never starts.
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const m = lines(inputs).length
+    const going = T.call('computer', { commands: 'drag 300,300 600,600\nwait 2000\nclick 500,500' })
+    await until(() => lines(inputs).slice(m).some((x) => x.t === 'up'), 6000, 50)
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    const r = await going
+    const after = lines(inputs).slice(m)
+    ok(/✓ drag 300,300 600,600/.test(r.text) && /✗ click 500,500 → Paused/.test(r.text) && after.filter((x) => x.t === 'down').length === 1 && balanced(m), 'someone at Studio between actions: the drag done whole, the click after it not started, nothing left down', [r.text.split('\n\n')[0], after.map((x) => x.t)])
+  })
+
+  await part('the companion not left out of the screen\'s pictures: agents are shown none', async () => {
+    const prog = await studio.api('/remote/overlay-hidden', { ok: true }).catch((e) => e)
+    await appCall('/remote/overlay-hidden', { ok: false })
+    const s1 = await T.call('screenshot')
+    const c1 = await T.call('computer', { commands: 'wait 100' })
+    ok(prog.status === 403 && s1.error && !s1.image && /couldn't keep its own bar and drawings out of Studio's screen pictures/.test(s1.text) && c1.error && /couldn't keep its own bar/.test(c1.text), 'the app says it couldn\'t: no screenshot, saying why (and only the app says so)', [prog.status, s1.text, c1.text])
+    await appCall('/remote/overlay-hidden', { ok: true })
+    ok(!(await T.call('screenshot')).error, 'it could again: screenshots again')
+  })
+
+  await part('nobody at Studio: a high-risk step waits for an Approve', async () => {
+    // (No one's own mouse or keyboard at Studio for NOBODY_MS.)
+    await sleep(NOBODY_MS + 500)
+    const n = lines(inputs).length
+    const going = T.call('computer', { commands: 'press cmd+w -- Close the window' })
+    const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    await sleep(3500)
+    ok(cd?.needs === 'approve' && !lines(inputs).slice(n).some((x) => x.code === 'KeyW'), 'nobody at Studio lately: it doesn\'t go ahead by itself (no countdown), it waits for an Approve', cd)
+    const prog = await studio.api('/remote/countdown-approve', { id: cd.id }).catch((e) => e)
+    const unseen = await asApp('/remote/countdown-approve', { id: cd.id })
+    ok(prog.status === 403 && unseen.status === 403 && unseen.code === 'agentScreen', 'Approve from a program with the key, or from the window with nobody at Studio (an agent could click it): refused', [prog.status, unseen])
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await sleep(300)
+    const yes = await appCall('/remote/countdown-approve', { id: cd.id })
+    const r = await going
+    ok(yes.ok && !/cancelled/.test(r.text), 'someone at Studio (their own mouse or keyboard) approves it: it goes on', [yes, r.text])
+  })
+
+  await part('secure typing at Studio (a password field): agents wait, and every card says why', async () => {
+    await sleep(PAUSE_WAIT)
+    fs.writeFileSync(`${inputs}.secure`, '')
+    await until(async () => (await agentSessions())[0]?.agent?.paused === 'secure', 3000, 100)
+    const n = lines(inputs).length
+    const c = await T.call('computer', { commands: 'type hunter2' })
+    const ses = (await agentSessions())[0]
+    ok(/Paused: secure typing is on at the computer/.test(c.text) && !lines(inputs).slice(n).some((x) => x.t === 'text') && ses?.agent?.paused === 'secure' && ses.agent.state === 'paused', 'Secure Input on: nothing typed, the agent told why, the cards say it\'s paused for it', [c.text, ses?.agent])
+    const k = await T.call('type', { text: 'hunter2' })
+    ok(k.error && /secure typing is on/.test(k.text), 'the type tool too', k.text)
+    fs.rmSync(`${inputs}.secure`)
+    await until(async () => (await agentSessions())[0]?.agent?.paused !== 'secure', 3000, 100)
+    const ok2 = await T.call('computer', { commands: 'type fine now' })
+    ok(/✓ type fine now/.test(ok2.text), 'off again: it goes on', ok2.text)
+  })
+
   // ---------- widening access while an agent has the screen ----------
   await part('what widens access waits for someone at Studio', async () => {
     await sleep(LOCAL_WAIT)
@@ -557,19 +704,71 @@ try {
     holdNext(A)
   })
 
+  await part('Esc twice at Studio stops it', async () => {
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen one last look' })
+    ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again')
+    // (Stopped between actions: the drag done whole, the click after it never started.)
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const n0 = lines(inputs).length
+    const going = T.call('computer', { commands: 'drag 300,300 600,600\nwait 4000\nclick 400,400' })
+    await until(() => lines(inputs).slice(n0).some((x) => x.t === 'up'), 6000, 50)
+    fs.appendFileSync(`${inputs}.esc`, 'esc\n')
+    await sleep(300)
+    ok(await grantedTo(A.pane), 'Esc once: it only pauses (as any key does)')
+    fs.appendFileSync(`${inputs}.esc`, 'esc\n')
+    ok(!!(await ended(A.pane)), 'Esc again within a second: its use of the screen ends')
+    const e = (await logOf())[0]
+    ok(e?.end === 'stopped' && e.stoppedBy === 'Esc Esc at Studio', 'Screen Activity: stopped, by Esc twice at Studio', e)
+    await going
+    const after = lines(inputs).slice(n0)
+    ok(after.filter((x) => x.t === 'down').length === 1 && after.filter((x) => x.t === 'up').length === 1 && after.find((x) => x.t === 'up')?.x >= 760, 'its drag done whole before it stopped; the click after it never pressed; nothing left down', after.map((x) => `${x.t}@${x.x},${x.y}`))
+    const t = await T.call('screenshot')
+    ok(t.error && /Esc Esc at Studio stopped your use of Studio's screen/.test(t.text), 'its tools say who stopped it', t.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+  })
+
   // ---------- the app here closing ----------
   await part('the Bridge AI app at Studio closing ends it', async () => {
     const ac = new AbortController()
-    const feed = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { for await (const _ of r.body) { /* read */ } }).catch(() => {})
+    // (What the app is told: its companion over the screen among it.)
+    let heard = ''
+    const feed = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac.signal }).then(async (r) => { const dec = new TextDecoder(); for await (const c of r.body) heard += dec.decode(c, { stream: true }) }).catch(() => {})
     await sleep(500)
     await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen while the app is open' })
     ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given, the app open at Studio')
+    await sleep(PAUSE_WAIT)
+    await T.call('screenshot', { screen: 'Test screen' })
+    await T.call('computer', { commands: 'move 250,250\nlabel 500,500 blue id here : Here it is\nsay Showing you' })
+    const comp = await until(() => heard.split('\n').filter((l) => l.startsWith('data:') && l.includes('"t":"companion"')).map((l) => JSON.parse(l.slice(5))).find((m) => m.list?.[0]?.ink?.length && m.list[0].caption), 5000, 100)
+    const c0 = comp?.list?.[0]
+    ok(c0?.state === 'working' && c0.caption === 'Showing you' && c0.at?.x === Math.round(0.25 * 1279) && c0.ink[0]?.shape === 'label' && c0.ink[0].text === 'Here it is' && c0.ink[0].color === 'blue' && c0.ink[0].pts[0]?.x === Math.round(0.5 * 1279), 'the app is told its companion: where its pointer is, its words and the drawing, in the screen\'s own points', c0)
     ac.abort()
     await feed
     ok(!!(await ended(A.pane)), 'the app closed (its feed gone): its use ends, as nothing there shows it or its Stop')
     ok((await logOf())[0]?.end === 'app', 'said in Screen Activity', (await logOf())[0])
     const t = await T.call('screenshot')
     ok(t.error && /the Bridge AI app there closed/.test(t.text), 'and its tools say why', t.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    // N4: the app back, nothing said yet of its companion and badge being left out of the screen's
+    // pictures: asked as it connects, and agents are shown nothing until it says.
+    const ac2 = new AbortController()
+    let heard2 = ''
+    const feed2 = win(`${studio.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.23.0' }, signal: ac2.signal }).then(async (r) => { const dec = new TextDecoder(); for await (const c of r.body) heard2 += dec.decode(c, { stream: true }) }).catch(() => {})
+    await sleep(500)
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: '@screen the app is back' })
+    ok(!!(await until(() => grantedTo(A.pane), 8000, 200)), 'given again, the app back')
+    const quiet = await T.call('screenshot', { screen: 'Test screen' })
+    ok(/"t":"overlay\?"/.test(heard2) && quiet.error && !quiet.image && /hasn't said yet that its own bar and drawings are kept out/.test(quiet.text), 'the app asked as it connects; until it says, no screenshot, and why', quiet.text)
+    await appCall('/remote/overlay-hidden', { ok: true })
+    ok(!(await T.call('screenshot', { screen: 'Test screen' })).error, 'it says: screenshots again')
+    ac2.abort()
+    await feed2
+    await ended(A.pane)
     release(A)
     await settle(A)
     holdNext(A)
@@ -736,6 +935,26 @@ try {
     ok(sent.status === 200 && !!(await until(() => grantedTo(A.pane), 8000, 200)), 'and its message gives the agent the screen', sent)
     const ses = (await agentSessions())[0]
     ok(ses?.by?.name === 'Laptop', 'given from Laptop, said so', ses?.by)
+    // F1: a step approved from a card in Laptop's window, through Laptop's link (machines.js callOn),
+    // only with Studio's screen open in Remote Screen there, and only as Laptop proved a person asked.
+    await sleep(NOBODY_MS + 500)
+    await T.call('screenshot', { screen: 'Test screen' })
+    const going = T.call('computer', { commands: 'press cmd+w -- Close the window' })
+    const cd = await until(async () => (await agentSessions())[0]?.agent?.countdown, 5000, 100)
+    const toL = (body, headers = {}) => lw(`${laptop.url}/api/remote/live/countdown-approve`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }).then(json)
+    const vs = new WebSocket(`${via('/remote/view')}?source=screen:&control=1`.replace(/^http/, 'ws'), { headers: { authorization: `Bearer ${laptop.key}` } })
+    const vsaid = []
+    vs.on('message', (d, bin) => { if (!bin) { try { const m = JSON.parse(String(d)); vsaid.push(m); if (m.t === 'password') vs.send(JSON.stringify({ t: 'password', p: PW })) } catch { /* not that */ } } })
+    vs.on('error', () => {})
+    const hello = await until(() => vsaid.find((m) => m.t === 'hello'), 10000, 100)
+    const noHand = await toL({ machine: S.id, id: cd?.id })
+    const progL = await json(await fetch(`${laptop.url}/api/remote/live/countdown-approve`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.key}` }, body: JSON.stringify({ machine: S.id, id: cd?.id, hand: hello?.hand }) }))
+    const stillWaits = (await agentSessions())[0]?.agent?.countdown?.id === cd?.id
+    ok(cd?.needs === 'approve' && hello?.control?.allowed === true && noHand.status === 403 && progL.status === 403 && stillWaits, 'from Laptop: without Studio\'s screen open there, or from a program on Laptop with its screen\'s proof, not approved', { cd, control: hello?.control, noHand, progL })
+    const viaLaptop = await toL({ machine: S.id, id: cd?.id, hand: hello?.hand })
+    const done = await going
+    vs.close()
+    ok(viaLaptop.ok === true && !/cancelled/.test(done.text), 'from a card in Laptop\'s window with Studio\'s screen open in Remote Screen there: approved through Laptop\'s link, and it goes on', [viaLaptop, done.text])
     release(A)
     await ended(A.pane)
     await settle(A)
@@ -857,12 +1076,15 @@ try {
     const box = p.locator(`textarea[data-composer="${A.pane}"]`)
     await box.waitFor({ timeout: 20000 })
     const rows = () => p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => ({ screen: e.classList.contains('k-screen'), label: e.querySelector('b').innerText.trim(), desc: e.querySelector('.slash-desc').innerText.trim(), badge: e.querySelector('.slash-badge')?.textContent.trim() || null, icon: !!e.querySelector('b svg') })))
-    await box.focus()
-    await box.pressSequentially('@', { delay: 30 })
+    // The @ beside the box, for someone who doesn't know to type it: @ in, and its menu.
+    const atBtn = p.locator('.comp-tools .at-btn')
+    ok(await atBtn.isVisible() && await atBtn.getAttribute('aria-label') === 'Mention' && /Computer Use/.test(await atBtn.getAttribute('title')), 'an @ beside the message box, saying it mentions Computer Use too')
+    await atBtn.click()
+    ok(!!(await until(async () => (await box.inputValue()) === '@', 3000, 50)), 'the @ goes in', await box.inputValue())
     let r = await until(async () => { const x = await rows(); return x.some((y) => y.screen) && x.some((y) => y.label === 'notes.md') && x }, 10000, 100) || await rows()
     const at = r.findIndex((x) => x.screen)
     const mAt = r.findIndex((x) => x.label === 'Meetings')
-    ok(at > mAt && mAt >= 0 && r[at].label === 'Screen' && r[at].desc === 'Let this agent use this computer\'s screen for this task' && r[at].icon && !r[at].badge, '"@": Screen after Meetings, with its icon and what it does', r.slice(0, 6))
+    ok(at > mAt && mAt >= 0 && r[at].label === 'Computer Use' && r[at].desc === 'Let this agent use this computer\'s screen for this task' && r[at].icon && r[at].badge === '@screen', '"@": Computer Use after Meetings, with its icon, what it does and @screen, the way an agent gets it', r.slice(0, 6))
     await shot(p, `${tag}screen-use-menu`)
     await p.locator('.mention-menu .slash-item.k-screen').click()
     ok(await until(async () => (await box.inputValue()) === '@screen ', 5000, 100), 'picked: @screen goes in', await box.inputValue())
@@ -883,18 +1105,18 @@ try {
     await settle(A)
     holdNext(A)
     await box.fill('')
-    // Remote Screen and Preview off: the row says so, and Turn On turns it on.
+    // Remote Screen and Preview off: at the computer itself it isn't needed (it's for your other
+    // devices), so the row is ready all the same.
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     await box.focus()
     await box.pressSequentially('@', { delay: 30 })
     r = await until(async () => { const x = await rows(); const s = x.find((y) => y.screen); return s?.badge && x }, 10000, 100) || await rows()
     const off = r.find((x) => x.screen)
-    ok(off?.badge === 'Turn On' && /Remote Screen and Preview is off here/.test(off.desc), 'Remote Screen and Preview off: the row says so, with Turn On', off)
-    await p.locator('.mention-menu .slash-item.k-screen').click()
-    ok(!!(await until(async () => (await studio.api('/config')).features?.['remote-screen'] === true, 8000, 200)), 'picked: it\'s turned on')
+    ok(off?.badge === '@screen' && !/Remote Screen and Preview/.test(off.desc), 'Remote Screen and Preview off: from this computer\'s window the row is ready all the same', off)
     await box.fill('')
     await p.keyboard.press('Escape')
+    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
     // An agent started while it was off: Start Again.
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const C = await launch('Older', { access: 'edits' })
@@ -933,10 +1155,12 @@ try {
     await v.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), A.pane)
     const box = v.p.locator(`textarea[data-composer="${A.pane}"]`)
     await box.waitFor({ timeout: 20000 })
-    await box.focus()
-    await box.pressSequentially('@', { delay: 30 })
+    // + has Mention, for someone who doesn't know to type @.
+    await v.p.locator('.comp-more.comp-narrow .comp-btn').tap()
+    await v.p.locator('.menu .menu-item', { hasText: 'Mention: files, meetings, Computer Use' }).tap()
+    ok(!!(await until(async () => (await box.inputValue()) === '@', 3000, 50)), 'on a phone, + › Mention puts @ in', await box.inputValue())
     const row = v.p.locator('.mention-menu .slash-item.k-screen')
-    ok(!!(await until(async () => (await row.count()) === 1, 10000, 100)), 'on a phone too: the Screen row')
+    ok(!!(await until(async () => (await row.count()) === 1, 10000, 100)) && /@screen/.test(await row.innerText()), 'on a phone too: the Computer Use row, with @screen')
     const hs = await v.p.evaluate(() => [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => Math.round(e.getBoundingClientRect().height)))
     ok(hs.length && hs.every((h) => h >= 40), 'each row a whole 40 px', hs)
     const pf = await phoneFaults(v.p, '.mention-menu')

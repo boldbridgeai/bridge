@@ -335,6 +335,21 @@ export default function Capture() {
       if (!v.videoWidth) await firstFrame(v)
       if (!v.videoWidth) return { error: 'no picture of the screen came' }
       const r = m.region && m.region.w > 0 && m.region.h > 0 ? m.region : { x: 0, y: 0, w: 1, h: 1 }
+      // A small grey picture of that part, side x side, one byte a pixel (Screen Pilot's settle).
+      if (m.look) {
+        const n = Math.max(8, Math.min(64, Math.round(m.look) || 48))
+        const c = document.createElement('canvas')
+        c.width = n
+        c.height = n
+        const g = c.getContext('2d', { willReadFrequently: true })
+        g.drawImage(v, r.x * v.videoWidth, r.y * v.videoHeight, r.w * v.videoWidth, r.h * v.videoHeight, 0, 0, n, n)
+        const px = g.getImageData(0, 0, n, n).data
+        const grey = new Uint8Array(n * n)
+        for (let i = 0; i < grey.length; i++) grey[i] = Math.round(0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2])
+        let bin = ''
+        for (const b of grey) bin += String.fromCharCode(b)
+        return { look: btoa(bin) }
+      }
       const w = Math.max(1, Math.min(4096, Math.round(m.max?.w || v.videoWidth)))
       const h = Math.max(1, Math.min(4096, Math.round(m.max?.h || v.videoHeight)))
       const c = document.createElement('canvas')

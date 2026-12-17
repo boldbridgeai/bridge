@@ -2,6 +2,50 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.28.0-rc.2
+
+Meetings leave Bridge AI with everything in them: pick several meetings or a folder and Export… makes one zip with their documents, screenshots and screen videos, or one document. Each meeting gets a Smart Summary, written once by AI Assist with its pictures in place, kept and editable, and several meetings get a combined summary across them. Every meeting Word file is ready to send as it is. A running tool can be minimized while you keep working. Bots are in the sidebar for everyone and a bot is set up in one conversation. On a Mac, Bridge AI's tools are in Finder's right-click menu, a key brings up Tools from any app, Bridge AI can live in the menu bar only, and PDFs can open in Bridge AI. Codex's Chat shows every message, every agent works the same way in Chat, switching an agent's model keeps your place, and @ puts the current folder's files first. Every language has the new words.
+
+### What's new
+
+- **Smart Summary** (a meeting's Summary view › Summary | Smart Summary): a document you can send as it is: what the meeting was for, when and who was there, a short summary, a section per topic, Decisions, Action items as a table, Open questions, and the screenshots and pictures where they belong, with captions. AI Assist writes it once with the model for Meeting notes, says which model before it starts, and keeps it. When the meeting changes it says what changed and offers Write again. You can edit it; your edit is kept, and Write again asks before replacing it. Copy, Save as Word and PDF. On a meeting from before this version, it's written when you ask for it or export the meeting.
+- **A combined summary across meetings** (the selection bar's ⋯ › Combined summary…, or a folder's row): the themes across several meetings, their decisions and action items with the meeting and date each came from, and a contents list, written from each meeting's Smart Summary. It's kept for exactly those meetings, and says so when one of them changes or leaves the folder.
+- **Export… meetings with everything in them**: one meeting, several picked, or a whole folder, from the selection bar, a meeting's ⋯ or right-click, or a folder's row; on the phone, from Meetings › ⋯.
+  - **Zip with everything** (the default for several) or **One document**, in Word (the default), PDF or Markdown.
+  - A tick for each part, with its size: the combined summary (with Preview), each Smart Summary, transcripts with their screenshots, your notes, screenshots and pictures as files, screen videos, and the sound (off unless you tick it). **Smaller videos in the zip** makes smaller copies and leaves your videos as they are.
+  - The zip is named by the folder or topic and its dates, such as `Design workshop (8–10 Dec 2026).zip`: the combined summary first, then a folder per meeting in date order. It never writes over a file, checks the disk has room first, and Cancel leaves nothing behind.
+  - Smart Summaries a meeting doesn't have yet are written first, after saying how many and with which model. When they can't be, each meeting's own summary goes in and the dialog says so.
+  - On the phone, the zip is made on the computer and comes to the share sheet; over 100 MB it asks first. Only the device that started an export can see or take it.
+- **Folders for a series**: picked meetings that look like one series (the same calendar event or name) offer a folder named for it. **New folder from these…** in the selection bar's ⋯, and a folder can be renamed.
+- **Bots in the sidebar** (no longer a beta): Bots and your bots are listed in the sidebar with Home on or off, each with a word when something's wrong (waiting on you, paused, disconnected, can't answer). **+ New bot** opens a conversation: say what it's for, pick where it answers and who may ask, and its whole setup is one card of seven lines to confirm. Slack, Discord and Teams connect from the same conversation, with one field for the token and a test message.
+- **Minimize a running tool**: while a tool runs, Minimize (beside Close, or beside Stop) puts it in a card in the corner, and the rest of Bridge AI is yours meanwhile. The card opens it again with its progress or what it made. A finished one stays until you open or close it, the window says when it's done, and from the background you get a notification. On the computer and the phone; the phone's own tools keep going while you use the rest of Bridge AI.
+- **Quick Actions in Finder** (Mac; Settings › You › On This Mac, off by default): Bridge AI's PDF and picture tools in Finder's right-click menu, each shown only for the files it takes.
+- **Tools Key** (Mac; off by default): ⌃⌥T, ⌃⌥⌘T or ⇧⌥⌘T brings Bridge AI forward at Tools from any app. If another app holds the key, Settings says so.
+- **Menu Bar Only** (Mac; off by default): no Dock icon while Bridge AI is in the menu bar.
+- **Open PDFs in Bridge AI** (Mac; off by default): PDFs open in Studio's PDF view, and the app that opened them before is put back when you turn it off.
+- **A smarter @**: files in the current folder come first, with meetings and mail below them, and a name with an extension or a path (`@app.js`, `@src/foo`) looks only at files. Files · Meetings · Mail tabs at the top of the menu switch between them, on the computer and the phone.
+
+### Changes
+
+- **Word files ready to use as they are**: every meeting Word file has a title and real headings (Word's navigation pane lists them), real bullet, numbered and check lists, tables with a header row repeated on each page, and pictures inline as wide as the page with captions and alt text, in Arial.
+- **Smart Summaries follow Meeting notes**: they're written with the model set for Meeting notes and its fallbacks. With Meeting notes on this computer, none goes anywhere else.
+- **From the phone, AI Assist asks about every model a job would use**: exporting or summarising several meetings from the phone asks about each provider it would reach, fallbacks included, and nothing goes to one you haven't allowed.
+- **PDF to Pictures and Crop PDF on a Mac** use macOS's own PDF engine: faster (15 pages at 150 DPI in 0.9 s, not 2.6 s), and PDFs drawn blank before, such as macOS's Japanese licence, come out whole.
+- **Every agent works the same in Chat**: Codex's Chat shows every message, including after `/new`, `/resume` or a thread begun inside Codex, and Claude Code's after `/clear`. Stop and the model menu work the same for every kind of agent.
+- **Tools keep your work when you close**: a choice made just before a tool's form, the window or the app closes is kept. Passwords are never kept.
+- **Every count of tools agrees**: Home's Tools tile and view count what the Tools page offers, Chief of Staff's jobs and Screenshot Studio included.
+- **Switching an agent's model keeps your place**: for an agent that restarts to change model, such as Codex, the tab, split, popped-out window or phone view stays where it was, with your unsent message and the view you were on, and it no longer asks first.
+- **A calmer Home**: the categories and Sort sit in one row (on the phone, one strip and one row of controls), and tiles keep their colour to the icons and status dots.
+- **The libraries Bridge AI is built on are up to date**: Electron 45.4.1, the document editor (Tiptap 3.35.0), sheets (Univer 1.6.1), Word files (docx 9.16.0) and on-device speech (sherpa-onnx 2.0.3).
+
+### Fixes
+
+- **No "Bridge AI Screen stopped" notification after every update.**
+- **A menu never runs off a phone**: a long item wraps instead of being cut off, in every language.
+- **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
+- **Meetings' header fits a phone** with all six views.
+- **A short video says 120 KB**, not 0 MB.
+
 ## 3.27.1
 
 GPT-6.3 Astra, OpenAI's newest model, is in Bridge AI, and `/` in Chat lists each agent's own commands for every agent, not just Claude Code and Codex.

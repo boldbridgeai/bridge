@@ -5,8 +5,8 @@
 // bar's menu says it's the account new agents start on. And a usage limit: Chat says when it resets
 // and whether it carries on by itself, and Continue now moves it to the other account and tells it
 // to carry on. What's in the message box goes with the conversation to the pane that takes its
-// place, and the window doesn't load again: on another account, restarted on another model (Codex,
-// stand-ins/codex.cjs, restarts to switch), handed to another agent, and closed then resumed from
+// place, and the window doesn't load again: on another account, restarted on another model (Gemini
+// CLI, stand-ins/agent-tui.cjs, restarts to switch), handed to another agent, and closed then resumed from
 // History's Closed agents. One closed before it got as far as a conversation: Closed agents says so,
 // on a computer and a phone, and Start fresh starts it under its name in a new conversation.
 import fs from 'node:fs'
@@ -194,33 +194,36 @@ try {
     ok(/^pa•••@example\.com$/.test(asNone), 'signed in as none you listed: who it is, its email mostly hidden', asNone)
   }
 
-  // Restarted on another model (Codex restarts to switch), then handed to another agent: what was in
-  // the message box goes too, and the window doesn't load again.
+  // Restarted on another model (Gemini CLI restarts to switch: Claude Code, Codex and Antigravity CLI
+  // switch in place, model-sync-ui), then handed to another agent: what was in the message box goes
+  // too, and the window doesn't load again.
   {
+    kit.program('gemini', fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8'))
+    // (And Codex, to hand off to below.)
     kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
     fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
     fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
-    ok((await kit.api('/agents/catalog')).some((a) => a.kind === 'codex' && a.installed), 'the stand-in Codex is found')
+    const found = await kit.api('/agents/catalog')
+    ok(found.some((a) => a.kind === 'gemini' && a.installed) && found.some((a) => a.kind === 'codex' && a.installed), 'the stand-in Gemini CLI and Codex are found')
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight' })
     p.on('dialog', (d) => d.accept())
-    // (With a first message: Codex 0.174 has a conversation, and its log, only once one goes in.)
-    const l = await kit.api('/agents/launch', { kind: 'codex', cwd: dir, label: 'Ledger', newSpace: 'Ledger', prompt: 'Start the ledger' })
+    // (With a first message: its conversation, and its log, come with one.)
+    const l = await kit.api('/agents/launch', { kind: 'gemini', cwd: dir, label: 'Ledger', newSpace: 'Ledger', prompt: 'Start the ledger' })
     const cx = await until(() => agentOf((a) => a.paneId === l.paneId && a.sessionId && a.status !== 'working' && a.status !== 'unknown'), 60000, 1000)
-    ok(!!cx, 'a Codex agent with a conversation', await agentOf((a) => a.paneId === l.paneId))
+    ok(!!cx, 'a Gemini CLI agent with a conversation', await agentOf((a) => a.paneId === l.paneId))
     await p.locator('.tab-main', { hasText: 'Ledger' }).first().click({ timeout: 20000 })
     const tabCountBefore = await p.locator('.ws-tab').count()
     const tabIdxBefore = await p.locator('.ws-tab').evaluateAll((els) => els.findIndex((e) => /Ledger/.test(e.textContent || '')))
     await typeDraft(p, l.paneId, 'Then the March ledger')
     await p.locator('.model-chip').first().click()
     await p.locator('.model-pop button', { hasText: 'Other…' }).click()
-    await p.locator('.model-other input').fill('gpt-5-codex')
+    await p.locator('.model-other input').fill('gemini-4-carbon')
     await p.locator('.model-other button', { hasText: 'Restart' }).click()
     const back = await until(() => agentOf((a) => a.sessionId === cx?.sessionId && a.paneId !== l.paneId), 30000, 500)
-    const started = () => { try { return fs.readFileSync(path.join(kit.home, 'codex-started.log'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)) } catch { return [] } }
-    // The new pane is listed before its Codex has started (on Windows, a while before), so wait for that.
-    // (In its folder, -C, so Codex never asks which folder to work in: agents.js resume.)
-    const resumed = await until(() => started().some((x) => x.join(' ') === `--model gpt-5-codex resume ${cx?.sessionId} -C ${dir}`), 20000, 300)
-    ok(!!back && resumed, 'Codex restarts on gpt-5-codex, with the same conversation', { back, started: started() })
+    const started = () => { try { return fs.readFileSync(path.join(kit.home, 'tui-started.log'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)).filter((x) => x.kind === 'gemini').map((x) => x.args) } catch { return [] } }
+    // The new pane is listed before its Gemini CLI has started (on Windows, a while before), so wait for that.
+    const resumed = await until(() => started().some((x) => x.join(' ').includes('-m gemini-4-carbon') && x.join(' ').includes(`--resume ${cx?.sessionId}`)), 20000, 300)
+    ok(!!back && resumed, 'Gemini CLI restarts on gemini-4-carbon, with the same conversation', { back, started: started() })
     const restarted = await carried(p, l.paneId, back?.paneId, 'Then the March ledger')
     const tabCountAfter = await p.locator('.ws-tab').count()
     const tabIdxAfter = await p.locator('.ws-tab').evaluateAll((els) => els.findIndex((e) => /Ledger/.test(e.textContent || '')))

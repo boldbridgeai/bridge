@@ -1,0 +1,474 @@
+// Computer Use (server/screenpilot.js; its ids and files keep the name it had, Screen Pilot): a model
+// of yours works this computer's screen, or another of yours from Remote Screen, for a task you give
+// it. (An agent gets the same with @screen in its message: ScreenUse.jsx.) Dry-run plans the first batch and pins it on the
+// screen; Safe waits for Approve or Skip on a high-risk step; Drive goes on until it's done. While it
+// works: what each line did (✓ ran, ✗ failed or skipped), a countdown before a step you can cancel,
+// Steer (typed, or said: Bridge AI's own dictation, on this computer, never typed into the screen),
+// Stop (Esc twice, or the Stop key, from any app), and Resume afterwards. Spoken replies are off
+// unless you turn them on (your system's own voice).
+//   ScreenPilot      the box: a window of its own here (the sidebar, ⌘K, its key, the @screen row), or
+//                    beside Remote Screen's view (a phone's More › Computer Use opens it there); the
+//                    first time, with what's missing listed above the task (ComputerUseSetup.jsx, the
+//                    same list as Settings › Permissions), and straight on into the task once it's all
+//                    ticked
+// The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless you pick another): tapped, this box to type
+// in; held, the box listening (Bridge AI's own dictation, on this computer) for the task, which starts
+// as it's let go, in the mode you last picked (Safe until you've picked one: it does it, waiting for
+// your Approve on each batch that clicks or types). Held while a task runs, what you say steers it.
+// With something still to set up, the list comes first, the words are kept, and it starts once all
+// of it is ticked.
+//   PilotOverlays    its pins and drawings over Remote Screen's picture
+import { useEffect, useRef, useState } from 'react'
+import Icon from './Icon.jsx'
+import { t, tx } from '../i18n/index.js'
+import { KillSwitch } from '../../shared/screenpilot.js'
+import { press, release, finish, cancel as cancelDictation, targetFromFocus, useDictation, getState } from '../dictation/controller.js'
+import { fixScreen } from './ScreenUse.jsx'
+import { where } from './settings/search.js'
+import { useEnter, EnterHint } from './EnterHint.jsx'
+import { useRecheck } from '../permissions.js'
+import ComputerUseSetup, { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import { HandoverStates } from './ScreenHandover.jsx'
+import { keyNow, keyTaken, onKey } from '../computerUseKey.js'
+
+const MODES = {
+  'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
+  safe: { label: tx('Safe'), desc: tx('Shows you each batch of steps that clicks or types, and waits for your Approve.') },
+  drive: { label: tx('Drive'), desc: tx('Works on its own until it\'s done. Your mouse or keyboard pauses it; Esc twice stops it.') },
+  guide: { label: tx('Guide'), desc: tx('Shows you where to click and what to do, one step at a time. It never clicks or types: you do each step.') },
+}
+const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting: tx('Working'), paused: tx('Paused'), confirm: tx('Waiting for you'), guiding: tx('Your turn'), done: tx('Done'), stopped: tx('Stopped'), error: tx('Couldn\'t finish') }
+const ACTIVE = new Set(['starting', 'thinking', 'acting', 'paused', 'confirm', 'guiding'])
+const STEP_ICON = { executed: 'check', planned: 'dot', failed: 'x', blocked: 'ban', rejected: 'x', skipped: 'minus', paused: 'pause', confirm: 'alert', acting: 'working', done: 'check', guided: 'pointer' }
+const SPEAK_KEY = 'cc-pilot-speak'
+// The mode last picked here (the key's task starts in it; Safe until one is picked: Dry-run only plans).
+const MODE_KEY = 'cc-pilot-mode'
+const keptMode = () => { try { const m = localStorage.getItem(MODE_KEY); return MODES[m] ? m : null } catch { return null } }
+// A key as macOS writes it: ⌥⇧Space.
+const MARKS = { Control: '⌃', Alt: '⌥', Shift: '⇧', Command: '⌘' }
+const ORDER = ['Control', 'Alt', 'Shift', 'Command']
+export const keyMarks = (k) => { const parts = String(k || '').split('+'); const mods = parts.slice(0, -1).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)); return `${mods.map((p) => MARKS[p] || p).join('')}${parts[parts.length - 1] || ''}` }
+const secondsLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 1000))
+
+// hand: a Remote Screen session's proof (another computer's screen, seen here): every ask about a
+// session carries it in its body, as that computer takes nothing else from a device that didn't start it.
+async function call(base, endpoint, { method = 'GET', body = null, hand = null } = {}) {
+  const m = hand && method === 'GET' ? 'POST' : method
+  const b = hand ? { ...(body || {}), hand } : body
+  const res = await fetch(`${base}/api/screen-pilot${endpoint}`, { method: m, headers: b ? { 'content-type': 'application/json' } : undefined, body: b ? JSON.stringify(b) : undefined })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(data?.error || `HTTP ${res.status}`), { code: data?.code })
+  return data
+}
+
+// Its pins (each step with a place, numbered) and drawings, over Remote Screen's picture: the grid is
+// 0-1000 across and down it.
+export function PilotOverlays({ overlays = [], drawings = [] }) {
+  if (!overlays.length && !drawings.length) return null
+  const pc = (v) => `${Math.max(0, Math.min(100, v / 10))}%`
+  return (
+    <div className="sp-overlays" aria-hidden="true">
+      {drawings.filter((d) => d.pts?.length).map((d) => (
+        d.shape === 'label' ? <span key={d.id} className="sp-ink-label" style={{ left: pc(d.pts[0][0]), top: pc(d.pts[0][1]) }}>{d.text}</span>
+          : d.shape === 'rect' && d.pts[1] ? <span key={d.id} className="sp-ink-rect" style={{ left: pc(Math.min(d.pts[0][0], d.pts[1][0])), top: pc(Math.min(d.pts[0][1], d.pts[1][1])), width: pc(Math.abs(d.pts[1][0] - d.pts[0][0])), height: pc(Math.abs(d.pts[1][1] - d.pts[0][1])) }} />
+            : d.shape === 'circle' ? <span key={d.id} className="sp-ink-circle" style={{ left: pc(d.pts[0][0]), top: pc(d.pts[0][1]) }} /> : null
+      ))}
+      {overlays.map((ov, i) => (
+        <div key={ov.id || i} className={`sp-pin r-${ov.risk || 'low'} s-${ov.status || 'planned'}`} style={{ left: pc(ov.norm?.x ?? 500), top: pc(ov.norm?.y ?? 500) }} title={ov.label || ''}>
+          <span className="sp-pin-dot">{i + 1}</span>
+          {ov.label && <span className="sp-pin-tag">{ov.label}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ---------- the first run: what's missing, above the task ----------
+// The list (ComputerUseSetup.jsx) shows only in the box, the first times it's opened: nothing at
+// install, nothing while it works. Once all are ticked, gone for good on this device (READY_KEY); what
+// goes missing after that is said in the box's line instead (need), with its fix. (Settings ›
+// Permissions shows the same list whenever you look.)
+export const READY_KEY = 'cc-computer-use-ready'
+export const setUpForGood = () => { try { return localStorage.getItem(READY_KEY) === '1' } catch { return false } }
+
+// The mic beside a box: Bridge AI's dictation into it (a tap listens until you tap again or press
+// Enter). onWords: once it's done.
+function Mic({ field, label, onWords, onListening }) {
+  const d = useDictation((s) => s)
+  const mine = useRef(false)
+  const on = mine.current && d.phase !== 'idle'
+  useEffect(() => {
+    if (!mine.current) return
+    if (d.phase === 'idle') { mine.current = false; onListening?.(false); onWords?.() } else onListening?.(true)
+  }, [d.phase]) // eslint-disable-line react-hooks/exhaustive-deps
+  const click = async () => {
+    if (on) { if (d.phase === 'listening') finish(); else cancelDictation(); return }
+    const el = field.current
+    if (!el) return
+    el.focus()
+    mine.current = true
+    await press(targetFromFocus())
+    release()
+  }
+  return (
+    <button type="button" className={`win-btn sp-mic-icon${on ? ' on' : ''}`} onClick={click} aria-pressed={on} aria-label={on ? t('Done Speaking') : label} title={on ? t('Done Speaking') : label}>
+      <Icon name={on ? 'check' : 'mic'} size={14} />
+    </button>
+  )
+}
+
+export default function ScreenPilot({ base = '', name = '', screenId = null, hand = null, phone = false, standalone = false, onOverlaysChange = null, onClose }) {
+  const [mode, setModeNow] = useState(() => keptMode() || 'dry-run')
+  const setMode = (m) => { setModeNow(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* this time */ } }
+  const [models, setModels] = useState(null)
+  const [need, setNeed] = useState(null)
+  const [setup, setSetup] = useState(null) // what Computer Use needs on that computer: Setup
+  const [ready, setReady] = useState(setUpForGood) // all of it was done once, here: no list
+  const [justReady, setJustReady] = useState(false)
+  const listedOnce = useRef(false) // the list showed in this box: its last tick says Ready
+  const carry = useRef(false) // a task said with the key while something was still to set up: it starts once all of it is ticked
+  const [kept, setKept] = useState(false) // ...said so under the box
+  const keyed = useRef(null) // the key's dictation, going now: 'task' or 'steer'
+  const [keyHeard, setKeyHeard] = useState(null) // ...said in the box while it listens
+  const opened = useRef(false) // Computer Use noted as opened here (server: agents get the screen tools)
+  const [model, setModel] = useState('demo')
+  const [prompt, setPrompt] = useState('')
+  const [steerText, setSteerText] = useState('')
+  const [session, setSession] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const [speak, setSpeak] = useState(() => { try { return localStorage.getItem(SPEAK_KEY) === '1' } catch { return false } })
+  const [, tick] = useState(0)
+  const goalRef = useRef(null)
+  // (Enter in the task box as in every message box: Settings › You › Enter Key, src/enter.js.)
+  const enter = useEnter(prompt, (e) => start(e))
+  const steerRef = useRef(null)
+  const kill = useRef(null)
+  const spoken = useRef(new Set())
+  if (!kill.current) kill.current = new KillSwitch()
+  const active = !!session && ACTIVE.has(session.state)
+
+  // The models that can see pictures (and the demo), what this computer needs first, and its first-run
+  // list (fresh: macOS asked again, while the list waits for something).
+  const load = (fresh = false) => call(base, `/models${fresh ? '?fresh=1' : ''}`).then((d) => {
+    const list = Array.isArray(d?.models) ? d.models : []
+    setModels(list)
+    setNeed(d?.here || null)
+    setSetup(d?.setup || null)
+    // (The first time it's opened in this computer's own window: from now, agents get the screen tools.)
+    if (d?.setup?.where === 'here' && d.setup.opened === false && !opened.current) { opened.current = true; fetch(`${base}/api/screen-pilot/here`, { method: 'POST' }).catch(() => {}) }
+    // (A model of yours over the demo, once there is one.)
+    setModel((m) => (m === 'demo' && list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : m))
+  }).catch(() => setModels([{ id: 'demo', label: 'Demo', via: 'demo' }]))
+  useEffect(() => { load() }, [base]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (Opened here, its key tapped say: the cursor in the task box, to type.)
+  useEffect(() => { if (standalone) setTimeout(() => { if (!keyNow() && !document.activeElement?.closest?.('.sp-panel')) goalRef.current?.focus() }, 0) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened again while one works: back to it.
+  useEffect(() => {
+    let live = true
+    call(base, '/sessions', { hand }).then((d) => { const s = (d?.sessions || []).find((x) => ACTIVE.has(x.state)); if (live && s) setSession(s) }).catch(() => {})
+    return () => { live = false }
+  }, [base, hand])
+
+  // While it works: looked at often (its steps, countdown, state).
+  useEffect(() => {
+    if (!session?.id || !ACTIVE.has(session.state)) return undefined
+    let live = true
+    const tm = setInterval(() => { call(base, `/sessions/${encodeURIComponent(session.id)}`, { hand }).then((s) => { if (live) setSession(s) }).catch(() => {}) }, 400)
+    return () => { live = false; clearInterval(tm) }
+  }, [base, session?.id, session?.state, hand])
+  useEffect(() => { if (!session?.countdown && !session?.pendingConfirm) return undefined; const tm = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(tm) }, [session?.countdown, session?.pendingConfirm])
+  useEffect(() => { onOverlaysChange?.({ overlays: session?.overlays || [], drawings: session?.drawings || [] }) }, [session?.overlays, session?.drawings, onOverlaysChange])
+  useEffect(() => () => onOverlaysChange?.({ overlays: [], drawings: [] }), [onOverlaysChange])
+
+  // Esc twice in this window stops it (the computer's own Esc twice and Stop key work from any app).
+  useEffect(() => {
+    if (!active) { kill.current.reset(); return undefined }
+    const onKey = (e) => { if (e.key === 'Escape' && kill.current.onEscape(Date.now())) { e.preventDefault(); stop('esc-double') } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active, session?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Its words, and how it ended, spoken when you've asked for that (your system's own voice).
+  useEffect(() => {
+    if (!speak || typeof speechSynthesis === 'undefined' || !session) return
+    const say = [...(session.said || []), ...(session.summary && !ACTIVE.has(session.state) ? [session.summary] : [])]
+    for (const line of say) {
+      const k = `${session.id}:${line}`
+      if (spoken.current.has(k)) continue
+      spoken.current.add(k)
+      try { speechSynthesis.speak(new SpeechSynthesisUtterance(line)) } catch { /* no voice here */ }
+    }
+  }, [speak, session?.said, session?.summary, session?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleSpeak = () => setSpeak((v) => { try { localStorage.setItem(SPEAK_KEY, v ? '0' : '1') } catch { /* this time */ } if (v) try { speechSynthesis.cancel() } catch { /* none */ } return !v })
+
+  const act = async (fn) => { setErr(null); try { const s = await fn(); if (s?.id) setSession(s) } catch (e) { setErr(e.message) } }
+  // (said: the key's words, in the mode last picked, Safe until one is: Dry-run only plans.)
+  const start = (e, said = null) => {
+    e?.preventDefault?.()
+    const goal = (said ?? prompt).trim()
+    if (!goal || busy) return
+    kill.current.reset()
+    carry.current = false
+    setKept(false)
+    setBusy(true)
+    const m = said != null && mode === 'dry-run' && !keptMode() ? 'safe' : mode
+    if (m !== mode) setModeNow(m)
+    act(() => call(base, '/start', { method: 'POST', body: { prompt: goal, mode: m, model, ...(screenId ? { screen: screenId } : {}), ...(hand ? { hand } : {}) } })).finally(() => setBusy(false))
+  }
+  const steer = (e, said = null) => {
+    e?.preventDefault?.()
+    const text = (said ?? steerText).trim()
+    if (!text || !session?.id) return
+    act(async () => { const s = await call(base, `/sessions/${encodeURIComponent(session.id)}/steer`, { method: 'POST', body: { text }, hand }); setSteerText(''); return s })
+  }
+  const listening = (on) => { if (session?.id && active) call(base, `/sessions/${encodeURIComponent(session.id)}/listening`, { method: 'POST', body: { on }, hand }).catch(() => {}) }
+  const decide = (approve) => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/confirm`, { method: 'POST', body: { approve }, hand }))
+  const approveStep = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/approve-step`, { method: 'POST', body: {}, hand }))
+  const cancelStep = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/cancel`, { method: 'POST', body: {} }))
+  const stop = (reason = 'stopped') => session?.id && act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/stop`, { method: 'POST', body: { reason } }))
+  const resume = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/resume`, { method: 'POST', body: {}, hand }))
+  const fix = async () => { const ok = await fixScreen({ need }, null, { note: setErr, restarted: () => {} }); if (ok) load() }
+  // (Where the model picked sends the screen, when its address was set by hand: allowed here only.)
+  const chosen = (models || []).find((m) => m.id === model) || null
+  const endpoint = chosen?.endpoint || null
+  const allowEndpoint = () => act(async () => { try { await call(base, '/endpoint', { method: 'POST', body: { model, host: endpoint?.host || '' } }) } finally { await load() } return null })
+
+  const st = session?.state || 'idle'
+  const cd = session?.countdown && secondsLeft(session.countdown.until) > 0 ? session.countdown : null
+  const mine = (models || []).filter((m) => m.id !== 'demo')
+  // The first-run list: until all of it is done once (then never again here; all done already, it
+  // never shows), and not while it works, nor where it can't be used at all (the box's line says why
+  // instead).
+  const here = setup?.where === 'here'
+  const handover = useHandover(here)
+  const items = setupItems(setup, mine, handover)
+  const missing = items.some((x) => !x.done)
+  // (Set up once, then Screen Recording or Accessibility gone: the list again, with what's missing.)
+  const again = ready && here && ['accessibility', 'screenPermission'].includes(need?.code)
+  const showSetup = (!ready || again) && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current)
+  useEffect(() => {
+    if (ready || !models || !items.length || missing || !handover.known) return
+    try { localStorage.setItem(READY_KEY, '1') } catch { /* asked again next time */ }
+    setReady(true)
+    setJustReady(listedOnce.current)
+    // All of it ticked: straight on into the task (one said with the key starts now).
+    const said = goalRef.current?.value?.trim()
+    if (carry.current && said) start(null, said)
+    else setTimeout(() => goalRef.current?.focus(), 0)
+  }, [ready, models, items.length, missing, handover.known]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (showSetup) listedOnce.current = true
+  // (Looked at again every couple of seconds while the list waits on something, and whenever you come
+  // back to the window, so what changed meanwhile is said: Remote Screen and Preview turned off, say.)
+  useRecheck(() => load(true), showSetup && missing ? 2000 : 0, !active)
+
+  // ---------- the Computer Use Key, held ----------
+  // Held: Bridge AI's dictation into the task box (or, while one works, into Steer), from when it went
+  // down; let go, the words are in, and it starts (or steers). Still something to set up: kept, and
+  // started once that's done.
+  const d = useDictation((x) => x.phase)
+  const takeKey = () => {
+    const h = keyNow()
+    if (!h) return
+    if (!h.pressed) {
+      const field = active ? steerRef.current : goalRef.current
+      if (!field) return // (not drawn yet: taken once it is)
+      h.pressed = true
+      keyed.current = active ? 'steer' : 'task'
+      setKeyHeard(keyed.current)
+      field.focus()
+      // (Nothing heard after all, the mic refused or voice not set up: said by dictation, and the key's
+      // hold forgotten here.)
+      // (This box itself, whatever has the focus: a window brought forward may not have it yet.)
+      const at = field.value.length
+      Promise.resolve(press({ kind: 'field', el: field, sel: [at, at], sentence: field.tagName === 'TEXTAREA' }, h.down)).finally(() => { if (getState().phase === 'idle' && keyed.current && !h.released) keyed.current = null })
+    }
+    if (h.up != null && !h.released) { h.released = true; release(h.up); keyTaken() }
+  }
+  useEffect(() => onKey(takeKey), [active]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { takeKey() }) // (each render: a press that came before the box was drawn)
+  // (Only as it comes to an end: idle from listening or working, not the idle it started from.)
+  const lastD = useRef(d)
+  useEffect(() => {
+    const before = lastD.current
+    lastD.current = d
+    if (d === 'idle' && before !== 'idle') setKeyHeard(null)
+    if (d !== 'idle' || before === 'idle' || !keyed.current) return undefined
+    const was = keyed.current
+    keyed.current = null
+    // (Nothing heard, or it couldn't listen: dictation says why. Else its words, in the box a moment
+    // after it's done.)
+    if (!getState().result?.text?.trim()) return undefined
+    const field = was === 'steer' ? steerRef : goalRef
+    let n = 0
+    let tm = null
+    const go = () => {
+      const v = field.current?.value?.trim()
+      if (!v) { if (n++ < 30) tm = setTimeout(go, 50); return }
+      if (was === 'steer') { steer(null, v); return }
+      if (showSetup && missing) { carry.current = true; setKept(true); return }
+      start(null, v)
+    }
+    go()
+    return () => clearTimeout(tm)
+  }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (What the list says isn't said again in the line under it.)
+  const listed = showSetup && ['trial', 'accessibility', 'screenPermission'].includes(need?.code)
+  // Never startable from here (a browser tab, not the app; a device not a person's): not even the demo.
+  const shut = !!need?.never && (model !== 'demo' || need.code === 'window' || need.code === 'person')
+  const needLine = need && (model !== 'demo' || shut) && !listed ? (
+    <p className="sp-need" role="note"><Icon name="info" size={13} /> <span>{need.why}</span>{need.fix && !phone && <button type="button" className="btn small" onClick={fix}>{need.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}</p>
+  ) : null
+  const panel = (
+    <aside className={`sp-panel${phone ? ' phone' : ''}${standalone ? ' standalone' : ''}${showSetup ? ' setting-up' : ''}`} role="region" aria-label={t('Computer Use')}>
+      <div className="sp-head">
+        <div className="sp-title-wrap">
+          <Icon name="pointer" size={15} />
+          <b>{t('Computer Use')}</b>
+          {name && <span className="sp-host">{name}</span>}
+        </div>
+        {session && <span className={`sp-state s-${st}`}>{t(STATES[st] || STATES.thinking)}</span>}
+        <button type="button" className={`win-btn sp-speak${speak ? ' on' : ''}`} onClick={toggleSpeak} aria-pressed={speak} aria-label={t('Speak Replies')} title={speak ? t('Speak Replies: on') : t('Speak Replies: off')}><Icon name={speak ? 'volume' : 'volume-off'} size={14} /></button>
+        {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Computer Use')}><Icon name="x" size={14} /></button>}
+      </div>
+
+      {showSetup && <ComputerUseSetup items={items} here={here} name={name} mine={mine} h={handover.h} onChanged={() => load(true)} onLeave={onClose} />}
+      {/* (Bridge AI Screen's hand-over, as Settings › Permissions says it, when the list isn't here to.) */}
+      {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
+      {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
+      {kept && showSetup && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts once everything above is ticked.')}</span></p>}
+
+      {/* (While the list shows, the task box alone under it: the mode and model come after.) */}
+      {!active && (!showSetup || needLine) && (
+        <div className="sp-controls">
+          {!showSetup && (
+            <>
+              <div className="seg sp-modes" role="group" aria-label={t('Mode')}>
+                {Object.keys(MODES).map((m) => <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => setMode(m)}>{t(MODES[m].label)}</button>)}
+              </div>
+              <p className="sp-mode-desc">{t(MODES[mode].desc)}</p>
+              <label className="sp-field">
+                <span className="sp-label">{t('Model')}</span>
+                <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Computer Use model')}>
+                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : `${m.label}${m.provider ? ` · ${m.provider}` : ''}${m.endpoint ? ` · ${m.endpoint.host}` : ''}`}</option>)}
+                </select>
+              </label>
+              {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
+              {endpoint && (
+                <p className={`sp-endpoint${endpoint.allowed ? ' ok' : ''}`} role="note" data-allowed={endpoint.allowed ? '1' : '0'}>
+                  <Icon name="info" size={13} />
+                  <span>{endpoint.allowed
+                    ? t('It sends your screen to {host}, an address set in Settings.', { host: endpoint.host })
+                    : here ? t('It would send your screen to {host}, an address set in Settings rather than {provider}\'s own. Allow it only if you set that up.', { host: endpoint.host, provider: chosen.provider || t('its provider') })
+                      : t('It would send your screen to {host}, an address set in Settings rather than {provider}\'s own. That\'s allowed at {computer}, in Bridge AI\'s own window.', { host: endpoint.host, provider: chosen.provider || t('its provider'), computer: name || t('the computer') })}</span>
+                  {!endpoint.allowed && here && <button type="button" className="btn small" onClick={allowEndpoint}>{t('Allow {host}', { host: endpoint.host })}</button>}
+                </p>
+              )}
+              {models && !mine.length && !showSetup && <p className="sp-mode-desc muted">{t('Add a model that can see pictures ({place}) to use Computer Use on your screen.', { place: where('providers') })}</p>}
+            </>
+          )}
+          {needLine}
+        </div>
+      )}
+
+      {keyHeard && d === 'listening' && <p className="sp-listening" role="status"><Icon name="mic" size={13} /> <span>{keyHeard === 'steer' ? t('Listening. Let go of {key} to tell it.', { key: setup?.key ? keyMarks(setup.key) : t('the key') }) : t('Listening. Let go of {key} to start.', { key: setup?.key ? keyMarks(setup.key) : t('the key') })}</span></p>}
+      {!active ? (
+        <form className="sp-form" onSubmit={start}>
+          <div className="sp-goal">
+            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={keyHeard === 'task' && d === 'listening' ? t('Listening…') : t('What should it do on the screen?')} aria-label={t('Computer Use task')}
+              {...enter.box} onKeyDown={(e) => enter.onKeyDown(e)} />
+            <Mic field={goalRef} label={t('Say the task')} />
+          </div>
+          <div className="sp-actions">
+            {session?.canResume && <button type="button" className="btn small" onClick={resume}><Icon name="play" size={12} /> {t('Resume')}</button>}
+            <span className="grow" />
+            <EnterHint show={enter.mid} />
+            <button type="submit" className="btn small primary sp-run" disabled={!prompt.trim() || busy || shut}>
+              <Icon name="play" size={12} /> <span>{mode === 'dry-run' ? t('Plan It') : t('Start')}</span>
+            </button>
+          </div>
+        </form>
+      ) : (
+        <form className="sp-form sp-live-form" onSubmit={steer}>
+          <div className="sp-steer-row">
+            <input ref={steerRef} className="sp-steer-input" value={steerText} onChange={(e) => setSteerText(e.target.value)} placeholder={t('Tell it more…')} aria-label={t('Steer Computer Use')} />
+            <Mic field={steerRef} label={t('Say it')} onListening={listening} onWords={() => { const v = steerRef.current?.value?.trim(); if (v) steer(null, v) }} />
+            <button type="submit" className="btn small" disabled={!steerText.trim()}>{t('Steer')}</button>
+          </div>
+          <div className="sp-kill-row">
+            <span className="sp-kill-hint">{phone || base ? t('Stop it here, or with Esc twice at the computer.') : session?.stopKey === true ? t('Esc twice, or ⌃⌥⌘. from any app, stops it.') : t('Esc twice, from any app, stops it.')}</span>
+            <button type="button" className="btn small sp-stop-btn" onClick={() => stop('stopped')}><Icon name="stop" size={12} /> <span>{t('Stop')}</span></button>
+          </div>
+        </form>
+      )}
+
+      {err && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></div>}
+
+      {cd && (
+        <div className="sp-confirm sp-count" role="alertdialog" aria-label={t('About to do a step')}>
+          <div className="sp-confirm-head"><Icon name="clock" size={14} /> <b>{cd.needs === 'approve' ? t('Waiting for your Approve: {step}', { step: cd.text }) : t('About to: {step}', { step: cd.text })}</b></div>
+          {cd.words && <p className="sp-confirm-desc sp-words">“{cd.words}”</p>}
+          <p className="sp-confirm-why">{cd.needs === 'approve' ? t('Nobody has used this computer lately, so it waits for you ({n} s left).', { n: secondsLeft(cd.until) }) : t('It goes ahead in {n} s unless you cancel.', { n: secondsLeft(cd.until) })}</p>
+          <div className="sp-confirm-btns">
+            {cd.needs === 'approve' && <button type="button" className="btn small primary" onClick={approveStep}>{t('Approve')}</button>}
+            <button type="button" className={`btn small${cd.needs === 'approve' ? '' : ' primary'}`} onClick={cancelStep}>{t('Cancel')}</button>
+          </div>
+        </div>
+      )}
+      {st === 'confirm' && session.pendingConfirm && (
+        <div className="sp-confirm" role="alertdialog" aria-label={t('Approve this step')}>
+          <div className="sp-confirm-head"><Icon name="alert" size={14} /> <b>{session.pendingConfirm.batch ? t('Approve these steps?') : t('Waiting for you')}</b></div>
+          {session.pendingConfirm.batch ? (
+            // (Each step in words, then the line itself and the whole of any text it types: nothing cut short.)
+            <ol className="sp-batch">{session.pendingConfirm.batch.map((x, i) => (
+              <li key={i} className={x.risk === 'high' ? 'r-high' : undefined}>
+                <span className="sp-batch-n" aria-hidden="true">{i + 1}</span>
+                <div className="sp-batch-body">
+                  <span>{x.description}{x.risk === 'high' && <span className="sp-risk r-high"><Icon name="alert" size={10} /> {t('High risk')}</span>}{x.holding && <span className="sp-risk">{t('With something held down')}</span>}</span>
+                  {x.full != null && !String(x.description || '').includes(`“${x.full}”`) && <span className="sp-full">“{x.full}”</span>}
+                  {x.line && <code className="sp-line">{x.line}</code>}
+                </div>
+              </li>
+            ))}</ol>
+          ) : <p className="sp-confirm-desc">{session.pendingConfirm.description}</p>}
+          <p className="sp-confirm-why">{session.pendingConfirm.until ? t('No answer in {n} s is Skip.', { n: secondsLeft(session.pendingConfirm.until) }) : session.pendingConfirm.reason}</p>
+          <div className="sp-confirm-btns">
+            <button type="button" className="btn small" onClick={() => decide(false)}>{t('Skip')}</button>
+            <button type="button" className="btn small primary" onClick={() => decide(true)}>{t('Approve')}</button>
+          </div>
+        </div>
+      )}
+
+      <div className="sp-log">
+        {st === 'guiding' && session.guided && <p className="sp-said sp-guided" role="status"><Icon name="pointer" size={12} /> {t('Your turn: {step}', { step: session.guided.description })}</p>}
+        {session?.said?.length > 0 && active && st !== 'guiding' && <p className="sp-said"><Icon name="chat" size={12} /> {session.said[session.said.length - 1]}</p>}
+        {session?.summary && <div className={`sp-summary s-${st}`}><Icon name={st === 'error' ? 'alert' : st === 'stopped' ? 'stop' : 'check'} size={13} /><span>{session.summary}</span></div>}
+        {session?.error && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{session.error}</span></div>}
+        {session?.steps?.length > 0 ? (
+          <ol className="sp-steps">
+            {session.steps.map((s, i) => (
+              <li key={s.id || i} className={`sp-step st-${s.status}`}>
+                <span className="sp-step-idx"><Icon name={STEP_ICON[s.status] || 'dot'} size={11} /></span>
+                <div className="sp-step-body">
+                  <span className="sp-step-desc">{s.description}{s.status === 'executed' && s.ms >= 50 && <span className="sp-step-ms">{t('{n} s', { n: (s.ms / 1000).toFixed(1) })}</span>}</span>
+                  {(s.note && !['executed', 'done'].includes(s.status) && s.note !== 'skipped') && <span className="sp-step-note">{String(s.note).replace(/^(?:blocked|refused): /, '')}</span>}
+                  {(s.risk === 'high' || s.risk === 'blocked') && <span className={`sp-risk r-${s.risk}`}><Icon name={s.risk === 'blocked' ? 'ban' : 'alert'} size={10} /> {s.risk === 'blocked' ? t('Blocked') : t('High risk')}</span>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : !session && (
+          <div className="sp-empty">
+            <p>{t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen. Try Dry-run first to see its plan.')}</p>
+            {here && setup?.key && <p className="sp-agents" data-key={setup.key}>{t('From any app: hold {key} and say it, or tap it for this box.', { key: keyMarks(setup.key) })}</p>}
+            <p className="sp-agents">{t('An agent gets Computer Use too: @screen in its message.')}</p>
+          </div>
+        )}
+      </div>
+    </aside>
+  )
+
+  // (Not closed by a click beside it while it works: only its own ×, and opening it again comes back to it.)
+  if (standalone) return <div className="sp-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget && !active) onClose?.() }}>{panel}</div>
+  return panel
+}

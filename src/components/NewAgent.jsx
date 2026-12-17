@@ -110,7 +110,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const pickedCliModel = cliOtherVal != null ? cliOtherVal.trim() : (cliModel[kind] || '')
   const badCliModel = kind !== 'chat' && cliOtherVal != null && !!pickedCliModel && !/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(pickedCliModel)
   const effortOn = !!kindInfo?.effort
-  const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort) } : {})
+  const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort, kind) } : {})
   const reloadKinds = () => api('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) setKind(ks[0].kind) }).catch(() => {})
   const group = accts.find((k) => k.kind === kind)
   const kindAccts = group?.accounts || []

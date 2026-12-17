@@ -26,8 +26,14 @@
 //     On stderr, a JSON line: {"ready":true,"w":…,"h":…,"codec":"h264"|"jpeg"} once it's started,
 //     {"error":"…"} when it can't or stops (the screen locked, the window closed), then it exits 4.
 //     Stops when stdin closes, on SIGTERM, or when its parent goes.
+//   --exclude <window id,…>, with thumbs, shot and stream: those windows left out of the picture, as if
+//     they weren't there (Bridge AI's own companion over the screen and its badge: desktop/remote.js),
+//     whatever their level or sharing type. A stream takes a line "exclude <window id,…>" on stdin too
+//     (the list now, all of it), and says {"excluded":[…],"matched":[…]} once it's taken (matched: the
+//     ones it found, shown yet or not); its ready line says both too.
 // --test, with any of them: made-up screens and pictures, without ScreenCaptureKit or any permission
-// (the tests' own; it never looks at the screen then).
+// (the tests' own; it never looks at the screen then). Window 77 is a made-up companion over Test
+// Display (a magenta block at 100,100, 200 x 100 points), drawn unless it's excluded.
 //   swiftc -O -target arm64-apple-macos14.0 native/bridgecapture.swift -o native/bin/bridgecapture
 import AppKit
 import CoreMedia
@@ -39,8 +45,33 @@ import UniformTypeIdentifiers
 import VideoToolbox
 
 signal(SIGPIPE, SIG_IGN)
-let args = Array(CommandLine.arguments.dropFirst()).filter { $0 != "--test" }
+// (--exclude and its list taken out first: what's left is the command and its own arguments.)
+func idsOf(_ s: String) -> Set<UInt32> { Set(s.split(separator: ",").compactMap { UInt32($0.trimmingCharacters(in: .whitespaces)) }.prefix(64)) }
+var excluded: Set<UInt32> = []
+let args: [String] = {
+  var a = Array(CommandLine.arguments.dropFirst()).filter { $0 != "--test" }
+  if let i = a.firstIndex(of: "--exclude") {
+    if i + 1 < a.count { excluded = idsOf(a[i + 1]); a.remove(at: i + 1) }
+    a.remove(at: i)
+  }
+  return a
+}()
 let test = CommandLine.arguments.contains("--test")
+// A screen's picture without the windows asked to be left out: found among every window, on screen
+// or not yet (one made but not shown when the stream starts is left out once it shows).
+var matched: [UInt32] = []
+func leftOut() async -> [SCWindow] {
+  if excluded.isEmpty { matched = []; return [] }
+  guard let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { matched = []; return [] }
+  let list = all.windows.filter { excluded.contains($0.windowID) }
+  matched = list.map { $0.windowID }.sorted()
+  return list
+}
+func filterFor(_ d: SCDisplay, _ c: SCShareableContent) async -> SCContentFilter {
+  SCContentFilter(display: d, excludingWindows: await leftOut())
+}
+// (The tests' build: window 77, the made-up companion, on screen; 78 made but not shown yet.)
+func testMatched() -> [UInt32] { excluded.intersection([FAKE_COMPANION, 78]).sorted() }
 
 func json(_ obj: Any) -> String {
   guard let d = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return "{}" }
@@ -86,13 +117,21 @@ let FAKE_SCREENS: [[String: Any]] = [
   ["id": "screen:1", "display_id": "1", "name": "Test Display", "w": 2560, "h": 1600, "scale": 2, "primary": true, "bounds": ["x": 0, "y": 0, "width": 1280, "height": 800]],
   ["id": "screen:2", "display_id": "2", "name": "Test Monitor", "w": 1920, "h": 1080, "scale": 1, "primary": false, "bounds": ["x": 1280, "y": 0, "width": 1920, "height": 1080]],
 ]
-func fakePicture(_ w: Int, _ h: Int, _ n: Int) -> CGImage? {
+// The made-up companion window: on Test Display, at 100,100 (points), 200 x 100.
+let FAKE_COMPANION: UInt32 = 77
+func fakePicture(_ w: Int, _ h: Int, _ n: Int, screen: String? = nil) -> CGImage? {
   guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
   let hue = CGFloat(n % 36) / 36
   ctx.setFillColor(NSColor(hue: hue, saturation: 0.6, brightness: 0.7, alpha: 1).cgColor)
   ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
   ctx.setFillColor(NSColor.white.cgColor)
   ctx.fill(CGRect(x: (n * 7) % max(1, w - 20), y: h / 2, width: 20, height: 20))
+  if screen == "screen:1" && !excluded.contains(FAKE_COMPANION) {
+    // (Points to this picture's pixels: Test Display is 1280 x 800 points. CG's y goes up.)
+    let k = Double(w) / 1280
+    ctx.setFillColor(NSColor(red: 1, green: 0, blue: 1, alpha: 1).cgColor)
+    ctx.fill(CGRect(x: 100 * k, y: Double(h) - 200 * k, width: 200 * k, height: 100 * k))
+  }
   return ctx.makeImage()
 }
 
@@ -172,7 +211,7 @@ func thumbs(_ px: Int) async {
       cfg.width = w
       cfg.height = h
       cfg.showsCursor = false
-      guard let img = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: d, excludingWindows: []), configuration: cfg), let data = jpeg(img, 0.7) else { continue }
+      guard let img = try? await SCScreenshotManager.captureImage(contentFilter: await filterFor(d, c), configuration: cfg), let data = jpeg(img, 0.7) else { continue }
       list.append(["id": "screen:\(d.displayID)", "data": "data:image/jpeg;base64,\(data.base64EncodedString())"])
     }
     out(list)
@@ -190,7 +229,7 @@ func shot(_ id: String) async {
     exit(0)
   }
   if test {
-    if let s = FAKE_SCREENS.first(where: { $0["id"] as? String == id }) { give(fakePicture(s["w"] as! Int, s["h"] as! Int, 1)) }
+    if let s = FAKE_SCREENS.first(where: { $0["id"] as? String == id }) { give(fakePicture(s["w"] as! Int, s["h"] as! Int, 1, screen: id)) }
     if id == "window:7" { give(fakePicture(1200, 800, 2)) }
     gone()
   }
@@ -199,7 +238,7 @@ func shot(_ id: String) async {
     let filter: SCContentFilter
     let cfg = SCStreamConfiguration()
     if id.hasPrefix("screen:"), let did = UInt32(id.dropFirst(7)), let d = c.displays.first(where: { $0.displayID == did }) {
-      filter = SCContentFilter(display: d, excludingWindows: [])
+      filter = await filterFor(d, c)
       let info = screenInfo(d)
       cfg.width = info["w"] as? Int ?? d.width
       cfg.height = info["h"] as? Int ?? d.height
@@ -227,6 +266,9 @@ func shot(_ id: String) async {
 //              takes it), then the avcC record (its description)
 //   3 H.264    1 byte: 1 for a key frame, 8 bytes of time (microseconds), the frame (AVCC: each NAL
 //              unit after 4 bytes of its length)
+//   4 epoch    4 bytes: the filter the pictures after it were taken with (1 as it starts, one more
+//              each time what's left out changes: "excluded" and "matched" say which), before the
+//              first picture of each, so a reader drops any taken before what it left out was
 // A line "key" on stdin: the next picture is a key frame (a viewer that dropped some starts again).
 func message(_ kind: UInt8, _ body: Data) {
   var head = Data(count: 5)
@@ -237,6 +279,30 @@ func message(_ kind: UInt8, _ body: Data) {
   if !writeAll(1, head + body) { exit(0) } // nobody reading
 }
 func be32(_ v: Int) -> Data { var x = UInt32(v).bigEndian; return Data(bytes: &x, count: 4) }
+// Which filter a picture was taken with: the one in force since filterFrom (host time) is epoch, and a
+// picture taken before that (one still on its way) the one before. Each epoch said (kind 4) before
+// its first picture, the two written together.
+let epochLock = NSLock()
+var epoch: UInt32 = 1
+var filterFrom = CMTime.zero
+func epochOf(_ pts: CMTime?) -> UInt32 {
+  epochLock.lock(); defer { epochLock.unlock() }
+  if let pts, pts.isValid, epoch > 1, CMTimeCompare(pts, filterFrom) < 0 { return epoch - 1 }
+  return epoch
+}
+func newEpoch() -> UInt32 {
+  epochLock.lock(); defer { epochLock.unlock() }
+  epoch += 1
+  filterFrom = CMClockGetTime(CMClockGetHostTimeClock())
+  return epoch
+}
+let outLock = NSLock()
+var saidEpoch: UInt32 = 0
+func tagged(_ e: UInt32, _ write: () -> Void) {
+  outLock.lock(); defer { outLock.unlock() }
+  if e != saidEpoch { saidEpoch = e; message(4, be32(Int(e))) }
+  write()
+}
 func be64(_ v: UInt64) -> Data { var x = v.bigEndian; return Data(bytes: &x, count: 8) }
 func frame(_ img: CGImage, _ quality: Double) {
   guard let data = jpeg(img, quality) else { return }
@@ -272,14 +338,14 @@ final class Encoder {
     for (k, v) in props { VTSessionSetProperty(session, key: k, value: v as CFTypeRef) }
     if VTCompressionSessionPrepareToEncodeFrames(session) != noErr { VTCompressionSessionInvalidate(session); return nil }
   }
-  func encode(_ pixels: CVPixelBuffer) {
+  func encode(_ pixels: CVPixelBuffer, _ ep: UInt32) {
     let us = (DispatchTime.now().uptimeNanoseconds - start) / 1000
     let pts = CMTime(value: CMTimeValue(us), timescale: 1_000_000)
     let opts: CFDictionary? = forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
     forceKey = false
     VTCompressionSessionEncodeFrame(session, imageBuffer: pixels, presentationTimeStamp: pts, duration: .invalid, frameProperties: opts, infoFlagsOut: nil) { [weak self] status, _, sb in
       guard status == noErr, let sb = sb, let self = self else { return }
-      self.emit(sb, us)
+      tagged(ep) { self.emit(sb, us) }
     }
   }
   func emit(_ sb: CMSampleBuffer, _ us: UInt64) {
@@ -320,10 +386,11 @@ final class Sink: NSObject, SCStreamOutput, SCStreamDelegate {
           let infos = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
           let raw = infos.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
           let pixels = CMSampleBufferGetImageBuffer(sb) else { return }
-    if let e = encoder { e.encode(pixels); return }
+    let ep = epochOf(CMSampleBufferGetPresentationTimeStamp(sb))
+    if let e = encoder { e.encode(pixels, ep); return }
     var img: CGImage?
     VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &img)
-    if let img = img { frame(img, quality) }
+    if let img = img { tagged(ep) { frame(img, quality) } }
   }
   func stream(_ stream: SCStream, didStopWithError error: Error) {
     note(["error": "stopped", "why": String(describing: error).prefix(200)])
@@ -332,6 +399,17 @@ final class Sink: NSObject, SCStreamOutput, SCStreamDelegate {
 }
 var running: SCStream?
 var sink: Sink?
+var streamDisplay: SCDisplay?
+// The windows left out, changed while it streams (a line "exclude <ids>"): the screen's filter again,
+// without them.
+func excludeNow(_ ids: Set<UInt32>) {
+  excluded = ids
+  if test { note(["excluded": excluded.sorted(), "matched": testMatched(), "epoch": newEpoch()]); return }
+  Task {
+    guard let d = streamDisplay, let s = running, let c = try? await content() else { note(["excluded": excluded.sorted(), "matched": [UInt32]()]); return }
+    do { try await s.updateContentFilter(await filterFor(d, c)); note(["excluded": excluded.sorted(), "matched": matched, "epoch": newEpoch()]) } catch { note(["error": "exclude", "why": String(describing: error).prefix(200)]) }
+  }
+}
 // A made-up screen for the tests (and for measuring): text-like lines that scroll, a box that moves.
 func fakePixels(_ w: Int, _ h: Int, _ n: Int) -> CVPixelBuffer? {
   var pb: CVPixelBuffer?
@@ -358,16 +436,17 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     // (Made up at the size asked, up to a 4K screen's: 3840 x 2400.)
     let (w, h) = fit(3840, 2400, maxW, maxH)
     encoder = useH264 ? encoderFor(w, h, fps) : nil
-    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264"])
+    note(["ready": true, "w": encoder?.w ?? w, "h": encoder?.h ?? h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": testMatched(), "epoch": 1])
     var n = 0
     let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bridgecapture.test"))
     t.schedule(deadline: .now(), repeating: 1 / Double(max(1, fps)))
     t.setEventHandler {
       n += 1
-      if let e = encoder { if let p = fakePixels(e.w, e.h, n) { e.encode(p) } } else if let p = fakePixels(w, h, n) {
+      let ep = epochOf(nil)
+      if let e = encoder { if let p = fakePixels(e.w, e.h, n) { e.encode(p, ep) } } else if let p = fakePixels(w, h, n) {
         var img: CGImage?
         VTCreateCGImageFromCVPixelBuffer(p, options: nil, imageOut: &img)
-        if let img = img { frame(img, quality) }
+        if let img = img { tagged(ep) { frame(img, quality) } }
       }
     }
     t.resume()
@@ -379,7 +458,8 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     let filter: SCContentFilter
     var size: (Int, Int)
     if id.hasPrefix("screen:"), let did = UInt32(id.dropFirst(7)), let d = c.displays.first(where: { $0.displayID == did }) {
-      filter = SCContentFilter(display: d, excludingWindows: [])
+      filter = await filterFor(d, c)
+      streamDisplay = d
       let info = screenInfo(d)
       size = (info["w"] as? Int ?? d.width, info["h"] as? Int ?? d.height)
     } else if id.hasPrefix("window:"), let wid = UInt32(id.dropFirst(7)), let w = c.windows.first(where: { $0.windowID == wid }) {
@@ -407,7 +487,7 @@ func stream(_ id: String, _ maxW: Int, _ maxH: Int, _ fps: Int, _ quality: Doubl
     try await s.startCapture()
     running = s
     sink = k
-    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264"])
+    note(["ready": true, "w": w, "h": h, "codec": encoder == nil ? "jpeg" : "h264", "excluded": excluded.sorted(), "matched": matched, "epoch": 1])
   } catch {
     note(["error": "failed", "why": String(describing: error).prefix(200)])
     exit(4)
@@ -429,7 +509,7 @@ term.resume()
 
 let cmd = args.first ?? ""
 let num = { (i: Int, d: Int) -> Int in args.count > i ? Int(args[i]) ?? d : d }
-if !["list", "thumbs", "stream", "shot"].contains(cmd) { FileHandle.standardError.write("usage: bridgecapture list | thumbs <px> | stream <id> <w> <h> <fps> <quality> | shot <id> [--test]\n".data(using: .utf8)!); exit(2) }
+if !["list", "thumbs", "stream", "shot"].contains(cmd) { FileHandle.standardError.write("usage: bridgecapture list | thumbs <px> | stream <id> <w> <h> <fps> <quality> [codec] | shot <id> [--exclude <ids>] [--test]\n".data(using: .utf8)!); exit(2) }
 if !allowed() {
   if cmd == "stream" || cmd == "shot" { note(["error": "not-allowed"]) } else { out(["error": "not-allowed"]) }
   exit(1)
@@ -454,6 +534,7 @@ Task {
           let line = buf[..<nl]
           buf = String(buf[buf.index(after: nl)...])
           if line == "key" { encoder?.forceKey = true }
+          else if line.hasPrefix("exclude") { let ids = idsOf(String(line.dropFirst(7))); DispatchQueue.main.async { excludeNow(ids) } }
         }
       }
     }

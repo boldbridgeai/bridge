@@ -8,7 +8,11 @@
 //                works (with "esc to cancel" or "esc to interrupt"), its input box and the hints
 //                under it. Antigravity CLI: "esc to cancel" over its box while a turn runs, its
 //                status line ("Thinking... 3s"), "? for shortcuts" under it when it's idle, and its
-//                permission prompt ("Requesting permission for:" … "esc to cancel")
+//                permission prompt as 1.5 draws it (its issue 1492: "Requesting permission for:",
+//                the command, "Run this command?", four numbered answers, the pointer on the first,
+//                "↑/↓ Navigate · tab Amend", "esc to cancel"): 1, 2 or 3 runs it, 4 or Esc doesn't;
+//                the arrows move the pointer and Enter picks it; Tab on "No, cancel" takes words to
+//                say instead, and Enter turns it down with them ("amended" in tui-events.log)
 //   keys         it turns bracketed paste on and takes a paste as one; an Enter that comes too soon
 //                after a paste is a new line (Gemini CLI's 40 ms, Antigravity CLI's 150 ms here) or
 //                is lost (Qwen Code's 500 ms, OpenCode's and Crush's 250 ms: a paste that hasn't
@@ -34,13 +38,20 @@
 //   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (working, blocked, done),
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
-// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), anything else a second.
+// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "quietly ask <command>" the
+// same without saying so in OSC 7501 and with only "↑/↓ Navigate" under it (its issue 189), "plan" (Antigravity CLI)
+// ends its turn and then says it's blocked on "Approve plan", anything else a second.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
 // 'turn' | 'queued' | 'mid' }), tui-events.log ({ kind, ev: 'cancelled' | 'interrupted' |
 // 'answered' | 'quit' | 'models', text }), tui-typed.log ({ kind, chunk, working }: what came in, as it came, and whether
 // it was working then).
+// Antigravity CLI's model: what it's started with (--model, --effort; else gemini-4-neon-high), on each
+// of its replies in its log; /model <id> and /effort <level> change it (its ids carry the level:
+// gemini-4-carbon-low), as its docs say: an effort it hasn't, "Invalid effort "<x>" (valid: low,
+// medium, high, xhigh, max)"; the model it's on, "Model already set to <id>" (each in
+// tui-events.log, ev 'model'). What it says on a switch isn't documented, so nothing here.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -72,9 +83,12 @@ const args = process.argv.slice(2)
 const HOME = os.homedir()
 const CWD = process.cwd()
 const note = (file, x) => fs.appendFileSync(path.join(HOME, file), `${JSON.stringify({ kind: KIND, ...x })}\n`)
-if (args.includes('--version')) { console.log(`${BIN} 1.0.0 (stand-in)`); process.exit(0) }
+// (Its version: 1.0.0, or what ~/tui-version says.)
+if (args.includes('--version')) { let v = '1.0.0'; try { v = fs.readFileSync(path.join(HOME, 'tui-version'), 'utf8').trim() || v } catch { /* none */ } console.log(`${BIN} ${v} (stand-in)`); process.exit(0) }
 note('tui-started.log', { args, cwd: CWD })
 // Its first message, where it takes one on its command line.
+const argAt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null)
+let agyModel = (() => { const m = argAt('--model') || 'gemini-4-neon-high'; const e = argAt('--effort'); return e ? `${m.replace(/-(low|medium|high|xhigh|max)$/, '')}-${e}` : m })()
 const opening = P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
   : P.first === 'last' ? (args.filter((a, i) => !a.startsWith('-') && a !== 'chat' && !['--model', '--mode'].includes(args[i - 1])).pop() || null) : null
 
@@ -142,7 +156,7 @@ function logSaid(role, text) {
   else if (P.log === 'agy') {
     e = role === 'user'
       ? { step_index: step++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is ${at}.\n</ADDITIONAL_METADATA>` }
-      : { step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content: text }
+      : { step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, model: agyModel, content: text }
   }
   fs.appendFileSync(logFile, [e, ...more].map((x) => `${JSON.stringify(x)}\n`).join(''))
 }
@@ -165,7 +179,9 @@ const secs = () => Math.max(1, Math.round((Date.now() - working.at) / 1000))
 function draw() {
   const lines = [...said]
   if (asking) {
-    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', '  1. Yes, run command', '  2. Yes, and always allow', '  3. No, and tell Antigravity what to do', '> 4. No, cancel', '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', 'esc to cancel')
+    const first = asking.command.split(' ')[0]
+    const opts = ['Yes, run command', `Yes, and always allow in this conversation for commands that start with '${first}'`, `Yes, and always allow for commands that start with '${first}' (Persist to settings.json)`, 'No, cancel']
+    lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', ...opts.map((o, i) => `${i === asking.at ? '>' : ' '} ${i + 1}. ${o}`), '', asking.quiet ? '  ↑/↓ Navigate' : '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', ...(asking.amend != null ? [`  Tell Antigravity what to do instead: ${asking.amend}`] : []), 'esc to cancel')
   } else {
     if (working) {
       if (P.look === 'agy') lines.push('', `Thinking... ${secs()}s`)
@@ -195,11 +211,19 @@ function begin(text, how) {
   logSaid('user', text)
   const m = /^ask (.+)$/.exec(text.trim())
   if (m && KIND === 'agy') {
-    asking = { command: m[1] }
+    asking = { command: m[1], at: 0, amend: null }
     tell('blocked')
     draw()
     return
   }
+  // (Its prompt coming up with nothing said in OSC 7501 since its false "Approve plan".)
+  const quiet = /^quietly ask (.+)$/.exec(text.trim())
+  if (quiet && KIND === 'agy') { asking = { command: quiet[1], at: 0, amend: null, quiet: true }; draw(); return }
+  // (A plan written: it ends its turn, then says it's blocked on "Approve plan" with nothing to
+  // approve, as Antigravity CLI does after a turn that wrote one: its issue 1765.)
+  if (/^plan\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => { finish('Wrote the plan to implementation_plan.md and started on it.'); if (osc) { stateSaid = 'blocked'; process.stdout.write('\x1b]7501;state=blocked:kind=permission:msg=Approve plan\x1b\\') } }, 300); draw(); return }
+  // (A long job in parts: it stops after the first, asking whether to go on.)
+  if (/^parts\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => finish('Did the first part: the parser.\nShall I continue with the next part?'), 300); draw(); return }
   run(text)
 }
 function run(text) {
@@ -240,6 +264,16 @@ function submit() {
   const text = box.trim()
   box = ''
   if (!text) { draw(); return }
+  const sw = KIND === 'agy' && !working && /^\/(model|effort)\s+(\S+)$/.exec(text)
+  if (sw) {
+    note('tui-events.log', { ev: 'model', text })
+    const base = agyModel.replace(/-(low|medium|high|xhigh|max)$/, '')
+    if (sw[1] === 'effort' && !['low', 'medium', 'high', 'xhigh', 'max'].includes(sw[2])) said.push('', `Invalid effort "${sw[2]}" (valid: low, medium, high, xhigh, max)`)
+    else if (sw[1] === 'model' && sw[2] === agyModel) said.push('', `Model already set to ${sw[2]}`)
+    else agyModel = sw[1] === 'model' ? sw[2] : `${base}-${sw[2]}`
+    draw()
+    return
+  }
   if (working) {
     if (P.busy === 'queue') waiting.push(text)
     else if (P.busy === 'steer') { note('tui-got.log', { cwd: CWD, text, how: 'mid' }); said.push('', `> ${text}`); logSaid('user', text) }
@@ -256,7 +290,19 @@ let pastedAt = 0
 let escAt = 0 // the first Esc of two, for one that stops on the second
 function key(k) {
   if (asking) {
-    if (k === '1' || k === '2') { const a = asking; asking = null; note('tui-events.log', { ev: 'answered', text: a.command }); run(`ran ${a.command}`) } else if (k === '\x1b' || k === '4') { asking = null; note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
+    const pick = (i) => {
+      const a = asking
+      asking = null
+      if (i < 3) { note('tui-events.log', { ev: 'answered', text: a.command, key: String(i + 1) }); run(`ran ${a.command}`) } else { note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
+    }
+    if (asking.amend != null) {
+      if (k === '\r') { const a = asking; asking = null; note('tui-events.log', { ev: 'amended', text: a.amend }); finish(`Not run. You said: ${a.amend}`) } else if (k === '\x7f') asking.amend = asking.amend.slice(0, -1); else if (k !== '\x1b') asking.amend += k.replace(/\x1b\[20[01]~/g, '')
+    } else if (/^[1-4]$/.test(k)) pick(Number(k) - 1)
+    else if (k === '\x1b[A' || k === '\x1bOA') asking.at = Math.max(0, asking.at - 1)
+    else if (k === '\x1b[B' || k === '\x1bOB') asking.at = Math.min(3, asking.at + 1)
+    else if (k === '\r') pick(asking.at)
+    else if (k === '\t' && asking.at === 3) asking.amend = ''
+    else if (k === '\x1b') pick(3)
     draw()
     return
   }
@@ -286,10 +332,11 @@ function take(chunk) {
   while (s.length) {
     if (pasting != null) {
       const end = s.indexOf('\x1b[201~')
-      if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
+      if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); if (asking?.amend != null) asking.amend += pasting; else box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
     } else if (s.startsWith('\x1b[200~')) { pasting = ''; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { key('\x1b\r'); s = s.slice(2) } else if (s.startsWith('\x1b[') || s.startsWith('\x1bO')) {
       const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s)
       s = s.slice(k ? k[0].length : 2)
+      if (k && asking) key(k[0]) // (its prompt's arrows)
     } else {
       const [c] = s
       s = s.slice(c.length)

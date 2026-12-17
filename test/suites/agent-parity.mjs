@@ -21,9 +21,10 @@
 //     the moment it's free;
 //   Antigravity CLI's status: working, waiting on you at its permission prompt (which shows "esc to
 //     cancel" too) and done, from its own OSC 7501 reports and, without them, from its screen;
-//   @screen: typed in the message box, Screen is the menu's first row for every agent: Claude Code's
-//     and Codex's what it needs (Remote Screen and Preview, Turn On), any other's why it can't have it,
-//     never only files whose names match "screen";
+//   @screen: typed in the message box, Screen is the menu's first row for every agent: Claude Code's,
+//     Codex's and Antigravity CLI's what it needs (started before Computer Use was opened here, so
+//     without the screen tools: Start Again), any other's why it can't have it, never only files whose
+//     names match "screen";
 //   its model, from the message box's menu: switched in place (Claude Code, Aider), by a restart in
 //     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent), or with its own list
 //     in its terminal (/model, OpenCode's /models, Amp's Ctrl+S, Crush's Ctrl+L: the menu sends it
@@ -73,7 +74,7 @@ const short = (k) => k.replace(/^custom-/, '')
 // (Goose, Muse Code, your own) can't, which the menu says.
 // What Stop sends each while it works (agents.js stop): Esc, unless its docs say otherwise.
 const STOP = { copilot: 'esc esc', opencode: 'esc esc', amp: 'esc esc', crush: 'esc esc', cursor: 'ctrl+c', droid: 'ctrl+c', aider: 'ctrl+c', goose: 'ctrl+c' }
-const MODEL = { claude: 'switch', aider: 'switch', codex: 'restart', gemini: 'restart', agy: 'restart', cursor: 'restart',
+const MODEL = { claude: 'switch', aider: 'switch', codex: 'switch', gemini: 'restart', agy: 'switch', cursor: 'restart',
   copilot: 'its /model', qwen: 'its /model', amp: 'its Ctrl+S', kiro: 'its /model', crush: 'its Ctrl+L', droid: 'its /model',
   kimi: 'its /model', auggie: 'its /model', vibe: 'its /model', grok: 'its /model', opencode: 'its /models' }
 
@@ -286,17 +287,19 @@ try {
       await note.locator('button', { hasText: 'Open Terminal' }).click()
       ok(!!(await until(async () => (await viewNow()) === 'Terminal', 5000, 100)), `${n}: Open Terminal there switches to its terminal`, await viewNow())
     }
-    // @screen typed: Screen first.
+    // @screen typed: Computer Use first.
     await box.focus()
     await box.fill('')
     await box.pressSequentially('@screen', { delay: 25 })
     const r = await until(async () => { const x = await rows(); return x[0]?.screen && x[0].badge && x }, 10000, 100) || await rows()
-    const want = a.kind === 'claude' || a.kind === 'codex' ? r[0]?.badge === 'Turn On' && /Remote Screen and Preview is off/.test(r[0].desc) : r[0]?.badge === 'Not available' && /only Claude Code and Codex agents can/.test(r[0].desc)
-    ok(!!r[0]?.screen && r[0].label === 'Screen' && want, `${n}: "@screen" typed, Screen is the first row, saying ${a.kind === 'claude' || a.kind === 'codex' ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
-    if (a.kind === 'agy') {
+    const can = ['claude', 'codex', 'agy'].includes(a.kind)
+    const only = IS_WIN ? /only Claude Code and Antigravity CLI agents can/ : /only Claude Code, Antigravity CLI and Codex agents can/
+    const want = can ? r[0]?.badge === 'Start Again' && /started before it could have the screen tools/.test(r[0].desc) : r[0]?.badge === 'Not available' && only.test(r[0].desc)
+    ok(!!r[0]?.screen && r[0].label === 'Computer Use' && want, `${n}: "@screen" typed, Computer Use is the first row, saying ${can ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
+    if (a.kind === 'gemini') {
       await shot(p, `${tag}agent-parity-screen-row`)
       await box.press('Enter')
-      const said = await until(async () => { const t = await p.locator('.composer-stack .comp-note').innerText().catch(() => ''); return /only Claude Code and Codex agents can/.test(t) && t }, 5000, 100)
+      const said = await until(async () => { const t = await p.locator('.composer-stack .comp-note').innerText().catch(() => ''); return only.test(t) && t }, 5000, 100)
       ok(!!said && (await box.inputValue()) === '@screen', 'picked where it can\'t be had: why is said under the box, and nothing goes in', { said, box: await box.inputValue() })
     }
     await box.fill('')

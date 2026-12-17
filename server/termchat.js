@@ -45,10 +45,12 @@ const BORDER_R = /\s?[│┃║|]\s*$/
 export const unboxed = (l) => String(l).replace(BORDER_L, '').replace(BORDER_R, '').replace(/\s+$/, '')
 const MARK = /^\s*(?:[✦⏺●◆◇▸▶•✻✳✶✢✽∙·]|[>›❯»](?=\s))\s?/
 // Not part of a reply: a rule or a box's edge, the working line (a spinner and esc to cancel, or a
-// word ending in "…" with a time), and the hints a terminal agent shows under its box.
+// word ending in "…" with a time), and the hints a terminal agent shows under its box (Codex's
+// status line among them: "GPT-6.3-Astra high · Context 0% used · ~/shop", codex-rs/tui
+// chatwidget/status_surfaces.rs).
 const RULE = /^\s*[╭╮╰╯┌┐└┘├┤┬┴┼─━═╌┄┈╍┅┉\-_=]{3,}.*$|^\s*[╭╮╰╯┌┐└┘─━═]+\s*$/
 const WORKING = /(esc|escape|⎋)\s*(to\s+)?(interrupt|cancel|stop)|ctrl\+c\s+to\s+(interrupt|cancel|stop)|press esc to stop|^\s*[⠀-⣿◐◓◑◒|/\\-]\s+\S.*(…|\.\.\.)\s*(\(\d+s?.*\))?\s*$|^\s*[A-Z][\w' -]{1,40}(…|\.\.\.)\s*\(?\d+s\)?\s*$/i
-const HINT = /\?\s*for shortcuts|alt\+m to send|shift\+tab|ctrl\+[a-z]\s|tokens?\b.*(left|used)|context (left|window)|\d+%\s*(context|left)|\/help\b|accept edits|auto-accept|yolo mode|bypass permissions|type your message|ask anything|send a message|@path\/to\/file|press enter|enter to send|for commands/i
+const HINT = /\?\s*for shortcuts|alt\+m to send|shift\+tab|ctrl\+[a-z]\s|tokens?\b.*(left|used)|context (left|window)|\d+%\s*(context|left)|context \d+% used|\/help\b|accept edits|auto-accept|yolo mode|bypass permissions|type your message|ask anything|send a message|@path\/to\/file|press enter|enter to send|for commands/i
 const PROMPT = /^\s*(?:[│┃|]\s*)?[>›❯»*]\s*(?:[│┃|]\s*)?$/
 
 // Where the agent's input box and what's under it begin, from the bottom: the last lines of rules,
@@ -104,9 +106,36 @@ function echoEnd(lines, at, text) {
 // a reply (✦, ⏺, ●, Codex's •) off its first line and the indent under it off the rest; blank lines
 // at its ends and more than one together gone.
 const REPLY_MARK = /^(\s*)[✦⏺●◆•](\s?)/
-function cleanReply(lines) {
-  const kept = []
+// Antigravity CLI's own lines between its words, as its issues' captures show them (1471, 126,
+// 1257, 1539, 1805, 39; its docs' pictures, docs/cli/modes), each at the start of its line (its
+// replies are indented, so nothing the model writes can pass for one): its steps, a row of their own
+// in its own shapes ("● Bash(npm test)", "● github/search_issues(…)", "● Explored 2 files (…)",
+// "○ Running (…)", "● Requested Permission: …"), with what they printed right under them ("<output
+// +31 lines>", "⎿ Read 3 lines", a row it wrapped) down to the next blank line; its thinking,
+// "▸ Thought for 6s, 212 tokens" with its title indented under it ("○ Thought for 3s (…)" is a row);
+// "… 3 more actions (…) …"; its "2/5 steps" checklist, its "1 artifact · /artifact to review", its
+// tips ("└ Tip: …") and a source it cites ("▸ example.com · https://…").
+const AGY_STEP = /^[●○◉] (?:[A-Z][A-Za-z]*\(|[\w.-]+\/[\w.-]+\(|(?:Explored|Ran|Called|Spawned|Edited|Created|Wrote|Read|Searched|Fetched|Listed|Updated|Deleted) \d+ |Requested Permission: |Thought for \d|Running \(|Wrote |Edit |Create )/
+const AGY_THOUGHT = /^[▸▾] Thought for \d[\dms. ]*s(?:, [\d.]+k? tokens)?\s*$|^Thought for \d+(?:\.\d+)?s\s*$/
+const AGY_NOISE = /^(?:∴ Thinking|\d+\/\d+ steps\s*$|… \d+ more actions? \(.*\) …\s*$|└ Tip: |\d+ artifacts? · \/artifact to review\s*$|▸ [\w.-]+\.\w+ · https?:\/\/\S+\s*$)/
+function agySteps(lines) {
+  const out = []
+  let inStep = false // under a step row, until a blank line
+  let title = false // the line after "Thought for …": its title
   for (const l of lines) {
+    if (AGY_STEP.test(l)) { inStep = true; title = false; continue }
+    if (AGY_THOUGHT.test(l)) { inStep = false; title = true; continue }
+    if (!l.trim()) { inStep = false; title = false; out.push(l); continue }
+    if (inStep) continue
+    if (title) { title = false; if (/^ {2}\S/.test(l)) continue }
+    if (AGY_NOISE.test(l)) continue
+    out.push(l)
+  }
+  return out
+}
+function cleanReply(lines, kind) {
+  const kept = []
+  for (const l of kind === 'agy' ? agySteps(lines) : lines) {
     if (RULE.test(l) || /^[\s╭╮╰╯┌┐└┘│─━]+$/.test(l)) continue
     const w = unboxed(l)
     if (WORKING.test(w)) continue
@@ -123,17 +152,17 @@ function cleanReply(lines) {
 }
 
 // What a terminal shows last, as words: its box, hints and working line left out (40 lines at most).
-export function screenEnd(screen) {
+export function screenEnd(screen, kind) {
   const lines = plain(screen).split('\n')
   const end = chromeFrom(lines)
-  return cleanReply(lines.slice(Math.max(0, end - 40), end))
+  return cleanReply(lines.slice(Math.max(0, end - 40), end), kind)
 }
 
 // The replies on screen, for messages sent in this order: { [id]: text } for each found. Looked for
 // from the newest up, each above the one after it (a message sent twice, "yes", is the newest's
 // where it shows last). A message's reply is what's between it and the next one found, or the box at
 // the bottom for the last.
-export function repliesFrom(screen, turns) {
+export function repliesFrom(screen, turns, kind) {
   const lines = plain(screen).split('\n')
   const end = chromeFrom(lines)
   const placed = []
@@ -148,7 +177,7 @@ export function repliesFrom(screen, turns) {
   for (let k = 0; k < placed.length; k++) {
     const f = placed[k]
     const stop = k + 1 < placed.length ? placed[k + 1].at : end
-    const text = f.after < stop ? cleanReply(lines.slice(f.after, stop)) : ''
+    const text = f.after < stop ? cleanReply(lines.slice(f.after, stop), kind) : ''
     if (text) out[f.id] = text
   }
   return out
@@ -188,7 +217,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
       if (!end || Date.now() - end.at > 1500) {
         let s = null
         try { s = await read(agent.paneId, 200) } catch { /* gone */ }
-        end = { at: Date.now(), text: s == null ? end?.text || '' : screenEnd(s) }
+        end = { at: Date.now(), text: s == null ? end?.text || '' : screenEnd(s, agent.kind) }
         ends.set(k, end)
         if (ends.size > PANES) ends.delete(ends.keys().next().value)
       }
@@ -200,7 +229,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
       let screen = null
       try { screen = await read(agent.paneId, LINES) } catch { /* gone: what was kept */ }
       if (screen != null) {
-        const got = repliesFrom(screen, list)
+        const got = repliesFrom(screen, list, agent.kind)
         let changed = false
         for (const t of list) {
           if (got[t.id] && got[t.id] !== t.reply?.text) { t.reply = { text: got[t.id], at: t.reply?.text && got[t.id].startsWith(t.reply.text) ? t.reply.at : new Date().toISOString() }; changed = true }

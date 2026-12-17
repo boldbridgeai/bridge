@@ -99,9 +99,13 @@ func quote(_ s: String) -> String {
   let arr = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
   return String(arr.dropFirst().dropLast())
 }
+// (One line at a time, from any thread: the input queue and the watch both say things.)
+let sayLock = NSLock()
 func say(_ line: String) {
+  sayLock.lock()
   print(line)
   fflush(stdout)
+  sayLock.unlock()
 }
 func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 func front() -> String {
@@ -665,11 +669,43 @@ if args.count >= 3 && args[1] == "modifier" { loneKey(args[2]) }
 //     {"t":"wheel","dx":…,"dy":…}             scrolled, in pixels
 //     {"t":"key","k":<virtual key code>,"down":true|false}
 //     {"t":"text","s":"…"}                    typed as it is (a phone's keyboard)
+//     "agent":true on text or a key           an agent's (Screen Pilot, @screen): never typed, nor ⌘V
+//                                             pressed, while macOS's Secure Input is on or a password
+//                                             field has focus; said {"refused":"secure"} instead
+//     {"t":"click","b":…,"n":1-3,"x":…,"y":…} an agent's click, n times, whole: moved there, down, up
+//     {"t":"drag","b":…,"x":…,"y":…,"x2":…,"y2":…}  an agent's drag, whole: down at x,y, moved to
+//                                             x2,y2 in a third of a second, up there (an agent never
+//                                             holds a button between actions, so nothing is left down)
+//     {"t":"ax","id":n,"x":…,"y":…}           the control at that point (Accessibility): says
+//                                             {"axid":n,"title":"…","role":"AXButton",
+//                                             "toolbar":true (in a toolbar),"app":"<bundle id>","appName":"…",
+//                                             "identifier":"…"} (title "" when it has none), within a
+//                                             quarter of a second, the deadline checked before each
+//                                             Accessibility call: out of time, "timeout":true
+//     {"t":"chars","id":n}                    what each key types in the keyboard layout in use:
+//                                             {"axid":n,"chars":{"<key code>":[plain, with shift]}}
+//     {"t":"elements","id":n}                 the front window's controls (Computer Use's list):
+//                                             {"axid":n,"app","appName","window":{title,frame},
+//                                             "elements":[{role,name,value,frame,…}]}, within four
+//                                             tenths of a second ("timeout":true when cut short); and
+//                                             "ax" says the frame and chain (what holds it) too
+//     {"t":"focus","id":n}                    the focused control: {"axid":n,"focus":{role, subrole,
+//                                             identifier, description, title, value (up to 4000
+//                                             characters, none for a secure field), sel: [start,
+//                                             length], secure, toolbar, front: the app in front's
+//                                             bundle id, timeout}}
+//   All of it on an input queue of its own, never the main one, where the watch for someone here
+//   runs: a slow app's Accessibility can't hold up Esc twice. ⌘V is known by the character the key
+//   types in the keyboard layout in use, not by its key code.
+//   And {"secure":true|false} as it starts and whenever macOS's Secure Input turns on or off (a
+//   password field, Terminal's Secure Keyboard Entry), when the watch can't hear keys: the server
+//   holds an agent's input then.
 //   It says {"ready":true} ({"ready":true,"watch":false} when its watch couldn't start; later,
 //   {"watch":false} when macOS turned it off and it wouldn't come back on), or
 //   {"error":"accessibility"} and exits, then {"local":<ms>} whenever someone at this Mac moves the
 //   mouse, clicks, scrolls or presses a key (a listen-only event tap, which Accessibility allows), so
-//   the server holds remote input back a moment. Only the hardware's own events count: one a program
+//   the server holds remote input back a moment ({"local":<ms>,"esc":true} for the Esc key itself, each
+//   press, so Esc twice stops an agent: no other key is ever named). Only the hardware's own events count: one a program
 //   posted (this helper's, marked; or another's, an agent's osascript, say: its source has a
 //   process) isn't someone here. It exits when stdin closes or the process that started it goes.
 let MARK: Int64 = 0x4252_4944 // "BRID": an event posted here
@@ -693,6 +729,9 @@ if args.count >= 2 && args[1] == "own-access" {
 func control() -> Never {
   onlyTheApp()
   if !mayControl() { say("{\"error\":\"accessibility\"}"); exit(1) }
+  // (Every action, and every Accessibility look, in order on a queue of its own: never the main one,
+  // where the watch for someone here and Esc twice run.)
+  let work = DispatchQueue(label: "bridgekeys.input")
   let source = CGEventSource(stateID: .privateState)
   var buttons = Set<Int>() // held, so a move drags and exit can release them
   var heldKeys = Set<Int>() // held virtual keys, so exit releases them and dual modifiers stay accurate
@@ -740,16 +779,383 @@ func control() -> Never {
       post(e)
     }
   }
+  // A password being typed: macOS's Secure Input on, or a secure text field with focus. Every
+  // Accessibility look has a quarter of a second, all told.
+  let system = AXUIElementCreateSystemWide()
+  AXUIElementSetMessagingTimeout(system, 0.1)
+  let lookMs = 0.25
+  func attr(_ e: AXUIElement, _ name: String) -> String? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success, let s = v as? String else { return nil }
+    return s
+  }
+  func secureNow() -> Bool {
+    if IsSecureEventInputEnabled() { return true }
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &v) == .success, let f = v, CFGetTypeID(f) == AXUIElementGetTypeID() else { return false }
+    return attr(f as! AXUIElement, kAXSubroleAttribute) == "AXSecureTextField"
+  }
+  // A look's deadline: checked before every Accessibility call; past it, the look says so.
+  final class Deadline {
+    let start = Date()
+    let ms: Double
+    var over = false
+    init(_ ms: Double) { self.ms = ms }
+    func ok() -> Bool { if !over && Date().timeIntervalSince(start) > ms { over = true }; return !over }
+  }
+  // A text field in a toolbar (a browser's address bar, known by where it is, not by its words, which
+  // are translated): up to eight levels out.
+  func inToolbar(_ e: AXUIElement, _ dl: Deadline) -> Bool {
+    var cur = e
+    for _ in 0..<8 {
+      var parent: CFTypeRef?
+      guard dl.ok(), AXUIElementCopyAttributeValue(cur, kAXParentAttribute as CFString, &parent) == .success, let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { return false }
+      cur = up as! AXUIElement
+      guard dl.ok() else { return false }
+      if attr(cur, kAXRoleAttribute) == "AXToolbar" { return true }
+    }
+    return false
+  }
+  let TEXTISH: Set<String> = ["AXTextField", "AXComboBox", "AXSearchField", "AXTextArea"]
+  // The control at a point: its title, or what it says, up to two levels out (a label inside a button),
+  // whether it's a text field in a toolbar, the app it's in and its identifier; and, for Computer Use's
+  // check of a control by number, what's there and what holds it (chain: role, name and frame each).
+  // (Out of time, it says so: set on what's returned, as a defer runs after the value is taken.)
+  func control(at p: CGPoint) -> [String: Any] {
+    let dl = Deadline(lookMs)
+    var out = controlLook(at: p, dl)
+    if dl.over { out["timeout"] = true }
+    return out
+  }
+  func controlLook(at p: CGPoint, _ dl: Deadline) -> [String: Any] {
+    var out: [String: Any] = ["title": "", "role": ""]
+    var el: AXUIElement?
+    guard dl.ok(), AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &el) == .success, var e = el else { return out }
+    let start = e
+    var pid: pid_t = 0
+    if AXUIElementGetPid(e, &pid) == .success, let running = NSRunningApplication(processIdentifier: pid) {
+      if let app = running.bundleIdentifier { out["app"] = String(app.prefix(120)) }
+      if let name = running.localizedName { out["appName"] = String(name.prefix(80)) }
+    }
+    var hit: AXUIElement? = nil
+    for _ in 0..<3 {
+      guard dl.ok() else { return out }
+      let role0 = attr(e, kAXRoleAttribute) ?? ""
+      // (A password field is a text field whose subrole says so: said as one, and its value never read.)
+      guard dl.ok() else { return out }
+      let secure = role0 == "AXSecureTextField" || (TEXTISH.contains(role0) && attr(e, kAXSubroleAttribute) == "AXSecureTextField")
+      let role = secure ? "AXSecureTextField" : role0
+      var title = ""
+      for a in (secure ? [kAXTitleAttribute, kAXDescriptionAttribute] : [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]) {
+        guard dl.ok() else { return out }
+        if let s = attr(e, a), !s.trimmingCharacters(in: .whitespaces).isEmpty { title = s; break }
+      }
+      if !title.isEmpty && role != "AXStaticText" || ["AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton"].contains(role) { out["title"] = String(title.prefix(80)); out["role"] = role; hit = e; break }
+      var parent: CFTypeRef?
+      guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &parent) == .success, let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { out["title"] = String(title.prefix(80)); out["role"] = role; hit = e; break }
+      e = up as! AXUIElement
+    }
+    if let h = hit, TEXTISH.contains(out["role"] as? String ?? "") {
+      if dl.ok(), let id = attr(h, "AXIdentifier") ?? (dl.ok() ? attr(h, "AXDOMIdentifier") : nil), !id.isEmpty { out["identifier"] = String(id.prefix(120)) }
+      if inToolbar(h, dl) { out["toolbar"] = true }
+    }
+    // (The chain with what's left: only when the look itself was quick, so the answer still comes
+    // within the server's wait for it.)
+    if dl.ok() && Date().timeIntervalSince(dl.start) < 0.12 { out["chain"] = chainAt(start) }
+    return out
+  }
+  // What's at a point and what holds it, up to eight levels out: role, name and frame each, within a
+  // tenth of a second of its own (a chain cut short only means a control by number isn't confirmed,
+  // so it isn't pressed).
+  func chainAt(_ start: AXUIElement) -> [[String: Any]] {
+    let dl = Deadline(0.1)
+    var chain: [[String: Any]] = []
+    var cur = start
+    for _ in 0..<8 {
+      guard dl.ok() else { break }
+      let role = attr(cur, kAXRoleAttribute) ?? ""
+      var item: [String: Any] = ["role": role, "name": nameOf(cur, role, dl)]
+      if let f = frameOf(cur, dl) { item["frame"] = f }
+      chain.append(item)
+      var parent: CFTypeRef?
+      guard dl.ok(), AXUIElementCopyAttributeValue(cur, kAXParentAttribute as CFString, &parent) == .success, let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+      cur = up as! AXUIElement
+      if role == "AXWindow" { break }
+    }
+    return chain
+  }
+  // The name a control goes by, the same in the list and in the check: its title, what it describes
+  // itself as, a text field's placeholder (never its value, which typing changes), another control's
+  // value, else (a row, a cell) the first text inside it, two levels down at most.
+  func nameOf(_ e: AXUIElement, _ role: String, _ dl: Deadline) -> String {
+    for a in [kAXTitleAttribute, kAXDescriptionAttribute] {
+      guard dl.ok() else { return "" }
+      if let s = attr(e, a), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(s.prefix(120)) }
+    }
+    if TEXTISH.contains(role) || role == "AXSecureTextField" {
+      guard dl.ok() else { return "" }
+      return String((attr(e, "AXPlaceholderValue") ?? "").prefix(120))
+    }
+    guard dl.ok() else { return "" }
+    if let v = attr(e, kAXValueAttribute), !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(v.prefix(120)) }
+    guard ["AXRow", "AXCell", "AXOutlineRow"].contains(role) else { return "" }
+    var level = [e]
+    for _ in 0..<2 {
+      var next: [AXUIElement] = []
+      for x in level.prefix(8) {
+        var kids: CFTypeRef?
+        guard dl.ok(), AXUIElementCopyAttributeValue(x, kAXChildrenAttribute as CFString, &kids) == .success, let list = kids as? [AXUIElement] else { continue }
+        for k in list.prefix(8) {
+          guard dl.ok() else { return "" }
+          if attr(k, kAXRoleAttribute) == "AXStaticText" {
+            guard dl.ok() else { return "" }
+            if let v = attr(k, kAXValueAttribute), !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(v.prefix(120)) }
+          }
+          next.append(k)
+        }
+      }
+      level = next
+    }
+    return ""
+  }
+  // A control's frame, in the desktop's points.
+  func frameOf(_ e: AXUIElement, _ dl: Deadline) -> [String: Double]? {
+    var p: CFTypeRef?
+    var z: CFTypeRef?
+    guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXPositionAttribute as CFString, &p) == .success, let pv = p, CFGetTypeID(pv) == AXValueGetTypeID() else { return nil }
+    guard dl.ok(), AXUIElementCopyAttributeValue(e, kAXSizeAttribute as CFString, &z) == .success, let zv = z, CFGetTypeID(zv) == AXValueGetTypeID() else { return nil }
+    var pt = CGPoint.zero
+    var sz = CGSize.zero
+    guard AXValueGetValue(pv as! AXValue, .cgPoint, &pt), AXValueGetValue(zv as! AXValue, .cgSize, &sz) else { return nil }
+    return ["x": Double(pt.x), "y": Double(pt.y), "width": Double(sz.width), "height": Double(sz.height)]
+  }
+  // The focused control: what it is, what's in it and where the cursor is (the secret check runs on
+  // the field's contents, not only what was typed), whether it's in a toolbar, and the app in front.
+  func focusInfo() -> [String: Any] {
+    let dl = Deadline(lookMs)
+    var out = focusLook(dl)
+    if dl.over { out["timeout"] = true }
+    return out
+  }
+  func focusLook(_ dl: Deadline) -> [String: Any] {
+    var out: [String: Any] = ["front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""]
+    var v: CFTypeRef?
+    guard dl.ok(), AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &v) == .success, let f = v, CFGetTypeID(f) == AXUIElementGetTypeID() else { return out }
+    let e = f as! AXUIElement
+    guard dl.ok() else { return out }
+    out["role"] = attr(e, kAXRoleAttribute) ?? ""
+    guard dl.ok() else { return out }
+    out["subrole"] = attr(e, kAXSubroleAttribute) ?? ""
+    if out["subrole"] as? String == "AXSecureTextField" { out["secure"] = true; return out }
+    for (k, a) in [("identifier", "AXIdentifier"), ("description", kAXDescriptionAttribute), ("title", kAXTitleAttribute), ("placeholder", "AXPlaceholderValue")] {
+      guard dl.ok() else { return out }
+      out[k] = String((attr(e, a) ?? "").prefix(120))
+    }
+    if (out["identifier"] as? String ?? "").isEmpty { guard dl.ok() else { return out }; out["identifier"] = String((attr(e, "AXDOMIdentifier") ?? "").prefix(120)) }
+    if TEXTISH.contains(out["role"] as? String ?? ""), inToolbar(e, dl) { out["toolbar"] = true }
+    guard dl.ok() else { return out }
+    if let val = attr(e, kAXValueAttribute), val.utf16.count <= 4000 {
+      out["value"] = val
+      var r: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, &r) == .success, let rv = r, CFGetTypeID(rv) == AXValueGetTypeID() {
+        var range = CFRange()
+        if AXValueGetValue(rv as! AXValue, .cfRange, &range) { out["sel"] = [range.location, range.length] }
+      }
+    }
+    return out
+  }
+  // The front window's controls, for Computer Use's list ({"t":"elements"}): the app in front's
+  // focused window, walked breadth first, what's on it and acted on or read (buttons, links, fields,
+  // rows, text), each with its role, name, a short value (never a password field's), its state and
+  // frame; at most 120, within four tenths of a second (cut short, it says so: timeout). Never Bridge
+  // AI's own windows (the server lists none of them either).
+  let listMs = 0.4
+  let LISTED: Set<String> = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXMenuItem", "AXTab", "AXRow", "AXCell", "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXSwitch", "AXDateField", "AXColorWell", "AXOutline", "AXList", "AXTable", "AXScrollArea", "AXStaticText", "AXHeading", "AXImage"]
+  func elementsInfo() -> [String: Any] {
+    let dl = Deadline(listMs)
+    var out = elementsLook(dl)
+    if dl.over { out["timeout"] = true }
+    return out
+  }
+  func elementsLook(_ dl: Deadline) -> [String: Any] {
+    var out: [String: Any] = ["elements": [[String: Any]]()]
+    guard let front = NSWorkspace.shared.frontmostApplication else { return out }
+    let bundle = front.bundleIdentifier ?? ""
+    out["app"] = String(bundle.prefix(120))
+    out["appName"] = String((front.localizedName ?? "").prefix(80))
+    if bundle.hasPrefix("dev.bridge-ai.app") { return out }
+    let app = AXUIElementCreateApplication(front.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.1)
+    var w: CFTypeRef?
+    guard dl.ok(), AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &w) == .success, let wv = w, CFGetTypeID(wv) == AXUIElementGetTypeID() else { return out }
+    let win = wv as! AXUIElement
+    var wi: [String: Any] = [:]
+    guard dl.ok() else { return out }
+    wi["title"] = String((attr(win, kAXTitleAttribute) ?? "").prefix(120))
+    if let f = frameOf(win, dl) { wi["frame"] = f }
+    out["window"] = wi
+    var items: [[String: Any]] = []
+    var queue: [AXUIElement] = [win]
+    var seen = 0
+    while !queue.isEmpty && items.count < 120 && seen < 2500 {
+      guard dl.ok() else { break }
+      let e = queue.removeFirst()
+      seen += 1
+      var kids: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &kids) == .success, let list = kids as? [AXUIElement] { queue.append(contentsOf: list.prefix(200)) }
+      if seen == 1 { continue }
+      guard dl.ok() else { break }
+      let role0 = attr(e, kAXRoleAttribute) ?? ""
+      guard LISTED.contains(role0) else { continue }
+      // (A password field is a text field whose subrole says so: listed as one, its value never read.)
+      guard dl.ok() else { break }
+      let secure = role0 == "AXSecureTextField" || (TEXTISH.contains(role0) && attr(e, kAXSubroleAttribute) == "AXSecureTextField")
+      let role = secure ? "AXSecureTextField" : role0
+      guard let f = frameOf(e, dl), f["width"] ?? 0 > 1, f["height"] ?? 0 > 1 else { continue }
+      let name = nameOf(e, role, dl)
+      // (Text, a heading or a picture with nothing to say: not worth a line.)
+      if ["AXStaticText", "AXHeading", "AXImage", "AXCell"].contains(role) && name.isEmpty { continue }
+      var item: [String: Any] = ["role": role, "name": name, "frame": f]
+      if TEXTISH.contains(role) || secure {
+        guard dl.ok() else { break }
+        if !secure, let v = attr(e, kAXValueAttribute) { item["value"] = String(v.prefix(200)) }
+        guard dl.ok() else { break }
+        if let id = attr(e, "AXIdentifier"), !id.isEmpty { item["identifier"] = String(id.prefix(120)) }
+        if inToolbar(e, dl) { item["toolbar"] = true }
+      } else if ["AXCheckBox", "AXRadioButton", "AXSwitch"].contains(role) {
+        var cv: CFTypeRef?
+        if dl.ok(), AXUIElementCopyAttributeValue(e, kAXValueAttribute as CFString, &cv) == .success, let n = cv as? NSNumber { item["checked"] = n.intValue != 0 }
+      } else if ["AXPopUpButton", "AXSlider", "AXComboBox"].contains(role) {
+        guard dl.ok() else { break }
+        if let v = attr(e, kAXValueAttribute) { item["value"] = String(v.prefix(200)) }
+      }
+      var b: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXEnabledAttribute as CFString, &b) == .success, let on = b as? Bool, !on { item["enabled"] = false }
+      var fo: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXFocusedAttribute as CFString, &fo) == .success, let yes = fo as? Bool, yes { item["focused"] = true }
+      var se: CFTypeRef?
+      if dl.ok(), AXUIElementCopyAttributeValue(e, kAXSelectedAttribute as CFString, &se) == .success, let yes = se as? Bool, yes { item["selected"] = true }
+      items.append(item)
+    }
+    out["elements"] = items
+    return out
+  }
+  // The character a key types in the keyboard layout in use (no modifiers): ⌘ with the key that
+  // types "v" is paste, wherever that key is.
+  func charOf(_ code: Int, shift: Bool = false) -> String {
+    guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(), let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return code == 9 ? (shift ? "V" : "v") : "" }
+    let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+    var dead: UInt32 = 0
+    var chars = [UniChar](repeating: 0, count: 4)
+    var n = 0
+    let ok = data.withUnsafeBytes { (p: UnsafeRawBufferPointer) -> Bool in
+      guard let layout = p.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return false }
+      return UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDown), shift ? 2 : 0, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &n, &chars) == noErr
+    }
+    return ok && n > 0 ? String(utf16CodeUnits: chars, count: n) : ""
+  }
+  // (The keys that type "v", worked out on the main queue, where the keyboard layout may be read, as
+  // it starts and each time the layout changes.)
+  // And what each key types, unshifted and with shift, for an agent's key that types a character:
+  // the server checks it as typing ({"t":"chars"}).
+  var vKeys = Set<Int>([9])
+  var keyChars: [String: [String]] = [:]
+  let vLock = NSLock()
+  func refreshV() {
+    var keys = Set<Int>()
+    var table: [String: [String]] = [:]
+    for code in 0..<128 {
+      let plain = charOf(code)
+      if plain.lowercased() == "v" { keys.insert(code) }
+      let shifted = charOf(code, shift: true)
+      if plain.count == 1 || shifted.count == 1 { table[String(code)] = [plain, shifted] }
+    }
+    vLock.lock(); vKeys = keys.isEmpty ? [9] : keys; keyChars = table; vLock.unlock()
+  }
+  DispatchQueue.main.async { refreshV() }
+  let layoutWatch = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in refreshV() }
   func act(_ d: [String: Any]) {
     let t = d["t"] as? String ?? ""
     let x = num(d, "x"), y = num(d, "y")
+    let agent = (d["agent"] as? Bool) == true
+    // (An agent's text, or its ⌘V, where a password goes: never. ⌘V: ⌘ with whichever key types "v"
+    // in the layout in use; its code checked as the number it came as before it's an Int.)
+    let rawKey = num(d, "k")
+    let paste = t == "key" && (d["down"] as? Bool) == true && flags.contains(.maskCommand) && rawKey.isFinite && rawKey >= 0 && rawKey <= 127 && { vLock.lock(); defer { vLock.unlock() }; return vKeys.contains(Int(rawKey)) }()
+    if agent && (t == "text" || paste) && secureNow() {
+      say("{\"refused\":\"secure\"}")
+      return
+    }
     switch t {
+    case "chars":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      vLock.lock(); let table = keyChars; vLock.unlock()
+      let body = JSONSerialization.isValidJSONObject(["axid": id, "chars": table]) ? String(data: (try? JSONSerialization.data(withJSONObject: ["axid": id, "chars": table])) ?? Data(), encoding: .utf8) : nil
+      say(body ?? "{\"axid\":\(id),\"chars\":null}")
+    case "focus":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      let info = focusInfo()
+      let body = String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
+      say("{\"axid\":\(id),\"focus\":\(body)}")
+    case "elements":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      var info = elementsInfo()
+      info["axid"] = id
+      let body = JSONSerialization.isValidJSONObject(info) ? String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data(), encoding: .utf8) : nil
+      say(body ?? "{\"axid\":\(id),\"elements\":[]}")
+    case "ax":
+      let rawId = num(d, "id")
+      let id = rawId.isFinite && rawId >= 0 && rawId < 1e9 ? Int(rawId) : 0
+      guard x.isFinite && y.isFinite else { say("{\"axid\":\(id),\"title\":\"\",\"role\":\"\"}"); break }
+      var info = control(at: CGPoint(x: x, y: y))
+      info["axid"] = id
+      let body = JSONSerialization.isValidJSONObject(info) ? String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data(), encoding: .utf8) : nil
+      say(body ?? "{\"axid\":\(id),\"title\":\"\",\"role\":\"\"}")
     case "move":
       guard x.isFinite && y.isFinite else { break }
       let p = CGPoint(x: x, y: y)
       lastPos = p
       let b = buttons.min() ?? -1
       post(CGEvent(mouseEventSource: source, mouseType: b >= 0 ? drags[b] : .mouseMoved, mouseCursorPosition: p, mouseButton: b >= 0 ? cgButton[b] : .left))
+    case "click", "drag":
+      // (An agent's, whole, on this queue: nothing else comes between its down and its up.)
+      let rawB = num(d, "b")
+      let x2 = num(d, "x2"), y2 = num(d, "y2")
+      guard x.isFinite && y.isFinite && rawB.isFinite, t == "click" || (x2.isFinite && y2.isFinite) else { break }
+      let b = Int(max(0, min(2, rawB)))
+      let a = CGPoint(x: x, y: y)
+      let mouse = { (type: CGEventType, at: CGPoint, n: Int64) in
+        let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: cgButton[b])
+        e?.setIntegerValueField(.mouseEventClickState, value: n)
+        e?.flags = flags
+        post(e)
+      }
+      mouse(.mouseMoved, a, 0)
+      usleep(30_000)
+      if t == "click" {
+        let rawN = num(d, "n")
+        let n = rawN.isFinite ? Int(max(1, min(3, rawN))) : 1
+        for i in 1...n {
+          mouse(downs[b], a, Int64(i))
+          usleep(40_000)
+          mouse(ups[b], a, Int64(i))
+          if i < n { usleep(70_000) }
+        }
+        lastPos = a
+      } else {
+        let z = CGPoint(x: x2, y: y2)
+        mouse(downs[b], a, 1)
+        usleep(80_000)
+        for i in 1...10 {
+          mouse(drags[b], CGPoint(x: a.x + (z.x - a.x) * CGFloat(i) / 10, y: a.y + (z.y - a.y) * CGFloat(i) / 10), 1)
+          usleep(25_000)
+        }
+        mouse(ups[b], z, 1)
+        lastPos = z
+      }
     case "down", "up":
       guard x.isFinite && y.isFinite else { break }
       let rawB = num(d, "b")
@@ -804,7 +1210,10 @@ func control() -> Never {
     }
     if event.getIntegerValueField(.eventSourceUserData) != MARK && event.getIntegerValueField(.eventSourceUnixProcessID) == 0 {
       let t = now()
-      if t - lastLocalAt > 250 { lastLocalAt = t; say("{\"local\":\(t)}") }
+      // (Esc, from the keyboard itself: said each time, for Esc twice stopping an agent. Its code
+      // only; no other key is ever named.)
+      if type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == 53 && event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { lastLocalAt = t; say("{\"local\":\(t),\"esc\":true}") }
+      else if t - lastLocalAt > 250 { lastLocalAt = t; say("{\"local\":\(t)}") }
     }
     return Unmanaged.passUnretained(event)
   }, userInfo: nil)
@@ -818,18 +1227,27 @@ func control() -> Never {
   for sig in [SIGTERM, SIGINT, SIGHUP] {
     signal(sig, SIG_IGN)
     let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-    s.setEventHandler { releaseAll(); exit(0) }
+    s.setEventHandler { work.sync { releaseAll() }; exit(0) }
     s.resume()
     sigSources.append(s)
   }
   say(tap == nil ? "{\"ready\":true,\"watch\":false}" : "{\"ready\":true}")
+  // Secure Input: said as it starts and as it changes (the watch hears no keys while it's on).
+  var secureSaid: Bool? = nil
+  let secureWatch = DispatchSource.makeTimerSource(queue: .main)
+  secureWatch.schedule(deadline: .now(), repeating: 0.5)
+  secureWatch.setEventHandler {
+    let on = IsSecureEventInputEnabled()
+    if on != secureSaid { secureSaid = on; say("{\"secure\":\(on)}") }
+  }
+  secureWatch.resume()
   Thread {
     while let line = readLine() {
       guard let data = line.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-      DispatchQueue.main.async { act(d) }
+      work.async { act(d) }
     }
     // Drain all queued actions and release any held keys/buttons on the main queue before exiting.
-    DispatchQueue.main.sync {
+    work.sync {
       releaseAll()
       exit(0)
     }
@@ -837,9 +1255,11 @@ func control() -> Never {
   let parent = getppid()
   let watch = DispatchSource.makeTimerSource(queue: .main)
   watch.schedule(deadline: .now() + 1, repeating: 1)
-  watch.setEventHandler { if getppid() != parent { releaseAll(); exit(0) } }
+  watch.setEventHandler { if getppid() != parent { work.sync { releaseAll() }; exit(0) } }
   watch.resume()
   _ = sigSources
+  _ = secureWatch
+  _ = layoutWatch
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.run()
   exit(0)

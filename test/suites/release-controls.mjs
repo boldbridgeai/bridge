@@ -234,6 +234,30 @@ else {
   git(shallow, 'commit', '-qm', 'Refresh model catalog')
   const refused = git(shallow, 'push', '--force', 'origin', 'chore/sync-model-catalog')
   ok(refused.status !== 0 && /config\.json/.test(refused.out) && git(origin, 'show', 'chore/sync-model-catalog:models.json').out.trim() === '{"day":3}' && git(origin, 'show', 'chore/sync-model-catalog:config.json').status !== 0, 'and a commit with something personal in it is still refused, nothing pushed', refused.out)
+  // A branch with main merged in: commits another branch of the remote has are published already,
+  // so they aren't checked again (a made-up home folder in a test of #529's stopped every branch
+  // that merged main, 17 Dec), and a commit of its own with the same line is still refused.
+  const flagged = "const work = '/Users/someone/code/dates'\n" // private-ok: a made-up folder, for the hook's test
+  git(full, 'checkout', '-qb', 'other', 'main')
+  fs.writeFileSync(path.join(full, 'dates.js'), flagged)
+  git(full, 'add', 'dates.js')
+  git(full, 'commit', '-qm', 'Dates, with a made-up folder')
+  git(full, 'push', '-q', 'origin', 'other') // (full has no hooks: on the remote already, as main's commits are)
+  git(full, 'config', 'core.hooksPath', '.githooks')
+  git(full, 'checkout', '-qb', 'mine', 'main')
+  fs.writeFileSync(path.join(full, 'mine.txt'), 'mine\n')
+  git(full, 'add', 'mine.txt')
+  git(full, 'commit', '-qm', 'Mine')
+  const first = git(full, 'push', '-q', '-u', 'origin', 'mine')
+  git(full, 'fetch', '-q', 'origin')
+  git(full, 'merge', '-q', '--no-edit', 'origin/other')
+  const merged = git(full, 'push', 'origin', 'mine')
+  ok(first.status === 0 && merged.status === 0 && git(origin, 'show', 'mine:dates.js').status === 0, 'a branch that merged commits another branch of the remote has: pushed, those not checked again', { first: first.out, merged: merged.out })
+  fs.writeFileSync(path.join(full, 'more.js'), flagged)
+  git(full, 'add', 'more.js')
+  git(full, 'commit', '-qm', 'More dates')
+  const own = git(full, 'push', 'origin', 'mine')
+  ok(own.status !== 0 && /more\.js/.test(own.out) && git(origin, 'show', 'mine:more.js').status !== 0, 'and a commit of its own with the same line is still refused, nothing pushed', own.out)
   fs.rmSync(dir, { recursive: true, force: true })
 }
 

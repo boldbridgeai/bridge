@@ -11,6 +11,7 @@ import { createClouds } from './clouds.js'
 import { makeHistory, digestOf, createInsights } from './meetinsights.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
+import { effortsFor, defaultEffort, CODEX_MODELS } from '../recommended.js'
 import { cloudApi, NOT_CLOUD } from '../standalone/cloud.js'
 import { pageConsent, pageGate, NOT_CONSENT } from '../standalone/consent.js'
 import { ofAgent, ofModel, ofCloud, groupUses } from '../../shared/aiproviders.js'
@@ -930,14 +931,24 @@ export function createDemo({ everything = true } = {}) {
     bump()
     return { paneId: b.paneId }
   })
-  // The message box's model chip: Claude switches in place, Codex restarts on the model.
+  // The message box's model chip: Claude and Codex switch in place, their effort beside the model
+  // (Codex's speed too), as server/models.js has them.
   on('GET', '/agents/:pane/model', ({ p }) => {
     const a = agent(p.pane)
-    const mode = a.kind === 'claude' ? 'switch' : a.kind === 'codex' ? 'restart' : null
-    return { kind: a.kind, label: kindLabel(a.kind), mode, current: a.model, source: a.model ? 'agent' : null, checked: a.picked || 'default', models: F.MODELS[a.kind] || [], canDefault: !!mode, canResume: true, switching: a.switching }
+    const mode = a.kind === 'claude' || a.kind === 'codex' ? 'switch' : null
+    const level = mode && { levels: effortsFor(a.kind, a.model), current: a.effort || defaultEffort(a.kind, a.model) || 'medium', source: 'agent', unsure: false, dflt: defaultEffort(a.kind, a.model), reads: 'now', ...(a.kind === 'codex' && { speed: a.speed || 'standard', speeds: ['standard', 'fast'] }) }
+    return { kind: a.kind, label: kindLabel(a.kind), mode, current: a.model, source: a.model ? 'agent' : null, checked: a.picked || 'default', models: F.MODELS[a.kind] || [], ...(a.kind === 'codex' && { labels: Object.fromEntries(Object.entries(CODEX_MODELS).map(([id, [name]]) => [id, name])) }), ...(level && { level }), canDefault: a.kind === 'claude', canResume: true, switching: a.switching }
   })
   on('POST', '/agents/:pane/model', ({ p, body }) => {
     const a = agent(p.pane)
+    // A level or speed: taken at once, as the agent's own /model would.
+    if (body?.effort || body?.speed) {
+      if (body.effort) a.effort = String(body.effort)
+      if (body.speed) a.speed = String(body.speed)
+      a.switching = { model: null, effort: body.effort || null, speed: body.speed || null, asked: { effort: body.effort, speed: body.speed }, at: iso(), state: 'done', said: null }
+      bump()
+      return { ok: true, mode: 'switch', command: a.kind === 'codex' ? `/model ${body.effort ? `--reasoning=${body.effort}` : `--speed=${body.speed}`}` : `/effort ${body.effort}` }
+    }
     const model = String(body?.model || '').trim()
     if (!/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(model)) fail("That isn't a model name")
     a.picked = model
@@ -948,11 +959,11 @@ export function createDemo({ everything = true } = {}) {
       return { ok: true, mode: 'switch', command }
     }
     if (a.kind !== 'codex') fail(`${kindLabel(a.kind)} picks its model when it starts`)
-    if (a.status === 'working') fail('The agent is working. Wait for it to finish, or press Esc, then try again.')
     a.model = model === 'default' ? F.MODEL_ON.codex : model
-    a.switching = { model, at: iso(), state: 'done', said: null }
-    push(a, { role: 'event', status: 'completed', text: `Restarted on ${model === 'default' ? 'its default model' : model}, same conversation` })
-    return { paneId: a.paneId, mode: 'restart', restarted: true }
+    a.switching = { model, at: iso(), state: 'done', said: `Model changed to ${a.model} for this session only` }
+    push(a, { role: 'event', status: 'completed', text: `Model changed to ${a.model} for this session only` })
+    bump()
+    return { ok: true, mode: 'switch', command: `/model ${model}` }
   })
   on('POST', '/agents/:pane/continue', ({ p, body }) => {
     const a = agent(p.pane)
@@ -1281,6 +1292,81 @@ export function createDemo({ everything = true } = {}) {
   // @screen: the demo has no screen of yours to give an agent, so the @ menu has no Screen row.
   on('GET', '/screen-use/status', () => ({ show: false }))
   on('POST', '/screen-use/ready', () => needs('Giving an agent your screen'))
+  // Computer Use demo: zero-key interactive dry-run & Safe confirmation preview.
+  const pilotSessions = new Map()
+  on('GET', '/screen-pilot/models', () => ({
+    here: null,
+    models: [
+      { id: 'demo', label: 'Demo (dry-run, no key)', provider: 'Bridge AI', via: 'demo', sees: true },
+      { id: 'openai:gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'OpenAI', via: 'key', sees: true },
+      { id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'Anthropic', via: 'key', sees: true },
+      { id: 'gemini:gemini-4-neon', label: 'Gemini 4 Neon', provider: 'Google', via: 'key', sees: true },
+    ],
+  }))
+  on('GET', '/screen-pilot/sessions', () => ({ sessions: [...pilotSessions.values()] }))
+  on('GET', '/screen-pilot/sessions/:id', ({ p }) => pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404))
+  on('POST', '/screen-pilot/start', ({ body }) => {
+    const prompt = String(body?.prompt || '').trim() || fail('Tell Computer Use what to do.')
+    const mode = ['dry-run', 'safe', 'drive'].includes(body?.mode) ? body.mode : 'dry-run'
+    const model = String(body?.model || 'demo')
+    const id = `sp-${uid()}`
+    const now = iso()
+    const steps = [
+      { id: 'st-1', turn: 1, label: 'Search bar', description: 'Point out Search bar', risk: 'low', riskReason: 'Non-destructive observation.', status: 'planned', at: now },
+      { id: 'st-2', turn: 1, label: 'Search bar', description: 'Click Search bar', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-3', turn: 1, label: 'Goal input', description: `Type "${prompt.slice(0, 48)}" into Goal input`, risk: 'medium', riskReason: 'Types text into the focused field.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+      { id: 'st-4', turn: 1, label: 'Primary action', description: 'Click Primary action', risk: 'medium', riskReason: 'Clicks a UI target.', status: mode === 'dry-run' ? 'planned' : 'executed', at: now },
+    ]
+    const overlays = [
+      { id: 'st-1', x: 333, y: 112, norm: { x: 260, y: 140 }, label: 'Search bar', kind: 'annotate', risk: 'low', status: 'planned' },
+      { id: 'st-4', x: 972, y: 176, norm: { x: 760, y: 220 }, label: 'Primary action', kind: 'click', risk: 'medium', status: mode === 'dry-run' ? 'planned' : 'executed' },
+    ]
+    const needsConfirm = mode === 'safe'
+    if (needsConfirm) {
+      steps.push({ id: 'st-5', turn: 1, label: 'Close current tab', description: 'Press cmd+w (Close current tab)', risk: 'high', riskReason: 'Shortcut "cmd+w" can close apps or delete items.', status: 'confirm', at: now })
+    }
+    const sess = {
+      id, prompt, mode, model, computer: 'Demo Mac',
+      state: needsConfirm ? 'confirm' : 'done',
+      turn: 1, maxTurns: 6, screenSize: { w: 1280, h: 800 },
+      steps, overlays, steers: [],
+      pendingConfirm: needsConfirm ? { stepId: 'st-5', description: 'Press cmd+w (Close current tab)', risk: 'high', reason: 'Shortcut "cmd+w" can close apps or delete items.' } : null,
+      summary: needsConfirm ? null : 'Dry-run plan ready: nothing was clicked or typed.',
+      stopReason: null, error: null, createdAt: now, updatedAt: now, endedAt: needsConfirm ? null : now,
+    }
+    pilotSessions.set(id, sess)
+    return sess
+  })
+  on('POST', '/screen-pilot/sessions/:id/steer', ({ p, body }) => {
+    const s = pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404)
+    s.steers.push({ text: String(body?.text || '').trim(), at: iso() })
+    s.updatedAt = iso()
+    return s
+  })
+  on('POST', '/screen-pilot/sessions/:id/confirm', ({ p, body }) => {
+    const s = pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404)
+    const st = s.steps.find((x) => x.id === s.pendingConfirm?.stepId)
+    if (st) st.status = body?.approve ? 'executed' : 'rejected'
+    s.pendingConfirm = null
+    s.state = 'done'
+    s.summary = body?.approve ? 'Demo finished: nothing was clicked or typed.' : 'Skipped: the rest of that batch didn\'t run.'
+    s.endedAt = iso()
+    s.updatedAt = s.endedAt
+    return s
+  })
+  on('POST', '/screen-pilot/sessions/:id/listening', ({ p }) => pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404))
+  on('POST', '/screen-pilot/sessions/:id/cancel', ({ p }) => pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404))
+  on('POST', '/screen-pilot/sessions/:id/resume', () => needs('Resuming Computer Use on your screen'))
+  on('POST', '/screen-pilot/sessions/:id/stop', ({ p, body }) => {
+    const s = pilotSessions.get(p.id) || fail('That Computer Use task has ended.', 404)
+    s.state = 'stopped'
+    s.pendingConfirm = null
+    s.stopReason = body?.reason || 'stopped'
+    s.summary = 'Stopped.'
+    s.endedAt = iso()
+    s.updatedAt = s.endedAt
+    return s
+  })
   on('POST', '/mail/rules', () => ok)
   on('POST', '/mail/triage', () => needs('Mail triage'))
   on('POST', '/mail/:id/agent', () => needs('Working on your mail'))

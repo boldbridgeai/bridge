@@ -19,6 +19,11 @@
 // phone page to the app for the scanner (bridgeRelay.tools). And the app's start screen offers Tools
 // on This iPhone as a card (what it does, Offline), asking No computer to pair yet? once. Pictures in
 // light and dark.
+// Minimized (390 and 320 px, light and dark): a tool running on the phone, Minimize in its head and
+// beside Stop; the form gone, the rest of the page yours (search works), its card at the foot with
+// nothing wider than the screen, each button 44 px, the last tile not under it; done, the card says
+// what it made and the page says so; Open brings back what it made; one that couldn't finish says
+// why; Stop from the tray; Start screen while one runs asks first (it would stop it).
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -73,7 +78,12 @@ const stubApp = (ctx) => ctx.addInitScript(({ pages, cut }) => {
     window.__asked.push(op)
     if (op === 'caps') return { scan: true, ocr: true, pdftext: true, cutout: true, decode: true, heic: true, save: true, share: false, copy: true }
     if (op === 'scan') return { pages }
-    if (op === 'ocr') return { text: 'Receipt\nTotal 12.50' }
+    // (Slow when window.__ocrWait says, as a big picture is; failing with what window.__ocrFail says.)
+    if (op === 'ocr') {
+      if (window.__ocrWait) await new Promise((ok) => setTimeout(ok, window.__ocrWait))
+      if (window.__ocrFail) throw new Error(window.__ocrFail)
+      return { text: 'Receipt\nTotal 12.50' }
+    }
     // (A PDF's pages: window.__pdfPages of them, the first 60 read.)
     if (op === 'pdftext') { const n = window.__pdfPages || 2; return { text: 'Invoice 42\n\nPaid in full', pages: n, read: Math.min(n, 60) } }
     if (op === 'heic') return { data: btoa('....ftypheic....'), type: 'image/heic' }
@@ -420,6 +430,78 @@ try {
   const fits = await dark.p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   ok(fits <= 1, 'the page fits a phone\'s width, nothing sideways', fits)
   await dark.ctx.close()
+
+  // ---------- Minimized ----------
+  for (const [mode, width] of [['light', 390], ['dark', 390], ['light', 320], ['dark', 320]]) {
+    const at = `${width}-${mode}`
+    const m = await phonePage({ mode })
+    const q = m.p
+    if (width === 320) await q.setViewportSize({ width: 320, height: 640 })
+    await q.evaluate(() => { window.__ocrWait = 2500 })
+    const card = (n = 0) => q.locator('.tl-tray .tl-card').nth(n)
+    const going = async () => {
+      await open(q, 'text-extract')
+      await form(q).locator('input[type=file]').setInputFiles([file('Receipt.jpg', PHOTO, 'image/jpeg')])
+      await form(q).locator('.modal-foot .btn.primary').click()
+      await until(async () => (await form(q).getAttribute('data-state')) === 'running', 5000, 50)
+    }
+    const state = (n) => card(n).getAttribute('data-state').catch(() => null)
+    // (A picture once what's coming in has finished fading in.)
+    const pic = async (name) => { await q.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {}); await shot(q, name) }
+    await going()
+    const head = form(q).locator('.modal-head button[aria-label="Minimize"]')
+    ok(await head.isVisible() && await form(q).locator('.tl-job-line .btn', { hasText: 'Minimize' }).isVisible(), `(${at}) running on the phone: Minimize in its head and beside Stop`)
+    await pic(`${tag}phone-tools-min-form-${at}`)
+    await head.click()
+    ok(!(await form(q).count()) && !(await q.locator('.modal-backdrop').count()) && await state(0) === 'running', `(${at}) minimized: the form gone, nothing over the page, its card at the foot`)
+    await q.fill('.tl-search input', 'pdf')
+    ok((await q.$$eval('.tl-tile', (l) => l.map((x) => x.dataset.tool))).includes('pdf-merge'), `(${at}) the page is yours meanwhile (search)`)
+    await q.fill('.tl-search input', '')
+    ok(!!(await until(async () => (await state(0)) === 'done', 8000, 100)), `(${at}) it finishes, minimized`)
+    ok(/Extract Text is done\./.test(await q.locator('.tl-toast').innerText().catch(() => '')) && /Receipt\.txt/.test(await card(0).innerText()), `(${at}) the page says so, and the card what it made`, await card(0).innerText())
+    await q.evaluate(() => { window.__ocrWait = 9000 })
+    await going()
+    await form(q).locator('.tl-job-line .btn', { hasText: 'Minimize' }).click()
+    await until(async () => (await q.locator('.tl-tray .tl-card').count()) === 2, 3000, 50)
+    const fit = await q.evaluate(() => {
+      const tray = document.querySelector('.tl-tray').getBoundingClientRect()
+      const body = document.querySelector('.tl-body')
+      body.scrollTop = body.scrollHeight
+      const last = [...document.querySelectorAll('.tl-tile')].at(-1).getBoundingClientRect()
+      const small = [...document.querySelectorAll('.tl-tray button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44) }).map((e) => e.textContent || e.getAttribute('aria-label'))
+      return { wide: document.documentElement.scrollWidth > window.innerWidth + 1, small, inside: tray.left >= 0 && tray.right <= window.innerWidth && tray.bottom <= window.innerHeight, clear: last.bottom <= tray.top + 1, n: document.querySelectorAll('.tl-tray .tl-card').length }
+    })
+    ok(fit.n === 2 && !fit.wide && !fit.small.length && fit.inside && fit.clear, `(${at}) two in the tray, one done, one running: nothing wider than the screen, each button 44 px, the last tile clear of it`, fit)
+    await pic(`${tag}phone-tools-min-tray-${at}`)
+    // Start screen while one runs: asked first (leaving stops it).
+    if (width === 390 && mode === 'light') {
+      const asked = new Promise((ok) => q.once('dialog', (dl) => { ok(dl.message()); dl.dismiss() }))
+      await q.locator('.pt-back').click()
+      ok(/still working/.test(await asked) && !(await q.evaluate(() => window.__posted.some((x) => x.type === 'home'))), 'Start screen while it runs: asked first, and staying keeps it going', await asked)
+    }
+    await card(0).locator('.btn', { hasText: 'Open' }).click()
+    await form(q).waitFor({ timeout: 5000 })
+    ok(await form(q).getAttribute('data-state') === 'done' && (await form(q).locator('.tl-out-text b').allInnerTexts()).join() === 'Receipt.txt' && /Total 12\.50/.test(await form(q).innerText()), `(${at}) Open: its form again, with what it made, to save`)
+    await pic(`${tag}phone-tools-min-restored-${at}`)
+    await close(q)
+    ok(!!(await until(async () => (await q.locator('.tl-tray .tl-card').count()) === 1, 3000)), `(${at}) closed: out of the tray`)
+    await card(0).locator('.btn', { hasText: 'Stop' }).click()
+    // (What the app is doing for it ends first: then it stops.)
+    ok(!!(await until(async () => ['stopped', 'done'].includes(await state(0)), 15000, 100)), `(${at}) Stop, from the tray`, await state(0))
+    await card(0).locator('button[aria-label="Close"]').click()
+    if (width === 390 && mode === 'light') {
+      await q.evaluate(() => { window.__ocrFail = 'That picture couldn\'t be read.'; window.__ocrWait = 2500 })
+      await going()
+      await form(q).locator('.modal-head button[aria-label="Minimize"]').click()
+      ok(!!(await until(async () => (await state(0)) === 'failed', 8000, 100)) && /That picture couldn't be read\./.test(await card(0).innerText()) && /That picture couldn't be read\./.test(await q.locator('.tl-toast[role="alert"]').innerText().catch(() => '')), 'one that couldn\'t finish, minimized: its card and the page say why', await card(0).innerText())
+      await pic(`${tag}phone-tools-min-failed`)
+      await card(0).locator('button[aria-label="Close"]').click()
+      await q.locator('.pt-back').click()
+      ok(await q.evaluate(() => window.__posted.some((x) => x.type === 'home')), 'nothing running: Start screen goes straight there')
+    }
+    ok(!m.errors.length, `(${at}) no page errors`, m.errors)
+    await m.ctx.close()
+  }
 
   // ---------- A phone's browser: no app ----------
   const web = await phonePage({ app: false, locale: 'en-US' })

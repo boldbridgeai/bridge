@@ -28,7 +28,7 @@ import { dataFile, IS_MAC, IS_WIN } from './paths.js'
 import { machine } from './machine.js'
 import * as meetings from './meetings.js'
 import * as projects from './projects.js'
-import { gitReady } from './gitready.js'
+import { git } from './gitsafe.js'
 import { readSpec, SCHEMA } from '../shared/whiteboard/spec.js'
 import { deckAsk, deckAnswer } from './studio.js'
 import { SETS, ITEMS, shapesFor, CONTAINER_KINDS } from '../shared/whiteboard/catalog.js'
@@ -472,9 +472,10 @@ async function context(from = {}, n = 1) {
     // Only a project Bridge AI may look in already (one you picked or worked in), so this never
     // brings up macOS's question about a protected folder.
     if (!projects.mayLook(dir)) throw new Error('Bridge AI hasn\'t looked in that project yet: open it once with an agent, then draw from it')
-    // git goes into the folder itself (-C), as in files.js, and only once it can run without
-    // macOS offering its developer tools.
-    const files = !(await gitReady()) ? null : await new Promise((resolve) => execFile('git', ['-C', dir, 'ls-files'], { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => resolve(err ? null : String(out).split('\n').filter(Boolean))))
+    // git goes into the folder itself (-C), as in files.js, only once it can run without macOS
+    // offering its developer tools, and through gitsafe.js (nothing the repository names is run).
+    const listed = await git(dir, ['ls-files'], { timeout: 8000 })
+    const files = listed.ok ? listed.out.split('\n').filter(Boolean) : null
     const list = files || (await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules').map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
     const readme = await Promise.any(['README.md', 'readme.md', 'README', 'README.txt'].map((f) => fsp.readFile(path.join(dir, f), 'utf8'))).catch(() => '')
     const name = path.basename(dir)

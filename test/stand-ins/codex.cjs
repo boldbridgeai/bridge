@@ -42,6 +42,18 @@
 //                               events as JSON lines (a reply, a turn's usage: 5 in, 7 out) and the
 //                               reply written to <file>; its folder and arguments noted in
 //                               ~/codex-exec.log ({ cwd, args, out })
+//   its model, level and speed: what it's started with (--model, -c model_reasoning_effort="…"; else
+//                               gpt-6.3-astra at low, its catalog's default), in each turn's context
+//                               (model, effort) and in its footer, its status line as Codex 0.178
+//                               draws it by default ("GPT-6.3-Astra low · Context 0% used · ~/shop",
+//                               dim). /model <model> --reasoning=<level> --speed=<standard|fast>
+//                               changes them for this session, as Codex does (codex-rs/tui/src/
+//                               chatwidget/model_command.rs): "Model changed to gpt-6.2-sol xhigh fast
+//                               for this session only", and a thread_settings_applied event in its
+//                               log; a model or level it hasn't, its error ("■ Reasoning level 'ultra'
+//                               is unavailable for gpt-6-luna. Available: low, …"); /model alone, its
+//                               own list ("Select Model and Effort"), which Esc closes. Each /model
+//                               it takes goes in ~/codex-models.log ({ session, text })
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -66,7 +78,7 @@ function begin() {
   rollout = path.join(day, `rollout-${began.getFullYear()}-${two(began.getMonth() + 1)}-${two(began.getDate())}T${two(began.getHours())}-${two(began.getMinutes())}-${two(began.getSeconds())}-${id}.jsonl`)
   entry('session_meta', { session_id: id, id, timestamp: began.toISOString(), cwd, originator: 'codex-tui', cli_version: '0.174.0', source: 'cli', thread_source: 'user', model_provider: 'openai',
     base_instructions: { text: `You are Codex, a coding agent. ${'Keep to the task, say what you changed, and check your work. '.repeat(220)}` }, history_mode: 'paginated' })
-  entry('turn_context', { cwd, model: 'gpt-5.5-codex', approval_policy: 'on-request' })
+  entry('turn_context', { cwd, model: cur.model, effort: cur.effort, summary: 'none', approval_policy: 'on-request' })
   // (Its context, put in as your words: your AGENTS.md and where it works.)
   entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `# AGENTS.md instructions for ${cwd}\n\n<INSTRUCTIONS>\nBe brief.\n</INSTRUCTIONS>` }] })
   entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `<environment_context>\n  <cwd>${cwd}</cwd>\n</environment_context>` }] })
@@ -79,6 +91,7 @@ const logged = (role, text) => {
   if (flagged('codex-old-format')) return entry('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
   const item = { id: require('node:crypto').randomUUID() }
   if (role === 'user') {
+    if (ordinal > 6) entry('turn_context', { cwd: here, model: cur.model, effort: cur.effort, summary: 'none', approval_policy: 'on-request' })
     entry('event_msg', { type: 'task_started', turn_id: item.id })
     entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
     entry('event_msg', { type: 'item_completed', thread_id: session, turn_id: item.id, item: { type: 'UserMessage', id: item.id, content: [{ type: 'text', text, text_elements: [] }] } })
@@ -90,6 +103,12 @@ const logged = (role, text) => {
 }
 let session = null
 let here = process.cwd() // the folder it works in
+// Its model, level and speed (the models it knows, with their levels: its catalog's, 0.178).
+const LEVELS = { 'gpt-6.3-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], 'gpt-6.2-sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'gpt-6.1-terra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'gpt-6-luna': ['low', 'medium', 'high', 'xhigh', 'max'], 'gpt-5.5': ['low', 'medium', 'high', 'xhigh'] }
+const DISPLAY = { 'gpt-6.3-astra': 'GPT-6.3-Astra', 'gpt-6.2-sol': 'GPT-6.2-Sol', 'gpt-6.1-terra': 'GPT-6.1 Terra', 'gpt-6-luna': 'GPT-6-Luna', 'gpt-5.5': 'GPT-5.5' }
+const argOf = (...names) => { for (const n of names) { const i = args.indexOf(n); if (i >= 0) return args[i + 1] } return null }
+const cfgEffort = args.map((a, i) => (args[i - 1] === '-c' ? /^model_reasoning_effort="?([a-z]+)"?$/.exec(a)?.[1] : null)).find(Boolean)
+const cur = { model: argOf('--model', '-m') || 'gpt-6.3-astra', effort: cfgEffort || 'low', speed: 'standard' }
 const auth = path.join(home, 'auth.json')
 const CODE = 'ABCD-12345'
 const DEVICE = 'https://auth.openai.com/codex/device'
@@ -260,7 +279,11 @@ function composer() {
     const lines = [...(mine.length ? [] : [`• ${said}`, '']), ...mine.slice(-3).flatMap((m) => [`\x1b[1;2m›\x1b[0m ${m.text.split('\n')[0]}`, '', ...(m.said ? [`• ${m.said}`, ''] : [])]),
       working ? `• Working (${Math.round((Date.now() - working) / 1000)}s • esc to interrupt)` : '', '', '',
       box ? `\x1b[1m›\x1b[0m ${shown[0].replace(/\[Pasted Content \d+ chars\]/g, (x) => `\x1b[36m${x}\x1b[0m`)}` : '\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m',
-      ...shown.slice(1).map((l) => `  ${l}`), '', `\x1b[2m  ? for shortcuts${' '.repeat(40)}100% context left\x1b[0m`]
+      ...shown.slice(1).map((l) => `  ${l}`), '', `\x1b[2m  ? for shortcuts${' '.repeat(40)}100% context left\x1b[0m`,
+      `\x1b[2m  ${DISPLAY[cur.model] || cur.model} ${cur.effort}${cur.speed === 'fast' ? ' fast' : ''} · Context 0% used · ${here.replace(os.homedir(), '~')}\x1b[0m`]
+    // Its notes since the last message, over its box; its own list over everything.
+    if (notes.length) lines.splice(lines.length - 6 - (shown.length - 1), 0, ...notes.slice(-3), '')
+    if (list) lines.splice(0, lines.length, '  Select Model and Effort', '  Access legacy models by running codex -m <model_name> or in your config.toml', '', ...Object.keys(LEVELS).map((m, i) => `${i ? '  ' : '› '}${i + 1}. ${m}`), '', '\x1b[2m  Press enter to select reasoning effort, or esc to dismiss\x1b[0m')
     process.stdout.write(`\x1b[2J\x1b[H${'\r\n'.repeat(Math.max(0, (process.stdout.rows || 24) - lines.length - 1))}${lines.join('\r\n')}`)
   }
   const flush = () => { if (pending) { box += pending; pending = '' } }
@@ -270,6 +293,7 @@ function composer() {
     box = ''
     pastes.clear()
     if (!text) return
+    if (/^\/model(\s|$)/.test(text)) return modelCommand(text.slice(6).trim())
     // /new: a new conversation in this terminal (its slash command New), its log made with its first
     // message as any new one's is; the one before stays as it was.
     if (text === '/new') {
@@ -288,6 +312,27 @@ function composer() {
     working = Date.now()
     clearTimeout(turn)
     turn = setTimeout(() => { working = 0; said = `Done: ${text.split('\n')[0]}`; m.said = said; logged('assistant', said); draw() }, workFor(text))
+  }
+  // /model with what it names: for this session, as Codex 0.178 takes it; alone, its own list.
+  let notes = [] // its "• Model changed to …" and "■ …" lines, latest last
+  let list = false
+  const modelCommand = (rest) => {
+    fs.appendFileSync(path.join(os.homedir(), 'codex-models.log'), JSON.stringify({ session, text: `/model ${rest}`.trim() }) + '\n')
+    if (!rest) { list = true; return }
+    const words = rest.split(/\s+/)
+    const named = words.filter((w) => !w.startsWith('--'))
+    const val = (k) => words.map((w) => (w.startsWith(`${k}=`) ? w.slice(k.length + 1) : null)).find(Boolean)
+    const fail = (why) => { notes.push(`■ ${why}`) }
+    if (named.length > 1) return fail(`Unexpected argument '${named[1]}'. Use '--reasoning=<level>' or '--speed=<tier>'.`)
+    const model = named[0] || cur.model
+    if (!LEVELS[model]) return fail(`Model '${model}' is unavailable. Use /model to see available models.`)
+    const effort = val('--reasoning') || (named[0] ? LEVELS[model][0] : cur.effort)
+    if (!LEVELS[model].includes(effort)) return fail(`Reasoning level '${effort}' is unavailable for ${model}. Available: ${LEVELS[model].join(', ')}.`)
+    const speed = val('--speed')
+    if (speed && !['standard', 'fast', 'priority'].includes(speed)) return fail(`Speed '${speed}' is unavailable for ${model}. Available: standard, priority.`)
+    Object.assign(cur, { model, effort, ...(speed ? { speed: speed === 'standard' ? 'standard' : 'fast' } : {}) })
+    notes.push(`• Model changed to ${model} ${effort}${speed ? ` ${speed === 'standard' ? 'standard' : 'fast'}` : ''} for this session only`)
+    if (rollout) entry('event_msg', { type: 'thread_settings_applied', thread_id: session, thread_settings: { model, model_provider_id: 'openai', service_tier: cur.speed === 'fast' ? 'priority' : null, reasoning_effort: effort, reasoning_summary: 'none' } })
   }
   // "busy <s>" works <s> seconds (agent-parity: a message sent meanwhile); anything else 1.5.
   const workFor = (text) => { const b = /^busy (\d+(?:\.\d+)?)/.exec(text.trim()); return b ? Number(b[1]) * 1000 : 1500 }
@@ -312,7 +357,7 @@ function composer() {
     if (k === '\n') box += '\n'
     else if (k === '\x7f' || k === '\b') { const el = [...pastes.keys()].find((p) => box.endsWith(p)); if (el) { box = box.slice(0, -el.length); pastes.delete(el) } else box = Array.from(box).slice(0, -1).join('') }
     else if (k === '\x03') { if (working) stop(); else { box = ''; pastes.clear() } }
-    else if (k === '\x1b') stop()
+    else if (k === '\x1b') { if (list) list = false; else stop() }
   }
   const take = (chunk, now) => {
     let s = chunk
@@ -349,7 +394,7 @@ function composer() {
   // A run of keys goes in once 8 ms pass without one; and the working line counts on.
   setInterval(() => { if (pending && Date.now() - lastKey > 8) { flush(); draw() } }, 4)
   setInterval(() => { if (working) draw() }, 1000)
-  const opening = args.filter((a, i) => !a.startsWith('-') && !['--model', '-m', '--sandbox', '--ask-for-approval', '-C', '--cd'].includes(args[i - 1]) && a !== 'resume' && args[i - 1] !== 'resume').pop()
+  const opening = args.filter((a, i) => !a.startsWith('-') && !['--model', '-m', '--sandbox', '--ask-for-approval', '-C', '--cd', '-c'].includes(args[i - 1]) && a !== 'resume' && args[i - 1] !== 'resume').pop()
   if (opening) { const m = { text: opening }; mine.push(m); got(opening); working = Date.now(); turn = setTimeout(() => { working = 0; said = `Done: ${opening.split('\n')[0]}`; m.said = said; logged('assistant', said); draw() }, 1500) }
   draw()
 }

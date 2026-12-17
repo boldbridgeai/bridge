@@ -184,6 +184,15 @@ export const keysUnreadable = () => appKeys().unreadable
 export const startOverOffered = () => appKeys().startOver
 // A list older than the app last heard (above): { at, was, is, ask }, until you confirm it's you.
 export const olderNote = () => one(async () => (await readStore()).older || null)
+// A count another part of Bridge AI keeps here, with the list's own version the app hears of, so a
+// sealed file of its own taken away is noticed (Computer Use's App Limits: applimits.js).
+export const noteOf = (k) => one(async () => (await readStore()).notes?.[k] ?? null)
+export const setNote = (k, v) => one(async () => {
+  const s = await readStore()
+  if ((s.notes?.[k] ?? null) === v) return
+  s.notes = { ...(s.notes || {}), [k]: v }
+  await writeStore(s)
+})
 async function writeStore(s) {
   for (const k of KINDS) if (!s.list.some((x) => x.id === s.defaults[k] && x.kind === k)) s.defaults[k] = s.list.find((x) => x.kind === k)?.id || null
   s.v = (s.v || 0) + 1 // each change a version higher

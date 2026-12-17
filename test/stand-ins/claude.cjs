@@ -98,6 +98,13 @@
 //                                           as Claude Code 2.1.311 does it (signIn below)
 //   claude, with ~/claude-first-run.json there  a new Claude Code at its sign-in (firstRunSignIn)
 //   --model <m>, --effort <level>, --permission-mode <mode>  taken, as Claude Code takes them
+//   /model <name>, /effort <level> typed to a "busy" one: logged as Claude Code logs a command and
+//                                           what it said ("Set model to Sonnet 5.5 and saved as your
+//                                           default for new sessions", "Set effort level to high
+//                                           (saved as your default for new sessions)"; max: "(this
+//                                           session only)"), and said on its screen; typed while it
+//                                           works, taken once the turn is done, as Claude Code does.
+//                                           Each in ~/claude-commands.log ({ session, text })
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -472,6 +479,19 @@ function busy() {
   }, 1000)
 
   const joined = () => { const t = queued.join('\n'); queued = []; return t }
+  // /model and /effort: a command entry and what it says, in its log as Claude Code writes them.
+  let held = [] // typed while it works: taken when the turn is done
+  const NAMES = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2', default: 'Default (Opus 5.5)' }
+  const local = (text) => {
+    fs.appendFileSync(path.join(os.homedir(), 'claude-commands.log'), JSON.stringify({ session: id, text }) + '\n')
+    const [, name, arg = ''] = /^\/(model|effort)\s*(.*)$/.exec(text)
+    w({ type: 'user', message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>${arg.trim()}</command-args>` } })
+    const a = arg.trim().toLowerCase()
+    said = name === 'model' ? `Set model to ${NAMES[a] || arg.trim()} and saved as your default for new sessions`
+      : a === 'max' ? 'Set effort level to max (this session only): Maximum capability with deepest reasoning.'
+      : `Set effort level to ${a} (saved as your default for new sessions)`
+    w({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${said}</local-command-stdout>` } })
+  }
   const begin = (text, how) => {
     got(text, how)
     w({ type: 'user', message: { role: 'user', content: text } })
@@ -495,6 +515,7 @@ function busy() {
       said = `Done with turn ${n}.`
       w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } })
       working = false
+      for (const c of held.splice(0)) local(c)
       // What's left goes in as one message.
       if (queued.length) { w({ type: 'queue-operation', operation: 'dequeue' }, true); begin(joined(), 'turn') }
       draw()
@@ -530,6 +551,7 @@ function busy() {
       said = 'Cleared.'
       return
     }
+    if (/^\/(model|effort)\s+\S/.test(text)) { if (working) held.push(text); else local(text); return }
     if (working) { queued.push(text); w({ type: 'queue-operation', operation: 'enqueue', content: text }, true) } else begin(text, 'turn')
   }
 

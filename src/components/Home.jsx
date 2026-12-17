@@ -29,6 +29,10 @@ const ACCESS = [
   { id: 'edits', label: tx('Edit freely'), icon: 'edit', note: tx('Changes files without asking; asks before commands.') },
   { id: 'full', label: tx('Full access'), icon: 'unlock', note: tx('Changes files and runs commands without asking.') },
 ]
+// Where an agent's Edit freely allows more than that (server: agents.js agyAccess): Antigravity
+// CLI runs commands in its sandbox without asking.
+const NOTES = { agy: { edits: tx('Changes files, and runs commands in its sandbox without asking: this project, temporary files, build caches and the sites you allow. Asks before anything else.') } }
+const noteOf = (a, kind) => NOTES[kind]?.[a.id] || a.note
 const ANY = { kind: 'chat', label: tx('Any model'), access: true }
 
 // A small menu under a chip: Escape or a click outside closes it.
@@ -188,12 +192,12 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     try {
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
-          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}),
+          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort, kind, cliModel || null) } : {}),
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
           ...(canSubagents && subWorkers.length ? { subagentModels: subWorkers } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort) } : {}) } })
+        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort, kind, cliModel || null) } : {}) } })
       setText('')
       setEffort(null)
       onLaunched?.(out)
@@ -306,13 +310,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             )}
             {project && (
               <span className="home-chip-wrap">
-                <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(access.note) : t('{agent} asks before it acts', { agent: agent.label })}>
+                <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(noteOf(access, agent.kind)) : t('{agent} asks before it acts', { agent: agent.label })}>
                   <Icon name={access.icon} size={13} /><span>{t(access.label)}</span>{agent.access && <Icon name="down" size={11} />}
                 </button>
                 <Pop open={open === 'access'} onClose={() => setOpen(null)} portal={tile}>
                   {ACCESS.map((a) => (
                     <button type="button" key={a.id} role="menuitemradio" aria-checked={access.id === a.id} className={access.id === a.id ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, access: a.id })); setOpen(null) }}>
-                      <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(a.note)}</small></span>
+                      <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(noteOf(a, agent.kind))}</small></span>
                     </button>
                   ))}
                 </Pop>
@@ -326,7 +330,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
                 <Icon name="folder" size={13} /><span>{t('Add folder')}</span>
               </button>
             )}
-            {effortOn && <EffortChip kind={kind} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
+            {effortOn && <EffortChip kind={kind} model={cliModel || null} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
             {canSubagents && (
               <span className="home-chip-wrap home-chip-subagents">
                 <button type="button" className={`home-chip${subWorkers.length ? ' on' : ''}`} onClick={() => setOpen(open === 'subagents' ? null : 'subagents')} aria-haspopup="menu" aria-expanded={open === 'subagents'}

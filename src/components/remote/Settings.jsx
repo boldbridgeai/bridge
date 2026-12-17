@@ -22,7 +22,7 @@ import { SwitchCard, useFeatureSwitch } from '../settings/Beta.jsx'
 import { Needs, More as MoreLine } from '../settings/Advanced.jsx'
 import { where } from '../settings/search.js'
 import { ACCESS } from '../../../shared/remote.js'
-import { useRemote, remoteDo } from './remote.js'
+import { useRemote, remoteDo, openComputerUse } from './remote.js'
 import { Sessions, whoOf } from './Here.jsx'
 import ControlQuestion from './ControlQuestion.jsx'
 
@@ -330,8 +330,8 @@ function WhichDevices({ c }) {
 
 // The Remote Access tab: Remote Screen and Preview's switch (remoteScreen.on: off until you turn it
 // on, and turned on and off at this computer only, as it lets your other devices see this screen),
-// and with it on, this screen, the password and control, and the record; Which Devices May Connect
-// either way.
+// Computer Use (its box, which lists what it still needs), and with it on, this screen, the password
+// and control, and the record; Which Devices May Connect either way.
 export function useRemoteSwitch() {
   return useFeatureSwitch('remote-screen', (on) => ({ remoteScreen: { on } }))
 }
@@ -345,6 +345,13 @@ export function RemoteAccess() {
         hint={t("See your other computers' screens, and control them once each one allows it, from a computer or your phone, peer-to-peer where the network allows and through your relay where it doesn't, end-to-end encrypted either way. An agent's Preview on another computer shows its app here too. Turn it on on each computer you want to see, at that computer. A computer being seen says so, with Stop, and keeps a record.")}
         on={sw.on} set={sw.set} known={sw.known} err={sw.err} disabled={!c.here ? t('Turned on and off at the computer itself.') : null} />
       {!sw.on && <StaysOut />}
+      <section className="st-sec" data-setting="computer-use">
+        <h4>{t('Computer Use')}</h4>
+        <p className="muted small">{t('A model of yours uses this computer\'s screen for a task you give it: it looks, clicks and types, and shows each step. An agent gets it with @screen in its message.')}</p>
+        <div className="st-row">
+          <button type="button" className="btn small" onClick={() => openComputerUse(data?.name)}><Icon name="pointer" size={12} /> {t('Open Computer Use')}</button>
+        </div>
+      </section>
       {c.on && data?.controlQuestion && <ControlQuestion open name={data.name} done={() => c.refresh()} />}
       {c.on && <RemoteSettings c={c} />}
       {!data && c.error && <p className="error-text small">{c.error.message === 'update' ? t('Bridge AI here is too old for this. Update it.') : c.error.message}</p>}

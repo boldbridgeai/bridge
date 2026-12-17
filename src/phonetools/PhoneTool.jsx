@@ -9,6 +9,8 @@ import { download } from '../download.js'
 import * as kit from '../textkit.js'
 import { hand, inApp } from './native.js'
 import { PHONE_GROUPS, deviceName } from './catalog.js'
+import { putWork, dropWork, keepsGoing } from '../components/tools/toolsapi.js'
+import { MinimizeButton, MinimizeAct } from '../components/tools/JobTray.jsx'
 import '../components/tools/tools.css'
 import './phonetools.css'
 
@@ -18,6 +20,11 @@ import './phonetools.css'
 // tool (Format JSON, Password Generator, Calculate and Convert…) is worked out as you type
 // (Instant.jsx), and a file for it is read here too. Nothing is sent anywhere, and nothing it made is
 // kept once the form closes.
+// While it runs, Minimize (beside Close, and beside Stop; Close does it too, said the first time):
+// the form goes and the rest of Bridge AI is yours while it keeps going in this page, its card in the
+// tray (mini: PhoneHost.jsx keeps it, out of sight) until it's opened again or, once it's done,
+// closed. It's this page's work: on an iPhone it waits while Bridge AI is in the background (iOS
+// stops a page's work there), and carries on as you come back.
 
 const pretty = (n) => (n == null ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`)
 const keyOf = (f) => `${f.name}:${f.size}:${f.lastModified || 0}`
@@ -50,7 +57,7 @@ function problem(tool, files, v) {
   return null
 }
 
-export default function PhoneTool({ tool, caps = {}, files: given = [], onClose }) {
+export default function PhoneTool({ tool, caps = {}, files: given = [], mini = false, onMinimize = null, onOpen = null, onState = null, onClose }) {
   const [files, setFiles] = useState(() => given.map((f) => ({ f, key: keyOf(f) })))
   const [v, setV] = useState(() => defaults(tool))
   const [typed, setTyped] = useState(() => starts(tool))
@@ -60,10 +67,15 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
   const [err, setErr] = useState(null)
   const [read, setRead] = useState(null) // a local tool's file, read here: { job } for Found
   const stop = useRef(null)
+  const halted = useRef(false) // its last run was stopped
   const pickRef = useRef(null)
   const live = useRef(true)
   useEffect(() => () => { live.current = false; stop.current?.abort() }, [])
-  useEscape(onClose)
+  const running = state === 'running'
+  // Closed while it runs: minimized, said the first time.
+  const close = () => { if (running && onMinimize) { onMinimize(); keepsGoing(t(tool.name)); return } onClose() }
+  useEscape(() => { if (!mini) close() })
+  useEffect(() => { onState?.(state) }, [state]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = files.map((x) => x.f)
   const wrong = problem(tool, list, v)
   const local = !!tool.local
@@ -86,6 +98,7 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
       const r = await runOnPhone(tool.id, { files: list, opts: v, step: (done, total) => live.current && setStep({ done, total }), stop: ctl.signal })
       if (!live.current) return
       if (r.cancelled) { setState('form'); return }
+      halted.current = ctl.signal.aborted
       if (ctl.signal.aborted) { setErr({ why: t('Stopped. What was done so far is below.') }) }
       setRes(r); setState('done')
     } catch (e) {
@@ -124,12 +137,33 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
       <span className="tl-head-ico" data-c={tool.color || PHONE_GROUPS.find((g) => g.id === tool.group)?.color || groupColor(tool.group)}><Icon name={tool.icon} size={16} /></span>
       <h3>{t(tool.name)}</h3>
       <span className="tl-head-group muted small">{groupLabel(tool.group)}</span>
-      <button type="button" className="win-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
+      {running && onMinimize && <MinimizeButton onClick={onMinimize} />}
+      <button type="button" className="win-btn" onClick={close} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={14} /></button>
     </header>
   )
 
+  // Minimized: its card in the tray, as it goes, then what it made or why not. (Nothing to show, a
+  // scan put away: gone.)
+  const color = tool.color || PHONE_GROUPS.find((g) => g.id === tool.group)?.color || groupColor(tool.group)
+  const key = useRef(`phone-${tool.id}-${Math.random().toString(36).slice(2, 8)}`)
+  useEffect(() => {
+    if (!mini) { dropWork(key.current); return }
+    if (state === 'form' && !err) { onClose(); return }
+    const outs = res?.outputs?.map((o) => ({ name: o.name, size: o.blob.size })) || []
+    putWork(key.current, {
+      name: t(tool.name), icon: tool.icon, color, phone: true,
+      state: running ? 'running' : state === 'done' ? (halted.current && !outs.length ? 'stopped' : 'done') : 'failed',
+      line: running ? (step?.total > 1 ? t('{done} of {n}…', { done: step.done, n: step.total }) : null) : state === 'done' ? (err?.why || (outs.length ? null : res?.notes?.[0] || String(res?.text || '').split('\n')[0] || t('Done.'))) : null,
+      frac: running && step?.total > 1 ? step.done / step.total : null,
+      why: state === 'form' ? err?.why : null, fix: state === 'form' ? err?.fix : null, outs,
+      open: onOpen, stop: tool.files !== 'none' ? () => stop.current?.abort() : null, close: onClose,
+    })
+  }) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => dropWork(key.current), [])
+  if (mini) return null
+
   return createPortal(
-    <div className="modal-backdrop tl-backdrop pt-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="modal-backdrop tl-backdrop pt-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="modal tl-dialog pt-dialog" role="dialog" aria-label={t(tool.name)} data-tool={tool.id} data-where="phone" data-state={state}>
         {header}
         <p className="tl-about muted">{t(tool.about)}</p>
@@ -186,13 +220,17 @@ export default function PhoneTool({ tool, caps = {}, files: given = [], onClose 
                 <span className={`tl-bar${step?.total > 1 ? '' : ' busy'}`}><i style={step?.total > 1 ? { width: `${Math.round((step.done / step.total) * 100)}%` } : undefined} /></span>
                 <div className="tl-job-line">
                   <span className="muted small">{step?.total > 1 ? t('{done} of {n}…', { done: step.done, n: step.total }) : tool.id === 'scan' ? t('Scanning…') : t('Working on it…')}</span>
-                  {tool.files !== 'none' && <button type="button" className="btn small" onClick={() => stop.current?.abort()}>{t('Stop')}</button>}
+                  <span className="tl-job-acts">
+                    {onMinimize && <MinimizeAct onClick={onMinimize} />}
+                    {tool.files !== 'none' && <button type="button" className="btn small" onClick={() => stop.current?.abort()}>{t('Stop')}</button>}
+                  </span>
                 </div>
               </div>
             )}
             <footer className="modal-foot">
               <span className="muted small tl-where">{t('On {device}: nothing is sent anywhere.', { device })}</span>
-              <button type="button" className="btn small" onClick={onClose}>{t('Cancel')}</button>
+              {/* (Not while it runs: Stop stops it, Minimize puts it aside; Cancel would stop it unsaid.) */}
+              {!running && <button type="button" className="btn small" onClick={onClose}>{t('Cancel')}</button>}
               <button type="button" className="btn small primary" disabled={!!wrong || state === 'running'} title={wrong || undefined} onClick={run}>{state === 'running' ? t('Working…') : t(tool.name)}</button>
             </footer>
           </>

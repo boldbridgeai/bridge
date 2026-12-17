@@ -1,6 +1,8 @@
-// @screen (part of Remote Screen and Preview, off until turned on at the computer; server/screenuse.js): an agent given
-// the screen of the computer it runs on, for the task in the message that gives it.
-//   useScreenRow, screenItem, fixScreen  the message box's @ menu: the Screen row, where it can work
+// @screen, how an agent gets Computer Use (server/screenuse.js): an agent given the screen of the
+// computer it runs on, for the task in the message that gives it. From that computer's own window it
+// needs only Computer Use's setup there (ComputerUseSetup.jsx); from a phone or another computer, Remote
+// Screen and Preview on there too, control from your devices and its Remote Access Password.
+//   useScreenRow, screenItem, fixScreen  the message box's @ menu: the Computer Use row, where it can work
 //                 on that computer, saying what's needed first and doing that with one click
 //   useScreenGate  before a message with @screen goes from a phone or another computer: that
 //                 computer's Remote Access Password, asked here, and someone there to allow it when
@@ -33,9 +35,10 @@ export function useScreenRow(pane, open) {
   const done = asked?.pane === pane ? asked : null
   return { st: open && done ? st : null, asked: open ? done : null, refresh: () => setN((x) => x + 1) }
 }
-const FIXES = { 'turn-on': tx('Turn On'), accessibility: tx('Allow'), screen: tx('Allow'), restart: tx('Start Again') }
-// The row: picked when it's ready, @screen goes in; else what one click does (its badge), or what's
-// needed where it's done (picked, it's said in full).
+const FIXES = { 'turn-on': tx('Turn On'), accessibility: tx('Set Up'), screen: tx('Set Up'), restart: tx('Start Again') }
+// The row, Computer Use: picked when it's ready, @screen goes in (its badge, so it's plain that's how
+// an agent gets it); else what one click does (its badge), or what's needed where it's done (picked,
+// it's said in full).
 export function screenItem(st) {
   if (!st?.show) return null
   const name = plainName(st.computer, 60)
@@ -44,10 +47,11 @@ export function screenItem(st) {
   const asks = st.asks?.password ? (st.asks.here ? t('{name} asks for its password, then someone there to allow it', { name }) : t('{name} asks for its password', { name })) : st.asks?.here ? t('someone at {name} allows it', { name }) : null
   const why = st.need?.why || ''
   return {
-    key: 'screen', kind: 'screen', icon: 'screen', label: t('Screen'),
+    key: 'screen', kind: 'screen', icon: 'pointer', label: t('Computer Use'),
     description: ready ? (asks ? `${what} · ${asks}` : what) : why,
     title: ready ? what : why,
-    badge: ready ? null : FIXES[st.need?.fix] ? t(FIXES[st.need.fix]) : t('Needs setup'),
+    badge: ready ? '@screen' : FIXES[st.need?.fix] ? t(FIXES[st.need.fix]) : t('Needs setup'),
+    token: ready,
     screen: st,
   }
 }
@@ -57,7 +61,7 @@ export function screenItem(st) {
 // computer not answering), why. Picked, that's said under the box and nothing goes in.
 export function screenAside(row) {
   const st = row?.st
-  const base = { key: 'screen', kind: 'screen', icon: 'screen', label: t('Screen') }
+  const base = { key: 'screen', kind: 'screen', icon: 'pointer', label: t('Computer Use') }
   if (!row?.asked) return { ...base, description: t('Checking whether this agent can use the screen…'), badge: null, aside: 'checking' }
   const why = st?.why || (row.asked.failed ? t('Couldn\'t ask this agent\'s computer about its screen: {error}', { error: row.asked.failed }) : t('This agent can\'t be given the screen here.'))
   return { ...base, description: why, title: why, badge: t('Not available'), aside: 'off', screen: st }
@@ -69,12 +73,18 @@ export async function fixScreen(st, pane, { note, restarted }) {
   const fix = st?.need?.fix
   try {
     if (fix === 'turn-on') { await api('/settings', { method: 'PATCH', body: { remoteScreen: { on: true } } }); settingsChanged(); note(t('Remote Screen and Preview is on.')); return true }
+    // From the @ menu in this computer's own window: Computer Use's setup, the one place for all of it.
+    if ((fix === 'accessibility' || fix === 'screen') && pane && window.bridgeApp?.desktop) {
+      window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { setup: true } }))
+      note(t('Computer Use\'s setup is open: once it\'s all ticked, pick Computer Use again.'))
+      return false
+    }
     if (fix === 'accessibility') {
       if (!window.bridgeApp?.permission?.ask) { note(st.need.why); return false }
       await window.bridgeApp.permission.ask('accessibility').catch(() => null)
       return true
     }
-    if (fix === 'screen') { const r = await api('/calls/screen', { method: 'POST' }); note(r.allowed ? t('Screen Recording is allowed.') : t('macOS asked on this Mac: allow Bridge AI Screen there, then pick Screen again.')); return true }
+    if (fix === 'screen') { const r = await api('/calls/screen', { method: 'POST' }); note(r.allowed ? t('Screen Recording is allowed.') : t('macOS asked on this Mac: allow Bridge AI Screen there, then pick Computer Use again.')); return true }
     if (fix === 'restart') {
       if (!window.confirm(t('Start this agent again with the screen tools?\n\nIt stops and starts again in the same conversation. Anything typed in its terminal and not sent is lost.'))) return false
       note(t('Starting it again with the screen tools…'))

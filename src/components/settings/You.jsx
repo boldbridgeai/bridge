@@ -145,7 +145,7 @@ function MenuBar({ on, save }) {
 // in Finder's right-click menu, which ones, any taken out since (Add Them Again), and the last one
 // used. The Tools Key (off, or one of a few that macOS and its own apps leave free) and the Menu Bar
 // Only (no Dock icon, only while the menu bar has Bridge AI), which the app takes at once, with
-// what came of them (a key another app holds, said). What can't be turned on here says why. A
+// what came of them (a key another app holds, said). After the Computer Use Key, its App Limits. What can't be turned on here says why. A
 // computer that isn't a Mac has one line saying they're a Mac's.
 function OnThisMac() {
   const [st, setSt] = useState(null)
@@ -163,6 +163,8 @@ function OnThisMac() {
       <OpenPdfs pdf={st.pdf} onSaid={setSt} />
       {st.quick && <QuickActions quick={st.quick} onSaid={setSt} />}
       {st.app && <ToolsKey app={st.app} onSaid={setSt} />}
+      {st.app?.pilotKeys && <PilotKey app={st.app} onSaid={setSt} />}
+      <AppLimits />
       {st.app && <MenuBarOnly app={st.app} onSaid={setSt} />}
     </>
   )
@@ -221,7 +223,9 @@ function QuickActions({ quick, onSaid }) {
 
 // A key as macOS writes it: ⌃⌥T.
 const KEY_MARKS = { Control: '⌃', Alt: '⌥', Shift: '⇧', Command: '⌘' }
-const keyLabel = (k) => String(k || '').split('+').map((p) => KEY_MARKS[p] || p).join('')
+// (Its modifiers in macOS's own order, ⌃⌥⇧⌘, whichever order the key names them in.)
+const KEY_ORDER = ['Control', 'Alt', 'Shift', 'Command']
+const keyLabel = (k) => { const p = String(k || '').split('+'); return [...p.slice(0, -1).sort((a, b) => KEY_ORDER.indexOf(a) - KEY_ORDER.indexOf(b)), p[p.length - 1]].map((x) => KEY_MARKS[x] || x).join('') }
 
 function ToolsKey({ app, onSaid }) {
   const [busy, err, ask] = useAsk(onSaid)
@@ -238,6 +242,113 @@ function ToolsKey({ app, onSaid }) {
       </Line>
       {app.toolsKey && !held && <p className="st-mac-line muted small">{said?.toolsKey === app.toolsKey && said.toolsKeyOk ? t('Press {key} in any app: Bridge AI comes forward at Tools.', { key: keyLabel(app.toolsKey) }) : t("Bridge AI's app takes {key} as it opens.", { key: keyLabel(app.toolsKey) })}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.toolsKey) })}</p>}
+      {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
+    </section>
+  )
+}
+
+// The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless another is picked, or Off): from any app,
+// held, you say the task and it starts as you let go; tapped, the Computer Use box. Held by another
+// app, or the same as your dictation key or Ask From Any App's, said, to pick another.
+const CLASH = { dictation: tx('Your dictation key is {key} too: pick another for one of them.'), ask: tx("Ask From Any App's key is {key} too: pick another for one of them.") }
+function PilotKey({ app, onSaid }) {
+  const [busy, err, ask] = useAsk(onSaid)
+  const said = app.said
+  const clash = app.pilotKey && CLASH[app.pilotClash] ? app.pilotClash : null
+  const held = !clash && said && said.pilotKey === app.pilotKey && app.pilotKey && said.pilotKeyOk === false
+  return (
+    <section className="st-sec st-mac" data-setting="pilot-key">
+      <Line label={t('Computer Use Key')} hint={t('Hold it in any app and say what to do on the screen; tap it for the Computer Use box.')}>
+        <div className="seg ap-seg" role="radiogroup" aria-label={t('Computer Use Key')}>
+          {[null, ...app.pilotKeys].map((k) => (
+            <button key={k || 'off'} type="button" role="radio" aria-checked={app.pilotKey === k} className={app.pilotKey === k ? 'on' : ''} disabled={busy} onClick={() => ask('/mac/keys', { pilotKey: k })}>{k ? keyLabel(k) : t('Off')}</button>
+          ))}
+        </div>
+      </Line>
+      {app.pilotKey && !held && !clash && <p className="st-mac-line muted small">{app.stopKeyOk === false ? t('Like dictation: held, it listens until you let go, then starts. While it works, Esc twice stops it from any app (another app has ⌃⌥⌘.).') : t('Like dictation: held, it listens until you let go, then starts. While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
+      {clash && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t(CLASH[clash], { key: keyLabel(app.pilotKey) })}</p>}
+      {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.pilotKey) })}</p>}
+      {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
+    </section>
+  )
+}
+
+// Computer Use's limits by app (server/applimits.js, shared/screenpilot.js): each app with one, by
+// default or by you, from the apps installed here or that Computer Use came across, with its limit:
+// Allowed, View Only (it looks and points, never clicks or types) or Never (nothing there at all), and
+// its default (banks and password managers View Only, terminals Click Only, Finder and System Settings
+// Asks First), with Add App for the rest. Loosening one (anything looser than its limit now) is only
+// here, in Bridge AI's own window, while no agent uses the screen: those choices are greyed otherwise,
+// saying why. On your phone or another computer, read only, saying they're changed at the computer.
+const LEVEL = { allow: tx('Allowed'), warn: tx('Asks First'), click: tx('Click Only'), view: tx('View Only'), never: tx('Never') }
+const RANKS = ['allow', 'warn', 'click', 'view', 'never']
+const BY_DEFAULT = { view: tx('Passwords or money: it may look, not click or type.'), click: tx('A terminal: it clicks and scrolls only, as what\'s typed there runs.'), warn: tx('It can change files and settings: you see its first step there.') }
+const PICKS = ['allow', 'view', 'never']
+function AppLimits() {
+  const [st, setSt] = useState(null)
+  const [busy, setBusy] = useState(null)
+  const [err, setErr] = useState(null)
+  const [adding, setAdding] = useState(null) // null, or { id, level }
+  useEffect(() => { api('/screen-pilot/apps').then(setSt, (e) => setSt({ error: e.message })) }, [])
+  if (!st || (!st.error && !st.mac)) return null
+  const set = async (id, level, name = null) => {
+    setBusy(id)
+    setErr(null)
+    try { const r = await api('/screen-pilot/apps', { method: 'POST', body: { app: id, level, ...(name ? { name } : {}) } }); setSt((x) => ({ ...x, apps: r.apps, more: r.more, opened: r.opened })); return true } catch (e) { setErr(e.message); return false } finally { setBusy(null) }
+  }
+  const rank = (l) => RANKS.indexOf(l)
+  const change = !!st.can?.change
+  const loosen = !!st.can?.loosen
+  const apps = st.apps || []
+  const again = async () => { setBusy('again'); setErr(null); try { const r = await api('/screen-pilot/apps/again', { method: 'POST', body: {} }); setSt((x) => ({ ...x, ...r })) } catch (e) { setErr(e.message) } finally { setBusy(null) } }
+  const add = async () => { const a = (st.more || []).find((x) => x.id === adding?.id); if (a && await set(a.id, adding.level, a.name)) setAdding(null) }
+  return (
+    <section className="st-sec st-mac st-limits" data-setting="app-limits">
+      <Line label={t('App Limits')} hint={t('What Computer Use may do in each app.')} />
+      {st.error && <p className="st-mac-line muted small">{st.error}</p>}
+      {st.lost && (
+        <div className="st-note bad st-mac-line st-limits-lost" role="alert">
+          <Icon name="alert" size={13} />
+          <span>{change ? t('Your App Limits were taken away outside Bridge AI, so none is loosened, and Computer Use waits until you set them again here.') : t('Your App Limits were taken away outside Bridge AI. They\'re set again at {computer}, in Bridge AI\'s own window.', { computer: st.computer || t('that computer') })}</span>
+          {change && <button type="button" className="btn small" disabled={!!busy} onClick={again}>{t('Set Them Again')}</button>}
+        </div>
+      )}
+      {!st.error && (apps.length ? (
+        <ul className="st-limit-list">
+          {apps.map((a) => (
+            <li key={a.id} className="st-limit" data-app={a.id} data-level={a.level}>
+              <div className="st-limit-text">
+                <b>{a.name}</b>
+                <span className="muted small">{a.mine ? t('Set by you. By default: {level}.', { level: t(LEVEL[a.default]) }) : t(BY_DEFAULT[a.default] || LEVEL[a.default])}</span>
+              </div>
+              {change ? (
+                <select className="st-input st-limit-pick" value={a.mine || 'default'} disabled={busy === a.id} aria-label={t('{app}: what Computer Use may do there', { app: a.name })}
+                  onChange={(e) => set(a.id, e.target.value === 'default' ? null : e.target.value)}>
+                  <option value="default" disabled={!loosen && rank(a.default) < rank(a.level)}>{t('{level} (Default)', { level: t(LEVEL[a.default]) })}</option>
+                  {PICKS.filter((l) => l !== a.default).map((l) => <option key={l} value={l} disabled={!loosen && rank(l) < rank(a.level)}>{t(LEVEL[l])}</option>)}
+                </select>
+              ) : <span className="st-limit-level">{t(LEVEL[a.level])}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="st-mac-line muted small">{t('No app here has a limit yet.')}</p>)}
+      {!st.error && change && (st.more || []).length > 0 && (adding ? (
+        <div className="st-limit-add">
+          <select className="st-input" value={adding.id} onChange={(e) => setAdding({ ...adding, id: e.target.value })} aria-label={t('App')}>
+            <option value="">{t('Pick an app…')}</option>
+            {st.more.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <select className="st-input st-limit-pick" value={adding.level} onChange={(e) => setAdding({ ...adding, level: e.target.value })} aria-label={t('What Computer Use may do there')}>
+            <option value="view">{t('View Only')}</option>
+            <option value="never">{t('Never')}</option>
+          </select>
+          <button type="button" className="btn small primary" disabled={!adding.id || !!busy} onClick={add}>{t('Add')}</button>
+          <button type="button" className="btn small" onClick={() => setAdding(null)}>{t('Cancel')}</button>
+        </div>
+      ) : <div className="st-limit-acts"><button type="button" className="btn small" onClick={() => setAdding({ id: '', level: 'view' })}><Icon name="plus" size={12} /> {t('Add App')}</button></div>)}
+      {!st.error && (change
+        ? <p className="st-mac-line muted small">{loosen ? t('Loosening a limit works only here, in Bridge AI\'s own window. Tightening one works from anywhere.') : st.can?.why}</p>
+        : <p className="st-mac-line muted small">{t('Changed at {computer}, in Bridge AI\'s own window.', { computer: st.computer || t('that computer') })}</p>)}
       {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
     </section>
   )

@@ -408,7 +408,9 @@ try {
   // deleted, all from the phone; no token back, and its record naming the phone.
   await part('connections through the phone\'s link', async () => {
     const phone = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket 3', about: { name: 'Pocket 3' } })
-    await desk.api(`/relay/devices/${phone.deviceId}/keep`, {})
+    // (Desk records a phone once its first sealed message (ABOUT) is opened, a moment after the welcome
+    // linkAs returns on: kept once it's there, as mac-native does.)
+    ok(!!(await until(() => desk.api(`/relay/devices/${phone.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)), 'the phone kept at Desk once Desk has it', phone.deviceId)
     const ask = (m, u, body) => phone.request(m, `/api${u}`, body)
     let r = await ask('POST', '/connections', { platform: 'slack', name: 'tester_bot' })
     const c = r.json

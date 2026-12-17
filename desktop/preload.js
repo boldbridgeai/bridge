@@ -78,6 +78,13 @@ if (!own) {
   // (the capture page), and Accessibility asked for when control is turned on here; another
   // computer's screen in a window of its own, and that window fitted to its shape.
   remote: {
+    // The companion over the screen (?remote=companion): what an agent at it shows, each time it
+    // changes ({ list, display }). Returns the way to stop hearing it.
+    onCompanion: (fn) => {
+      const heard = (_e, m) => fn(m && typeof m === 'object' ? m : { list: [], display: null })
+      ipcRenderer.on('bridge:companion', heard)
+      return () => ipcRenderer.removeListener('bridge:companion', heard)
+    },
     sources: () => ipcRenderer.invoke('bridge:remote-sources'),
     thumbs: () => ipcRenderer.invoke('bridge:remote-thumbs'),
     controlAsk: () => ipcRenderer.invoke('bridge:remote-control-ask'),
@@ -111,13 +118,17 @@ if (!own) {
     stop: () => ipcRenderer.invoke('bridge:shot-bar', { op: 'stop' }),
   },
   // Handing over to Bridge AI Screen (a Mac: desktop/owngrants.js): what's still Bridge AI's, what a
-  // profile keeps on it, Bridge AI Screen's own state; Allow for one ('screen', 'accessibility',
+  // profile keeps on it, what's on for Bridge AI instead or for both (tied), Bridge AI Screen's own
+  // state and place (helperPath, for + in System Settings); Allow for one ('screen', 'accessibility',
   // 'listen') or each in turn ('all'); and each change, as it comes (fn(state)), with the way to stop
   // hearing it.
   ...(MAC ? {
     screenHandover: () => ipcRenderer.invoke('bridge:screen-handover'),
     screenHandoverAsk: (kind) => ipcRenderer.invoke('bridge:screen-handover-ask', String(kind)),
     screenRestart: () => ipcRenderer.invoke('bridge:screen-restart'),
+    // (Keep a permission on Bridge AI, Try Again, or Clear Bridge AI's Entry Again: only someone at
+    // this computer, main.js checks.)
+    screenTied: (kind, choice) => ipcRenderer.invoke('bridge:screen-tied', Array.isArray(kind) ? kind.slice(0, 3).map(String) : String(kind), String(choice)),
     // Diagnose Bridge AI Screen (Show Details): { at, lines }, each line in logs/desktop.log too.
     screenDiagnose: () => ipcRenderer.invoke('bridge:screen-diagnose'),
     onScreenHandover: (fn) => {
