@@ -32,6 +32,10 @@
 //   asks        screen text that means it waits on you (a permission it asks for), where its own
 //               differs from the rest and would otherwise read as working (its busy text on it too);
 //               looked for in its last 4 lines, where it asks
+//   prompt      'screen': its questions and permission prompts are read as its card reads them
+//               (questionParse.js promptUp): a menu at the foot of its screen, with no input box under
+//               it, is waiting on you, whatever else it says; and no message's Enter goes while one is
+//               up (promptsafe.js)
 //   status      'osc7501': it says itself whether it works, waits on you or is done, in OSC 7501
 //               (runtime/builtin.js), which then goes before what its screen says
 //   env         variables it's started with, besides yours (Antigravity CLI's, to say its status)
@@ -53,6 +57,8 @@
 //               the repository, nothing else: botchanges.js), with dirs the other folders it may read
 //               besides its own. Only flags
 //               from each CLI's docs; agents without it always ask, and can't answer read-only.
+//   versioned   access() is given its version too ({ version }: versionOf), for a flag only newer
+//               ones take
 //   confined    'read' keeps it to its own folder too: anything that would ask is refused instead,
 //               and reading outside its folder would ask
 //   login       arguments that sign it in, in a terminal tab Bridge AI opens (Sign in buttons);
@@ -255,6 +261,20 @@ export function parseCliModels(stdout) {
   return { models, labels }
 }
 
+// Antigravity CLI's flags for how much it may do (its entry in AGENTS says what each allows).
+// version: its own (versionOf). Its sandbox and --settings only from 1.5.29: its changelog has its
+// sandbox reading ~/.config and ~/.git-credentials before 1.5.10, accept-edits reaching .git, .env and
+// ~/.gemini before 1.5.24, and deny and ask rules got round through symlinks before 1.5.29. Not on
+// Windows, where it's started through PowerShell 5.1, which drops the quotes in --settings' JSON
+// (runtime/spawn.js): there, and before 1.5.29, as before (accept-edits alone, every command asked).
+export const AGY_SANDBOX_MIN = '1.5.29'
+export function agyAccess(lvl, { version = null } = {}) {
+  const settings = !IS_WIN && !!version && atLeast(version, AGY_SANDBOX_MIN)
+  if (lvl === 'edits') return ['--mode', 'accept-edits', ...(settings ? ['--sandbox', '--settings', JSON.stringify({ toolPermission: 'proceed-in-sandbox', artifactReviewPolicy: 'always-proceed' })] : [])]
+  if (lvl === 'full') return ['--dangerously-skip-permissions', ...(settings ? ['--settings', JSON.stringify({ artifactReviewPolicy: 'always-proceed' })] : [])]
+  return []
+}
+
 export const AGENTS = [
   {
     kind: 'claude', label: 'Claude Code', model: (m) => ['--model', m], models: CLAUDE_MODELS,
@@ -365,7 +385,31 @@ export const AGENTS = [
   // immediately)", issue 1804) until the turn ends, never stopping it: typeAhead. It takes a
   // bracketed paste as one (Bubble Tea); how long it counts keys after a paste as part of it isn't
   // said (changelog 1.1.14), so Enter waits 300 ms.
-  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /Run this command\?|↑\/↓ Navigate · tab Amend|(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: (lvl) => (lvl === 'edits' ? ['--mode', 'accept-edits'] : lvl === 'full' ? ['--dangerously-skip-permissions'] : []), login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true }, submit: { bracketed: true, enterAfter: 300 } },
+  // How much it may do without asking (antigravity.google/docs/cli/modes, /permissions, /sandbox,
+  // /settings, /reference), by its documented flags and settings only:
+  //   Edit freely: --mode accept-edits (files made or changed in its workspace without asking),
+  //     --sandbox (its commands in its terminal sandbox: writes only to the workspace, temporary
+  //     folders and build caches, no network, ~/.ssh, .env and the like out of reach) and, for that
+  //     session only (--settings, never written to its settings.json), toolPermission
+  //     proceed-in-sandbox (a command that runs inside the sandbox runs without asking; one that has
+  //     to leave it asks) and artifactReviewPolicy always-proceed (it doesn't stop for you to review
+  //     a plan it writes). So reads, edits, tests, builds and git status or diff in the project go on
+  //     by themselves, and a push, an install from the network, a change or delete outside the
+  //     project, or anything touching secrets asks. Not its Auto mode: Auto's own reviewer lets
+  //     package installs from a registry and edits in other repositories outside the project through
+  //     without asking (its changelog, 1.5.x). Your own allow, ask and deny rules still hold. Where
+  //     its sandbox isn't there (Linux without unprivileged user namespaces), proceed-in-sandbox asks
+  //     before every command, as accept-edits alone does. Only from 1.5.29, and not on Windows
+  //     (agyAccess): before that, with its version unknown, or on Windows, accept-edits alone.
+  //     What its sandbox lets a command do, as its docs say (docs/cli/sandbox): write in the
+  //     workspace, temporary folders, common build caches and the paths in your write_file allow
+  //     rules; reach the network only at the domains in your read_url allow rules. And for that
+  //     session, toolPermission is Bridge AI's, over your own (strict too).
+  //   Full access: --dangerously-skip-permissions (its denylist and your deny rules still hold), and
+  //     from 1.5.29 plans not stopped for review (that flag no longer covers them: changelog 1.3.2).
+  //   Ask first: nothing, so its own default mode, as each agent's Ask first is (Auto since 1.5.7,
+  //     where it's offered; Default elsewhere, or as your /config says).
+  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, prompt: 'screen', status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: agyAccess, versioned: true, login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true, carryOn: true }, submit: { bracketed: true, enterAfter: 300 } },
   { kind: 'grok', label: 'Grok', model: (m) => ['--model', m], models: GROK_MODELS, install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: { commands: true } },
   // Cursor Agent: Ctrl+C stops a turn (its prompt's "ctrl+c to stop"); Esc never does: stop.
   { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, stop: ['ctrl+c'], sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true } },

@@ -5,6 +5,7 @@
 // before Enter goes, and leaves once Enter has taken it. When it doesn't, that's said, never that
 // it went.
 import { adapter, caps } from './agents.js'
+import { promptUp } from '../src/components/questionParse.js'
 
 // eslint-disable-next-line no-control-regex
 const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
@@ -128,6 +129,14 @@ export class NotAtPrompt extends Error {
 export async function promptSafe(rt, paneId, text, agent) {
   let cleared = null
   let screen = null
+  // One whose questions are read from its screen (agents.js prompt: Antigravity CLI): never pasted
+  // into, nor Enter pressed on, a question or prompt that's up; held instead (typeIn looks again
+  // just before its Enter).
+  if (adapter(agent?.kind).prompt === 'screen') {
+    let s = null
+    try { s = await rt.read(paneId, 60) } catch { /* couldn't read it: sent as before */ }
+    if (s != null && promptUp(s)) throw new NotAtPrompt('a question is waiting for your answer')
+  }
   if (!agent || caps(agent.kind).inputBox) {
     try { screen = await rt.read(paneId, 30) } catch { /* couldn't read the screen: send as before */ }
   }
@@ -210,6 +219,18 @@ export async function typeIn(rt, paneId, text, agent) {
   const how = adapter(agent?.kind).submit || {}
   const read = BOX[how.box]
   const look = async () => { try { return read(await rt.read(paneId, 40)) } catch { return null } }
+  // (Its questions read from its screen: pasted, then looked at again just before Enter, which a
+  // question that came up meanwhile would take as its answer.)
+  if (!read && adapter(agent?.kind).prompt === 'screen') {
+    await rt.prompt(paneId, text, { ...how, enter: false })
+    await sleep(how.enterAfter ?? 120)
+    let s = null
+    try { s = await rt.read(paneId, 60) } catch { /* couldn't read it: as before */ }
+    if (s != null && promptUp(s)) throw new NotAtPrompt('a question came up for your answer')
+    await rt.input(paneId, [{ keys: ['enter'] }])
+    told(paneId, text, agent)
+    return { ok: true }
+  }
   if (!read || (await look()) === null) { await rt.prompt(paneId, text, how); told(paneId, text, agent); return { ok: true } }
   const name = adapter(agent.kind).label
   const at = Date.now()
