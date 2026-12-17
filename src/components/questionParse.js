@@ -109,6 +109,97 @@ function shortcutPrompt(lines) {
   return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, context, multi: false, options, other: null, chat: null }
 }
 
+// Antigravity CLI's permission prompts ("Run this command?", "Do you want to proceed?", "Accept this
+// file edit?", "Allow access to this file?", "Allow access to this URL?", "Allow read access to this
+// path?", "Grant requested permission?"): numbered answers at the foot of its screen, where its
+// input box was (antigravity.google/docs/cli/modes, /sandbox; its issues 189, 558, 1492, 1511, 2557,
+// 2573), often with "↑/↓ Navigate · tab Amend" under them. Read as:
+//   what it's about, from its own prompt only, never from the conversation over it: the command
+//     under its "Requesting permission for:", the box under its own rule ("File access", then
+//     "Write: …", "Reason: …"), the file under "Edit <file>", or a tool's name alone on its line.
+//     Its own lines start at the line's start; its replies are indented, so a reply can't pass for
+//     one. Certain only where that's found once: else, and where a menu like it has the input box
+//     under it (words on the screen, not a prompt), nothing is answered from here (terminal: Open
+//     in Terminal to answer);
+//   approve, its plain Yes (never an "always" one); deny, its plain No; no one-tap "always allow":
+//     a rule it would keep, for a prefix, an interpreter, a tool or files outside the workspace,
+//     reaches past its sandbox for the rest of the conversation or for good, so it's chosen in its
+//     terminal, where its words show;
+//   amend, where it says so: with that No highlighted, Tab, what to do instead and Enter turn it
+//     down and tell the agent so.
+const AMEND = /\btab\s+Amend\b/i
+const AGY_ASK = /^(?:Run this command|Accept this file edit|Allow creation of this file|Allow access to this (?:file|URL)|Allow read access to this path|Allow calling this tool|Grant requested permission)\?$/i
+const AGY_WORDS = /\bin this conversation\b|\(Persist to settings\.json\)|\balways allow non-workspace access\b|^Yes, run command$|^No, cancel$/i
+const ALWAYS = /\balways\b|\bpersist\b|settings\.json|non-workspace|\bgrant\b.*\bfor\b/i
+function rolesOf(options) {
+  const yes = options.find((o) => /^yes\b/i.test(o.label) && !ALWAYS.test(`${o.label} ${o.desc || ''}`))
+  const no = options.find((o) => /^no\b/i.test(o.label) && !ALWAYS.test(`${o.label} ${o.desc || ''}`))
+  return { approve: yes?.n || null, deny: no?.n || null }
+}
+const blankEnds = (ls) => { let a = 0, b = ls.length; while (a < b && !ls[a].trim()) a++; while (b > a && !ls[b - 1].trim()) b--; return ls.slice(a, b) }
+const atStart = (l) => /^\S/.test(l)
+// What its prompt is about, and whether it's certain (see above). lines: the screen's; at: its
+// question's line.
+function agyAbout(lines, at) {
+  const heads = []
+  for (let i = 0; i < at; i++) if (/^Requesting permission for:?\s*$/.test(lines[i])) heads.push(i)
+  if (heads.length) {
+    const body = blankEnds(lines.slice(heads.at(-1) + 1, at))
+    return { text: body.join('\n'), certain: heads.length === 1 && body.length > 0 }
+  }
+  for (let i = at - 1; i >= Math.max(0, at - 40); i--) {
+    // Its own box: a rule across the line, its title over it.
+    if (/^[─━]{20,}\s*$/.test(lines[i])) {
+      const body = blankEnds(lines.slice(i + 1, at)).filter((l) => !/shift\+tab to/i.test(l))
+      return { text: body.map((l) => l.trim()).join('\n'), certain: body.some((l) => /^\s*(?:Read|Write|Create|Edit|Delete|Path|URL|Tool|Server|Command):\s*\S/.test(l)) }
+    }
+  }
+  // A file edit's: "Edit src/date.js" and its changes under it.
+  const edits = []
+  for (let i = Math.max(0, at - 40); i < at; i++) if (/^(?:Edit|Create|Write|Overwrite) \S/.test(lines[i])) edits.push(i)
+  if (edits.length === 1) return { text: blankEnds(lines.slice(edits[0], at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true }
+  // A tool's name alone on its line just over the question ("tool:search_web", "github/create_issue",
+  // "search_threads (server: gmail)").
+  let k = at - 1
+  while (k >= 0 && !lines[k].trim()) k--
+  if (k >= 0 && atStart(lines[k]) && /^(?:tool:\S+|mcp\([^)\s]+\)|[\w.-]+\/[\w.-]+|[\w.-]+ \(server: [\w.-]+\))\s*$/.test(lines[k]) && (k === 0 || !lines[k - 1].trim())) return { text: lines[k].trim(), certain: true }
+  return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false }
+}
+
+// Whether a question is up at the foot of the screen (Antigravity CLI's prompts, its own questions):
+// one parsed as a card, with no input box under its answers (a box under them: words on the screen).
+export function promptUp(ansi) {
+  const q = parseScreen(ansi)
+  if (!q?.options?.length) return false
+  const lines = String(ansi || '').split('\n').map(strip)
+  let last = -1
+  for (let i = 0; i < lines.length; i++) if (OPTION.test(lines[i])) last = i
+  return last >= 0 && !lines.slice(last + 1).some((l) => RULE.test(l))
+}
+
+// Whether the foot of the screen is only an agent's idle input box: its box, its hints, and nothing
+// asking (no question, nothing to approve or reject) over them. For Antigravity CLI's "blocked:
+// Approve plan" with nothing to approve (its issue 1765: the turn over, its box back), and only that.
+export function idleFoot(ansi) {
+  const lines = String(ansi || '').split('\n').map(strip).filter((l) => l.trim()).slice(-8)
+  const foot = lines.join('\n')
+  if (parseScreen(ansi)) return false
+  if (!/\?\s*for shortcuts|^\s*>\s*$/m.test(foot)) return false
+  return !/\b(?:approve|reject|proceed|confirm|allow|deny)\b|\?\s*$/im.test(foot.replace(/\?\s*for shortcuts/gi, '').replace(/\/artifact to review/gi, ''))
+}
+
+// What a card's answer was given for, sent with it: the input route (server/index.js) and the
+// phone's inbox (server/inbox.js) type it only while the same question is up, and, for keys that
+// move its pointer, with its pointer where it was.
+export function expectOf(q, steps = []) {
+  if (!q) return null
+  const moves = steps.some((st) => (st.keys || []).some((k) => k === 'up' || k === 'down'))
+  return { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), ...(q.arrows ? { at: q.at } : {}), ...(moves && !q.arrows ? { sel: q.options.findIndex((o) => o.selected) } : {}) }
+}
+export const sameQuestion = (q, want) => !!q && !!want && JSON.stringify([q.title || '', q.ask || [], q.options.map((o) => o.label)]) === JSON.stringify([want.title || '', want.ask || [], want.options || []])
+  && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
+  && (want.sel === undefined || q.options.findIndex((o) => o.selected) === want.sel)
+
 export function parseScreen(ansi) {
   const raw = String(ansi || '').split('\n')
   const lines = raw.map(strip)
@@ -170,15 +261,31 @@ export function parseScreen(ansi) {
   const multi = options.some((o) => o.checked != null)
   const other = options.find((o) => /^Type something\.?$/i.test(o.label))
   const chat = options.find((o) => /^Chat about this$/i.test(o.label))
+  const amend = tabRow < 0 && !multi && lines.slice(start).some((l) => AMEND.test(l))
+  const agy = tabRow < 0 && !multi && (amend || ask.some((l) => AGY_ASK.test(l)) || options.some((o) => AGY_WORDS.test(o.label)))
+  let about = null
+  if (agy) {
+    // Its prompt takes the place of its input box: a box under the answers means this is words on
+    // the screen (a reply, a file it printed), not its prompt.
+    let last = start
+    for (let i = start; i < lines.length; i++) if (OPTION.test(lines[i])) last = i
+    if (lines.slice(last + 1).some((l) => RULE.test(l))) return null
+    let at = start - 1
+    while (at > 0 && !lines[at].trim()) at--
+    about = agyAbout(lines, at)
+  }
   return {
     kind: tabRow >= 0 ? 'question' : 'menu',
     tabs,
     title: title.slice(-3).join(' '),
     ask,
-    context: tabRow >= 0 ? null : contextOf(lines, start),
+    context: tabRow >= 0 ? null : agy ? about.text || null : contextOf(lines, start),
     multi,
-    options: options.filter((o) => o !== other && o !== chat),
+    // (Its "always" answers, and every answer where what it asks about isn't certain, in its terminal.)
+    options: options.filter((o) => o !== other && o !== chat).map((o) => (agy && (!about.certain || (/^yes\b/i.test(o.label) && ALWAYS.test(`${o.label} ${o.desc || ''}`))) ? { ...o, terminal: true } : o)),
     other,
     chat,
+    ...(agy ? { roles: about.certain ? rolesOf(options) : { approve: null, deny: null }, full: true, ...(about.certain ? {} : { terminal: true }) } : {}),
+    ...(amend && about?.certain ? { amend: true } : {}),
   }
 }
