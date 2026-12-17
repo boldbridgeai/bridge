@@ -23,7 +23,6 @@
 // reads its playbook, ledger and task list as usual, with a short handover of the recent talk.
 import os from 'node:os'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
 import { AGENTS, adapter, caps, installed, modelsFor } from './agents.js'
 import { transcript, opening, planOf } from './transcripts.js'
 import { subscriptions } from './providers.js'
@@ -33,6 +32,7 @@ import * as queue from './queue.js'
 import { question } from './notify.js'
 import { promptSafe } from './promptsafe.js'
 import { gitReady } from './gitready.js'
+import { git as gitSafe, withFiles } from './gitsafe.js'
 import { validModel, remember } from './models.js'
 
 const HOME = os.homedir()
@@ -46,24 +46,29 @@ const quote = (s) => s.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n')
 // eslint-disable-next-line no-control-regex
 const plain = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
 const nameOf = (a) => (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || '').replace(/^[^\p{L}\p{N}]+/u, '').trim()
-const git = (cwd, args) => new Promise((resolve) => {
-  execFile('git', ['-C', cwd, ...args], { timeout: 5000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, out) => resolve(err ? null : String(out)))
-})
+// git through gitsafe.js: what it keeps (git), and what reads the folder's files (status, a diff
+// with them) with Bridge AI's own copy of the repository's settings (withFiles), so nothing a
+// repository names is run for a handover.
+const git = async (cwd, args) => { const r = await gitSafe(cwd, args, { timeout: 5000 }); return r.ok ? r.out : null }
 
 // The folder's git state: branch, what's changed, and the commits made since `since` (or, on a
 // branch of its own, since its base).
-async function gitState(cwd, since) {
+export async function gitState(cwd, since) {
   if (!cwd || !(await gitReady())) return null
   if (!(await git(cwd, ['rev-parse', '--show-toplevel']))) return null
   const tree = worktrees.describe(cwd)
-  const [branch, status, stat, log] = await Promise.all([
+  const files = await withFiles(cwd, async (run) => {
+    const out = async (args) => { const r = await run(args, { timeout: 5000 }); return r.ok ? r.out : null }
+    return { ok: true, status: await out(['status', '--porcelain=v1', '--untracked-files=normal']), stat: (await out(['diff', 'HEAD', '--stat=100,70'])) ?? (await out(['diff', '--cached', '--stat=100,70'])) }
+  })
+  const [branch, log] = await Promise.all([
     git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']),
-    git(cwd, ['status', '--porcelain=v1', '--untracked-files=normal']),
-    git(cwd, ['diff', 'HEAD', '--stat=100,70']).then((s) => s ?? git(cwd, ['diff', '--cached', '--stat=100,70'])),
     tree?.base ? git(cwd, ['log', '--format=%h %s', '-n', '10', `${tree.base}..HEAD`]) : since ? git(cwd, ['log', `--since=${since}`, '--format=%h %s', '-n', '8']) : null,
   ])
   const lines = (s) => String(s || '').split('\n').filter((l) => l.trim())
-  return { branch: branch?.trim() || null, tree, status: lines(status), stat: lines(stat), log: lines(log) }
+  // (Changes it couldn't read are said as that, never as a clean folder.)
+  const unread = files.ok && files.status != null ? null : files.skipped === 'elsewhere' ? 'not read: this repository\'s git settings keep its files in another folder' : 'not read: git couldn\'t read them here'
+  return { branch: branch?.trim() || null, tree, status: lines(files.status), stat: lines(files.stat), log: lines(log), ...(unread ? { unread } : {}) }
 }
 
 // Where a path is, for someone working in `cwd`: relative inside it, else from your home folder.
@@ -151,7 +156,7 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
       const ch = []
       if (edited.size) ch.push(`Files it edited (from its tool calls): ${[...edited].slice(0, 20).map(([p, e]) => `${p} (+${e.add} -${e.del})`).join(', ')}${edited.size > 20 ? `, and ${edited.size - 20} others` : ''}.`)
       if (g) {
-        ch.push(g.status.length ? `git status --porcelain:\n${g.status.slice(0, 25).join('\n')}${g.status.length > 25 ? `\n(${g.status.length - 25} more lines)` : ''}` : 'git status: clean (nothing uncommitted).')
+        ch.push(g.unread ? `git status: ${g.unread}.` : g.status.length ? `git status --porcelain:\n${g.status.slice(0, 25).join('\n')}${g.status.length > 25 ? `\n(${g.status.length - 25} more lines)` : ''}` : 'git status: clean (nothing uncommitted).')
         if (g.stat.length) ch.push(`git diff --stat HEAD:\n${[...g.stat.slice(0, -1).slice(0, 20), ...(g.stat.length > 21 ? [`(${g.stat.length - 21} more files)`] : []), g.stat.at(-1)].join('\n')}`)
         if (g.log.length) ch.push(`${g.tree ? `Commits on ${g.tree.branch} since ${g.tree.base}` : 'Commits since this conversation began'}:\n${g.log.join('\n')}`)
       }

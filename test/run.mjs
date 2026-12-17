@@ -38,6 +38,10 @@ const SUITES = [
   { name: 'issues-api', build: null, minutes: 6, covers: [/^server\/(issues|pr|worktrees|machines|index)\.js$/, /^test\/stand-ins\/(gh|claude)\.cjs$/] },
   // Conductor's setup, as it is (server/conductor.js): its files, the OK, setup, Run and archive with
   // stand-in scripts, the variables and ports, refusals, and its worktrees as spaces; and the app's side.
+  // Bridge AI's own git never runs what a repository's settings name (server/gitsafe.js): every place
+  // it runs git by itself, with repositories whose settings name a program for each way git runs one,
+  // and the Changes tab saying what it didn't read and why.
+  { name: 'git-safe', build: 'dist', browser: true, minutes: 4, covers: [/^server\/(gitsafe|gitready|places|files|worktrees|conductor|dictation|handoff|mentions|boards|issues|pr|botchanges|botwrite)\.js$/, /^src\/components\/Files\.jsx$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'conductor', build: null, minutes: 4, covers: [/^server\/(conductor|worktrees|botenv|index)\.js$/, /^server\/runtime\/spawn\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'conductor-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/conductor\.js$/, /^src\/components\/(Conductor|Preview|Home|NewAgent|Rail|Console)\.jsx$/, /^src\/components\/conductor\.css$/, /^src\/App\.jsx$/] },
   { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },
