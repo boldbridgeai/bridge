@@ -1,4 +1,5 @@
-// Computer Use's setup, one list for the box's first run (ScreenPilot.jsx) and Settings › Permissions:
+// Computer Use's setup, its own rows in the one Permissions panel (PermissionsPanel.jsx), in the box's
+// first run (ScreenPilot.jsx):
 // everything the computer it works needs, from one source (the server's /api/screen-pilot/models
 // setup: server/remote.js agentSetup), each with one line on why, one button that does it, and a tick
 // that comes by itself (looked at again every couple of seconds while something's missing, and as you
@@ -25,11 +26,11 @@
 //     control   Let my other devices control this computer, with its Remote Access Password
 //   (Computer Use at the computer itself needs neither: those are for your other devices.)
 import { useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi } from './Icon.jsx'
 import { t, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
-import { desktopApp } from '../permissions.js'
-import { useScreenHandover, handoverOf, HandoverStates, HelperPlace } from './ScreenHandover.jsx'
+import { desktopApp, KINDS } from '../permissions.js'
+import { useScreenHandover, handoverOf } from './ScreenHandover.jsx'
 
 const PANES = { screen: tx('Screen & System Audio Recording'), access: tx('Accessibility') }
 // The desktop app's names for them (desktop/owngrants.js).
@@ -76,19 +77,17 @@ export function useHandover(on = true) {
   }
 }
 
-// items: setupItems(). here: this computer's own window (each is a click here); name: that computer's
-// name; mine: the models of yours that can see pictures; h: the desktop app's hand-over (useHandover's
-// h); inSettings: in Settings › Permissions (Add One goes to Model Providers there too; the card under
-// it says what needs you about Bridge AI Screen); onChanged(): something was done, asked again;
-// onLeave(): the box steps aside for Settings.
-export default function ComputerUseSetup({ items, here, name, mine, h = null, inSettings = false, onChanged, onLeave }) {
+// Computer Use's own rows in the Permissions panel (PermissionsPanel.jsx), in its rows' look: items,
+// setupItems(); here: this computer's own window (each is a click here); name: that computer's name;
+// mine: the models of yours that can see pictures; next: the id of the first one left (its button the
+// filled one); onHelper(pane): Bridge AI Screen's button, the panel's (the desktop app's hand-over,
+// on to the next by itself); onChanged(): something was done, asked again; onLeave(): the box steps
+// aside for Settings.
+export function CuItems({ items, here, name, mine, next, onHelper, onChanged, onLeave }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   const app = desktopApp()
   const at = name || t('that computer')
-  const left = items.filter((x) => !x.done)
-  // (Next: the first one left there's something to do about; none while Bridge AI Screen isn't answering.)
-  const next = left.find((x) => x.off !== 'down')?.id || null
   const doIt = async (id, fn) => {
     setErr(null)
     setBusy(id)
@@ -98,10 +97,11 @@ export default function ComputerUseSetup({ items, here, name, mine, h = null, in
   // the list by name), then that pane. (Not waited on: macOS's question waits on you, and the tick
   // comes by itself.)
   const allow = (id) => doIt(id, async () => {
+    const pane = id === 'access' ? 'accessibility' : 'screen'
+    if (onHelper && typeof app?.screenHandoverAsk === 'function') { onHelper(pane); return }
     if (typeof app?.screenHandoverAsk === 'function') { Promise.resolve(app.screenHandoverAsk(HANDED[id])).catch(() => {}); return }
-    const kind = id === 'access' ? 'accessibility' : 'screen'
-    const r = await app.permission.ask(kind).catch(() => null)
-    if (r !== 'opened') await app.permission.open(kind)
+    const r = await app.permission.ask(pane).catch(() => null)
+    if (r !== 'opened') await app.permission.open(pane)
   })
   const providers = () => { onLeave?.(); window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } })) }
   const seeing = mine.slice(0, 3).map((m) => m.label).join(', ') + (mine.length > 3 ? ` ${t('and {n} more', { n: mine.length - 3 })}` : '')
@@ -111,17 +111,24 @@ export default function ComputerUseSetup({ items, here, name, mine, h = null, in
     let why = null
     let act = null
     let note = null
+    let uses = null
+    let look = ['shield', 'gray']
     if (x.id === 'remote') {
+      look = ['laptop', 'green']
       label = t('Remote Screen and Preview on {name}', { name: at })
       why = t('So your other devices may use its screen at all.')
       if (!x.done) act = <span className="sp-setup-there">{t('Turned on at {name} itself, in {place}.', { name: at, place: where('remote-screen-on') })}</span>
     } else if (x.id === 'control') {
+      look = ['pointer', 'green']
       label = t('Control from your devices')
       why = t('So a task you start here may click and type there, with its Remote Access Password.')
       if (!x.done) act = <span className="sp-setup-there">{t('Turned on at {name} itself, in {place}, once it has a Remote Access Password.', { name: at, place: where('remote-control') })}</span>
     } else if (x.id === 'screen' || x.id === 'access') {
-      label = x.id === 'screen' ? t('Screen Recording for Bridge AI Screen') : t('Accessibility for Bridge AI Screen')
-      why = x.id === 'screen' ? t('So it can see your screen.') : t('So it can click and type for you. Your own mouse or keyboard pauses it.')
+      const k = KINDS[x.id === 'screen' ? 'screen' : 'accessibility']
+      look = [k.icon, k.color]
+      label = t(k.label)
+      why = t(k.why)
+      uses = k.uses.map((u) => t(u)).join(' · ')
       const pane = t('System Settings › Privacy & Security › {pane}', { pane: t(PANES[x.id]) })
       if (x.wrong) note = t("That's on for Bridge AI, the app, which your agents run as. Turn on Bridge AI Screen in the same list instead: Bridge AI turns its own off once Bridge AI Screen has it.")
       else if (x.off === 'lost') note = t('Bridge AI Screen had this and lost it. Turn Bridge AI Screen back on in the same list.')
@@ -131,42 +138,29 @@ export default function ComputerUseSetup({ items, here, name, mine, h = null, in
           : <span className="sp-setup-there">{here ? t('Turn on Bridge AI Screen in {place}.', { place: pane }) : t('Turned on at {name} itself: Bridge AI Screen, in {place}.', { name: at, place: pane })}</span>
       }
     } else {
+      look = ['sparkle', 'purple']
       label = t('A model that can see pictures')
       why = x.done ? t('Yours that can: {list}.', { list: seeing }) : t('So it can read what\'s on the screen. None of your models can yet: add one from Anthropic, OpenAI or Google, say, in {place}.', { place: where('providers') })
       if (!x.done && here) act = button(x, t('Add One'), providers)
     }
     const state = x.done ? 'done' : x.id === next ? 'next' : 'later'
     return (
-      <li key={x.id} className={`sp-setup-item s-${state}${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'} data-wrong={x.wrong ? '1' : undefined} data-off={x.off || undefined}>
-        <span className="sp-tick" role="img" aria-label={x.done ? t('Done') : t('Not yet')}>{x.done && <Icon name="check" size={11} />}</span>
+      <li key={x.id} className={`perm-item sp-setup-item s-${state}${x.done ? ' done' : ''}`} data-item={x.id} data-done={x.done ? '1' : '0'} data-wrong={x.wrong ? '1' : undefined} data-off={x.off || undefined}>
+        <Gi icon={look[0]} color={look[1]} size={13} className="perm-gi" />
         <div className="sp-setup-body">
           <span className="sp-setup-line">
             <b>{label}</b>
-            <span className="sp-setup-tag">{x.done ? t('On') : x.id === next ? t('Next') : t('Not yet')}</span>
+            <span className={`sp-setup-tag perm-tag${x.done ? ' on' : ''}`}>{x.done && <Icon name="check" size={11} />}{x.done ? t('On') : x.id === next ? t('Next') : t('Not yet')}</span>
           </span>
           {/* (Once done, only which models: the rest has nothing more to say.) */}
           {(!x.done || x.id === 'model') && <span className="sp-setup-why">{why}</span>}
+          {uses && <span className="perm-uses">{uses}</span>}
           {note && <span className="sp-setup-wrong" role="note"><Icon name="info" size={12} /> <span>{note}</span></span>}
           {act && <div className="sp-setup-act">{act}</div>}
+          {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
         </div>
       </li>
     )
   }
-  const mac = items.some((x) => x.id === 'screen' || x.id === 'access')
-  const macLeft = left.some((x) => x.id === 'screen' || x.id === 'access')
-  const ready = items.length - left.length
-  return (
-    <section className={`sp-setup${inSettings ? ' in-settings' : ''}`} aria-label={t('Set Up Computer Use')} data-left={left.length}>
-      <div className="sp-setup-top">
-        <p className="sp-setup-head">{inSettings ? t('Computer Use') : t('Set Up Computer Use')}</p>
-        <span className="sp-setup-count" aria-live="polite">{left.length ? t('{n} of {m} ready', { n: ready, m: items.length }) : t('All set')}</span>
-      </div>
-      {here && mac && macLeft && <p className="sp-setup-lead">{t('Bridge AI Screen is the helper inside Bridge AI that sees and clicks for it, so your agents never get your screen on their own. In System Settings, turn on Bridge AI Screen, not Bridge AI.')}</p>}
-      {here && mac && !inSettings && <HandoverStates h={h} compact />}
-      <ol className="sp-setup-list">{items.map(row)}</ol>
-      {here && macLeft && <div className="sp-setup-add"><HelperPlace h={h} /></div>}
-      {here && left.some((x) => x.id === 'screen') && <p className="sp-setup-hint">{t('If macOS offers Quit & Reopen, choose it: only Bridge AI Screen starts again, and this ticks by itself.')}</p>}
-      {err && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
-    </section>
-  )
+  return items.map(row)
 }

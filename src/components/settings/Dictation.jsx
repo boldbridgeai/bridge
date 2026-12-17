@@ -3,7 +3,8 @@ import { api, refetch, usePoll } from '../../api.js'
 import { ANY } from '../dictations/shared.jsx'
 import Icon from '../Icon.jsx'
 import { useSettings, SaveNote } from './General.jsx'
-import PermissionFix, { UpdateApp, OpenSettings } from '../PermissionFix.jsx'
+import { UpdateApp, OpenSettings, useRecheck } from '../PermissionFix.jsx'
+import { askPermissions } from '../../permissions.js'
 import { keyLabel, keyFromEvent } from '../../../shared/dictation/keys.js'
 import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js'
 import { TidyNeeds } from '../../dictation/Tidy.jsx'
@@ -22,9 +23,9 @@ import '../../dictation/dictation.css'
 //
 // "Where I'm typing" pastes it into the app you were in, and is offered only where this computer can
 // (shared/dictation/platform.js pasteInto). On a Mac it needs Accessibility, asked for the moment you
-// pick it (macOS's own question, then the Allow access tile beside System Settings: PermissionFix,
-// which notices when it's on and offers Reset and ask again when it doesn't take), and until it's
-// on, the dictation window shows what you said to copy, as before. A desktop app too old to say
+// pick it (the Permissions panel at dictation's rows, PermissionsPanel.jsx: macOS's own question at
+// once, then System Settings with the tile beside it; it notices when it's on and offers Reset and ask
+// again when it doesn't take), and until it's on, the dictation window shows what you said to copy, as before. A desktop app too old to say
 // any of this (before 3.7) is told to update, rather than leaving the options out unsaid.
 //
 // Live words: the words shown as you talk, where the speech model and this computer allow it
@@ -59,15 +60,16 @@ export default function Dictation() {
   const app = window.bridgeApp
   const [status, setStatus] = useState(null) // the desktop app's: { mode, key, label, background, taken, fallback, error, asks, why, paste }
   const [picking, setPicking] = useState(false)
-  const [asking, setAsking] = useState(0) // "Where I'm typing" just picked: Accessibility asked for then
-  const [askListen, setAskListen] = useState(0) // Fn or the right ⌥ just picked: Input Monitoring asked for then
-  const [askEdit, setAskEdit] = useState(0) // Edit by voice just turned on: Accessibility asked for then
   // Accessibility turned on: the desktop app's status again, so pasting is on.
   const refresh = useCallback(async () => {
     const st = await app?.dictateStatus?.().catch(() => null)
     if (st) setStatus(st)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { app?.dictateStatus?.().then(setStatus, () => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // What a choice here needs from macOS: the Permissions panel at dictation's rows (askPermissions),
+  // the one just picked asked at once (macOS's own question), and the rest of dictation's with it.
+  const reconfigure = async () => { const st = await app?.dictateConfigure?.(s?.effective?.dictation || {}).catch(() => null); if (st) setStatus(st) }
+  const setUp = (pane, now = false) => askPermissions('dictation', { needs: ['microphone', pane], ask: now ? pane : null, then: pane === 'input-monitoring' ? reconfigure : refresh })
   // Live words: whether they can work on this computer (server/livewords.js), asked again after a
   // change here (a new speech model, say).
   const [live, setLive] = useState(null) // { can, why, off }
@@ -103,11 +105,13 @@ export default function Dictation() {
   // Picked, on a Mac without Accessibility yet: the card asks, and notices by itself when it's on.
   const needsAccess = pasting && paste?.asks === 'accessibility' && !paste.allowed
   const [cleared, setCleared] = useState(null)
+  // (Waiting for Accessibility or Input Monitoring: looked at again now and then, so the note goes by itself.)
+  useRecheck(refresh, 4000, needsAccess || status?.needs === 'input-monitoring' || (d.edit === true && !!status?.edit?.can && !status?.paste?.allowed))
   if (!s) return <div className="skeleton-rows"><div /><div /></div>
 
   const pickTo = async (v) => {
     await set({ to: v })
-    if (v === 'paste' && paste?.asks === 'accessibility' && !paste.allowed) setAsking((n) => n + 1)
+    if (v === 'paste' && paste?.asks === 'accessibility' && !paste.allowed) setUp('accessibility', true)
   }
   return (
     <div className="st-sections">
@@ -138,14 +142,15 @@ export default function Dictation() {
           {mode && background && !touch && status?.lone?.keys?.length > 0 && (
             <div className="st-row dict-lone"><span>{t('Or hold one key')}</span>
               {status.lone.keys.map((k) => (
-                <button key={k} type="button" className={`btn small${d.key === k ? ' primary' : ''}`} aria-pressed={d.key === k} onClick={async () => { await set({ key: k }); if (status.lone.asks) setAskListen((n) => n + 1) }}>{keyLabel(k, plat)}</button>
+                <button key={k} type="button" className={`btn small${d.key === k ? ' primary' : ''}`} aria-pressed={d.key === k} onClick={async () => { await set({ key: k }); if (status.lone.asks) setUp('input-monitoring', true) }}>{keyLabel(k, plat)}</button>
               ))}
             </div>
           )}
           {status?.needs === 'input-monitoring' && (
-            <PermissionFix pane="input-monitoring" ask={askListen} onCheck={async () => { const st = await app?.dictateConfigure?.(d).catch(() => null); if (st) setStatus(st) }}>
+            <div className="perm-needs dict-listen-access" data-pane="input-monitoring">
               <p className="small">{t('Holding {key} in other apps needs Input Monitoring for Bridge AI Screen, so Bridge AI can hear it. Until it\'s on, {other} works there.', { key: keyLabel(d.key, plat), other: keyLabel(status.fallback || dictationKey({}), plat) })}</p>
-            </PermissionFix>
+              <button type="button" className="btn small" onClick={() => setUp('input-monitoring')}>{t('Set Up')}</button>
+            </div>
           )}
           {d.key === 'Fn' && FN_DOES[status?.fnUsage] && (
             <p className="st-note"><Icon name="info" size={13} /> {t('macOS also {does} when 🌐 is pressed. In System Settings › Keyboard, set "Press 🌐 key to" to Do Nothing.', { does: t(FN_DOES[status.fnUsage]) })} <OpenSettings pane="keyboard" className="link-btn">{t('Open Keyboard settings')}</OpenSettings></p>
@@ -163,9 +168,10 @@ export default function Dictation() {
           )}
           {needsAccess && (
             <div className="dict-paste-access">
-              <PermissionFix pane="accessibility" ask={asking} onCheck={refresh}>
+              <div className="perm-needs" data-pane="accessibility">
                 <p className="small">{t('Pasting needs Accessibility for Bridge AI Screen, so Bridge AI can press ⌘V in the app you\'re typing in. Until it\'s on, the small window shows what you said, to copy.')}</p>
-              </PermissionFix>
+                <button type="button" className="btn small" onClick={() => setUp('accessibility')}>{t('Set Up')}</button>
+              </div>
             </div>
           )}
           {/* wtype (Wayland) types it in, with no clipboard to put back. */}
@@ -196,11 +202,11 @@ export default function Dictation() {
           <Needs what={t('dictation from other apps')} on={background || !on} onTurnOn={() => set({ background: true })}>
           <div className="st-dict-opts">
             {status?.edit?.can && <>
-            <label className="st-check dict-edit" data-setting="edit-by-voice"><input type="checkbox" checked={d.edit === true} onChange={async (e) => { const on = e.target.checked; await set({ edit: on }); if (on && !status.paste?.allowed) setAskEdit((n) => n + 1) }} />
+            <label className="st-check dict-edit" data-setting="edit-by-voice"><input type="checkbox" checked={d.edit === true} onChange={async (e) => { const on = e.target.checked; await set({ edit: on }); if (on && !status.paste?.allowed) setUp('accessibility', true) }} />
               <span><b>{t('Edit by voice')}</b> <span className="muted small">{t('Select text in another app, hold {key} and say what to change.', { key: label })} <More>{t('With text selected in another app, hold {key} and say what to change ("make this shorter", "in Spanish"): the model you pick rewrites it, and it\'s put back in its place.', { key: label })}</More></span></span></label>
             {d.edit === true && <EditModel value={d.editModel || null} onPick={(m) => set({ editModel: m })} />}
             {d.edit === true && !needsAccess && status.edit.asks === 'accessibility' && !status.paste?.allowed && (
-              <PermissionFix pane="accessibility" ask={askEdit} onCheck={refresh}><p className="small">{t('Reading what you selected, and putting the new text in its place, need Accessibility for Bridge AI Screen.')}</p></PermissionFix>
+              <div className="perm-needs" data-pane="accessibility"><p className="small">{t('Reading what you selected, and putting the new text in its place, need Accessibility for Bridge AI Screen.')}</p><button type="button" className="btn small" onClick={() => setUp('accessibility')}>{t('Set Up')}</button></div>
             )}
             </>}
             <Tidy d={d} set={set} />

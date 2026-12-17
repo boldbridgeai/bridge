@@ -9,6 +9,8 @@ import { runProgress } from '../setupPlan.js'
 import { RecommendCard, useRecommended } from './Recommended.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
+import PermissionsPanel from './PermissionsPanel.jsx'
+import { desktopApp } from '../permissions.js'
 
 // First run, in three short steps: how much Bridge AI sets up by itself (just Node.js for the agents,
 // which asks for no password and nothing to allow; everything it uses, in the background while you
@@ -18,7 +20,11 @@ import { where } from './settings/search.js'
 // (any plan you sign in with, what's on this computer signed in or not, with Install and Sign in
 // right there; or an API key, or a model running on this computer: any one is enough; with
 // Recommended Settings, the model and effort that suit a signed-in Claude Code's plan), then your
-// projects (the folders your agents already worked in, the likely ones ticked). Nothing has to be
+// projects (the folders your agents already worked in, the likely ones ticked). On a Mac's desktop app,
+// before the projects, Permissions: the one Permissions panel (PermissionsPanel.jsx), every one Bridge
+// AI can use here with what it's for, nothing asked until a button is clicked, and Skip as good as
+// Continue (each is asked the first time a feature needs it anyway). The step you're on is kept a
+// while, so a restart macOS asks for comes back to it. Nothing has to be
 // done to go on, and it can be closed at any step: name, weather and your phone keep their guessed
 // defaults and live in Settings. It ends on Home, in your first project.
 const STARTERS = [
@@ -66,7 +72,10 @@ function KeyQuick() {
     </div>
   )
 }
-const STEPS = [tx('Set up'), tx('Your AI'), tx('Your projects')]
+const STEPS = { setup: tx('Set up'), ai: tx('Your AI'), perms: tx('Permissions'), projects: tx('Your projects') }
+// Where you were, kept for a while: a restart (one macOS asks for) comes back to this step.
+const STEP_KEY = 'cc-onb-step'
+const keptStep = () => { try { const k = JSON.parse(localStorage.getItem(STEP_KEY) || 'null'); return k && Date.now() - k.at < 15 * 60_000 ? k.step : 0 } catch { return 0 } }
 // The recommended one asks for no password and nothing to allow: the rest waits until it's used.
 const LEVELS = [
   ['basic', tx('Just what agents need (recommended)'), tx('Node.js, so any agent installs in one click. No password, nothing to allow. Meeting notes, voice notes and the calendar set themselves up the first time you use them.')],
@@ -117,7 +126,12 @@ const ago = (t) => {
 export default function Onboarding({ onDone }) {
   const [d, setD] = useState(null)
   const [err, setErr] = useState(null)
-  const [step, setStep] = useState(0)
+  // (Permissions only where there's something of macOS's to allow: a Mac's desktop app.)
+  const mac = desktopApp()?.platform === 'darwin'
+  const steps = mac ? ['setup', 'ai', 'perms', 'projects'] : ['setup', 'ai', 'projects']
+  const [step, setStepNow] = useState(() => Math.min(keptStep(), steps.length - 1))
+  const setStep = (n) => { setStepNow(n); try { localStorage.setItem(STEP_KEY, JSON.stringify({ step: n, at: Date.now() })) } catch { /* this time */ } }
+  const id = steps[step]
   const [busy, setBusy] = useState(false)
   const [found, setFound] = useState(null) // the scan for step 2
   const [picked, setPicked] = useState(null) // Set of paths
@@ -180,6 +194,7 @@ export default function Onboarding({ onDone }) {
       if (chiefKind) api('/chief/launch', { method: 'POST' }).catch(() => {})
       // The Set up Bridge AI tab still waiting for your password (or a key): shown once setup is
       // done. Otherwise it carries on in the background, and the top bar says how far it is.
+      try { localStorage.removeItem(STEP_KEY) } catch { /* none */ }
       const waiting = ['password', 'terminal'].includes(setup.plan?.needsYou)
       onDone(waiting ? setup.plan.openId : undefined)
     } catch (e) { setErr(e.message); setBusy(false) }
@@ -213,16 +228,16 @@ export default function Onboarding({ onDone }) {
           <button type="button" className="win-btn wiz-x" onClick={() => finish()} disabled={busy} aria-label={t('Close setup')} title={t('Close: you can do all of this later')}><Icon name="x" size={14} /></button>
         </header>
         <ol className="wiz-steps">
-          {STEPS.map((label, i) => (
-            <li key={label} className={i === step ? 'now' : i < step ? 'did' : ''}>
+          {steps.map((sid, i) => (
+            <li key={sid} className={i === step ? 'now' : i < step ? 'did' : ''}>
               <button type="button" onClick={() => i < step && setStep(i)} disabled={i >= step}>
-                <span className="wiz-num">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>{t(label)}
+                <span className="wiz-num">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>{t(STEPS[sid])}
               </button>
             </li>
           ))}
         </ol>
 
-        {step === 0 ? (
+        {id === 'setup' ? (
           <div className="wiz-body">
             <h2>{t('How much should Bridge AI set up?')}</h2>
             <p className="muted">{t('It can install what it uses by itself, so there are no programs to look up and install one by one.')}</p>
@@ -248,8 +263,14 @@ export default function Onboarding({ onDone }) {
               </label>
             )}
           </div>
+        ) : id === 'perms' ? (
+          <div className="wiz-body wiz-perms">
+            <h2>{t('Set up permissions')}</h2>
+            <p className="muted">{t('Optional. Turn on what you\'ll use now, or skip: Bridge AI asks the first time a feature needs one. Nothing is asked until you click.')}</p>
+            <PermissionsPanel at="onboarding" />
+          </div>
         ) : !d ? <div className="wiz-body"><p className="muted">{err || t('Looking at what\'s on this computer…')}</p></div>
-          : step === 1 ? (
+          : id === 'ai' ? (
             <div className="wiz-body">
               <h2>{t('Connect your AI')}</h2>
               <p className="muted">{t('Any one is enough: the plan you already pay for, or an API key. You can add more later.')}</p>
@@ -319,7 +340,7 @@ export default function Onboarding({ onDone }) {
           )}
 
         {err && <p className="error-text wiz-err">{err}</p>}
-        {step > 0 && started && started !== 'later' && progress.total > 0 && (
+        {step > 0 && started && started !== 'later' && progress.total > 0 && id !== 'perms' && (
           <p className="wiz-strip" aria-live="polite">
             {setup.plan.running ? <span className="aa-spin" /> : <Icon name="check" size={12} />}
             {setup.plan.running ? t('Setting up in the background: {n} of {total} ready', { n: progress.ready, total: progress.total }) : t('Set up: {n} of {total} ready. The rest is in {place}.', { place: where('setup'), n: progress.ready, total: progress.total })}
@@ -327,10 +348,12 @@ export default function Onboarding({ onDone }) {
           </p>
         )}
         <footer className="wiz-foot">
-          {step === 0
+          {id === 'setup'
             ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={startSetup} disabled={busy}>{started || nothing || allHere ? t('Continue') : level === 'full' ? t('Set up everything') : t('Set up Node.js')}</button></>
-            : step === 1
-              ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(2)} disabled={!d || busy}>{t('Continue')}</button></>
+            : id === 'ai'
+              ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={!d || busy}>{t('Continue')}</button></>
+            : id === 'perms'
+              ? <><button type="button" className="ghost-btn" onClick={() => setStep(step + 1)} disabled={busy}>{t('Skip')}</button><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={busy}>{t('Continue')}</button></>
             : <>
               <button type="button" className="ghost-btn" onClick={() => finish()} disabled={busy}>{shown.length ? t('Don\'t import') : t('Skip')}</button>
               <span className="wiz-grow" />

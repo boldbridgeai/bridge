@@ -1667,8 +1667,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-fix a, .rt-notice a { color: var(--accent); text-underline-offset: 2px; }
 .perm-update { display: grid; gap: 8px; justify-items: start; }
 .perm-update > p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
-/* Settings › General › Permissions: one row each, its name and what for, whether it's on, one button. */
-.perm-list { display: grid; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); }
 /* Handing the screen and keyboard to Bridge AI Screen (a Mac): above the list, until it's done. */
 .perm-handover { display: grid; gap: 8px; justify-items: start; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--pane); }
 .perm-handover b { font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -1689,12 +1687,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-helper { display: grid; gap: 6px; justify-items: start; margin: 0 0 12px; }
 .perm-helper p { margin: 0; max-width: 46em; }
 .perm-diag { overflow-wrap: anywhere; user-select: text; }
-.perm-row { display: grid; gap: 6px; padding: 10px 12px; min-width: 0; }
-.perm-row + .perm-row { border-top: 1px solid var(--line); }
-.perm-row-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
-.perm-row-what { display: grid; gap: 1px; flex: 1 1 220px; min-width: 0; }
-.perm-row-what b { font-size: 13px; font-weight: 600; color: var(--ink); }
-.perm-row-more { display: grid; gap: 6px; justify-items: start; }
+.perm-row-more { display: grid; gap: 6px; justify-items: start; margin-top: 4px; }
 .perm-row-more p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); max-width: 46em; }
 .perm-row-more p.muted { color: var(--ink-3); font-size: 12px; }
 .signin { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
@@ -2356,8 +2349,49 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 @media (max-width: 600px) { .sp-setup-act .btn, .sp-setup-add .btn { min-height: 40px; } }
 .sp-kept { display: flex; align-items: center; gap: 6px; margin: 10px 14px 0; font-size: 12.5px; color: var(--ink-2); }
 .sp-kept svg { flex: none; color: var(--ink-3); }
-.st-cu-setup { margin: 4px 0 14px; }
-.sp-setup.in-settings { padding: 12px 0; border-bottom: 0; }
+/* The one Permissions panel (PermissionsPanel.jsx): a row each, its icon (the only colour), name,
+   one line on what it's for, which features use it, its state in words with a tick, and one button;
+   the first one left is Next, with the filled button; done ones fold to a line. The same in
+   Settings, onboarding, a feature's first use and Computer Use's box. */
+.perm-panel { gap: 12px; }
+.perm-panel:not(.at-box) { padding: 0; border-bottom: 0; }
+.perm-panel.at-settings { margin-top: 10px; }
+.perm-panel .sp-setup-list { gap: 8px; }
+.perm-item.sp-setup-item { grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding: 12px 14px; align-items: start; background: var(--pane); }
+.perm-item.sp-setup-item.s-next { background: var(--pane); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.perm-item.sp-setup-item.done { padding-block: 8px; border-color: var(--line); }
+.perm-item.done .perm-gi { opacity: .75; }
+.perm-gi.gi { width: 26px; height: 26px; border-radius: 8px; }
+.perm-item .sp-setup-body { gap: 4px; font-size: 13px; }
+.perm-item .sp-setup-line b { font-size: 13px; }
+.perm-tag { display: inline-flex; align-items: center; gap: 4px; }
+.perm-tag.on { color: var(--ink-2); }
+.perm-tag.on svg { color: var(--good); }
+.perm-item .sp-setup-why { font-size: 12.5px; line-height: 1.45; }
+.perm-uses { font-size: 11.5px; color: var(--ink-3); }
+.perm-item .sp-setup-act { margin-top: 8px; align-items: center; }
+.perm-lead { max-width: 52em; }
+.perm-rest { display: grid; gap: 8px; }
+.perm-rest > summary { cursor: pointer; width: max-content; max-width: 100%; font-size: 12.5px; color: var(--ink-2); }
+.perm-rest[open] > summary { margin-bottom: 6px; }
+.perm-restart, .perm-there { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.perm-restart > svg, .perm-there > svg { flex: none; color: var(--ink-3); }
+.perm-restart > span, .perm-there > span { flex: 1 1 220px; min-width: 0; }
+.perm-lenses { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.perm-lens { min-height: 28px; padding: 3px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--pane); color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.perm-lens.on { border-color: var(--ink-3); color: var(--ink); font-weight: 600; }
+.perm-needs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.perm-needs > p { flex: 1 1 260px; margin: 0; color: var(--ink-2); }
+.perm-sheet { width: min(600px, 100%); gap: 16px; }
+.perm-sheet-lead { margin: 0; }
+.perm-sheet-done { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.perm-sheet-done svg { color: var(--good); }
+.wiz-perms .perm-panel { margin-top: 6px; }
+@media (max-width: 600px) {
+  .perm-item.sp-setup-item { padding: 12px; gap: 10px; }
+  .perm-lens { min-height: 36px; }
+  .perm-restart .btn, .perm-there .btn, .perm-needs .btn { min-height: 40px; }
+}
 .sp-ready { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
 /* The key held: the box says it listens, and how it starts. */
 .sp-listening { display: flex; align-items: center; gap: 6px; margin: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
@@ -4012,7 +4046,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .wiz-head img { border-radius: 6px; }
 .wiz-head b { font-size: 16px; }
 .wiz-x { margin-left: auto; }
-.wiz-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 8px 18px 0; padding: 4px; list-style: none; border-radius: 12px; background: var(--pane-2); }
+.wiz-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin: 8px 18px 0; padding: 4px; list-style: none; border-radius: 12px; background: var(--pane-2); }
 .wiz-steps button { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--ink-3); font: 500 13.5px var(--font); text-align: left; }
 .wiz-steps li.now button { background: var(--pane); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .wiz-steps li.did button { color: var(--ink-2); cursor: pointer; }
