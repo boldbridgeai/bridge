@@ -469,6 +469,11 @@ fi
 for s in $stage $also; do if [ -p "$A/gate-$s" ]; then read go < "$A/gate-$s"; break; fi; done
 exec ${sq(path.join(REAL_EXEC, 'git'))} "$@"
 `, { mode: 0o755 })
+// (git's own programs next to it, as in its exec path, which it's put in place of: the sandbox
+// starts only git's own, never the /usr/bin stand-ins PATH would find for them.)
+for (const n of IS_WIN ? [] : fs.readdirSync(REAL_EXEC)) {
+  if (n !== 'git' && !fs.lstatSync(path.join(STAND_IN, n), { throwIfNoEntry: false })) fs.symlinkSync(path.join(REAL_EXEC, n), path.join(STAND_IN, n))
+}
 // The helper: at each turn of a gate, the action, then the stand-in goes on.
 const HELPER = path.join(U, 'gate-helper.sh')
 fs.writeFileSync(HELPER, '#!/bin/sh\nwhile :; do\n  exec 3>"$1" || exit 0\n  /bin/sh "$2"\n  echo go >&3\n  exec 3>&-\ndone\n')
@@ -1272,6 +1277,148 @@ await part('worktrees git keeps with relative paths (git 2.48 and later)', async
   fs.writeFileSync(path.join(bad, '.git'), `gitdir: ${path.relative(bad, path.join(v, '.git', 'worktrees', 'relwt-victim-wt'))}\n`)
   const x = await gitsafe.files(bad, ['status', '--porcelain'])
   ok(!x.ok && !!x.skipped, 'a .git naming another repository\'s worktree folder relatively: not read', x)
+})
+
+await part('what a program git starts may do: no network, none of your other programs, no signals (sec544 M1)', async () => {
+  if (process.platform !== 'darwin') return ok(true, 'the sandbox is macOS only')
+  const { createServer } = await import('node:net')
+  let conns = 0
+  const server = createServer((c) => { conns++; c.destroy() })
+  await new Promise((res) => server.listen(0, '127.0.0.1', res))
+  const victim = spawn('/bin/cat', [], { stdio: ['pipe', 'ignore', 'ignore'] })
+  // A bot's add in its copy of your checkout runs the repository's own filter (repoFilters): the
+  // filter tries the network, a program of yours and a signal to another program.
+  const r = repo(path.join(U, 'm1'), { attributes: false })
+  write(path.join(r, '.gitattributes'), '*.probe filter=probe\n')
+  write(path.join(r, 'probe.sh'), `#!/bin/sh\nM="$GIT_DIR/probe-marks"\n/bin/bash -c 'echo hi >/dev/tcp/127.0.0.1/${server.address().port}' 2>/dev/null && echo tcp >> "$M"\n/usr/bin/python3 -I -c 'pass' 2>/dev/null && echo python >> "$M"\n/bin/kill -TERM ${victim.pid} 2>/dev/null && echo kill >> "$M"\nexec cat\n`)
+  gitIn(r, 'add', '.gitattributes', 'probe.sh')
+  gitIn(r, 'commit', '-q', '-m', 'Probe')
+  gitIn(r, 'config', 'filter.probe.clean', 'sh probe.sh')
+  write(path.join(r, 'x.probe'), 'x\n')
+  try {
+    const a = await gitsafe.git(r, ['add', 'x.probe'], { repoFilters: true })
+    await new Promise((res) => setTimeout(res, 300))
+    const marks = fs.existsSync(path.join(r, '.git', 'probe-marks')) ? fs.readFileSync(path.join(r, '.git', 'probe-marks'), 'utf8').split('\n').filter(Boolean) : []
+    ok(a.ok && gitIn(r, 'diff', '--cached', '--name-only') === 'x.probe', 'a bot\'s add ran its repository\'s filter', a)
+    ok(!marks.includes('tcp') && !conns, 'that filter couldn\'t reach the network (a server on this computer)', { marks, conns })
+    ok(!marks.includes('python'), 'nor start a program of yours (/usr/bin/python3)', marks)
+    ok(!marks.includes('kill') && victim.exitCode === null && victim.signalCode === null, 'nor signal another program of yours', { marks, signal: victim.signalCode })
+  } finally {
+    server.close()
+    victim.kill()
+  }
+})
+
+await part('what a fetch writes and a read reads: never through a link in .git, nor your temporary folder, nor grafts (sec544 M2, M2b)', async () => {
+  if (IS_WIN) return ok(true, 'links: not on Windows')
+  const tmp = path.join(U, 'm2-tmp')
+  fs.rmSync(tmp, { recursive: true, force: true })
+  const target = path.join(tmp, 'bridge-root-x', 'app-root.list')
+  write(target, 'yours\n')
+  const r = repo(path.join(U, 'm2'), { attributes: false })
+  const origin = path.join(U, 'm2-origin.git')
+  fs.rmSync(origin, { recursive: true, force: true })
+  gitIn(U, 'init', '-q', '--bare', origin)
+  gitIn(r, 'push', '-q', origin, 'main')
+  gitIn(r, 'remote', 'add', 'origin', slash(origin))
+  fs.symlinkSync(target, path.join(r, '.git', 'FETCH_HEAD'))
+  const was = process.env.TMPDIR
+  process.env.TMPDIR = tmp
+  try {
+    const f = await gitsafe.git(r, ['fetch', '--quiet', 'origin', 'refs/heads/main:refs/remotes/origin/main'], { net: true })
+    ok(fs.readFileSync(target, 'utf8') === 'yours\n', '.git/FETCH_HEAD a link to a file in your temporary folder: a fetch leaves that file as it was', f)
+    ok(!f.ok && f.skipped === 'linked', 'and isn\'t run, saying why', f)
+  } finally {
+    if (was == null) delete process.env.TMPDIR
+    else process.env.TMPDIR = was
+  }
+  fs.rmSync(path.join(r, '.git', 'FETCH_HEAD'), { force: true })
+  const f2 = await gitsafe.git(r, ['fetch', '--quiet', 'origin', 'refs/heads/main:refs/remotes/origin/main'], { net: true })
+  ok(f2.ok && !fs.existsSync(path.join(r, '.git', 'FETCH_HEAD')), 'without it: the fetch runs, and writes no FETCH_HEAD', f2)
+  // .git/info/grafts: a link to a file your git settings folder keeps (credential-store's), and one of
+  // its own. git reads neither.
+  const xdg = path.join(U, 'm2-xdg')
+  write(path.join(xdg, 'git', 'credentials'), 'GRAFT_SECRET line of your credential store\n')
+  fs.mkdirSync(path.join(r, '.git', 'info'), { recursive: true })
+  fs.symlinkSync(path.join(xdg, 'git', 'credentials'), path.join(r, '.git', 'info', 'grafts'))
+  const had = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = xdg
+  try {
+    const l = await gitsafe.git(r, ['log', '--oneline', '-1'])
+    ok(!`${l.out}${l.err}`.includes('GRAFT_SECRET'), '.git/info/grafts a link to your credential store: a read never shows it', l)
+    fs.rmSync(path.join(r, '.git', 'info', 'grafts'))
+    write(path.join(r, '.git', 'info', 'grafts'), 'OWN_GRAFT line of its own\n')
+    const l2 = await gitsafe.git(r, ['log', '--oneline', '-1'])
+    ok(l2.ok && !`${l2.out}${l2.err}`.includes('OWN_GRAFT'), 'and a grafts file of its own isn\'t read either', l2)
+  } finally {
+    if (had == null) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = had
+  }
+})
+
+await part('your own setups in the sandbox: ssh settings elsewhere, a signing program, includeIf, a Homebrew upgrade (sec544)', async () => {
+  if (process.platform !== 'darwin') return ok(true, 'the sandbox is macOS only')
+  const had = fs.readFileSync(process.env.GIT_CONFIG_GLOBAL, 'utf8')
+  const settings = (more) => fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, `${had}${more}`)
+  try {
+    // ssh: your settings in a file outside ~/.ssh, bringing in another (OrbStack's Include), whose
+    // ProxyCommand is a program outside the system's folders.
+    const S = path.join(U, 'ssh-elsewhere')
+    fs.rmSync(S, { recursive: true, force: true })
+    const r = repo(path.join(U, 'ssh-proj'), { attributes: false })
+    const ran = path.join(r, '.git', 'proxy-ran')
+    write(path.join(S, 'proxy.sh'), `#!/bin/sh\necho ran > ${JSON.stringify(ran)}\n`)
+    fs.chmodSync(path.join(S, 'proxy.sh'), 0o755)
+    write(path.join(S, 'orb', 'config'), `Host orb\n  ProxyCommand ${path.join(S, 'proxy.sh')}\n`)
+    write(path.join(S, 'config'), `Include ${path.join(S, 'orb', 'config')}\nHost *\n  ServerAliveInterval 30\n`)
+    settings(`[core]\n\tsshCommand = /usr/bin/ssh -F ${path.join(S, 'config')} -o BatchMode=yes\n`)
+    gitIn(r, 'remote', 'add', 'origin', 'ssh://orb/x.git')
+    const f = await gitsafe.git(r, ['fetch', '--quiet', 'origin'], { net: true, timeout: 20000 })
+    ok(fs.existsSync(ran) && !/Operation not permitted|Can't open user config/.test(f.err), 'a fetch over ssh reads your ssh settings there and what they bring in, and runs their ProxyCommand', { err: String(f.err).slice(0, 300), ran: fs.existsSync(ran) })
+    // A bot's commit, signed by your signing program (outside the system's folders).
+    const gpg = path.join(U, 'sign-elsewhere', 'gpg.sh')
+    write(gpg, '#!/bin/sh\ncat >/dev/null\necho "[GNUPG:] SIG_CREATED " >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\nfake\\n-----END PGP SIGNATURE-----\\n"\n')
+    fs.chmodSync(gpg, 0o755)
+    settings(`[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = ${gpg}\n`)
+    const s = repo(path.join(U, 'sign-proj'), { attributes: false })
+    write(path.join(s, 'b.txt'), 'b\n')
+    await gitsafe.git(s, ['add', 'b.txt'], { repoFilters: true })
+    const c = await gitsafe.git(s, ['commit', '-q', '-m', 'Signed by the bot'], { repoFilters: true })
+    ok(c.ok && /gpgsig/.test(gitIn(s, 'cat-file', 'commit', 'HEAD')), 'a bot\'s commit, signed by your signing program', c)
+    // includeIf: your settings for a folder of repositories bring in an ignore file of their own.
+    const W = path.join(U, 'incl-work')
+    fs.rmSync(W, { recursive: true, force: true })
+    write(path.join(U, 'incl-dot', 'work.gitconfig'), `[core]\n\texcludesFile = ${path.join(U, 'incl-dot', 'work.gitignore')}\n`)
+    write(path.join(U, 'incl-dot', 'work.gitignore'), '*.secretlog\n')
+    settings(`[includeIf "gitdir:${W}/"]\n\tpath = ${path.join(U, 'incl-dot', 'work.gitconfig')}\n`)
+    const w = repo(path.join(W, 'proj'), { attributes: false })
+    write(path.join(w, 'x.secretlog'), 'ignored there\n')
+    const st = await gitsafe.files(w, ['status', '--porcelain'])
+    ok(st.ok && !/secretlog/.test(st.out), 'Changes: a file your includeIf\'s ignore file ignores, ignored', st)
+    const own = await gitsafe.git(w, ['check-ignore', 'x.secretlog'])
+    ok(own.ok && /secretlog/.test(own.out), 'and git() the same', own)
+  } finally {
+    fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, had)
+  }
+  // Homebrew's git, upgraded while Bridge AI runs (its Cellar folder changes): git still starts.
+  const B = path.join(U, 'brew')
+  fs.rmSync(B, { recursive: true, force: true })
+  const cellar = (v) => { const p = path.join(B, 'Cellar', 'git', v, 'bin', 'git'); write(p, `#!/bin/sh\nexec ${JSON.stringify(path.join(REAL_EXEC, 'git'))} "$@"\n`); fs.chmodSync(p, 0o755); return p }
+  fs.mkdirSync(path.join(B, 'bin'), { recursive: true })
+  fs.symlinkSync(cellar('2.55.0'), path.join(B, 'bin', 'git'))
+  const was = process.env.PATH
+  process.env.PATH = `${path.join(B, 'bin')}${path.delimiter}${was}`
+  try {
+    const p = repo(path.join(U, 'brew-proj'), { attributes: false })
+    const a = await gitsafe.git(p, ['log', '--oneline', '-1'])
+    fs.rmSync(path.join(B, 'bin', 'git'))
+    fs.symlinkSync(cellar('2.56.1'), path.join(B, 'bin', 'git'))
+    fs.rmSync(path.join(B, 'Cellar', 'git', '2.55.0'), { recursive: true, force: true })
+    const b = await gitsafe.git(p, ['log', '--oneline', '-1'])
+    ok(a.ok && b.ok, 'Homebrew\'s git upgraded while Bridge AI runs: git still starts', { a, b })
+  } finally {
+    process.env.PATH = was
+  }
 })
 
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {
