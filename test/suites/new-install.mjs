@@ -547,6 +547,72 @@ try {
     }
     k.stop()
   }
+
+  // ---------- Onboarding's Permissions step, on a Mac's desktop app (stood in for) ----------
+  // Optional, before the projects: the one Permissions panel, nothing asked by showing it, Skip as
+  // good as Continue; a row's Allow asks (macOS's own question, stood in for) and it ticks by itself.
+  // Without the desktop app (every run above) there's no such step.
+  {
+    const k = await startKit('new-install-perms', { config: { home: undefined }, env: { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } })
+    const LIST = { items: [{ pane: 'microphone', state: 'ask' }, { pane: 'screen', state: 'ask' }, { pane: 'calendars', state: 'ask' }] }
+    const mac = async (c) => {
+      await noServiceWorker(c)
+      await c.route(/\/api\/fix(\/[\w-]+)?(\?.*)?$/, async (r) => {
+        const sub = new URL(r.request().url()).pathname.replace(/^.*\/api\/fix/, '')
+        const json = sub === '' ? { mac: true, win: false, app: { name: 'Bridge AI', bundle: '/Applications/Bridge AI.app', desktop: true }, canReset: false, restart: [], panes: {}, desktop: { version: '3.28.0', listening: true }, device: 'Studio' }
+          : sub === '/list' ? LIST : sub === '/check' ? { state: 'ask' } : { ok: true }
+        await r.fulfill({ json }).catch(() => {})
+      })
+      await c.addInitScript(() => {
+        const st = { microphone: 'ask', screen: 'ask' }
+        const P = window.__perm = { calls: [], st }
+        window.bridgeApp = {
+          platform: 'darwin', desktop: true, fixTile: async () => true, closeFixTile: async () => true,
+          permission: { kinds: async () => ['microphone', 'screen'], status: async (x) => st[x], ask: async (x) => { P.calls.push(`ask:${x}`); if (x === 'microphone') st.microphone = 'ok'; return st[x] === 'ok' ? 'ok' : 'opened' }, open: async () => 'opened', reset: async () => null, canReset: async () => false },
+        }
+      })
+    }
+    const toPerms = async (p) => {
+      await later(p)
+      await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
+      await p.click('.wiz-foot button:has-text("Continue")')
+      return p.locator('.wiz-perms').waitFor({ timeout: 10000 }).then(() => true, () => false)
+    }
+    const calls = (p) => p.evaluate(() => window.__perm.calls)
+    const stepNames = (p) => p.$$eval('.wiz-steps li', (l) => l.map((x) => x.innerText.replace(/^\s*\d+\s*/, '').trim()))
+    try {
+      for (const mode of ['light', 'dark']) {
+        const x = await page(b, k.url, { mode, before: mac })
+        x.p.on('dialog', (d) => d.accept())
+        const there = await toPerms(x.p)
+        // (Its rows once the list and the app have both said what applies here.)
+        const panes = await until(async () => { const l = await x.p.locator('.wiz-perms .perm-row').evaluateAll((r) => r.map((e) => e.dataset.pane)); return l.length === 3 && l }, 15000, 150) || []
+        ok(there && (await stepNames(x.p)).join() === 'Set up,Your AI,Permissions,Your projects', `${mode}: a Mac's desktop app: Permissions is a step of its own, before the projects`, await stepNames(x.p))
+        ok(panes.join() === 'microphone,screen,calendars' && /Optional/.test(await x.p.innerText('.wiz-perms')) && !!(await until(() => x.p.evaluate(() => { const n = document.querySelectorAll('.wiz-perms .perm-screen-note'); return n.length === 1 && /^Turn on Bridge AI Screen, not Bridge AI/.test(n[0].innerText.trim()) && n[0].nextElementSibling?.dataset.pane === 'screen' && n[0].previousElementSibling?.dataset.pane === 'microphone' }), 5000, 100)), `${mode}: every one Bridge AI can use here, said to be optional, Bridge AI Screen in one line right above its row (not above the mic)`, panes)
+        ok((await calls(x.p)).length === 0, `${mode}: nothing asked by showing it`, await calls(x.p))
+        await shot(x.p, `${tag}new-onboarding-permissions-${mode}`)
+        if (mode === 'light') {
+          // Skipped: on to the projects, nothing asked.
+          await x.p.click('.wiz-foot button:has-text("Skip")')
+          ok(!!(await until(async () => /Import your projects/.test(await x.p.innerText('.wiz-body').catch(() => '')), 8000, 100)) && (await calls(x.p)).length === 0, 'Skip: on to the projects, and nothing was asked', await calls(x.p))
+        } else {
+          // Used: the mic's Allow asks macOS (stood in for), and the row ticks by itself.
+          await x.p.locator('.wiz-perms .perm-row[data-pane="microphone"] button', { hasText: 'Allow' }).click()
+          ok(!!(await until(async () => (await x.p.locator('.wiz-perms .perm-row[data-pane="microphone"]').getAttribute('data-state')) === 'ok', 6000, 100)) && (await calls(x.p)).join() === 'ask:microphone', 'Allow on a row: macOS asked for that one only, and it ticks', await calls(x.p))
+          ok(/1 of 3 on/.test(await x.p.innerText('.wiz-perms .sp-setup-count')), 'the count goes up', await x.p.innerText('.wiz-perms .sp-setup-count').catch(() => ''))
+          await x.p.click('.wiz-foot button:has-text("Continue")')
+          ok(!!(await until(async () => /Import your projects/.test(await x.p.innerText('.wiz-body').catch(() => '')), 8000, 100)), 'Continue: on to the projects')
+        }
+        ok(x.errors.length === 0, `${mode}: no page errors`, x.errors)
+        await x.ctx.close()
+      }
+      // Without the desktop app: three steps, no Permissions.
+      const y = await page(b, k.url, {})
+      await y.p.waitForSelector('.wiz-steps li', { timeout: 15000 })
+      ok((await stepNames(y.p)).join() === 'Set up,Your AI,Your projects', 'in a browser: no Permissions step (nothing of macOS\'s to allow from there)', await stepNames(y.p))
+      await y.ctx.close()
+    } finally { k.stop() }
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

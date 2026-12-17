@@ -84,6 +84,8 @@ const screenView = () => import('./components/remote/ScreenView.jsx')
 export const ScreenView = wrap(screenView)
 const screenPilot = () => import('./components/ScreenPilot.jsx')
 export const ScreenPilot = wrap(screenPilot)
+// The Permissions panel at a feature's first use: loaded once something asks for it.
+export const PermissionsSheet = wrap(() => import('./components/PermissionsSheet.jsx'))
 const toolDialog = () => import('./components/tools/ToolDialog.jsx')
 export const ToolDialog = wrap(toolDialog)
 export const ToolPicker = wrap(toolDialog, 'ToolPicker')

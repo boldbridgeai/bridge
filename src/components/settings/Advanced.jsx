@@ -107,6 +107,8 @@ export function reveal(id, near = null) {
       void el.offsetWidth
       el.classList.add('st-found')
       setTimeout(() => el.classList.remove('st-found'), 2400)
+      // (The setting found, told: one that opens something when found, as Permissions' Computer Use does.)
+      el.dispatchEvent(new CustomEvent('st-found', { bubbles: false }))
       if (box) {
         const keep = () => {
           if (!el.isConnected || !box.isConnected) return stop()
