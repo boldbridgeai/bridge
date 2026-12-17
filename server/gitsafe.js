@@ -113,7 +113,9 @@ const run = async (args, { env, timeout = 60000, input = '', bytes = false, jail
   }
   return new Promise((resolve) => {
     const p = execFile(file, argv, { env, cwd, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(bytes ? { encoding: 'buffer' } : {}) }, (err, stdout, stderr) => {
-      const said = String(stderr || err?.message || '').trim()
+      // (git's own words; else what happened, in a line: never the command line, which has the
+      // sandbox's whole profile in it.)
+      const said = String(stderr || '').trim() || (!err ? '' : err.killed ? `git took longer than ${Math.round(timeout / 1000)} s, so Bridge AI stopped it` : `git stopped without saying why (${err.code ?? err.signal ?? 'no exit code'})`)
       if (file === SANDBOX && err && /^sandbox-exec: /m.test(said)) return resolve(refused(`${NO_SANDBOX}: ${said.split('\n')[0]}`))
       resolve({ ok: !err, out: bytes ? Buffer.from(stdout || '') : String(stdout || ''), err: said, timedOut: !!err?.killed })
     })
