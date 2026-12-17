@@ -14,7 +14,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import pty from 'node-pty'
 import headless from '@xterm/headless'
-import { adapter, loginPath, newSessionId, installed, which } from '../agents.js'
+import { adapter, loginPath, newSessionId, installed, which, versionOf } from '../agents.js'
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
 import { dataFile, ensureDir, DATA, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
@@ -22,6 +22,7 @@ import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } fr
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import { firstRun, knows } from '../firstrun.js'
+import { promptUp, idleFoot } from '../../src/components/questionParse.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
 import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
@@ -99,6 +100,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const there = await fs.promises.access(cwd).then(() => true, () => false)
   let bin = null
   let args = []
+  let planReviewOff = false
   let reopened = false // its conversation, from its transcript
   let screen = false // started with its screen tools (screentools.js)
   if (kind !== 'shell') {
@@ -133,7 +135,12 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     }
     if (model && a.model) args = [...a.model(model), ...args]
     if (effort && a.effort) args = [...a.effort(effort), ...args]
-    if (access && a.access) args = [...a.access(access, { dirs }), ...args]
+    if (access && a.access) {
+      const flags = a.access(access, { dirs, ...(a.versioned ? { version: await versionOf(kind).catch(() => null) } : {}) })
+      args = [...flags, ...args]
+      // (Started not to stop for a plan's review: Antigravity CLI's always-proceed, agents.js agyAccess.)
+      if (flags.some((f) => /"artifactReviewPolicy":"always-proceed"/.test(f))) planReviewOff = true
+    }
     // (Told it runs in Bridge AI, where its manual is and what "that" means: agentnote.js. Not a bot's run.)
     args = [...agentNote.flags({ kind, access, cwd }), ...args]
     // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
@@ -158,7 +165,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...env })
   const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...runEnv } }, meta)
   const p = {
-    paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null,
+    paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(),
     reopened, continuedAt: continuedAt || null, screenTools: screen,
@@ -294,7 +301,8 @@ async function wire(p, from) {
   if (adapter(p.kind).status === 'osc7501') {
     p.term.parser.registerOscHandler(7501, (data) => {
       const f = Object.fromEntries(String(data).split(':').map((x) => { const i = x.indexOf('='); return i < 0 ? [x, ''] : [x.slice(0, i), x.slice(i + 1)] }))
-      if (['working', 'done', 'blocked', 'error'].includes(f.state)) p.said = { state: f.state, at: Date.now() }
+      // (What it's blocked on, when it says: "Approve plan" for a plan's review, its issue 1765.)
+      if (['working', 'done', 'blocked', 'error'].includes(f.state)) p.said = { state: f.state, at: Date.now(), plan: f.state === 'blocked' && /approve plan/i.test(String(data)) }
       return true
     })
   }
@@ -490,7 +498,10 @@ function statusOf(p) {
   const busy = !!a.busy?.test(a.busyLines ? tail.split('\n').slice(-a.busyLines).join('\n') : tail)
   // (What it asks you is the last thing on its screen while it asks, including subagent approval
   // banners like Antigravity's ctrl+k even when the main turn's OSC 7501 state is still working.)
-  const asks = !!a.asks?.test(tail.split('\n').slice(-6).join('\n'))
+  // (Antigravity CLI's questions and prompts, read as its card reads them, at the foot of its
+  // screen: agents.js prompt. Its other words saying "approve" don't count once it says it's done.)
+  const prompt = a.prompt === 'screen' && !!p.term && promptUp(screenRows(p).join('\n'))
+  const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && p.said?.state === 'done'))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   const setup = knows(p.kind) && !p.pastSetup ? firstRun(p.kind, screenRows(p)) : null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
@@ -500,7 +511,12 @@ function statusOf(p) {
   p.setup = setup // its keys follow the pointer, if you move it in the terminal
   let s = 'idle'
   // What it says itself (OSC 7501), past its first-run screens: working, waiting on you, or done.
-  const said = !setup && p.said?.state
+  let said = !setup && p.said?.state
+  // (Antigravity CLI says it's blocked on "Approve plan" after a turn that wrote a plan or a task
+  // list, with nothing to approve, and again each time it's resumed: its issue 1765. Started not to
+  // stop for a plan's review, it never is: done, unless its screen asks something.)
+  // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
+  if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && idleFoot(screenRows(p).join('\n'))) said = 'done'
   if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail))) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
@@ -645,7 +661,7 @@ const paste = (p, t, bracketed = false) => write(p, pasteBytes(t, (bracketed && 
 export async function input(paneId, steps) {
   const p = need(paneId)
   for (const st of steps || []) {
-    if (typeof st?.text === 'string' && st.text) (st.text.length > 1 ? paste(p, st.text.slice(0, 20000)) : write(p, st.text))
+    if (typeof st?.text === 'string' && st.text) (st.text.length > 1 || st.paste === true ? paste(p, st.text.slice(0, 20000)) : write(p, st.text))
     else if (Array.isArray(st?.keys)) {
       for (const k of st.keys) {
         // The wheel, from the mirror of an app that takes the mouse (modes): its own history scrolls.
