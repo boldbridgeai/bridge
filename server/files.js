@@ -384,7 +384,10 @@ export async function discardFile(root, rel) {
       const co = await run(['checkout', 'HEAD', '--', relTop], { write: true, cwd: top, timeout: 20000 })
       if (!co.ok) throw new Error(said(co) || "Couldn't restore the file")
     } else {
-      await run(['rm', '--cached', '--quiet', '--', relTop], { write: true, cwd: top, timeout: 20000 })
+      // (-f: git rm would otherwise look at a nested repository's files by starting a git inside it,
+      // with that repository's own programs. Only the index is changed: the file itself is taken away
+      // below, and only a plain file.)
+      await run(['rm', '--cached', '-f', '--quiet', '--', relTop], { write: true, cwd: top, timeout: 20000 })
       // Its folder, links followed, must be in the agent's: a link in the repo to your home folder isn't.
       const dir = await fsp.realpath(path.dirname(abs)).catch(() => null)
       if (!dir || (dir !== realRoot && !dir.startsWith(realRoot + path.sep))) throw new Error('Outside the agent folder')

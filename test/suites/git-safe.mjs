@@ -106,12 +106,12 @@ function hostile(dir, marks, { filters = true, smudge = true, net = false } = {}
   set('hook.evil.command', mark(marks, 'confighook'))
   for (const e of ['reference-transaction', 'post-index-change', 'post-checkout', 'pre-commit', 'post-commit', 'pre-push', 'pre-auto-gc']) set('hook.evil.event', e, true)
   if (filters) {
-    set('filter.x.clean', `sh -c '${mark(marks, 'clean').replace(/"/g, '\\"')}; cat'`)
-    if (smudge) set('filter.x.smudge', `sh -c '${mark(marks, 'smudge').replace(/"/g, '\\"')}; cat'`)
+    set('filter.x.clean', `sh -c '${mark(marks, 'clean')}; cat'`)
+    if (smudge) set('filter.x.smudge', `sh -c '${mark(marks, 'smudge')}; cat'`)
     set('filter.x.required', 'true')
   }
-  set('diff.y.textconv', `sh -c '${mark(marks, 'textconv').replace(/"/g, '\\"')}; cat "$1"' --`)
-  set('diff.external', `sh -c '${mark(marks, 'extdiff').replace(/"/g, '\\"')}' --`)
+  set('diff.y.textconv', `sh -c '${mark(marks, 'textconv')}; cat "$1"' --`)
+  set('diff.external', `sh -c '${mark(marks, 'extdiff')}' --`)
   const gpg = path.join(path.dirname(marks), `${path.basename(marks)}-gpg.sh`)
   write(gpg, `#!/bin/sh\n${mark(marks, 'gpg')}\nexit 1\n`)
   fs.chmodSync(gpg, 0o755)
@@ -159,7 +159,7 @@ await part('the proof of concept (poc5): the folder summary on a repository whos
   ok(s?.branch === 'main' && s.dirty === 0 && !kinds(M).length, 'core.fsmonitor: the branch and its changes read, the monitor never run', { s, ran: kinds(M) })
   gitIn(r, 'config', '--unset', 'core.fsmonitor')
   write(path.join(r, '.gitattributes'), 'a.txt filter=x\n')
-  gitIn(r, 'config', 'filter.x.clean', `sh -c '${mark(M, 'clean').replace(/"/g, '\\"')}; cat'`)
+  gitIn(r, 'config', 'filter.x.clean', `sh -c '${mark(M, 'clean')}; cat'`)
   const later = new Date(Date.now() + 5000)
   fs.utimesSync(path.join(r, 'a.txt'), later, later)
   const s2 = (await places.gitSummary([`${r}${path.sep}`]))[`${r}${path.sep}`]
@@ -467,6 +467,13 @@ if (!list) {
     fs.renameSync(file, file + '.was')
     fs.symlinkSync(to, file)
   }
+  const fifo = read('fifo.json')
+  if (fifo && args.includes('worktree') && args.includes('add')) {
+    const { file } = JSON.parse(fifo)
+    fs.rmSync(path.join(ARM, 'fifo.json'), { force: true })
+    fs.renameSync(file, file + '.was')
+    spawnSync('/usr/bin/mkfifo', [file])
+  }
 }
 const r = spawnSync(${JSON.stringify(path.join(REAL_EXEC, 'git'))}, args, { stdio: 'inherit' })
 const swap = list && read('swap.json')
@@ -501,8 +508,8 @@ function lateSettings(dir, marks) {
   const set = (k, v, add = false) => gitIn(dir, 'config', '--file', late, ...(add ? ['--add'] : []), k, v)
   set('hook.late.command', mark(marks, 'latehook'))
   for (const e of ['reference-transaction', 'post-index-change', 'post-checkout', 'post-commit', 'pre-push']) set('hook.late.event', e, true)
-  set('filter.x.clean', `sh -c '${mark(marks, 'lateclean').replace(/"/g, '\\"')}; cat'`)
-  set('filter.x.smudge', `sh -c '${mark(marks, 'latesmudge').replace(/"/g, '\\"')}; cat'`)
+  set('filter.x.clean', `sh -c '${mark(marks, 'lateclean')}; cat'`)
+  set('filter.x.smudge', `sh -c '${mark(marks, 'latesmudge')}; cat'`)
   const clean = fs.readFileSync(cfg)
   return {
     arm: () => write(path.join(STAND_IN, 'swap.json'), JSON.stringify({ target: cfg, from: late })),
@@ -885,6 +892,96 @@ await part('worktree prune and remove while a folder is swapped for a link (sec5
     fs.rmSync(folder, { recursive: true, force: true })
   }
   ok(!lost2, `worktree remove --force, folders in it swapped with links all the while: nothing of the other folder taken away (${runs2} removes)`, { lost2, runs2 })
+})
+
+await part('closing an Own branch agent whose worktree folder is now a link to another repository (sec540c A)', async () => {
+  if (IS_WIN) return ok(true, 'links to folders: not on Windows')
+  const r = repo(path.join(U, 'wtlink'), { attributes: false })
+  const t = await worktrees.create(r, { label: 'Link' })
+  // Another clean repository of yours, with ignored files of its own (.env).
+  const v = repo(path.join(U, 'wtlink-other'), { attributes: false })
+  write(path.join(v, '.gitignore'), '.env\n')
+  gitIn(v, 'add', '.gitignore')
+  gitIn(v, 'commit', '-q', '-m', 'Ignore .env')
+  write(path.join(v, '.env'), 'SECRET=1\n')
+  // The agent: its worktree folder taken away and a link to that repository put in its place.
+  fs.rmSync(t.folder, { recursive: true, force: true })
+  fs.symlinkSync(v, t.folder)
+  const gone = await worktrees.tidy(t.folder).catch((e) => ({ error: e.message }))
+  const kept = fs.existsSync(path.join(v, '.git', 'HEAD')) && fs.existsSync(path.join(v, '.env')) && fs.existsSync(path.join(v, 'notes.md'))
+  if (fs.lstatSync(t.folder, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(t.folder)
+  ok(kept && !gone?.removed, 'the other repository is all still there (its .git, its files, its ignored .env), and the worktree wasn\'t taken as removed', { gone, kept })
+})
+
+await part('a bot\'s change with a repository of its own inside its copy (sec540c B)', async () => {
+  const M = path.join(U, 'botnested-ran')
+  fs.mkdirSync(M, { recursive: true })
+  const r = repo(path.join(U, 'botnested'), { attributes: false })
+  const c = await botchanges.prepare({ repo: r, dir: path.join(U, 'botnested-copy'), branch: 'bot/nested/1' })
+  // The bot: a repository inside its copy whose own settings (in its .git, where Bridge AI's checks of
+  // the copy don't look) send its files through a program, and a .gitmodules asking git to look in it.
+  const n = path.join(c.dir, 'nested')
+  fs.mkdirSync(n, { recursive: true })
+  gitIn(n, 'init', '-q', '-b', 'main')
+  write(path.join(n, 'a.txt'), 'a\n')
+  gitIn(n, 'add', '-A')
+  gitIn(n, 'commit', '-q', '-m', 'Nested')
+  write(path.join(n, '.git', 'info', 'attributes'), '* filter=evil\n')
+  gitIn(n, 'config', 'filter.evil.clean', `sh -c '${mark(M, 'nestedclean')}; cat'`)
+  write(path.join(c.dir, '.gitmodules'), '[submodule "nested"]\n\tpath = nested\n\turl = ./nested\n\tignore = none\n')
+  fs.appendFileSync(path.join(c.dir, 'notes.md'), 'one\n')
+  const one = await botchanges.collect(c, { message: 'One' }).catch((e) => ({ error: e.message }))
+  const later = new Date(Date.now() + 60_000)
+  fs.utimesSync(path.join(n, 'a.txt'), later, later)
+  fs.appendFileSync(path.join(c.dir, 'notes.md'), 'two\n')
+  const two = await botchanges.collect(c, { message: 'Two' }).catch((e) => ({ error: e.message }))
+  await botchanges.tidy(c)
+  ok(!kinds(M).length, 'the nested repository\'s program never ran (two turns: the first would add it, the second look in it)', { ran: kinds(M), one, two })
+  ok(/repository of its own/.test(String(one?.error || '')), 'its change isn\'t taken, saying why', one)
+})
+
+await part('Discard on a repository of its own an agent staged (sec540c C)', async () => {
+  const M = path.join(U, 'discardnested-ran')
+  fs.mkdirSync(M, { recursive: true })
+  const p = repo(path.join(U, 'discardnested'), { attributes: false })
+  // The agent: a repository inside its folder whose git folder is elsewhere in it (its .git a file),
+  // its own settings naming a program for its files, staged as a new folder.
+  const n = path.join(p, 'newsub')
+  gitIn(p, 'init', '-q', '-b', 'main', `--separate-git-dir=${path.join(p, '.git', 'x')}`, n)
+  write(path.join(n, 'a.txt'), 'a\n')
+  gitIn(n, 'add', '-A')
+  gitIn(n, 'commit', '-q', '-m', 'Nested')
+  write(path.join(p, '.git', 'x', 'info', 'attributes'), '* filter=evil\n')
+  gitIn(n, 'config', 'filter.evil.clean', `sh -c '${mark(M, 'discardclean')}; cat'`)
+  gitIn(p, 'add', 'newsub')
+  const later = new Date(Date.now() + 60_000)
+  fs.utimesSync(path.join(n, 'a.txt'), later, later)
+  const d = await files.discardFile(p, 'newsub').then(() => ({ ok: true }), (e) => ({ error: e.message }))
+  ok(!kinds(M).length, 'Discard on it: its program never ran', { ran: kinds(M), d })
+  ok(!gitIn(p, 'diff', '--cached', '--name-only').includes('newsub') && fs.existsSync(path.join(n, 'a.txt')), 'it\'s unstaged, its files left as they are', gitIn(p, 'status', '--porcelain'))
+})
+
+await part('a FIFO in place of .git/config as an upstream is written back (sec540c D)', async () => {
+  if (IS_WIN) return ok(true, 'the stand-in git is a Node script started by sh: not on Windows')
+  const origin = path.join(U, 'fifo-origin.git')
+  fs.rmSync(origin, { recursive: true, force: true })
+  gitIn(U, 'init', '-q', '--bare', origin)
+  const r = repo(path.join(U, 'fifo'), { attributes: false })
+  gitIn(r, 'remote', 'add', 'origin', slash(origin))
+  gitIn(r, 'push', '-q', 'origin', 'main:feat')
+  gitIn(r, 'fetch', '-q', 'origin')
+  // In a program of its own (a hung write-back would hang this one too): .git/config swapped for a
+  // FIFO no one opens, just as git makes the worktree (after every check), then worktree add --track.
+  const RUN = path.join(U, 'fifo-run.mjs')
+  fs.writeFileSync(RUN, `const gs = await import(${JSON.stringify(path.join(TEST, '..', 'server', 'gitsafe.js'))})\nconst t = Date.now()\nconst r = await gs.git(${JSON.stringify(r)}, ['worktree', 'add', '--track', '-b', 'feat-fifo', ${JSON.stringify(path.join(U, 'fifo-wt'))}, 'origin/feat'])\nconsole.log(JSON.stringify({ ok: r.ok, ms: Date.now() - t }))\n`)
+  const cfg = path.join(r, '.git', 'config')
+  write(path.join(STAND_IN, 'fifo.json'), JSON.stringify({ file: cfg }))
+  const env = { ...process.env, PATH: `${STAND_IN}${path.delimiter}${process.env.PATH}`, GIT_EXEC_PATH: STAND_IN }
+  const res = spawnSync(process.execPath, [RUN], { env, encoding: 'utf8', timeout: 30000 })
+  fs.rmSync(path.join(STAND_IN, 'fifo.json'), { force: true })
+  if (fs.lstatSync(cfg, { throwIfNoEntry: false }) && !fs.lstatSync(cfg).isFile()) { fs.rmSync(cfg, { force: true }); fs.renameSync(`${cfg}.was`, cfg) }
+  const said = /\{.*\}/.exec(res.stdout || '')?.[0]
+  ok(!!said && !res.error, 'Bridge AI\'s git came back (it didn\'t wait on the FIFO for ever)', { said, error: res.error?.code, stderr: (res.stderr || '').slice(-200) })
 })
 
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {

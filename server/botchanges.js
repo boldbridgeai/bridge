@@ -156,7 +156,8 @@ export async function collect(c0, { message, checked = null }) {
     if (unseen.length) throw Object.assign(new Error(`It changed ${unseen.slice(0, 3).join(', ')} without going through the checks every change goes through, so nothing was taken`), { step: 'commit', code: 'unchecked' })
   }
   if (st.out) {
-    await wt(c, ['add', '-A'])
+    const added = await wt(c, ['add', '-A'])
+    if (!added.ok) throw Object.assign(new Error(`Couldn't take what it changed: ${firstLine(added.err)}`), { step: 'commit' })
     const done = await wt(c, ['commit', '--no-verify', '-q', '-F', '-'], { input: message })
     if (!done.ok) throw Object.assign(new Error(/tell me who you are|user\.email/i.test(done.err) ? 'git doesn\'t know your name and email: set them with git config --global user.name and user.email' : `Couldn't commit it: ${firstLine(done.err)}`), { step: 'commit' })
   }

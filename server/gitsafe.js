@@ -193,6 +193,7 @@ const WHY = {
   settings: 'git couldn\'t read this repository\'s settings',
   elsewhere: 'this repository\'s git settings keep its files in another folder',
   extension: 'this repository uses a git extension Bridge AI doesn\'t know',
+  nested: 'a folder in this repository is a git repository of its own',
   gitfile: 'this folder\'s .git points at a git folder kept somewhere else',
   common: 'this repository\'s git folder says another folder holds its branches and objects',
   borrows: 'this repository takes objects from another repository',
@@ -318,11 +319,12 @@ const O_NOFOLLOW_ANY = 0x20000000
 function appendSettings(real, text) {
   let fd = null
   try {
-    if (IS_MAC) fd = fs.openSync(real, fs.constants.O_WRONLY | fs.constants.O_APPEND | O_NOFOLLOW_ANY)
+    // (O_NONBLOCK: a FIFO swapped in isn't waited on, it's refused; a file's the same.)
+    if (IS_MAC) fd = fs.openSync(real, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NONBLOCK | O_NOFOLLOW_ANY)
     else {
       if (IS_WIN) return false
       for (let p = path.dirname(real); p !== path.dirname(p); p = path.dirname(p)) if (isLink(p)) return false
-      fd = fs.openSync(real, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW)
+      fd = fs.openSync(real, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW)
     }
     const st = fs.fstatSync(fd)
     if (!st.isFile() || st.nlink !== 1) return false
@@ -410,6 +412,7 @@ async function ownSettings(base, at, dir, env, { repoFilters = false, checkout =
   const said = (x) => (typeof x === 'string' ? names.reduce((t, n) => t.split(n).join(main), x) : x)
   return {
     pins,
+    top: w.top,
     env: { ...env, ...pins },
     done: () => fs.rmSync(shadow, { recursive: true, force: true }),
     clean: (r) => ({ ...r, out: said(r.out), err: said(r.err) }),
@@ -470,8 +473,8 @@ function worktreesFolder(common) {
     const st = fs.fstatSync(fd)
     const real = realOf(all)
     const there = real && fs.statSync(real)
-    const realCommon = realOf(common)
-    if (!st.isDirectory() || !there || there.ino !== st.ino || there.dev !== st.dev || !realCommon || path.dirname(real) !== realCommon) return null
+    // (common: the repository's common folder as it was checked, a realpath; not resolved again.)
+    if (!st.isDirectory() || !there || there.ino !== st.ino || there.dev !== st.dev || path.dirname(real) !== common) return null
     return { all: real, same: () => { const now = fs.lstatSync(all, { throwIfNoEntry: false }); return !!now && now.isDirectory() && now.ino === st.ino && now.dev === st.dev } }
   } catch { return null } finally { if (fd != null) fs.closeSync(fd) }
 }
@@ -489,7 +492,8 @@ const sb = (p) => `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 // paths taken away by a program that may write only under `within` (realpaths). true when done.
 function takeAway(within, paths) {
   if (!paths.length) return Promise.resolve(true)
-  if (IS_MAC && fs.existsSync(SEATBELT)) {
+  if (IS_MAC && !fs.existsSync(SEATBELT)) return Promise.resolve(false) // (no sandbox: nothing taken away)
+  if (IS_MAC) {
     const profile = `(version 1)(allow default)(deny file-write* (require-not (require-any ${within.map((p) => `(subpath ${sb(p)})`).join(' ')})))`
     return new Promise((resolve) => execFile(SEATBELT, ['-p', profile, '/bin/rm', '-rf', '--', ...paths], { timeout: 300000, windowsHide: true }, (err) => resolve(!err)))
   }
@@ -520,10 +524,19 @@ async function forget(common, rest) {
     if (!wt.same()) return { ok: false, out: '', err: LINKED, refused: 'links' }
     done = await takeAway([wt.all], gone)
   } else {
+    // The folder must be the worktree's own, as git checks it before it removes one: a folder, not a
+    // link, where its name says it is, with a .git file naming this worktree's own folder here, which
+    // names that .git back. Then it's taken away by that path, as checked, never resolved again. (A
+    // worktree folder an agent swapped for a link to another repository of yours: not removed.)
     const folder = rest.slice(1).filter((a) => !a.startsWith('-')).pop()
-    const real = folder && realOf(folder)
-    const w = real && list.find((x) => path.basename(x.to) === '.git' && realOf(path.dirname(x.to)) === real)
-    if (!w) return { ok: false, out: '', err: `fatal: '${folder}' is not a working tree` }
+    const abs = folder ? path.resolve(folder) : null
+    const parent = abs && realOf(path.dirname(abs))
+    const real = parent ? path.join(parent, path.basename(abs)) : null
+    const dotGit = real && path.join(real, '.git')
+    const said = real && fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory() && realOf(abs) === real && isFile(dotGit) ? /^gitdir:\s*(.+)$/m.exec(small(dotGit) || '')?.[1]?.trim() : null
+    const own = said ? realOf(path.resolve(real, said)) : null
+    const w = own && list.find((x) => x.own === own && x.to && realOf(x.to) === dotGit)
+    if (!w) return { ok: false, out: '', err: `fatal: '${folder}' is not a working tree of this repository (a link, or a .git that doesn't name its own folder here)` }
     if (w.locked) return { ok: false, out: '', err: `fatal: '${folder}' is locked` }
     if (!wt.same()) return { ok: false, out: '', err: LINKED, refused: 'links' }
     done = await takeAway([wt.all, real], [real, w.own])
@@ -532,6 +545,20 @@ async function forget(common, rest) {
   return done ? { ok: true, out: '', err: '' } : { ok: false, out: '', err: 'Bridge AI couldn\'t take all of it away' }
 }
 
+// A folder of the repository's that's a repository of its own (has a .git): a submodule's (a gitlink
+// in the index) or one not added yet. Its path, or null.
+const NESTED = (p) => `A folder in it, ${p}, is a git repository of its own, so Bridge AI doesn't add its changes: git would run that repository's own programs. Do it in a terminal`
+async function nestedRepository(at, s) {
+  const env = { ...s.env, GIT_OPTIONAL_LOCKS: '0' }
+  const [index, others] = await Promise.all([
+    run([...at, 'ls-files', '--stage', '-z'], { env, timeout: 60000 }),
+    run([...at, 'ls-files', '--others', '--exclude-standard', '-z'], { env, timeout: 60000 }),
+  ])
+  if (!index.ok || !others.ok) return '(git couldn\'t list its files)'
+  const gitlinks = index.out.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1))
+  const folders = others.out.split('\0').filter((p) => p.endsWith('/')).map((p) => p.slice(0, -1))
+  return [...gitlinks, ...folders].find((p) => fs.lstatSync(path.join(s.top, p, '.git'), { throwIfNoEntry: false })) || null
+}
 // A command that changes something, or goes over the network, with Bridge AI's own settings.
 async function owned(base, dir, args, o, env, { sub, rest }) {
   const at = [...base, ...(o.prefix || []), ...(dir ? ['-C', dir] : [])]
@@ -545,6 +572,13 @@ async function owned(base, dir, args, o, env, { sub, rest }) {
   const s = await ownSettings(base, at, dir, env, { repoFilters: o.repoFilters, checkout: add && !rest.includes('--no-checkout'), worktrees: add })
   if (s.fail) return s.fail
   if (s.refused) return { ok: false, out: '', err: s.err, refused: s.refused, ...(s.skipped ? { skipped: s.skipped } : {}) }
+  // (git add looks at a submodule's files by starting a git inside it, with that repository's own
+  // settings, whatever .gitmodules asks of it, and add can't be told otherwise: so a folder that's a
+  // repository of its own is refused before any add.)
+  if (sub === 'add') {
+    const inner = await nestedRepository(at, s)
+    if (inner) { s.done(); return { ok: false, out: '', err: NESTED(inner), refused: 'nested' } }
+  }
   try {
     const r = await run([...at, ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins } })
     if (r.ok && (add || (sub === 'push' && rest.some((a) => a === '-u' || a === '--set-upstream')))) await s.back()
