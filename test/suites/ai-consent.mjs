@@ -51,6 +51,7 @@ const relay = await startRelay('ai-consent')
 const model = await startModel('ai-consent')
 const ollama = await startLocalModel('ai-consent', 'ollama', [{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B' }])
 const kit = await startKit('ai-consent', {
+  window: true,
   env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio Mac' } },
   config: { home: { on: true }, trials: { 'home-widgets': true }, meetings: { autoSummary: true, nameSpeakers: false }, jobModels: { notes: ['openai:gpt-5'], live: ['openai:gpt-5'], diagrams: ['openai:gpt-5'], tidy: ['openai:gpt-5'], assist: ['openai:gpt-5'] } },
 })
@@ -103,6 +104,9 @@ try {
     ['POST', `/api/agents/${pane}/keys`, { keys: ['enter'] }, 'anthropic', 'agent', 'Enter, sending what\'s in the agent\'s box'],
     ['POST', '/api/agents/launch', { kind: 'claude', cwd: dir, label: 'Phone agent', prompt: 'Start on the refunds' }, 'anthropic', 'agent', 'a new agent started with something to do'],
     ['POST', '/api/agents/launch', { kind: 'chat', model: 'openai:gpt-5', cwd: dir, prompt: 'Hello there' }, 'openai', 'chat', 'a chat with a model (its own provider)'],
+    // Subagents (multisubagent.js): each worker's provider, picked as an agent starts or added after.
+    ['POST', '/api/agents/launch', { kind: 'claude', cwd: dir, label: 'Phone agent', subagentModels: [{ kind: 'codex' }] }, 'openai', 'subagent', 'a new agent with a subagent picked (Codex: OpenAI)'],
+    ['PUT', `/api/agents/${pane}/subagent-models`, { workers: [{ kind: 'codex' }] }, 'openai', 'subagent', 'a subagent picked for an agent (Codex: OpenAI)'],
     ['POST', '/api/agents/launch', { kind: 'chat', model: 'auto', cwd: dir, prompt: 'Hello Auto' }, 'openai', 'chat', 'a chat on Auto (each provider it may go to, the first in its order first)'],
     ['POST', '/api/chats', { kind: 'claude', prompt: 'A chat from the phone' }, 'anthropic', 'agent', 'a new chat'],
     ['POST', '/api/studio/ask', { agent: 'claude', text: 'Tidy this document' }, 'anthropic', 'studio', 'Ask an agent in Studio'],
@@ -259,6 +263,12 @@ try {
   const sent = await ask('POST', `/api/agents/${pane}/prompt`, { text: 'Phone message two' })
   ok(sent.status === 200, 'then the message goes', sent)
   ok(!!(await until(() => got().some((x) => x.text === 'Phone message two'), 30000, 300)), 'and the agent gets it')
+  // An agent with a subagent picked (from the computer's window): a message from the phone is asked
+  // about for the worker's provider too, as what's sent may go on to it.
+  await kit.app(`/agents/${pane}/subagent-models`, { workers: [{ kind: 'codex' }] }, 'PUT')
+  const toWorker = await ask('POST', `/api/agents/${pane}/prompt`, { text: 'Phone message for its subagent' })
+  ok(toWorker.status === 409 && toWorker.json?.consent?.provider?.id === 'openai' && toWorker.json.consent.feature === 'subagent', 'a message to an agent with a subagent picked: its worker\'s provider asked about too (Codex: OpenAI)', toWorker.json)
+  await kit.app(`/agents/${pane}/subagent-models`, { workers: [] }, 'PUT')
   // Once per provider, however it's reached.
   const chat = await ask('POST', '/api/chats', { kind: 'claude', prompt: 'busy 1' })
   ok(chat.status === 200, 'Anthropic again, through a new chat: not asked again', chat)

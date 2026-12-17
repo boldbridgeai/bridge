@@ -220,6 +220,7 @@ import * as pointers from './pointers.js'
 import * as manual from './manual.js'
 import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
+import * as multiSubagent from './multisubagent.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
 import { makeScreenPilot } from './screenpilot.js'
 import * as appLimits from './applimits.js'
@@ -278,6 +279,21 @@ pointers.useCli(agentNote.CLI)
 // from the settings themselves: agents are reopened before the rest of this file has run.)
 screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() || computerUseHere() })
 screenTools.resetKeys()
+multiSubagent.configure({
+  url: () => `http://127.0.0.1:${cfg.port || 7420}`,
+  // (With how much it may do without asking, as started: Edit freely isn't in the fleet's own.)
+  findAgent: async (id) => { const a = await findAgent(id); return { ...a, level: rt.accessOf?.(id) || (a.free ? 'full' : null) } },
+  modelsFor: async (kind) => {
+    const { models, labels } = await modelsFor(kind)
+    return { models, labels, defaultModel: cfg.agents?.[kind]?.model || null }
+  },
+  onUpdate: () => pushFleet(),
+})
+// (Each attachment's key back from its file; what waited on you said to be set aside; the copies
+// left from before gone.)
+multiSubagent.resetKeys()
+multiSubagent.restoreSetAside()
+multiSubagent.sweep().catch((e) => console.log(`Subagent copies: ${e.message}`))
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
 agentNote.writeFiles()
@@ -332,7 +348,7 @@ localKey()
 // Bridge AI Sync's key for the Obsidian plugin, when it's on (obsidian.js): made or taken away as
 // Settings say, before any request comes.
 obsidian.apply(cfg, { port: cfg.port })
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk })
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, subagentKey: multiSubagent.keyOk, syncKey: obsidian.keyOk })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
@@ -718,8 +734,27 @@ async function fleetView() {
     for (const x of [...own, ...(f.tabs || []), ...(f.panes || [])]) if (x.workspaceId === w.id) x.workspace = BOT_RUNS
   }
   for (const t of f.tabs || []) for (const p of t.panes || []) p.worktree = worktrees.describe(p.cwd)
-  // What each one has running beside its conversation (its subagents), from what was last looked at.
-  for (const a of f.agents) a.subagents = runningFor(a, { locate: (x) => locate(x.kind, x.sessionId, x.cwd), read: (id) => rt.read(id, 60) })
+  // What each one has running beside its conversation (its subagents), from what was last looked at,
+  // merged with any cross-provider multi-model subagents (multisubagent.js).
+  for (const a of f.agents) {
+    const nativeSub = runningFor(a, { locate: (x) => locate(x.kind, x.sessionId, x.cwd), read: (id) => rt.read(id, 60) })
+    const crossSub = multiSubagent.summaryFor(a.paneId)
+    if (nativeSub && crossSub) {
+      a.subagents = {
+        running: (nativeSub.running || 0) + (crossSub.running || 0),
+        waiting: crossSub.waiting || 0,
+        items: [...(crossSub.items || []), ...(nativeSub.items || [])].slice(0, 6),
+        done: [...(crossSub.done || []), ...(nativeSub.done || [])].slice(0, 4),
+      }
+    } else {
+      a.subagents = crossSub || nativeSub
+    }
+    const workers = multiSubagent.getWorkers(a.paneId)
+    if (workers.length) a.subagentModels = workers
+    // (Whether its subagent tools can be attached at all: Bridge AI's own terminals only, spawnPane.)
+    if (rt.name === 'builtin' && multiSubagent.canHaveMcp(a.kind, a.access)) a.canSubagentModels = true
+    if (a.subagentTools) a.hasSubagentTools = true
+  }
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
   // Cloud agents you started from Bridge AI, in their own Cloud space.
   cloud.addTo(f, { isMuted: notify.isMuted })
@@ -868,10 +903,95 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
 
 app.get('/api/agents/:pane/subagents', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
-  if (!caps(a.kind).subagents) return { items: [], tasks: [] }
-  // The terminal's footer says which shells and monitors are still running, and shows subagents or
-  // pending approval shortcuts (like Antigravity's Ctrl+K) its logs don't.
-  return listSubagents(a.sessionId ? locate(a.kind, a.sessionId, a.cwd) : null, () => rt.read(req.params.pane, 60).catch(() => ''), a.kind)
+  const cross = multiSubagent.listForPane(a.paneId)
+  const native = caps(a.kind).subagents
+    ? await listSubagents(a.sessionId ? locate(a.kind, a.sessionId, a.cwd) : null, () => rt.read(req.params.pane, 60).catch(() => ''), a.kind)
+    : { items: [], tasks: [], running: 0 }
+  const items = [...cross, ...(native.items || [])]
+  const running = cross.filter((x) => x.status === 'running' || x.status === 'waiting').length + (native.running || 0)
+  // (canOk: whether a subagent's check or changes can be OK'd from here: this computer's app window,
+  // or a phone paired with it.)
+  return { ...native, items, running, ...(cross.length ? { canOk: !!personOf(req, { look: true }) } : {}) }
+}))
+
+// ---------- Subagents on your other models (multisubagent.js, subagentmcp.js) ----------
+// What widens an agent's reach, as a bot's does (personOf): workers added, the agent started again
+// with them, a subagent's check run and its changes applied. Narrowing it (turning off, fewer
+// workers, Stop, Discard) is anyone's.
+const subagentPerson = (req, what) => {
+  if (!personOf(req)) throw Object.assign(new Error(`${what} in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it.`), { status: 403, code: 'person' })
+}
+app.get('/api/subagents/providers', wrap(() => multiSubagent.availableProviders()))
+app.get('/api/agents/:pane/subagent-models', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  return {
+    workers: multiSubagent.getWorkers(a.paneId),
+    canHaveMcp: multiSubagent.canHaveMcp(a.kind, a.access),
+    attached: !!a.subagentTools,
+    canOk: !!personOf(req, { look: true }),
+  }
+}))
+app.put('/api/agents/:pane/subagent-models', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const canHaveMcp = multiSubagent.canHaveMcp(a.kind, a.access)
+  const next = multiSubagent.sanitizeWorkers(req.body?.workers)
+  const restart = !!req.body?.restart && next.length > 0 && canHaveMcp && !a.subagentTools && !!a.sessionId && rt.name === 'builtin'
+  if (multiSubagent.widens(multiSubagent.getWorkers(a.paneId), next) || req.body?.restart) subagentPerson(req, 'Subagents are picked')
+  const workers = multiSubagent.setWorkers(a.paneId, next)
+  if (restart) {
+    const out = await restartAgent(a, { subagentModels: workers })
+    return { workers, canHaveMcp, attached: true, restarted: true, paneId: out.paneId }
+  }
+  return { workers, canHaveMcp, attached: !!a.subagentTools, needsRestart: workers.length > 0 && canHaveMcp && !a.subagentTools }
+}))
+// From the Subagents card: apply (anyway: without a passing check, or over what changed since; a
+// person's), not apply (decline), or discard.
+app.post('/api/agents/:pane/subagents/:id/apply', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const b = req.body || {}
+  if (b.discard) return multiSubagent.applySubagent(a.paneId, req.params.id, { discard: true })
+  if (b.decline) return multiSubagent.applySubagent(a.paneId, req.params.id, { decline: true })
+  subagentPerson(req, "A subagent's changes are applied")
+  return multiSubagent.applySubagent(a.paneId, req.params.id, { by: 'person', anyway: !!b.anyway })
+}))
+// ...run its check (a person's OK), or skip it.
+app.post('/api/agents/:pane/subagents/:id/verify', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const ok = req.body?.ok === true
+  if (ok) subagentPerson(req, "A subagent's check is run")
+  return multiSubagent.answerCheck(a.paneId, req.params.id, { ok })
+}))
+// ...or "Keep going?" once a session has run its subagents so far: OK (a person's) allows more.
+app.post('/api/agents/:pane/subagents/:id/budget', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  const ok = req.body?.ok === true
+  if (ok) subagentPerson(req, 'More subagent runs are allowed')
+  return multiSubagent.answerBudget(a.paneId, { ok })
+}))
+app.post('/api/agents/:pane/subagents/:id/cancel', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  return multiSubagent.cancelSubagent(a.paneId, req.params.id)
+}))
+// The agent's own tools (subagentmcp.js), with its attachment's key (apiauth.js): its pane's only.
+app.post('/api/subagents/mcp/:action', wrap(async (req) => {
+  const pane = req.subagentPane
+  if (!pane) throw Object.assign(new Error('Unauthorized subagent MCP call'), { status: 403 })
+  const action = String(req.params.action || '')
+  const b = req.body || {}
+  if (action === 'list_worker_models') {
+    const workers = multiSubagent.getWorkers(pane)
+    if (!workers.length) throw Object.assign(new Error('Subagents are off for this session. The person turns them on in its Subagents menu.'), { status: 403 })
+    const have = new Map((await multiSubagent.availableProviders()).map((p) => [p.kind, p]))
+    return {
+      workers: workers.map((w) => ({ kind: w.kind, label: adapter(w.kind).label, model: w.model || have.get(w.kind)?.defaultModel || 'default', modes: multiSubagent.modesOf(w.kind), installed: have.has(w.kind), ...(have.get(w.kind)?.signedIn === false ? { signedIn: false } : {}) })),
+      limits: { perSession: multiSubagent.MAX_PER_PANE, inAll: multiSubagent.MAX_ALL },
+    }
+  }
+  if (action === 'run_subagent') return multiSubagent.runSubagent(pane, b)
+  if (action === 'get_subagent') return multiSubagent.getSubagent(pane, b.id, { wait: !!b.wait })
+  if (action === 'apply_subagent') return multiSubagent.applySubagent(pane, b.id, { discard: !!b.discard, by: 'agent' })
+  if (action === 'cancel_subagent') return multiSubagent.cancelSubagent(pane, b.id)
+  throw Object.assign(new Error(`Unknown subagent action: ${action.slice(0, 40)}`), { status: 400 })
 }))
 // (With Bridge AI's own notes on it among its messages: tidied while you were idle, or why not, compact.js.)
 const withTidy = (t, a) => (tidy && a?.sessionId ? tidy.withNotes(t, a.sessionId) : t)
@@ -2348,6 +2468,8 @@ app.post('/api/agents/launch', wrap(async (req) => {
   const b = req.body || {}
   // (Full Access, while an agent has this screen: with someone at it.)
   if (b.access === 'full') agentHold(req)
+  // (Subagents picked as it starts: a person's, as adding them later is.)
+  if (multiSubagent.sanitizeWorkers(b.subagentModels).length) subagentPerson(req, 'Subagents are picked')
   const out = await launchFrom(b)
   if (isPhone(req)) counts.add('phone.agentsStarted')
   if (b.typed && b.prompt) noteTyped({ typed: b.typed, text: b.prompt }, { kind: b.kind || cfg.defaultAgent || 'claude', title: b.label, cwd: await places.resolveDir(b.cwd).catch(() => String(b.cwd || '')), paneId: out?.paneId })
@@ -2358,7 +2480,8 @@ app.post('/api/agents/launch', wrap(async (req) => {
 // New agent's choices (also a meeting's action item, meetwork.js): which agent, in which folder,
 // where in the sidebar, on its own branch or not, and its first message.
 async function launchFrom(body) {
-  const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
+  const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort, subagentModels } = body
+  const workers = multiSubagent.sanitizeWorkers(subagentModels)
   if (kind !== 'shell' && kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   // Any model, on the one picked (its agent started on it, so the model button names it before its
   // first reply), and allowed what the access chip says. CLI agents that support --model take it too.
@@ -2382,8 +2505,10 @@ async function launchFrom(body) {
   const start = (o, tree) => launchAgent({ ...o, access: level, cwd: tree?.cwd || dir, setup: tree?.setup || undefined }).catch(async (e) => { if (tree) await worktrees.tidy(tree.folder); throw e })
   // New space: the workspace takes the space name and its first tab the agent's name.
   if (kind !== 'shell' && dir !== path.join(DATA, 'chats')) projects.used(dir).catch(() => {})
-  // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor).
-  const out = await start({ kind, label: name, workspaceId: space ? null : workspaceId || null, newSpace: space || (workspaceId ? undefined : name), prompt: String(prompt || '').trim() || undefined, account: account ? String(account) : undefined, effort: typeof effort === 'string' ? effort : undefined, ...chatEnv }, own)
+  // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor). subagentModels: the
+  // workers it may hand subtasks to (its tools tell it how: subagentmcp.js).
+  const out = await start({ kind, label: name, workspaceId: space ? null : workspaceId || null, newSpace: space || (workspaceId ? undefined : name), prompt: String(prompt || '').trim() || undefined, ...(workers.length ? { subagentModels: workers } : {}), account: account ? String(account) : undefined, effort: typeof effort === 'string' ? effort : undefined, ...chatEnv }, own)
+  if (workers.length && out?.paneId) multiSubagent.setWorkers(out.paneId, workers)
   if (kind !== 'chat' && pickedModel && out?.paneId) rememberModel({ kind, paneId: out.paneId }, pickedModel)
   if (own) { out.worktree = { branch: own.branch, base: own.base, folder: own.folder, copied: own.copied }; counts.add('agents.ownBranch') }
   // Compare: the same first message to a second kind of agent, in the same space (with a branch of its own too).
@@ -2421,7 +2546,9 @@ app.post('/api/tabs/:tab/close', wrap(async (req) => {
   const match = (a) => a.tabId === req.params.tab
   const trees = await treesWhere(match)
   await archiveWhere(match).catch(() => {})
+  const gone = ((await rt.fleet()).panes || []).filter(match).map((p) => p.paneId)
   await rt.closeTab(req.params.tab)
+  multiSubagent.closed(gone).catch(() => {}) // (its subagents stopped, their copies gone)
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
   return { ok: true, ...(await tidyTrees(trees)) }
@@ -2550,6 +2677,7 @@ async function restartAgent(a, o = {}) {
   const env = rt.envOf?.(a.paneId) || null
   const access = 'access' in o ? o.access : rt.accessOf?.(a.paneId) || null
   const model = o.model || forLaunch(a.kind, a.sessionId) || a.model || undefined // on the same model
+  const subagentModels = o.subagentModels !== undefined ? multiSubagent.sanitizeWorkers(o.subagentModels) : multiSubagent.getWorkers(a.paneId)
   const snap = { ...a, caps: caps(a.kind), kindLabel: adapter(a.kind).label, restarting: true }
   restarting.set(a.paneId, { agent: snap, at: Date.now() })
   let out
@@ -2559,13 +2687,15 @@ async function restartAgent(a, o = {}) {
     await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
     // Its space goes with its last tab; open a new one by the same name then.
     const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}), ...(subagentModels.length ? { subagentModels } : {}) })
+    if (subagentModels.length && out?.paneId) multiSubagent.setWorkers(out.paneId, subagentModels)
     if (!o.fresh) archive.removeSession(a.sessionId)
     // Back where its tab was, under the name you gave it.
     const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
     if (tab && still && place >= 0) await rt.moveTab(tab, place).catch(() => {})
     if (tab && named) nameTab(tab)
     if (out?.paneId && out.paneId !== a.paneId) {
+      multiSubagent.movePane(a.paneId, out.paneId)
       replaced.set(a.paneId, { to: out.paneId, at: Date.now() })
       pruneReplaced()
     }
@@ -3052,7 +3182,14 @@ startCatalogRefresh({ enabled: () => cfg.updates?.check !== false })
 power.repeat(() => { if (!(clients.size || queue.size() || notify.active() || delegate.watching())) { rt.fleet().then((f) => { if (!f.down) { insights.observe(f.agents); runs.observe(f.agents); routines.observe(f.agents, { said: routineSaid }) } }, () => {}); delegate.flush().catch(() => {}) } }, 30 * 1000, { unref: false })
 // The screen tools' files of agents that have gone (screentools.js), a minute after starting and
 // every ten minutes after: built-in agents only (herdr's have none).
-const pruneTools = () => { if (rt.name === 'builtin') rt.fleet().then((f) => { if (!f.down) screenTools.prune([...(f.agents || []), ...(f.tabs || []).flatMap((t) => t.panes || [])].map((p) => p.paneId)) }, () => {}) }
+const pruneTools = () => {
+  if (rt.name === 'builtin') rt.fleet().then((f) => {
+    if (f.down) return
+    const liveIds = [...(f.agents || []), ...(f.tabs || []).flatMap((t) => t.panes || [])].map((p) => p.paneId)
+    screenTools.prune(liveIds)
+    multiSubagent.prune(liveIds)
+  }, () => {})
+}
 setTimeout(pruneTools, 60 * 1000).unref?.()
 setInterval(pruneTools, 10 * 60 * 1000).unref?.()
 // What a routine's agent said last, once it's done (Routines shows it under the run).
@@ -5668,13 +5805,16 @@ async function kindGoes(kind, model, feature = 'agent', cwd = null) {
 // An agent by its pane (a cloud agent's: cloud:<provider>:<id>); the Chief of Staff as itself.
 // (The agents' list not answering throws: from a phone, nothing is sent then, PHONE_GATES' use.)
 const paneOf = async (paneId) => (await rt.fleet())?.agents?.find((x) => x.paneId === String(paneId || '')) || null
+// (And each worker it may hand a subtask to, with what it's given: subagentGoes.)
 async function paneGoes(paneId, feature = 'agent') {
   const id = String(paneId || '')
   const cloud = /^cloud:([a-z]+):/.exec(id)
   if (cloud) return { provider: aiConsent.ofCloud(cloud[1]), feature: 'cloud' }
   const a = await paneOf(id)
-  return a ? kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : feature, a.cwd) : null
+  return a ? [await kindGoes(a.kind, modelNow(a), a.chief ? 'chief' : feature, a.cwd), ...(await subagentGoes(multiSubagent.getWorkers(id)))] : null
 }
+// An agent's workers, picked or already its (multisubagent.js): each one's provider.
+const subagentGoes = (workers) => Promise.all(multiSubagent.sanitizeWorkers(workers).map((w) => kindGoes(w.kind, w.model || null, 'subagent')))
 // What a chat is on now: its log's newest (a /model typed in its terminal too, Auto's included),
 // else what it started on.
 const modelNow = (a) => { if (a.kind !== 'chat') return a.model; try { return loggedModel(a)?.reply?.model || a.model } catch { return a.model } }
@@ -5722,7 +5862,9 @@ const PHONE_GATES = [
   }],
   // Starting one with something to do: a new agent (and the one it's compared with), a chat, Ask an
   // agent in Studio, a handoff to another kind, an email or the day's calendar to an agent.
-  [/^POST \/api\/agents\/launch$/, async (req) => (String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model, 'agent', req.body?.cwd), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : null)],
+  [/^POST \/api\/agents\/launch$/, async (req) => [...(String(req.body?.prompt || '').trim() ? [await kindGoes(kindOr(req.body?.kind), req.body?.model, 'agent', req.body?.cwd), ...(req.body?.alsoKind ? [await kindGoes(req.body.alsoKind, req.body?.alsoModel)] : [])] : []), ...(await subagentGoes(req.body?.subagentModels))]],
+  // Workers picked for an agent (its Subagents menu): each one's provider, before any of it goes there.
+  [/^PUT \/api\/agents\/([^/]+)\/subagent-models$/, (req) => subagentGoes(req.body?.workers)],
   [/^POST \/api\/chats$/, (req) => (String(req.body?.prompt || '').trim() ? kindGoes(kindOr(req.body?.kind), req.body?.model) : null)],
   [/^POST \/api\/studio\/ask$/, (req) => (req.body?.pane ? paneGoes(req.body.pane, 'studio') : kindGoes(kindOr(req.body?.agent), null, 'studio'))],
   [/^POST \/api\/agents\/([^/]+)\/handoff$/, (req) => kindGoes(String(req.body?.to || ''), req.body?.model)],

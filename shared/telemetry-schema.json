@@ -486,6 +486,7 @@
     "ai.insights": "Answers from a model for Insights",
     "ai.pr": "Answers from a model for a pull request",
     "ai.consult": "Answers from a model for asking another model (consult)",
+    "ai.subagent": "Answers from a model for a subagent (part of an agent's job, handed to another of your agents)",
     "ai.studio": "Answers from a model for AI Assist in a document, sheet or deck",
     "ai.mail": "Answers from a model for AI Assist in mail",
     "ai.files": "Answers from a model for AI Assist in Files",

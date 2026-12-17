@@ -7,6 +7,7 @@ import ModelFlyout, { groupChatModels, groupCliModels, autoSays } from './ModelF
 import { carryDraft } from './Composer.jsx'
 import { AcctName, Left, nameOf, slotsOf } from './AccountMenu.jsx'
 import { EFFORT_LABEL, effortNote } from '../recommended.js'
+import { SubagentSessionPanel, subagentsRow } from './SubagentModelsPicker.jsx'
 import { t, tx } from '../i18n/index.js'
 import './modellevels.css'
 
@@ -98,7 +99,8 @@ const told = new Set() // restarts already reported on this page: `${paneId} ${a
 // onPicker(picker): open the agent's own model list, { command } (Copilot CLI's /model, sent) or
 // { keys } (Amp's Ctrl+S, pressed), and show its Terminal tab, for one Bridge AI can't switch itself
 // (server/models.js pickerOf).
-export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null }) {
+// phone: its subagents are picked here too (a computer has their own chip beside it).
+export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null, phone = false }) {
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
   // Quick while a switch is under way (just over usePoll's 1.5 s sharing, so each one asks); else
@@ -212,9 +214,12 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
         {account && <span className="mc-acct"><Icon name="users" size={11} /><span>{account.label}</span></span>}
         <Icon name="down" size={11} className="mc-caret" />
       </button>
-      {open && (panel
+      {open && (panel?.subagents
+        ? <SubagentSessionPanel agent={agent} anchor={wrap} onNote={onNote} onBack={() => setPanel(null)} onClose={close} />
+        : panel
         ? <HandoffPanel agent={agent} view={ho.view} target={panel.target} initialModel={panel.model || ''} anchor={wrap} onBack={() => setPanel(null)} onClose={close} onNote={onNote} />
         : <ModelMenu data={data} agent={agent} anchor={wrap} onPick={pick} onClose={close} onPicker={data.picker && onPicker ? () => { close(); onPicker(data.picker) } : null}
+          subagents={phone && subagentsRow(agent) ? { ...subagentsRow(agent), onOpen: () => setPanel({ subagents: true }) } : null}
           account={account?.list.length > 1 ? account : null} onAccount={(a) => { close(); account.onContinue(a) }}
           handoff={<HandoffSection view={ho.view} error={ho.error} onPick={(target, model = '') => setPanel({ target, model })} separate />} />)}
     </span>
@@ -223,7 +228,7 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
 
 // The menu, in the style of the account switcher: Default first, the agent's models, Other…; then
 // its accounts, to continue the conversation on another.
-function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAccount, handoff = null, onPicker = null }) {
+function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAccount, handoff = null, onPicker = null, subagents = null }) {
   const ref = useRef(null)
   const [other, setOther] = useState(null) // the typed name while "Other…" is open
   // More of the menu above or below what shows (it's taller than the room): a fade at that edge,
@@ -390,6 +395,17 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
           )
         })}
         <p className="model-note muted">{t('Another account picks up this conversation where it is: {agent} starts again signed in as it.', { agent: data.label })}</p>
+      </>}
+      {/* A phone's way to its subagents (SubagentModelsPicker.jsx): their panel, in this one's place. */}
+      {subagents && <>
+        <div className="acct-sep" role="separator" />
+        <div className="acct-sec" aria-hidden="true">{t('Subagents')}</div>
+        <button type="button" data-item role="menuitem" className="acct-item plain mc-subagents" onClick={subagents.onOpen}
+          title={t('Hand parts of the job to your other agents')}>
+          <span className="acct-check"><Icon name="layers" size={13} /></span>
+          <span className="acct-main"><span className="acct-name">{subagents.label}</span>{!subagents.on && <span className="acct-desc">{t('Hand parts of the job to your other agents')}</span>}</span>
+          <Icon name="chevron" size={12} />
+        </button>
       </>}
       {handoff}
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
-import { usePoll } from '../api.js'
+import AgentMark from './settings/agentMark.jsx'
+import { api, usePoll } from '../api.js'
 import { usePersisted } from './layout.jsx'
 import { t, tx } from '../i18n/index.js'
 
@@ -8,7 +9,7 @@ import { t, tx } from '../i18n/index.js'
 // the same width: its subagents, the shells it left running and its monitors, one row each with
 // what it's doing now. Open a row for more: a subagent's steps, brief and report; a shell's
 // command and latest output; a monitor's latest news.
-const LABEL = { waiting: tx('Needs approval'), running: tx('Running'), done: tx('Done'), failed: tx('Failed'), killed: tx('Stopped'), stopped: tx('Stopped'), ended: tx('Ended') }
+const LABEL = { waiting: tx('Needs approval'), running: tx('Running'), done: tx('Done'), failed: tx('Failed'), killed: tx('Stopped'), stopped: tx('Stopped'), ended: tx('Ended'), setAside: tx('Set aside') }
 const label = (s) => (LABEL[s] ? t(LABEL[s]) : s)
 const KIND = { agent: [tx('{n} subagent'), tx('{n} subagents')], shell: [tx('{n} shell'), tx('{n} shells')], monitor: [tx('{n} monitor'), tx('{n} monitors')] }
 const ICON = { agent: 'layers', shell: 'terminal', monitor: 'eye' }
@@ -33,8 +34,28 @@ function doing(it) {
   if (!last) return { text: t('Starting…') }
   return last.kind === 'tool' ? { tool: last.tool, text: last.hint, code: true } : { text: last.text.split('\n')[0] }
 }
+// A subagent's check (multisubagent.js), said as what it ran: "Your check: npm test passed".
+const CHECK = { passed: tx('Your check: {cmd} passed'), failed: tx('Your check: {cmd} failed (exit code {code})'), timeout: tx('Your check: {cmd} took too long'), skipped: tx('Your check: {cmd}, skipped'), running: tx('Your check: {cmd}, running'), waiting: tx('Your check: {cmd}, waiting for your OK') }
+const filesLine = (q) => (q.filesChanged.length === 1 ? t('1 file (+{ins} -{del})', { ins: q.insertions || 0, del: q.deletions || 0 }) : t('{n} files (+{ins} -{del})', { n: q.filesChanged.length, ins: q.insertions || 0, del: q.deletions || 0 }))
+const shortCmd = (c) => { const s = String(c || '').replace(/\s+/g, ' ').trim(); return s.length > 60 ? `${s.slice(0, 59)}…` : s }
+export const checkSays = (c) => (c && CHECK[c.state] ? t(CHECK[c.state], { cmd: shortCmd(c.command), code: c.exitCode ?? '?' }) : null)
 function finished(it) {
   const code = exitCode(it.summary)
+  if (it.crossProvider) {
+    if (it.status === 'setAside') return t('Set aside when Bridge AI restarted')
+    const q = it.quality
+    const c = it.check
+    const bits = [label(it.status)]
+    if (it.applied === 'applied') bits.push(t('Applied'))
+    else if (it.applied === 'discarded') bits.push(t('Discarded'))
+    else if (it.blocked) bits.push(t("Can't be applied"))
+    else if (c?.state === 'passed') bits.push(t('Check passed'))
+    else if (c?.state === 'failed' || c?.state === 'timeout') bits.push(t('Check failed'))
+    else if (c?.state === 'skipped') bits.push(t('Check skipped'))
+    else if (it.mode === 'worktree' && q?.filesChanged?.length && !c) bits.push(t('No check'))
+    if (q?.filesChanged?.length) bits.push(filesLine(q))
+    return bits.join(' · ')
+  }
   if (it.kind === 'agent') return `${label(it.status)} · ${t('{n} steps', { n: it.tools })}`
   return `${label(it.status)}${code != null ? ` · ${t('exit code {code}', { code })}` : ''}`
 }
@@ -53,7 +74,103 @@ function Step({ s }) {
     : <li className="sa-step say"><span className="sa-say">{s.text}</span><time>{ago(s.ts)}</time></li>
 }
 
-function Detail({ it, Rich }) {
+// What a subagent asks of you (multisubagent.js): its check to run, or its changes to apply. Shown
+// over the list, folded or not, until it's answered; from here (canOk) or said where it can be.
+// A check worth a second look, said in plain words before Run check (server/multisubagent.js warningsOf).
+const WARN = { shell: tx('pipes text into a shell or a program that runs it'), decode: tx('decodes hidden text'), eval: tx('runs text as a command (eval)'), escape: tx("spells out characters in code ($'…')"), fetch: tx('downloads from the internet') }
+const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.'), settings: tx('It changes settings that tools run commands from by themselves:') }
+// Files, as code: the first few, and how many more.
+function Files({ list, max = 6 }) {
+  if (!list?.length) return null
+  return (
+    <ul className="sa-ask-files">
+      {list.slice(0, max).map((f) => <li key={f}><code>{f}</code></li>)}
+      {list.length > max && <li className="muted">{t('and {n} more', { n: list.length - max })}</li>}
+    </ul>
+  )
+}
+function Ask({ it, paneId, canOk, onRefresh, onNote }) {
+  const [busy, setBusy] = useState(null)
+  const act = async (what, endpoint, body) => {
+    setBusy(what)
+    try {
+      const r = await api(`/agents/${encodeURIComponent(paneId)}/subagents/${encodeURIComponent(it.id)}/${endpoint}`, { method: 'POST', body })
+      if (r?.message) onNote?.(r.message)
+      onRefresh?.()
+    } catch (e) {
+      onNote?.(e.message)
+      onRefresh?.()
+    } finally {
+      setBusy(null)
+    }
+  }
+  const q = it.quality
+  if (it.needs === 'budget') {
+    return (
+      <div className="sa-ask" role="group" aria-label={t('Keep going?')} data-subagent-ask="budget">
+        <p className="sa-ask-q">
+          <Icon name="layers" size={14} />
+          <span><b>{t('{n} subagent runs this session. Keep going?', { n: it.runsSoFar })}</b> {t('Your main agent wants to start another: {role}. An OK allows {more} more.', { role: it.description, more: it.runsMore })}</span>
+        </p>
+        {!canOk ? <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p> : (
+          <div className="sa-ask-acts">
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('more', 'budget', { ok: true })}>{busy === 'more' ? t('Starting…') : t('Keep going')}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('stop', 'budget', { ok: false })}>{t('Stop here')}</button>
+          </div>
+        )}
+      </div>
+    )
+  }
+  const verify = it.needs === 'verify'
+  const warn = (it.check?.warn || []).filter((w) => WARN[w])
+  const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap' || !!it.held
+  const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
+  return (
+    <div className="sa-ask" role="group" aria-label={verify ? t('Run its check?') : t('Apply its changes?')} data-subagent-ask={it.needs}>
+      <p className="sa-ask-q">
+        <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
+        <span><b>{it.description}</b> · {verify
+          ? t('{agent} finished. Run its check in its own copy of your folder?', { agent: it.providerLabel })
+          : t('Apply its changes to your folder? {files}.', { files: q?.filesChanged?.length ? filesLine(q) : t('No files') })}</span>
+      </p>
+      {verify && <pre className="sa-out sa-ask-cmd" data-command>{it.check?.command}</pre>}
+      {verify && warn.length > 0 && <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{t('Look closely: this command {list}.', { list: listed(warn.map((w) => t(WARN[w]))) })}</span></p>}
+      {verify && (it.runs?.length
+        ? <><p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights, so it can run what {agent} wrote. It changed these, which a check may run:', { agent: it.providerLabel })}</p><Files list={it.runs} /></>
+        : <p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights.')}</p>)}
+      {verify && <p className="sa-note">{t('Nothing runs until you say so.')}</p>}
+      {!verify && WHY[it.applyWhy] && <p className="sa-note">{t(WHY[it.applyWhy])}</p>}
+      {!verify && it.applyWhy === 'settings' && <Files list={it.held} />}
+      {!canOk ? where : (
+        <div className="sa-ask-acts">
+          {verify ? <>
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('run', 'verify', { ok: true })}>{busy === 'run' ? t('Starting…') : t('Run check')}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('skip', 'verify', { ok: false })}>{t('Skip')}</button>
+          </> : <>
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('apply', 'apply', { anyway })}>{busy === 'apply' ? t('Applying…') : anyway ? t('Apply anyway') : t('Apply')}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('decline', 'apply', { decline: true })}>{t("Don't apply")}</button>
+          </>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
+  const [actBusy, setActBusy] = useState(null)
+  const runAct = async (endpoint, body, msg) => {
+    setActBusy(endpoint)
+    try {
+      const r = await api(`/agents/${encodeURIComponent(paneId)}/subagents/${encodeURIComponent(it.id)}/${endpoint}`, { method: 'POST', body })
+      onNote?.(r?.message || msg)
+      onRefresh?.()
+    } catch (e) {
+      onNote?.(e.message)
+      onRefresh?.()
+    } finally {
+      setActBusy(null)
+    }
+  }
   if (it.fromScreen) {
     return <div className="sa-detail"><p className="sa-note">{t("Only its terminal shows this one; its steps aren't in the agent's logs. Open the terminal view to follow it.")}</p></div>
   }
@@ -83,18 +200,72 @@ function Detail({ it, Rich }) {
       </div>
     )
   }
+  const q = it.quality
+  const c = it.check
+  const active = it.status === 'running' || it.status === 'waiting'
   return (
     <div className="sa-detail">
+      {it.crossProvider && (
+        <div className="sa-xp-bar">
+          <span className="sa-xp-pill">{it.type}</span>
+          <span className="sa-xp-pill muted">{it.mode === 'worktree' ? t('Own copy of your folder') : t('Read-only')}</span>
+          {active && (
+            <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('cancel', {}, t('Subagent stopped.'))}>
+              <Icon name="stop" size={11} /> {t('Stop')}
+            </button>
+          )}
+          {it.canApply && !it.needs && canOk && (
+            <button type="button" className="btn small primary" disabled={!!actBusy} onClick={() => runAct('apply', { anyway: it.applyAs === 'anyway' }, t('Applied its changes.'))}>
+              <Icon name="check" size={11} /> {actBusy === 'apply' ? t('Applying…') : it.applyAs === 'anyway' ? t('Apply anyway') : t('Apply changes')}
+            </button>
+          )}
+          {it.canDiscard && (
+            <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded its changes.'))}>
+              {t('Discard')}
+            </button>
+          )}
+        </div>
+      )}
+      {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
+      {it.crossProvider && it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{it.held ? t("It changes settings that tools run commands from by themselves. Apply anyway only if you've read them.") : c?.state === 'failed' || c?.state === 'timeout' ? t("Its check didn't pass. Apply anyway only if you've looked at its changes.") : t("It has no passing check. Apply anyway only if you've looked at its changes.")}</p>}
+      {it.crossProvider && it.held && !it.needs && !it.applied && <Files list={it.held} />}
+      {it.error && <p className="sa-note error-text">{it.error}</p>}
+      {it.blocked && <p className="sa-note error-text">{it.blocked}</p>}
+      {q && (q.filesChanged?.length > 0 || c || q.warnings?.length > 0) && (
+        <section className="sa-quality">
+          <h5>
+            {t('Its changes')}
+            {c && <span className={`sa-qbadge ${c.state === 'passed' ? 'ok' : c.state === 'failed' || c.state === 'timeout' ? 'bad' : ''}`} title={c.command}>{checkSays(c)}</span>}
+            {q.filesChanged?.length > 0 && <span className="sa-qstat">+{q.insertions || 0} -{q.deletions || 0} · {t('{n} files', { n: q.filesChanged.length })}</span>}
+          </h5>
+          {q.warnings?.map((w, i) => <p key={i} className="sa-note">{w}</p>)}
+          {q.diffStat && <pre className="sa-out">{q.diffStat}</pre>}
+          {c?.output && (
+            <details className="sa-brief" open={c.state === 'failed'}>
+              <summary>{t("Your check's output")}</summary>
+              <pre className="sa-out">{c.output}</pre>
+            </details>
+          )}
+          {it.patchPreview && (
+            <details className="sa-brief">
+              <summary>{t('Its changes, line by line')}</summary>
+              <pre className="sa-out">{it.patchPreview}</pre>
+            </details>
+          )}
+        </section>
+      )}
       {it.result && (
         <section>
           <h5>{it.status === 'done' ? t('What it reported') : t('Last message')}</h5>
           <div className="sa-result"><Rich text={it.result} /></div>
         </section>
       )}
-      <section>
-        <h5>{it.status === 'running' ? t('Latest steps') : t('Last steps')} <span>· {t('{n} tool calls in all', { n: it.tools })}</span></h5>
-        <ol className="sa-steps">{it.steps.map((s, i) => <Step key={i} s={s} />)}</ol>
-      </section>
+      {it.steps?.length > 0 && (
+        <section>
+          <h5>{it.status === 'running' ? t('Latest steps') : t('Last steps')} {!it.crossProvider && <span>· {t('{n} tool calls in all', { n: it.tools })}</span>}</h5>
+          <ol className="sa-steps">{it.steps.map((s, i) => <Step key={i} s={s} />)}</ol>
+        </section>
+      )}
       {it.brief && (
         <details className="sa-brief">
           <summary>{t('The brief it was given')}</summary>
@@ -105,7 +276,7 @@ function Detail({ it, Rich }) {
   )
 }
 
-export default function Subagents({ paneId, working, onKey = null, hideApproval = false, Rich = ({ text }) => <p>{text}</p> }) {
+export default function Subagents({ paneId, working, onKey = null, hideApproval = false, onNote = null, Rich = ({ text }) => <p>{text}</p> }) {
   const [openId, setOpenId] = useState(null)
   const [showDone, setShowDone] = useState(false)
   const [collapsed, setCollapsed] = usePersisted('cc-sa-collapsed', false)
@@ -115,8 +286,11 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
   // (Idle with nothing running, less often while that stays so: quiet.)
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(paneId)}/subagents`, working || busy ? 2500 : 15000, { quiet: working || busy ? 0 : 60000 })
   useEffect(() => setBusy(!!data?.running || !!data?.approval), [data?.running, data?.approval])
+  // (A subagent waiting on you is kept up with too.)
   const items = [...(data?.items || []).map((i) => ({ ...i, kind: 'agent' })), ...(data?.tasks || [])]
   const approval = data?.approval || null
+  const asks = items.filter((i) => i.crossProvider && i.needs)
+  const canOk = data?.canOk !== false
   // The tray grows upward into the chat; cap it so some of the conversation stays visible (on a
   // phone, where it took most of the screen, at a third of it).
   const trayRef = useRef(null)
@@ -129,7 +303,14 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [openId, collapsed, items.length, !!approval])
+  }, [openId, collapsed, items.length, !!approval, asks.length])
+  // (While a card asks you something, the chat's own empty-state words give way to it: styles.css.)
+  const asking = asks.length > 0
+  useEffect(() => {
+    const body = trayRef.current?.closest('.console')?.querySelector('.console-body')
+    body?.classList.toggle('sa-asking', asking)
+    return () => body?.classList.remove('sa-asking')
+  }, [asking, !!trayRef.current])
 
   if (!items.length && !approval) return null
   const isActive = (i) => i.status === 'running' || i.status === 'waiting'
@@ -158,11 +339,12 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
     )
   }
 
-  const summary = running.length
-    ? `${t('{list} running', { list: tally(running) })}${recentDone.length ? ` · ${t('{n} just finished', { n: recentDone.length })}` : ''}`
-    : t('Approval waiting')
+  const atWork = running.filter((i) => !(i.crossProvider && i.needs))
+  const summary = atWork.length
+    ? `${t('{list} running', { list: tally(atWork) })}${asks.length ? ` · ${t('{n} need your OK', { n: asks.length })}` : ''}${recentDone.length ? ` · ${t('{n} just finished', { n: recentDone.length })}` : ''}`
+    : asks.length ? (asks.length === 1 ? t('1 needs your OK') : t('{n} need your OK', { n: asks.length })) : t('Approval waiting')
   return (
-    <div className={`sa-tray ${collapsed ? 'collapsed' : ''}${approval ? ' needs-approval' : ''}`} ref={trayRef}>
+    <div className={`sa-tray ${collapsed ? 'collapsed' : ''}${approval || asks.length ? ' needs-approval' : ''}`} ref={trayRef}>
       <div className="sa-head">
         <button className="sa-head-main" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
           <span className="sa-dots">{(running.length ? running : [{ id: 'appr', status: 'waiting' }]).slice(0, 5).map((r) => <span key={r.id} className={`sa-dot s-${r.status}`} />)}</span>
@@ -188,6 +370,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
           </span>
         </div>
       )}
+      {asks.map((it) => <Ask key={it.id} it={it} paneId={paneId} canOk={canOk} onRefresh={refresh} onNote={onNote} />)}
       {!collapsed && rows.length > 0 && (
         <ul className="sa-list" style={{ maxHeight: maxH }}>
           {rows.map((it) => {
@@ -198,16 +381,22 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
               <li key={key} className={`sa-item k-${it.kind} ${open ? 'open' : ''}`}>
                 <button className="sa-row" onClick={() => setOpenId(open ? null : key)} aria-expanded={open}>
                   <span className={`sa-dot s-${it.status}`} title={label(it.status)} />
-                  <span className="sa-name"><Icon name={ICON[it.kind]} size={12} className="sa-kind" />{it.fromScreen ? it.type : it.description}</span>
+                  <span className="sa-name">
+                    {it.crossProvider && it.provider
+                      ? <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
+                      : <Icon name={ICON[it.kind]} size={12} className="sa-kind" />}
+                    {it.fromScreen ? it.type : it.description}
+                    {it.crossProvider && <span className="sa-xp-tag">{it.type}</span>}
+                  </span>
                   <span className="sa-now">
                     {isActive(it)
-                      ? <>{d.tool && !it.fromScreen && <b>{d.tool}</b>}<span className={d.code ? 'code' : 'prose'}>{it.status === 'waiting' && !it.fromScreen ? t('Waiting for approval') : d.text}</span></>
+                      ? <>{d.tool && !it.fromScreen && !it.needs && <b>{d.tool}</b>}<span className={d.code && !it.needs ? 'code' : 'prose'}>{it.crossProvider && it.needs ? (it.needs === 'verify' ? t('Needs your OK to run its check') : it.needs === 'budget' ? t('Waits for your OK to keep going') : t('Needs your OK to apply')) : it.status === 'waiting' && !it.fromScreen ? t('Waiting for approval') : d.text}</span></>
                       : <span className={`sa-state s-${it.status}`}>{finished(it)}</span>}
                   </span>
                   <span className="sa-time">{it.fromScreen ? it.elapsed || '' : isActive(it) ? since(it.startedAt) : ago(it.updatedAt)}</span>
                   <Icon name="chevron" size={11} className={`sa-caret ${open ? 'rot90' : ''}`} />
                 </button>
-                {open && <Detail it={it} Rich={Rich} />}
+                {open && <Detail it={it} Rich={Rich} paneId={paneId} canOk={canOk} onRefresh={refresh} onNote={onNote} />}
               </li>
             )
           })}

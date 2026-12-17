@@ -72,6 +72,8 @@ export function whatGoes(feature) {
       return t('The changes in your branch (the code diff and its commit messages), to write a pull request about them.')
     case 'consult':
       return t('The question you ask, with the text you add to it.')
+    case 'subagent':
+      return t('The part of the task your agent hands it, and the files it reads in its own copy of your folder.')
     case 'assist':
       return t('The text you picked or wrote, and what you ask AI Assist to do with it.')
     case 'board': case 'diagrams':

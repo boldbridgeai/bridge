@@ -55,6 +55,7 @@ const CODE_MS = 2 * 60_000
 const COOKIE_DAYS = 400 // as long as browsers keep one
 const PUBLIC_API = new Set(['/api/health', '/api/window/proof'])
 const SCREEN_ACT = '/api/screen-use/act'
+const SUBAGENT_MCP = /^\/api\/subagents\/mcp\/([a-z_]+)$/
 
 // A file of the built UI in the folder ui (not its page, nor anything else here): public, and the
 // same for everyone with this version (letin.js lets a device not let in have these too). Only as
@@ -74,7 +75,7 @@ export function builtFile(ui, p) {
 // viaTailnet(req): it came through Tailscale (guard.js), for what the page saying how to get in says.
 // screenKey(pane, key): that key's level for that pane's screen tools (screentools.js keyLevel).
 // syncKey(key): whether it's Bridge AI Sync's (obsidian.js keyOk).
-export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null }) {
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, subagentKey = null, syncKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const bearer = (req) => { const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')); return m ? m[1] : null }
@@ -133,6 +134,12 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       const level = req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && screenKey ? screenKey(pane, bearer(req)) : null
       if (level) { req.screenPane = pane; req.screenGrant = level === 'grant'; return next() }
       return res.status(403).json({ error: 'Only an agent\'s own screen tools ask this, with their own key.', code: 'screenTools' })
+    }
+    if (SUBAGENT_MCP.test(req.path)) {
+      const pane = req.headers['x-bridge-subagent-pane']
+      const ok = req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && subagentKey ? subagentKey(pane, bearer(req)) : false
+      if (ok) { req.subagentPane = pane; return next() }
+      return res.status(403).json({ error: 'Only an agent\'s own subagent tools ask this, with their own key.', code: 'subagentTools' })
     }
     if (req.method === 'GET' && req.path === '/' && typeof req.query.open === 'string') {
       const v = take(req.query.open)

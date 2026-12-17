@@ -750,6 +750,25 @@ export function createDemo({ everything = true } = {}) {
   })
   on('GET', '/agents/:pane/screen', ({ p, query }) => screen(p.pane, Number(query.get('lines')) || ROWS))
   on('GET', '/agents/:pane/question', ({ p }) => ({ text: S.agents.get(p.pane)?.question?.text || null }))
+  const demoSubagentModels = new Map()
+  // (As server/multisubagent.js has them: Antigravity CLI leads but isn't a worker, nor is Gemini CLI.)
+  on('GET', '/subagents/providers', () => [
+    { kind: 'claude', label: 'Claude Code', modes: ['readonly', 'worktree'], leads: true, signedIn: true, defaultModel: 'sonnet', models: ['opus', 'sonnet', 'haiku'], labels: {} },
+    { kind: 'codex', label: 'Codex', modes: ['readonly', 'worktree'], leads: true, signedIn: true, defaultModel: 'gpt-6-luna', models: ['gpt-6-luna', 'gpt-5.4'], labels: {} },
+    { kind: 'agy', label: 'Antigravity CLI', modes: [], leads: true, why: "Antigravity CLI can't be a subagent yet: Bridge AI can't hold it to read-only, or to its own copy of your folder.", signedIn: true, defaultModel: null, models: [], labels: {} },
+    { kind: 'gemini', label: 'Gemini CLI', modes: [], leads: false, why: "Gemini CLI can't be a subagent yet: Bridge AI can't hold it to read-only, or to its own copy of your folder.", signedIn: true, defaultModel: null, models: [], labels: {} },
+  ])
+  on('GET', '/agents/:pane/subagent-models', ({ p }) => ({
+    workers: demoSubagentModels.get(p.pane) || [],
+    canHaveMcp: true,
+    attached: (demoSubagentModels.get(p.pane) || []).length > 0,
+    canOk: true,
+  }))
+  on('PUT', '/agents/:pane/subagent-models', ({ p, body }) => {
+    const workers = Array.isArray(body?.workers) ? body.workers : []
+    demoSubagentModels.set(p.pane, workers)
+    return { workers, canHaveMcp: true, attached: true }
+  })
   on('GET', '/agents/:pane/subagents', ({ p }) => ({ items: p.pane === 'w3:p5' ? [{
     id: 'sa1', description: 'Find every place tax is rounded', status: 'done', tools: 6, startedAt: iso(Date.now() - 80 * 6e4), updatedAt: iso(Date.now() - 78 * 6e4),
     steps: [{ kind: 'tool', tool: 'Grep', hint: 'quantize', ts: iso(Date.now() - 80 * 6e4) }, { kind: 'tool', tool: 'Read', hint: 'billing/invoices.py', ts: iso(Date.now() - 79 * 6e4) }, { kind: 'say', text: 'Only tax() rounds; it uses the default, half to even.', ts: iso(Date.now() - 78 * 6e4) }],
