@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import Icon from './Icon.jsx'
 import { usePersisted, useWidth } from './layout.jsx'
-import { api, usePoll, fmtTime } from '../api.js'
+import { api, fmtTime } from '../api.js'
+import FeedNote, { useFeed } from './FeedNote.jsx'
 import { t, locale } from '../i18n/index.js'
 
 const enc = encodeURIComponent
@@ -18,6 +19,9 @@ const ago = (ts) => {
   return t('{time} ago', { time: m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d` })
 }
 const short = (s) => s.replace(/^\^/, '').replace(/-USD$/, '').replace(/=F$/, '')
+const YAHOO = 'Yahoo Finance'
+// A path's refresh=1 (Try again: the server asks Yahoo Finance now, rather than answering from what it has).
+const fresh = (path) => `${path.includes('?') ? '&' : '?'}refresh=1`
 
 function Spark({ values, up, w = 64, h = 22 }) {
   if (!values || values.length < 2) return <span className="spark" style={{ width: w }} />
@@ -113,10 +117,14 @@ function NewsList({ items, limit, showTickers = true }) {
 }
 
 function Detail({ q }) {
-  const news = usePoll(`/market/news?symbols=${enc(q.symbol)}`, 15 * 60 * 1000)
+  const newsPath = `/market/news?symbols=${enc(q.symbol)}`
+  const news = useFeed(newsPath, 15 * 60 * 1000)
   const [range, setRange] = usePersisted('cc-mkt-range', '3mo')
-  const hist = usePoll(`/market/history?symbol=${enc(q.symbol)}&range=${range}`, 10 * 60 * 1000)
+  const histPath = `/market/history?symbol=${enc(q.symbol)}&range=${range}`
+  const hist = useFeed(histPath, 10 * 60 * 1000)
   const points = hist.data?.range === range && hist.data.symbol === q.symbol ? hist.data.points : null
+  // A range that didn't load shows no chart (the note says why), not the last 3 months under its name.
+  const failed = !points && !!hist.error && hist.errorCode !== 'feedLoading' && range !== '3mo'
   const first = points?.[0]?.c
   const change = first ? ((q.price - first) / first) * 100 : null
   const label = RANGES.find(([v]) => v === range)?.[1]
@@ -126,7 +134,8 @@ function Detail({ q }) {
         <RangePicker value={range} onChange={setRange} />
         {change != null && <span className={`q-range-chg ${change >= 0 ? 'pos' : 'neg'}`}>{pct(change)} <span className="muted">{t('over {range}', { range: label })}</span></span>}
       </div>
-      <PriceChart q={q} points={points || (range === '3mo' ? q.history : null) || q.history} label={label} />
+      <PriceChart q={q} points={points || (failed ? [] : q.history)} label={label} />
+      <FeedNote poll={hist} source={YAHOO} onRetry={() => hist.refresh(fresh(histPath))} />
       <div className="q-stats">
         <Range label={t('Day range')} low={q.dayLow} high={q.dayHigh} value={q.price} />
         <Range label={t('52-week range')} low={q.yearLow} high={q.yearHigh} value={q.price} />
@@ -139,6 +148,8 @@ function Detail({ q }) {
         <span className="muted small q-asof">{q.exchangeName}{q.asOf ? ` · ${t('as of {time}', { time: fmtTime(q.asOf) })}` : ''}</span>
       </div>
       {news.data?.items?.length > 0 && <NewsList items={news.data.items} limit={3} showTickers={false} />}
+      <FeedNote poll={news} source={YAHOO} onRetry={() => news.refresh(fresh(newsPath))}
+        partial={news.data?.failed?.length && !news.data.items?.length ? t("Couldn't load headlines from {source}.", { source: YAHOO }) : null} />
     </div>
   )
 }
@@ -181,14 +192,23 @@ function AddTicker({ onAdd }) {
   const [res, setRes] = useState([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
+  const [searchErr, setSearchErr] = useState(null)
+  // (An answer for what you'd typed before is dropped: a slow one used to land after the next.)
   useEffect(() => {
-    if (q.trim().length < 1) { setRes([]); return }
-    const timer = setTimeout(() => api(`/market/search?q=${enc(q.trim())}`).then((r) => setRes(r.results.slice(0, 6))).catch(() => setRes([])), 200)
-    return () => clearTimeout(timer)
+    const typed = q.trim()
+    if (!typed) { setRes([]); setSearchErr(null); return undefined }
+    let live = true
+    const timer = setTimeout(() => api(`/market/search?q=${enc(typed)}`)
+      .then((r) => { if (live) { setRes(r.results.slice(0, 6)); setSearchErr(null) } })
+      .catch((e) => { if (live) { setRes([]); setSearchErr(e.code === 'feedDown' ? t("Couldn't reach {source} to search. Type a ticker and press Enter to add it.", { source: YAHOO }) : e.message) } }), 200)
+    return () => { live = false; clearTimeout(timer) }
   }, [q])
   const add = async (symbol) => {
     setBusy(true); setErr(null)
-    try { await onAdd(symbol); setQ(''); setRes([]) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    try { await onAdd(symbol); setQ(''); setRes([]) } catch (e) {
+      setErr(e.code === 'feedDown' ? t("Couldn't reach {source} to check {symbol}. Try again in a moment.", { source: YAHOO, symbol: symbol.toUpperCase() })
+        : e.code === 'noSuchSymbol' ? t('{source} has no ticker {symbol}.', { source: YAHOO, symbol: symbol.toUpperCase() }) : e.message)
+    } finally { setBusy(false) }
   }
   return (
     <div className="add-ticker">
@@ -204,24 +224,29 @@ function AddTicker({ onAdd }) {
           ))}
         </ul>
       )}
-      {err && <p className="error-text">{err}</p>}
+      {searchErr && !res.length && <p className="feed-note warn"><Icon name="alert" size={12} /><span>{searchErr}</span></p>}
+      {err && <p className="error-text" role="alert">{err}</p>}
     </div>
   )
 }
 
 export default function Markets({ Card, Updated }) {
-  const { data, error, refresh } = usePoll('/market', 5 * 60 * 1000)
+  const poll = useFeed('/market', 5 * 60 * 1000)
+  const { data, error, errorCode, refresh } = poll
   const [open, setOpen] = usePersisted('cc-mkt-open', null)
   const [edit, setEdit] = useState(false)
   const [newsFilter, setNewsFilter] = useState('all')
   const [newsLimit, setNewsLimit] = useState(6)
   const wl = data?.watchlist || []
   const symbols = wl.filter((q) => !q.error).map((q) => q.symbol)
-  const news = usePoll(symbols.length ? `/market/news?symbols=${enc(symbols.join(','))}` : null, 15 * 60 * 1000)
+  const newsPath = symbols.length ? `/market/news?symbols=${enc(symbols.join(','))}` : null
+  const news = useFeed(newsPath, 15 * 60 * 1000)
   const items = useMemo(() => (news.data?.items || []).filter((n) => newsFilter === 'all' || n.symbols.includes(newsFilter)), [news.data, newsFilter])
   const withNews = useMemo(() => [...new Set((news.data?.items || []).flatMap((n) => n.symbols))], [news.data])
 
-  const mutate = async (fn) => { await fn(); await refresh('?refresh=1') }
+  // An edit changes what the server keeps: the list comes back at once, with no quote asked for again
+  // but the one added.
+  const mutate = async (fn) => { await fn(); await refresh() }
   const lead = data?.indices?.[0]
 
   return (
@@ -234,8 +259,9 @@ export default function Markets({ Card, Updated }) {
           </button>
         </span>
       )}>
-      {!data && !error && <div className="skeleton-rows"><div /><div /></div>}
-      {error && <p className="error-text">{error}</p>}
+      {!data && (!error || errorCode === 'feedLoading') && <div className="skeleton-rows"><div /><div /></div>}
+      <FeedNote poll={poll} source={YAHOO} onRetry={() => refresh('?refresh=1')}
+        partial={data?.failed?.length ? t("{symbols} didn't refresh from {source}.", { symbols: data.failed.map(short).join(', '), source: YAHOO }) : null} />
       {data?.indices?.length > 0 && (
         <div className="idx-grid">
           {data.indices.map((q) => {
@@ -265,6 +291,12 @@ export default function Markets({ Card, Updated }) {
           </ul>
           {!wl.length && <p className="muted small">{t('Your watchlist is empty. Tap the pencil to add tickers.')}</p>}
         </>
+      )}
+      {newsPath && !(news.data?.items?.length > 0) && (news.errorCode === 'feedDown' || news.data?.failed?.length > 0) && (
+        <div className="mk-news">
+          <div className="group-label">{t('Headlines for your watchlist')}</div>
+          <FeedNote poll={news} source={YAHOO} onRetry={() => news.refresh(fresh(newsPath))} partial={t("Couldn't load headlines from {source}.", { source: YAHOO })} />
+        </div>
       )}
       {(news.data?.items?.length || 0) > 0 && (
         <div className="mk-news">

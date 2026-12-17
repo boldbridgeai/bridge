@@ -2,7 +2,8 @@ import { useState } from 'react'
 import Icon from './Icon.jsx'
 import { usePersisted, useWidth } from './layout.jsx'
 import { Market, Mortgage, Updated } from './Trackers.jsx'
-import { usePoll, fmtRelative } from '../api.js'
+import { fmtRelative } from '../api.js'
+import FeedNote, { useFeed } from './FeedNote.jsx'
 import { t, tn, locale } from '../i18n/index.js'
 
 // Markets & news: the rates that drive money decisions, your watchlist, mortgage, and headlines.
@@ -58,9 +59,12 @@ function Tile({ title, value, sub, children, href }) {
   )
 }
 
+// Where each figure comes from (server/macro.js): the agency that publishes it.
+const RATES_FROM = 'New York Fed, U.S. Treasury, BLS'
 function Rates() {
-  const { data, error, refresh } = usePoll('/macro', 60 * 60 * 1000)
-  const mort = usePoll('/mortgage', 60 * 60 * 1000)
+  const poll = useFeed('/macro', 60 * 60 * 1000)
+  const { data, error, errorCode, refresh } = poll
+  const mort = useFeed('/mortgage', 60 * 60 * 1000)
   const days = (iso) => Math.max(0, Math.ceil((new Date(`${iso}T14:00:00`) - Date.now()) / 864e5))
   const f = data?.fed
   const tr = data?.treasury
@@ -71,8 +75,9 @@ function Rates() {
         <h3><Icon name="trend" size={14} /> {t('Rates & economy')}</h3>
         <Updated data={data} onRefresh={() => refresh('?refresh=1')} />
       </div>
-      {error && <p className="error-text">{error}</p>}
-      {!data && !error && <div className="skeleton-rows"><div /><div /></div>}
+      <FeedNote poll={poll} source={RATES_FROM} onRetry={() => refresh('?refresh=1')}
+        partial={data?.failed?.length ? t("Couldn't reach {source}; its figures are from an earlier check.", { source: data.failed.join(', ') }) : null} />
+      {!data && (!error || errorCode === 'feedLoading') && <div className="skeleton-rows"><div /><div /></div>}
       {data && (
         <div className="rate-grid">
           <Tile title={t('Fed funds target')} value={f.lower != null ? `${f.lower.toFixed(2)}–${f.upper.toFixed(2)}%` : '–'} href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
@@ -80,21 +85,21 @@ function Rates() {
             {f.next && <div className="fomc-next"><Icon name="calendar" size={11} /> <span>{tn('Next FOMC {meeting}', { meeting: <b>{f.next.label}</b> })}</span> · {days(f.next.date) === 0 ? t('today') : days(f.next.date) === 1 ? t('in {n} day', { n: 1 }) : t('in {n} days', { n: days(f.next.date) })}{f.next.projections ? ` · ${t('with projections')}` : ''}</div>}
             <Line points={f.history} />
           </Tile>
-          <Tile title={t('10-yr Treasury')} value={pct(tr.t10)} href="https://fred.stlouisfed.org/series/DGS10"
+          <Tile title={t('10-yr Treasury')} value={pct(tr.t10)} href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve"
             sub={<><Delta now={tr.t10} before={tr.t10WeekAgo} label={t('vs last week')} neutral /> · {t('2-yr {rate}', { rate: pct(tr.t2) })} · {t('spread {n}', { n: `${tr.spread > 0 ? '+' : ''}${tr.spread?.toFixed(2) ?? ''}` })}</>}>
             <Line points={tr.history10} />
           </Tile>
           {m && (
-            <Tile title={t('30-yr mortgage')} value={pct(m.latest.fixed30)} href="https://fred.stlouisfed.org/series/MORTGAGE30US"
+            <Tile title={t('30-yr mortgage')} value={pct(m.latest.fixed30)} href="https://www.freddiemac.com/pmms"
               sub={<><Delta now={m.latest.fixed30} before={m.yearAgo?.fixed30} label={t('vs last year')} invert /> · {t('15-yr {rate}', { rate: pct(m.latest.fixed15) })}</>}>
               <Line points={m.history.slice(-104).map((r) => ({ date: r.date, v: r.fixed30 }))} />
             </Tile>
           )}
-          <Tile title={t('Inflation (CPI, yearly)')} value={pct(data.inflation.yoy, 1)} href="https://fred.stlouisfed.org/series/CPIAUCSL"
+          <Tile title={t('Inflation (CPI, yearly)')} value={pct(data.inflation.yoy, 1)} href="https://www.bls.gov/cpi/"
             sub={<><Delta now={data.inflation.yoy} before={data.inflation.prior} label={t('vs prior month')} invert /> · {monthYear(data.inflation.asOf)}</>}>
             <Line points={data.inflation.history} fmt={(v) => pct(v, 1)} />
           </Tile>
-          <Tile title={t('Unemployment')} value={pct(data.jobs.unemployment, 1)} href="https://fred.stlouisfed.org/series/UNRATE"
+          <Tile title={t('Unemployment')} value={pct(data.jobs.unemployment, 1)} href="https://www.bls.gov/cps/"
             sub={<><Delta now={data.jobs.unemployment} before={data.jobs.prior} label={t('vs prior month')} invert /> · {monthYear(data.jobs.asOf)}</>}>
             <Line points={data.jobs.history} fmt={(v) => pct(v, 1)} />
           </Tile>
@@ -106,7 +111,8 @@ function Rates() {
 }
 
 function News() {
-  const { data, error, refresh } = usePoll('/news', 20 * 60 * 1000)
+  const poll = useFeed('/news', 20 * 60 * 1000)
+  const { data, error, errorCode, refresh } = poll
   const [sec, setSec] = usePersisted('cc-news-sec', 'tech')
   const [limit, setLimit] = useState(15)
   const section = data?.sections?.find((s) => s.id === sec) || data?.sections?.[0]
@@ -119,8 +125,8 @@ function News() {
       <div className="chips news-chips">
         {(data?.sections || []).map((s) => <button key={s.id} className={`fchip ${section?.id === s.id ? 'on' : ''}`} onClick={() => { setSec(s.id); setLimit(15) }}>{s.label}</button>)}
       </div>
-      {error && <p className="error-text">{error}</p>}
-      {!data && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
+      <FeedNote poll={poll} source={t('the news feeds')} onRetry={() => refresh('?refresh=1')} />
+      {!data && (!error || errorCode === 'feedLoading') && <div className="skeleton-rows"><div /><div /><div /></div>}
       {section && (
         <>
           <ul className="hl-list">
