@@ -36,7 +36,7 @@ import { execFile } from 'node:child_process'
 import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { loginPath, which } from './agents.js'
 import { gitReady } from './gitready.js'
-import { git as gitSafe } from './gitsafe.js'
+import { git as gitSafe, remoteName } from './gitsafe.js'
 import { ghError, AUTH } from './pr.js'
 import * as worktrees from './worktrees.js'
 import * as projects from './projects.js'
@@ -144,7 +144,9 @@ async function repoOf(dir) {
     const common = path.resolve(r.out.split('\n')[0])
     const main = path.basename(common) === '.git' ? path.dirname(common) : common
     const urls = await git(main, ['config', '--get-regexp', '^remote\\..*\\.url$'])
-    const all = (urls.ok ? urls.out.split('\n') : []).map((l) => { const m = /^remote\.(.+)\.url\s+(\S+)$/.exec(l.trim()); const p = m && parseRemote(m[2]); return p && { remote: m[1], ...p } }).filter(Boolean)
+    // (Only remotes whose names git would take as names: one named like an option, --upload-pack=...,
+    // is left out.)
+    const all = (urls.ok ? urls.out.split('\n') : []).map((l) => { const m = /^remote\.(.+)\.url\s+(\S+)$/.exec(l.trim()); const p = m && remoteName(m[1]) && parseRemote(m[2]); return p && { remote: m[1], ...p } }).filter(Boolean)
     const remotes = []
     for (const x of all) {
       if (await onGitHub(x.host)) remotes.push(x)
@@ -383,7 +385,7 @@ export function make(h) {
     const def = (await git(r.dir, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${r.remote}/HEAD`])).out.replace(`${r.remote}/`, '') || null
     let base = null
     for (const b of def ? [def] : ['main', 'master']) {
-      await git(r.dir, ['fetch', '--quiet', '--no-recurse-submodules', r.remote, `+refs/heads/${b}:refs/remotes/${r.remote}/${b}`], { timeout: 30000, net: true })
+      await git(r.dir, ['fetch', '--quiet', '--no-recurse-submodules', '--end-of-options', r.remote, `+refs/heads/${b}:refs/remotes/${r.remote}/${b}`], { timeout: 30000, net: true })
       if ((await git(r.dir, ['rev-parse', '--verify', '--quiet', `refs/remotes/${r.remote}/${b}^{commit}`])).ok) { base = `${r.remote}/${b}`; break }
       if ((await git(r.dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}^{commit}`])).ok) { base = b; break }
     }

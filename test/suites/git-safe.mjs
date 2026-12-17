@@ -32,7 +32,8 @@
 //     worktree's own folder in it, that links to another folder of yours: worktree prune takes
 //     nothing away there. One file in the agent's .git pointing at another repository of yours
 //     (sec540: .git/commondir, a refs folder that's a link, objects/info/alternates, a push address
-//     rewritten to a folder here): nothing read from it, nothing made in it, saying why.
+//     rewritten to a folder here): nothing read from it, nothing made in it, saying why. A remote
+//     named like an option (--upload-pack=<a command>): never run (sec544 H1).
 //   - The app: an agent's Changes tab on such a repository lists its changes and says which go
 //     through a program it doesn't run; one whose settings keep its files elsewhere says so in a
 //     line, never as no changes. Light and dark, a computer's width and a phone's, nothing run.
@@ -982,6 +983,28 @@ await part('a FIFO in place of .git/config as an upstream is written back (sec54
   if (fs.lstatSync(cfg, { throwIfNoEntry: false }) && !fs.lstatSync(cfg).isFile()) { fs.rmSync(cfg, { force: true }); fs.renameSync(`${cfg}.was`, cfg) }
   const said = /\{.*\}/.exec(res.stdout || '')?.[0]
   ok(!!said && !res.error, 'Bridge AI\'s git came back (it didn\'t wait on the FIFO for ever)', { said, error: res.error?.code, stderr: (res.stderr || '').slice(-200) })
+})
+
+await part('a remote whose name is an option for the other end (sec544 H1)', async () => {
+  if (IS_WIN) return ok(true, 'the program is a shell line: not on Windows')
+  // The agent names a remote of its own --upload-pack=<a command>, its address on GitHub. Your git
+  // settings allow a remote that's a folder here (as this suite's do), which is what lets git go on
+  // to run what --upload-pack names when a refspec is taken as that folder.
+  const M = path.join(U, 'remote-option-ran')
+  fs.mkdirSync(M, { recursive: true })
+  const r = repo(path.join(U, 'remote-option'), { attributes: false })
+  gitIn(r, 'branch', 'feature')
+  const name = `--upload-pack=${mark(M, 'uploadpack')}; false`
+  gitIn(r, 'config', `remote.${name}.url`, 'https://github.invalid/owner/app.git')
+  // Fix the checks on a pull request from that remote (worktrees.forBranch fetches its branch).
+  fs.rmSync(path.join(r, '.git', 'refs', 'heads', 'feature'), { force: true })
+  const f = await worktrees.forBranch(r, 'feature', { remote: name }).then((x) => ({ ok: true, x }), (e) => ({ ok: false, err: e.message }))
+  ok(!kinds(M).length, 'Fix the checks with that remote: the command its name carries never ran', { ran: kinds(M), f })
+  // A fetch with the remote's name where a remote goes, as Bridge AI's callers ran them before.
+  const g = await gitsafe.git(r, ['fetch', '--quiet', '--no-recurse-submodules', name, '+refs/heads/main:refs/remotes/x/main'], { net: true })
+  ok(!g.ok && !kinds(M).length, 'git() itself: an option naming a program for the other end isn\'t run, saying why', { g, ran: kinds(M) })
+  const h = await gitsafe.git(r, ['fetch', '--upload-p=true', 'origin'], { net: true })
+  ok(!h.ok && h.refused === 'option', 'nor git\'s own short form of it (--upload-p=...)', h)
 })
 
 await part('a worktrees folder that\'s a link to another folder of yours (worktree prune)', async () => {
