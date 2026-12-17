@@ -390,7 +390,7 @@ try {
     await palette(p, 'set up computer use')
     // (Its setup is a Mac's: elsewhere there's nothing of its own to turn on, so Settings has none to find.)
     if (IS_MAC) ok(!!(await until(() => p.locator('.pal-item[data-id="s:computer-use-setup"]').count(), 6000, 100)), 'and its setup by set up computer use')
-    else ok(!!(await until(() => p.locator('.pal-item[data-id="s:computer-use"]').count(), 6000, 100)) && !(await p.locator('.pal-item[data-id="s:computer-use-setup"]').count()), 'not a Mac: set up computer use finds Computer Use itself, and no setup list (nothing of its own to turn on here)')
+    else { await p.waitForTimeout(1500); ok(!(await p.locator('.pal-item[data-id="s:computer-use-setup"]').count()), 'not a Mac: no setup list to find (nothing of its own to turn on here; Computer Use itself is found by its name, above)') }
     await p.keyboard.press('Escape')
     await until(async () => !(await p.locator('.palette').count()), 3000, 50)
     await palette(p, 'screen agent')
