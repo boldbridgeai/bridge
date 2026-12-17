@@ -168,6 +168,7 @@ import * as botWrite from './botwrite.js'
 import { keepOf } from './trace.js'
 import { makeMcp, connection, MODERN, LEGACY } from './mcpproto.js'
 import * as notify from './notify.js'
+import { parseScreen, sameQuestion } from '../src/components/questionParse.js'
 import * as push from './push.js'
 import * as phone from './phone.js'
 import * as relay from './relay.js'
@@ -820,10 +821,15 @@ app.get('/api/agents/:pane/mentions', wrap(async (req) => {
 // setup: the first-run screen these keys answer (FirstRun.jsx answers the harmless ones by itself):
 // sent only while that screen is up, and once, however many windows ask.
 const answered = new Map() // pane -> { setup, at }
+// expect: the question a card's answer was given for (questionParse.js expectOf), from any agent's
+// card, in Chat or Needs You: typed only while that question is still the one on its screen (with
+// its pointer where it was, for keys that move it), so a tap on a card a moment old never answers
+// another question that came up meanwhile (changed: the card shows the new one).
 app.post('/api/panes/:pane/input', wrap(async (req) => {
   const steps = Array.isArray(req.body?.steps) ? req.body.steps.slice(0, 200) : []
   if (!req.body?.setup) answeredFrom(req, req.params.pane)
   if (req.body?.atPrompt && draftIn(await rt.read(req.params.pane, 30)) === null) return { ok: false, notAtPrompt: true }
+  if (req.body?.expect && typeof req.body.expect === 'object' && !sameQuestion(parseScreen(await rt.read(req.params.pane, 60)), req.body.expect)) return { ok: false, changed: true }
   if (req.body?.setup) {
     const was = answered.get(req.params.pane)
     if (was?.setup === req.body.setup && Date.now() - was.at < 4000) return { ok: false, already: true }

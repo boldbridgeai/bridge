@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import Question, { parseScreen } from './Question.jsx'
+import { expectOf } from './questionParse.js'
 import { hostApi, machineId, feed } from '../api.js'
 import { ago } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
@@ -128,7 +129,7 @@ function LiveQuestion({ it, onDone }) {
   const send = async (steps, picked) => {
     setBusy(true)
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
-    const expect = { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), ...(q.arrows ? { at: q.at } : {}) }
+    const expect = expectOf(q, steps)
     try { await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label }) } catch { /* the screen shows what happened */ }
     setTimeout(() => { load(); setBusy(false); onDone?.() }, 500)
   }
