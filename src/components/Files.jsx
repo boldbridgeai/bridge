@@ -1006,6 +1006,15 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   if (!data.repo && data.noGit) {
     return <div className="viewer-empty"><Icon name="branch" size={24} /><InstallFix what="xcode" label={t('Install developer tools')} onCheck={refresh}><p>{t('Changes needs git, which comes with Apple\'s command line developer tools. They aren\'t on this Mac yet.')}</p></InstallFix></div>
   }
+  // Changes Bridge AI didn't read, for safety or because git couldn't: said, never shown as none.
+  if (!data.repo && data.skipped) {
+    return (
+      <div className="viewer-empty changes-skipped" role="status">
+        <Icon name="branch" size={24} />
+        <p>{data.skipped === 'elsewhere' ? t('Bridge AI didn\'t read the changes here: this repository\'s git settings keep its files in another folder. Run git status in a terminal to see them.') : data.why ? t('Bridge AI couldn\'t read the changes here ({why}). Run git status in a terminal to see them.', { why: data.why }) : t('Bridge AI couldn\'t read the changes here. Run git status in a terminal to see them.')}</p>
+      </div>
+    )
+  }
   if (!data.repo) return <div className="viewer-empty"><Icon name="branch" size={24} /><p>{t('This folder isn\'t a git repository.')}</p></div>
   const adds = data.files.reduce((s, f) => s + (f.add || 0), 0)
   const dels = data.files.reduce((s, f) => s + (f.del || 0), 0)
@@ -1041,6 +1050,7 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
             </button>
           )}
           <div className="tree-scroll">
+            {data.filters?.length > 0 && <p className="muted pad small changes-note">{t('Some changed files go through a program this repository\'s git settings name ({names}). Bridge AI doesn\'t run it, so they can show changes that aren\'t really there.', { names: data.filters.join(', ') })}</p>}
             {data.files.length === 0 && <p className="muted pad small">{data.lastCommit ? t('No uncommitted changes. Last commit {hash}: {subject} ({when}).', { hash: data.lastCommit.hash, subject: data.lastCommit.subject, when: data.lastCommit.when }) : t('No uncommitted changes.')}</p>}
             {data.files.map((f) => {
               const n = onSendReview ? fileNotes(f.path).length : 0

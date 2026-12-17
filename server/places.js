@@ -4,15 +4,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { gitReady } from './gitready.js'
+import { git, files } from './gitsafe.js'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 
-const sh = (cmd, args, opts = {}) => new Promise((resolve) => {
-  execFile(cmd, args, { timeout: 5000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, ...opts }, (err, out) => resolve(err ? null : out))
-})
-
+// Each folder's branch and how many changes it has, through gitsafe.js (nothing the repository's
+// settings name is run). skipped: the changes weren't read, and why ('elsewhere': its settings keep
+// its files in another folder; 'unreadable': git couldn't read them), never a count that looks clean.
 const gitCache = new Map()
 export async function gitSummary(cwds) {
   const out = {}
@@ -20,12 +19,13 @@ export async function gitSummary(cwds) {
     const hit = gitCache.get(cwd)
     if (hit && Date.now() - hit.at < 10_000) { out[cwd] = hit.v; return }
     if (!(await gitReady())) { out[cwd] = null; return }
-    const branch = (await sh('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD']))?.trim() || null
+    const r = await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 5000 })
+    const branch = r.ok ? r.out.trim() || null : null
     let v = null
     if (branch) {
-      const st = await sh('git', ['-C', cwd, 'status', '--porcelain'])
-      const root = (await sh('git', ['-C', cwd, 'rev-parse', '--show-toplevel']))?.trim()
-      v = { branch, dirty: st ? st.split('\n').filter(Boolean).length : 0, root }
+      const root = (await git(cwd, ['rev-parse', '--show-toplevel'], { timeout: 5000 })).out.trim() || null
+      const st = await files(cwd, ['status', '--porcelain'], { timeout: 5000 })
+      v = st.ok ? { branch, dirty: st.out.split('\n').filter(Boolean).length, root } : { branch, dirty: null, root, skipped: st.skipped || 'unreadable' }
     }
     gitCache.set(cwd, { at: Date.now(), v })
     out[cwd] = v
