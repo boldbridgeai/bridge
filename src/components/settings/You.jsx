@@ -300,11 +300,19 @@ function AppLimits() {
   const change = !!st.can?.change
   const loosen = !!st.can?.loosen
   const apps = st.apps || []
+  const again = async () => { setBusy('again'); setErr(null); try { const r = await api('/screen-pilot/apps/again', { method: 'POST', body: {} }); setSt((x) => ({ ...x, ...r })) } catch (e) { setErr(e.message) } finally { setBusy(null) } }
   const add = async () => { const a = (st.more || []).find((x) => x.id === adding?.id); if (a && await set(a.id, adding.level, a.name)) setAdding(null) }
   return (
     <section className="st-sec st-mac st-limits" data-setting="app-limits">
       <Line label={t('App Limits')} hint={t('What Computer Use may do in each app.')} />
       {st.error && <p className="st-mac-line muted small">{st.error}</p>}
+      {st.lost && (
+        <div className="st-note bad st-mac-line st-limits-lost" role="alert">
+          <Icon name="alert" size={13} />
+          <span>{change ? t('Your App Limits were taken away outside Bridge AI, so none is loosened, and Computer Use waits until you set them again here.') : t('Your App Limits were taken away outside Bridge AI. They\'re set again at {computer}, in Bridge AI\'s own window.', { computer: st.computer || t('that computer') })}</span>
+          {change && <button type="button" className="btn small" disabled={!!busy} onClick={again}>{t('Set Them Again')}</button>}
+        </div>
+      )}
       {!st.error && (apps.length ? (
         <ul className="st-limit-list">
           {apps.map((a) => (

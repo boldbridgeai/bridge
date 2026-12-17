@@ -460,7 +460,7 @@ async function openaiStream(r, onPartial) {
       const c = (calls[t.index ?? 0] ||= { id: '', name: '', args: '' })
       if (t.id) c.id = t.id
       if (t.function?.name) c.name += t.function.name
-      if (t.function?.arguments) { c.args += t.function.arguments; try { onPartial?.({ name: c.name, argsText: c.args }) } catch { /* its own */ } }
+      if (t.function?.arguments) { c.args += t.function.arguments; try { onPartial?.({ name: c.name, argsText: c.args, index: t.index ?? 0 }) } catch { /* its own */ } }
     }
   }
   return { model, usage, choices: [{ message: { content: text, tool_calls: calls.filter(Boolean).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) } }] }
@@ -479,7 +479,7 @@ async function anthropicStream(r, onPartial) {
     else if (ev.type === 'content_block_delta') {
       const b = blocks[ev.index]
       if (!b) continue
-      if (ev.delta?.type === 'input_json_delta') { b.json += ev.delta.partial_json || ''; try { onPartial?.({ name: b.name, argsText: b.json }) } catch { /* its own */ } } else if (ev.delta?.type === 'text_delta') b.text += ev.delta.text || ''
+      if (ev.delta?.type === 'input_json_delta') { b.json += ev.delta.partial_json || ''; try { onPartial?.({ name: b.name, argsText: b.json, index: ev.index }) } catch { /* its own */ } } else if (ev.delta?.type === 'text_delta') b.text += ev.delta.text || ''
     } else if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage }
   }
   return { model, usage, content: blocks.filter(Boolean).map((b) => (b.type === 'tool_use' ? { type: 'tool_use', id: b.id, name: b.name, input: parseArgs(b.json || '{}') } : { type: b.type, text: b.text })) }
@@ -557,6 +557,25 @@ async function converse(model, messages, { signal, tools, system }) {
 // before they answer (Qwen3.5 and others) are asked not to for Bridge AI's own jobs, which would
 // otherwise wait on minutes of reasoning nobody reads; a chat leaves that to the model.
 export const isLocal = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
+// Where a model's requests go when its address is one set in Settings or the keys file (OpenAI's,
+// Z.ai's, LM Studio's or Ollama's base URL, Azure's endpoint) rather than its provider's own: { route,
+// base, host } (Computer Use sends the screen only to one the person allowed at the computer:
+// server/applimits.js endpointOk), or null for a provider's own address, a sign-in's, or Bridge AI's.
+const hostOf = (u) => { try { return new URL(u).host.toLowerCase() } catch { return '' } }
+export function endpointOf(id) {
+  const route = String(id || '').split(':')[0]
+  const e = env()
+  const set = (v, def) => {
+    const base = trim(v || '')
+    return base && hostOf(base) !== hostOf(def) ? { route, base, host: hostOf(base) || base.slice(0, 80) } : null
+  }
+  if (route === 'openai') return set(e.OPENAI_BASE_URL, API.openai.base)
+  if (route === 'zai') return set(e.ZAI_BASE_URL, 'https://api.z.ai/api/paas/v4')
+  if (route === 'lmstudio') return set(e.LM_STUDIO_BASE_URL, 'http://127.0.0.1:1234/v1')
+  if (route === 'ollama') { const h = e.OLLAMA_HOST ? (/^https?:\/\//.test(e.OLLAMA_HOST) ? e.OLLAMA_HOST : `http://${e.OLLAMA_HOST}`) : ''; return set(h, 'http://127.0.0.1:11434') }
+  if (route === 'azure') { const base = azure().endpoint; return base && !/\.(?:openai\.azure\.com|cognitiveservices\.azure\.com)$/i.test(hostOf(base)) ? { route, base, host: hostOf(base) || base.slice(0, 80) } : null }
+  return null
+}
 const LMS_ROOT = () => LMSTUDIO().replace(/\/v1$/, '')
 // LM Studio picks a model's context when it loads it (4,096 tokens unless you set more for that
 // model), and its API can't change it per request: until it's loaded, Bridge AI plans for that.
@@ -817,7 +836,7 @@ export const SMALLEST = 8192
 // answers, which is remembered (learnGone): the answer says so, in retired ({ id, since, how,
 // instead, provider, label, insteadLabel }), for the job to note and Settings to show.
 // cache: the system prompt and tools are a job's own, the same each call (anthropicStyle).
-// onPartial({ name, argsText }): a tool call's arguments as they're written, where the provider's
+// onPartial({ name, argsText, index }): a tool call's arguments as they're written (index: which call), where the provider's
 // answer can be streamed (Anthropic's and OpenAI's own APIs); elsewhere it's never called.
 export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)

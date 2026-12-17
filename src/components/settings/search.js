@@ -44,7 +44,7 @@ export const SETTINGS = [
     ['theme-file', tx('Theme File'), 'theme file export import json share copy paste'],
     ['topbar', tx('In the Top Bar'), 'pin unpin top bar status weather clock usage sounds', { when: 'wide' }],
     ['permissions', tx('Permissions'), 'allow access microphone accessibility calendars reminders full disk files automation notifications privacy macos', { near: 'name' }],
-    ['computer-use-setup', tx('Set Up Computer Use'), 'computer use setup set up permissions screen recording accessibility bridge ai screen helper control my computer let ai use my mac use my screen model that can see pictures vision', { near: 'permissions' }],
+    ['computer-use-setup', tx('Set Up Computer Use'), 'computer use setup set up permissions screen recording accessibility bridge ai screen helper control my computer let ai use my mac use my screen model that can see pictures vision', { when: 'mac', near: 'permissions' }],
   ]),
   ...at('agents', [
     ['setup', tx('Set up'), 'setup install node homebrew developer tools speech model calendar mail full disk your features'],

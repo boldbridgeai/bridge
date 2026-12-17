@@ -21,6 +21,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { DATA, HOME, writeFileAtomic } from './paths.js'
 import * as sealed from './signstore.js'
+import { appKeys } from './appkeys.js'
 import { APP_LEVELS, levelRank, defaultLimit, appKey } from '../shared/screenpilot.js'
 
 const DIR = path.join(DATA, 'computer-use')
@@ -28,6 +29,8 @@ const FILE = path.join(DIR, 'apps.bin')
 const TIGHT = path.join(DIR, 'tightened.json')
 const SEEN = path.join(DIR, 'seen.json')
 const NAME = 'computer-use-apps'
+const NOTE = 'computerUseApps' // { n, tight }: how many choices there are, and what's tightened, kept with the signatures' sealed list too
+const OWN = /^dev\.bridge-ai\.app(?:\.|$)/i // Bridge AI's own: never used, whatever's set (shared/screenpilot.js)
 const SEEN_MAX = 200
 const LOOK_MS = 8000
 const KEEP_MS = 60 * 60_000
@@ -44,6 +47,10 @@ let mine = {}
 let tight = {} // id -> level, each stricter than its default when written
 let opened = false // the sealed file opened (or wasn't there): false, only tightened.json counts
 let byApp = false // sealed with the app's own key
+let ends = {} // route -> the base URL the person allowed Computer Use to send the screen to
+let lost = false // the sealed file is gone while what's kept with the signatures says there were choices
+let lostHard = false // ...and what was tightened can't be known either (that list itself gone or put back)
+let ver = 0 // each save a version higher, kept in the sealed file and with the signatures' list
 let loading = null
 let seen = readJson(SEEN)
 function clean(o) {
@@ -54,16 +61,42 @@ function clean(o) {
   }
   return out
 }
+const levels = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => okId(k) && APP_LEVELS.includes(v)).map(([k, v]) => [appKey(k), v]))
+// Two maps of what's tightened as one, the stricter of each.
+const stricter = (a, b) => { const out = { ...a }; for (const [k, v] of Object.entries(b)) if (!out[k] || levelRank(v) > levelRank(out[k])) out[k] = v; return out }
 async function load() {
-  tight = Object.fromEntries(Object.entries(readJson(TIGHT)).filter(([k, v]) => okId(k) && APP_LEVELS.includes(v)).map(([k, v]) => [appKey(k), v]))
+  tight = levels(readJson(TIGHT))
+  // (What's tightened, as kept with the signatures' sealed list: where that list is, read; nothing is
+  // made by looking. It counts with what's in the open, the stricter of the two, so neither file taken
+  // away nor an older copy of the sealed one put back loosens anything.)
+  const there = fs.existsSync(path.join(sealed.DIR, 'store.bin'))
+  const note = there ? await sealed.noteOf(NOTE).catch(() => null) : null
+  tight = stricter(tight, levels(note?.tight))
   try {
     const buf = await fsp.readFile(FILE)
-    mine = clean(JSON.parse((await sealed.open(NAME, buf)).toString('utf8')).apps)
+    const j = JSON.parse((await sealed.open(NAME, buf)).toString('utf8'))
+    ver = Number.isInteger(j.ver) ? j.ver : 0
+    // (An older copy of it put back, as what's kept with the signatures' list says: none of it taken,
+    // what's tightened holds, and it's said.)
+    if (Number(note?.v) > ver) { const e = new Error('older'); e.code = 'older'; throw e }
+    mine = clean(j.apps)
+    ends = Object.fromEntries(Object.entries(j.endpoints && typeof j.endpoints === 'object' ? j.endpoints : {}).filter(([k, v]) => /^[a-z]{2,20}$/.test(k) && typeof v === 'string' && v.length < 300))
     opened = true
   } catch (e) {
     mine = {}
-    // (None yet: nothing chosen. One that doesn't open: only what's tightened counts.)
+    ends = {}
+    // (None yet: nothing chosen, unless what's kept with the signatures says there were: then they
+    // were taken away; what was tightened holds (above), nothing is loosened, and it's said, until the
+    // person sets them again. That list itself gone while the app heard of a version of it, or an older
+    // copy of it put back: what was tightened can't be known either, so Computer Use and an agent's
+    // screen tools wait. One that doesn't open: only what's tightened counts.)
     opened = e.code === 'ENOENT'
+    if (e.code === 'older') { lost = true; ver = Number(note.v) }
+    if (opened) {
+      const older = there ? await sealed.olderNote().catch(() => null) : null
+      const hard = !!older || (!there && (appKeys().state?.v || 0) > 0)
+      if (Number(note?.n) > 0 || hard) { lost = true; lostHard = hard; opened = false }
+    }
   }
   byApp = sealed.sealedWith()?.by === 'app'
 }
@@ -93,14 +126,19 @@ export const levelOf = (id) => limitsNow()[appKey(id)] || defaultLimit(id)
 async function save() {
   cache = null
   await fsp.mkdir(DIR, { recursive: true, mode: 0o700 })
-  writeFileAtomic(FILE, await sealed.seal(NAME, Buffer.from(JSON.stringify({ v: 1, apps: mine }))), { mode: 0o600 })
+  ver = Math.max(ver, Number((await sealed.noteOf(NOTE).catch(() => null))?.v) || 0) + 1
+  writeFileAtomic(FILE, await sealed.seal(NAME, Buffer.from(JSON.stringify({ v: 1, ver, apps: mine, endpoints: ends }))), { mode: 0o600 })
   opened = true
+  lost = false
+  lostHard = false
   byApp = sealed.sealedWith()?.by === 'app'
-  // (What's tightened past its default, in the open too: only ever tighter.)
+  // (What's tightened past its default, in the open too, and with the signatures' sealed list: only
+  // ever tighter.)
   const t = {}
   for (const [id, v] of Object.entries(mine)) if (v.level && levelRank(v.level) > levelRank(defaultLimit(id))) t[id] = v.level
   writeFileAtomic(TIGHT, JSON.stringify(t, null, 1), { mode: 0o600 })
   tight = t
+  await sealed.setNote(NOTE, { n: Object.keys(mine).length + Object.keys(ends).length, tight: t, v: ver }).catch(() => {})
 }
 
 // A choice for one app: level 'allow', 'view', 'never', or null for its default. loosen: the caller
@@ -109,6 +147,7 @@ async function save() {
 export async function set(id, level, { name = null, loosen = false, where = 'this computer' } = {}) {
   await ready()
   if (!okId(id)) throw err(400, 'Which app? Its bundle id, such as com.apple.Safari.')
+  if (OWN.test(id)) throw err(400, 'Bridge AI\'s own windows are never used by Computer Use, whatever\'s set here.')
   if (level !== null && !PICKS.includes(level)) throw err(400, 'Allowed, View Only or Never.')
   const k = appKey(id)
   const was = levelOf(k)
@@ -123,6 +162,8 @@ export async function set(id, level, { name = null, loosen = false, where = 'thi
       await fsp.mkdir(DIR, { recursive: true, mode: 0o700 })
       writeFileAtomic(TIGHT, JSON.stringify(tight, null, 1), { mode: 0o600 })
       cache = null
+      const was = await sealed.noteOf(NOTE).catch(() => null)
+      await sealed.setNote(NOTE, { n: Math.max(1, Number(was?.n) || 0), tight, v: Number(was?.v) || ver }).catch(() => {})
     }
     return { id: k, level: levelOf(k) }
   }
@@ -204,6 +245,7 @@ export async function list() {
   const apps = []
   const more = []
   for (const id of ids) {
+    if (OWN.test(id)) continue
     const name = nameOf(id) || id
     const def = defaultLimit(id)
     const own = mine[id]
@@ -211,12 +253,39 @@ export async function list() {
     else more.push({ id, name })
   }
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
-  return { apps: apps.sort(byName), more: more.sort(byName).slice(0, 400), opened, looked: !!installed }
+  return { apps: apps.sort(byName), more: more.sort(byName).slice(0, 400), opened, lost, lostHard, looked: !!installed }
+}
+// Taken away outside Bridge AI (lost): set again from here, at the computer in its own window (index.js
+// checks): what's tightened in the open is kept as chosen, the rest at their defaults.
+export async function again() {
+  await ready()
+  mine = Object.fromEntries(Object.entries(tight).map(([id, level]) => [id, { level, name: nameOf(id), at: new Date().toISOString() }]))
+  ends = {}
+  await save()
+  return { lost }
+}
+export const isLost = () => lost
+export const isLostHard = () => lostHard
+
+// ---------- where Computer Use may send the screen ----------
+// A model whose address was set by hand (chatmodels.js endpointOf: { route, base }): only once the
+// person allowed that very address, at the computer in Bridge AI's own window (index.js checks), and
+// only from a file sealed with the app's own key. A different address later is asked about again.
+export const endpointOk = (ep) => !ep || (byApp && opened && ends[ep.route] === ep.base)
+export async function allowEndpoint(ep) {
+  await ready()
+  if (!ep?.route || typeof ep.base !== 'string') throw err(400, 'Which address?')
+  if (!opened) throw err(409, lost ? 'Your App Limits were taken away outside Bridge AI: set them again in Settings › You › App Limits first.' : 'Your Computer Use choices couldn\'t be opened this time, so no address is allowed until they can. Quit and reopen Bridge AI.', 'sealed')
+  ends = { ...ends, [ep.route]: ep.base.slice(0, 300) }
+  await save()
+  return { ok: true, allowed: endpointOk(ep) }
 }
 
 // What the executors take (screenexec.js apps).
 export const forExecutor = {
   ready: () => ready(),
+  lost: () => lostHard,
+  endpointOk: (ep) => endpointOk(ep),
   limits: () => limitsNow(),
   neverNames: () => Object.entries(limitsNow()).filter(([, l]) => l === 'never').map(([id]) => nameOf(id)).filter(Boolean).map((n) => n.toLowerCase()),
   seen: (id, name) => noteSeen(id, name),

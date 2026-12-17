@@ -329,11 +329,19 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use' } })))
     const sec = p.locator('.modal.settings [data-setting="computer-use"]')
     ok(!!(await until(() => sec.isVisible(), 8000, 150)) && /An agent gets it with @screen in its message\./.test(await sec.innerText()), 'Settings › Remote Access: Computer Use, what it is, and @screen for agents')
-    // Settings › Permissions: the same list, from the same source, all of it ticked now.
+    // Settings › Permissions: the same list, from the same source, all of it ticked now. (On a Mac: what
+    // it turns on is there. Elsewhere there's nothing of its own to turn on, so the list isn't, and the
+    // box says what a model needs.)
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-setup' } })))
     const perms = p.locator('.modal.settings [data-setting="computer-use-setup"]')
-    const pl = await until(async () => { const l = await perms.locator('.sp-setup-item').evaluateAll((es) => es.map((e) => ({ id: e.dataset.item, done: e.dataset.done === '1' }))).catch(() => []); return l.length === MISSING.length && l }, 8000, 150)
-    ok(!!pl && pl.map((x) => x.id).join() === MISSING.join() && pl.every((x) => x.done) && /All set/.test(await perms.innerText()), 'Settings › Permissions: the same list, all of it ticked', pl)
+    if (IS_MAC) {
+      const pl = await until(async () => { const l = await perms.locator('.sp-setup-item').evaluateAll((es) => es.map((e) => ({ id: e.dataset.item, done: e.dataset.done === '1' }))).catch(() => []); return l.length === MISSING.length && l }, 8000, 150)
+      ok(!!pl && pl.map((x) => x.id).join() === MISSING.join() && pl.every((x) => x.done) && /All set/.test(await perms.innerText()), 'Settings › Permissions: the same list, all of it ticked', pl)
+    } else {
+      await p.locator('.modal.settings').waitFor({ timeout: 8000 }).catch(() => {})
+      await p.waitForTimeout(1500)
+      ok(await perms.count() === 0, 'not a Mac: no Computer Use list in Settings (nothing of its own to turn on here; the box says what a model needs)')
+    }
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use' } })))
     await until(() => sec.isVisible(), 8000, 150)
     await sec.locator('button', { hasText: 'Open Computer Use' }).click()
@@ -408,7 +416,7 @@ try {
       // The desktop app around the page (stood in for): Screen Recording on for Bridge AI instead.
       await p.evaluate(() => {
         window.__asked = []
-        window.__h = { pending: [], instead: ['screen'], lost: [], helperPath: '/Applications/Bridge AI.app/Contents/Library/Bridge AI Screen.app' }
+        window.__h = { pending: [], instead: ['screen'], lost: [], helperPath: '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app' }
         window.__fns = new Set()
         window.__handover = (v) => { window.__h = { ...window.__h, ...v }; for (const fn of window.__fns) fn(v) }
         window.bridgeApp = {
@@ -430,7 +438,7 @@ try {
       ok(/Turn on Bridge AI Screen in the same list instead/.test(row?.text) && row?.button === 'Open System Settings', 'with what to do, and the same button', row)
       ok((wrong || []).filter((i) => i.done).map((i) => i.id).join() === 'access,model', 'the rest ticked', wrong)
       const add = p.locator('.sp-setup-add')
-      ok((await add.innerText().catch(() => '')).includes("Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. It's at /Applications/Bridge AI.app/Contents/Library/Bridge AI Screen.app.") && await add.locator('button').count() === 0 && !(await p.locator('.sp-panel').innerText()).includes('Copy'), 'and how to add it when it isn\'t listed: the signed tile beside System Settings, and its place as plain text, as Settings › Permissions says it (no Copy, nothing on the clipboard)', await add.innerText().catch(() => ''))
+      ok((await add.innerText().catch(() => '')).includes("Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. It's at /Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app.") && await add.locator('button').count() === 0 && !(await p.locator('.sp-panel').innerText()).includes('Copy'), 'and how to add it when it isn\'t listed: the signed tile beside System Settings, and its place as plain text, as Settings › Permissions says it (no Copy, nothing on the clipboard)', await add.innerText().catch(() => ''))
       await shot(p, `${tag}computer-use-setup-wrong-app-dark`)
       await keep(p, 'setup-1280-dark-missing')
       // Every state of the hand-over (#530), in the box as on Settings › Permissions' card: the same words
@@ -476,7 +484,7 @@ try {
       ok(!!(await until(async () => /isn't the one built with it \(its signature doesn't match\), so it isn't offered\. Install Bridge AI again\./.test(await p.locator('.modal.settings .perm-handover-add').first().innerText().catch(() => '')) && !(await p.locator('.modal.settings').innerText()).includes('Bridge AI Screen.app'), 4000, 100)), 'its signature not matching: no place and no tile, said why', await p.locator('.modal.settings .perm-handover-add').first().innerText().catch(() => ''))
       await p.keyboard.press('Escape')
       await until(async () => !(await p.locator('.modal.settings').count()), 5000, 100)
-      await p.evaluate(() => window.__handover?.({ helperBad: false, helperPath: '/Applications/Bridge AI.app/Contents/Library/Bridge AI Screen.app' }))
+      await p.evaluate(() => window.__handover?.({ helperBad: false, helperPath: '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app' }))
       await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
       await opened(p)
       await until(async () => (await listOf(p)).some((x) => x.id === 'screen' && !x.done), 8000, 150)
@@ -711,7 +719,7 @@ try {
             window.bridgeApp = {
               desktop: true, platform: 'darwin',
               permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ask', ask: async () => 'asked', open: async () => 'opened', reset: async () => null, canReset: async () => false },
-              screenHandover: async () => ({ pending: [], instead: [], lost: [], helperPath: '/Applications/Bridge AI.app/Contents/Library/Bridge AI Screen.app' }),
+              screenHandover: async () => ({ pending: [], instead: [], lost: [], helperPath: '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app' }),
               onScreenHandover: () => () => {},
               screenHandoverAsk: async () => 'asked',
             }

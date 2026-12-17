@@ -5998,6 +5998,22 @@ app.post('/api/screen-pilot/apps', wrap(async (req) => {
   console.log(`Computer Use: an app's limit set (${r.level}) from ${loosen ? 'this computer\'s window' : 'elsewhere (tightening only)'}`)
   return { ...r, ...(await appLimits.list()) }
 }))
+// App Limits taken away outside Bridge AI (applimits.js lost): set again from the window here, someone
+// at it, as loosening is.
+app.post('/api/screen-pilot/apps/again', wrap(async (req) => {
+  if (!signWindow(req) || remote.heldForAgent()) throw Object.assign(new Error(`App Limits are set again in Bridge AI's own window on ${relay.thisName()}, while no agent is using the screen.`), { status: 403, code: 'window' })
+  await appLimits.again()
+  return appLimits.list()
+}))
+// A model whose address was set by hand (chatmodels.js endpointOf): Computer Use sends it the screen
+// only once someone at this computer allows that address, in Bridge AI's own window, with no agent
+// holding the screen (it could click there); a program with the key, a device or a browser tab can't.
+app.post('/api/screen-pilot/endpoint', wrap(async (req) => {
+  if (!signWindow(req) || remote.heldForAgent()) throw Object.assign(new Error(`Where Computer Use sends your screen is allowed in Bridge AI's own window on ${relay.thisName()}, while no agent is using the screen.`), { status: 403, code: 'window' })
+  const ep = chatModels.endpointOf(String(req.body?.model || ''))
+  if (!ep) return { ok: true, allowed: true }
+  return appLimits.allowEndpoint(ep)
+}))
 app.get('/api/screen-pilot/sessions', wrap((req) => ({ sessions: screenPilot.list(req) })))
 app.get('/api/screen-pilot/sessions/:id', wrap((req) => screenPilot.get(req.params.id, req)))
 // (The same, from a device that shows its Remote Screen session's proof: hand, in the body.)

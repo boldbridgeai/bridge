@@ -229,6 +229,10 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const stop = (reason = 'stopped') => session?.id && act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/stop`, { method: 'POST', body: { reason } }))
   const resume = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/resume`, { method: 'POST', body: {}, hand }))
   const fix = async () => { const ok = await fixScreen({ need }, null, { note: setErr, restarted: () => {} }); if (ok) load() }
+  // (Where the model picked sends the screen, when its address was set by hand: allowed here only.)
+  const chosen = (models || []).find((m) => m.id === model) || null
+  const endpoint = chosen?.endpoint || null
+  const allowEndpoint = () => act(async () => { await call(base, '/endpoint', { method: 'POST', body: { model } }); await load(); return null })
 
   const st = session?.state || 'idle'
   const cd = session?.countdown && secondsLeft(session.countdown.until) > 0 ? session.countdown : null
@@ -346,9 +350,20 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               <label className="sp-field">
                 <span className="sp-label">{t('Model')}</span>
                 <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Computer Use model')}>
-                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : `${m.label}${m.provider ? ` · ${m.provider}` : ''}`}</option>)}
+                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : `${m.label}${m.provider ? ` · ${m.provider}` : ''}${m.endpoint ? ` · ${m.endpoint.host}` : ''}`}</option>)}
                 </select>
               </label>
+              {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
+              {endpoint && (
+                <p className={`sp-need sp-endpoint${endpoint.allowed ? ' ok' : ''}`} role="note" data-allowed={endpoint.allowed ? '1' : '0'}>
+                  <Icon name="info" size={13} />
+                  <span>{endpoint.allowed
+                    ? t('It sends your screen to {host}, an address set in Settings.', { host: endpoint.host })
+                    : here ? t('It would send your screen to {host}, an address set in Settings rather than {provider}\'s own. Allow it only if you set that up.', { host: endpoint.host, provider: chosen.provider || t('its provider') })
+                      : t('It would send your screen to {host}, an address set in Settings rather than {provider}\'s own. That\'s allowed at {computer}, in Bridge AI\'s own window.', { host: endpoint.host, provider: chosen.provider || t('its provider'), computer: name || t('the computer') })}</span>
+                  {!endpoint.allowed && here && <button type="button" className="btn small" onClick={allowEndpoint}>{t('Allow {host}', { host: endpoint.host })}</button>}
+                </p>
+              )}
               {models && !mine.length && !showSetup && <p className="sp-mode-desc muted">{t('Add a model that can see pictures ({place}) to use Computer Use on your screen.', { place: where('providers') })}</p>}
             </>
           )}

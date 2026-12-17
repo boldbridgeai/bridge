@@ -111,7 +111,9 @@ function ComputerUse({ name, onPlace }) {
   const items = setupItems(d?.setup, mine, handover)
   const missing = items.some((x) => !x.done)
   useRecheck(() => load(true), 3000, !!d?.setup && missing)
-  const shown = !!d?.setup && !d.here?.never && items.length > 0
+  // (Only where it has something of its own to turn on: a Mac's Screen Recording and Accessibility, or
+  // from another device, Remote Screen and control there. A model alone is said in the box.)
+  const shown = !!d?.setup && !d.here?.never && items.some((x) => x.id !== 'model')
   // (Bridge AI Screen's place shown in this list: the card under it doesn't say it again.)
   const placeHere = shown && here && items.some((x) => (x.id === 'screen' || x.id === 'access') && !x.done)
   useEffect(() => { onPlace?.(placeHere) }, [placeHere]) // eslint-disable-line react-hooks/exhaustive-deps

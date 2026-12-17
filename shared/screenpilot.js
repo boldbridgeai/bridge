@@ -85,7 +85,7 @@ const HIGH_SHELL = [
   /\bgit\s+(?:push\s+(?:--force|-f)\b|reset\s+--hard|clean\s+-\w*f)/i, /\b(?:drop\s+(?:table|database)|delete\s+from|truncate\s+table)\b/i,
   /\b(?:osascript|launchctl|defaults\s+write|security\s+(?:delete|dump|find)|tccutil|csrutil|spctl|killall|pkill)\b/i, /\beval\b|\$\(curl/i,
 ]
-const HIGH_LABEL_RE = /\b(?:delete|erase|remove|uninstall|wipe|format|reset|discard|don'?t save|empty trash|move to (?:the )?trash|pay|purchase|buy|order|checkout|check out|transfer|wire|send|submit|post|publish|sign out|log ?out|allow|approve|authori[sz]e|grant|install|accept|agree|unlock|share|invite|confirm|merge|deploy|close account|cancel subscription|unsubscribe)\b/i
+const HIGH_LABEL_RE = /\b(?:copy (?:the )?(?:password|passcode|passkey|one-time code|verification code|code)|reveal|show password|delete|erase|remove|uninstall|wipe|format|reset|discard|don'?t save|empty trash|move to (?:the )?trash|pay|purchase|buy|order|checkout|check out|transfer|wire|send|submit|post|publish|sign out|log ?out|allow|approve|authori[sz]e|grant|install|accept|agree|unlock|share|invite|confirm|merge|deploy|close account|cancel subscription|unsubscribe)\b/i
 // Keys together that send, delete, quit, close or hide: modifiers in this order (cmd, ctrl, alt,
 // shift), then the key. Return and Enter are "enter"; Delete and Backspace "backspace".
 const HIGH_RISK_SHORTCUTS = new Set([
@@ -220,8 +220,8 @@ const most = (...r) => r.filter(Boolean).sort((a, b) => RISK[b.risk] - RISK[a.ri
 // (server/applimits.js keeps their choices, which come here as limits: { bundle id: level }).
 // Loosening one is only for someone at the computer, in Bridge AI's own window; tightening is for
 // anyone.
-const VIEW_APPS = /^(?:com\.1password\.|com\.agilebits\.|com\.bitwarden\.|com\.lastpass\.|com\.dashlane\.|org\.keepassxc\.|com\.apple\.Passwords$|com\.apple\.keychainaccess$|com\.(?:chase|bankofamerica|wellsfargo|citi|capitalone|usbank|schwab|fidelity|vanguard|americanexpress|discover|ally|sofi)\b|com\.(?:revolut|monzo|starlingbank|transferwise|wise|n26|paypal|venmo|squareup\.cash|coinbase|robinhood|kraken|binance)\b)/i
-const CLICK_APPS = /^(?:com\.apple\.Terminal|com\.googlecode\.iterm2|dev\.warp\.Warp(?:-Stable)?|co\.zeit\.hyper|net\.kovidgoyal\.kitty|com\.mitchellh\.ghostty|org\.alacritty|io\.alacritty|com\.github\.wez\.wezterm|com\.microsoft\.WindowsTerminal)$/i
+const VIEW_APPS = /^(?:com\.1password\.|com\.agilebits\.|com\.bitwarden\.|com\.lastpass\.|com\.dashlane\.|org\.keepassxc\.|com\.apple\.Passwords(?:\.|$)|com\.apple\.keychainaccess$|com\.(?:chase|bankofamerica|wellsfargo|citi|capitalone|usbank|schwab|fidelity|vanguard|americanexpress|discover|ally|sofi)\b|com\.(?:revolut|monzo|starlingbank|transferwise|wise|n26|paypal|venmo|squareup\.cash|coinbase|robinhood|kraken|binance)\b)/i
+const CLICK_APPS = /^(?:com\.apple\.Terminal|com\.googlecode\.iterm2|dev\.warp\.Warp(?:-Stable)?|co\.zeit\.hyper|net\.kovidgoyal\.kitty|com\.mitchellh\.ghostty|org\.alacritty|io\.alacritty|com\.github\.wez\.wezterm|com\.microsoft\.WindowsTerminal|org\.tabby|com\.termius-dmg\.mac)$/i
 const WARN_APPS = /^(?:com\.apple\.finder|com\.apple\.systempreferences|com\.apple\.Settings|com\.apple\.DiskUtility|com\.apple\.ActivityMonitor|com\.apple\.ScriptEditor2|com\.apple\.Automator|com\.apple\.shortcuts)$/i
 // The levels, from the loosest to the strictest. A change toward the end tightens.
 export const APP_LEVELS = ['allow', 'warn', 'click', 'view', 'never']
@@ -252,7 +252,7 @@ function limited(base, action, { app, appName, warned = false, limits = null } =
   if (lim === 'never') return { risk: 'blocked', reason: `${name} is set to Never for Computer Use: it doesn't point at, click or type in it. That's changed in ${LIMITS_PLACE}.`, limit: 'never' }
   if (!lim || base.risk === 'blocked' || FREE.has(action)) return base
   if (lim === 'view') return { risk: 'blocked', reason: `${name} is View Only for Computer Use: it may look and point there, not click or type.`, limit: 'view' }
-  if (lim === 'click' && ['type', 'key', 'hold', 'drag'].includes(action)) return { risk: 'blocked', reason: `In ${name === 'A terminal' ? 'a terminal' : name} Computer Use only clicks and scrolls: what's typed there runs.`, limit: 'click' }
+  if (lim === 'click' && ['type', 'key', 'hold', 'drag', 'url'].includes(action)) return { risk: 'blocked', reason: `In ${name === 'A terminal' ? 'a terminal' : name} Computer Use only clicks and scrolls: what's typed there runs.`, limit: 'click' }
   if ((lim === 'warn' || lim === 'click') && !warned) return base.risk === 'high' ? base : { risk: 'high', reason: `${name} can change the computer itself (files, settings): you see its first step there first.` }
   return base
 }
@@ -267,8 +267,44 @@ function limited(base, action, { app, appName, warned = false, limits = null } =
 export function classifyAction(cmd, ctx = {}) {
   const base = classifyBase(cmd, ctx)
   const action = String(cmd?.do || cmd?.action || '').toLowerCase()
-  if (action === 'open' && Array.isArray(ctx.neverNames) && ctx.neverNames.includes(String(cmd.app || '').trim().toLowerCase().replace(/\.app$/, ''))) return { risk: 'blocked', reason: `${String(cmd.app).trim().slice(0, 40)} is set to Never for Computer Use, so it isn't opened. That's changed in ${LIMITS_PLACE}.`, limit: 'never' }
-  return ctx.app ? limited(base, action, ctx) : base
+  // (Opening an app set to Never, by any name close to its own: never.)
+  if (action === 'open' && neverNamed(cmd.app, ctx.neverNames)) return { risk: 'blocked', reason: `${String(cmd.app).trim().slice(0, 40)} is set to Never for Computer Use, so it isn't opened. That's changed in ${LIMITS_PLACE}.`, limit: 'never' }
+  if (base.risk === 'blocked') return base
+  // (Bridge AI's own windows: never pressed, typed or scrolled in, whatever App Limits say. Its shell
+  // and agent panes run what's typed, and the person has the box, the bar and the cards.)
+  const own = OWN_INPUT.has(action) && ([ctx.app, ctx.dropApp, ctx.front].some((a) => BRIDGE_APPS.test(String(a || ''))))
+  if (own) return { risk: 'blocked', reason: 'That\'s Bridge AI\'s own window: Computer Use never clicks, types or scrolls there.', limit: 'own' }
+  // (A terminal inside another app, an editor's or a web page's, as Accessibility describes the field:
+  // clicks only, as in a terminal app.)
+  if (ctx.terminal && TYPES.has(action)) return { risk: 'blocked', reason: 'That\'s a terminal: Computer Use only clicks and scrolls in one, as what\'s typed there runs.', limit: 'click' }
+  let out = ctx.app ? limited(base, action, ctx) : base
+  // (Typing or keys where Bridge AI couldn't tell which app is in front: the person sees it first.)
+  if (ctx.frontUnknown && TYPES.has(action) && out.risk !== 'blocked') out = most(out, { risk: 'high', reason: 'Bridge AI couldn\'t tell in time which app is in front.' })
+  // (A drag is judged where it drops too: into an app it may not type in, never.)
+  if (action === 'drag' && ctx.dropApp && out.risk !== 'blocked') {
+    const lim = appLimit(ctx.dropApp, ctx.limits)
+    const name = String(ctx.dropAppName || '').slice(0, 40) || 'That app'
+    if (lim === 'never' || lim === 'view' || lim === 'click') out = { risk: 'blocked', reason: lim === 'never' ? `It drops into ${name}, which is set to Never for Computer Use.` : `It drops into ${name}, where Computer Use doesn't type: ${lim === 'view' ? 'it\'s View Only' : 'it only clicks there'}.`, limit: lim }
+  }
+  return out
+}
+// The input that goes into an app (Bridge AI's own: none of it), and what types or presses keys.
+const OWN_INPUT = new Set(['click', 'type', 'key', 'hold', 'drag', 'scroll', 'url'])
+const TYPES = new Set(['type', 'key', 'hold', 'url'])
+// A field that's a terminal, by how it describes itself (xterm.js's helper textarea, an editor's
+// terminal, a role described as one), whatever app holds it.
+export function isTerminalField(f) {
+  if (!f || typeof f !== 'object') return false
+  const what = `${f.identifier || ''} ${f.description || ''} ${f.title || ''} ${f.roleDescription || ''} ${f.placeholder || ''}`
+  return /\bxterm\b|xterm-helper|\bterminal\b|\bconsole input\b/i.test(what)
+}
+// Whether a name opens an app set to Never: the same letters and digits as one's name, or the start
+// of one, or one with more after (open 1Passwor, open 1Password 8).
+const letters = (n) => String(n || '').toLowerCase().replace(/\.app$/, '').replace(/[^\p{L}\p{N}]/gu, '')
+export function neverNamed(name, names) {
+  const a = letters(name)
+  if (!a || !Array.isArray(names)) return false
+  return names.map(letters).filter(Boolean).some((b) => a === b || (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)))
 }
 function classifyBase(cmd, ctx = {}) {
   if (!cmd || typeof cmd !== 'object') return { risk: 'low', reason: 'Nothing to do.' }
@@ -337,8 +373,21 @@ function classifyBase(cmd, ctx = {}) {
   }
   if (action === 'click') return most({ risk: 'medium', reason: 'Clicks a UI target.' }, unnamed, ...named)
   if (action === 'url') {
-    if (!WEB.test(nfkc(cmd.address))) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
-    return { risk: 'medium', reason: 'Opens a web address in the browser in front.' }
+    const address = nfkc(cmd.address)
+    if (!WEB.test(address)) return { risk: 'blocked', reason: 'Only a web address (http or https) goes in a browser\'s address bar.' }
+    // (It presses ⌘L, types the address and presses Enter in the app in front: only a browser's, with
+    // nothing held, and the address judged as typing it would be, its query read decoded too.)
+    if ((ctx.held || []).length) return { risk: 'blocked', reason: 'Let go of the keys held first: url presses keys of its own.' }
+    if (!ctx.app) return { risk: 'blocked', reason: 'Bridge AI couldn\'t tell which app is in front, so no address is typed: click the browser first.' }
+    if (!isBrowser(ctx.app)) return { risk: 'blocked', reason: `url goes only in a browser's address bar, and ${String(ctx.appName || '').slice(0, 40) || 'the app in front'} isn't a browser.` }
+    let decoded = address
+    try { decoded = decodeURIComponent(address.replace(/\+/g, ' ')) } catch { /* as it is */ }
+    const found = secretIn(address) || secretIn(decoded) || secretIn(`${nfkc(ctx.typed).slice(-400)}${address}`)
+    if (found) return { risk: 'blocked', reason: `${found.reason} Computer Use never types secrets, credentials or payment details.` }
+    // (Judged as the address it is: one without a scheme, such as localhost:3000, is a web one.)
+    const asWeb = /^\s*[a-z][\w+.-]*:\/\//i.test(address) ? address : `http://${address.trim()}`
+    const typing = classifyBase({ do: 'type', text: asWeb, label: cmd.label }, { ...ctx, held: [], addressBar: true, field: null, fieldTyped: '' })
+    return most({ risk: 'medium', reason: 'Opens a web address in the browser in front.' }, typing)
   }
   if (action === 'open') return most({ risk: 'medium', reason: 'Opens an app.' }, /^(?:terminal|iterm2?|warp|script editor|automator|shortcuts|system settings|system preferences|keychain access|disk utility|activity monitor|console)$/i.test(String(cmd.app || '').trim()) ? { risk: 'high', reason: `${String(cmd.app).trim()} can change the computer itself.` } : null)
   // (Only a modifier is ever held: a mouse button goes down and up within one click or drag.)
@@ -928,7 +977,8 @@ export function numberElements(r, { w = 1280, h = 800 } = {}) {
   const kept = [...ok].sort((a, b) => rank(a) - rank(b)).slice(0, ELEMENTS_MAX)
   kept.sort((a, b) => Math.round(a.frame.y / 8) - Math.round(b.frame.y / 8) || a.frame.x - b.frame.x)
   const mid = (f) => ({ gx: Math.round(clamp(((f.x + f.width / 2) / w) * 1000, 0, 1000)), gy: Math.round(clamp(((f.y + f.height / 2) / h) * 1000, 0, 1000)) })
-  const list = kept.map((e, i) => ({ n: i + 1, role: String(e.role || ''), name: shortText(e.name, 60), ...(typeof e.value === 'string' && e.role !== 'AXSecureTextField' ? { value: shortText(e.value, 40) } : {}), ...(e.focused ? { focused: true } : {}), ...(e.enabled === false ? { disabled: true } : {}), ...(e.checked != null ? { checked: !!e.checked } : {}), ...(e.selected ? { selected: true } : {}), ...(e.identifier ? { identifier: String(e.identifier).slice(0, 120) } : {}), ...(e.toolbar ? { toolbar: true } : {}), frame: { x: e.frame.x, y: e.frame.y, width: e.frame.width, height: e.frame.height }, ...mid(e.frame) }))
+  const roleOf = (e) => (e.subrole === 'AXSecureTextField' ? 'AXSecureTextField' : String(e.role || ''))
+  const list = kept.map((e, i) => ({ n: i + 1, role: roleOf(e), name: shortText(e.name, 60), ...(typeof e.value === 'string' && roleOf(e) !== 'AXSecureTextField' ? { value: shortText(e.value, 40) } : {}), ...(e.focused ? { focused: true } : {}), ...(e.enabled === false ? { disabled: true } : {}), ...(e.checked != null ? { checked: !!e.checked } : {}), ...(e.selected ? { selected: true } : {}), ...(e.identifier ? { identifier: String(e.identifier).slice(0, 120) } : {}), ...(e.toolbar ? { toolbar: true } : {}), frame: { x: e.frame.x, y: e.frame.y, width: e.frame.width, height: e.frame.height }, ...mid(e.frame) }))
   const named = list.filter((e) => ACTIVE.has(e.role) && (e.name || TEXT_ROLES.has(e.role))).length
   const win = r?.window?.frame ? { title: shortText(r.window.title, 80), frame: r.window.frame, ...mid(r.window.frame) } : null
   return { list, window: win, app: r?.app || null, appName: shortText(r?.appName, 60), thin: named < 3, cut: all.length > kept.length, timeout: !!r?.timeout }

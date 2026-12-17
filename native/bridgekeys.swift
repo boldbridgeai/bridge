@@ -840,9 +840,13 @@ func control() -> Never {
     var hit: AXUIElement? = nil
     for _ in 0..<3 {
       guard dl.ok() else { return out }
-      let role = attr(e, kAXRoleAttribute) ?? ""
+      let role0 = attr(e, kAXRoleAttribute) ?? ""
+      // (A password field is a text field whose subrole says so: said as one, and its value never read.)
+      guard dl.ok() else { return out }
+      let secure = role0 == "AXSecureTextField" || (TEXTISH.contains(role0) && attr(e, kAXSubroleAttribute) == "AXSecureTextField")
+      let role = secure ? "AXSecureTextField" : role0
       var title = ""
-      for a in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+      for a in (secure ? [kAXTitleAttribute, kAXDescriptionAttribute] : [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]) {
         guard dl.ok() else { return out }
         if let s = attr(e, a), !s.trimmingCharacters(in: .whitespaces).isEmpty { title = s; break }
       }
@@ -1001,16 +1005,20 @@ func control() -> Never {
       if dl.ok(), AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &kids) == .success, let list = kids as? [AXUIElement] { queue.append(contentsOf: list.prefix(200)) }
       if seen == 1 { continue }
       guard dl.ok() else { break }
-      let role = attr(e, kAXRoleAttribute) ?? ""
-      guard LISTED.contains(role) else { continue }
+      let role0 = attr(e, kAXRoleAttribute) ?? ""
+      guard LISTED.contains(role0) else { continue }
+      // (A password field is a text field whose subrole says so: listed as one, its value never read.)
+      guard dl.ok() else { break }
+      let secure = role0 == "AXSecureTextField" || (TEXTISH.contains(role0) && attr(e, kAXSubroleAttribute) == "AXSecureTextField")
+      let role = secure ? "AXSecureTextField" : role0
       guard let f = frameOf(e, dl), f["width"] ?? 0 > 1, f["height"] ?? 0 > 1 else { continue }
       let name = nameOf(e, role, dl)
       // (Text, a heading or a picture with nothing to say: not worth a line.)
       if ["AXStaticText", "AXHeading", "AXImage", "AXCell"].contains(role) && name.isEmpty { continue }
       var item: [String: Any] = ["role": role, "name": name, "frame": f]
-      if TEXTISH.contains(role) {
+      if TEXTISH.contains(role) || secure {
         guard dl.ok() else { break }
-        if let v = attr(e, kAXValueAttribute) { item["value"] = String(v.prefix(200)) }
+        if !secure, let v = attr(e, kAXValueAttribute) { item["value"] = String(v.prefix(200)) }
         guard dl.ok() else { break }
         if let id = attr(e, "AXIdentifier"), !id.isEmpty { item["identifier"] = String(id.prefix(120)) }
         if inToolbar(e, dl) { item["toolbar"] = true }

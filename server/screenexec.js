@@ -30,7 +30,7 @@
 // agentCompanion: the desktop app draws them over the screen, left out of every capture) and to the
 // person's Screen Pilot and phone.
 import crypto from 'node:crypto'
-import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, budgetOf, pressedText, mono, numberElements, elementsText, roleWord, TEXT_ROLES, appLimit, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
+import { parseLine, classifyAction, shouldGateAction, describeCommand, contextHeader, regionAround, lookChange, normalizeKeyCombo, isAddressBar, heldAtEnd, typedAdd, typedBack, budgetOf, pressedText, mono, numberElements, elementsText, roleWord, TEXT_ROLES, appLimit, isTerminalField, FREE, ADDRESS_KEYS, HOLD_OVER } from '../shared/screenpilot.js'
 import { KEYS, plainName } from '../shared/remote.js'
 
 const SETTLE_MS = Number(process.env.BRIDGE_PILOT_SETTLE_MS) || 1000
@@ -78,6 +78,32 @@ export const dragStep = (a, z, b = 0) => ({ t: 'drag', b, x: a.x, y: a.y, x2: z.
 // whose turns may come with the list of controls alone; an agent's computer tool always gets one).
 // speaking(): the person is speaking to it now (the box's mic): a high-risk step waits until they've
 // finished, so nothing risky starts on half of what they're saying.
+// What of an app set to Never a picture of a screen would show (Computer Use, an agent's computer and
+// screenshot tools): null (nothing: go on), { front: true, app, name } (it's the app in front: nothing
+// of the screen goes), { app, name } (a window of it is on that screen: no picture, the controls of
+// the app in front still), or { unknown: true } (the windows on that screen couldn't be listed, so
+// nothing goes: fail closed). The windows come from the capture helper's list (remote.js
+// agentWindows: Screen Recording alone, no Accessibility), each with its app; the app in front from
+// the focused control, asked twice, else known: the front window's controls just listed. Only asked
+// while an app is set to Never.
+export async function neverOnScreen(remote, sid, { screen = null, limits = null, known = null } = {}) {
+  const wins = remote.agentWindows ? await remote.agentWindows(sid, { screen }).catch(() => null) : null
+  let front = null
+  if (remote.agentFocus) {
+    for (let i = 0; i < 2 && !front; i++) {
+      if (i) await sleep(250)
+      front = (await remote.agentFocus(sid).catch(() => null))?.front || null
+    }
+  }
+  front ||= known?.app || null
+  const nameOf = (id) => (known?.app === id ? known.appName : null) || (Array.isArray(wins) ? wins.find((w) => w.bundle === id)?.app : null) || null
+  if (front && appLimit(front, limits) === 'never') return { front: true, app: front, name: plainName(nameOf(front) || '', 40) || null }
+  if (!Array.isArray(wins)) return { unknown: true }
+  const hit = wins.find((w) => appLimit(w.bundle, limits) === 'never')
+  // (On that screen and the app in front not known: it may be the one in front, so nothing goes.)
+  return hit ? { app: hit.bundle, name: plainName(hit.app || '', 40) || null, ...(front ? {} : { front: true }) } : null
+}
+
 // apps: { ready() (the person's choices read, at the server's start), limits() (those choices by
 // app), neverNames() (their names, for open APP), seen(app, name) (an app it came across, for
 // Settings' list) }. Nothing runs or is looked at before they're read.
@@ -152,6 +178,14 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     if (c.do === 'drag') return c.from
     return null
   }
+  // Where a scroll or a move of the pointer goes, on the grid (for the app there's limits).
+  const pointAt = (c, sim = null) => {
+    const f = sim ? sim.focus : ex.focus
+    if (c.do === 'scroll') return c.here || c.gx == null ? f : { gx: c.gx, gy: c.gy }
+    if (c.do === 'move') return c.by ? (f ? { gx: Math.max(0, Math.min(1000, f.gx + c.by.dx)), gy: Math.max(0, Math.min(1000, f.gy + c.by.dy)) } : null) : c.gx != null ? { gx: c.gx, gy: c.gy } : null
+    return null
+  }
+  const anyNever = () => Object.values(limits() || {}).includes('never')
   // The control there (Accessibility, by the latest screenshot's pixels): { title, ax } (ax: what the
   // helper said), { unnamed } when it couldn't say in time, or null.
   async function titleAt(c, sim = null, g = pointOf(c, sim)) {
@@ -249,12 +283,20 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const keys = c.do === 'key' ? normalizeKeyCombo(c.keys, held) : ''
     const pressText = c.do === 'key' ? pressedText(c, held, await layoutNow()) : ''
     const typing = c.do === 'type' || !!pressText
-    const field = typing || keys === 'cmd+h' ? (sim && sim.field !== undefined ? sim.field : await focusNow()) : null
-    // (The app it acts in, for its limits: under its point, else the one in front.)
+    // (The focused field for anything that types or presses keys: what it holds, whether it's an
+    // address bar, or a terminal inside another app, and the app in front.)
+    const keyed = typing || ['key', 'hold', 'url'].includes(c.do)
+    const field = keyed ? (sim && sim.field !== undefined ? sim.field : await focusNow()) : null
+    // (The app it acts in, for its limits: under its point, else the one in front. Scrolling and moving
+    // the pointer are looked at too while an app is set to Never.)
     const pointed = ['click', 'drag', 'scroll', 'move'].includes(c.do)
-    const inFront = !pointed && ['type', 'key', 'hold'].includes(c.do) ? field?.front || (await focusNow())?.front || ex.els?.app || null : null
-    const app = pointed ? at?.ax?.app || null : inFront
-    const appName = pointed ? at?.ax?.appName || null : inFront && inFront === ex.els?.app ? ex.els.appName : null
+    const scrolled = (c.do === 'scroll' || c.do === 'move') && c._ax === undefined && anyNever() ? await titleAt(c, sim, pointAt(c, sim)) : null
+    const under = scrolled || at
+    const inFront = !pointed && keyed ? field?.front || (sim ? null : (await focusNow())?.front) || ex.els?.app || null : null
+    const app = pointed ? under?.ax?.app || null : inFront
+    const appName = pointed ? under?.ax?.appName || null : inFront && inFront === ex.els?.app ? ex.els.appName : null
+    // (Typing or keys on a Mac with the app in front not known: asked first, never taken as plain.)
+    const frontUnknown = !pointed && keyed && os === 'mac' && !!remote.agentFocus && !inFront
     seen(app, appName)
     // (An address bar: the field says so, or the keys, or a click, put the focus there.)
     const bar = (field ? isAddressBar(field) : false) || (sim ? sim.bar : !!ex.typed.bar)
@@ -268,7 +310,7 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     const dropTitle = c.dropName || dropHit
     let neverNames = []
     try { neverNames = c.do === 'open' ? apps.neverNames?.() || [] : [] } catch { /* none */ }
-    return { app, appName, limits: limits(), neverNames, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || null, title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null }
+    return { app, appName, limits: limits(), neverNames, warned: !!app && (sim ? sim.warned : ex.warned).has(app), held, typed: t.text || '', budget: budgetOf(t), pressText, addressBar: bar, field: typing ? field : null, fieldTyped: field ? ex.typed.fieldTyped || '' : t.text || '', front: field?.front || inFront || null, frontUnknown, terminal: keyed && isTerminalField(field), title, title2, role: c.role || at?.ax?.role || null, unnamed: !!at?.unnamed, changed: !!c._changed, ax: at?.ax || null, dropTitle, dropUnnamed: !!drop?.unnamed, fromApp: at?.ax?.app || null, dropApp: drop?.ax?.app || null, dropAppName: drop?.ax?.appName || null }
   }
   // A line with its control's own title beside the model's words (both judged; ours shown, its quoted),
   // and a drag's drop target.
@@ -276,9 +318,24 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
   // (What a line is judged by: classifyAction, with a control by number that's for typing into, and one
   // that changed since it was listed.)
   function judge(c, ctx) {
-    if (c.forType && ctx.role === 'AXSecureTextField') return { risk: 'blocked', reason: 'That\'s a password field: Computer Use never types into one.' }
+    if (c.forType && (ctx.role === 'AXSecureTextField' || ctx.ax?.subrole === 'AXSecureTextField')) return { risk: 'blocked', reason: 'That\'s a password field: Computer Use never types into one.' }
     const cls = classifyAction(c, ctx)
     return ctx.changed ? { risk: cls.risk === 'blocked' ? 'blocked' : 'high', reason: 'That control changed since it was listed: it isn\'t pressed unless it\'s back as it was.' } : cls
+  }
+  // After a countdown or an Approve: whether what the step is about is still what the person was shown
+  // (the control at its point, or by its number, its name, role and app; the app in front for keys
+  // and typing), and still allowed. Why not, or null.
+  async function movedSince(raw, c0, ctx0) {
+    if (['say', 'done', 'wait', 'draw', 'annotate', 'clear', 'confirm', 'display', 'look', 'open'].includes(c0.do)) return null
+    let rc
+    try { rc = await resolve(raw) } catch (e) { return e.line ? e.message : 'That control couldn\'t be found again, so it wasn\'t pressed.' }
+    const ctx = await ctxOf(rc)
+    const pointed = ['click', 'drag', 'scroll', 'move'].includes(c0.do)
+    const was = (x) => [norm(x.title), x.role || '', x.app || '', norm(x.dropTitle), x.dropApp || ''].join('|')
+    if (pointed && was(ctx) !== was(ctx0)) return `What's there changed while it waited for you${ctx.title ? ` (it says "${String(ctx.title).slice(0, 60)}" now)` : ''}, so it wasn't pressed. Look again.`
+    if (!pointed && (ctx.front || ctx.app || '') !== (ctx0.front || ctx0.app || '')) return 'The app in front changed while it waited for you, so nothing was typed or pressed. Look again.'
+    const cls = judge(named(rc, ctx.title, ctx.dropTitle), ctx)
+    return cls.risk === 'blocked' ? `Not done: ${cls.reason}` : null
   }
   // A click there puts the focus in a browser's address bar: a text field in its toolbar.
   const barAt = (ax) => !!ax && isAddressBar({ role: ax.role, identifier: ax.identifier, toolbar: ax.toolbar, app: ax.app, description: ax.title })
@@ -402,6 +459,13 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         if (remote.agentState && !remote.agentState(sid).live) throw Object.assign(fail('The screen was taken back while waiting.'), { ended: true })
         return null
       case 'open': {
+        // (On a Mac, through Launch Services: an app by its name, never a file, a Shortcut or another
+        // of Spotlight's hits.)
+        if (remote.agentOpenApp && os === 'mac') {
+          const r = await remote.agentOpenApp(sid, c.app)
+          if (r?.paused != null) throw Object.assign(fail(`Paused: someone at the computer is using the mouse or keyboard, so ${c.app} wasn't opened.`), { paused: r.paused })
+          if (r?.opened) { ex.focus = null; ex.stale = true; return `opened ${c.app}` }
+        }
         if (os === 'linux') throw fail('open isn\'t available on this computer: click the app instead.')
         // (Spotlight on a Mac, Start on Windows: what a person types, so nothing else is run.)
         const steps = os === 'mac' ? [...press(['MetaLeft', 'Space']), { t: 'wait', ms: 350 }] : [...press(['MetaLeft']), { t: 'wait', ms: 500 }]
@@ -411,6 +475,8 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       }
       case 'url':
         await send([...press(keyCodesOf(`${cmdKey}+l`)), { t: 'wait', ms: 150 }, ...press(keyCodesOf(`${cmdKey}+a`)), ...textSteps(c.address), { t: 'wait', ms: 60 }, ...press(['Enter'])])
+        // (What it typed goes on the stream the secret checks read, and counts toward the budget.)
+        typedAdd(ex.typed, c.address)
         return null
       case 'display': {
         const list = ex.last?.screens || []
@@ -679,6 +745,9 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
         const p = pointOf(c)
         const go = gate === 'confirm' ? await approve(step) : remote.agentCountdown ? await remote.agentCountdown(sid, { ms: 3000, text: step.description, gx: p?.gx ?? 500, gy: p?.gy ?? 500 }) : true
         if (!go) { Object.assign(step, { ok: false, status: 'rejected', note: gate === 'confirm' ? 'The person skipped this step.' : 'The person cancelled this step, or didn\'t approve it in time.' }); batch.results.push(step); onLine(step); await skipRest(); continue }
+        // (What it's about, looked at again now that it may go: not what the person was shown, not pressed.)
+        const moved = await movedSince(parsed.cmd, c, ctx)
+        if (moved) { Object.assign(step, { ok: false, status: 'rejected', note: moved }); batch.changed = true; batch.results.push(step); onLine(step); await skipRest(); continue }
         // (The person approved this step itself, and it types: the budget starts again after it.)
         if ((gate === 'confirm' || go === 'approved') && (c.do === 'type' || ctx.pressText)) step.byPerson = true
         step.status = 'acting'
@@ -749,9 +818,14 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
       ex.settledMs = Date.now() - t0
     }
     ex.wantLook = false
+    // (While an app is set to Never, nothing of it goes to the model: before a picture, what's on the
+    // screen it would be of.)
+    const guarded = anyNever()
+    const hidden = guarded && image ? await neverOnScreen(remote, sid, { screen: ex.screen, limits: limits(), known: ex.els }) : null
+    if (hidden?.front || hidden?.unknown) return neverLook(hidden)
     let shot = null
     let unchanged = false
-    if (image) {
+    if (image && !hidden) {
       const r = await still({ max })
       const hash = crypto.createHash('sha1').update(String(r.data || '')).digest('base64')
       if (r.data && hash === ex.sentHash) unchanged = true
@@ -760,16 +834,17 @@ export function makeExecutor({ remote, sid, thisName = () => 'This computer', os
     }
     // (Then the controls, in that still's pixels: their middles on the grid.)
     if (list) await elements()
-    // (An app set to Never in front: neither its picture nor its controls go anywhere. Said instead.
-    // With no list of controls, the app in front as the focused control says.)
-    const front = ex.els?.app || (remote.agentFocus ? (await remote.agentFocus(sid).catch(() => null))?.front || null : null)
-    if (front && appLimit(front, limits()) === 'never') {
-      const name = String(ex.els?.app === front ? ex.els.appName || '' : '').slice(0, 40) || 'The app in front'
-      if (shot) ex.sentHash = null
-      return { image: null, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: null, thin: true, unchanged: false, never: { app: front, name } }
+    // (And the controls just listed: of an app set to Never, or of one that can't be told, neither they
+    // nor the picture go.)
+    if (guarded && list && ex.els) {
+      const app = ex.els.app
+      const stop = !app ? { unknown: true } : appLimit(app, limits()) === 'never' ? { front: true, app, name: plainName(ex.els.appName || '', 40) || null } : null
+      if (stop) { if (shot) ex.sentHash = null; return neverLook(stop) }
     }
-    return { image: shot, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: ex.els ? elementsText(ex.els) : null, thin: !ex.els || ex.els.thin, unchanged }
+    return { image: shot, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: ex.els ? elementsText(ex.els) : null, thin: !ex.els || ex.els.thin, unchanged, ...(hidden ? { withheld: hidden.name || 'An app set to Never' } : {}) }
   }
+  // The look an app set to Never stops: no picture, no controls; never: why (its name, or unknown).
+  const neverLook = (nv) => ({ image: null, w: ex.last?.w || 1280, h: ex.last?.h || 800, screens: ex.last?.screens || [], header: header(), elements: null, thin: true, unchanged: false, never: nv.unknown ? { unknown: true, name: null } : { app: nv.app, name: nv.name || 'The app in front' } })
   function header() {
     return contextHeader({ now: new Date(), held: heldNames(), ran: ex.ran, displays: ex.last?.screens?.length || 1, shown: ex.last?.n || 1, pointer: ex.focus })
   }

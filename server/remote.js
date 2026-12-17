@@ -91,6 +91,7 @@ import zlib from 'node:zlib'
 import { totalmem } from 'node:os'
 import path from 'node:path'
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { WebSocketServer } from 'ws'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as input from './remoteinput.js'
@@ -555,7 +556,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       let m
       try { m = JSON.parse(String(data)) } catch { return }
       if (m.t === 'hello' || m.t === 'sources') {
-        c.sources = Array.isArray(m.sources) ? m.sources.slice(0, 40).map(cleanSource).filter(Boolean) : []
+        c.sources = Array.isArray(m.sources) ? m.sources.slice(0, 80).map(cleanSource).filter(Boolean) : []
         c.permission = typeof m.permission === 'string' ? m.permission : null
         // No screens: why, as far as the app could tell ('reopen': Screen Recording turned on since it
         // started), and what macOS said.
@@ -608,7 +609,12 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const cleanSource = (x) => {
     if (!x || typeof x.id !== 'string') return null
     const b = x.bounds && Number.isFinite(x.bounds.width) ? { x: +x.bounds.x || 0, y: +x.bounds.y || 0, width: +x.bounds.width, height: +x.bounds.height, ...(x.bounds.px && Number.isFinite(x.bounds.px.width) ? { px: { x: +x.bounds.px.x || 0, y: +x.bounds.px.y || 0, width: +x.bounds.px.width, height: +x.bounds.px.height } } : {}) } : null
-    return { id: x.id.slice(0, 120), name: clean(x.name, 80) || 'Screen', kind: x.kind === 'window' ? 'window' : 'screen', w: x.w | 0, h: x.h | 0, primary: !!x.primary, scale: Number.isFinite(x.scale) ? Math.min(8, Math.max(0.5, x.scale)) : null, bounds: b }
+    // (A window's app, as the capture helper says whose it is, and where it is on the desktop, in
+    // points: for an app set to Never, kept out of what Computer Use is shown. Never its bounds, which
+    // a window shared in Remote Screen doesn't have.)
+    const f = x.kind === 'window' && x.frame && Number.isFinite(x.frame.width) ? { x: +x.frame.x || 0, y: +x.frame.y || 0, width: +x.frame.width, height: +x.frame.height } : null
+    const whose = x.kind === 'window' && typeof x.bundle === 'string' && x.bundle ? { bundle: clean(x.bundle, 120), app: clean(x.app, 80) } : {}
+    return { id: x.id.slice(0, 120), name: clean(x.name, 80) || 'Screen', kind: x.kind === 'window' ? 'window' : 'screen', w: x.w | 0, h: x.h | 0, primary: !!x.primary, scale: Number.isFinite(x.scale) ? Math.min(8, Math.max(0.5, x.scale)) : null, bounds: b, ...(f ? { frame: f } : {}), ...whose }
   }
   // (The tests' stand-in's only with no capture page: one that hasn't said yet has none.)
   const sourceList = () => (capture ? readyPage()?.sources || [] : FAKE ? FAKE_SOURCES : [])
@@ -2056,6 +2062,49 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const lockErr = () => (screenLocked() ? lockedErr() : coded('locked', `Bridge AI can't tell whether ${thisName()}'s screen is locked, so nothing is seen or pressed there until the Bridge AI app there says.`))
   const noWatchWhy = () => (watching === false ? `Bridge AI can't see when someone at ${thisName()} uses its mouse or keyboard (its input helper's watch didn't start), so it presses nothing for an agent: screenshots still work. Reopen Bridge AI there to try again.` : null)
 
+  // The windows on one of this computer's screens (the one an agent's next still is of: named, else the
+  // one it last saw, else the main one), as the capture helper lists them now: [{ bundle, app, x, y,
+  // width, height }] in points on the desktop, each window's app by its bundle id; null when they
+  // can't be listed with whose each is (no capture page, an app from before that doesn't say, another
+  // system), so the caller doesn't take it as none. (Computer Use's apps set to Never: screenexec.js.)
+  async function agentWindows(id, { screen = null } = {}) {
+    const s = liveAgent(id)
+    if (FAKE && !capture) return []
+    if (!capture || !readyPage()) return null
+    await askSources(1500).catch(() => {})
+    const list = sourceList()
+    const screens = list.filter((x) => x.kind === 'screen')
+    const named = screen == null ? '' : String(screen).trim().toLowerCase()
+    const n = /^\d+$/.test(named) ? Number(named) : null
+    const src = named ? (n ? screens[n - 1] : screens.find((x) => String(x.id).toLowerCase() === named || x.name.toLowerCase().includes(named))) : screens.find((x) => x.id === s.source?.id) || screens.find((x) => x.primary) || screens[0]
+    const b = src?.bounds
+    if (!b) return null
+    const windows = list.filter((x) => x.kind === 'window')
+    // (The helper lists 60 at most: as many as that may not be all of them.)
+    if (windows.length >= 60 || windows.some((x) => !x.bundle || !x.frame)) return null
+    const meets = (f) => f.x < b.x + b.width && b.x < f.x + f.width && f.y < b.y + b.height && b.y < f.y + f.height
+    return windows.filter((x) => meets(x.frame)).map((x) => ({ bundle: x.bundle, app: x.app || '', ...x.frame }))
+  }
+  // An app opened by its name through Launch Services (a Mac's /usr/bin/open -a): only an app, never a
+  // file, a Shortcut or another of Spotlight's hits, with the same guardrails as a key pressed for it.
+  // { opened: true }, { paused }, or null where it can't be done this way (another system: the keys
+  // instead). The tests' stand-in notes it instead (testOpened).
+  const testOpened = []
+  async function agentOpenApp(id, name) {
+    const s = liveAgent(id)
+    if (s.lookOnly) throw coded('look', 'This session only looks (Guide mode): nothing is pressed for it.')
+    if (agentLocked()) throw lockErr()
+    if (noWatchWhy()) throw coded('noWatch', noWatchWhy())
+    if (mono() < pausedUntil) return { paused: pausedUntil - mono(), partial: false }
+    if (secureOn) return { paused: 1000, partial: false, secure: true }
+    const app = String(name || '').trim().replace(/\.app$/i, '')
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u.test(app)) throw coded('bad', 'Which app? Its name, as it\'s called in Applications.')
+    if (FAKE && !capture) { testOpened.push(app); agentAt = mono(); return { opened: true } }
+    if (os !== 'mac') return null
+    await new Promise((resolve, reject) => { execFile('/usr/bin/open', ['-a', app], { timeout: 8000 }, (e) => (e ? reject(coded('open', `There's no app called "${clean(app, 60)}" on ${thisName()}.`)) : resolve())) })
+    agentAt = mono()
+    return { opened: true }
+  }
   // A still of one of this computer's screens for the agent (screenuse.js screenshot): the one it
   // names (by name or number, as a screenshot lists them), else the one it last saw, else the main
   // one; all of it, or region (in the pixels of its last still of that screen), at most AGENT_SHOT,
@@ -2445,7 +2494,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     for (const e of Array.isArray(r.elements) ? r.elements.slice(0, 200) : []) {
       const f = stillFrame(s, e?.frame)
       if (!f || f.width < 2 || f.height < 2 || f.x + f.width <= 0 || f.y + f.height <= 0 || f.x >= s.last.W || f.y >= s.last.H) continue
-      const role = clean(String(e.role || ''), 40)
+      // (A password field, by its role or its subrole: its value never kept.)
+      const role = e.subrole === 'AXSecureTextField' ? 'AXSecureTextField' : clean(String(e.role || ''), 40)
       out.push({ role, name: clean(String(e.name || ''), 120), ...(typeof e.value === 'string' && role !== 'AXSecureTextField' ? { value: clean(e.value, 200) } : {}), ...(e.focused === true ? { focused: true } : {}), ...(e.enabled === false ? { enabled: false } : {}), ...(typeof e.checked === 'boolean' ? { checked: e.checked } : {}), ...(e.selected === true ? { selected: true } : {}), ...(e.identifier ? { identifier: clean(String(e.identifier), 120) } : {}), ...(e.toolbar === true ? { toolbar: true } : {}), frame: f })
     }
     const wf = stillFrame(s, r.window?.frame)
@@ -2646,7 +2696,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
 
   return { tellDesktop: (ev) => toDesktop(ev), agentLook, agentCompanion, agentCountdown, cancelCountdown, approveCountdown, approveAgentCountdown, cancelAgentCountdown, agentCovered, agentAxAt, agentElements, agentFocus, agentKeyChars, setOverlayHidden, deviceKey, agentMay, setStopKey, stopKey: () => stopKeyOk, secure: () => secureOn, setBadgeAt, stopAgents, status, setControl, setPassword, clearPassword, setAskFirst, setDevice, deviceRemoved, setNotify, unlock, answer, setLocked, allows, admits, shutFor, outVia, viaList, turnedAway, waiting, mayPass, mayPreview, stop, stopAll, endFrom, live, seen, upgrade, isPath, onDesktop, pageFrame, trialChanged, desktopOpen, didntShow, appQuit, mayUpdate, throughNames, keptOut, letsThrough, lockedThrough, lockedOut, desktopSince: () => app.came, active: () => sessions.size,
     // An agent on this screen (@screen: screenuse.js).
-    agentNeeds, agentSetup, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen }
+    agentNeeds, agentSetup, agentAsks, agentReady, agentTicket, agentStillMay, agentBegin, agentEnd, agentStill, agentInput, agentState, heldForAgent, widen, agentWindows, agentOpenApp, testOpened: () => [...testOpened] }
 }
 
 // The test stand-in's screens: its main one, one beside it, a 5K one at twice its points (as a

@@ -122,7 +122,13 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     if (!chatModels?.models) return list
     const all = await chatModels.models().catch(() => [])
     const seen = await Promise.all(all.map(async (m) => ({ m, sees: chatModels.canSee ? await chatModels.canSee(m.id).catch(() => false) : false })))
-    for (const { m, sees } of seen) if (sees) list.push({ id: m.id, label: m.label, provider: m.provider, via: m.via, sees: true, ...(plainOnly(m.id) ? { plain: true } : {}) })
+    // (One whose address was set by hand rather than its provider's own: where, and whether the person
+    // allowed Computer Use to send the screen there.)
+    for (const { m, sees } of seen) {
+      if (!sees) continue
+      const ep = chatModels.endpointOf?.(m.id) || null
+      list.push({ id: m.id, label: m.label, provider: m.provider, via: m.via, sees: true, ...(plainOnly(m.id) ? { plain: true } : {}), ...(ep ? { endpoint: { host: ep.host, allowed: !!apps?.endpointOk?.(ep) } } : {}) })
+    }
     return list
   }
 
@@ -164,13 +170,22 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     touch(s)
   }
 
+  // Where a model sends the screen, when its address was set by hand: only one the person allowed at
+  // the computer (applimits.js endpointOk), looked at before every turn, as the keys file can change.
+  function endpointWhy(model) {
+    const ep = chatModels.endpointOf?.(model)
+    if (!ep || apps?.endpointOk?.(ep)) return null
+    return `That model sends your screen to ${plainName(ep.host, 80)}, an address set in Settings rather than its provider's own, and it isn't allowed for Computer Use. Allow it in the Computer Use box at ${thisName()}, in Bridge AI's own window, if you set it up.`
+  }
   // The model's next lines: a tool call's, or its words. The system prompt and the tool come first and
   // are the same every turn (a provider's prompt cache reads them back); then the task, what ran, the
   // front window's controls, and a screenshot when there is one.
   async function ask(s, shot, lastReport) {
+    const away = endpointWhy(s.model)
+    if (away) throw err(403, away, 'endpoint')
     const steer = s.pendingSteers.splice(0).map((x) => `The person says: ${x.text} — follow this from now on.`)
     const history = s.history.slice(-HISTORY).map((h, i) => `Turn ${s.turn - s.history.slice(-HISTORY).length + i}:\n${h}`)
-    const pic = shot.image?.data ? `The screenshot is ${shot.w} x ${shot.h} pixels; X,Y are on the 0-1000 grid over it.` : shot.unchanged ? 'The screen looks just as it did in your last screenshot (none sent again).' : 'No screenshot this turn: the controls above are the screen as it is now. Write look for one.'
+    const pic = shot.image?.data ? `The screenshot is ${shot.w} x ${shot.h} pixels; X,Y are on the 0-1000 grid over it.` : shot.withheld ? `No screenshot: ${plainName(shot.withheld, 40)} is on the screen and the person set it to Never, so none is taken while it's there. Work from the controls above, or ask the person to close or hide it.` : shot.unchanged ? 'The screen looks just as it did in your last screenshot (none sent again).' : 'No screenshot this turn: the controls above are the screen as it is now. Write look for one.'
     const text = [
       `The person's task: ${s.prompt}`,
       `Mode: ${modeWords[s.mode] || 'Drive'}. Turn ${s.turn} of at most ${s.maxTurns}.`,
@@ -190,8 +205,14 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     // as it comes. Safe mode keeps one Approve for the whole batch, so it waits for all of it.)
     let feed = null
     let sent = 0
-    const onPartial = s.mode === 'drive' && !plain ? ({ name, argsText }) => {
+    // (Only the answer's first computer call is streamed, as only it runs: told apart by its index,
+    // else, where a provider gives none, by its text growing from where it was.)
+    let first = null
+    let firstText = null
+    const onPartial = s.mode === 'drive' && !plain ? ({ name, argsText, index }) => {
       if (name !== 'computer' || s.abort.signal.aborted) return
+      if (index != null) { if (first == null) first = index; if (index !== first) return }
+      else { if (firstText != null && !String(argsText).startsWith(firstText)) { firstText = '\u0000'; return } firstText = String(argsText) }
       const done = partialCommands(argsText).split(/\r?\n/).slice(0, -1)
       if (!feed && done.length) { feed = s.ex.runStream(); s.streamed = (s.streamed || 0) + 1; setState(s, 'acting') }
       for (; sent < done.length && sent < 40; sent++) feed.push(done[sent])
@@ -237,13 +258,15 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     if (shot.never || !(want || asked || shot.thin)) return shot
     const pic = await ex.look({ touched: false, image: true, list: false, pause: false, max: shot.thin ? null : LISTED_SHOT })
     s.pictures = (s.pictures || 0) + (pic.image ? 1 : 0)
-    return { ...shot, image: pic.image, unchanged: pic.unchanged, w: pic.w, h: pic.h, screens: pic.screens, header: pic.header, elements: shot.elements, ...(pic.never ? { never: pic.never, elements: null } : {}) }
+    return { ...shot, image: pic.image, unchanged: pic.unchanged, w: pic.w, h: pic.h, screens: pic.screens, header: pic.header, elements: shot.elements, ...(pic.withheld ? { withheld: pic.withheld } : {}), ...(pic.never ? { never: pic.never, elements: null } : {}) }
   }
   // An app set to Never came to the front: nothing of it went to the model, and the task stops there,
   // said in the box and on the screen.
   function neverStop(s, shot) {
     if (!shot?.never) return false
-    const why = `${plainName(shot.never.name, 40)} is set to Never for Computer Use, so it stopped there: nothing in it was sent to the model or pressed. That's changed in Settings › You › App Limits.`
+    const why = shot.never.unknown
+      ? `An app is set to Never for Computer Use, and Bridge AI couldn't tell which apps are on the screen just now, so it stopped there: nothing was sent to the model. Try again in a moment.`
+      : `${plainName(shot.never.name, 40)} is set to Never for Computer Use, so it stopped there: nothing in it was sent to the model or pressed. That's changed in Settings › You › App Limits.`
     face(s, { note: why })
     finish(s, 'stopped', { stopReason: 'never', summary: why })
     return true
@@ -405,8 +428,12 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     const { who, here } = person(req)
     const mode = PILOT_MODES.includes(body.mode) ? body.mode : 'dry-run'
     const model = String(body.model || 'demo').trim().slice(0, 120) || 'demo'
-    // (Only a model that can see pictures, from the list the box shows.)
+    // (Only a model that can see pictures, from the list the box shows, sending the screen only where
+    // its provider is or the person allowed; and not while App Limits taken away outside Bridge AI
+    // haven't been set again.)
     if (model !== 'demo' && !(await models()).some((m) => m.id === model)) throw err(400, 'Pick a model that can see pictures: the box lists them.', 'model')
+    if (model !== 'demo' && endpointWhy(model)) throw err(403, endpointWhy(model), 'endpoint')
+    if (model !== 'demo' && apps?.lost?.()) throw err(409, 'Your App Limits were taken away outside Bridge AI, so Computer Use waits until you set them again in Settings › You › App Limits.', 'limits')
     if (here && resumeOf) remote.widen?.()
     if (resumeOf && Date.now() > resumeOf.startedAt + CAP_MS) throw err(409, `It's had ${Math.round(CAP_MS / 60000)} minutes, the most one task gets. Start it again as a new task.`, 'cap')
     const maxTurns = Math.min(MAX_TURNS_CAP, Math.max(1, Math.round(Number(body.maxTurns) || TURNS)))

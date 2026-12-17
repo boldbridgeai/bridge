@@ -262,8 +262,9 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       const { d = null, name = '' } = shown.get(x) || {}
       return { id: x.id, name: name || 'Screen', kind: 'screen', w: Math.round(Number(x.w)) || 0, h: Math.round(Number(x.h)) || 0, primary: d ? d.id === primary.id : !!x.primary, scale: d ? d.scaleFactor : Number(x.scale) || null, bounds: d ? { ...d.bounds } : x.bounds || null }
     })
-    for (const x of windows) out.push({ id: x.id, name: String(x.name || x.app || 'Window').slice(0, 80), kind: 'window', w: 0, h: 0, primary: false, scale: null, bounds: null })
-    return { sources: out.slice(0, 40), permission: 'ok', ...(screens.length ? {} : { none: 'none', ...(problem ? { problem: problem.slice(0, 200) } : {}) }), ...lockOf }
+    // (Whose each window is and where, for Computer Use's apps set to Never: server/remote.js agentWindows.)
+    for (const x of windows) out.push({ id: x.id, name: String(x.name || x.app || 'Window').slice(0, 80), kind: 'window', w: 0, h: 0, primary: false, scale: null, bounds: null, app: String(x.app || '').slice(0, 80), bundle: String(x.bundle || '').slice(0, 120), frame: { x: Number(x.x) || 0, y: Number(x.y) || 0, width: Number(x.w) || 0, height: Number(x.h) || 0 } })
+    return { sources: out.slice(0, 80), permission: 'ok', ...(screens.length ? {} : { none: 'none', ...(problem ? { problem: problem.slice(0, 200) } : {}) }), ...lockOf }
   }
   // A small still of each screen, for the viewer's Which screen? (asked only during a session, once
   // the guardrails let it in: server/remote.js): JPEG, inside 320 x 320, its shape kept.
