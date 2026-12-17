@@ -18,7 +18,7 @@ import path from 'node:path'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { authHeaders, localKey } from './apitoken.js'
 import { HEADER as PROOF, proofOf } from './relayproof.js'
-import { parseScreen } from '../src/components/questionParse.js'
+import { parseScreen, sameQuestion } from '../src/components/questionParse.js'
 import { openNote, sealNote, unb64u, NOTE_DAYS } from '../relay/web/link.js'
 import { placeEn } from '../shared/places.js'
 
@@ -150,6 +150,4 @@ async function deliver(plain, device, base) {
   return /^No (agent|pane)/.test(r.json?.error || '') ? fail('gone') : fail('error', r.json?.error || `your computer answered ${r.status}`)
 }
 
-// The question as Question.jsx shows it (src/components/questionParse.js, on both sides).
-const sameQuestion = (q, want) => !!q && JSON.stringify([q.title || '', q.ask || [], q.options.map((o) => o.label)]) === JSON.stringify([want.title || '', want.ask || [], want.options || []])
-  && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
+// (The question as Question.jsx shows it: questionParse.js sameQuestion, on both sides.)
