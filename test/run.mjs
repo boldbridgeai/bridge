@@ -485,6 +485,9 @@ const SUITES = [
   { name: 'account-service', build: null, covers: [/^account\//, /^server\/(account|earlyaccess)\.js$/, /^(PRIVACY|TERMS)\.md$/, /^test\/lib\/workers\.mjs$/, /^test\/stand-ins\/cloudflare-workers\.mjs$/] },
   { name: 'account-ui', build: 'dist', browser: true, covers: [/^account\/worker\.js$/, /^server\/(account|machines|relay|updates|earlyaccess|index)\.js$/, /^src\/components\/settings\/(Account|Relay|About)\.jsx$/, /^src\/components\/settings\/account\.css$/, /^src\/components\/(Settings|Usage)\.jsx$/, /^test\/stand-ins\/(accounts|relay)\.mjs$/] },
   { name: 'privacy-hosts', build: null, covers: [/^server\//, /^desktop\//, /^shared\//, /^PRIVACY\.md$/] },
+  // Markets and News with a stand-in for every source (stand-ins/feeds.mjs).
+  { name: 'markets-api', build: null, minutes: 3, covers: [/^server\/(keptfeed|market|news|macro|feeds|index)\.js$/, /^test\/stand-ins\/feeds\.mjs$/] },
+  { name: 'markets-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/(keptfeed|market|news|macro|feeds)\.js$/, /^src\/components\/(Markets|MarketsView|FeedNote|Trackers|Dock)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/feeds\.mjs$/] },
 ]
 // The core files. A change to one of these runs everything: the packages (unless it's only the
 // version, a release's) and what picks the tests (lib/scope.mjs).

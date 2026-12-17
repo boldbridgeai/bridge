@@ -1,8 +1,11 @@
 // Headlines by section from public RSS/Atom feeds and Hacker News (Algolia API). No keys.
 // Override the sections in config.local.json under "news": { "sections": [{ id, label, feeds: [{ name, url }] }] }.
-import { cached } from './feeds.js'
+// Kept between asks and restarts (keptfeed.js): a feed that doesn't answer keeps the headlines it had
+// and is named as unreachable; none waits longer than 8 seconds.
+import { fetchText, kept, say, secs } from './keptfeed.js'
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
+const TIMEOUT = 8000
 
 export const DEFAULT_SECTIONS = [
   { id: 'tech', label: 'Technology & AI', feeds: [
@@ -55,10 +58,8 @@ function parseFeed(xml, source) {
 }
 
 async function hn(tagName, source) {
-  const res = await fetch(`https://hn.algolia.com/api/v1/search?tags=${tagName}&hitsPerPage=25`, { signal: AbortSignal.timeout(15000) })
-  if (!res.ok) throw new Error(`HN ${res.status}`)
-  const d = await res.json()
-  return d.hits.map((h) => ({
+  const d = JSON.parse(await fetchText(`https://hn.algolia.com/api/v1/search?tags=${tagName}&hitsPerPage=25`, { timeout: TIMEOUT }))
+  return (d.hits || []).map((h) => ({
     title: h.title, link: web(h.url) || `https://news.ycombinator.com/item?id=${h.objectID}`, source,
     published: h.created_at, summary: null, points: h.points, comments: h.num_comments,
     discussion: `https://news.ycombinator.com/item?id=${h.objectID}`,
@@ -67,25 +68,42 @@ async function hn(tagName, source) {
 
 async function fetchFeed(f) {
   if (f.url.startsWith('hn:')) return hn(f.url.slice(3), f.name)
-  const res = await fetch(f.url, { headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/atom+xml, text/xml' }, signal: AbortSignal.timeout(15000) })
-  if (!res.ok) throw new Error(`${f.name} ${res.status}`)
-  return parseFeed(await res.text(), f.name)
+  return parseFeed(await fetchText(f.url, { timeout: TIMEOUT, headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/atom+xml, text/xml' } }), f.name)
 }
 
+// What's kept: each feed's last headlines, by its address. A section shows its feeds' headlines;
+// failed: the feeds that didn't answer this time (theirs are the last ones they gave).
 export function makeNews(cfg) {
-  const sections = cfg.news?.sections || DEFAULT_SECTIONS
-  return cached(20 * 60 * 1000, async () => {
-    const out = await Promise.all(sections.map(async (s) => {
-      const results = await Promise.allSettled(s.feeds.map(fetchFeed))
-      const failed = s.feeds.filter((_, i) => results[i].status === 'rejected').map((f) => f.name)
+  const sections = () => cfg.news?.sections || DEFAULT_SECTIONS
+  const load = async (prev) => {
+    const feeds = [...new Map(sections().flatMap((s) => s.feeds).map((f) => [f.url, f])).values()]
+    const t0 = Date.now()
+    const results = await Promise.allSettled(feeds.map(fetchFeed))
+    const byFeed = {}
+    const failed = []
+    feeds.forEach((f, i) => {
+      const r = results[i]
+      if (r.status === 'fulfilled') byFeed[f.url] = r.value
+      else {
+        failed.push(`${f.name}: ${r.reason?.message || r.reason}`)
+        if (prev?.byFeed?.[f.url]) byFeed[f.url] = prev.byFeed[f.url]
+      }
+    })
+    if (feeds.length && failed.length === feeds.length) throw new Error(`no news feed answered: ${failed.slice(0, 3).join('; ')}`)
+    if (failed.length) say('News', `${failed.length} of ${feeds.length} feeds didn't answer (${secs(Date.now() - t0)}): ${failed.join('; ')}`)
+    return { byFeed, failed: feeds.filter((_, i) => results[i].status === 'rejected').map((f) => f.url) }
+  }
+  const view = (v) => ({
+    sections: sections().map((s) => {
       const seen = new Set()
-      const items = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+      const items = s.feeds.flatMap((f) => v.byFeed?.[f.url] || [])
         .filter((i) => { const k = i.title.toLowerCase().slice(0, 60); if (seen.has(k)) return false; seen.add(k); return true })
         .sort((a, b) => (b.published || '').localeCompare(a.published || ''))
         .slice(0, 60)
-      return { id: s.id, label: s.label, sources: s.feeds.map((f) => f.name), failed, items }
-    }))
-    if (out.every((s) => !s.items.length)) throw new Error('No news feeds reachable')
-    return { sections: out }
+      return { id: s.id, label: s.label, sources: s.feeds.map((f) => f.name), failed: s.feeds.filter((f) => v.failed?.includes(f.url) || !v.byFeed?.[f.url]).map((f) => f.name), items }
+    }),
   })
+  // Fresh while every feed configured has been asked (a section added in settings is asked for).
+  const fresh = (v) => sections().every((s) => s.feeds.every((f) => v.byFeed?.[f.url] || v.failed?.includes(f.url)))
+  return kept('news', { ttl: 20 * 60 * 1000, load, view, fresh, source: 'the news feeds', area: 'News', cold: 5000 })
 }
