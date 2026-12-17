@@ -8,9 +8,9 @@
 // unless you turn them on (your system's own voice).
 //   ScreenPilot      the box: a window of its own here (the sidebar, ⌘K, its key, the @screen row), or
 //                    beside Remote Screen's view (a phone's More › Computer Use opens it there); the
-//                    first time, with what's missing listed above the task (ComputerUseSetup.jsx, the
-//                    same list as Settings › Permissions), and straight on into the task once it's all
-//                    ticked
+//                    first time, with what's missing listed above the task (the one Permissions panel,
+//                    PermissionsPanel.jsx, at Computer Use's rows, as Settings › Permissions has them),
+//                    and straight on into the task once it's all ticked
 // The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless you pick another): tapped, this box to type
 // in; held, the box listening (Bridge AI's own dictation, on this computer) for the task, which starts
 // as it's let go, in the mode you last picked (Safe until you've picked one: it does it, waiting for
@@ -27,7 +27,8 @@ import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { useRecheck } from '../permissions.js'
-import ComputerUseSetup, { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import PermissionsPanel from './PermissionsPanel.jsx'
 import { HandoverStates } from './ScreenHandover.jsx'
 import { keyNow, keyTaken, onKey } from '../computerUseKey.js'
 
@@ -332,7 +333,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Computer Use')}><Icon name="x" size={14} /></button>}
       </div>
 
-      {showSetup && <ComputerUseSetup items={items} here={here} name={name} mine={mine} h={handover.h} onChanged={() => load(true)} onLeave={onClose} />}
+      {showSetup && <PermissionsPanel focus="computer-use" at="box" title={t('Set Up Computer Use')} cu={{ items, here, name, mine, onChanged: () => load(true), onLeave: onClose }} />}
       {/* (Bridge AI Screen's hand-over, as Settings › Permissions says it, when the list isn't here to.) */}
       {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}

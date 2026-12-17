@@ -16,8 +16,9 @@
 //   HelperPlace        Bridge AI Screen not in System Settings' list: the small window beside System
 //                      Settings to drag it in from (desktop/main.js showTile, shown as System Settings
 //                      opens), and its place as text, both only once the app has checked it's the one
-//                      built with it (its signature); else why it isn't offered. No clipboard: nothing
-//                      for another program to swap.
+//                      built with it (its signature); else why it isn't offered. Or + under the list
+//                      and ⌘⇧G (Go to Folder) to its place, typed. No clipboard: nothing for another
+//                      program to swap.
 import { useEffect, useState } from 'react'
 import { t } from '../i18n/index.js'
 import { desktopApp } from '../permissions.js'
@@ -118,5 +119,9 @@ export function HelperPlace({ h }) {
   const v = handoverOf(h)
   if (v.bad) return <p className="muted small perm-handover-add" data-place="bad">{t("The Bridge AI Screen in this app isn't the one built with it (its signature doesn't match), so it isn't offered. Install Bridge AI again.")}</p>
   if (!v.place) return null
-  return <p className="muted small perm-handover-add" data-place="tile">{t('Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. It\'s at {place}.', { place: v.place })}</p>
+  return (
+    <p className="muted small perm-handover-add" data-place="tile">
+      {t('Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. Or click + under the list, press ⌘⇧G and go to {place}.', { place: v.place })}
+    </p>
+  )
 }

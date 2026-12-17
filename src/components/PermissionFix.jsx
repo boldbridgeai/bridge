@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi } from './Icon.jsx'
 import { api, viaRelay } from '../api.js'
 import { usePermission, useFix, useRecheck, KINDS, appVersion, updateApp, desktopApp } from '../permissions.js'
 import { t, tx } from '../i18n/index.js'
@@ -68,8 +68,12 @@ export function UpdateApp({ why }) {
   )
 }
 
-// What a row of Settings › General › Permissions says it is.
-const STATE = { ok: tx('On'), restart: tx('On after a restart'), ask: tx('Not asked yet'), denied: tx('Off'), restricted: tx('Managed'), unknown: tx('Not checked') }
+// What a row of the Permissions panel says it is (PermissionsPanel.jsx): never by colour alone.
+const STATE = { ok: tx('On'), restart: tx('On after a restart'), ask: tx('Not yet'), denied: tx('Off'), restricted: tx('Managed'), unknown: tx('Not yet') }
+// What its one button says: Allow where macOS (or the server) asks in place the first time, else the
+// exact page of System Settings it opens.
+const ASKS = new Set(['calendars', 'reminders', 'audio', 'automation'])
+const buttonFor = (pane, state, helper, win) => (pane === 'notifications' || (pane === 'microphone' && state === 'ask') || (ASKS.has(pane) && state !== 'denied' && !helper) ? tx('Allow') : win ? tx('Open Windows Settings') : tx('Open System Settings'))
 
 // Something the computer asks you to allow, the same everywhere (src/permissions.js asks):
 //   pane      a key of KINDS: microphone, accessibility, calendars, full-disk, files, audio,
@@ -77,15 +81,24 @@ const STATE = { ok: tx('On'), restart: tx('On after a restart'), ask: tx('Not as
 //   folder    for files: which folder (Desktop, Documents, Downloads)
 //   onCheck   what was waiting for it, carried on once it's on
 //   stale     the system says it's on and it doesn't take (the mic turned down anyway): Reset first
-//   row       as a row of Settings › General › Permissions: its name, whether it's on, one button
+//   row       as a row of the Permissions panel (PermissionsPanel.jsx): its icon and name, one line on
+//             what it's for, which features use it, whether it's on (ticked by itself), one button
+//   next      (a row) the first one left: its button is the filled one
+//   onState   (a row) told its state as it changes, for the panel's count
+//   onHelper  (a row, Bridge AI Screen's on a Mac) what its button does: the desktop app's hand-over
+//             (desktop/main.js screen-handover-ask), which asks macOS as Bridge AI Screen and opens
+//             System Settings at it with the signed tile beside it
+//   readOnly  (a row) another device's or a phone's: what's on and what's missing, no buttons
+//   note      (a row) one calm line under it (on for Bridge AI instead, say)
 //   quiet, initial  not looked at until you act (usePermission), and what it is meanwhile
 //   ask       a number: each new one asks right away, as Allow access does (a setting just picked
 //             that needs it, or another device asking for it)
 //   children  one short sentence: why
-export default function PermissionFix({ pane, folder, onCheck, stale = false, row = false, ask = 0, quiet = false, initial = null, children }) {
-  const p = usePermission(pane, { folder, onAllowed: onCheck, stale, quiet, initial })
+export default function PermissionFix({ pane, folder, onCheck, stale = false, row = false, ask = 0, quiet = false, initial = null, next = false, onState, onHelper = null, readOnly = false, note = null, children }) {
+  const p = usePermission(pane, { folder, onAllowed: onCheck, stale, quiet, initial, live: row })
   const { k, fix, where, state, step } = p
   useEffect(() => { if (ask) p.allow() }, [ask]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onState?.(pane, p.update ? 'update' : state) }, [state, p.update]) // eslint-disable-line react-hooks/exhaustive-deps
   // A while in System Settings and still off: Reset and ask again is offered there too.
   const [late, setLate] = useState(false)
   useEffect(() => { setLate(false); if (step !== 'settings') return; const id = setTimeout(() => setLate(true), 20000); return () => clearTimeout(id) }, [step, p.since])
@@ -176,17 +189,33 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
   const from = p.askedFrom != null && !settled && <p className="muted small">{p.askedFrom ? t('Asked from {device}.', { device: p.askedFrom }) : t('Asked from another of your devices.')}</p>
 
   if (row) {
-    const chip = p.update ? tx('Needs an update') : STATE[state] || null
+    const done = state === 'ok'
+    const tag = p.update ? t('Needs an update') : next && !settled && state !== 'denied' ? t('Next') : t(STATE[state] || STATE.ask)
+    // The one button: Bridge AI Screen's through the hand-over; the rest as everywhere (allow); Restart
+    // is the panel's, once, for all of them; none on another device's page or a phone.
+    let act = null
+    if (!readOnly && here && !settled && !p.update && step !== 'resetting' && step !== 'stuck') {
+      const go = onHelper ? () => { onHelper(pane); p.opened() } : p.allow
+      act = <button type="button" className={`btn small${next ? ' primary' : ''}`} disabled={p.busy} onClick={go}>{t(buttonFor(pane, state, !!onHelper, win))}</button>
+    } else if (!readOnly && primary && state !== 'restart') act = primary
+    const more = readOnly ? null : (from || lead || doing) && <div className="perm-row-more">{from}{lead}{doing}</div>
+    const uses = (k.uses || []).map((u) => t(u)).join(' · ')
     return (
-      <div className={`perm-row ${state === 'ok' ? 'on' : ''}`} data-pane={pane} data-state={state || ''} data-step={step || ''}>
-        <div className="perm-row-head">
-          <div className="perm-row-what"><b>{label}</b><span className="muted small">{t(k.why)}</span></div>
-          {chip && <span className={`st-chip ${state === 'ok' ? 'good' : state === 'restart' || state === 'unknown' ? '' : 'warn'}`}>{t(chip)}</span>}
-          {primary}
+      <li className={`perm-item perm-row sp-setup-item s-${done ? 'done' : next ? 'next' : 'later'}${done ? ' done on' : ''}`} data-pane={pane} data-state={state || ''} data-step={step || ''} data-done={done ? '1' : '0'}>
+        <Gi icon={k.icon || 'shield'} color={k.color || 'gray'} size={13} className="perm-gi" />
+        <div className="sp-setup-body">
+          <span className="sp-setup-line">
+            <b>{label}</b>
+            <span className={`sp-setup-tag perm-tag${done ? ' on' : ''}`}>{done && <Icon name="check" size={11} />}{tag}</span>
+          </span>
+          {!done && <span className="sp-setup-why">{t(k.why)}</span>}
+          {uses && <span className="perm-uses">{uses}</span>}
+          {note && !done && <span className="sp-setup-wrong" role="note"><Icon name="info" size={12} /> <span>{note}</span></span>}
+          {more}
+          {act && <div className="sp-setup-act">{act}{step === 'settings' || step === 'asking' ? again : null}</div>}
+          {error && <p className="error-text small">{error}</p>}
         </div>
-        {(from || lead || doing) && <div className="perm-row-more">{from}{lead}{doing}</div>}
-        {error && <p className="error-text small">{error}</p>}
-      </div>
+      </li>
     )
   }
   return (

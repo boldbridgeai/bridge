@@ -77,7 +77,7 @@ const kit = await startKit('computer-use', {
 })
 const real = (errors) => withoutCutOff(errors).filter((e) => !/\/api\/\S+ due to access control checks|^Error: (Reconnecting to your computer|Connection lost)/.test(e) && !browserNotice(e))
 // What the list says: each item's id, whether it's ticked, its words, and its button.
-const listOf = (p) => p.evaluate(() => [...document.querySelectorAll('.sp-setup-item')].map((e) => ({
+const listOf = (p) => p.evaluate(() => [...document.querySelectorAll('.sp-setup-item[data-item]')].map((e) => ({
   id: e.dataset.item, done: e.dataset.done === '1', text: e.innerText.replace(/\s+/g, ' ').trim(), button: e.querySelector('.sp-setup-act button')?.innerText.trim() || null,
 })))
 const MISSING = IS_MAC ? ['screen', 'access', 'model'] : ['model']
@@ -168,16 +168,17 @@ try {
       ok(list.map((x) => x.id).join() === MISSING.join() && list.every((x) => !x.done), `${mode}: before the task, what's missing, none of it ticked (${MISSING.join(', ')})`, list)
       ok(/^Set Up Computer Use$/.test(await p.locator('.sp-setup-head').innerText().catch(() => '')) && await p.locator('.sp-input').isVisible(), `${mode}: headed Set Up Computer Use, over the task box`)
       ok(!/Screen Pilot/i.test(await p.locator('body').innerText()), `${mode}: one name, Computer Use: Screen Pilot nowhere a person sees`)
-      ok(new RegExp(`^0 of ${MISSING.length} ready$`).test(await p.locator('.sp-setup-count').innerText().catch(() => '')), `${mode}: how many are ready`, await p.locator('.sp-setup-count').innerText().catch(() => ''))
-      const states = await p.evaluate(() => [...document.querySelectorAll('.sp-setup-item')].map((e) => (e.classList.contains('s-next') ? 'next' : e.classList.contains('done') ? 'done' : 'later')))
+      ok(new RegExp(`^0 of ${MISSING.length} ready for Computer Use$`).test(await p.locator('.sp-setup-count').innerText().catch(() => '')), `${mode}: how many are ready`, await p.locator('.sp-setup-count').innerText().catch(() => ''))
+      const states = await p.evaluate(() => [...document.querySelectorAll('.sp-setup-item[data-item]')].map((e) => (e.classList.contains('s-next') ? 'next' : e.classList.contains('done') ? 'done' : 'later')))
       ok(states[0] === 'next' && states.slice(1).every((x) => x === 'later'), `${mode}: the first one left is Next, the rest Not yet`, states)
       if (mode === 'light') {
         const by = Object.fromEntries(list.map((x) => [x.id, x]))
         ok(!by.remote && !by.control, 'at the computer itself, no Remote Screen and Preview and no control from your devices: those are for your other devices', list.map((x) => x.id))
         if (IS_MAC) {
-          ok(/Screen Recording for Bridge AI Screen/.test(by.screen?.text) && /So it can see your screen\./.test(by.screen?.text) && /Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: why, and where (no desktop app here to open it)', by.screen)
-          ok(/Accessibility for Bridge AI Screen/.test(by.access?.text) && /So it can click and type for you\./.test(by.access?.text) && /System Settings › Privacy & Security › Accessibility/.test(by.access?.text), 'Accessibility: why, and where', by.access)
-          ok(/turn on Bridge AI Screen, not Bridge AI\./.test(await p.locator('.sp-setup-lead').innerText().catch(() => '')), 'it names the app to turn on, and the one not to')
+          ok(/Screen Recording/.test(by.screen?.text) && /Lets Bridge AI Screen see your screen\./.test(by.screen?.text) && /Computer Use · Meeting slides · Remote Screen/.test(by.screen?.text) && /Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: why, and where (no desktop app here to open it)', by.screen)
+          ok(/Accessibility/.test(by.access?.text) && /Lets Bridge AI Screen click, type and paste for you\./.test(by.access?.text) && /System Settings › Privacy & Security › Accessibility/.test(by.access?.text), 'Accessibility: why, and where', by.access)
+          const note = await p.evaluate(() => { const n = document.querySelectorAll('.sp-panel .perm-screen-note'); return { n: n.length, text: n[0]?.innerText.trim() || '', next: n[0]?.nextElementSibling?.dataset.item || null } })
+          ok(note.n === 1 && note.text === 'Turn on Bridge AI Screen, not Bridge AI: the helper that sees and clicks.' && note.next === 'screen', 'it names the app to turn on, and the one not to, in one line right above Bridge AI Screen\'s first row', note)
         }
         ok(/A model that can see pictures/.test(by.model?.text) && /None of your models can yet/.test(by.model?.text) && /Settings › Agents & Models › Model Providers/.test(by.model?.text) && by.model?.button === 'Add One', 'a model that can see pictures: why, where, and Add One', by.model)
         ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.here === true, 5000, 150)), 'opened in the app\'s window: noted, so agents started from now have the screen tools')
@@ -245,7 +246,7 @@ try {
       await shot(p, `${tag}computer-use-setup-missing`)
       fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
       ok(!!(await ticked(p, 'screen')), 'turned on in System Settings: ticked by itself')
-      ok(await p.locator('.sp-setup-item[data-item="access"]').evaluate((e) => e.classList.contains('s-next')) && /^1 of 3 ready$/.test(await p.locator('.sp-setup-count').innerText()), 'Accessibility is Next now, 1 of 3 ready')
+      ok(await p.locator('.sp-setup-item[data-item="access"]').evaluate((e) => e.classList.contains('s-next')) && /^1 of 3 ready for Computer Use$/.test(await p.locator('.sp-setup-count').innerText()), 'Accessibility is Next now, 1 of 3 ready')
       await p.locator('.sp-setup-item[data-item="access"] button', { hasText: 'Open System Settings' }).click()
       ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen,ask:accessibility,open:accessibility', 5000, 100)), 'Accessibility: asked, then System Settings at Accessibility', await p.evaluate(() => window.__perm))
       fs.rmSync(`${inputs}.noax`, { force: true })
@@ -346,10 +347,10 @@ try {
     // it turns on is there. Elsewhere there's nothing of its own to turn on, so the list isn't, and the
     // box says what a model needs.)
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-setup' } })))
-    const perms = p.locator('.modal.settings [data-setting="computer-use-setup"]')
+    const perms = p.locator('.modal.settings .perm-panel[data-focus="computer-use"]')
     if (IS_MAC) {
-      const pl = await until(async () => { const l = await perms.locator('.sp-setup-item').evaluateAll((es) => es.map((e) => ({ id: e.dataset.item, done: e.dataset.done === '1' }))).catch(() => []); return l.length === MISSING.length && l }, 8000, 150)
-      ok(!!pl && pl.map((x) => x.id).join() === MISSING.join() && pl.every((x) => x.done) && /All set/.test(await perms.innerText()), 'Settings › Permissions: the same list, all of it ticked', pl)
+      const pl = await until(async () => { const l = await perms.locator('.sp-setup-item[data-item]').evaluateAll((es) => es.map((e) => ({ id: e.dataset.item, done: e.dataset.done === '1' }))).catch(() => []); return l.length === MISSING.length && l }, 8000, 150)
+      ok(!!pl && pl.map((x) => x.id).join() === MISSING.join() && pl.every((x) => x.done) && /Ready for Computer Use/.test(await perms.innerText()), 'Settings › Permissions: the same list, all of it ticked', pl)
     } else {
       await p.locator('.modal.settings').waitFor({ timeout: 8000 }).catch(() => {})
       await p.waitForTimeout(1500)
@@ -453,7 +454,7 @@ try {
       ok(/Turn on Bridge AI Screen in the same list instead/.test(row?.text) && row?.button === 'Open System Settings', 'with what to do, and the same button', row)
       ok((wrong || []).filter((i) => i.done).map((i) => i.id).join() === 'access,model', 'the rest ticked', wrong)
       const add = p.locator('.sp-setup-add')
-      ok((await add.innerText().catch(() => '')).includes("Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. It's at /Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app.") && await add.locator('button').count() === 0 && !(await p.locator('.sp-panel').innerText()).includes('Copy'), 'and how to add it when it isn\'t listed: the signed tile beside System Settings, and its place as plain text, as Settings › Permissions says it (no Copy, nothing on the clipboard)', await add.innerText().catch(() => ''))
+      ok((await add.innerText().catch(() => '')).includes("Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. Or click + under the list, press ⌘⇧G and go to /Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app.") && await add.locator('button').count() === 0 && !(await p.locator('.sp-panel').innerText()).includes('Copy'), 'and how to add it when it isn\'t listed: the signed tile beside System Settings, and its place as plain text, as Settings › Permissions says it (no Copy, nothing on the clipboard)', await add.innerText().catch(() => ''))
       await shot(p, `${tag}computer-use-setup-wrong-app-dark`)
       await keep(p, 'setup-1280-dark-missing')
       // Every state of the hand-over (#530), in the box as on Settings › Permissions' card: the same words
@@ -756,8 +757,8 @@ try {
           await closeBox(p)
           await listening(p, 'bridge-open-settings')
           await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-setup' } })))
-          const perms = p.locator('.modal.settings [data-setting="computer-use-setup"]')
-          ok(!!(await until(async () => /All set/.test(await perms.innerText().catch(() => '')) && (await perms.locator('.sp-setup-item.done').count()) === MISSING.length, 10000, 150)), `${width} ${mode}: Settings › Permissions, all of it ticked`)
+          const perms = p.locator('.modal.settings .perm-panel[data-focus="computer-use"]')
+          ok(!!(await until(async () => /Ready for Computer Use/.test(await perms.innerText().catch(() => '')) && (await perms.locator('.sp-setup-item.done[data-item]').count()) === MISSING.length, 10000, 150)), `${width} ${mode}: Settings › Permissions, all of it ticked`)
           await perms.scrollIntoViewIfNeeded().catch(() => {})
           await shot(p, `${tag}computer-use-setup-${width}-${mode}-all-ticked`)
           await keep(p, `setup-${width}-${mode}-all-ticked`)
