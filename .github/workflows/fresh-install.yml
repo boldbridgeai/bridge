@@ -924,15 +924,26 @@ jobs:
           $t0 = Get-Date
           $inst = Start-Process -FilePath $env:EXE -PassThru
           $null = $inst.Handle # (else its exit code is lost)
-          # Its window and then the app's, as they come and go: a picture every other look, for a minute
-          # and a half at most, until the installer has ended and the app's window is up.
-          for ($n = 0; ((Get-Date) - $t0).TotalSeconds -lt 150; $n++) {
+          # Its window and then the app's, as they come and go: a picture every other look, for three
+          # minutes at most, until the installer has ended and the app's window is up. And how long
+          # between the installer's window going and the app's first: nothing on the screen for long,
+          # and people take it for a crash.
+          $had = $false; $gone = $null; $first = $null
+          for ($n = 0; ((Get-Date) - $t0).TotalSeconds -lt 180; $n++) {
             $seen = Note-Desk ('1-install-{0:d2}' -f $n) -NoShot:($n % 2 -or $n -gt 40)
-            if ($inst.HasExited -and ($seen | Where-Object process -eq 'Bridge AI')) { break }
+            $setup = [bool]($seen | Where-Object process -eq 'Bridge-AI-win-x64')
+            if ($setup) { $had = $true } elseif ($had -and -not $gone) { $gone = Get-Date }
+            if (-not $first -and ($seen | Where-Object process -eq 'Bridge AI')) { $first = Get-Date }
+            if ($inst.HasExited -and $first) { break }
             Start-Sleep -Milliseconds 600
           }
           Write-Host "The installer ended with code $($inst.ExitCode), after $([int]((Get-Date) - $t0).TotalSeconds) s"
           if ($inst.ExitCode -ne 0) { Add-Finding "The installer ended with code $($inst.ExitCode)" }
+          if ($gone -and $first) {
+            $gap = [int]($first - $gone).TotalSeconds
+            Write-Host "Bridge AI's first window showed $gap s after the installer's window went"
+            if ($gap -gt 30) { Add-Finding "Nothing on the screen for $gap s between the installer's window and Bridge AI's" }
+          } elseif (-not $first) { Add-Finding "Bridge AI showed no window within 3 minutes of the installer starting" }
           $app = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs') -Filter 'Bridge AI.exe' -Recurse -Depth 1 | Select-Object -First 1 -ExpandProperty FullName
           if (-not $app) { Add-Finding "Not installed in $env:LOCALAPPDATA\Programs" } else { Write-Host "Installed: $app" }
           [IO.File]::AppendAllText($env:GITHUB_ENV, "OPENED=$((Get-Date).ToString('o'))`n")

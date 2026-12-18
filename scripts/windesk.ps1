@@ -249,7 +249,8 @@ function Note-Desk([string]$Label, [string[]]$Processes = @('Bridge AI', 'Bridge
   $screens = ($d.monitors | ForEach-Object { "$($_.device) $($_.bounds.width)x$($_.bounds.height) at $($_.scale)%, work area $($_.work.x),$($_.work.y) $($_.work.width)x$($_.work.height)" }) -join '; '
   $lines = @("[$((Get-Date).ToString('HH:mm:ss'))] $Label ($screens)") + @($placed | ForEach-Object { "  $($_.process) '$($_.title)' at $($_.frame): $(if ($_.whole) { 'whole on the screen' } else { "NOT whole: $($_.off)" })" })
   if (-not $placed.Count) { $lines += '  (none of its windows on the screen)' }
-  $lines | Tee-Object -Append -FilePath (Join-Path $env:OUT 'windows.txt') | Write-Host
+  $lines | ForEach-Object { Write-Host $_ }
+  Add-Content -Encoding utf8 -Path (Join-Path $env:OUT 'windows.txt') -Value $lines
   foreach ($x in $placed | Where-Object { -not $_.whole }) { Add-Finding "${Label}: $($x.process) '$($x.title)' at $($x.frame) isn't whole on the screen ($($x.screen)): $($x.off)" }
   return ,$placed
 }
