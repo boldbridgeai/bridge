@@ -43,6 +43,15 @@ const crashes = require('./crashes.js')
 const apiToken = require('./apitoken.js')
 const screenHelper = require('./screenhelper.js')
 const { floatWindow, zoomOf, floatResizer, fitWhileResizing } = require('./floatfit.js')
+// Every window whole on a screen, as it opens and as the screens change (onscreen.js).
+const onscreen = require('./onscreen.js')
+const displays = () => ({ list: screen.getAllDisplays(), primary: screen.getPrimaryDisplay() })
+// bounds made whole on a screen; min: its minimum size, no bigger than that screen.
+function onScreen(bounds, min = null) {
+  const d = displays()
+  const b = onscreen.fit(bounds, d.list, { primary: d.primary })
+  return min ? { ...b, ...(({ width, height }) => ({ minWidth: width, minHeight: height }))(onscreen.minSize(min, d.list, d.primary, b)) } : b
+}
 
 // Where Bridge AI's code is: inside the app when built, the repo next to this folder from source
 // (BRIDGE_ROOT: another clone, from source only). A built app is always its own copy: nothing in the
@@ -585,8 +594,11 @@ function restartAsked(title) {
   connect().catch(() => {})
 }
 
+// Where the main window was left (window.json), or 1500 by 960 the first time: either made whole on
+// a screen as it opens (onScreen), in the middle of the main one the first time.
 function loadBounds() {
-  try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { return { width: 1500, height: 960 } }
+  try { const b = JSON.parse(fs.readFileSync(STATE, 'utf8')); if (b && typeof b === 'object') return b } catch { /* the first time */ }
+  return { width: 1500, height: 960 }
 }
 function saveBounds() {
   if (!win || win.isMinimized()) return
@@ -655,17 +667,18 @@ function splash(text) {
 }
 
 async function createWindow() {
-  const b = loadBounds()
+  const saved = loadBounds()
+  const b = onScreen(saved, { width: 420, height: 500 })
   win = new BrowserWindow({
-    width: b.width, height: b.height, x: b.x, y: b.y, minWidth: 420, minHeight: 500,
+    width: b.width, height: b.height, x: b.x, y: b.y, minWidth: b.minWidth, minHeight: b.minHeight,
     title: 'Bridge AI',
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
-  if (b.maximized) win.maximize()
-  win.once('ready-to-show', () => win.show())
+  if (saved.maximized) win.maximize()
+  win.once('ready-to-show', () => { win.show(); closeOpening() })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
   win.on('close', (e) => { if (recording && !quitting) { e.preventDefault(); win.hide() } })
   // With an agent open in its own window, closing this one doesn't end the app; forget it so the
@@ -785,8 +798,7 @@ ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
   const at = win && !win.isDestroyed() ? win.getBounds() : null
   const n = pops.size
   const w = new BrowserWindow({
-    width: 980, height: 840, minWidth: 420, minHeight: 400,
-    ...(at ? { x: at.x + 60 + n * 28, y: at.y + 50 + n * 28 } : {}),
+    ...onScreen({ width: 980, height: 840, ...(at ? { x: at.x + 60 + n * 28, y: at.y + 50 + n * 28 } : {}) }, { width: 420, height: 400 }),
     title: `${String(title || 'Agent').slice(0, 80)} · Bridge AI`,
     ...(IS_MAC ? {} : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
@@ -825,8 +837,7 @@ ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '', scre
   const at = win && !win.isDestroyed() ? win.getBounds() : null
   const was = deviceBounds()[key]
   const w = new BrowserWindow({
-    width: was?.width || at?.width || 1280, height: was?.height || at?.height || 820, minWidth: 420, minHeight: 400,
-    ...(was ? { x: was.x, y: was.y } : at ? { x: at.x + 40, y: at.y + 40 } : {}),
+    ...onScreen({ width: was?.width || at?.width || 1280, height: was?.height || at?.height || 820, ...(was ? { x: was.x, y: was.y } : at ? { x: at.x + 40, y: at.y + 40 } : {}) }, { width: 420, height: 400 }),
     title: 'Bridge AI',
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
@@ -1627,16 +1638,16 @@ async function stopAllAndQuit() {
 }
 
 function toggleWindow() {
-  if (!win) return createWindow()
+  if (!win || win.isDestroyed()) return createWindow()
   if (win.isFocused()) win.hide()
-  else { forward(); win.show(); win.focus() }
+  else { forward(); onscreen.keep(win, screen); win.show(); win.focus() }
 }
 // With no Dock icon (the menu bar only: macmode.js), the app itself comes forward with its window,
 // as it doesn't by itself then.
 const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true }) }
 // The Computer Use Key, press by press (cukey.js): one line in desktop.log for each, from the key
 // going down to what came of it, and the companion's tile by the pointer meanwhile (remote.js keyTile).
-const showMain = () => { forward(); if (!win || win.isDestroyed()) { createWindow(); return } if (win.isMinimized()) win.restore(); win.show(); win.focus() }
+const showMain = () => { forward(); if (!win || win.isDestroyed()) { createWindow(); return } if (win.isMinimized()) win.restore(); onscreen.keep(win, screen); win.show(); win.focus() }
 const cuPresses = cuKeyDesk.create({ log: desktopLog, tile: (o) => remote?.keyTile?.(o), show: showMain })
 // One of the app's own windows in front: the key goes to the box there, shown, as dictation's goes to
 // the page in front.
@@ -2222,7 +2233,40 @@ app.on('before-quit', (e) => {
 })
 // The graphics process went away (Chromium starts it again): written down, to offer a report.
 app.on('child-process-gone', (_e, d) => { if (!quitting) crashes.note(crashes.fromChildGone(d), { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {}) })
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } })
+// Opened again while it's running (the Start menu, a shortcut, the taskbar, the app's own icon): its
+// window in front, or a new one if it was closed (Windows and Linux keep the app running in the
+// system tray then, and opening it again showed nothing at all).
+// (Before the app has made its first window as it starts: the window saying it's starting.)
+let mainMade = false
+app.on('second-instance', () => { if (mainMade) showMain(); else if (app.isReady()) showOpening() })
+
+// As it starts, the app's own copy is checked (checkRoot) before any window of its own opens: on a
+// Windows PC whose antivirus looks at each of its files the first time, that can take a while after
+// the installer's window has gone, and with nothing on the screen people took it for a crash. If it
+// takes more than a moment, a small window says Bridge AI is starting, until the main window shows.
+// Its page is the app's own words and nothing else: no script, no preload, a profile of its own in
+// memory (nothing of the app's, nor anything from disk).
+let opening = null
+let openingTimer = null
+function showOpening() {
+  if (mainMade) return
+  if (opening && !opening.isDestroyed()) { opening.show(); opening.focus(); return }
+  opening = new BrowserWindow({
+    ...onScreen({ width: 380, height: 240 }), frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    title: 'Bridge AI', show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
+    webPreferences: { partition: 'bridge-opening', sandbox: true, contextIsolation: true, javascript: false, v8CacheOptions: 'none' },
+  })
+  opening.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  opening.webContents.on('will-navigate', (e) => e.preventDefault())
+  opening.once('ready-to-show', () => opening?.show())
+  opening.on('closed', () => { opening = null })
+  opening.loadURL(splash(STARTING)).catch(() => {})
+}
+function closeOpening() {
+  clearTimeout(openingTimer)
+  if (opening && !opening.isDestroyed()) opening.destroy()
+  opening = null
+}
 // Audio or video dropped on the Dock icon, or opened with Bridge AI from Finder (Open With; a
 // folder's files too): transcribed (server/meetfiles.js), each as a meeting of its own, with the
 // speech model and language picked in Settings, and Meetings shows how far each has got. The app
@@ -2300,7 +2344,7 @@ function transcribeOpened() {
   })().catch((e) => console.error('transcribe:', e.message)).finally(() => { transcribing = null; if (toTranscribe.length) transcribeOpened() })
 }
 // (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
-app.on('activate', () => { forward(); if (!win) createWindow(); else win.show() })
+app.on('activate', () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
 app.on('window-all-closed', () => { win = null })
 app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
@@ -2355,15 +2399,20 @@ app.whenReady().then(async () => {
   contextMenu.attach({ app, Menu, clipboard: electron.clipboard, session })
   buildMenu()
   globalShortcut.register(SHORTCUT, toggleWindow)
+  openingTimer = setTimeout(showOpening, 1500)
   await letInWindows()
   // The app's page has no service worker (src/pwa.js: that's for a phone or a browser): any one an
   // older version left in the app's windows goes, so nothing answers for the server but the server.
   await session.defaultSession.clearStorageData({ storages: ['serviceworkers'] }).catch(() => {})
   // The app's own copy checked before any window opens (checkRoot): its keys and a server only after.
-  // (Checked later, once the window is loading, a service worker in it never started.)
+  // (Checked later, once the window is loading, a service worker in it never started.) Only the
+  // window saying it's starting may show meanwhile, if this takes a while: showOpening.
   await checkRoot()
   windowsSendSecret()
   createWindow()
+  mainMade = true
+  // (The window saying it's starting covers the check alone: once the main window is made, it says so.)
+  clearTimeout(openingTimer)
   // Remote Screen and Preview's windows: the capture page, the badge, a project's app drawn off screen.
   try { remoteShared = await rootImport(path.join('shared', 'remote.js')) } catch (e) { console.error('remote:', e.message) }
   // Reopened from a device (Screen Recording takes effect once the app reopens): the app only, as
@@ -2399,6 +2448,13 @@ app.whenReady().then(async () => {
   const keepClearOf = (w) => { for (const ev of ['show', 'move', 'resize']) w.on(ev, () => remote?.windowsChanged?.()) }
   for (const w of BrowserWindow.getAllWindows()) keepClearOf(w)
   app.on('browser-window-created', (_e, w) => keepClearOf(w))
+  // A screen added, taken away or changed (its size, its scaling, the taskbar moved): every window
+  // made whole on a screen again (onscreen.js), but the companion (which covers a whole screen on
+  // purpose, remote.js) and pages drawn off screen. The floating card may sit its see-through margin
+  // past the edge, as it does when put against one.
+  onscreen.watch(screen, () => BrowserWindow.getAllWindows()
+    .filter((w) => !w.isDestroyed() && !w.webContents.isOffscreen?.() && !remote?.companions?.().includes(w))
+    .map((w) => (w === float ? { win: w, slack: Math.round(12 * zoomOf(w)) } : w)))
   // Screenshot Studio's captures (screenshot.js): Bridge AI's own tools' pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
   // window of its own: not the floating card, an agent popped out, Remote Screen's or dictation's

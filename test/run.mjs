@@ -279,6 +279,8 @@ const SUITES = [
   { name: 'desktop-menu', build: null, covers: [/^desktop\/(contextmenu|main)\.js$/, /^desktop\/package\.json$/] },
   { name: 'packed-start', build: null, covers: [/^desktop\/[\w-]+\.js$/, /^desktop\/package\.json$/, /^test\/stand-ins\/packed-main\.cjs$/] },
   { name: 'float-window', build: null, covers: [/^desktop\/(floatfit|floatshare|main)\.js$/] },
+  // Every window whole on a screen, as it opens and as the screens change (desktop/onscreen.js).
+  { name: 'window-onscreen', build: null, covers: [/^desktop\/(onscreen|main|askapp|dictation|remote)\.js$/, /^desktop\/package\.json$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },
   // Enter in a message box: the rule (src/enter.js), and that every box that sends on Enter takes it from there.
   { name: 'smart-enter', build: null, covers: [/^src\/enter\.js$/, /^src\/components\/.*\.jsx$/] },
