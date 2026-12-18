@@ -192,7 +192,7 @@ const bridgeScreen = screenHelper.create({
   },
   // One app: every tool is run as the app's own (macOS counts it as Bridge AI's), what may be done is
   // what macOS says for Bridge AI now (ownStatus), and macOS's question is asked as Bridge AI.
-  oneApp: IS_MAC,
+  oneApp: IS_MAC_APP,
   toolsHere: () => !SECOND_COPY,
   ownStatus: (o) => (SECOND_COPY ? null : ownStatus(o)),
   askOwn: (what) => askOwn(what),

@@ -249,13 +249,13 @@ try {
   })
 
   await part('Screen Recording not allowed', async () => {
-    await p.evaluate(() => { window.__shotCan = { can: true, screen: 'off', control: false }; window.__takeSays = { error: 'screen', why: 'macOS hasn\'t allowed Bridge AI Screen to record the screen.', fix: 'Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then capture again.' } })
+    await p.evaluate(() => { window.__shotCan = { can: true, screen: 'off', control: false }; window.__takeSays = { error: 'screen', why: 'macOS hasn\'t allowed Bridge AI to record the screen.', fix: 'Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then capture again.' } })
     await p.locator('.shot-again').click()
     await p.locator('.modal.shot .win-btn[aria-label="Close"]').click()
     await openStudio(p)
     const said = studio(p).locator('.tl-error')
     await said.waitFor({ timeout: 8000 })
-    ok(/hasn't allowed Bridge AI Screen/.test(await said.innerText()) && /as you scroll it/.test(await p.locator('.shot-kind[data-kind="scrolling"]').innerText()), 'said before anything\'s tried, with where to allow it; without Accessibility, a scrolling page is one you scroll', await said.innerText())
+    ok(/hasn't allowed Bridge AI to record the screen/.test(await said.innerText()) && /as you scroll it/.test(await p.locator('.shot-kind[data-kind="scrolling"]').innerText()), 'said before anything\'s tried, with where to allow it; without Accessibility, a scrolling page is one you scroll', await said.innerText())
     await said.locator('button', { hasText: 'Open System Settings' }).click()
     await p.locator('.shot-kind[data-kind="area"]').click()
     await studio(p).locator('.tl-error', { hasText: 'System Settings' }).waitFor({ timeout: 5000 })

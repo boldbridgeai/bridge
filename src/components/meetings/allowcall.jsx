@@ -86,7 +86,8 @@ export function useAllowCall(what, { recording = false, started = null, opened: 
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   const stage = said ? 'reset' : restarted ? 'restarted' : opened || was || lately ? 'opened' : 'off'
-  return { stage, open, restart, reset, sure, setSure, busy, said, err, canReset: !!fix?.canReset }
+  // (Screen Recording is never reset by Bridge AI: what to do in System Settings is said instead.)
+  return { stage, open, restart, reset, sure, setSure, busy, said, err, canReset: !!fix?.canReset && what !== 'screen' }
 }
 
 // What to say and do at each step, after the words that say what to turn on: { say, acts }, for
