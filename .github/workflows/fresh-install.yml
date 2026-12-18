@@ -916,8 +916,10 @@ jobs:
           # the user's) and the ones the steps open (theirs).
           $dir = ''; $data = Join-Path $HOME '.bridge-ai'
           if ('${{ matrix.odd }}' -eq 'true') {
-            $dir = Join-Path $HOME "Prögrams Ünï\Bridge AI"
-            $data = Join-Path $HOME "Dätä Brïdge – José"
+            # (By their codes: Windows PowerShell reads this script as Windows-1252, where an accent's
+            # UTF-8 bytes are other letters, and an en dash's end in a curly quote, which ends a string.)
+            $dir = Join-Path $HOME ("Pr{0}grams {1}n{2}\Bridge AI" -f [char]0xF6, [char]0xDC, [char]0xEF)
+            $data = Join-Path $HOME ("D{0}t{0} Br{1}dge Jos{2}" -f [char]0xE4, [char]0xEF, [char]0xE9)
             [Environment]::SetEnvironmentVariable('BRIDGE_HOME', $data, 'User')
           }
           # (No BOM: Windows PowerShell's utf8 has one, which GitHub would take as part of the name.)
