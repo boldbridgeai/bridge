@@ -43,6 +43,7 @@ Computer Use works your computer's screen for a task you say or type: hold ‚å•‚á
 - **Every agent works the same in Chat**: Codex's Chat shows every message, including after `/new`, `/resume` or a thread begun inside Codex, and Claude Code's after `/clear`. Stop and the model menu work the same for every kind of agent.
 - **Tools keep your work when you close**: a choice made just before a tool's form, the window or the app closes is kept. Passwords are never kept.
 - **Every count of tools agrees**: Home's Tools tile and view count what the Tools page offers, Chief of Staff's jobs and Screenshot Studio included.
+- **Typing straight after an @ pick goes where you type it**: letters typed right after picking a file or meeting with @ go after it, and clearing the message box straight after a pick keeps it clear.
 - **Switching an agent's model keeps your place**: for an agent that restarts to change model, such as Codex, the tab, split, popped-out window or phone view stays where it was, with your unsent message and the view you were on, and it no longer asks first.
 - **A calmer Home**: the categories and Sort sit in one row (on the phone, one strip and one row of controls), and tiles keep their colour to the icons and status dots.
 - **The libraries Bridge AI is built on are up to date**: Electron 45.4.1, the document editor (Tiptap 3.35.0), sheets (Univer 1.6.1), Word files (docx 9.16.0) and on-device speech (sherpa-onnx 2.0.3).
