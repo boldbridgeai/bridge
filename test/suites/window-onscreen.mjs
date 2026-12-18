@@ -11,7 +11,9 @@
 // taken away or changed. And that the app uses it: the main window, an agent popped out, another
 // computer's window, Ask's and dictation's windows, a screen in a window of its own, the screens
 // watched, and opening Bridge AI again with its window closed (Windows and Linux keep it running in
-// the system tray then) shows its window, which showed nothing; and a slow start says it's starting.
+// the system tray then) shows its window, which showed nothing; and a slow start says it's starting,
+// in a window never left behind. The pages the app shows itself (desktop/splash.js), some before its
+// own copy is checked: the logo built in as a picture, and a policy that loads nothing else.
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -156,23 +158,51 @@ const FIRST = { width: 1500, height: 960 } // the main window the first time (de
   const main = read('main.js')
   const pkg = JSON.parse(read('package.json'))
   const wired = {
-    packed: pkg.build.files.includes('onscreen.js'),
+    packed: pkg.build.files.includes('onscreen.js') && pkg.build.files.includes('splash.js'),
     mainWindow: /const saved = loadBounds\(\)\n\s+const b = onScreen\(saved, \{ width: 420, height: 500 \}\)\n\s+win = new BrowserWindow\(\{\n\s+width: b\.width, height: b\.height, x: b\.x, y: b\.y, minWidth: b\.minWidth, minHeight: b\.minHeight,/.test(main),
     popOut: /\.\.\.onScreen\(\{ width: 980, height: 840,/.test(main),
     machine: /\.\.\.onScreen\(\{ width: was\?\.width/.test(main),
-    watched: /onscreen\.watch\(screen, \(\) => BrowserWindow\.getAllWindows\(\)/.test(main) && /remote\?\.companions\?\.\(\)\.includes\(w\)/.test(main),
-    reopened: /app\.on\('second-instance', \(\) => \{ if \(mainMade\) showMain\(\); else if \(app\.isReady\(\)\) showOpening\(\) \}\)/.test(main) && /createWindow\(\)\n\s+mainMade = true\n[^\n]*\n\s+clearTimeout\(openingTimer\)/.test(main),
+    // (Remote Screen's own windows left where it put them, but a screen in a window of its own: the
+    // badge's place is what the server refuses an agent's click at.)
+    watched: /onscreen\.watch\(screen, \(\) => BrowserWindow\.getAllWindows\(\)/.test(main) && /remote\?\.companions\?\.\(\)\.includes\(w\) && !\(remote\?\.windows\?\.\(\)\.includes\(w\) && !remote\?\.isView\?\.\(w\)\)/.test(main),
+    // (Not while it quits: Quit and Stop Agents would start the server again.)
+    reopened: /app\.on\('second-instance', \(\) => \{ if \(quitting\) return; if \(mainMade\) showMain\(\); else if \(app\.isReady\(\)\) showOpening\(\) \}\)/.test(main) && /createWindow\(\)\.catch\(openFailed\)\n\s+mainMade = true\n(\s*\/\/[^\n]*\n)+\s+clearTimeout\(openingTimer\)\n\s+if \(opening\) openingEnd = setTimeout\(closeOpening, 30_000\)/.test(main),
     // The shortcut and the Dock while it starts: the window saying so, never the main one before its check.
     guarded: /function toggleWindow\(\) \{\n[^\n]*\n\s+if \(!mainMade\) return showOpening\(\)/.test(main) && /app\.on\('activate', \(\) => \{ forward\(\); if \(!mainMade\) showOpening\(\);/.test(main),
     // A slow start (the check of its own copy, before any window of its own): a window saying it's
     // starting, after a moment, with nothing but those words, gone as the main window shows.
-    starting: /globalShortcut\.register\(SHORTCUT, toggleWindow\)\n\s+openingTimer = setTimeout\(showOpening, 1500\)/.test(main) && /webPreferences: \{ partition: 'bridge-opening', sandbox: true, contextIsolation: true, javascript: false, v8CacheOptions: 'none' \}/.test(main) && /opening\.loadURL\(splash\(STARTING\)\)/.test(main) && /win\.once\('ready-to-show', \(\) => \{ win\.show\(\); closeOpening\(\) \}\)/.test(main),
+    starting: /globalShortcut\.register\(SHORTCUT, toggleWindow\)\n\s+openingTimer = setTimeout\(showOpening, 1500\)/.test(main) && /webPreferences: \{ partition: 'bridge-opening', sandbox: true, contextIsolation: true, javascript: false, spellcheck: false, v8CacheOptions: 'none' \}/.test(main) && /opening\.webContents\.on\('will-navigate', \(e\) => e\.preventDefault\(\)\)\n\s+opening\.webContents\.on\('will-frame-navigate', \(e\) => e\.preventDefault\(\)\)/.test(main) && /opening\.loadURL\(splash\(STARTING\)\)/.test(main) && /win\.once\('ready-to-show', \(\) => \{ win\.show\(\); closeOpening\(\) \}\)/.test(main),
+    // ...and never left behind: gone as the main window closes, if it couldn't be made (which is said,
+    // in a box and the log), or half a minute after it was; where to put a window not worked out, in
+    // the middle of the main screen.
+    ends: /win\.on\('closed', \(\) => \{ if \(win === self\) win = null; closeOpening\(\) \}\)/.test(main) && /function openFailed\(e\) \{\n\s+if \(win && !win\.isDestroyed\(\)\) \{[^\n]*return \}\n\s+closeOpening\(\)\n\s+desktopLog\([^\n]*\n\s+dialog\.showErrorBox\(/.test(main) && /function closeOpening\(\) \{\n\s+clearTimeout\(openingTimer\)\n\s+clearTimeout\(openingEnd\)/.test(main) && /function onScreen\(bounds, min = null\) \{\n\s+try \{[^]*?\} catch \(e\) \{/.test(main),
     shown: /const showMain = \(\) => \{[^\n]*onscreen\.keep\(win, screen\); win\.show\(\)/.test(main),
     ask: /onscreen\.fitOn\(screen, \{ x: Math\.round\(b\.x \+ \(b\.width - nw\) \/ 2\), y: b\.y, width: nw, height: nh \}\)/.test(read('askapp.js')),
     dictation: /onscreen\.fitOn\(screen, \{ x: Math\.round\(b\.x \+ \(b\.width - nw\) \/ 2\), y: b\.y, width: nw, height: nh \}\)/.test(read('dictation.js')),
     remoteView: /const at = onscreen\.fitOn\(screen, kept \|\| fitWindow\(/.test(read('remote.js')),
   }
-  ok(Object.values(wired).every(Boolean), 'the main window, an agent popped out, another computer\'s window, Ask\'s and dictation\'s windows and a screen in a window of its own each open whole on a screen; every window is looked at again as the screens change; opening Bridge AI again with its window closed shows it; and a slow start shows a window saying it\'s starting', wired)
+  ok(Object.values(wired).every(Boolean), 'the main window, an agent popped out, another computer\'s window, Ask\'s and dictation\'s windows and a screen in a window of its own each open whole on a screen; every window is looked at again as the screens change (but Remote Screen\'s own); opening Bridge AI again with its window closed shows it (not while it quits); and a slow start shows a window saying it\'s starting, never left behind', wired)
+}
+
+// ---------- The pages the app shows itself (desktop/splash.js) ----------
+// Starting, a server that stopped, another program on its port, its own copy changed: some before its
+// own copy is checked, or after the check failed. Nothing on them comes from that copy: the logo is
+// built into the app as a picture (an SVG as an <img> runs no script and loads nothing), and their
+// policy lets them load nothing else and run only Restart's one line.
+{
+  const splash = require(path.join(ROOT, 'desktop', 'splash.js'))
+  const html = (u) => decodeURIComponent(u.slice(u.indexOf(',') + 1))
+  const page = html(splash.page(`Bridge AI's server stopped and didn't come back.<br>${splash.restartButton()}`, { dark: true }))
+  const mark = fs.readFileSync(path.join(ROOT, 'public', 'mark.svg')).toString('base64')
+  ok(splash.LOGO === mark, 'the logo built into the app is public/mark.svg (made again with the line in desktop/splash.js when it changes)')
+  ok(!/<svg|<script|<iframe|<object|<embed|<link|@import/i.test(page) && page.includes(`<img src="data:image/svg+xml;base64,${mark}" width="64" height="64"`), 'the logo is a picture, a data: URL, never the SVG\'s own markup', page.slice(0, 300))
+  const csp = /^<html><head><meta http-equiv="Content-Security-Policy" content="([^"]+)"><\/head><body/.exec(page)?.[1]
+  ok(csp === splash.CSP && /(^|; )default-src 'none'(;|$)/.test(csp) && /(^|; )img-src data:(;|$)/.test(csp) && /form-action 'none'/.test(csp) && /base-uri 'none'/.test(csp) && !/'unsafe-inline'[^;]*;?\s*$/.test(csp.split('; ').find((d) => d.startsWith('script-src')) || ''), 'its policy is the first thing on the page: nothing loaded but data: pictures, no form sent, no <base>, no inline script', csp)
+  const handler = /<button onclick="([^"]+)"/.exec(page)?.[1]
+  const hash = (await import('node:crypto')).createHash('sha256').update(handler || '', 'utf8').digest('base64')
+  ok(handler === splash.RESTART_JS && handler === `document.title='${splash.RESTART}'` && csp.includes(`script-src 'unsafe-hashes' 'sha256-${hash}'`), 'Restart\'s one line, by its hash, the only script the page may run', { handler, csp })
+  const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  ok(!/mark\.svg/.test(main) && /function splash\(text\) \{ return splashPages\.page\(text, \{ dark: nativeTheme\.shouldUseDarkColors \}\) \}/.test(main) && /const RESTART_BUTTON = \(\) => splashPages\.restartButton\(\)/.test(main) && /const RESTART = splashPages\.RESTART/.test(main), 'the app\'s pages come from splash.js alone: main.js reads no logo from its copy')
 }
 
 process.exit(done().fail ? 1 : 0)

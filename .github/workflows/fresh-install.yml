@@ -71,10 +71,17 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - id: tag
+      - name: Which release, or which build
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # One build at a time: this run's (Build) or a Release run's, never both, as the Windows jobs
+          # would install one and check it against the other's version.
+          if [ -n "$BUILT" ] && [ -n "$FROM_RUN" ]; then
+            echo "::error::Build and a Release run ($FROM_RUN) are both set: pick one (Build installs the branch's own build, a run number that run's)"
+            exit 1
+          fi
           if [ -n "$BUILT" ]; then
             tag="v$(gh api "repos/$GITHUB_REPOSITORY/contents/desktop/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)"
             echo "Bridge AI $tag as this run builds it from $GITHUB_REF_NAME ($GITHUB_SHA), with the installers from $INSTALLER"

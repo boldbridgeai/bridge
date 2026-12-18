@@ -74,6 +74,14 @@ ok(/release:\n\s*name: Publish the release\n(\s*# [^\n]*\n)+\s*if: \$\{\{ !cance
 ok(/elif \[\[ "\$GITHUB_REF" == refs\/tags\/\* \]\]; then base=$/m.test(test) && /if: github\.ref_type != 'tag' && needs\.scope\.outputs\.mobile == 'true'/.test(test), 'its tests are every test, by the ref, and the throwaway Android build left to the release, as for a push')
 ok(/workflow_dispatch:/.test(docker) && !/event_name/.test(docker) && /push: \$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}/.test(docker) && /uses: docker\/login-action[^\n]*\n\s*if: startsWith\(github\.ref, 'refs\/tags\/v'\)/.test(docker), 'docker.yml started at a tag pushes the image, as for a push')
 ok(/github\.event\.workflow_run\.event == 'push' \|\| \(github\.event\.workflow_run\.event == 'workflow_dispatch' && startsWith\(github\.event\.workflow_run\.head_branch, 'v'\)\)/.test(fresh), 'and Fresh install follows a release started at its tag, as it does a pushed one')
+// Fresh install by hand: the branch's own Windows build (Build) or a Release run's (its number), never
+// both, which would install one and check it against the other's version: refused, saying so, before
+// anything is asked of GitHub.
+if (!IS_WIN) {
+  const which = script(fresh, 'Which release, or which build') || ''
+  const x = spawnSync('/bin/bash', ['-e', '-c', which], { env: { PATH: '/usr/bin:/bin', BUILT: 'yes', FROM_RUN: '123', INSTALLER: 'https://example.invalid', GITHUB_OUTPUT: '/dev/null' }, encoding: 'utf8' })
+  ok(which && x.status === 1 && /::error::Build and a Release run \(123\) are both set: pick one/.test(x.stdout) && !/gh|jq/.test(x.stderr), 'Fresh install refuses Build and a Release run\'s number together, and says to pick one', { status: x.status, out: x.stdout, err: x.stderr })
+}
 
 // ---------- the steps' own shell ----------
 if (IS_WIN) skip('the workflows\' shell steps', 'Windows has no bash')
