@@ -1638,6 +1638,8 @@ async function stopAllAndQuit() {
 }
 
 function toggleWindow() {
+  // (Still starting: the window saying so, never the main one before its check: showOpening.)
+  if (!mainMade) return showOpening()
   if (!win || win.isDestroyed()) return createWindow()
   if (win.isFocused()) win.hide()
   else { forward(); onscreen.keep(win, screen); win.show(); win.focus() }
@@ -2344,7 +2346,7 @@ function transcribeOpened() {
   })().catch((e) => console.error('transcribe:', e.message)).finally(() => { transcribing = null; if (toTranscribe.length) transcribeOpened() })
 }
 // (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
-app.on('activate', () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
+app.on('activate', () => { forward(); if (!mainMade) showOpening(); else if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
 app.on('window-all-closed', () => { win = null })
 app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 

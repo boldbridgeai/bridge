@@ -162,6 +162,8 @@ const FIRST = { width: 1500, height: 960 } // the main window the first time (de
     machine: /\.\.\.onScreen\(\{ width: was\?\.width/.test(main),
     watched: /onscreen\.watch\(screen, \(\) => BrowserWindow\.getAllWindows\(\)/.test(main) && /remote\?\.companions\?\.\(\)\.includes\(w\)/.test(main),
     reopened: /app\.on\('second-instance', \(\) => \{ if \(mainMade\) showMain\(\); else if \(app\.isReady\(\)\) showOpening\(\) \}\)/.test(main) && /createWindow\(\)\n\s+mainMade = true\n[^\n]*\n\s+clearTimeout\(openingTimer\)/.test(main),
+    // The shortcut and the Dock while it starts: the window saying so, never the main one before its check.
+    guarded: /function toggleWindow\(\) \{\n[^\n]*\n\s+if \(!mainMade\) return showOpening\(\)/.test(main) && /app\.on\('activate', \(\) => \{ forward\(\); if \(!mainMade\) showOpening\(\);/.test(main),
     // A slow start (the check of its own copy, before any window of its own): a window saying it's
     // starting, after a moment, with nothing but those words, gone as the main window shows.
     starting: /globalShortcut\.register\(SHORTCUT, toggleWindow\)\n\s+openingTimer = setTimeout\(showOpening, 1500\)/.test(main) && /webPreferences: \{ partition: 'bridge-opening', sandbox: true, contextIsolation: true, javascript: false, v8CacheOptions: 'none' \}/.test(main) && /opening\.loadURL\(splash\(STARTING\)\)/.test(main) && /win\.once\('ready-to-show', \(\) => \{ win\.show\(\); closeOpening\(\) \}\)/.test(main),
