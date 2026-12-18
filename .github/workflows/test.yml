@@ -93,16 +93,17 @@ jobs:
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
           # The machines: the tests in no browser on macOS; the ones in a browser in WebKit on macOS
-          # (two shares from 16, about 20 minutes on one) and in Chromium on Linux (a share for each
-          # 25 or so, up to four). Windows, and Linux's in no browser, only for every test, where a
+          # (a share for each 40 or so, up to four: two shares of every test took about 90 minutes
+          # each, the job's old limit) and in Chromium on Linux (a share for each 25 or so, up to
+          # four). Windows, and Linux's in no browser, only for every test, where a
           # failure doesn't stop the run (optional), and not for a release, which would wait on them.
           ALL="$([ -z "$base" ] && echo 1)" node -e '
             const b = require("./scope-browser.json").names.length, none = require("./scope-none.json").names.length
-            const shares = (k, most) => (k ? Array.from({ length: Math.min(most, Math.max(1, Math.ceil(k / 25))) }, (_, i) => i + 1) : [])
+            const shares = (k, most, per = 25) => (k ? Array.from({ length: Math.min(most, Math.max(1, Math.ceil(k / per))) }, (_, i) => i + 1) : [])
             const of = (i, all) => (all.length > 1 ? ` ${i} of ${all.length}` : "")
             const m = []
             if (none) m.push({ os: "macos-15", name: "macOS", browser: "chromium", share: "--no-browser", optional: false })
-            const wk = b ? (b >= 16 ? [1, 2] : [1]) : []
+            const wk = shares(b, 4, 40)
             for (const i of wk) m.push({ os: "macos-15", name: `macOS WebKit${of(i, wk)}`, browser: "webkit", share: `--browser-only${wk.length > 1 ? ` --shard ${i}/${wk.length}` : ""}`, optional: false })
             const lx = shares(b, 4)
             for (const i of lx) m.push({ os: "ubuntu-22.04", name: `Linux${of(i, lx)}`, browser: "chromium", share: `--browser-only${lx.length > 1 ? ` --shard ${i}/${lx.length}` : ""}`, optional: false })
@@ -130,7 +131,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Every suite takes 55 to 85 minutes in Chromium on one Mac or Windows runner, more with a test
     # tried again; a share, its part of that.
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
