@@ -273,6 +273,9 @@ try {
     ok(!!readyNow, 'a model of yours that can see: the last ticked by itself, the list gone, and Ready')
     ok(/gpt-5 · OpenAI/i.test(await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '')), 'with that model picked for it', await p.locator('.sp-select').evaluate((e) => [...e.options].map((o) => o.textContent)))
     ok(!(await p.locator('.sp-need').count()), 'and nothing left to say under it, with Remote Screen and Preview off')
+    // Drive is a string of its own ('Drive|Computer Use mode', not the disk): in English, just Drive.
+    const modeNames = await p.locator('.sp-modes button').allInnerTexts().catch(() => [])
+    ok(modeNames.join() === 'Dry-run,Safe,Drive,Guide', 'its modes in English: Dry-run, Safe, Drive, Guide', modeNames)
     ok(await p.evaluate(() => document.activeElement?.classList.contains('sp-input')), 'straight into the task: the cursor in its box')
     // (The stand-in answers at an address set by hand in Settings: said, and allowed here, in the box,
     // as a person at the computer would; a program with the key can't.)

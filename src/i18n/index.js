@@ -73,14 +73,19 @@ export function setLang(c) {
 
 // A value that's missing (a field the server left out) is left out, not shown as {name}.
 const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? '') : m)) : s)
+// The same English with another meaning is a string of its own, saying which after a | at its end:
+// tx('Drive|Computer Use mode') (it drives the screen) isn't t('Drive') (a disk). Packs translate each
+// on its own (scripts/i18n.js), and English shows it without its |meaning: Drive.
+const CONTEXT = /\|[A-Za-z][\w -]*$/
+const english = (s) => (typeof s === 'string' ? s.replace(CONTEXT, '') : s)
 export function t(s, vars) {
-  return fill((words && words[s]) || s, vars)
+  return fill((words && words[s]) || english(s), vars)
 }
 export const tx = (s) => s
 // t() for a sentence with elements in it (a link, a button): its pieces, each {name} the element (or
 // text) given, for React to show in place.
 export function tn(s, vars = {}) {
-  return ((words && words[s]) || s).split(/(\{\w+\})/).filter((x) => x !== '').map((x, i) => {
+  return ((words && words[s]) || english(s)).split(/(\{\w+\})/).filter((x) => x !== '').map((x, i) => {
     const k = /^\{(\w+)\}$/.exec(x)?.[1]
     return k && k in vars ? createElement(Fragment, { key: i }, vars[k]) : x
   })

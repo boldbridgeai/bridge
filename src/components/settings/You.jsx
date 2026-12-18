@@ -280,7 +280,7 @@ function PilotKey({ app, onSaid }) {
 // Asks First), with Add App for the rest. Loosening one (anything looser than its limit now) is only
 // here, in Bridge AI's own window, while no agent uses the screen: those choices are greyed otherwise,
 // saying why. On your phone or another computer, read only, saying they're changed at the computer.
-const LEVEL = { allow: tx('Allowed'), warn: tx('Asks First'), click: tx('Click Only'), view: tx('View Only'), never: tx('Never') }
+const LEVEL = { allow: tx('Allowed|App Limits level'), warn: tx('Asks First'), click: tx('Click Only'), view: tx('View Only'), never: tx('Never') }
 const RANKS = ['allow', 'warn', 'click', 'view', 'never']
 const BY_DEFAULT = { view: tx('Passwords or money: it may look, not click or type.'), click: tx('A terminal: it clicks and scrolls only, as what\'s typed there runs.'), warn: tx('It can change files and settings: you see its first step there.') }
 const PICKS = ['allow', 'view', 'never']
