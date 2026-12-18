@@ -36,7 +36,8 @@
     "openai/gpt-oss-120b": "GPT-OSS 120B",
     "openai/gpt-oss-20b": "GPT-OSS 20B",
     "gpt-oss-120b": "GPT-OSS 120B",
-    "gpt-oss-20b": "GPT-OSS 20B"
+    "gpt-oss-20b": "GPT-OSS 20B",
+    "sonar-pro": "Sonar Pro"
   },
   "retired": {
     "anthropic": {
@@ -91,7 +92,8 @@
       "gpt-5-mini": "2026-12-11",
       "gpt-5-nano": "2026-12-11",
       "o3-pro": "2026-12-11",
-      "o3": "2026-12-11"
+      "o3": "2026-12-11",
+      "gpt-4.1-mini": "2027-01-14"
     },
     "zai": {}
   },
