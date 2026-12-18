@@ -3,8 +3,11 @@
 // src, and in shared (the code the app shares with the server and the phone: Calculate and Convert's
 // engine is in shared/calc), is a string to translate, keyed by its English (src/i18n/index.js). The
 // app is written in English; a pack catches up whenever it's updated (CONTRIBUTING.md › Translations).
+// The same English with another meaning says which after a | at its end ('Drive|Computer Use mode',
+// not the disk 'Drive'): a string of its own, translated without its |meaning, which English doesn't show.
 //   node scripts/i18n.js check              each pack: how much is translated, strings no longer used,
-//                                           and a translation that drops or adds a {placeholder} (an error)
+//                                           and a translation that drops or adds a {placeholder}, or
+//                                           keeps a string's |meaning (an error)
 //   node scripts/i18n.js todo <lang> [file] what <lang> doesn't have yet, with where each shows, as JSON
 //                                           ([{ en, where }]), to the file or the screen
 //   node scripts/i18n.js add <lang> <file>  puts translations ({ english: translation }) into <lang>'s
@@ -41,6 +44,8 @@ export function strings() {
 }
 export const keys = () => [...strings().keys()].sort()
 const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',')
+// A string's |meaning (src/i18n/index.js has the same): for translators, never in a translation.
+const CONTEXT = /\|[A-Za-z][\w -]*$/
 const packs = () => fs.readdirSync(I18N).filter((x) => x.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
 const packFile = (lang) => path.join(I18N, `${lang}.json`)
 const readPack = (lang) => JSON.parse(fs.readFileSync(packFile(lang), 'utf8'))
@@ -56,11 +61,11 @@ export function check() {
   for (const lang of packs()) {
     let words
     try { words = readPack(lang) } catch (e) { report.push(`${lang}: not valid JSON (${e.message})`); bad++; continue }
-    const wrong = Object.entries(words).filter(([k, v]) => typeof v !== 'string' || (all.includes(k) && holes(k) !== holes(v)))
+    const wrong = Object.entries(words).filter(([k, v]) => typeof v !== 'string' || (all.includes(k) && (holes(k) !== holes(v) || CONTEXT.test(v))))
     const stale = Object.keys(words).filter((k) => !all.includes(k))
     const done = all.filter((k) => typeof words[k] === 'string' && words[k].trim())
     bad += wrong.length
-    report.push(`${lang}: ${done.length} of ${all.length} translated${stale.length ? `, ${stale.length} no longer used` : ''}${wrong.length ? `, ${wrong.length} with the wrong {placeholders}: ${wrong.slice(0, 5).map(([k]) => JSON.stringify(k)).join(', ')}` : ''}`)
+    report.push(`${lang}: ${done.length} of ${all.length} translated${stale.length ? `, ${stale.length} no longer used` : ''}${wrong.length ? `, ${wrong.length} with the wrong {placeholders} or a |meaning kept: ${wrong.slice(0, 5).map(([k]) => JSON.stringify(k)).join(', ')}` : ''}`)
   }
   return { report, bad, total: all.length }
 }
@@ -81,6 +86,7 @@ export function add(lang, given) {
   for (const [en, v] of Object.entries(given)) {
     if (!all.has(en)) problems.push(`not one of the app's strings: ${JSON.stringify(en)}`)
     else if (typeof v !== 'string' || !v.trim()) problems.push(`no translation for ${JSON.stringify(en)}`)
+    else if (CONTEXT.test(v)) problems.push(`the |meaning is for translators, not shown: ${JSON.stringify(en)} -> ${JSON.stringify(v)}`)
     else if (holes(en) !== holes(v)) problems.push(`{placeholders} differ (it needs ${holes(en) ? holes(en).split(',').map((h) => `{${h}}`).join(' ') : 'none'}, each as often): ${JSON.stringify(en)} -> ${JSON.stringify(v)}`)
     else { words[en] = v; added++ }
   }

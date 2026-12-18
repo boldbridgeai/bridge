@@ -35,7 +35,7 @@ import { keyNow, keyTaken, onKey } from '../computerUseKey.js'
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
   safe: { label: tx('Safe'), desc: tx('Shows you each batch of steps that clicks or types, and waits for your Approve.') },
-  drive: { label: tx('Drive'), desc: tx('Works on its own until it\'s done. Your mouse or keyboard pauses it; Esc twice stops it.') },
+  drive: { label: tx('Drive|Computer Use mode'), desc: tx('Works on its own until it\'s done. Your mouse or keyboard pauses it; Esc twice stops it.') },
   guide: { label: tx('Guide'), desc: tx('Shows you where to click and what to do, one step at a time. It never clicks or types: you do each step.') },
 }
 const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting: tx('Working'), paused: tx('Paused'), confirm: tx('Waiting for you'), guiding: tx('Your turn'), done: tx('Done'), stopped: tx('Stopped'), error: tx('Couldn\'t finish') }
