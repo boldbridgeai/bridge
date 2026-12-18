@@ -422,12 +422,23 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     return saw
   }
 
-  async function start(body = {}, req = null, { resumeOf = null } = {}) {
+  // Each start in the server's log, and each one that didn't, with why (never the task's words: how
+  // long it is). via: 'key', said with the Computer Use Key (desktop/macmode.js), which never runs the
+  // demo: no model of yours that can see pictures is said instead.
+  async function start(body = {}, req = null, opts = {}) {
+    try { return await begin(body, req, opts) } catch (e) {
+      log(`Screen Pilot: didn't start${body?.via === 'key' ? ' (from the Computer Use Key)' : ''}: ${e.code || 'failed'}, ${String(e.message || '').slice(0, 300)}`)
+      throw e
+    }
+  }
+  async function begin(body = {}, req = null, { resumeOf = null } = {}) {
     const prompt = String(body.prompt || '').trim().slice(0, 1200)
     if (!prompt) throw err(400, 'Tell Computer Use what to do.')
     const { who, here } = person(req)
     const mode = PILOT_MODES.includes(body.mode) ? body.mode : 'dry-run'
     const model = String(body.model || 'demo').trim().slice(0, 120) || 'demo'
+    const viaKey = body.via === 'key'
+    if (viaKey && model === 'demo') throw err(400, 'None of your models can see pictures, which Computer Use needs: add one from Anthropic, OpenAI or Google, say, in Settings › Model Providers.', 'model')
     // (Only a model that can see pictures, from the list the box shows, sending the screen only where
     // its provider is or the person allowed; and not while App Limits taken away outside Bridge AI
     // haven't been set again.)
@@ -506,7 +517,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     void lastFrom
     sessions.set(id, s)
     prune()
-    log(`Screen Pilot ${id}: started (${mode}, ${demo ? 'demo' : instant ? 'an instant command, no model' : 'a model of yours'}${resumeOf ? ', resumed' : ''}) from ${here ? 'this computer' : 'a device'}`)
+    log(`Screen Pilot ${id}: started (${mode}, ${demo ? 'demo' : instant ? 'an instant command, no model' : `a model of yours, ${model}`}${resumeOf ? ', resumed' : ''}) from ${here ? 'this computer' : 'a device'}${viaKey ? ' with the Computer Use Key' : ''}, a task of ${s.prompt.length} characters`)
     s.done = run(s)
     return snapshot(s)
   }

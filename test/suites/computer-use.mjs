@@ -105,10 +105,28 @@ const voiced = async (c) => {
   // (A task started is what's checked: answered as done at once, nothing pressed.)
   await c.route('**/api/screen-pilot/start', (r) => { starts.push(r.request().postDataJSON()); return r.fulfill({ json: { id: `sp-test${starts.length}`, state: 'done', steps: [], summary: 'Done: it opened Notes.' } }) })
 }
-// The key, as the desktop app tells the page (desktop/main.js pilotDown, pilotUp; a tap, openPilot).
-const keyDown = (p, at) => p.evaluate((at) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at } })), at)
+// The key, as the desktop app tells the page (desktop/main.js pilotDown, pilotUp: pressed in another
+// app, quiet; a tap, up with tap and then openPilot).
+const keyDown = (p, at) => p.evaluate((at) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at, quiet: true } })), at)
 const keyUp = (p, at) => p.evaluate((at) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at } })), at)
-const keyTap = (p) => p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } })))
+const keyTap = async (p) => {
+  const at = Date.now()
+  await keyDown(p, at)
+  await p.evaluate((at) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at, tap: true } })), at + 90)
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } })))
+}
+// The desktop app around the page, stood in for: what the box tells it of each press (window.__told,
+// desktop/cukey.js writes its line), and System Settings asked (window.__perm).
+const aroundKey = (p) => p.evaluate(() => {
+  window.__told = []
+  window.__perm = []
+  window.bridgeApp = {
+    desktop: true, platform: 'darwin',
+    permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ask', reset: async () => null, canReset: async () => false, ask: async (k) => { window.__perm.push(`ask:${k}`); return 'asked' }, open: async (k) => { window.__perm.push(`open:${k}`); return 'opened' } },
+    computerUseKey: async (o) => { window.__told.push(o); return { show: ['missing', 'error', 'confirm'].includes(o.phase) } },
+  }
+})
+const toldKey = (p) => p.evaluate(() => window.__told || [])
 const box = (p) => p.locator('.sp-panel')
 const opened = async (p) => !!(await until(async () => (await box(p).isVisible().catch(() => false)) && (await p.locator('.sp-title-wrap b').innerText().catch(() => '')) === 'Computer Use', 8000, 100))
 const closeBox = async (p) => { await p.locator('.sp-close').click(); return !!(await until(async () => !(await box(p).count()), 5000, 100)) }
@@ -522,27 +540,149 @@ try {
     const { ctx, p, errors } = await desk('light', { before: voiced })
     await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
     await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.removeItem('cc-pilot-mode') })
+    await aroundKey(p)
     // Tapped: the box, the cursor in its task, nothing heard.
     await listening(p, 'bridge-open-screen-pilot')
     await keyTap(p)
     ok(await opened(p), 'tapped: the box opens')
     ok(!!(await until(() => p.evaluate(() => document.activeElement?.classList.contains('sp-input')), 3000, 100)) && !starts.length, 'with the cursor in its task, and nothing started')
+    ok(!!(await until(async () => !(await p.locator('.sp-listening').isVisible().catch(() => false)), 3000, 100)), 'and nothing left listening')
     // (Once the box has heard what this computer has: its key comes with it.)
     if (IS_MAC) ok(!!(await until(async () => /From any app: hold ⌥⇧Space and say it, or tap it for this box\./.test(await p.locator('.sp-empty').innerText().catch(() => '')), 5000, 100)), 'the box says how its key works', await p.locator('.sp-empty').innerText().catch(() => ''))
     await keep(p, 'ready-box-1280-light')
     await closeBox(p)
-    // Held: the box listening; let go, the words are the task, started in Safe.
+    // Held: the box listening; let go, the words are the task, started in Safe with a model of yours.
     said.push('open the notes app')
     const t0 = Date.now()
     await keyDown(p, t0)
-    ok(await opened(p), 'held: the box opens')
+    ok(await opened(p), 'held: the box opens (in the app, it listens without coming forward)')
+    ok(!!(await until(() => p.locator('.sp-listening').isVisible().catch(() => false), 5000, 100)), 'listening, said in the box')
     await p.waitForTimeout(3600)
     await keyUp(p, t0 + 3600)
     ok(!!(await until(() => starts.length === 1, 10000, 100)), 'let go: the task starts', starts)
-    ok(/^open the notes app\.?$/i.test(starts[0]?.prompt || '') && starts[0]?.mode === 'safe', 'with what was said, in Safe (it does it, with your Approve on each batch)', starts[0])
+    ok(/^open the notes app\.?$/i.test(starts[0]?.prompt || '') && starts[0]?.mode === 'safe' && starts[0]?.via === 'key' && starts[0]?.model && starts[0].model !== 'demo', 'with what was said, in Safe (it does it, with your Approve on each batch), a model of yours, never the demo', starts[0])
     ok(!!(await until(async () => /Done: it opened Notes\./.test(await p.locator('.sp-summary').innerText().catch(() => '')), 5000, 100)), 'and the box shows how it went')
+    const told = await toldKey(p)
+    ok(told.length === 2 && told[0].phase === 'heard' && told[0].n === starts[0].prompt.length && told[1].phase === 'started' && told[1].id === 'sp-test1' && told[1].mode === 'safe' && told[1].model === starts[0].model && !JSON.stringify(told).includes('notes'), 'the app told, for its log: how long the words were (never them), and what started', told)
     await shot(p, `${tag}computer-use-key-held`)
+    // Pressed again after it's done: a new task from an empty box, not the last one's words and these.
+    said.push('scroll down')
+    const t1 = Date.now()
+    await keyDown(p, t1)
+    await p.waitForTimeout(2600)
+    await keyUp(p, t1 + 2600)
+    ok(!!(await until(() => starts.length === 2, 10000, 100)) && /^scroll down\.?$/i.test(starts[1]?.prompt || ''), 'pressed again: only what was said this time', starts[1])
+    // Nothing heard: nothing started, and the app told why (its tile says so).
+    said.push('')
+    const t2 = Date.now()
+    await keyDown(p, t2)
+    await p.waitForTimeout(2600)
+    await keyUp(p, t2 + 2600)
+    ok(!!(await until(async () => (await toldKey(p)).at(-1)?.phase === 'nothing', 10000, 100)) && starts.length === 2, 'nothing heard: nothing started, and said', (await toldKey(p)).at(-1))
+    ok(['no-speech', 'too-short'].includes((await toldKey(p)).at(-1)?.code), 'with why', (await toldKey(p)).at(-1))
+    // Let go before the mic was even on: the end of it all the same, never left listening.
+    const t3 = Date.now()
+    await keyDown(p, t3)
+    await keyUp(p, t3 + 350)
+    ok(!!(await until(async () => ['nothing', 'heard'].includes((await toldKey(p)).at(-1)?.phase) && !(await p.locator('.sp-listening').isVisible().catch(() => false)), 10000, 100)), 'let go at once: ended, never left listening', (await toldKey(p)).at(-1))
     await closeBox(p)
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+  // The tile by the pointer (the companion's page, ?remote=companion, the desktop app stood in for):
+  // Listening… at once, even over Bridge AI's own windows behind (the agent's own tile never is), then
+  // Getting your words…, and Bridge AI's note when nothing was heard.
+  await part('the Computer Use Key\'s tile by the pointer', async () => {
+    for (const mode of ['light', 'dark']) {
+      const { ctx, p, errors } = await desk(mode, { before: (c) => c.addInitScript(() => { window.bridgeApp = { desktop: true, platform: 'darwin', remote: { onCompanion: (fn) => { window.__comp = fn; return () => {} } } } }) })
+      await p.goto(`${kit.url}/?remote=companion`)
+      await until(() => p.evaluate(() => typeof window.__comp === 'function'), 10000, 100)
+      const display = { x: 0, y: 0, width: 1280, height: 800 }
+      const avoid = [{ x: 0, y: 0, width: 1280, height: 800 }]
+      const draw = (entry) => p.evaluate((m) => window.__comp(m), { list: [entry], display, avoid })
+      const key = { id: 'cu-key', key: true, name: 'Computer Use', state: 'listening', keyNote: null, at: { x: 420, y: 300 }, display, ink: [], countdown: null }
+      await draw(key)
+      const tile = p.locator('.cp-tile.cp-key')
+      ok(!!(await until(() => tile.isVisible().catch(() => false), 5000, 100)) && /Listening…/.test(await tile.innerText()) && /Computer Use/.test(await tile.innerText()), `${mode}: Listening…, by the pointer, over the app's windows behind`, await tile.innerText().catch(() => ''))
+      const box = await tile.boundingBox()
+      ok(box && Math.abs(box.x - 434) < 3 && Math.abs(box.y - 318) < 3, `${mode}: right beside the pointer`, box)
+      await shot(p, `${tag}computer-use-key-tile-${mode}`)
+      await keep(p, `key-tile-${mode}`)
+      await draw({ ...key, state: 'connecting' })
+      ok(!!(await until(async () => /Getting your words…/.test(await tile.innerText().catch(() => '')), 3000, 100)), `${mode}: let go: Getting your words…`)
+      await draw({ ...key, state: 'stopped', keyNote: 'nothing' })
+      ok(!!(await until(async () => /Nothing was heard\. Hold the key and say what to do, then let go\./.test(await tile.innerText().catch(() => '')), 3000, 100)), `${mode}: nothing heard: said on the tile`, await tile.innerText().catch(() => ''))
+      // (An agent's own tile still keeps off Bridge AI's windows.)
+      await draw({ id: 'a1', name: 'Computer Use', state: 'working', at: { x: 420, y: 300 }, display, ink: [], countdown: null })
+      ok(!!(await until(async () => !(await p.locator('.cp-tile').count()), 3000, 100)), `${mode}: an agent's own tile: still never over Bridge AI's windows`)
+      ok(!real(errors).length, `${mode}: no page errors`, errors)
+      await ctx.close()
+    }
+  })
+  await part('the Computer Use Key with no model that can see pictures', async () => {
+    const { ctx, p, errors } = await desk('dark', { before: voiced })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+    await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.removeItem('cc-pilot-mode') })
+    await aroundKey(p)
+    // (Only the demo, as the box asks: none of yours can see pictures.)
+    let none = true
+    await p.route('**/api/screen-pilot/models*', async (r) => { const res = await r.fetch(); const j = await res.json(); if (none) j.models = j.models.filter((m) => m.id === 'demo'); return r.fulfill({ json: j }) })
+    const n = starts.length
+    said.push('open the calendar')
+    const t0 = Date.now()
+    await keyDown(p, t0)
+    ok(await opened(p), 'held: the box opens')
+    await p.waitForTimeout(2600)
+    await keyUp(p, t0 + 2600)
+    const wait = p.locator('.sp-key-wait[data-wait="model"]')
+    ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)) && starts.length === n, 'no model of yours can see pictures: said, nothing started (never the demo)', starts.slice(n))
+    ok(/Computer Use needs a model that can see pictures, and none of yours can yet\./.test(await wait.innerText()) && await wait.locator('button').count() === 1 && (await wait.locator('button').innerText()).trim() === 'Add One' && /Your task is kept: it starts as soon as that's done\./.test(await wait.innerText()), 'in one line, with its one button, and the task kept', await wait.innerText())
+    ok(!(await p.locator('.sp-setup').count()) && !(await p.locator('.sp-modes').isVisible().catch(() => false)), 'no list, nothing else to read first')
+    const told = await toldKey(p)
+    ok(told.some((x) => x.phase === 'missing' && x.what === 'model'), 'the app told what it waits on (its log, and the box forward)', told)
+    await shot(p, `${tag}computer-use-key-no-model`)
+    await keep(p, 'key-1280-dark-no-model')
+    // Add One: Settings at Model Providers, the box stepping aside meanwhile, the task still kept in it.
+    await listening(p, 'bridge-open-settings')
+    await wait.locator('button', { hasText: 'Add One' }).click()
+    ok(!!(await until(async () => (await p.locator('.modal.settings').isVisible().catch(() => false)) && !(await box(p).isVisible().catch(() => false)) && (await box(p).count()) === 1, 8000, 150)), 'Add One: Settings opens, the box steps aside (kept, not closed)')
+    // A model added: the same press carries on by itself.
+    none = false
+    ok(!!(await until(() => starts.length === n + 1, 15000, 200)), 'a model of yours that can: the task starts by itself', starts.slice(n))
+    await p.keyboard.press('Escape')
+    ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await box(p).isVisible().catch(() => false), 8000, 150)), 'Settings closed: the box is back, with how it went')
+    ok(/^open the calendar\.?$/i.test(starts[n]?.prompt || '') && starts[n]?.model !== 'demo' && starts[n]?.via === 'key', 'the words that were said, with that model', starts[n])
+    ok((await toldKey(p)).some((x) => x.phase === 'started' && x.kept === true && x.what === 'model'), 'told as the kept task starting', await toldKey(p))
+    await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+  await part('the Computer Use Key: an Approve brings the box forward, a start refused says why', async () => {
+    const { ctx, p, errors } = await desk('light', { before: voiced })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+    await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.removeItem('cc-pilot-mode') })
+    await aroundKey(p)
+    let answer = { status: 200, json: { id: 'sp-wait1', state: 'confirm', steps: [], pendingConfirm: { batch: [{ description: 'Click Send', line: 'click 3', risk: 'high' }], description: 'Click Send', risk: 'high', reason: 'It clicks or types on the screen.', until: new Date(Date.now() + 120000).toISOString() } } }
+    await p.route('**/api/screen-pilot/start', (r) => r.fulfill({ status: answer.status, json: answer.json }))
+    said.push('send the email')
+    let t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(async () => (await toldKey(p)).some((x) => x.phase === 'confirm'), 10000, 150)), 'a step waiting for your Approve: the box comes forward for it', await toldKey(p))
+    await closeBox(p)
+    answer = { status: 403, json: { error: 'It would send your screen to example.com, an address set in Settings.', code: 'endpoint' } }
+    said.push('open the notes app')
+    t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(async () => (await toldKey(p)).at(-1)?.phase === 'error', 10000, 150)), 'refused: the app told (its log, and the box forward)', (await toldKey(p)).at(-1))
+    ok((await toldKey(p)).at(-1)?.code === 'endpoint' && /example\.com/.test(await p.locator('.sp-err').innerText().catch(() => '')), 'and the box says why', await p.locator('.sp-err').innerText().catch(() => ''))
+    await p.unroute('**/api/screen-pilot/start')
+    // The server's log: every start that didn't, with why, never the words.
+    await kit.app('/screen-pilot/start', { prompt: 'open my secret diary', model: 'demo', via: 'key' }).catch(() => null)
+    ok(!!(await until(() => /Screen Pilot: didn't start \(from the Computer Use Key\): model, None of your models can see pictures/.test(kit.log()), 5000, 100)) && !/secret diary/.test(kit.log()), 'the server\'s log: a start from the key with no model that can see pictures, refused and written, never the words', kit.log().split('\n').filter((l) => /Screen Pilot/.test(l)).slice(-3))
     ok(!real(errors).length, 'no page errors', errors)
     await ctx.close()
   })
@@ -554,20 +694,29 @@ try {
       for (const mode of ['light', 'dark']) {
         const { ctx, p, errors } = await desk(mode, { before: voiced })
         await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+        // (Set up once before, then Screen Recording lost: the owner's 17 Dec, where the kept task never started.)
+        if (mode === 'dark') await p.evaluate(() => localStorage.setItem('cc-computer-use-ready', '1'))
+        await aroundKey(p)
         said.push('make a new note')
         const t0 = Date.now()
         await keyDown(p, t0)
         ok(await opened(p), `${mode}: held: the box opens`)
         await p.waitForTimeout(3600)
         await keyUp(p, t0 + 3600)
-        const kept = await until(async () => (await p.locator('.sp-kept').isVisible().catch(() => false)) && /^make a new note\.?$/i.test(await p.locator('.sp-input').inputValue()), 10000, 150)
-        ok(!!kept && starts.length === n, `${mode}: Screen Recording off: the list first, the words kept in the task, nothing started`, { value: await p.locator('.sp-input').inputValue(), starts: starts.length - n })
-        ok((await listOf(p)).filter((x) => !x.done).map((x) => x.id).join() === 'screen', `${mode}: only Screen Recording left`, await listOf(p))
+        const wait = p.locator('.sp-key-wait[data-wait="screen"]')
+        const kept = await until(async () => (await wait.isVisible().catch(() => false)) && /^make a new note\.?$/i.test(await p.locator('.sp-input').inputValue()), 10000, 150)
+        ok(!!kept && starts.length === n, `${mode}: Screen Recording off: said first, the words kept in the task, nothing started`, { value: await p.locator('.sp-input').inputValue(), starts: starts.length - n })
+        ok(/Computer Use needs Screen Recording for Bridge AI, to see your screen\./.test(await wait.innerText()) && await wait.locator('button').count() === 1 && (await wait.locator('button').innerText()).trim() === 'Open System Settings' && !(await p.locator('.sp-setup').count()) && !/Bridge AI Screen/.test(await wait.innerText()), `${mode}: in one line, for Bridge AI, with its one button: no list`, await wait.innerText())
+        ok((await toldKey(p)).some((x) => x.phase === 'missing' && x.what === 'screen'), `${mode}: the app told what it waits on`, await toldKey(p))
         await keep(p, `setup-1280-${mode}-missing-kept`)
+        await shot(p, `${tag}computer-use-key-missing-${mode}`)
         if (mode === 'light') { await ctx.close(); continue }
+        await wait.locator('button', { hasText: 'Open System Settings' }).click()
+        ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen', 4000, 100)), 'its button: System Settings at Screen Recording\'s own pane, macOS asked first', await p.evaluate(() => window.__perm))
         fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
-        ok(!!(await until(() => starts.length === n + 1, 15000, 200)), 'turned on: ticked, and the task kept starts by itself', starts.slice(n))
-        ok(/^make a new note\.?$/i.test(starts[n]?.prompt || '') && starts[n]?.mode === 'safe', 'the words that were said, in Safe', starts[n])
+        ok(!!(await until(() => starts.length === n + 1, 15000, 200)), 'turned on: the task kept starts by itself (no detour to a setup page)', starts.slice(n))
+        ok(/^make a new note\.?$/i.test(starts[n]?.prompt || '') && starts[n]?.mode === 'safe' && starts[n]?.via === 'key', 'the words that were said, in Safe', starts[n])
+        ok((await toldKey(p)).some((x) => x.phase === 'started' && x.kept === true && x.what === 'screen'), 'told as the kept task starting', await toldKey(p))
         ok(!real(errors).length, 'no page errors', errors)
         await ctx.close()
       }
@@ -582,35 +731,115 @@ try {
     const taken = ['Alt+Space', 'Control+Space', 'Control+Alt+Space', 'Command+Space', 'Alt+Command+Space', 'Control+Command+Space', 'Alt+Command+A', 'Command+Shift+J', 'Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T', 'Control+Alt+Command+.']
     const same = (a, b) => a.split('+').sort().join() === b.split('+').sort().join()
     ok(PILOT_KEYS.every((k) => !taken.some((x) => same(x, k))), 'none is one macOS or Bridge AI uses already (input sources, Spotlight, Finder, Emoji & Symbols, dictation, Ask, Tools, show or hide, Stop)')
-    // Electron and bridgekeys stood in for.
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    // Electron and bridgekeys stood in for: each listener started, and what it's told to say.
     const did = []
-    let src = null
-    const listen = (o) => { src = o; setTimeout(() => o.onState({ ready: true }), 5); return { stop: () => did.push('stopped') } }
-    const gs = { register: (k) => { did.push(['register', k]); return true }, unregister: () => {} }
+    const lines = []
     const told = []
-    const m = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, openPilot: () => did.push('box'), pilotDown: (at) => did.push(['down', at]), pilotUp: (at) => did.push(['up', at]), report: (x) => told.push(x) })
+    const srcs = []
+    let answer = () => ({ ready: true })
+    const listen = (o) => { const me = { ...o, stopped: false, stop() { me.stopped = true; did.push(['stopped', o.code, o.mods]) } }; srcs.push(me); setTimeout(() => { const a = answer(o); if (a) o.onState(a) }, 5); return me }
+    const gs = { register: (k) => { did.push(['register', k]); return true }, unregister: () => {} }
+    const m = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, again: 20, wait: 400, log: (l) => lines.push(l), openPilot: () => did.push('box'), pilotDown: (at, info, key) => did.push(['down', at, info?.app || null, key]), pilotUp: (at, o) => did.push(['up', at, o.tap]), report: (x) => told.push(x) })
     m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: 'Alt+Shift+Space', dockHidden: false, heard: true } })
-    await new Promise((r) => setTimeout(r, 30))
-    ok(src?.code === 49 && src?.mods === (2048 | 512) && told.at(-1)?.pilotKeyOk === true && !did.some((d) => d[0] === 'register'), 'heard as dictation\'s key is (bridgekeys), not a press-only shortcut; told it\'s on', { src, told: told.at(-1) })
-    src.onDown(1000); await new Promise((r) => setTimeout(r, 80)); src.onUp(1080)
-    ok(did.at(-1) === 'box' && !did.some((d) => d[0] === 'down'), `a tap (let go within ${HOLD_MS} ms): the box`, did)
-    src.onDown(2000); src.onDown(2010); await new Promise((r) => setTimeout(r, HOLD_MS + 80)); src.onUp(2600)
+    await wait(30)
+    const src = () => srcs.at(-1)
+    ok(src()?.code === 49 && src()?.mods === (2048 | 512) && told.at(-1)?.pilotKeyOk === true && told.at(-1)?.pilotKeyUsed === 'Alt+Shift+Space' && !did.some((d) => d[0] === 'register'), 'on by default, heard as dictation\'s key is (bridgekeys), not a press-only shortcut; told it\'s on', { told: told.at(-1) })
+    ok(lines.length === 1 && /^Computer Use Key: ⌥⇧Space is on: held in any app, it listens for the task; tapped, the box to type in\.$/.test(lines[0]), 'written in the app\'s log once, in macOS\'s marks', lines)
+    m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: 'Alt+Shift+Space', dockHidden: false, heard: true } })
+    ok(lines.length === 1 && srcs.length === 1, 'looked at again: nothing started or written twice', lines)
+    // Down: at once, with the app in front (no wait to tell a hold); let go within HOLD_MS, a tap.
+    src().onDown(1000, { app: 'Safari' })
+    ok(JSON.stringify(did.at(-1)) === JSON.stringify(['down', 1000, 'Safari', 'Alt+Shift+Space']), 'down: told at once, with the app in front and the key', did.at(-1))
+    src().onUp(1080)
+    ok(JSON.stringify(did.at(-1)) === JSON.stringify(['up', 1080, true]), `let go within ${HOLD_MS} ms: a tap`, did.at(-1))
+    src().onDown(2000); src().onDown(2010); src().onUp(2600)
     const downs = did.filter((d) => d[0] === 'down')
-    ok(downs.length === 1 && downs[0][1] === 2000 && JSON.stringify(did.at(-1)) === JSON.stringify(['up', 2600]), 'held: down once (from when it went down, repeats ignored), then up as it\'s let go', did)
-    m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: 'Control+Alt+Command+P', dockHidden: false, heard: true } })
-    ok(did.includes('stopped') && src.code === 35, 'another picked: the old one let go, the new one heard', src)
-    // Another app holds it: said, so Settings can say so.
-    src.onState({ error: 'taken', by: 'app' })
-    ok(told.at(-1)?.pilotKeyOk === false, 'held by another app: said')
-    // Can't be heard let go (bridgekeys failed): Electron's shortcut, a press a tap.
-    const m2 = create({ app: {}, globalShortcut: { register: (k, f) => { did.push(['register', k]); src = { press: f }; return true }, unregister: () => {} }, platform: 'darwin', listen: (o) => { setTimeout(() => o.onState({ error: 'failed' }), 5); return { stop() {} } }, openPilot: () => did.push('box2'), report: (x) => told.push(x) })
+    ok(downs.length === 2 && downs[1][1] === 2000 && JSON.stringify(did.at(-1)) === JSON.stringify(['up', 2600, false]), 'held: down once (repeats ignored), then let go, not a tap', did.slice(-3))
+    // Its listener ending after it was on: said, and heard again by itself.
+    const n0 = srcs.length
+    src().onExit(1)
+    ok(told.at(-1)?.pilotKeyOk === false && lines.some((l) => /⌥⇧Space stopped being heard \(its listener ended, 1\): heard again in a moment\./.test(l)), 'its listener ended: said, never silent', lines.at(-1))
+    await wait(80)
+    ok(srcs.length === n0 + 1 && told.at(-1)?.pilotKeyOk === true, 'and heard again by itself', told.at(-1))
+    // macOS won't give it ⌥⇧Space (as macOS 15 did for keys with only ⌥ for a while): the next one, said.
+    answer = (o) => (o.code === 49 && o.mods === (2048 | 512) ? { error: 'failed', status: -9868 } : { ready: true })
+    const m2 = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, wait: 400, log: (l) => lines.push(l), pilotDown: () => {}, pilotUp: () => {}, report: (x) => told.push(x) })
     m2.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', heard: true } })
-    await new Promise((r) => setTimeout(r, 30))
-    src.press?.()
-    ok(did.some((d) => d[0] === 'register' && d[1] === 'Alt+Shift+Space') && did.at(-1) === 'box2' && told.at(-1)?.pilotKeyOk === true, 'bridgekeys failing: a press-only shortcut instead, which opens the box', told.at(-1))
-    m.stop(); m2.stop()
+    await wait(60)
+    ok(src().code === 49 && src().mods === (4096 | 2048 | 256) && told.at(-1)?.pilotKey === 'Alt+Shift+Space' && told.at(-1)?.pilotKeyUsed === 'Control+Alt+Command+Space' && told.at(-1)?.pilotKeyOk === true, 'refused by macOS: the next free key, heard held, and told which', told.at(-1))
+    ok(lines.some((l) => l === 'Computer Use Key: ⌥⇧Space couldn\'t be taken (macOS said failed (-9868)), so it\'s ⌃⌥⌘Space on this Mac.') && lines.at(-1).includes('⌃⌥⌘Space is on'), 'and written why', lines.slice(-2))
+    m2.stop()
+    // Picked in Settings and another app has it: said, not moved to another.
+    answer = () => ({ error: 'taken' })
+    m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: 'Control+Alt+Command+P', pilotPicked: true, dockHidden: false, heard: true } })
+    await wait(30)
+    ok(did.some((d) => d[0] === 'stopped' && d[1] === 49) && src().code === 35, 'another picked: the old one let go, the new one heard', src().code)
+    ok(told.at(-1)?.pilotKeyOk === false && told.at(-1)?.pilotKeyUsed === null && lines.at(-1) === 'Computer Use Key: ⌃⌥⌘P couldn\'t be taken (another app has it): pick another in Settings › You › On This Mac.', 'picked and held by another app: said, in Settings and the log', { told: told.at(-1), line: lines.at(-1) })
+    // Turned off: said once.
+    m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: null, dockHidden: false, heard: true } })
+    ok(/^Computer Use Key: off \(/.test(lines.at(-1)), 'off: written', lines.at(-1))
+    m.stop()
+    // Can't be heard let go (no listener: the app's own files not as built): Electron's shortcut, a press a tap, said.
+    let press = null
+    const m3 = create({ app: {}, globalShortcut: { register: (k, f) => { did.push(['register', k]); press = f; return true }, unregister: () => {} }, platform: 'darwin', listen: () => null, log: (l) => lines.push(l), openPilot: () => did.push('box3'), report: (x) => told.push(x) })
+    m3.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', heard: true } })
+    press?.()
+    ok(did.some((d) => d[0] === 'register' && d[1] === 'Alt+Shift+Space') && did.at(-1) === 'box3' && told.at(-1)?.pilotKeyOk === true, 'no listener: a press-only shortcut instead, which opens the box', told.at(-1))
+    ok(lines.some((l) => /⌥⇧Space is on, heard only as a press \(nothing here hears it let go\)/.test(l)) && /⌥⇧Space pressed \(heard only as a press/.test(lines.at(-1)), 'said so, and the press written', lines.slice(-2))
+    m3.stop()
+    // Nothing said by the listener: taken as on after a while, as dictation's key is.
+    answer = () => null
+    const m4 = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, wait: 50, log: () => {}, report: (x) => told.push(x) })
+    m4.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', heard: true } })
+    await wait(120)
+    ok(told.at(-1)?.pilotKeyOk === true, 'a listener that says nothing: taken as on after a while', told.at(-1))
+    m4.stop()
+
+    // Each press, one line in the app's log (desktop/cukey.js): when, what was heard (its length, never
+    // the words), what was missing, what started, or why not; and the companion's tile meanwhile.
+    const cuKey = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'cukey.js'))
+    const log = []
+    const tiles = []
+    let shown = 0
+    let t = 0
+    const k = cuKey.create({ log: (l) => log.push(l), now: () => t, wait: 200, tile: (x) => tiles.push(x), show: () => shown++ })
+    const K = 'Alt+Shift+Space'
+    k.down(1000, { app: 'Safari' }, K)
+    ok(JSON.stringify(tiles.at(-1)) === JSON.stringify({ state: 'listening' }) && !log.length, 'down: the tile by the pointer at once, Listening…')
+    k.up(3400, { tap: false })
+    ok(tiles.at(-1)?.state === 'connecting', 'let go: Getting your words…')
+    k.said({ phase: 'heard', n: 19 })
+    k.said({ phase: 'started', id: 'sp-abc', mode: 'safe', model: 'claude-sonnet' })
+    ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #1: held 2.4 s, in Safari; heard 19 characters; started sp-abc (safe, claude-sonnet).' && tiles.at(-1) === null && !shown, 'started: one line (held, the app, how long the words were, what started), the tile gone, nothing brought forward', log.at(-1))
+    k.down(5000, null, K); k.up(5100, { tap: true })
+    ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #2: tapped 0.1 s; the box opened to type in.' && tiles.at(-1) === null, 'tapped: its line', log.at(-1))
+    k.down(6000, null, K); k.up(8000, {})
+    const r = k.said({ phase: 'missing', what: 'screen', n: 15 })
+    ok(r.show && shown === 1 && log.at(-1) === 'Computer Use Key ⌥⇧Space #3: held 2.0 s; heard 15 characters; waiting on Screen Recording for Bridge AI: the task is kept, and the box says it with its fix.', 'something missing: the box forward, and its line', log.at(-1))
+    k.said({ phase: 'started', id: 'sp-def', mode: 'safe', kept: true, what: 'screen' })
+    ok(log.at(-1) === 'Computer Use Key: the task kept earlier started (sp-def, safe) once Screen Recording for Bridge AI was there.', 'the kept task started later: a line of its own', log.at(-1))
+    k.down(9000, null, K); k.up(10000, {})
+    k.said({ phase: 'nothing', code: 'no-speech' })
+    ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #4: held 1.0 s; nothing heard (no-speech).' && tiles.at(-1)?.note === 'nothing' && shown === 1, 'nothing heard: its line, and the tile says so for a moment', { line: log.at(-1), tile: tiles.at(-1) })
+    k.down(11000, null, K); k.up(12000, {})
+    k.said({ phase: 'error', code: 'endpoint', error: 'It would send your screen to example.com' })
+    ok(shown === 2 && log.at(-1) === 'Computer Use Key ⌥⇧Space #5: held 1.0 s; didn\'t start: endpoint, It would send your screen to example.com.', 'didn\'t start: why, and the box forward', log.at(-1))
+    k.down(13000, null, K); k.up(14000, {})
+    await wait(260)
+    ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #6: held 1.0 s; nothing came back from the box in 0 s.', 'the box never answering: written all the same', log.at(-1))
+    k.down(15000, null, K)
+    k.unheard('its page isn\'t up yet')
+    ok(/#7: not let go yet; Bridge AI's window didn't hear it \(its page isn't up yet\)\.$/.test(log.at(-1)) && tiles.at(-1)?.note === 'window', 'the window not there to hear it: said on the tile and in the log', log.at(-1))
+    k.said({ phase: 'confirm' })
+    ok(shown === 3, 'an Approve it waits for: the box forward')
+    ok(log.every((l) => !/notes|open the/i.test(l)), 'never the words', log)
+
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-    ok(/pilotDown: \(at\) => \{ forward\(\); tellMain\(`window\.dispatchEvent\(new CustomEvent\('bridge-computer-use-key'/.test(mainJs) && /listen: IS_MAC \? \(o\) => \(rootOk \? dictation\.helperSource\(/.test(mainJs), 'the app brings the box forward held, and hears the key with dictation\'s own way')
+    const pilotDown = mainJs.slice(mainJs.indexOf('  pilotDown: (at, info, key) => {'), mainJs.indexOf('  pilotUp: (at,'))
+    ok(pilotDown.includes('cuPresses.down(') && !pilotDown.includes('forward()') && /quiet: true/.test(pilotDown) && /listen: IS_MAC \? \(o\) => \(rootOk \? dictation\.helperSource\(/.test(mainJs) && mainJs.includes("ipc.handle('bridge:cu-key'") && /log: desktopLog/.test(mainJs), 'the app: down, the box listens without coming forward (the app you\'re in stays in front), heard with dictation\'s own way, each press in its log')
+    const files = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8')).build.files
+    ok(files.includes('cukey.js') && files.includes('macmode.js'), 'in the built app', files.filter((f) => /key|mode/.test(f)))
   })
   if (IS_MAC) {
     await part('the Computer Use Key in Settings', async () => {

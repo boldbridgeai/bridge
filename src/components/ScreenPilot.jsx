@@ -11,18 +11,24 @@
 //                    first time, with what's missing listed above the task (the one Permissions panel,
 //                    PermissionsPanel.jsx, at Computer Use's rows, as Settings › Permissions has them),
 //                    and straight on into the task once it's all ticked
-// The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless you pick another): tapped, this box to type
-// in; held, the box listening (Bridge AI's own dictation, on this computer) for the task, which starts
-// as it's let go, in the mode you last picked (Safe until you've picked one: it does it, waiting for
-// your Approve on each batch that clicks or types). Held while a task runs, what you say steers it.
-// With something still to set up, the list comes first, the words are kept, and it starts once all
-// of it is ticked.
+// The Computer Use Key (desktop/macmode.js, ⌥⇧Space unless you pick another), as dictation's key: it
+// goes down and the box listens (Bridge AI's own dictation, on this computer) without coming forward,
+// the companion's tile by the pointer saying so (desktop/cukey.js), so the app you're in stays in
+// front for the task; let go, the words are the task, which starts at once, in the mode you last
+// picked (Safe until you've picked one: it does it, waiting for your Approve on each batch that
+// clicks or types, the box coming forward for it). Tapped, this box to type in. Held while a task
+// runs, what you say steers it. Something it needs missing: the box comes forward saying the first
+// one in one line, with the one button that fixes it, and the words kept; once it's there, the task
+// starts by itself, no list and no Settings on the way. A model of yours that can see pictures
+// always: never the demo. Each press is told to the app for its log (computerUseKey.js tell): how
+// long the words were, never them, what was missing, what started, or why nothing did.
 //   PilotOverlays    its pins and drawings over Remote Screen's picture
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { t, tx } from '../i18n/index.js'
 import { KillSwitch } from '../../shared/screenpilot.js'
-import { press, release, finish, cancel as cancelDictation, targetFromFocus, useDictation, getState } from '../dictation/controller.js'
+import { press, release, releaseEnd, finish, cancel as cancelDictation, targetFromFocus, useDictation, getState } from '../dictation/controller.js'
+import { micBlocked } from '../audio/pcm.js'
 import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
@@ -30,7 +36,7 @@ import { useRecheck } from '../permissions.js'
 import { setupItems, useHandover } from './ComputerUseSetup.jsx'
 import PermissionsPanel from './PermissionsPanel.jsx'
 import { HandoverStates } from './ScreenHandover.jsx'
-import { keyNow, keyTaken, onKey } from '../computerUseKey.js'
+import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -118,7 +124,8 @@ function Mic({ field, label, onWords, onListening }) {
   )
 }
 
-export default function ScreenPilot({ base = '', name = '', screenId = null, hand = null, phone = false, standalone = false, onOverlaysChange = null, onClose }) {
+// aside: Settings is open over it (a model being added for a task it keeps): hidden meanwhile, not closed.
+export default function ScreenPilot({ base = '', name = '', screenId = null, hand = null, phone = false, standalone = false, aside = false, onOverlaysChange = null, onClose }) {
   const [mode, setModeNow] = useState(() => keptMode() || 'dry-run')
   const setMode = (m) => { setModeNow(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* this time */ } }
   const [models, setModels] = useState(null)
@@ -127,8 +134,9 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [ready, setReady] = useState(setUpForGood) // all of it was done once, here: no list
   const [justReady, setJustReady] = useState(false)
   const listedOnce = useRef(false) // the list showed in this box: its last tick says Ready
-  const carry = useRef(false) // a task said with the key while something was still to set up: it starts once all of it is ticked
-  const [kept, setKept] = useState(false) // ...said so under the box
+  const keyTask = useRef(null) // a task said with the key, not started yet: { text, waited }
+  const [keyWait, setKeyWait] = useState(null) // ...what it waits on first, said in one line: { id, why, fix, off }
+  const fromKey = useRef(null) // the task the key started, while it works: an Approve it waits for brings the box forward
   const keyed = useRef(null) // the key's dictation, going now: 'task' or 'steer'
   const [keyHeard, setKeyHeard] = useState(null) // ...said in the box while it listens
   const opened = useRef(false) // Computer Use noted as opened here (server: agents get the screen tools)
@@ -204,18 +212,28 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const toggleSpeak = () => setSpeak((v) => { try { localStorage.setItem(SPEAK_KEY, v ? '0' : '1') } catch { /* this time */ } if (v) try { speechSynthesis.cancel() } catch { /* none */ } return !v })
 
   const act = async (fn) => { setErr(null); try { const s = await fn(); if (s?.id) setSession(s) } catch (e) { setErr(e.message) } }
-  // (said: the key's words, in the mode last picked, Safe until one is: Dry-run only plans.)
-  const start = (e, said = null) => {
+  // (said: the key's words, in the mode last picked, Safe until one is: Dry-run only plans. key: said
+  // with the Computer Use Key: a model of yours that can see pictures, never the demo, and what came of
+  // it told to the app for its log; waited: what it waited on first, when it was kept.)
+  const start = (e, said = null, { key = false, waited = null } = {}) => {
     e?.preventDefault?.()
     const goal = (said ?? prompt).trim()
     if (!goal || busy) return
     kill.current.reset()
-    carry.current = false
-    setKept(false)
+    keyTask.current = null
+    setKeyWait(null)
     setBusy(true)
     const m = said != null && mode === 'dry-run' && !keptMode() ? 'safe' : mode
     if (m !== mode) setModeNow(m)
-    act(() => call(base, '/start', { method: 'POST', body: { prompt: goal, mode: m, model, ...(screenId ? { screen: screenId } : {}), ...(hand ? { hand } : {}) } })).finally(() => setBusy(false))
+    const use = key && model === 'demo' ? (mine[0]?.id || 'demo') : model
+    if (use !== model) setModel(use)
+    setErr(null)
+    call(base, '/start', { method: 'POST', body: { prompt: goal, mode: m, model: use, ...(key ? { via: 'key' } : {}), ...(screenId ? { screen: screenId } : {}), ...(hand ? { hand } : {}) } })
+      .then((s) => {
+        if (s?.id) setSession(s)
+        if (key) { fromKey.current = s?.id || null; tell({ phase: 'started', id: s?.id, mode: m, model: use, ...(waited ? { kept: true, what: waited } : {}) }) }
+      }, (e2) => { setErr(e2.message); if (key) tell({ phase: 'error', code: e2.code || 'failed', error: e2.message }) })
+      .finally(() => setBusy(false))
   }
   const steer = (e, said = null) => {
     e?.preventDefault?.()
@@ -247,26 +265,33 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const missing = items.some((x) => !x.done)
   // (Set up once, then Screen Recording or Accessibility gone: the list again, with what's missing.)
   const again = ready && here && ['accessibility', 'screenPermission'].includes(need?.code)
-  const showSetup = (!ready || again) && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current)
+  // (A task said with the key waiting on one of them: that one alone, in a line, instead: keyWait.)
+  const showSetup = (!ready || again) && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current) && !keyWait && !keyHeard && !keyTask.current
   useEffect(() => {
     if (ready || !models || !items.length || missing || !handover.known) return
     try { localStorage.setItem(READY_KEY, '1') } catch { /* asked again next time */ }
     setReady(true)
     setJustReady(listedOnce.current)
-    // All of it ticked: straight on into the task (one said with the key starts now).
-    const said = goalRef.current?.value?.trim()
-    if (carry.current && said) start(null, said)
-    else setTimeout(() => goalRef.current?.focus(), 0)
+    // All of it ticked: straight on into the task (one said with the key starts by itself: keyTask).
+    if (!keyTask.current) setTimeout(() => goalRef.current?.focus(), 0)
   }, [ready, models, items.length, missing, handover.known]) // eslint-disable-line react-hooks/exhaustive-deps
   if (showSetup) listedOnce.current = true
   // (Looked at again every couple of seconds while the list waits on something, and whenever you come
   // back to the window, so what changed meanwhile is said: Remote Screen and Preview turned off, say.)
   useRecheck(() => load(true), showSetup && missing ? 2000 : 0, !active)
+  // (While a task said with the key waits on something, looked at again every 2 s even with this window
+  // behind System Settings, for ten minutes at most: what's turned on there carries it on.)
+  useEffect(() => {
+    if (!keyWait) return undefined
+    const t0 = Date.now()
+    const tm = setInterval(() => { if (Date.now() - t0 < 600_000) load(true) }, 2000)
+    return () => clearInterval(tm)
+  }, [keyWait?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---------- the Computer Use Key, held ----------
-  // Held: Bridge AI's dictation into the task box (or, while one works, into Steer), from when it went
-  // down; let go, the words are in, and it starts (or steers). Still something to set up: kept, and
-  // started once that's done.
+  // ---------- the Computer Use Key ----------
+  // Down: Bridge AI's dictation into the task box (or, while one works, into Steer), from when it
+  // went down, the box new for it; let go after a hold, the words are in, and it starts (or steers);
+  // tapped, nothing heard, the box to type in.
   const d = useDictation((x) => x.phase)
   const takeKey = () => {
     const h = keyNow()
@@ -277,6 +302,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       h.pressed = true
       keyed.current = active ? 'steer' : 'task'
       setKeyHeard(keyed.current)
+      // (A new task, said: from an empty box, not after the last one's words.)
+      if (!active) { keyTask.current = null; setKeyWait(null); setErr(null); field.value = ''; setPrompt('') }
       field.focus()
       // (Nothing heard after all, the mic refused or voice not set up: said by dictation, and the key's
       // hold forgotten here.)
@@ -284,7 +311,20 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       const at = field.value.length
       Promise.resolve(press({ kind: 'field', el: field, sel: [at, at], sentence: field.tagName === 'TEXTAREA' }, h.down)).finally(() => { if (getState().phase === 'idle' && keyed.current && !h.released) keyed.current = null })
     }
-    if (h.up != null && !h.released) { h.released = true; release(h.up); keyTaken() }
+    if (h.up != null && !h.released) {
+      h.released = true
+      keyTaken()
+      // Tapped: the box to type in, nothing listened to.
+      if (h.tap) {
+        keyed.current = null
+        setKeyHeard(null)
+        cancelDictation()
+        setTimeout(() => (active ? steerRef : goalRef).current?.focus(), 0)
+        return
+      }
+      // (Let go after a hold: the end of it, never hands-free listening on.)
+      releaseEnd(h.up)
+    }
   }
   useEffect(() => onKey(takeKey), [active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { takeKey() }) // (each render: a press that came before the box was drawn)
@@ -297,27 +337,97 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (d !== 'idle' || before === 'idle' || !keyed.current) return undefined
     const was = keyed.current
     keyed.current = null
-    // (Nothing heard, or it couldn't listen: dictation says why. Else its words, in the box a moment
-    // after it's done.)
-    if (!getState().result?.text?.trim()) return undefined
+    // (Nothing heard, or it couldn't listen: dictation says why, here; and the app, for its log.)
+    const ds = getState()
+    if (!ds.result?.text?.trim()) {
+      const code = ds.setup ? (ds.setup.mic ? 'mic' : 'voice') : ds.note === t('Recording too short') ? 'too-short' : ds.note === t('No speech detected') ? 'no-speech' : ds.note === micBlocked() ? 'mic' : 'failed'
+      tell({ phase: 'nothing', code, ...(ds.note && code === 'failed' ? { error: String(ds.note).slice(0, 200) } : {}) })
+      return undefined
+    }
+    // Else its words, in the box a moment after it's done.
     const field = was === 'steer' ? steerRef : goalRef
     let n = 0
     let tm = null
     const go = () => {
       const v = field.current?.value?.trim()
-      if (!v) { if (n++ < 30) tm = setTimeout(go, 50); return }
-      if (was === 'steer') { steer(null, v); return }
-      if (showSetup && missing) { carry.current = true; setKept(true); return }
-      start(null, v)
+      if (!v) { if (n++ < 30) tm = setTimeout(go, 50); else tell({ phase: 'nothing', code: 'empty' }); return }
+      if (was === 'steer') { steer(null, v); tell({ phase: 'steered', n: v.length }); return }
+      keyTask.current = { text: v, waited: null }
+      tell({ phase: 'heard', n: v.length })
+      tick((x) => x + 1)
     }
     go()
     return () => clearTimeout(tm)
   }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What a task said with the key waits on first, or null: 'loading' while the box is still asking
+  // what this computer has (never the demo meanwhile).
+  const waitOf = () => {
+    if (!models) return 'loading'
+    if (need?.never) return { id: need.code, why: need.why }
+    const first = items.find((x) => !x.done)
+    if (first) return { id: first.id, off: first.off || null }
+    if (!mine.length) return { id: 'model' }
+    if (need) return { id: need.code, why: need.why, fix: need.fix || null }
+    if (here && !handover.known) return 'loading'
+    return null
+  }
+  // Started as soon as nothing's missing; else the box says the first thing it waits on, once, and the
+  // app brings it forward. Looked at on every render, so whatever's fixed meanwhile carries it on.
+  useEffect(() => {
+    const k = keyTask.current
+    if (!k || busy || active) return
+    const w = waitOf()
+    if (w === 'loading') return
+    if (w) {
+      if (keyWait?.id !== w.id || keyWait?.off !== w.off) {
+        setKeyWait(w)
+        if (!k.waited) tell({ phase: 'missing', what: w.id, ...(w.why ? { error: w.why } : {}) })
+        k.waited = k.waited || w.id
+      }
+      return
+    }
+    start(null, k.text, { key: true, waited: k.waited })
+  })
+  // An Approve the key's task waits for: the box comes forward for it.
+  useEffect(() => {
+    if (!session?.id || session.id !== fromKey.current) return
+    if (!ACTIVE.has(session.state)) { fromKey.current = null; return }
+    if (session.state === 'confirm' || session.countdown?.needs === 'approve') tell({ phase: 'confirm' })
+  }, [session?.id, session?.state, session?.countdown?.needs]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What's missing, in one line, with the one button that fixes it here: System Settings at the pane
+  // for Bridge AI (as the setup's own button asks: ComputerUseSetup.jsx), Add One for a model, or the
+  // fix the computer says.
+  const allowPane = async (id) => {
+    const app = window.bridgeApp
+    const pane = id === 'access' ? 'accessibility' : 'screen'
+    try {
+      if (typeof app?.screenHandoverAsk === 'function') await app.screenHandoverAsk(pane)
+      else if (app?.permission) { const r = await app.permission.ask?.(pane).catch(() => null); if (r !== 'opened') await app.permission.open?.(pane) }
+    } catch (e) { setErr(e.message) } finally { load(true) }
+  }
+  // (Settings at Model Providers: the box steps aside while it's open, the task still kept in it, App.jsx aside.)
+  const addModel = () => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } }))
+  const WAIT_WORDS = {
+    screen: () => t('Computer Use needs Screen Recording for Bridge AI, to see your screen.'),
+    access: () => t('Computer Use needs Accessibility for Bridge AI, to click and type.'),
+    model: () => t('Computer Use needs a model that can see pictures, and none of yours can yet.'),
+  }
+  const waitLine = keyWait && !active ? (
+    <div className="sp-key-wait" data-wait={keyWait.id}>
+      <p className="sp-need" role="note">
+        <Icon name="info" size={13} /> <span>{WAIT_WORDS[keyWait.id]?.() || keyWait.why || t('Computer Use can\'t start here yet.')}</span>
+        {(keyWait.id === 'screen' || keyWait.id === 'access') && keyWait.off !== 'down' && here && <button type="button" className="btn small primary" onClick={() => allowPane(keyWait.id)}>{t('Open System Settings')}</button>}
+        {keyWait.id === 'model' && here && <button type="button" className="btn small primary" onClick={addModel}>{t('Add One')}</button>}
+        {keyWait.fix && !phone && <button type="button" className="btn small primary" onClick={fix}>{keyWait.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}
+      </p>
+      {!keyWait.never && !need?.never && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts as soon as that\'s done.')}</span></p>}
+    </div>
+  ) : null
   // (What the list says isn't said again in the line under it.)
   const listed = showSetup && ['trial', 'accessibility', 'screenPermission'].includes(need?.code)
   // Never startable from here (a browser tab, not the app; a device not a person's): not even the demo.
   const shut = !!need?.never && (model !== 'demo' || need.code === 'window' || need.code === 'person')
-  const needLine = need && (model !== 'demo' || shut) && !listed ? (
+  const needLine = need && (model !== 'demo' || shut) && !listed && !keyWait ? (
     <p className="sp-need" role="note"><Icon name="info" size={13} /> <span>{need.why}</span>{need.fix && !phone && <button type="button" className="btn small" onClick={fix}>{need.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}</p>
   ) : null
   const panel = (
@@ -337,10 +447,10 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       {/* (Bridge AI Screen's hand-over, as Settings › Permissions says it, when the list isn't here to.) */}
       {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
-      {kept && showSetup && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts once everything above is ticked.')}</span></p>}
+      {waitLine}
 
-      {/* (While the list shows, the task box alone under it: the mode and model come after.) */}
-      {!active && (!showSetup || needLine) && (
+      {/* (While the list shows, or a task said with the key waits on something, the task box alone under it: the mode and model come after.) */}
+      {!active && !keyWait && (!showSetup || needLine) && (
         <div className="sp-controls">
           {!showSetup && (
             <>
@@ -470,6 +580,6 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   )
 
   // (Not closed by a click beside it while it works: only its own ×, and opening it again comes back to it.)
-  if (standalone) return <div className="sp-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget && !active) onClose?.() }}>{panel}</div>
+  if (standalone) return <div className="sp-modal-backdrop" style={aside ? { display: 'none' } : undefined} onClick={(e) => { if (e.target === e.currentTarget && !active) onClose?.() }}>{panel}</div>
   return panel
 }

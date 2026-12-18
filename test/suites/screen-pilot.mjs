@@ -880,7 +880,20 @@ try {
   ok(remote.companion.some((x) => x.caption === 'Opening Safari') && remote.companion.some((x) => x.state === 'working') && remote.companion.some((x) => x.state === 'done'), 'the companion says what it\'s doing, its words, and Done', remote.companion.map((x) => x.state || x.caption))
   ok(remote.ended.some((e) => /^sid-pilot:/.test(e.sid) && e.why === 'turn'), 'its screen session ends with it', remote.ended)
   const logged = said.join('\n')
-  ok(/Screen Pilot sp-\w+: started \(drive, a model of yours\) from this computer/.test(logged) && /turn 1, 3 line\(s\) \(say, click, type\)/.test(logged) && !/quarterly|report|Safari|second window/.test(logged), 'its log: timings, verbs and how it ended; never the task, what was typed or said', logged)
+  ok(/Screen Pilot sp-\w+: started \(drive, a model of yours, openai:vision\) from this computer, a task of 25 characters/.test(logged) && /turn 1, 3 line\(s\) \(say, click, type\)/.test(logged) && !/quarterly|report|Safari|second window/.test(logged), 'its log: which model, how long the task was, timings, verbs and how it ended; never the task, what was typed or said', logged)
+  // The Computer Use Key's task (via: key): never the demo (said why, in the log too), and marked so in the log.
+  said.length = 0
+  let keyDemo = null
+  try { await pilot.start({ prompt: 'open my private journal', mode: 'safe', model: 'demo', via: 'key' }, window) } catch (e) { keyDemo = e }
+  ok(keyDemo?.code === 'model' && keyDemo.status === 400 && /None of your models can see pictures/.test(keyDemo.message), 'from the key with no model that can see pictures: refused with why, never the demo', keyDemo?.message)
+  let refused = null
+  try { await pilot.start({ prompt: 'open my private journal', mode: 'drive', model: 'ollama:text', via: 'key' }, window) } catch (e) { refused = e.code }
+  replies = [{ text: '', calls: [{ id: 'k1', name: 'computer', args: { commands: 'done Nothing to do.' } }] }]
+  const byKey = await pilot.start({ prompt: 'open my private journal', mode: 'drive', model: 'openai:vision', via: 'key' }, window)
+  await pilot.waitFor(byKey.id)
+  const keyLog = said.join('\n')
+  ok(refused === 'model' && /Screen Pilot: didn't start \(from the Computer Use Key\): model, None of your models can see pictures/.test(keyLog) && /Screen Pilot: didn't start \(from the Computer Use Key\): model, Pick a model that can see pictures/.test(keyLog), 'each start that didn\'t, in the log with why', keyLog)
+  ok(new RegExp(`Screen Pilot ${byKey.id}: started \\(drive, a model of yours, openai:vision\\) from this computer with the Computer Use Key, a task of 23 characters`).test(keyLog) && !/journal|private/.test(keyLog), 'one from the key: said so, and how long, never the words', keyLog)
 
   // An agent holds the screen and nobody's at the computer: the window's steer, Approve and Listening
   // wait for someone there (M3: an agent can't click them for itself).
@@ -1785,6 +1798,21 @@ try {
     d.onEvent({ t: 'companion', list: [] })
     keys.taken = false
     ok(spawned[0].child.wrote.trim().split('\n').filter((l) => l.startsWith('exclude')).includes(`exclude ${badge.id}`), 'and the stream leaves out only what\'s still there (the badge)', spawned[0].child.wrote)
+    // The Computer Use Key's own tile (keyTile, desktop/cukey.js): at once where the pointer is, before
+    // any task has the screen, with no Stop key (nothing to stop yet); a task taking the screen: its own
+    // tile instead; done: the windows kept a while, drawing nothing, so the next press shows at once.
+    d.keyTile({ state: 'listening' })
+    const kc = d.companions()
+    const kTold = () => kc.map((w) => w.sent.filter(([c]) => c === 'bridge:companion').at(-1)?.[1])
+    ok(kc.length === 2 && kTold().every((m) => m?.list?.length === 1 && m.list[0].key === true && m.list[0].state === 'listening' && m.list[0].at?.x === 1 && m.list[0].at?.y === 1) && !keys.held.has(STOP_KEY), 'the Computer Use Key pressed: its tile at once, by the pointer, Listening…; no Stop key yet', kTold())
+    d.keyTile({ state: 'connecting' })
+    ok(kTold().every((m) => m.list[0].state === 'connecting'), 'let go: Getting your words…', kTold())
+    d.onEvent({ t: 'companion', list: [agent] })
+    ok(kTold().every((m) => m.list.length === 1 && m.list[0].id === 'a1' && !m.list.some((x) => x.key)), 'a task has the screen: its own tile, the key\'s gone', kTold())
+    d.onEvent({ t: 'companion', list: [] })
+    d.keyTile(null)
+    await new Promise((r) => setTimeout(r, 120))
+    ok(kc.every((w) => !w.gone) && kTold().every((m) => m.list.length === 0), 'done: the windows kept a while, drawing nothing, so the next press shows at once', kTold())
   }
 
   // ---------- companion-order2.cjs (R11), R8, R9: the desktop when the helper can't find the companion ----------

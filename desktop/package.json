@@ -56,6 +56,7 @@
       "footprint.js",
       "menubar.js",
       "macmode.js",
+      "cukey.js",
       "toolprogress.js",
       "inboxnote.js",
       "tray/*.png",

@@ -28,6 +28,7 @@ const meetPowerDesk = require('./meetpower.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
 const macModeDesk = require('./macmode.js')
+const cuKeyDesk = require('./cukey.js')
 const toolProgressDesk = require('./toolprogress.js')
 const inboxNoteDesk = require('./inboxnote.js')
 const senders = require('./senders.js')
@@ -1825,19 +1826,46 @@ function toggleWindow() {
 // With no Dock icon (the menu bar only: macmode.js), the app itself comes forward with its window,
 // as it doesn't by itself then.
 const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true }) }
+// The Computer Use Key, press by press (cukey.js): one line in desktop.log for each, from the key
+// going down to what came of it, and the companion's tile by the pointer meanwhile (remote.js keyTile).
+const showMain = () => { forward(); if (!win || win.isDestroyed()) { createWindow(); return } if (win.isMinimized()) win.restore(); win.show(); win.focus() }
+const cuPresses = cuKeyDesk.create({ log: desktopLog, tile: (o) => remote?.keyTile?.(o), show: showMain })
+// One of the app's own windows in front: the key goes to the box there, shown, as dictation's goes to
+// the page in front.
+const oursInFront = () => { const w = BrowserWindow.getFocusedWindow(); return !!w && !w.isDestroyed() && (w === win || [...pops.values(), ...machineWins.values()].includes(w)) }
 // On This Mac in the app (macmode.js): the Tools key (Bridge AI forward at Tools, from any app) and
 // the menu bar only, as /api/calls says (placeFloat), and what came of them told back for Settings.
 const macMode = macModeDesk.create({
-  app, globalShortcut,
+  app, globalShortcut, log: desktopLog,
   openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
-  // The Computer Use Key (macmode.js): tapped, the box to type in; held, the box listening for the
-  // task (src/components/ScreenPilot.jsx takeKey), which starts as it's let go. It's heard as
-  // dictation's key is (bridgekeys' hotkey: no permission), once the app's copy is as built (rootOk).
+  // The Computer Use Key (macmode.js), as dictation's key: down, the tile by the pointer at once
+  // (Listening…) and the box listening for the task (src/components/ScreenPilot.jsx takeKey) in the
+  // main window without it coming forward, so the app you're in stays in front for the task; let go,
+  // the words are the task, which starts (the box comes forward only for what's missing, an error or
+  // an Approve: bridge:cu-key). Tapped, the box to type in. In one of the app's own windows, the box
+  // there, shown. Heard as dictation's key is (bridgekeys' hotkey: no permission), once the app's
+  // copy is as built (rootOk).
   openPilot: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) },
-  pilotDown: (at) => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at: ${Number(at) || 0} } }))`, true, true).catch(() => {}) },
-  pilotUp: (at) => { tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0} } }))`, false).catch(() => {}) },
+  pilotDown: (at, info, key) => {
+    const front = oursInFront()
+    cuPresses.down(at, info, key, { tile: !front })
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at: ${Number(at) || 0}${front ? '' : ', quiet: true'} } }))`, front, true)
+      .then((r) => { if (r === null) cuPresses.unheard('its page isn\'t up yet') }, (e) => cuPresses.unheard(e.message))
+  },
+  pilotUp: (at, { tap = false, gone = false } = {}) => {
+    cuPresses.up(at, { tap, gone })
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''} } }))`, false).catch(() => {})
+    if (tap) { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) }
+  },
   listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
+})
+// What the box made of a press of the key (src/components/ScreenPilot.jsx): written in the log with
+// it, and the box brought forward when it needs you. From the main window's own page only.
+ipc.handle('bridge:cu-key', (e, r) => {
+  if (!fromApp(e) || !win || win.isDestroyed() || e.sender !== win.webContents || !r || typeof r !== 'object') return null
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null)
+  return cuPresses.said({ phase: str(r.phase, 20), n: Number.isFinite(r.n) ? r.n : undefined, what: str(r.what, 40), id: str(r.id, 40), mode: str(r.mode, 20), model: str(r.model, 120), code: str(r.code, 40), error: str(r.error, 300), kept: r.kept === true })
 })
 
 // From the menu, so it works when the window can't: an update the page trips over leaves no way to

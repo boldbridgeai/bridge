@@ -339,6 +339,7 @@ export const wordsChanged = () => { wordsAt = 0 }
 let seq = 0
 let rec = null // { pcm, id }
 let pressAt = 0
+let ending = false // let go for good before the mic was on (releaseEnd): it ends as soon as it is
 let voiceOk = 0 // when /voice last said voice notes are ready
 let lastAudio = null // { blob, target }, to try again
 
@@ -371,6 +372,7 @@ export async function press(target, at = Date.now()) {
   }
   const id = ++seq
   pressAt = at
+  ending = false
   set({ phase: 'opening', mode: 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null })
   words()
   // The models it needs, loaded while you talk rather than after (warmModels).
@@ -394,11 +396,13 @@ export async function press(target, at = Date.now()) {
     const pcm = await startPcm(stream, { onLevel: (level) => { if (seq === id) set({ level, levels: [...st.levels.slice(1 - LEVELS), level] }) }, onPcm: live?.push, every: live ? LIVE_MS : 0 })
     if (seq !== id) { pcm.cancel(); live?.end(); return }
     rec = { pcm, id, live }
+    // (Let go for good meanwhile: what was heard is the end of it.)
+    if (ending) { ending = false; set({ phase: 'listening' }); finish(); return }
     // Listening once the sound comes, not before: till then nothing is recorded, so a let go meanwhile
     // is one before the mic was on (release), and its time starts then. One that never comes is
     // listened to all the same after a while, and says it was too short.
     await Promise.race([pcm.sounding, new Promise((r) => setTimeout(r, SOUND_MS))])
-    if (seq !== id) return
+    if (seq !== id || rec?.id !== id) return
     set({ phase: 'listening', since: Date.now() })
     navigator.vibrate?.(15)
   } catch (e) {
@@ -421,9 +425,23 @@ export function release(at = Date.now()) {
   else finish()
 }
 
+// The Computer Use Key let go after a hold (the desktop app tells a hold from a tap, ScreenPilot.jsx):
+// the end of it, whatever was heard, never hands-free listening on, which nobody would see from
+// another app. Let go before the mic was on: it ends as soon as it is.
+export function releaseEnd(at = Date.now()) {
+  const h = hosted()
+  if (h) { h.release(at); return }
+  if (st.mode !== 'hold') return
+  if (st.phase === 'listening') { finish(); return }
+  if (st.phase !== 'opening') return
+  if (rec) { set({ phase: 'listening' }); finish(); return }
+  ending = true
+}
+
 export function cancel() {
   const h = hosted()
   if (h) { h.cancel(); return }
+  ending = false
   seq++
   rec?.pcm.cancel()
   rec?.live?.end()

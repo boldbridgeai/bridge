@@ -19,6 +19,14 @@ import './remote.css'
 const COLORS = { red: '#e5484d', orange: '#f76b15', yellow: '#e2a336', green: '#30a46c', blue: '#3e63dd', purple: '#8e4ec6', pink: '#d6409f', white: '#ffffff', black: '#1c2024', gray: '#8b8d98' }
 const colorOf = (c) => COLORS[c] || (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : COLORS.red)
 
+// The Computer Use Key's own tile (desktop/remote.js keyTile), before any task has the screen: its
+// state, and Bridge AI's note when nothing came of it.
+const KEY_WORDS = { listening: () => t('Listening…'), connecting: () => t('Getting your words…'), stopped: () => t('Not started') }
+const KEY_NOTES = {
+  nothing: () => t('Nothing was heard. Hold the key and say what to do, then let go.'),
+  window: () => t('Bridge AI\'s window isn\'t ready yet. Try again in a moment.'),
+}
+
 function useTick(on) {
   const [, set] = useState(0)
   useEffect(() => { if (!on) return undefined; const tm = setInterval(() => set((n) => n + 1), 200); return () => clearInterval(tm) }, [on])
@@ -67,8 +75,9 @@ export default function Companion() {
         // (No pointer yet, or on another display: the tile at the top of the one it works on.)
         const onIt = a.display && here({ x: a.display.x + a.display.width / 2, y: a.display.y + 10 })
         let tile = p ? { x: p.x > d.width - 400 ? p.x - 380 : p.x + 14, y: p.y > d.height - 140 ? p.y - 120 : p.y + 18 } : !a.at && onIt ? { x: d.width / 2 - 90, y: 96 } : null
-        // (Never over the app's windows or the badge: none at all there.)
-        if (tile && meets({ x: tile.x, y: tile.y, w: 380, h: a.caption || a.note ? 110 : 32 }, avoid)) tile = null
+        // (Never over the app's windows or the badge: none at all there. The Computer Use Key's own,
+        // small and gone in a moment, shows wherever the pointer is: the app's windows may only be behind.)
+        if (tile && !a.key && meets({ x: tile.x, y: tile.y, w: 380, h: a.caption || a.note ? 110 : 32 }, avoid)) tile = null
         const cd = a.countdown
         const cdAt0 = cd ? here(cd.at) : null
         const cdAt = cdAt0 && !meets({ x: cdAt0.x - 400, y: cdAt0.y - 30, w: 800, h: 80 }, avoid) ? cdAt0 : null
@@ -86,7 +95,14 @@ export default function Companion() {
                 </div>
               </div>
             )}
-            {tile && (
+            {tile && a.key && (
+              <div className={`cp-tile cp-key s-${a.state || 'listening'}`} style={{ left: tile.x, top: tile.y }} data-key-state={a.state}>
+                <span className="cp-glyph"><Icon name={a.state === 'listening' ? 'mic' : 'wand'} size={14} /></span>
+                <span className="cp-pill"><i className="cp-dot" />{KEY_WORDS[a.state]?.() || KEY_WORDS.connecting()}<span className="cp-who">{t('Computer Use')}</span></span>
+                {KEY_NOTES[a.keyNote] && <p className="cp-note"><Icon name="info" size={12} /><span>{KEY_NOTES[a.keyNote]()}</span></p>}
+              </div>
+            )}
+            {tile && !a.key && (
               <div className={`cp-tile s-${a.state || 'working'}`} style={{ left: tile.x, top: tile.y }}>
                 <span className="cp-glyph"><Icon name={a.state === 'done' ? 'check' : 'wand'} size={14} /></span>
                 <span className="cp-pill"><i className="cp-dot" />{a.paused === 'secure' ? agentSay.secureWord() : agentSay.stateWord(a.state)}<span className="cp-who">{a.name}</span></span>
