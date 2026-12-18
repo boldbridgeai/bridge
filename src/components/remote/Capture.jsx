@@ -145,7 +145,7 @@ export default function Capture() {
     // A screen not taken, after a second try: why (in plain words, what the system said as detail),
     // and which screens there are now.
     const failed = (id, { error, r }) => {
-      send({ t: 'error', session: id, ...(r.permission && r.permission !== 'ok' ? { why: 'macOS hasn\'t allowed Bridge AI Screen to record the screen here yet. Allow it at this computer in System Settings › Privacy & Security › Screen & System Audio Recording.' } : { code: 'capture', why: 'Bridge AI couldn\'t start showing this screen.', detail: String(error?.message || error || '').slice(0, 200) }) })
+      send({ t: 'error', session: id, ...(r.permission && r.permission !== 'ok' ? { why: 'macOS hasn\'t allowed Bridge AI to record the screen here yet. Allow it at this computer in System Settings › Privacy & Security › Screen & System Audio Recording.' } : { code: 'capture', why: 'Bridge AI couldn\'t start showing this screen.', detail: String(error?.message || error || '').slice(0, 200) }) })
       send({ t: 'sources', sources: r.sources || [], permission: r.permission || null, p2p: typeof RTCPeerConnection === 'function' })
     }
     const stop = (id) => {

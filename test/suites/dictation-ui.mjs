@@ -438,7 +438,7 @@ try {
     // The Permissions panel at dictation's rows (PermissionsPanel.jsx), Accessibility asked at once.
     const sheet = d.p.locator('.perm-sheet')
     const ax = sheet.locator('.perm-row[data-pane="accessibility"]')
-    ok(!!(await until(() => ax.isVisible(), 5000, 100)) && /Set Up Dictation/.test(await sheet.innerText()) && !!(await until(async () => /turn on Bridge AI Screen/.test(await ax.innerText()), 3000, 100)), 'the Permissions panel at dictation\'s rows: Accessibility, and what to do while macOS asks (turn on Bridge AI Screen)', await sheet.innerText().catch(() => ''))
+    ok(!!(await until(() => ax.isVisible(), 5000, 100)) && /Set Up Dictation/.test(await sheet.innerText()) && !!(await until(async () => /turn on Bridge AI\b/.test(await ax.innerText()) && !/Bridge AI Screen/.test(await ax.innerText()), 3000, 100)), 'the Permissions panel at dictation\'s rows: Accessibility, and what to do while macOS asks (turn on Bridge AI)', await sheet.innerText().catch(() => ''))
     await shot(d.p, `${tag}settings-paste-access`)
     await ax.locator('button', { hasText: 'Open System Settings' }).click({ timeout: 5000 }).catch(() => {})
     ok(!!(await until(() => d.p.evaluate(() => window.__asked === 2), 3000, 100)), 'its button asks again (System Settings, for when macOS\'s question was closed)')

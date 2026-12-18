@@ -182,7 +182,7 @@ async function helperMain(film, k) {
   const s = all.find((x) => x.primary) || all[0]
   if (!s) {
     const off = r?.permission && r.permission !== 'ok'
-    throw new DOMException(off ? "macOS isn't letting Bridge AI Screen see the screen (system)" : r?.problem || 'No screen to watch', off ? 'NotAllowedError' : 'NotFoundError')
+    throw new DOMException(off ? "macOS isn't letting Bridge AI see the screen (system)" : r?.problem || 'No screen to watch', off ? 'NotAllowedError' : 'NotFoundError')
   }
   const a = pickAsked(k)
   return helperStream(s.id, { w: film ? a.width.max : 1920, h: film ? a.height.max : 1200, fps: film ? a.frameRate.max : 2 })
@@ -191,11 +191,11 @@ function whyFrom(e, said, how = null) {
   const app = window.bridgeApp
   const mac = app?.platform === 'darwin'
   switch (said?.why) {
-    case 'off': return screenErr(t('Screen Recording is off for Bridge AI Screen. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
-    case 'restricted': return screenErr(t("A profile on this Mac turns off Screen Recording for Bridge AI Screen, so it can't watch a screen here."))
+    case 'off': return screenErr(t('Screen Recording is off for Bridge AI. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
+    case 'restricted': return screenErr(t("A profile on this Mac turns off Screen Recording for Bridge AI, so it can't watch a screen here."))
     case 'reopen': return screenErr(t('Screen Recording is on for Bridge AI, and macOS applies it once Bridge AI restarts.'), 'restart')
     case 'none':
-      if (mac) return screenErr(t("macOS lists no screen for Bridge AI Screen to watch, though Screen Recording is on for it. macOS can keep an answer that shows as on and doesn't take."), 'reset')
+      if (mac) return screenErr(t("macOS lists no screen for Bridge AI to watch, though Screen Recording is on for it. macOS can keep an answer that shows as on and doesn't take."), 'reset')
       // Linux asks which screen in a dialog of its own (Wayland): closed, there's none.
       return screenErr(app.platform === 'linux' ? t("No screen to watch: none was picked in the system's dialog, or none was found. Click Watch a screen to try again.") : t('Bridge AI found no screen to watch on this computer.'))
     case 'error': return screenErr(t("Couldn't list this computer's screens: {why}", { why: said.problem || e.message }))
@@ -208,7 +208,7 @@ function whyFrom(e, said, how = null) {
   }
   // The system isn't letting the browser (or the app) see the screen (macOS's picker says so too).
   if (e?.name === 'NotAllowedError' && /system/i.test(e.message)) {
-    if (mac) return screenErr(t('Screen Recording is off for Bridge AI Screen. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
+    if (mac) return screenErr(t('Screen Recording is off for Bridge AI. Turn it on under System Settings › Privacy & Security › Screen & System Audio Recording, then watch a screen again.'), 'screen')
     return screenErr(app ? t("This computer isn't letting Bridge AI see the screen.") : t("macOS isn't letting this browser see the screen. Turn on your browser under System Settings › Privacy & Security › Screen & System Audio Recording, in Screen Recording, then try again."))
   }
   // The capture didn't start in time: with macOS's picker in the desktop app, nothing picked in it
@@ -1112,7 +1112,7 @@ function ScreenFix({ fix, recording }) {
   // ask again where it can, else what to do in System Settings.
   const stage = a.sure || a.said ? a.stage : fix === 'reset' ? (a.canReset ? 'restarted' : 'off') : 'opened'
   const s = allowSteps('screen', { ...a, stage }, { link: true })
-  const say = a.sure || a.said || a.err ? s.say : fix === 'reset' && !a.canReset ? <span className="ac-say"> {t('In System Settings, remove Bridge AI Screen from {list} with −, then turn it on again.', { list: t('Screen Recording') })}</span> : null
+  const say = a.sure || a.said || a.err ? s.say : fix === 'reset' && !a.canReset ? <span className="ac-say"> {t('In System Settings, remove Bridge AI from {list} with −, then turn it on again.', { list: t('Screen Recording') })}</span> : null
   return <>{say} {s.acts}</>
 }
 

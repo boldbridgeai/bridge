@@ -70,12 +70,12 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
   async function can() {
     if (!MAC) return { can: false, code: 'platform', why: platform === 'win32' ? 'Capturing the screen is on a Mac for now, not Windows.' : 'Capturing the screen is on a Mac for now, not Linux.', fix: 'Open a picture to mark it up and frame it, or use the system\'s own screenshot and open that.' }
     const st = helper?.state?.() || null
-    if (!helper || (st?.error && !st.ready && /missing|not-own|parent|changed|not-in-app|second|unsigned/.test(st.error))) return { can: false, code: 'helper', why: st?.why || 'Bridge AI Screen, which takes the screen for Bridge AI, isn\'t in this copy of Bridge AI.', fix: 'Install Bridge AI again from boldbridge.ai.' }
+    if (!helper || (st?.error && !st.ready && /missing|not-own|parent|changed|not-in-app|second|unsigned/.test(st.error))) return { can: false, code: 'helper', why: st?.why || 'Bridge AI\'s screen tools aren\'t in this copy of Bridge AI.', fix: 'Install Bridge AI again from boldbridge.ai.' }
     const a = await helper.allowed(['screen']).catch(() => null)
     const control = !!(await helper.allowed(['accessibility', 'post']).catch(() => null))?.any
     return { can: true, screen: a?.any ? 'ok' : asked ? 'off' : 'ask', control }
   }
-  const noScreen = () => ({ error: 'screen', why: 'macOS hasn\'t allowed Bridge AI Screen to record the screen.', fix: 'Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then capture again.' })
+  const noScreen = () => ({ error: 'screen', why: 'macOS hasn\'t allowed Bridge AI to record the screen.', fix: 'Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then capture again.' })
   // Screen Recording, asked for the first time someone captures in this run: true once allowed.
   async function screenOk() {
     const a = await helper.allowed(['screen']).catch(() => null)

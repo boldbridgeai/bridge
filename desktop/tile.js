@@ -1,10 +1,7 @@
 // The floating Allow access tile beside System Settings on a Mac (desktop/main.js showTile).
-// For Bridge AI Screen (Screen Recording, Accessibility, Input Monitoring) the drag is the main way,
-// open from the start: System Settings doesn't always list a helper app the app started, and dragging
-// the checked one from here (main.js offers it only once its signature is the app's) never asks you
-// to type or paste a path. Bridge AI (System Audio Recording) is in the list after macOS's prompt, so
-// drag-and-drop is a collapsed "Not in the list?" fallback there; Full Disk Access, which macOS has
-// no prompt for, has it open too. The draggable chip sits outside any -webkit-app-region: drag area
+// Everything is Bridge AI's own (Screen Recording, Accessibility and Input Monitoring too): it's in
+// the list after macOS's question, so drag-and-drop is a collapsed "Not in the list?" fallback for
+// those; Full Disk Access, which macOS has no question for, has it open. The draggable chip sits outside any -webkit-app-region: drag area
 // with no transform animation, alongside a Show in Finder fallback for bundles inside Bridge AI.app.
 const WIDTH = 440
 const MIN_H = 80
@@ -18,10 +15,10 @@ function steps(appName = 'Bridge AI') {
     microphone: { text: `Turn on ${appName} in the list above` },
     automation: { text: `Under ${appName}, turn on Finder` },
     notifications: { text: `Turn on Allow notifications for ${appName}` },
-    accessibility: { screen: true, drag: true, text: 'Turn on Bridge AI Screen in the list above, or drag it in' },
+    accessibility: { dragFallback: true, text: `Turn on ${appName} in the list above` },
     audio: { dragFallback: true, text: `Under System Audio Recording Only, turn on ${appName}` },
-    screen: { screen: true, drag: true, text: 'Turn on Bridge AI Screen under Screen & System Audio Recording, or drag it in' },
-    'input-monitoring': { screen: true, drag: true, text: 'Turn on Bridge AI Screen in the list above, or drag it in' },
+    screen: { dragFallback: true, text: `Under Screen & System Audio Recording, turn on ${appName}` },
+    'input-monitoring': { dragFallback: true, text: `Turn on ${appName} in the list above` },
   }
 }
 
