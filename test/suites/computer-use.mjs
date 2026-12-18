@@ -746,6 +746,24 @@ try {
     await keyUp(p, t1 + 90, { tap: true })
     await p.waitForTimeout(2500)
     ok(starts.length === n + 1, 'the key pressed again in that moment: never started', starts.slice(n + 1))
+    await closeBox(p)
+    // A task too long to show whole by the pointer first (over 150 characters): never started by itself
+    // in Drive; the box comes forward with all of it, and Start starts it (#551's re-check, R1).
+    const long = 'open the notes app and make a new note called weekly plan then type monday review the board tuesday write the release notes wednesday ship the build and thursday call the team'
+    said.push(long)
+    t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    const longLine = p.locator('.sp-dropped[data-dropped="long"]')
+    ok(!!(await until(() => longLine.isVisible().catch(() => false), 10000, 150)) && /A long task in Drive doesn't start by itself: check all of it, then press Start\./.test(await longLine.innerText()), 'a long task in Drive: said, and it waits for Start', await p.locator('.sp-panel').innerText().catch(() => ''))
+    const boxWords = await p.locator('.sp-input').inputValue()
+    ok(boxWords.length > 150 && /thursday call the team\.?$/i.test(boxWords), 'with all of its words in the box', boxWords)
+    await p.waitForTimeout(3000)
+    const toldLong = await toldKey(p)
+    ok(starts.length === n + 1 && toldLong.some((x) => x.phase === 'dropped' && x.code === 'long') && !toldLong.slice(-3).some((x) => x.phase === 'preview'), 'never started by itself, no preview of part of it; the app told (the box forward)', { starts: starts.slice(n + 1), told: toldLong.slice(-3) })
+    await p.locator('.sp-run').click()
+    ok(!!(await until(() => starts.length === n + 2, 8000, 150)) && starts[n + 1].prompt === boxWords && starts[n + 1].mode === 'drive', 'Start: all of it, as shown', starts[n + 1])
     await p.evaluate(() => localStorage.removeItem('cc-pilot-mode'))
     ok(!real(errors).length, 'no page errors', errors)
     await ctx.close()
@@ -953,6 +971,9 @@ try {
     k.said({ phase: 'heard', n: 21 })
     k.said({ phase: 'preview', mode: 'drive', words: 'delete the old files' })
     ok(tiles.at(-1)?.state === 'starting' && tiles.at(-1)?.words === 'delete the old files' && tiles.at(-1)?.key === '⌥⇧Space', 'Drive: the words by the pointer, and the key to tap to cancel', tiles.at(-1))
+    // (Words cut on the tile: with …, never as if whole.)
+    k.said({ phase: 'preview', mode: 'drive', words: 'x'.repeat(200) })
+    ok(tiles.at(-1)?.words?.length === 160 && tiles.at(-1).words.endsWith('…'), 'words cut on the tile: shown with …', tiles.at(-1)?.words)
     k.down(24800, null, K)
     ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #9: held 2.0 s, in Mail; heard 21 characters; cancelled before it started: the key was pressed again.', 'pressed again in that moment: cancelled, written', log.at(-1))
     k.up(24900, { tap: true })
@@ -963,6 +984,11 @@ try {
     k.said({ phase: 'heard', n: 10 })
     k.said({ phase: 'dropped', code: 'edited' })
     ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #11: held 2.0 s; heard 10 characters; not started: changed in the box, so it waits for Start.' && tiles.at(-1) === null, 'changed in the box before it started: its own line says so, the tile gone', log.at(-1))
+    // Drive, too long to show whole first: the box forward with all of it, written (R1).
+    const shownBefore = shown
+    k.down(34000, null, K); k.up(36000, {})
+    const rl = k.said({ phase: 'dropped', code: 'long', n: 180 })
+    ok(rl.show && shown === shownBefore + 1 && log.at(-1) === 'Computer Use Key ⌥⇧Space #12: held 2.0 s; heard 180 characters; not started: in Drive, a task this long waits for Start in the box, all of it shown.', 'a long task in Drive: the box forward, and written', log.at(-1))
     ok(log.every((l) => !/notes|open the|old files/i.test(l)), 'never the words', log)
 
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
@@ -1000,6 +1026,13 @@ try {
           const calls = await kit.api('/calls').catch(() => ({}))
           ok(!!clash && calls?.mac?.pilotKey === null, 'your dictation key the same: said, and the app isn\'t told to take it', calls?.mac)
           ok(Array.isArray(calls?.mac?.pilotAvoid) && calls.mac.pilotAvoid.includes('Alt+Shift+Space'), 'and the app is told your dictation key, never to move the Computer Use Key onto it', calls?.mac?.pilotAvoid)
+          // Spelled another way (as a hand-edited config might): the same key, said and avoided (#551's re-check, R2).
+          await kit.app('/settings', { dictation: { key: 'Shift+Option+space' } }, 'PATCH')
+          const calls2 = await kit.api('/calls').catch(() => ({}))
+          ok(calls2?.mac?.pilotKey === null && calls2.mac.pilotAvoid?.includes('Alt+Shift+Space'), 'your dictation key spelled Shift+Option+space: still the same key as ⌥⇧Space, said and avoided', calls2?.mac)
+          await kit.app('/settings', { dictation: { key: 'Ctrl+Option+Cmd+Space' } }, 'PATCH')
+          const calls3 = await kit.api('/calls').catch(() => ({}))
+          ok(calls3?.mac?.pilotAvoid?.includes('Control+Alt+Command+Space'), 'and Ctrl+Option+Cmd+Space as ⌃⌥⌘Space, which the app then never moves to', calls3?.mac?.pilotAvoid)
           await kit.app('/settings', { dictation: { key: null } }, 'PATCH')
         }
         ok(!real(errors).length, `${mode}: no page errors`, errors)

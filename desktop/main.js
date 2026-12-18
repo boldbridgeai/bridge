@@ -1866,7 +1866,7 @@ const macMode = macModeDesk.create({
 ipc.handle('bridge:cu-key', (e, r) => {
   if (!fromApp(e) || !win || win.isDestroyed() || e.sender !== win.webContents || !r || typeof r !== 'object') return null
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null)
-  return cuPresses.said({ phase: str(r.phase, 20), n: Number.isFinite(r.n) ? r.n : undefined, what: str(r.what, 40), id: str(r.id, 40), mode: str(r.mode, 20), model: str(r.model, 120), code: str(r.code, 40), error: str(r.error, 300), kept: r.kept === true, words: str(r.words, 200) })
+  return cuPresses.said({ phase: str(r.phase, 20), n: Number.isFinite(r.n) ? r.n : undefined, what: str(r.what, 40), id: str(r.id, 40), mode: str(r.mode, 20), model: str(r.model, 120), code: str(r.code, 40), error: str(r.error, 300), kept: r.kept === true, words: typeof r.words === 'string' ? (r.words.length > 200 ? `${r.words.slice(0, 199)}…` : r.words) : null })
 })
 
 // From the menu, so it works when the window can't: an update the page trips over leaves no way to

@@ -52,6 +52,9 @@ const SPEAK_KEY = 'cc-pilot-speak'
 // show by the pointer this long before it starts.
 const KEPT_MS = 600_000
 const PREVIEW_MS = 1500
+// ...and in Drive, one longer than this (more than the tile shows whole) never starts by itself: the box
+// comes forward with all of it, and Start starts it.
+const PREVIEW_MAX = 150
 // The mode last picked here (the key's task starts in it; Safe until one is picked: Dry-run only plans).
 const MODE_KEY = 'cc-pilot-mode'
 const keptMode = () => { try { const m = localStorage.getItem(MODE_KEY); return MODES[m] ? m : null } catch { return null } }
@@ -139,7 +142,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [justReady, setJustReady] = useState(false)
   const listedOnce = useRef(false) // the list showed in this box: its last tick says Ready
   const keyTask = useRef(null) // a task said with the key, not started yet: { text, waited, until, previewed }
-  const [keyDropped, setKeyDropped] = useState(null) // ...one dropped, said: 'edited' (changed in the box) or 'expired' (waited ten minutes)
+  const [keyDropped, setKeyDropped] = useState(null) // ...one dropped, said: 'edited' (changed in the box), 'expired' (waited ten minutes) or 'long' (Drive, too long to show whole first)
   const [keyWait, setKeyWait] = useState(null) // ...what it waits on first, said in one line: { id, why, fix, off }
   const fromKey = useRef(null) // the task the key started, while it works: an Approve it waits for brings the box forward
   const keyed = useRef(null) // the key's dictation, going now: 'task' or 'steer'
@@ -424,7 +427,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (aside) return
     const m = mode === 'dry-run' && !keptMode() ? 'safe' : mode
     if (m === 'drive') {
-      if (!k.previewed) { k.previewed = Date.now(); tell({ phase: 'preview', mode: m, words: k.text.slice(0, 200) }); setTimeout(() => tick((x) => x + 1), PREVIEW_MS + 30); return }
+      if (k.text.length > PREVIEW_MAX) { dropKept('long'); return }
+      if (!k.previewed) { k.previewed = Date.now(); tell({ phase: 'preview', mode: m, words: k.text }); setTimeout(() => tick((x) => x + 1), PREVIEW_MS + 30); return }
       if (Date.now() - k.previewed < PREVIEW_MS) return
     }
     start(null, k.text, { key: true, waited: k.waited })
@@ -455,7 +459,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   }
   const droppedLine = keyDropped && !keyWait && !active ? (
     <p className="sp-kept sp-dropped" role="status" data-dropped={keyDropped}>
-      <Icon name="info" size={13} /> <span>{keyDropped === 'expired' ? t('Your task waited ten minutes, so it wasn\'t started.') : t('Changed, so it won\'t start by itself: press Start when it\'s ready.')}</span>
+      <Icon name="info" size={13} /> <span>{keyDropped === 'expired' ? t('Your task waited ten minutes, so it wasn\'t started.') : keyDropped === 'long' ? t('A long task in Drive doesn\'t start by itself: check all of it, then press Start.') : t('Changed, so it won\'t start by itself: press Start when it\'s ready.')}</span>
       {keyDropped === 'expired' && <button type="button" className="btn small" onClick={sayAgain}>{t('Say It Again')}</button>}
     </p>
   ) : null

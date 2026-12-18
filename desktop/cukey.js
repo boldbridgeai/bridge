@@ -28,6 +28,8 @@ const WAITS = {
   control: 'control from your devices',
 }
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+// (Words shown, cut: with … where they were, never as if whole.)
+const cut = (s, n) => { const x = String(s ?? '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
 const word = (s) => (typeof s === 'string' && /^[\w.:/-]{1,80}$/.test(s) ? s : null)
 
 function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}, show = () => {} } = {}) {
@@ -87,15 +89,17 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
       if (phase === 'confirm') { show(); return { show: true } }
       // (A task kept earlier dropped: changed in the box, or waited too long. Its own line.)
       if (phase === 'dropped') {
-        const why = r.code === 'edited' ? 'changed in the box, so it waits for Start' : r.code === 'expired' ? 'it waited ten minutes' : r.code === 'cancelled' ? 'the key was pressed again' : word(r.code) || 'dropped'
+        const why = r.code === 'edited' ? 'changed in the box, so it waits for Start' : r.code === 'expired' ? 'it waited ten minutes' : r.code === 'cancelled' ? 'the key was pressed again' : r.code === 'long' ? 'in Drive, a task this long waits for Start in the box, all of it shown' : word(r.code) || 'dropped'
+        // (Too long to show whole on the tile first: the box, with all of it.)
+        if (r.code === 'long') show()
         // (This press's own, changed in the box before it started: its line says so. Else its own line.)
-        if (p && r.code !== 'cancelled') { setTile(null); write(p, `not started: ${why}`); return { show: false } }
+        if (p && r.code !== 'cancelled') { setTile(null); write(p, `not started: ${why}`); return { show: r.code === 'long' } }
         try { log(`Computer Use Key: the task kept earlier wasn't started (${why}).`) } catch { /* not this time */ }
         return { show: false }
       }
       // Drive: the words on the tile a moment before they start (never in the log).
       if (phase === 'preview') {
-        if (p) { p.preview = true; if (p.drawn) setTile({ state: 'starting', words: clip(r.words, 160), key: mark(p.key) }); later(p) }
+        if (p) { p.preview = true; if (p.drawn) setTile({ state: 'starting', words: cut(r.words, 160), key: mark(p.key) }); later(p) }
         return { show: false }
       }
       if (phase === 'started' && r.kept && !p) {

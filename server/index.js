@@ -42,6 +42,7 @@ import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
 import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
+import { parseKey, keyString } from '../shared/dictation/keys.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
@@ -4935,14 +4936,16 @@ const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command
 // Stop key ⌃⌥⌘.). One that's your dictation key or Ask From Any App's too isn't taken (pilotClash):
 // Settings says so, to pick another.
 const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
-const keyParts = (k) => String(k || '').split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
+// (A key however it's spelled, Ctrl+Option+Cmd+Space as Control+Alt+Command+Space: as a Mac reads it.)
+const macKeyName = (k) => keyString(parseKey(String(k || ''), 'darwin'), 'darwin') || String(k || '')
+const keyParts = (k) => macKeyName(k).split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
 const pilotPicked = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
 // Your dictation key and Ask From Any App's, as set: never the Computer Use Key's, picked or moved to
 // (desktop/macmode.js skips them when it moves on from one it can't have: pilotAvoid in /api/calls).
 const pilotAvoid = () => [
   ...(cfg.dictation?.on !== false ? [cfg.dictation?.key || 'Alt+Space'] : []),
   ...(cfg.trials?.['ask-anywhere'] === true ? [cfg.ask?.shortcut || 'Command+Shift+J', cfg.ask?.key] : []),
-].filter((x) => typeof x === 'string' && x)
+].filter((x) => typeof x === 'string' && x).map(macKeyName)
 function pilotClash() {
   const k = keyParts(pilotPicked())
   if (!k) return null

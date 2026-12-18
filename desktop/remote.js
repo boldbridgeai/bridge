@@ -595,7 +595,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       let at = null
       let display = null
       try { at = screen.getCursorScreenPoint(); display = screen.getDisplayNearestPoint(at).bounds } catch { /* no pointer: the top of the screen */ }
-      keyEntry = { id: 'cu-key', key: true, name: 'Computer Use', state: typeof o.state === 'string' ? o.state : 'listening', keyNote: typeof o.note === 'string' ? o.note : null, words: typeof o.words === 'string' ? o.words.slice(0, 160) : null, keyMark: typeof o.key === 'string' ? o.key.slice(0, 20) : null, note: null, caption: null, at, display, ink: [], countdown: null, before: keyEntry?.before || serverList.map((x) => x.id) }
+      keyEntry = { id: 'cu-key', key: true, name: 'Computer Use', state: typeof o.state === 'string' ? o.state : 'listening', keyNote: typeof o.note === 'string' ? o.note : null, words: typeof o.words === 'string' ? (o.words.length > 160 ? `${o.words.slice(0, 159)}…` : o.words) : null, keyMark: typeof o.key === 'string' ? o.key.slice(0, 20) : null, note: null, caption: null, at, display, ink: [], countdown: null, before: keyEntry?.before || serverList.map((x) => x.id) }
       warmUntil = Date.now() + 120_000
       clearTimeout(warmTimer)
       warmTimer = setTimeout(() => companion(serverList), 121_000)
