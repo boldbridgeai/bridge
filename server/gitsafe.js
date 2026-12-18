@@ -42,6 +42,8 @@
 //     sparse checkout, Git LFS as git-lfs sets itself up) pointed at the repository's objects and
 //     index. git never reads the repository's own settings for these, so nothing written there, even
 //     while it runs, counts.
+//   On a Mac each of those git runs (not yours) is in a sandbox of its own, made from the paths
+//     checked for that run: see "The sandbox every git runs in here" below.
 //   guardEnv(dir): the same for a program that runs git there itself (gh), for as long as it runs,
 //     with an empty folder for the repository's files (gh's command line can't be told about
 //     submodules).
@@ -49,8 +51,9 @@
 //     terminal: the repository's hooks and filters run (your pre-commit checks, git-crypt's
 //     encryption), only the file-system monitor is off.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { gitReady, gitNothing, NO_GIT } from './gitready.js'
 import { dataFile, ensureDir, IS_MAC, IS_WIN } from './paths.js'
 
@@ -83,7 +86,8 @@ const AWAY = /^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_D
 export function ENV({ net = false } = {}) {
   const env = {}
   for (const [k, v] of Object.entries(process.env)) if (v != null && !AWAY.test(k)) env[k] = v
-  return { ...env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GIT_NO_LAZY_FETCH: '1', ...(net ? {} : { GIT_ALLOW_PROTOCOL: '' }) }
+  // (GIT_GRAFT_FILE: a path that can't be a file, so git reads no grafts, never .git/info/grafts.)
+  return { ...env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GIT_NO_LAZY_FETCH: '1', GIT_GRAFT_FILE: '/dev/null/no-grafts', ...(net ? {} : { GIT_ALLOW_PROTOCOL: '' }) }
 }
 // More environment a caller gives (git-lfs's): never any of what's kept away above, nor a git setting.
 const more = (e) => Object.fromEntries(Object.entries(e || {}).filter(([k]) => !AWAY.test(k) && !/^GIT_(CONFIG|EXEC_PATH|SSH|ASKPASS|TERMINAL_PROMPT|NO_LAZY_FETCH|PROXY)/.test(k)))
@@ -92,11 +96,463 @@ const more = (e) => Object.fromEntries(Object.entries(e || {}).filter(([k]) => !
 const asEnv = (pairs) => Object.fromEntries([['GIT_CONFIG_COUNT', String(pairs.length)], ...pairs.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])])
 const fromFlags = (flags) => flags.filter((x, i) => flags[i - 1] === '-c').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)])
 
-const run = (args, { env, timeout = 60000, input = '', bytes = false } = {}) => new Promise((resolve) => {
-  const p = execFile('git', args, { env, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(bytes ? { encoding: 'buffer' } : {}) }, (err, stdout, stderr) => resolve({ ok: !err, out: bytes ? Buffer.from(stdout || '') : String(stdout || ''), err: String(stderr || err?.message || '').trim(), timedOut: !!err?.killed }))
-  p.stdin?.on('error', () => {}) // gone before its input is written: its own answer says so
-  p.stdin?.end(input)
-})
+// git, run. jail: the sandbox it runs in on a Mac ({ read, write, net }: see below), or 'none' for
+// your own commit and push (as in your terminal) and git asked about your own settings alone.
+const run = async (args, { env, timeout = 60000, input = '', bytes = false, jail } = {}) => {
+  let file = 'git'
+  let argv = args
+  let cwd
+  const refused = (why) => ({ ok: false, out: bytes ? Buffer.alloc(0) : '', err: why, refused: 'sandbox' })
+  if (IS_MAC && jail !== 'none') {
+    if (!jail) return refused(`${NO_SANDBOX}: none was made for this run`)
+    if (!fs.existsSync(SANDBOX)) return refused(NO_SANDBOX)
+    try { argv = ['-p', await profileOf(jail, env), gitPrograms(env.PATH).bin, ...args] } catch (e) { return refused(e.message) }
+    file = SANDBOX
+    cwd = jail.cwd || here() // (started in a folder of Bridge AI's own it may read: -C says where git works)
+    if (jail.tmp) env = { ...env, TMPDIR: jail.tmp }
+    const dirs = jail.net ? (await yourFiles(env).catch(() => null))?.net.pathDirs || [] : []
+    if (dirs.length) env = { ...env, PATH: [...String(env.PATH || '').split(path.delimiter), ...dirs].filter(Boolean).join(path.delimiter) }
+  }
+  return new Promise((resolve) => {
+    const p = execFile(file, argv, { env, cwd, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(bytes ? { encoding: 'buffer' } : {}) }, (err, stdout, stderr) => {
+      // (git's own words; else what happened, in a line: never the command line, which has the
+      // sandbox's whole profile in it.)
+      const said = String(stderr || '').trim() || (!err ? '' : err.killed ? `git took longer than ${Math.round(timeout / 1000)} s, so Bridge AI stopped it` : `git stopped without saying why (${err.code ?? err.signal ?? 'no exit code'})`)
+      if (file === SANDBOX && err && /^sandbox-exec: /m.test(said)) return resolve(refused(`${NO_SANDBOX}: ${said.split('\n')[0]}`))
+      resolve({ ok: !err, out: bytes ? Buffer.from(stdout || '') : String(stdout || ''), err: said, timedOut: !!err?.killed })
+    })
+    p.stdin?.on('error', () => {}) // gone before its input is written: its own answer says so
+    p.stdin?.end(input)
+  })
+}
+
+// ---------- The sandbox every git runs in here (macOS) ----------
+// Every git Bridge AI runs by itself in a repository runs under a sandbox profile of its own
+// (sandbox-exec), made for that one run from paths Bridge AI picked and checked itself, as their
+// realpaths. It may write only in the repository's own folders as checked (its git folder, its
+// common folder, its files for what changes them), a new worktree's folder and Bridge AI's own
+// folder for that run (its temporary folder too); read your own folders (your home, /Users,
+// /Volumes, the temporary folders, Homebrew's data) only there and in your own git settings files
+// (and, for a fetch or push, your ssh, credential and gh files; for a signed commit, your signing
+// program's); and start only git itself, its own programs, git-lfs and the shell (/bin) (and, for a
+// fetch or push, ssh and the programs your settings name for it; for a signed commit, the signing
+// program). Only a fetch or push (or a checkout that downloads Git LFS files) has the network, and
+// then only ssh's and your settings' agents among the sockets on this computer; a signed commit
+// has those sockets but no network; any other run has neither, nor the system's services but
+// the few git uses. None may signal another program, send Apple events or open an app. The kernel
+// checks the path each file comes to, so a .git, refs, objects or worktrees folder swapped for a
+// link to another repository after Bridge AI's checks takes git nowhere: it fails instead. With no
+// sandbox-exec, or a profile it won't take, git isn't run here at all. Before the repository is
+// checked (git finding it), git may write nothing and read only the folder and the repository
+// Bridge AI finds for it itself. Windows and Linux have no sandbox: there the checks are all there
+// is.
+const SANDBOX = '/usr/bin/sandbox-exec'
+const NO_SANDBOX = 'Bridge AI runs git here only in a sandbox of its own (macOS sandbox-exec), which it couldn\'t start'
+// A path in a profile: quoted, a quote or backslash in it escaped; a control character refused.
+const sbq = (p) => {
+  const s = String(p)
+  if (!path.isAbsolute(s) || /[\0-\x1f]/.test(s)) throw new Error(`${NO_SANDBOX}: a path it can't name (${JSON.stringify(s).slice(0, 120)})`)
+  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+}
+const anyOf = (paths, kind = 'subpath') => [...new Set(paths.filter(Boolean))].map((p) => `(${kind} ${sbq(p)})`).join(' ')
+const realOrSelf = (p) => realOf(p) || path.resolve(p)
+const there = (p) => !!fs.statSync(p, { throwIfNoEntry: false })
+// Your own folders, where reading is kept to what each run names: your home, other people's, other
+// disks, the shared temporary folders, your own temporary and cache folders, and Homebrew's data
+// (its databases).
+let roots = null
+const ROOTS = () => (roots ||= [...new Set([realOrSelf(os.homedir()), '/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/opt/homebrew/var', '/usr/local/var'].filter(there))])
+const canRun = (p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
+// A program by name or path, as PATH finds it: its path and its realpath, or [].
+const programOf = (name, PATH) => {
+  if (!name) return []
+  const found = name.includes('/') ? (path.isAbsolute(name) && canRun(name) ? name : null) : String(PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, name)).find(canRun)
+  return found ? [found, realOf(found)].filter(Boolean) : []
+}
+const firstWord = (cmd) => /^\s*(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(String(cmd || ''))?.slice(1).find(Boolean) || null
+const tilde = (p, home = os.homedir()) => (p === '~' ? home : p?.startsWith('~/') ? path.join(home, p.slice(2)) : p)
+// A program's place that stays put when Homebrew upgrades it: its formula's folder in Homebrew's
+// Cellar (.../Cellar/git, not .../Cellar/git/2.47.1), else the path itself.
+const stable = (p) => /^(.*\/Cellar\/[^/]+)\/[^/]+(?:\/|$)/.exec(p || '')?.[1] || p
+// git's own programs: the git to run, its own (its exec path), git-lfs, and the shell git starts
+// filters and helpers with, with the system's own commands (/bin, not /usr/bin: curl, python3,
+// osascript and open are there). Apple's /usr/bin/git only finds the developer tools' git (and keeps
+// a cache of its own in your temporary folder), so that git is run itself. Looked at again each
+// minute, and by Homebrew's lasting folders, so an upgrade doesn't leave git unable to start.
+const SHIM = '/usr/bin/git'
+const programs = new Map()
+function gitPrograms(PATH) {
+  const had = programs.get(PATH)
+  if (had && Date.now() - had.at < 60_000) return had
+  const exec = ['/bin']
+  const read = []
+  const found = programOf('git', PATH)
+  let execPath = null
+  try { execPath = realOf(execFileSync(found[0] || 'git', ['--exec-path'], { env: { PATH }, encoding: 'utf8', timeout: 5000 }).trim()) } catch { /* no git there */ }
+  const dev = found[0] === SHIM && execPath && path.basename(execPath) === 'git-core' ? path.resolve(execPath, '..', '..', 'bin', 'git') : null
+  const bin = dev && canRun(dev) ? dev : found[0] || 'git'
+  if (bin === dev) exec.push(dev, realOf(dev))
+  else for (const p of found) { exec.push(stable(p), stable(path.dirname(p))); read.push(stable(path.dirname(p))) }
+  // (Its exec path's programs are links to its own git, often: git-add -> ../../bin/git.)
+  if (execPath) { exec.push(stable(execPath), stable(realOf(path.join(execPath, 'git')))); read.push(stable(path.resolve(execPath, '..', '..'))) }
+  for (const p of programOf('git-lfs', PATH)) exec.push(stable(p))
+  const r = { at: Date.now(), bin, exec: exec.filter(Boolean), read: read.filter(Boolean) }
+  // (Kept for a minute only when git answered: a slow answer is asked for again next time, never
+  // a minute of git without its own programs.)
+  if (execPath) programs.set(PATH, r)
+  return r
+}
+// What a file of yours says, when it's a file of a sensible size (followed through a link: these are
+// yours), else ''.
+const yourText = (p, max = 256 * 1024) => { try { const st = fs.statSync(p); return st.isFile() && st.size <= max ? fs.readFileSync(p, 'utf8') : '' } catch { return '' } }
+// The files in dir a pattern's last part matches (ssh's Include ~/.ssh/config.d/*).
+const globIn = (dir, pattern) => {
+  const re = new RegExp(`^${pattern.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`)
+  try { return fs.readdirSync(dir).filter((n) => re.test(n)).slice(0, 64).map((n) => path.join(dir, n)) } catch { return [] }
+}
+// ssh's settings (yours, and the files they bring in): the files they name (keys, certificates,
+// known hosts) to read, the programs they start (ProxyCommand and Match exec, through your shell) and
+// the agents' sockets (IdentityAgent) and connection sockets' folders (ControlPath) it may use.
+const SSH_FILES = new Set(['identityfile', 'certificatefile', 'userknownhostsfile', 'globalknownhostsfile', 'revokedhostkeys'])
+function sshSettings(files, { home, PATH, SHELL }, net) {
+  const seen = new Set()
+  const todo = [...files]
+  const full = (w) => path.resolve(path.join(home, '.ssh'), tilde(w, home).replace(/%d/g, home))
+  const at = (w) => { const p = full(w); return p.includes('%') ? path.dirname(`${p.slice(0, p.indexOf('%'))}x`) : p }
+  // (A command ssh runs through your shell: its first word as the shell reads it, quotes and all
+  // (OrbStack's helper is a quoted path with a space in it). A bare name is looked up on your login
+  // shell's PATH, as your terminal would (yourFiles).)
+  const program = (cmd) => {
+    const w = firstWord(String(cmd || '').replace(/^\s*exec\s+/, ''))
+    if (!w || /^none$/i.test(w)) return
+    net.exec.push(...programOf(SHELL || '/bin/sh', PATH))
+    if (w.includes('/')) net.exec.push(...programOf(full(w), PATH))
+    else net.bare.push(w)
+  }
+  while (todo.length && seen.size < 32) {
+    const f = todo.shift()
+    if (seen.has(f)) continue
+    seen.add(f)
+    net.read.push(f)
+    for (const raw of yourText(f).split('\n')) {
+      const m = /^\s*([A-Za-z]+)\s*(?:=\s*|\s+)(.*?)\s*$/.exec(raw)
+      if (!m || m[1].startsWith('#')) continue
+      const k = m[1].toLowerCase()
+      const words = (m[2].match(/"[^"]*"|\S+/g) || []).map((w) => w.replace(/^"(.*)"$/, '$1'))
+      if (k === 'include') {
+        for (const w of words) {
+          const p = at(w)
+          if (/[*?[]/.test(path.dirname(p))) net.read.push(p.slice(0, p.search(/[*?[]/)))
+          else if (/[*?[]/.test(p)) { net.read.push(path.dirname(p)); todo.push(...globIn(path.dirname(p), path.basename(p))) } else todo.push(p)
+        }
+      } else if (SSH_FILES.has(k)) {
+        for (const w of words) if (!/^none$/i.test(w)) net.read.push(at(w))
+      } else if (k === 'proxycommand' || k === 'knownhostscommand') {
+        program(m[2])
+      } else if (k === 'match') {
+        const i = words.findIndex((w) => /^exec$/i.test(w))
+        if (i >= 0 && words[i + 1]) program(words[i + 1])
+      } else if (k === 'identityagent') {
+        if (words[0] && !/^(?:none|SSH_AUTH_SOCK|\$SSH_AUTH_SOCK)$/.test(words[0])) net.sockets.push(at(words[0]))
+      } else if (k === 'controlpath') {
+        if (words[0] && !/^none$/i.test(words[0])) {
+          const c = controlPattern(full(words[0]), home)
+          if (c) net.patterns.push(c)
+        }
+      }
+    }
+  }
+}
+// An ssh ControlPath as the names its socket can have, a pattern for the profile, or null: what a
+// fetch or push may connect to, to use a connection you have open already (ControlMaster). Bridge AI's
+// own ssh never makes one (ControlMaster=no, sshFor), so nothing is ever written there. Made from the
+// ControlPath itself: the realpath of its folder (the part before the first % token), never your home
+// or a folder holding it, or the disk's top; then its fixed parts as they are, %C as the 40 hex digits
+// it stands for, any other token as a name with no slash in it. (Literal characters a pattern can't
+// hold plainly are bracketed; ones it can't hold at all mean no pattern: ssh then connects directly.)
+const HEX40 = '[0-9a-f]'.repeat(40)
+const plainly = (s) => {
+  let out = ''
+  for (const ch of s) {
+    if (/[A-Za-z0-9/_@:,=~%-]/.test(ch)) out += ch
+    else if (/[ .+*?(){}|$!#&';<>`]/.test(ch)) out += `[${ch}]`
+    else if (/[^\0-\x1f\x7f"\\^[\]]/.test(ch) && ch.charCodeAt(0) > 127) out += ch
+    else return null
+  }
+  return out
+}
+function controlPattern(p, home) {
+  const first = p.indexOf('%')
+  const head = first < 0 ? p : p.slice(0, first)
+  const cut = head.lastIndexOf('/')
+  const folder = realOf(head.slice(0, cut) || '/')
+  const you = realOrSelf(home)
+  const rest = p.slice(cut)
+  if (!folder || folder === '/' || inside(you, folder) || /\/\.\.?(?:\/|$)/.test(rest)) return null
+  const base = plainly(folder)
+  if (base == null) return null
+  const parts = []
+  for (const seg of rest.split('/').slice(1)) {
+    let re = ''
+    for (let i = 0; i < seg.length; i++) {
+      if (seg[i] !== '%') { const lit = plainly(seg[i]); if (lit == null || seg[i] === '%') return null; re += lit; continue }
+      const t = seg[++i]
+      if (t === '%') re += '%'
+      else if (t === 'C') re += HEX40
+      else if (t && /[A-Za-z]/.test(t)) re += '[^/]+'
+      else return null
+    }
+    if (!re) return null
+    parts.push({ seg, re })
+  }
+  return `^${base}${parts.map((x) => `/${x.re}`).join('')}$`
+}
+// Your own git settings files (and what they bring in, includeIf's files too, whatever folder those
+// are for), and what they name: an excludes or attributes file; for a fetch or push your ssh
+// settings (and what they bring in or name), credential helpers and stores; for a signed commit the
+// signing program, its key and its folder (gpg's). Read by git asked about your own settings alone,
+// in Bridge AI's own folder, with none of the run's environment but yours (no repository's settings
+// or folders), and looked at again each minute.
+const YOUR_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM', 'GNUPGHOME', 'SSH_AUTH_SOCK', 'GIT_SSH', 'GIT_SSH_COMMAND']
+let yourMemo = { at: 0, v: null, key: '' }
+async function yourFiles(env) {
+  const own = Object.fromEntries(YOUR_ENV.filter((k) => env[k] != null).map((k) => [k, env[k]]))
+  const home = own.HOME || os.homedir()
+  const gitXdg = path.join(own.XDG_CONFIG_HOME || path.join(home, '.config'), 'git')
+  // (Looked at again at once when one of your settings files changes.)
+  const changed = [own.GIT_CONFIG_GLOBAL, path.join(home, '.gitconfig'), path.join(gitXdg, 'config'), path.join(home, '.ssh', 'config')].map((f) => { const st = f && fs.statSync(f, { throwIfNoEntry: false }); return st ? `${st.mtimeMs}:${st.size}` : '' })
+  const key = JSON.stringify([own, changed])
+  if (yourMemo.v && yourMemo.key === key && Date.now() - yourMemo.at < 60_000) return yourMemo.v
+  const read = [path.join(home, '.gitconfig'), ...['config', 'ignore', 'attributes'].map((n) => path.join(gitXdg, n)), own.GIT_CONFIG_GLOBAL]
+  // (ssh's own helpers for FIDO and PKCS#11 keys too.)
+  const net = { read: [path.join(home, '.ssh'), path.join(home, '.netrc'), path.join(home, '.config', 'gh'), path.join(home, 'Library', 'Keychains'), path.join(home, '.cache', 'git')], write: [path.join(home, '.ssh', 'known_hosts'), path.join(home, '.cache', 'git')], exec: ['/usr/bin/ssh', '/usr/bin/env', '/usr/libexec/ssh-sk-helper', '/usr/libexec/ssh-pkcs11-helper'], sockets: ['/private/var/run/mDNSResponder', own.SSH_AUTH_SOCK], socketDirs: [path.join(home, '.cache', 'git')], patterns: [], bare: [], pathDirs: [] }
+  // (ssh as PATH finds it, Homebrew's say, as git starts it.)
+  net.exec.push(...programOf('ssh', own.PATH).map(stable))
+  const gpgHome = own.GNUPGHOME || path.join(home, '.gnupg')
+  const sign = { read: [gpgHome], write: [gpgHome], exec: ['/usr/bin/ssh-keygen', ...programOf('gpg', own.PATH).map(stable)] }
+  const ask = (args) => run(['-C', looks(), ...args], { env: { ...own, GIT_CEILING_DIRECTORIES: path.dirname(looks()) }, timeout: 10000, jail: 'none' })
+  const entries = []
+  const add = (origin, kv) => {
+    const file = origin.startsWith('file:') ? path.resolve(looks(), origin.slice(5)) : null
+    const n = kv.indexOf('\n')
+    entries.push({ file, key: n < 0 ? kv : kv.slice(0, n), value: n < 0 ? '' : kv.slice(n + 1), rel: (p) => path.resolve(file ? path.dirname(file) : home, tilde(p, home)) })
+  }
+  const all = await ask(['config', '--list', '--show-origin', '--show-scope', '-z'])
+  // (Not read: git isn't run, saying why, rather than in a sandbox that leaves your settings out.
+  // Nothing's kept, so the next run asks again.)
+  if (!all.ok) throw new Error(`Bridge AI couldn't read your own git settings: ${all.timedOut ? 'git took too long' : String(all.err || '').trim().split('\n')[0] || 'git said nothing'}`)
+  const parts = all.out.split('\0')
+  for (let i = 0; i + 2 < parts.length; i += 3) if (!/^(?:local|worktree|command)$/.test(parts[i])) add(parts[i + 1], parts[i + 2])
+  // (Your ssh command and ssh variant as git sees them everywhere: not an includeIf's, kept apart.)
+  const always = entries.slice()
+  const lastOf = (key) => always.filter((e) => e.key === key).pop()?.value
+  // (A file an includeIf brings in for other folders, never this one: read too, and what it says,
+  // kept with its condition, for files() (whose git folder is Bridge AI's copy, which git can't
+  // match a condition against).)
+  const seen = new Set(entries.map((e) => e.file).filter(Boolean))
+  const conditional = []
+  for (let i = 0; i < entries.length && seen.size < 32; i++) {
+    const e = entries[i]
+    if (!/^(?:include\.path|includeif\..+\.path)$/.test(e.key) || !e.value) continue
+    const f = e.rel(e.value)
+    if (seen.has(f)) continue
+    seen.add(f)
+    const x = await ask(['config', '--file', f, '--list', '--show-origin', '-z'])
+    const p = x.ok ? x.out.split('\0') : []
+    const from = entries.length
+    for (let j = 0; j + 1 < p.length; j += 2) add(p[j], p[j + 1])
+    const cond = /^includeif\.(.+)\.path$/.exec(e.key)?.[1]
+    if (cond) conditional.push({ cond, base: e.file ? path.dirname(e.file) : home, home, entries: entries.slice(from) })
+  }
+  const ssh = [path.join(home, '.ssh', 'config')]
+  // (An ssh command, yours or GIT_SSH_COMMAND: its program, and the settings file and keys it names.)
+  const sshCommand = (v, rel) => {
+    net.exec.push(...programOf(tilde(firstWord(v), home), own.PATH))
+    const F = /(?:^|\s)-F\s*(\S+)/.exec(v)?.[1]
+    if (F) ssh.push(rel(F))
+    for (const m of v.matchAll(/(?:^|\s)-i\s*(\S+)/g)) net.read.push(rel(m[1]))
+  }
+  // (Signed when any of your settings says so, an includeIf's for some folders too: a run that turns
+  // out not to sign just doesn't use it.)
+  let signs = false
+  for (const e of entries) {
+    const { key: k, value: v } = e
+    if (e.file) read.push(e.file)
+    if (/^(?:core\.(?:excludesfile|attributesfile)|include\.path|includeif\..+\.path)$/.test(k) && v) read.push(e.rel(v))
+    else if (k === 'core.sshcommand' && v) sshCommand(v, e.rel)
+    else if (/^credential\.(?:.+\.)?helper$/.test(k) && v) {
+      const word = v.startsWith('!') ? firstWord(v.slice(1)) : firstWord(v)
+      net.exec.push(...programOf(v.startsWith('!') || word?.includes('/') ? tilde(word, home) : `git-credential-${word}`, own.PATH).map(stable))
+      if (/\bgh\b/.test(v)) net.exec.push(...programOf('gh', own.PATH).map(stable), '/usr/bin/security')
+      // (A credential store: its file, and the lock file it writes next to it.)
+      if (word === 'store' || /git-credential-store$/.test(word || '')) {
+        const at = /--file[= ](\S+)/.exec(v)?.[1]
+        for (const f of at ? [e.rel(at)] : [path.join(home, '.git-credentials'), path.join(gitXdg, 'credentials')]) { net.read.push(f); net.write.push(f, `${f}.lock`) }
+      }
+    } else if (/^gpg\.(?:(?:openpgp|ssh|x509)\.)?program$/.test(k) && v) sign.exec.push(...programOf(tilde(v, home), own.PATH).map(stable))
+    else if (/^gpg\.ssh\.(?:allowedsignersfile|revocationfile)$/.test(k) && v) sign.read.push(e.rel(v))
+    else if (k === 'user.signingkey' && v && !/^(?:key::|ssh-|ecdsa-|sk-)/.test(v) && /[/~]/.test(v)) sign.read.push(e.rel(v))
+    else if (/^(?:commit|tag)\.gpgsign$/.test(k) && /^(?:true|yes|on|1)$/i.test(v)) signs = true
+  }
+  if (own.GIT_SSH_COMMAND) sshCommand(own.GIT_SSH_COMMAND, (p) => path.resolve(home, tilde(p, home)))
+  net.exec.push(...programOf(own.GIT_SSH, own.PATH))
+  sshSettings(ssh, { home, PATH: own.PATH, SHELL: own.SHELL }, net)
+  // (A program your ssh settings name bare: found on your login shell's PATH, and that folder added
+  // to the run's PATH, so the shell ssh starts it with finds it too.)
+  if (net.bare.length) {
+    const PATH = await yourPath(own)
+    for (const name of net.bare) { const p = programOf(name, PATH); if (p.length) { net.exec.push(...p.map(stable)); net.pathDirs.push(path.dirname(p[0])) } }
+  }
+  yourMemo = { at: Date.now(), key, v: { read, net, sign, signs, conditional, sshCommand: lastOf('core.sshcommand') || null, sshVariant: lastOf('ssh.variant') || null } }
+  return yourMemo.v
+}
+// Your settings an includeIf brings in for this repository (by its git folder, or its branch), the
+// few that change how its files read, as -c flags: for files(), whose git folder is Bridge AI's copy
+// of the repository's, which git can't match a gitdir: condition against.
+const FILE_KEYS = new Set(['core.excludesfile', 'core.attributesfile', 'core.autocrlf', 'core.eol', 'core.safecrlf', 'core.quotepath', 'core.precomposeunicode'])
+const wild = (pattern, i) => new RegExp(`^${pattern.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*\*\/|\/\*\*$|\*\*|\*|\?/g, (m) => ({ '**/': '(?:.*/)?', '/**': '/.*', '**': '.*', '*': '[^/]*', '?': '[^/]' })[m])}$`, i ? 'i' : '')
+// Whether an includeIf of yours applies to this repository: true, false, or null when Bridge AI can't
+// tell (a condition of another kind, or a branch it wasn't given).
+function applies(c, gitDirs, branch) {
+  const m = /^(gitdir|gitdir\/i|onbranch):(.+)$/.exec(c.cond)
+  if (!m) return null
+  let p = m[2]
+  if (p.endsWith('/')) p += '**'
+  if (m[1] === 'onbranch') return branch ? wild(p).test(branch) : null
+  if (p.startsWith('~/')) p = path.join(c.home, p.slice(2))
+  else if (p.startsWith('./')) p = path.join(c.base, p.slice(2))
+  else if (!p.startsWith('/')) p = `**/${p}`
+  const re = wild(p, m[1] === 'gitdir/i')
+  return gitDirs.filter(Boolean).some((g) => re.test(g))
+}
+// Bridge AI's own ssh, for a run with the network: never a connection-sharing master of its own
+// (ControlMaster=no), so ssh writes no socket or file where your ControlPath says. A connection you
+// have open already is still used (the profile lets it connect to its socket), else ssh connects
+// directly. { config } (core.sshCommand for the run), { env } (GIT_SSH_COMMAND), or null (left as it
+// is): -o ControlMaster=no goes after the first word of your own ssh command when that's OpenSSH
+// (named ssh, as git itself tells: GIT_SSH_VARIANT or ssh.variant unset, ssh, auto or simple), or
+// "ssh -o ControlMaster=no" when you have none; nothing for a program given by GIT_SSH (it takes no
+// options), PuTTY's, or an includeIf of yours Bridge AI can't tell applies.
+const openSsh = (cmd) => /^ssh(?:\.exe)?$/i.test(path.basename(firstWord(cmd) || ''))
+const noMaster = (cmd) => { const m = /^\s*(?:"[^"]*"|'[^']*'|\S+)/.exec(cmd); return m ? `${m[0]} -o ControlMaster=no${cmd.slice(m[0].length)}` : null }
+async function sshFor(env, gitDirs) {
+  const mine = await yourFiles(env)
+  const here = []
+  for (const c of mine.conditional) {
+    if (!c.entries.some((e) => e.key === 'core.sshcommand' || e.key === 'ssh.variant')) continue
+    const a = applies(c, gitDirs, null)
+    if (a == null) return null
+    if (a) here.push(...c.entries)
+  }
+  const lastHere = (key) => here.filter((e) => e.key === key).pop()?.value
+  const variant = env.GIT_SSH_VARIANT || lastHere('ssh.variant') || mine.sshVariant
+  if (variant && !/^(?:ssh|auto|simple)$/i.test(variant)) return null
+  if (env.GIT_SSH_COMMAND) return openSsh(env.GIT_SSH_COMMAND) ? { env: noMaster(env.GIT_SSH_COMMAND) } : null
+  const cmd = lastHere('core.sshcommand') || mine.sshCommand
+  if (cmd) return openSsh(cmd) ? { config: noMaster(cmd) } : null
+  if (env.GIT_SSH) return null
+  return { config: 'ssh -o ControlMaster=no' }
+}
+async function yourFlagsFor(env, gitDirs, branch) {
+  const flags = []
+  for (const c of (await yourFiles(env)).conditional) {
+    if (!applies(c, gitDirs, branch)) continue
+    for (const e of c.entries) {
+      if (!FILE_KEYS.has(e.key) || !PLAIN.test(e.value)) continue
+      const v = /file$/.test(e.key) ? tilde(e.value, c.home) : e.value
+      if (!/file$/.test(e.key) || path.isAbsolute(v)) flags.push('-c', `${e.key}=${v}`)
+    }
+  }
+  return flags
+}
+// Your login shell's PATH (BRIDGE_PATH, else your shell's own answer), asked once: the PATH a program
+// your settings name bare is on.
+let yourPathOnce = null
+const yourPath = (own) => (yourPathOnce ||= process.env.BRIDGE_PATH ? Promise.resolve(process.env.BRIDGE_PATH) : new Promise((resolve) => {
+  execFile(own.SHELL || '/bin/sh', ['-lic', 'printf "%s" "$PATH"'], { timeout: 8000 }, (err, out) => resolve(!err && out ? `${out.trim().split('\n').pop()}${path.delimiter}${own.PATH || ''}` : own.PATH || ''))
+}))
+// The system's services a run with no network may look up: who you are (for ~ and your name) and its
+// own logs. (Not your preferences, the clipboard, the window server, other apps or the keychain.)
+const QUIET = ['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.opendirectoryd.membership', 'com.apple.system.DirectoryService.libinfo_v1', 'com.apple.system.DirectoryService.membership_v1', 'com.apple.system.notification_center', 'com.apple.system.logger', 'com.apple.logd', 'com.apple.diagnosticd']
+// The ones no run of git needs, even one that signs or goes over the network: the clipboard, the
+// window server and screen, other apps and Apple events.
+const NEVER = ['com.apple.pasteboard.1', 'com.apple.windowserver.active', 'com.apple.coreservices.launchservicesd', 'com.apple.coreservices.appleevents', 'com.apple.screencapture.interactive', 'com.apple.screencaptureui.agent', 'com.apple.dock.server', 'com.apple.tccd']
+// A run's sandbox: { read, write, net, sign } (paths: realpaths), into a profile.
+async function profileOf(jail, env) {
+  const mine = await yourFiles(env)
+  const progs = gitPrograms(env.PATH)
+  const none = gitNothing()
+  const net = jail.net ? mine.net : null
+  const sign = jail.sign && mine.signs ? mine.sign : null
+  const yours = (xs) => xs.filter(Boolean).map(realOrSelf)
+  // (The run's own paths are taken as given: realpaths as Bridge AI checked them, never resolved again
+  // here, where a link swapped in since would take them somewhere else. Its own folders and yours
+  // are resolved.)
+  // (The programs your settings name are read too: a script is read by its shell.)
+  // (Of Bridge AI's own folder, only the run's own copy of the settings (or an empty folder): never
+  // other runs' copies.)
+  const read = [...jail.read.filter(Boolean), ...yours([...mine.read, ...progs.read, path.dirname(none.hooks), jail.cwd || here(), ...(net ? [...net.read, ...net.exec] : []), ...(sign ? [...sign.read, ...sign.exec] : [])])]
+  const write = [...jail.write.filter(Boolean), ...yours([...(net?.write || []), ...(sign?.write || [])])]
+  const exec = [...progs.exec, ...(net?.exec || []), ...(sign?.exec || [])].filter(Boolean)
+  const services = (names) => names.map((n) => `(global-name ${sbq(`/${n}`).replace('"/', '"')})`).join(' ')
+  return [
+    '(version 1)',
+    '(allow default)',
+    `(deny file-write* (require-not (require-any (literal "/dev/null") (literal "/dev/tty") ${anyOf(write)})))`,
+    `(deny file-read-data (require-all (require-any ${anyOf(ROOTS())}) (require-not (require-any (literal "/dev/null") ${anyOf(read)}))))`,
+    `(deny process-exec* (require-not (require-any ${anyOf(exec)})))`,
+    ...(net
+      ? [`(deny network-outbound (require-all (remote unix-socket) (require-not (require-any ${[...yours(net.sockets).map((p) => `(remote unix-socket (path-literal ${sbq(p)}))`), ...yours(net.socketDirs).map((p) => `(remote unix-socket (subpath ${sbq(p)}))`), ...net.patterns.map((r) => `(remote unix-socket (path-regex #"${r}"))`)].join(' ')}))))`]
+      : sign ? ['(deny network-outbound (remote ip))', '(deny network-inbound (local ip))', '(deny network-bind (local ip))'] : ['(deny network*)']),
+    net || sign ? `(deny mach-lookup ${services(NEVER)})` : `(deny mach-lookup (require-not (require-any ${services(QUIET)})))`,
+    '(deny signal (require-not (target same-sandbox)))',
+    '(deny appleevent-send)',
+    '(deny lsopen)',
+  ].join('\n')
+}
+// Before git finds the repository: reads of dir and of the repository Bridge AI finds for it itself
+// (the nearest folder up from dir with a .git, what a .git file there names and its common folder,
+// when those are git folders (with a HEAD); or the git folder dir is in), and of a --git-dir or
+// --work-tree a caller names; no writes.
+function lookJail(dir, at) {
+  const read = []
+  const add = (p) => { const r = p && realOf(p); if (r) read.push(r) }
+  const gitFolder = (g) => isFile(path.join(g, 'HEAD'))
+  const follow = (g) => {
+    if (!gitFolder(g)) return
+    add(g)
+    const c = small(path.join(g, 'commondir'))?.trim()
+    if (c && gitFolder(path.resolve(g, c))) add(path.resolve(g, c))
+  }
+  const from = path.resolve(dir || '.')
+  add(from)
+  for (const a of at) {
+    const m = /^--(git-dir|work-tree)=(.+)$/.exec(a)
+    if (m) (m[1] === 'git-dir' ? follow : add)(path.resolve(from, m[2]))
+  }
+  for (let d = realOf(from); d;) {
+    const g = path.join(d, '.git')
+    const st = fs.lstatSync(g, { throwIfNoEntry: false })
+    if (st) {
+      add(d)
+      if (st.isFile()) { const t = /^gitdir:\s*(.+)$/m.exec(small(g) || '')?.[1]?.trim(); if (t) follow(path.resolve(d, t)) } else follow(g)
+      break
+    }
+    if (isFile(path.join(d, 'HEAD')) && fs.lstatSync(path.join(d, 'objects'), { throwIfNoEntry: false })) { follow(d); break }
+    const up = path.dirname(d)
+    if (up === d) break
+    d = up
+  }
+  return { read, write: [] }
+}
+// After the checks: the repository's folders as checked (w: whereIs's), more to read, and where it
+// may write; net: a fetch or push (or a checkout that downloads Git LFS files); sign: a commit, which
+// may be signed; tmp: its own temporary folder (TMPDIR), one it may write in.
+// cwd: the folder git starts in, the run's own copy of the settings (else an empty folder).
+const repoJail = (w, { read = [], write = [], net = false, sign = false, tmp = null, cwd = null } = {}) => ({ read: [w.real.top, w.real.gitDir, w.real.common, ...read], write: [...write, ...(tmp ? [tmp] : [])], net, sign, tmp, cwd })
+// An empty folder of Bridge AI's own, where a run with no copy of its own starts.
+let hereMade = null
+const here = () => { const h = path.join(looks(), 'here'); if (hereMade !== h) { fs.mkdirSync(h, { recursive: true }); hereMade = h } return h }
 
 // The command git is asked for (after its own options), and where it is in args.
 const subOf = (args) => {
@@ -111,7 +567,7 @@ const subOf = (args) => {
 // theirs), on the command line, where a .gitmodules can't outrank it (a caller's own choice for these
 // taken out first).
 const DIFFS = new Set(['diff', 'log', 'show'])
-const SUBMODULES = { status: ['--ignore-submodules=dirty'], fetch: ['--no-recurse-submodules'], push: ['--recurse-submodules=no'] }
+const SUBMODULES = { status: ['--ignore-submodules=dirty'], fetch: ['--no-recurse-submodules', '--no-write-fetch-head'], push: ['--recurse-submodules=no'] }
 const theirs = /^--(?:no-)?(?:ignore-submodules|submodule|recurse-submodules)(?:=|$)/
 const plainDiffs = (args) => {
   const { sub, at } = subOf(args)
@@ -148,8 +604,8 @@ const WITH_FILES = new Set(['status', 'add', 'commit', 'checkout', 'switch', 're
 
 // The settings git reads in a folder, each with where it's from: repo, the repository's own (and
 // what they bring in); mine, yours and the system's. null when git couldn't read them.
-async function settingsOf(prefix, env) {
-  const r = await run([...prefix, 'config', '--list', '--show-scope', '-z'], { env, timeout: 10000 })
+async function settingsOf(prefix, env, jail) {
+  const r = await run([...prefix, 'config', '--list', '--show-scope', '-z'], { env, timeout: 10000, jail })
   if (!r.ok) return null
   const parts = r.out.split('\0')
   const repo = []
@@ -185,6 +641,9 @@ const lfsLines = (c, common, { all = false } = {}) => {
     ...(lfs ? ['[lfs]', `\tstorage = ${inQuotes(path.join(common, 'lfs'))}`] : []),
   ]
 }
+// Whether Git LFS may download files in a run: set up in your own settings (system or global, as
+// git lfs install does), and git-lfs on PATH.
+const yourLfs = (c, env) => [...driversOf(c?.mine || [])].some(([n]) => n === 'lfs') && programOf('git-lfs', env?.PATH).length > 0
 // The filters only the repository's settings name, as programs Bridge AI won't run (not Git LFS).
 export const ownFilters = (c) => [...driversOf(c?.repo || [])].filter(([n, d]) => !isLfs(n, d)).map(([n]) => n)
 const bringsIn = (c) => c.repo.some(({ key }) => key === 'include.path' || /^includeif\..+\.path$/.test(key))
@@ -225,8 +684,11 @@ async function within(top, dir) {
 // a worktree's own folder whose gitdir names that top's .git back, or a submodule's (in a
 // superproject's .git/modules, the top inside that superproject). A .git file (or a .git that's a
 // link) pointing at another repository's git folder isn't followed.
-async function ownsGit(gitDir, top) {
-  const [g, t, dotGit] = await Promise.all([realIn(gitDir), realIn(top), realIn(path.join(top, '.git'))])
+// (g, t: the git folder's and the top's realpaths, each taken once for all the checks and the
+// sandbox, so a link swapped in between can't have one check pass on one place and git go to
+// another.)
+async function ownsGit(g, t) {
+  const dotGit = await realIn(path.join(t, '.git'))
   if (!g || !t) return false
   if (inside(g, t)) return true
   const back = small(path.join(g, 'gitdir'))?.trim()
@@ -243,8 +705,8 @@ async function ownsGit(gitDir, top) {
 // writes in its own .git could otherwise point both at another repository of yours.) null, or
 // { refused, skipped, err }. They're looked at just before git runs: a link swapped in between that
 // and git's own look is a race in the agent's own git folder, as for any program that reads it.
-const IN_COMMON = ['config', 'HEAD', 'index', 'objects', 'refs', 'packed-refs', 'logs', 'reftable', 'worktrees', 'shallow']
-const IN_OWN = ['HEAD', 'index', 'refs', 'logs']
+const IN_COMMON = ['config', 'HEAD', 'index', 'objects', 'refs', 'packed-refs', 'logs', 'reftable', 'worktrees', 'shallow', 'info', 'lfs']
+const IN_OWN = ['HEAD', 'index', 'refs', 'logs', 'FETCH_HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'MERGE_MSG', 'MERGE_HEAD', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'info']
 const isLink = (p) => !!fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()
 // A link anywhere below dir (none followed), or more than `most` things in it.
 function linkBelow(dir, most = 100000) {
@@ -277,11 +739,10 @@ function borrows(objects, root, depth = 0) {
   }
   return false
 }
-async function ownStore(gitDir, common) {
-  const [g, c] = await Promise.all([realIn(gitDir), realIn(common)])
+async function ownStore(g, c) {
   if (!g || !c || (g !== c && path.dirname(g) !== path.join(c, 'worktrees'))) return { refused: 'common', skipped: 'common', err: COMMON }
   const linked = IN_COMMON.some((n) => isLink(path.join(c, n))) || IN_OWN.some((n) => isLink(path.join(g, n)))
-    || ['refs', 'logs', 'reftable'].some((d) => linkBelow(path.join(c, d))) || (g !== c && ['refs', 'logs'].some((d) => linkBelow(path.join(g, d))))
+    || ['refs', 'logs', 'reftable', 'info'].some((d) => linkBelow(path.join(c, d))) || (g !== c && ['refs', 'logs', 'info'].some((d) => linkBelow(path.join(g, d))))
     || objectsLinked(path.join(c, 'objects'))
   if (linked) return { refused: 'linked', skipped: 'linked', err: LINKS }
   if (borrows(path.join(c, 'objects'), c)) return { refused: 'borrows', skipped: 'borrows', err: BORROWS }
@@ -291,13 +752,15 @@ async function ownStore(gitDir, common) {
 // repository with no files of its own), { fail } (not one: git's own answer) or { refused, skipped,
 // err } (elsewhere: its settings keep its files in another folder; gitfile, common, linked, borrows).
 async function whereIs(at, dir, env, { bare = false } = {}) {
-  const r = await run([...at, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'], { env, timeout: 10000 })
+  const jail = lookJail(dir, at)
+  const r = await run([...at, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'], { env, timeout: 10000, jail })
+  if (r.refused) return { refused: r.refused, skipped: 'sandbox', err: r.err }
   let gitDir
   let common
   let top = null
   if (r.ok) [gitDir, common, top] = r.out.split('\n')
   else {
-    const b = bare ? await run([...at, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], { env, timeout: 10000 }) : null
+    const b = bare ? await run([...at, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], { env, timeout: 10000, jail }) : null
     if (!b?.ok) return { fail: { ok: false, out: '', err: r.err } }
     ;[gitDir, common] = b.out.split('\n')
     // (No files: dir is in the git folder itself, a bare repository's or a .git's.)
@@ -305,10 +768,18 @@ async function whereIs(at, dir, env, { bare = false } = {}) {
     if (!g || !d || !inside(d, g)) return { refused: 'gitfile', skipped: 'gitfile', err: GITFILE }
   }
   if (!gitDir || !common) return { fail: { ok: false, out: '', err: r.err || 'git couldn\'t say where the repository is' } }
-  if (top != null && (!top || !(await within(top, dir)))) return { refused: 'elsewhere', skipped: 'elsewhere', err: ELSEWHERE }
-  if (top && !(await ownsGit(gitDir, top))) return { refused: 'gitfile', skipped: 'gitfile', err: GITFILE }
-  const store = await ownStore(gitDir, common)
-  return store.refused ? store : { gitDir, common, top, realCommon: store.realCommon }
+  const real = await checked({ gitDir, common, top, dir })
+  return real.refused ? real : { gitDir, common, top, realCommon: real.common, real }
+}
+// The checks of where a repository is, on realpaths taken once each (and used after for the
+// sandbox): its files in a folder dir is in, its git folder its own, its branches and objects its
+// own. { top, gitDir, common } (realpaths), or { refused, skipped, err }.
+async function checked({ gitDir, common, top, dir }) {
+  const [g, c, t, d] = await Promise.all([realIn(gitDir), realIn(common), top ? realIn(top) : null, realIn(path.resolve(dir || '.'))])
+  if (top != null && (!t || !d || !inside(d, t) || !fs.lstatSync(path.join(t, '.git'), { throwIfNoEntry: false }))) return { refused: 'elsewhere', skipped: 'elsewhere', err: ELSEWHERE }
+  if (top && !(await ownsGit(g, t))) return { refused: 'gitfile', skipped: 'gitfile', err: GITFILE }
+  const store = await ownStore(g, c)
+  return store.refused ? store : { top: t, gitDir: g, common: c }
 }
 
 // What's copied from the repository's settings into Bridge AI's own, as plain values (never a
@@ -374,8 +845,11 @@ const line = (key, value) => {
 // worktree is made (the repository's worktrees folder made first, if it has none) }.
 async function ownSettings(base, at, dir, env, { repoFilters = false, checkout = false, worktrees = false } = {}) {
   const look = { ...env, GIT_OPTIONAL_LOCKS: '0' }
-  const [w, c] = await Promise.all([whereIs(at, dir, look), settingsOf(at, look)])
+  const w = await whereIs(at, dir, look)
   if (w.fail || w.refused) return w
+  // (Its settings read after the checks, from the repository they checked: git pinned to its git and
+  // common folders, in a sandbox of those. Never what its .git names by then.)
+  const c = await settingsOf(at, { ...look, GIT_DIR: w.gitDir, GIT_COMMON_DIR: w.common, ...(w.top ? { GIT_WORK_TREE: w.top } : {}) }, repoJail(w))
   if (!c) return { refused: 'settings', err: READ_SETTINGS }
   const wts = fs.lstatSync(path.join(w.common, 'worktrees'), { throwIfNoEntry: false })
   if (wts && !wts.isDirectory()) return { refused: 'links', err: LINKED }
@@ -407,12 +881,15 @@ async function ownSettings(base, at, dir, env, { repoFilters = false, checkout =
   try {
     shadow = fs.mkdtempSync(path.join(looks(), 'c-'))
     fs.mkdirSync(path.join(shadow, 'refs'))
+    fs.mkdirSync(path.join(shadow, 'tmp'))
     fs.writeFileSync(path.join(shadow, 'config'), `${lines.join('\n')}\n`)
-    copyIn(path.join(w.common, 'HEAD'), path.join(shadow, 'HEAD'), 4096)
-    copyIn(path.join(w.common, 'info', 'exclude'), path.join(shadow, 'info', 'exclude'), 1024 * 1024)
-    copyIn(path.join(w.common, 'shallow'), path.join(shadow, 'shallow'), 64 * 1024 * 1024)
-    if (worktrees) fs.mkdirSync(path.join(w.common, 'worktrees'), { recursive: true })
-    if (fs.lstatSync(path.join(w.common, 'worktrees'), { throwIfNoEntry: false })?.isDirectory()) fs.symlinkSync(path.join(w.common, 'worktrees'), path.join(shadow, 'worktrees'), 'junction')
+    copyIn(path.join(w.realCommon, 'HEAD'), path.join(shadow, 'HEAD'), 4096)
+    copyIn(path.join(w.realCommon, 'info', 'exclude'), path.join(shadow, 'info', 'exclude'), 1024 * 1024)
+    copyIn(path.join(w.realCommon, 'shallow'), path.join(shadow, 'shallow'), 64 * 1024 * 1024)
+    // (The repository's worktrees folder as checked, its realpath: never what .git is now, which a
+    // link swapped in since could make another repository's.)
+    if (worktrees) fs.mkdirSync(path.join(w.realCommon, 'worktrees'), { recursive: true })
+    if (fs.lstatSync(path.join(w.realCommon, 'worktrees'), { throwIfNoEntry: false })?.isDirectory()) fs.symlinkSync(path.join(w.realCommon, 'worktrees'), path.join(shadow, 'worktrees'), 'junction')
   } catch (e) {
     if (shadow) fs.rmSync(shadow, { recursive: true, force: true })
     return { refused: 'own', err: `Bridge AI couldn't make its own copy of the repository's settings: ${e.message}` }
@@ -426,11 +903,15 @@ async function ownSettings(base, at, dir, env, { repoFilters = false, checkout =
     top: w.top,
     w,
     shadow,
+    tmp: path.join(shadow, 'tmp'),
+    lfs: lines.includes('[lfs]'),
+    lfsNet: yourLfs(c, env),
+    mine: c.mine,
     env: { ...env, ...pins },
     done: () => fs.rmSync(shadow, { recursive: true, force: true }),
     clean: (r) => ({ ...r, out: said(r.out), err: said(r.err) }),
     back: async () => {
-      const now = await run([...base, 'config', '--file', path.join(shadow, 'config'), '-z', '--list'], { env: { ...env, ...pins }, timeout: 10000 })
+      const now = await run([...base, 'config', '--file', path.join(shadow, 'config'), '-z', '--list'], { env: { ...env, ...pins }, timeout: 10000, jail: repoJail(w, { read: [shadow] }) })
       if (!now.ok) return
       const had = new Set(c.repo.filter((e) => UPSTREAM.test(e.key)).map((e) => e.key))
       const remotes = new Set(c.repo.map((e) => /^remote\.(.+)\.url$/.exec(e.key)?.[1]).filter(Boolean))
@@ -564,10 +1045,13 @@ const NESTED = (p) => `A folder in it, ${p}, is a git repository of its own, so 
 async function nestedRepository(at, s) {
   const env = { ...s.env, GIT_OPTIONAL_LOCKS: '0' }
   const [index, others] = await Promise.all([
-    run([...at, 'ls-files', '--stage', '-z'], { env, timeout: 60000 }),
-    run([...at, 'ls-files', '--others', '--exclude-standard', '-z'], { env, timeout: 60000 }),
+    run([...at, 'ls-files', '--stage', '-z'], { env, timeout: 60000, jail: repoJail(s.w, { read: [s.shadow] }) }),
+    run([...at, 'ls-files', '--others', '--exclude-standard', '-z'], { env, timeout: 60000, jail: repoJail(s.w, { read: [s.shadow] }) }),
   ])
-  if (!index.ok || !others.ok) return '(git couldn\'t list its files)'
+  if (!index.ok || !others.ok) {
+    const r = index.ok ? others : index
+    return { failed: r.timedOut ? 'git took too long' : String(r.err || '').trim().split('\n')[0] || 'git said nothing' }
+  }
   const gitlinks = index.out.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1))
   const folders = others.out.split('\0').filter((p) => p.endsWith('/')).map((p) => p.slice(0, -1))
   return [...gitlinks, ...folders].find((p) => fs.lstatSync(path.join(s.top, p, '.git'), { throwIfNoEntry: false })) || null
@@ -580,6 +1064,14 @@ const newWorktree = (dir, rest) => {
     if (!a.startsWith('-')) return path.resolve(dir || '.', a)
   }
   return null
+}
+// Where a new worktree's folder will be, for its sandbox: the first of it and the folders on its way
+// that isn't there yet, under the realpath of the one that is (git makes the rest).
+function beingMade(made) {
+  let at = made
+  while (!fs.lstatSync(path.dirname(at), { throwIfNoEntry: false }) && path.dirname(at) !== at) at = path.dirname(at)
+  const parent = realOf(path.dirname(at))
+  return parent ? path.join(parent, path.basename(at)) : null
 }
 // A new worktree's .git file, pointed at the repository's own folder for it. git from 2.55 on
 // writes there the path it was given for the repository's worktrees folder, which for Bridge AI's
@@ -602,6 +1094,34 @@ function ownWorktreeLink(made, s) {
   try { fs.writeSync(fd, `gitdir: ${own}\n`) } finally { fs.closeSync(fd) }
   return null
 }
+// A fetch or push's remote when it's a folder on this computer, as git itself says where the remote
+// is (its address with insteadOf applied): { local: true, folder } (folder: its realpath, for the
+// sandbox (read for a fetch, written for a push), when your own settings allow one
+// (protocol.file.allow), else null). null when the remote isn't a folder here. (Such a fetch or push
+// gets no network and none of your secrets: the git it starts there runs that repository's own
+// settings, which whoever made it chose.)
+async function remoteFolder(base, at, sub, rest, s) {
+  const name = rest.find((a) => !a.startsWith('-'))
+  if (!name) return null
+  const jail = repoJail(s.w, { read: [s.shadow] })
+  const env = { ...s.env, GIT_OPTIONAL_LOCKS: '0' }
+  // (Every address a push goes to: git pushes to each of a remote's push addresses.)
+  const r = sub === 'push' ? await run([...at, 'remote', 'get-url', '--push', '--all', '--end-of-options', name], { env, timeout: 10000, jail }) : await run([...at, 'ls-remote', '--get-url', '--end-of-options', name], { env, timeout: 10000, jail })
+  const urls = r.ok ? r.out.split('\n').map((u) => u.trim()).filter(Boolean) : []
+  // (git's own rule: file://, or no scheme and no host: before the first slash.)
+  const localOf = (url) => (/^file:\/\//i.test(url) ? decodeURIComponent(url.slice(7)) : !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]*:/.test(url) ? path.resolve(s.top || s.w.gitDir, url) : null)
+  const local = urls.map(localOf).find(Boolean)
+  if (!local) return null
+  const allow = s.mine.filter((e) => e.key === 'protocol.file.allow').pop()?.value
+  const folder = /^(?:always|user)$/.test(allow || '') ? realOf(local) : null
+  // (Only a git folder, or a folder with one, and never one your home or another of your own
+  // folders is in.)
+  if (!folder || ROOTS().some((x) => inside(x, folder)) || path.dirname(folder) === folder) return { local: true, folder: null }
+  return { local: true, folder: isFile(path.join(folder, 'HEAD')) || fs.lstatSync(path.join(folder, '.git'), { throwIfNoEntry: false }) ? folder : null }
+}
+// Commands that check files out (and so may download Git LFS files), and ones that make a commit.
+const CHECKS_OUT = new Set(['checkout', 'switch', 'reset', 'restore', 'stash', 'merge', 'rebase', 'cherry-pick', 'revert', 'read-tree', 'checkout-index', 'pull', 'am'])
+const SIGNS = new Set(['commit', 'tag', 'merge', 'rebase', 'cherry-pick', 'revert', 'am', 'commit-tree', 'pull'])
 // A command that changes something, or goes over the network, with Bridge AI's own settings.
 async function owned(base, dir, args, o, env, { sub, rest }) {
   const at = [...base, ...(o.prefix || []), ...(dir ? ['-C', dir] : [])]
@@ -620,14 +1140,32 @@ async function owned(base, dir, args, o, env, { sub, rest }) {
   // repository of its own is refused before any add.)
   if (sub === 'add') {
     const inner = await nestedRepository(at, s)
+    if (inner?.failed) { s.done(); return { ok: false, out: '', err: `git couldn't list the repository's files, so Bridge AI didn't add anything: ${inner.failed}` } }
     if (inner) { s.done(); return { ok: false, out: '', err: NESTED(inner), refused: 'nested' } }
   }
+  // (Its sandbox: it writes in the repository's git and common folders, Bridge AI's own settings
+  // folder for it and the temporary folder; in its files only for what changes them (bots' add,
+  // commit, reset, checkout); and in the folder a new worktree goes in.)
+  const files = WITH_FILES.has(sub)
+  const made = add ? newWorktree(dir, rest) : null
+  const madeAt = made ? beingMade(made) : null
+  const remote = o.net ? await remoteFolder(base, at, sub, rest, s) : null
+  const there = remote?.folder || null
+  // (A checkout in a repository with Git LFS files may download them: the network and your
+  // credentials, as for a fetch. A commit may be signed: your signing program, when your settings
+  // sign them.)
+  // (Git LFS as your own settings set it up, and git-lfs there: never because of the repository's
+  // own settings, which an agent can write.)
+  const smudges = s.lfsNet && (CHECKS_OUT.has(sub) || (add && !rest.includes('--no-checkout')))
+  const jail = repoJail(s.w, { read: [s.shadow, ...(madeAt ? [madeAt] : []), ...(there ? [there] : [])], write: [s.w.real.gitDir, s.w.real.common, s.shadow, ...(files ? [s.w.real.top] : []), ...(madeAt ? [madeAt] : []), ...(there && sub === 'push' ? [there] : [])], net: (!!o.net && !remote?.local) || smudges, sign: SIGNS.has(sub), tmp: s.tmp, cwd: s.shadow })
   try {
     // (A new worktree's paths written absolute, whatever your settings say: git would write relative
     // ones from Bridge AI's copy of the settings, not from the repository.)
-    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...s.pins } })
+    // (A run with the network never uses a remote that's a folder here, whatever your settings
+    // allow: only a run with none does, and then without your secrets.)
+    const ssh = jail.net ? await sshFor(s.env, [s.w.real.gitDir, s.w.gitDir]).catch(() => null) : null
+    const r = await run([...at, ...(add ? ['-c', 'worktree.useRelativePaths=false'] : []), ...(jail.net ? ['-c', 'protocol.file.allow=never'] : []), ...(ssh?.config ? ['-c', `core.sshCommand=${ssh.config}`] : []), ...plainDiffs(args)], { ...o, env: { ...s.env, ...more(o.env), ...(ssh?.env ? { GIT_SSH_COMMAND: ssh.env } : {}), ...s.pins }, jail })
     if (r.ok && add) {
-      const made = newWorktree(dir, rest)
       let why = made ? null : 'git didn\'t say where'
       try { why ||= ownWorktreeLink(made, s) } catch (e) { why = e.message }
       if (why) return s.clean({ ok: false, out: r.out, err: `git made the worktree, but Bridge AI couldn't point it at its repository: ${why}` })
@@ -667,13 +1205,15 @@ export async function git(dir, args, o = {}) {
   // (Reads too: in the repository git finds there, checked as for a change (its files, git folder,
   // branches and objects its own), and only there.)
   let pins = {}
+  let jail = { read: [], write: [] }
   if (dir && sub !== 'version') {
     const w = await whereIs([...base, ...(o.prefix || []), '-C', dir], dir, { ...env, GIT_OPTIONAL_LOCKS: '0' }, { bare: true })
     if (w.fail) return w.fail
     if (w.refused) return { ok: false, out: '', err: w.err, refused: w.refused, skipped: w.skipped }
-    if (!o.prefix?.length) pins = { GIT_DIR: w.gitDir, ...(w.top ? { GIT_WORK_TREE: w.top } : {}), GIT_OBJECT_DIRECTORY: path.join(w.common, 'objects') }
+    if (!o.prefix?.length) pins = { GIT_DIR: w.gitDir, GIT_COMMON_DIR: w.common, ...(w.top ? { GIT_WORK_TREE: w.top } : {}), GIT_OBJECT_DIRECTORY: path.join(w.common, 'objects') }
+    jail = repoJail(w)
   }
-  const r = await run([...base, ...(o.prefix || []), ...(dir ? ['-C', dir] : []), ...plainDiffs(args)], { ...o, env: { ...env, GIT_OPTIONAL_LOCKS: '0', ...more(o.env), ...pins } })
+  const r = await run([...base, ...(o.prefix || []), ...(dir ? ['-C', dir] : []), ...plainDiffs(args)], { ...o, env: { ...env, GIT_OPTIONAL_LOCKS: '0', ...more(o.env), ...pins }, jail })
   if (top && r.ok && !(await within(String(r.out).split('\n')[0], dir))) return { ok: false, out: '', err: SKIPPED.elsewhere, skipped: 'elsewhere' }
   return r
 }
@@ -705,19 +1245,34 @@ const BRANCH = /^refs\/heads\/(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[^\0-\x20~^:?*[\\
 const KEEP = new Set(['core.ignorecase', 'core.precomposeunicode', 'core.filemode', 'core.symlinks', 'core.autocrlf', 'core.eol', 'core.safecrlf', 'core.checkstat', 'core.trustctime', 'core.untrackedcache', 'core.sparsecheckout', 'core.sparsecheckoutcone', 'core.splitindex', 'core.protectntfs', 'core.protecthfs', 'core.longpaths', 'core.quotepath', 'index.sparse', 'index.version', 'index.skiphash'])
 const WORD = /^[A-Za-z0-9_.-]{1,40}$/
 const inQuotes = (v) => `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
-// A file of the repository's (a plain file, not a link, at most `max` bytes) copied in, if it's there.
+// A file of the repository's (a plain file, not a link, at most `max` bytes) copied in, if it's there:
+// opened once, never through a link (on a Mac a link anywhere on its way and it isn't opened: from is
+// a realpath as checked; elsewhere its last part isn't followed), and copied from that open file, so a
+// link swapped in after a look can't put another file in its place. How many bytes were copied.
 const copyIn = (from, to, max) => {
-  const st = fs.lstatSync(from, { throwIfNoEntry: false })
-  if (!st?.isFile() || st.size > max) return
-  fs.mkdirSync(path.dirname(to), { recursive: true })
-  fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE)
+  let fd = null
+  let out = null
+  try {
+    fd = fs.openSync(from, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0) | (IS_MAC ? O_NOFOLLOW_ANY : (fs.constants.O_NOFOLLOW || 0)))
+    const st = fs.fstatSync(fd)
+    if (!st.isFile() || st.size > max) return 0
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    out = fs.openSync(to, 'wx', 0o600)
+    const buf = Buffer.alloc(Math.min(st.size, 1024 * 1024) || 1)
+    let done = 0
+    for (let n; done < st.size && (n = fs.readSync(fd, buf, 0, Math.min(buf.length, st.size - done), done)) > 0; done += n) fs.writeSync(out, buf, 0, n)
+    return done
+  } catch { return 0 } finally {
+    if (fd != null) fs.closeSync(fd)
+    if (out != null) fs.closeSync(out)
+  }
 }
 
 // The folder the copies are made in: any left from a run that never finished (the server stopped
 // midway) taken away once they're a few minutes old, the first time one is made.
 let swept = false
 const looks = () => {
-  const dir = ensureDir(dataFile('git', 'looks'))
+  const dir = realOrSelf(ensureDir(dataFile('git', 'looks'))) // (its realpath: what's made in it is named by one)
   if (!swept) {
     swept = true
     for (const n of fs.readdirSync(dir)) {
@@ -754,21 +1309,22 @@ export async function withFiles(dir, fn) {
   let base
   try { base = SAFE() } catch (e) { return { ok: false, out: '', err: e.message } }
   const env = { ...ENV(), GIT_OPTIONAL_LOCKS: '0' }
-  const at = await run([...base, '-C', dir, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir', '--show-object-format'], { env, timeout: 10000 })
+  const at = await run([...base, '-C', dir, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir', '--show-object-format'], { env, timeout: 10000, jail: lookJail(dir, []) })
+  if (at.refused) return { ok: false, out: '', err: at.err, skipped: 'sandbox' }
   if (!at.ok) return { ok: false, out: '', err: at.err, notRepo: true }
   const [top, gitDir, common, format] = at.out.split('\n')
-  const realTop = realOf(top)
-  const realDir = realOf(dir)
-  if (!realTop || !realDir || !gitDir || !common || !inside(realDir, realTop) || !fs.lstatSync(path.join(realTop, '.git'), { throwIfNoEntry: false })) return { ok: false, out: '', err: SKIPPED.elsewhere, skipped: 'elsewhere' }
-  if (!(await ownsGit(gitDir, top))) return { ok: false, out: '', err: SKIPPED.gitfile, skipped: 'gitfile' }
-  const bad = await ownStore(gitDir, common)
-  if (bad.refused) return { ok: false, out: '', err: SKIPPED[bad.skipped], skipped: bad.skipped }
-  // (Its branch, commit and settings read in the repository just checked.)
+  if (!top || !gitDir || !common) return { ok: false, out: '', err: SKIPPED.elsewhere, skipped: 'elsewhere' }
+  const real = await checked({ gitDir, common, top, dir })
+  if (real.refused) return { ok: false, out: '', err: SKIPPED[real.skipped], skipped: real.skipped }
+  const realTop = real.top
+  // (Its branch, commit and settings read in the repository just checked, in a sandbox of those
+  // folders.)
+  const w = { real }
   const there = { ...env, GIT_DIR: gitDir, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: path.join(common, 'objects') }
   const [ref, head, c] = await Promise.all([
-    run([...base, '-C', dir, 'symbolic-ref', '-q', 'HEAD'], { env: there, timeout: 10000 }),
-    run([...base, '-C', dir, 'rev-parse', '-q', '--verify', 'HEAD^{commit}'], { env: there, timeout: 10000 }),
-    settingsOf([...base, '-C', dir], there),
+    run([...base, '-C', dir, 'symbolic-ref', '-q', 'HEAD'], { env: there, timeout: 10000, jail: repoJail(w) }),
+    run([...base, '-C', dir, 'rev-parse', '-q', '--verify', 'HEAD^{commit}'], { env: there, timeout: 10000, jail: repoJail(w) }),
+    settingsOf([...base, '-C', dir], there, repoJail(w)),
   ])
   if (!c) return { ok: false, out: '', err: READ_SETTINGS }
   const branch = ref.ok && BRANCH.test(ref.out.trim()) ? ref.out.trim() : null
@@ -781,10 +1337,13 @@ export async function withFiles(dir, fn) {
   }
   if (format === 'sha256') lines.push('[extensions]', '\tobjectformat = sha256')
   lines.push(...lfsLines(c, common))
+  const lfs = lines.includes('[lfs]')
+  const lfsNet = yourLfs(c, env)
   let shadow = null
   try {
     shadow = fs.mkdtempSync(path.join(looks(), 'r-'))
     fs.mkdirSync(path.join(shadow, 'refs', 'heads'), { recursive: true })
+    fs.mkdirSync(path.join(shadow, 'tmp'))
     fs.mkdirSync(path.join(shadow, 'refs', 'tags'))
     fs.writeFileSync(path.join(shadow, 'config'), `${lines.join('\n')}\n`)
     fs.writeFileSync(path.join(shadow, 'HEAD'), branch ? `ref: ${branch}\n` : sha ? `${sha}\n` : 'ref: refs/heads/main\n')
@@ -792,15 +1351,24 @@ export async function withFiles(dir, fn) {
       fs.mkdirSync(path.dirname(path.join(shadow, ...branch.split('/'))), { recursive: true })
       fs.writeFileSync(path.join(shadow, ...branch.split('/')), `${sha}\n`)
     }
-    copyIn(path.join(common, 'info', 'exclude'), path.join(shadow, 'info', 'exclude'), 1024 * 1024)
-    copyIn(path.join(gitDir, 'info', 'sparse-checkout'), path.join(shadow, 'info', 'sparse-checkout'), 1024 * 1024)
-    for (const n of fs.readdirSync(gitDir).filter((x) => /^sharedindex\.[0-9a-f]{40,64}$/.test(x))) copyIn(path.join(gitDir, n), path.join(shadow, n), 1024 * 1024 * 1024)
+    copyIn(path.join(w.real.common, 'info', 'exclude'), path.join(shadow, 'info', 'exclude'), 1024 * 1024)
+    copyIn(path.join(w.real.gitDir, 'info', 'sparse-checkout'), path.join(shadow, 'info', 'sparse-checkout'), 1024 * 1024)
+    // (A split index's shared part: the newest two, at most 256 MB between them; git's own expire
+    // the older ones.)
+    let left = 256 * 1024 * 1024
+    const shared = fs.readdirSync(w.real.gitDir).filter((x) => /^sharedindex\.[0-9a-f]{40,64}$/.test(x)).map((n) => ({ n, t: fs.lstatSync(path.join(w.real.gitDir, n), { throwIfNoEntry: false })?.mtimeMs || 0 })).sort((a, b) => b.t - a.t).slice(0, 2)
+    for (const { n } of shared) left -= copyIn(path.join(w.real.gitDir, n), path.join(shadow, n), left)
   } catch (e) {
     if (shadow) fs.rmSync(shadow, { recursive: true, force: true })
     return { ok: false, out: '', err: `Bridge AI couldn't make its copy of the repository's settings: ${e.message}` }
   }
-  const inShadow = (args, { write = false, cwd = dir, env: more = {}, ...o } = {}) => run([...base, '-C', cwd, ...plainDiffs(args)], {
+  const theirs = await yourFlagsFor(env, [real.gitDir, gitDir], branch ? branch.slice('refs/heads/'.length) : null).catch(() => [])
+  const inShadow = (args, { write = false, cwd = dir, env: more = {}, ...o } = {}) => run([...base, ...theirs, ...(lfsNet && write ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
     ...o,
+    // (Its sandbox: it writes its files and the index only when asked to, and Bridge AI's copy.)
+    // (Git LFS keeps what it cleans in the repository's own lfs folder, and a change to files may
+    // download some, as a fetch would.)
+    jail: repoJail(w, { read: [shadow], write: [shadow, ...(lfs ? [path.join(w.real.common, 'lfs')] : []), ...(write ? [w.real.top, w.real.gitDir] : [])], net: lfsNet && write, tmp: path.join(shadow, 'tmp'), cwd: shadow }),
     env: { ...ENV(), GIT_DIR: shadow, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: path.join(common, 'objects'), GIT_INDEX_FILE: path.join(gitDir, 'index'), ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...more },
   })
   try {
@@ -816,5 +1384,5 @@ export const files = (dir, args, o = {}) => withFiles(dir, (run) => run(args, o)
 // (No git started inside a nested repository or a submodule either, nor anything pushed from one.)
 export async function yours(dir, args, { env, timeout = 20000, input = '' } = {}) {
   if (!(await gitReady())) return { ok: false, out: NO_GIT, err: NO_GIT, noGit: true }
-  return run(['-c', 'core.fsmonitor=false', '-c', 'diff.ignoreSubmodules=dirty', '-c', 'diff.submodule=short', '-c', 'status.submoduleSummary=false', '-c', 'push.recurseSubmodules=no', '-c', 'submodule.recurse=false', '-C', dir, ...plainDiffs(args)], { env: env || process.env, timeout, input })
+  return run(['-c', 'core.fsmonitor=false', '-c', 'diff.ignoreSubmodules=dirty', '-c', 'diff.submodule=short', '-c', 'status.submoduleSummary=false', '-c', 'push.recurseSubmodules=no', '-c', 'submodule.recurse=false', '-C', dir, ...plainDiffs(args)], { env: env || process.env, timeout, input, jail: 'none' })
 }
