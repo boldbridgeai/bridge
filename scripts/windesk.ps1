@@ -67,7 +67,7 @@ public static class WinDesk {
   [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(ref DPI_SET req);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-  // Closed as its × closes it.
+  // Closed as its close button closes it.
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
 
   // Every call in pixels, aware of each screen's own scaling (per monitor, v2).
