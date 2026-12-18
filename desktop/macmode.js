@@ -10,7 +10,9 @@
 //   the box listens without coming forward), as dictation's pill shows at once. It's let go: pilotUp,
 //   with tap when that was sooner than HOLD_MS (the box to type in, the listening dropped), else what
 //   was said is the task, which starts. A key macOS or another app won't give it: the next of
-//   PILOT_KEYS, unless one was picked in Settings (mac.pilotPicked), which is said there instead.
+//   PILOT_KEYS, unless one was picked in Settings (mac.pilotPicked), which is said there instead; never
+//   your dictation key or Ask From Any App's (mac.pilotAvoid), which macOS would let both have, so one
+//   press would be both.
 //   Where it can't be heard let go (o.listen missing or failing to start), Electron's globalShortcut:
 //   a press is a tap. What came of it is written in the app's log (o.log), once each time it changes,
 //   never on every look: on, which key, and why not.
@@ -40,6 +42,8 @@ const PILOT_CODES = { 'Alt+Shift+Space': { code: 49, mods: 2048 | 512 }, 'Contro
 // Held this long, it's a hold (the task said); let go sooner, a tap (the box). Dictation's own
 // (src/dictation/controller.js HOLD_MS).
 const HOLD_MS = 300
+// A key as the same keys, whatever their order or case ("Control+Alt+Space" = "alt+control+space").
+const sameKey = (k) => String(k || '').split('+').map((x) => x.trim().toLowerCase()).filter(Boolean).sort().join('+')
 
 function create(o = {}) {
   const MAC = (o.platform || process.platform) === 'darwin'
@@ -66,7 +70,7 @@ function create(o = {}) {
   const said1 = new Map() // what was last written of each key, so a line is written once per change
   const note = (key, line) => { if (said1.get(key) === line) return; said1.set(key, line); log(line) }
   const held = () => {
-    const k = { wanted: null, picked: false, used: null, ok: null, src: null, fallback: null, downAt: null, waitT: null, againT: null, restarts: [] }
+    const k = { wanted: null, picked: false, avoid: '', used: null, ok: null, src: null, fallback: null, downAt: null, waitT: null, againT: null, restarts: [] }
     const down = (key) => (at, info) => {
       if (k.downAt != null) return // (held down, it repeats)
       k.downAt = typeof at === 'number' ? at : now()
@@ -110,6 +114,8 @@ function create(o = {}) {
       let me = null // (this listener, not one started after it)
       const next = (why) => {
         if (rest.length) { note('pilot', `${mark(key)} couldn't be taken (${why}), so it's ${mark(rest[0])} on this Mac.`); tryKey(want, rest[0], rest.slice(1)); return }
+        // (The others skipped as your dictation or Ask key: said so, to pick another, rather than one press being both.)
+        if (k.skipped?.length) { k.ok = false; k.used = null; note('pilot', `${mark(key)} couldn't be taken (${why}), and ${k.skipped.map(mark).join(' and ')} ${k.skipped.length > 1 ? 'are' : 'is'} your dictation or Ask key: pick another in Settings › You › On This Mac.`); tell(); return }
         pressOnly(key, why)
         tell()
       }
@@ -160,16 +166,22 @@ function create(o = {}) {
         k.waitT.unref?.()
       } catch (e) { k.src = null; next(e?.message || 'its listener didn\'t start') }
     }
-    k.set = (want, picked = false) => {
-      if (want === k.wanted && picked === k.picked) return
+    // avoid: your dictation and Ask keys, never moved to.
+    k.set = (want, picked = false, avoid = []) => {
+      const away = (Array.isArray(avoid) ? avoid : []).map(sameKey).filter(Boolean)
+      if (want === k.wanted && picked === k.picked && away.join() === k.avoid) return
       halt()
       k.wanted = want
       k.picked = picked
+      k.avoid = away.join()
       k.ok = null
       k.used = null
       k.restarts = []
       if (!want) { note('pilot', 'off (turned off in Settings › You › On This Mac, or it\'s your dictation key too), so nothing is heard.'); return }
-      tryKey(want, want, picked ? [] : PILOT_KEYS.filter((x) => x !== want))
+      const others = picked ? [] : PILOT_KEYS.filter((x) => x !== want)
+      k.skipped = others.filter((x) => away.includes(sameKey(x)))
+      if (k.skipped.length) log(`${k.skipped.map(mark).join(' and ')} ${k.skipped.length > 1 ? 'are' : 'is'} your dictation or Ask key, so it's never moved to if ${mark(want)} can't be had.`)
+      tryKey(want, want, others.filter((x) => !away.includes(sameKey(x))))
     }
     k.stop = () => { halt(); k.wanted = null }
     return k
@@ -189,7 +201,7 @@ function create(o = {}) {
     apply(c) {
       if (!MAC || !c || typeof c !== 'object') return
       tools.set(TOOLS_KEYS.includes(c.mac?.toolsKey) ? c.mac.toolsKey : null)
-      pilot.set(PILOT_KEYS.includes(c.mac?.pilotKey) ? c.mac.pilotKey : null, c.mac?.pilotPicked === true)
+      pilot.set(PILOT_KEYS.includes(c.mac?.pilotKey) ? c.mac.pilotKey : null, c.mac?.pilotPicked === true, c.mac?.pilotAvoid)
       setDock(c.mac?.dockHidden === true && c.menuBar !== false)
       // (A server that hasn't heard since it started is told again.)
       if (c.mac?.heard === false) told = null

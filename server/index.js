@@ -4091,8 +4091,9 @@ app.get('/api/calls', wrap(() => {
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
     // set; heard: whether the app has said what came of them since this server started. pilotPicked:
     // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
-    // on from to the next when macOS or another app won't give it).
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    // on from to the next when macOS or another app won't give it); pilotAvoid: your dictation and Ask
+    // keys, which it never moves to.
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -4936,6 +4937,12 @@ const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command
 const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
 const keyParts = (k) => String(k || '').split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
 const pilotPicked = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
+// Your dictation key and Ask From Any App's, as set: never the Computer Use Key's, picked or moved to
+// (desktop/macmode.js skips them when it moves on from one it can't have: pilotAvoid in /api/calls).
+const pilotAvoid = () => [
+  ...(cfg.dictation?.on !== false ? [cfg.dictation?.key || 'Alt+Space'] : []),
+  ...(cfg.trials?.['ask-anywhere'] === true ? [cfg.ask?.shortcut || 'Command+Shift+J', cfg.ask?.key] : []),
+].filter((x) => typeof x === 'string' && x)
 function pilotClash() {
   const k = keyParts(pilotPicked())
   if (!k) return null

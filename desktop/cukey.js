@@ -5,8 +5,10 @@
 // what was missing, what started, or why nothing did. A press the page never answers for is written
 // as such after `wait`.
 //   And what the companion's tile by the pointer says meanwhile (remote.js keyTile): Listening… as it
-// goes down, Getting your words… once it's let go, gone once a task has the screen or the box comes
-// up, and a moment of Bridge AI's own note when nothing was heard.
+// goes down, Getting your words… once it's let go, in Drive the words themselves for a moment before
+// they start (a tap of the key cancels them: never written in the log), gone once a task has the
+// screen or the box comes up, and a moment of Bridge AI's own note when nothing was heard or the key
+// stopped listening while it was held.
 //
 // create({ log, now, wait, tile, show }): log(line): the app's log; tile(o | null): the companion's
 // tile ({ state, note }); show(): the main window in front, with the box (what's missing, an error,
@@ -39,12 +41,14 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
     const held = p.up != null ? `${p.tap ? 'tapped' : 'held'} ${secs(p.up - p.down)}` : 'not let go yet'
     try { log(`Computer Use Key ${mark(p.key)} #${p.n}: ${held}${p.app ? `, in ${p.app}` : ''}; ${[...p.parts, end].filter(Boolean).join('; ')}.`) } catch { /* not this time */ }
   }
+  // A moment of Bridge AI's own note on the tile, then gone.
+  const stopped = (why) => { setTile({ state: 'stopped', note: why }); noteT = setTimeout(() => setTile(null), 3500); noteT.unref?.() }
   const later = (p) => { clearTimeout(p.timer); p.timer = setTimeout(() => { if (cur === p) { setTile(null); write(p, `nothing came back from the box in ${Math.round(wait / 1000)} s`) } }, wait); p.timer.unref?.() }
   return {
     // Down: the tile at once, listening (none with one of Bridge AI's windows in front: the box there
     // says it).
     down(at, info, key, { tile: drawn = true } = {}) {
-      if (cur) write(cur, 'another press came before this one was done')
+      if (cur) write(cur, cur.preview ? 'cancelled before it started: the key was pressed again' : 'another press came before this one was done')
       cur = { n: ++n, key, down: typeof at === 'number' ? at : now(), up: null, tap: false, app: info && typeof info.app === 'string' ? clip(info.app, 60) : null, parts: [], timer: null, drawn }
       setTile(drawn ? { state: 'listening' } : null)
       later(cur)
@@ -55,7 +59,7 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
       if (!p) return
       p.up = typeof at === 'number' ? at : now()
       p.tap = !!tap
-      if (gone) { setTile(null); write(p, 'its listener ended while it was held'); return }
+      if (gone) { stopped('gone'); write(p, 'the key stopped being heard while it was held, so nothing was started'); return }
       if (tap) { setTile(null); write(p, 'the box opened to type in'); return }
       if (p.drawn) setTile({ state: 'connecting' })
       later(p)
@@ -64,9 +68,7 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
     unheard(why) {
       const p = cur
       if (!p) return
-      setTile({ state: 'stopped', note: 'window' })
-      noteT = setTimeout(() => setTile(null), 4000)
-      noteT.unref?.()
+      stopped('window')
       write(p, `Bridge AI's window didn't hear it (${clip(why, 120)})`)
     },
     // What the box made of it: { phase, n, what, id, mode, model, code, error, kept }.
@@ -83,6 +85,17 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
       const phase = String(r.phase || '')
       const count = Number.isFinite(r.n) ? `heard ${Math.max(0, Math.round(r.n))} characters` : null
       if (phase === 'confirm') { show(); return { show: true } }
+      // (A task kept earlier dropped: changed in the box, or waited too long. Its own line.)
+      if (phase === 'dropped') {
+        const why = r.code === 'edited' ? 'changed in the box, so it waits for Start' : r.code === 'expired' ? 'it waited ten minutes' : r.code === 'cancelled' ? 'the key was pressed again' : word(r.code) || 'dropped'
+        if (!p) { try { log(`Computer Use Key: the task kept earlier wasn't started (${why}).`) } catch { /* not this time */ } }
+        return { show: false }
+      }
+      // Drive: the words on the tile a moment before they start (never in the log).
+      if (phase === 'preview') {
+        if (p) { p.preview = true; if (p.drawn) setTile({ state: 'starting', words: clip(r.words, 160), key: mark(p.key) }); later(p) }
+        return { show: false }
+      }
       if (phase === 'started' && r.kept && !p) {
         try { log(`Computer Use Key: the task kept earlier started (${word(r.id) || 'a task'}, ${word(r.mode) || 'safe'}${word(r.model) ? `, ${word(r.model)}` : ''}) once ${WAITS[r.what] || 'what it waited on'} was there.`) } catch { /* not this time */ }
         return { show: false }
@@ -102,7 +115,7 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
       if (phase === 'nothing') {
         // (Nothing heard: a moment of the tile saying so, then gone. The mic or voice to set up: the box, with dictation's own fix.)
         const box = r.code === 'mic' || r.code === 'voice'
-        if (box) { setTile(null); show() } else { setTile({ state: 'stopped', note: 'nothing' }); noteT = setTimeout(() => setTile(null), 3500); noteT.unref?.() }
+        if (box) { setTile(null); show() } else stopped('nothing')
         write(p, `nothing heard (${word(r.code) || 'no words'}${r.error ? `: ${clip(r.error)}` : ''})`)
         return { show: box }
       }

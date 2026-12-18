@@ -1854,7 +1854,8 @@ const macMode = macModeDesk.create({
   },
   pilotUp: (at, { tap = false, gone = false } = {}) => {
     cuPresses.up(at, { tap, gone })
-    tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''} } }))`, false).catch(() => {})
+    // (gone: its listener ended, or the key changed, while it was held: the page drops what it heard.)
+    tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''}${gone ? ', gone: true' : ''} } }))`, false).catch(() => {})
     if (tap) { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) }
   },
   listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
@@ -1865,7 +1866,7 @@ const macMode = macModeDesk.create({
 ipc.handle('bridge:cu-key', (e, r) => {
   if (!fromApp(e) || !win || win.isDestroyed() || e.sender !== win.webContents || !r || typeof r !== 'object') return null
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null)
-  return cuPresses.said({ phase: str(r.phase, 20), n: Number.isFinite(r.n) ? r.n : undefined, what: str(r.what, 40), id: str(r.id, 40), mode: str(r.mode, 20), model: str(r.model, 120), code: str(r.code, 40), error: str(r.error, 300), kept: r.kept === true })
+  return cuPresses.said({ phase: str(r.phase, 20), n: Number.isFinite(r.n) ? r.n : undefined, what: str(r.what, 40), id: str(r.id, 40), mode: str(r.mode, 20), model: str(r.model, 120), code: str(r.code, 40), error: str(r.error, 300), kept: r.kept === true, words: str(r.words, 200) })
 })
 
 // From the menu, so it works when the window can't: an update the page trips over leaves no way to

@@ -1807,6 +1807,8 @@ try {
     ok(kc.length === 2 && kTold().every((m) => m?.list?.length === 1 && m.list[0].key === true && m.list[0].state === 'listening' && m.list[0].at?.x === 1 && m.list[0].at?.y === 1) && !keys.held.has(STOP_KEY), 'the Computer Use Key pressed: its tile at once, by the pointer, Listening…; no Stop key yet', kTold())
     d.keyTile({ state: 'connecting' })
     ok(kTold().every((m) => m.list[0].state === 'connecting'), 'let go: Getting your words…', kTold())
+    d.keyTile({ state: 'starting', words: 'open the notes app', key: '⌥⇧Space' })
+    ok(kTold().every((m) => m.list[0].state === 'starting' && m.list[0].words === 'open the notes app' && m.list[0].keyMark === '⌥⇧Space'), 'Drive: the words heard, a moment before they start, with the key to tap to cancel', kTold())
     d.onEvent({ t: 'companion', list: [agent] })
     ok(kTold().every((m) => m.list.length === 1 && m.list[0].id === 'a1' && !m.list.some((x) => x.key)), 'a task has the screen: its own tile, the key\'s gone', kTold())
     d.onEvent({ t: 'companion', list: [] })

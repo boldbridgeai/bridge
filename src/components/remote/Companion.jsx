@@ -21,10 +21,11 @@ const colorOf = (c) => COLORS[c] || (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : COL
 
 // The Computer Use Key's own tile (desktop/remote.js keyTile), before any task has the screen: its
 // state, and Bridge AI's note when nothing came of it.
-const KEY_WORDS = { listening: () => t('Listening…'), connecting: () => t('Getting your words…'), stopped: () => t('Not started') }
+const KEY_WORDS = { listening: () => t('Listening…'), connecting: () => t('Getting your words…'), starting: () => t('Starting in Drive…'), stopped: () => t('Not started') }
 const KEY_NOTES = {
   nothing: () => t('Nothing was heard. Hold the key and say what to do, then let go.'),
   window: () => t('Bridge AI\'s window isn\'t ready yet. Try again in a moment.'),
+  gone: () => t('The key stopped listening while it was held, so nothing was started.'),
 }
 
 function useTick(on) {
@@ -100,6 +101,8 @@ export default function Companion() {
                 <span className="cp-glyph"><Icon name={a.state === 'listening' ? 'mic' : 'wand'} size={14} /></span>
                 <span className="cp-pill"><i className="cp-dot" />{KEY_WORDS[a.state]?.() || KEY_WORDS.connecting()}<span className="cp-who">{t('Computer Use')}</span></span>
                 {KEY_NOTES[a.keyNote] && <p className="cp-note"><Icon name="info" size={12} /><span>{KEY_NOTES[a.keyNote]()}</span></p>}
+                {/* (Drive: what was heard, a moment before it starts, and how to stop it.) */}
+                {a.state === 'starting' && a.words && <p className="cp-caption cp-key-words">{quoted(a.words)} <span className="cp-says">{a.keyMark ? t('Tap {key} to cancel.', { key: a.keyMark }) : t('Press the key again to cancel.')}</span></p>}
               </div>
             )}
             {tile && !a.key && (

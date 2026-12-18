@@ -582,7 +582,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   // The Computer Use Key's own tile (main.js, cukey.js): where the pointer is as the key goes down,
   // before any task has the screen (Listening…, then Getting your words…, or a moment of Bridge AI's
   // note: nothing heard), drawn by these same windows, as dictation's pill shows at once; gone once a
-  // task has the screen (its own tile then) or the box comes up. o: { state, note } or null. The
+  // task has the screen (its own tile then) or the box comes up. o: { state, note, words, key } or
+  // null (words: in Drive, what was heard, a moment before it starts; key: the key, to tap to cancel). The
   // windows stay a couple of minutes after, so the next press shows at once too.
   let keyEntry = null
   let serverList = []
@@ -594,7 +595,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
       let at = null
       let display = null
       try { at = screen.getCursorScreenPoint(); display = screen.getDisplayNearestPoint(at).bounds } catch { /* no pointer: the top of the screen */ }
-      keyEntry = { id: 'cu-key', key: true, name: 'Computer Use', state: typeof o.state === 'string' ? o.state : 'listening', keyNote: typeof o.note === 'string' ? o.note : null, note: null, caption: null, at, display, ink: [], countdown: null, before: keyEntry?.before || serverList.map((x) => x.id) }
+      keyEntry = { id: 'cu-key', key: true, name: 'Computer Use', state: typeof o.state === 'string' ? o.state : 'listening', keyNote: typeof o.note === 'string' ? o.note : null, words: typeof o.words === 'string' ? o.words.slice(0, 160) : null, keyMark: typeof o.key === 'string' ? o.key.slice(0, 20) : null, note: null, caption: null, at, display, ink: [], countdown: null, before: keyEntry?.before || serverList.map((x) => x.id) }
       warmUntil = Date.now() + 120_000
       clearTimeout(warmTimer)
       warmTimer = setTimeout(() => companion(serverList), 121_000)

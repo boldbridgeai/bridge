@@ -108,7 +108,7 @@ const voiced = async (c) => {
 // The key, as the desktop app tells the page (desktop/main.js pilotDown, pilotUp: pressed in another
 // app, quiet; a tap, up with tap and then openPilot).
 const keyDown = (p, at) => p.evaluate((at) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'down', at, quiet: true } })), at)
-const keyUp = (p, at) => p.evaluate((at) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at } })), at)
+const keyUp = (p, at, more = {}) => p.evaluate(({ at, more }) => window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at, ...more } })), { at, more })
 const keyTap = async (p) => {
   const at = Date.now()
   await keyDown(p, at)
@@ -123,7 +123,7 @@ const aroundKey = (p) => p.evaluate(() => {
   window.bridgeApp = {
     desktop: true, platform: 'darwin',
     permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ask', reset: async () => null, canReset: async () => false, ask: async (k) => { window.__perm.push(`ask:${k}`); return 'asked' }, open: async (k) => { window.__perm.push(`open:${k}`); return 'opened' } },
-    computerUseKey: async (o) => { window.__told.push(o); return { show: ['missing', 'error', 'confirm'].includes(o.phase) } },
+    computerUseKey: async (o) => { window.__told.push({ ...o, at: Date.now() }); return { show: ['missing', 'error', 'confirm'].includes(o.phase) } },
   }
 })
 const toldKey = (p) => p.evaluate(() => window.__told || [])
@@ -646,14 +646,107 @@ try {
     await listening(p, 'bridge-open-settings')
     await wait.locator('button', { hasText: 'Add One' }).click()
     ok(!!(await until(async () => (await p.locator('.modal.settings').isVisible().catch(() => false)) && !(await box(p).isVisible().catch(() => false)) && (await box(p).count()) === 1, 8000, 150)), 'Add One: Settings opens, the box steps aside (kept, not closed)')
-    // A model added: the same press carries on by itself.
+    // A model added: the same press carries on by itself, once Settings is closed and the box is back
+    // (never behind Settings, where its Approve couldn't be seen).
     none = false
-    ok(!!(await until(() => starts.length === n + 1, 15000, 200)), 'a model of yours that can: the task starts by itself', starts.slice(n))
+    await p.waitForTimeout(4500)
+    ok(starts.length === n, 'a model of yours that can, while Settings is in front: it waits', starts.slice(n))
     await p.keyboard.press('Escape')
-    ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await box(p).isVisible().catch(() => false), 8000, 150)), 'Settings closed: the box is back, with how it went')
+    ok(!!(await until(() => starts.length === n + 1, 15000, 200)), 'Settings closed: the task starts by itself', starts.slice(n))
+    ok(!!(await until(async () => !(await p.locator('.modal.settings').count()) && await box(p).isVisible().catch(() => false), 8000, 150)), 'and the box is back, with how it went')
     ok(/^open the calendar\.?$/i.test(starts[n]?.prompt || '') && starts[n]?.model !== 'demo' && starts[n]?.via === 'key', 'the words that were said, with that model', starts[n])
     ok((await toldKey(p)).some((x) => x.phase === 'started' && x.kept === true && x.what === 'model'), 'told as the kept task starting', await toldKey(p))
     await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+  // A kept task is the words on screen, for ten minutes: changed in the box, it waits for Start (never
+  // the words first heard, started by itself); waited ten minutes, it's dropped, never started later
+  // on whatever's in front then (#551's review, HIGH 1 and MEDIUM 2).
+  await part('the Computer Use Key: a kept task changed in the box, or waiting ten minutes, is dropped', async () => {
+    const { ctx, p, errors } = await desk('light', { before: voiced })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+    await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.setItem('cc-pilot-mode', 'drive') })
+    await aroundKey(p)
+    let none = true
+    await p.route('**/api/screen-pilot/models*', async (r) => { const res = await r.fetch(); const j = await res.json(); if (none) j.models = j.models.filter((m) => m.id === 'demo'); return r.fulfill({ json: j }) })
+    const n = starts.length
+    said.push('reply to this email saying yes and archive it')
+    let t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    const wait = p.locator('.sp-key-wait[data-wait="model"]')
+    ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)), 'kept: waiting on a model')
+    await p.locator('.sp-input').fill('Don\'t reply to this email, just mark it unread')
+    ok(!!(await until(async () => (await p.locator('.sp-dropped[data-dropped="edited"]').isVisible().catch(() => false)) && !(await wait.count()), 3000, 100)), 'changed in the box: it won\'t start by itself, and says so', await p.locator('.sp-panel').innerText().catch(() => ''))
+    none = false
+    await p.waitForTimeout(5000)
+    ok(starts.length === n, 'a model there now: the words first heard are never started', starts.slice(n))
+    await p.locator('.sp-run').click()
+    ok(!!(await until(() => starts.length === n + 1, 8000, 150)) && /^Don't reply to this email, just mark it unread$/.test(starts[n]?.prompt || '') && starts[n]?.via !== 'key', 'Start: the words on screen, as the person left them', starts[n])
+    await closeBox(p)
+    // Ten minutes kept: dropped, and a later look (the window coming back) never starts it.
+    none = true
+    said.push('archive every email in the inbox')
+    t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)), 'kept again: waiting on a model')
+    await p.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 11 * 60_000 })
+    none = false
+    await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await p.waitForTimeout(5000)
+    ok(starts.length === n + 1, 'ten minutes on, the window coming back: not started', starts.slice(n + 1))
+    const dropped = p.locator('.sp-dropped[data-dropped="expired"]')
+    ok(!!(await until(() => dropped.isVisible().catch(() => false), 5000, 150)) && /Your task waited ten minutes, so it wasn't started\./.test(await dropped.innerText()) && (await dropped.locator('button').innerText()).trim() === 'Say It Again', 'said, with Say It Again', await dropped.innerText().catch(() => ''))
+    ok((await toldKey(p)).some((x) => x.phase === 'dropped' && x.code === 'expired' && x.what === 'model'), 'the app told, for its log', (await toldKey(p)).filter((x) => x.phase === 'dropped'))
+    await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+  // The key stopped being heard while it was held (its listener ended, or it changed): what was heard
+  // is dropped, never started (#551's review, LOW 4). Drive: the words by the pointer a moment first,
+  // and the key pressed again cancels them (LOW 5).
+  await part('the Computer Use Key: a hold cut short, and Drive\'s moment to cancel', async () => {
+    const { ctx, p, errors } = await desk('dark', { before: voiced })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+    await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.setItem('cc-pilot-mode', 'drive') })
+    await aroundKey(p)
+    const n = starts.length
+    let t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2000)
+    await keyUp(p, t0 + 2000, { gone: true })
+    ok(!!(await until(async () => (await toldKey(p)).at(-1)?.code === 'gone', 5000, 100)), 'cut short: nothing started, and said', (await toldKey(p)).at(-1))
+    await p.waitForTimeout(1500)
+    ok(starts.length === n && !(await p.locator('.sp-listening').isVisible().catch(() => false)), 'nothing started, nothing left listening', starts.slice(n))
+    // Drive: the words first, then it starts.
+    said.push('open the notes app')
+    t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(() => starts.length === n + 1, 10000, 100)), 'Drive: it starts', starts.slice(n))
+    const told = await toldKey(p)
+    const pv = told.find((x) => x.phase === 'preview')
+    const st = told.find((x) => x.phase === 'started')
+    ok(pv?.words && /^open the notes app\.?$/i.test(pv.words) && pv.mode === 'drive' && st && st.at - pv.at >= 1400 && starts[n].mode === 'drive', 'its words shown by the pointer a moment before it starts', { pv, st })
+    await closeBox(p)
+    // Pressed again in that moment: cancelled.
+    said.push('delete the old files')
+    t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(async () => (await toldKey(p)).filter((x) => x.phase === 'preview').length === 2, 8000, 50)), 'Drive again: its words shown')
+    const t1 = Date.now()
+    await keyDown(p, t1)
+    await keyUp(p, t1 + 90, { tap: true })
+    await p.waitForTimeout(2500)
+    ok(starts.length === n + 1, 'the key pressed again in that moment: never started', starts.slice(n + 1))
+    await p.evaluate(() => localStorage.removeItem('cc-pilot-mode'))
     ok(!real(errors).length, 'no page errors', errors)
     await ctx.close()
   })
@@ -770,6 +863,25 @@ try {
     ok(src().code === 49 && src().mods === (4096 | 2048 | 256) && told.at(-1)?.pilotKey === 'Alt+Shift+Space' && told.at(-1)?.pilotKeyUsed === 'Control+Alt+Command+Space' && told.at(-1)?.pilotKeyOk === true, 'refused by macOS: the next free key, heard held, and told which', told.at(-1))
     ok(lines.some((l) => l === 'Computer Use Key: ⌥⇧Space couldn\'t be taken (macOS said failed (-9868)), so it\'s ⌃⌥⌘Space on this Mac.') && lines.at(-1).includes('⌃⌥⌘Space is on'), 'and written why', lines.slice(-2))
     m2.stop()
+    // Never moved onto your dictation or Ask key (macOS would let both have it: one press would be both).
+    // (#551's review, MEDIUM 3.)
+    answer = (o) => (o.code === 49 && o.mods === (2048 | 512) ? { error: 'taken', by: 'SomeApp' } : { ready: true })
+    const lines5 = []
+    const did5 = []
+    const told5 = []
+    const m5 = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, wait: 400, log: (l) => lines5.push(l), pilotDown: (at, info, key) => did5.push(['down', key]), pilotUp: () => {}, report: (x) => told5.push(x) })
+    m5.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', pilotPicked: false, pilotAvoid: ['Control+Command+Alt+Space'], heard: true } })
+    await wait(80)
+    ok(told5.at(-1)?.pilotKeyUsed === 'Control+Alt+Command+P' && src().code === 35, 'your dictation key ⌃⌥⌘Space (in any order): skipped, the next one taken', told5.at(-1))
+    ok(lines5.some((l) => l === 'Computer Use Key: ⌃⌥⌘Space is your dictation or Ask key, so it\'s never moved to if ⌥⇧Space can\'t be had.') && lines5.some((l) => /⌥⇧Space couldn't be taken \(SomeApp uses it\), so it's ⌃⌥⌘P on this Mac\./.test(l)), 'and written why', lines5)
+    src().onDown(5000, { app: 'Mail' })
+    ok(did5.at(-1)?.[1] === 'Control+Alt+Command+P', 'what\'s heard is the Computer Use Key, never the dictation key', did5)
+    // Both left are yours: none taken, said, to pick another.
+    m5.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', pilotPicked: false, pilotAvoid: ['Control+Alt+Command+Space', 'Control+Alt+Command+P'], heard: true } })
+    await wait(80)
+    ok(told5.at(-1)?.pilotKeyOk === false && told5.at(-1)?.pilotKeyUsed === null && /⌥⇧Space couldn't be taken \(SomeApp uses it\), and ⌃⌥⌘Space and ⌃⌥⌘P are your dictation or Ask key: pick another in Settings › You › On This Mac\./.test(lines5.at(-1)), 'none left that isn\'t yours: said, nothing taken', { told: told5.at(-1), line: lines5.at(-1) })
+    m5.stop()
+    answer = () => ({ error: 'taken' })
     // Picked in Settings and another app has it: said, not moved to another.
     answer = () => ({ error: 'taken' })
     m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: 'Control+Alt+Command+P', pilotPicked: true, dockHidden: false, heard: true } })
@@ -833,7 +945,21 @@ try {
     ok(/#7: not let go yet; Bridge AI's window didn't hear it \(its page isn't up yet\)\.$/.test(log.at(-1)) && tiles.at(-1)?.note === 'window', 'the window not there to hear it: said on the tile and in the log', log.at(-1))
     k.said({ phase: 'confirm' })
     ok(shown === 3, 'an Approve it waits for: the box forward')
-    ok(log.every((l) => !/notes|open the/i.test(l)), 'never the words', log)
+    // The key stopped being heard while held: nothing started, said on the tile and in the log (LOW 4).
+    k.down(20000, null, K); k.up(21500, { gone: true })
+    ok(/#8: held 1\.5 s; the key stopped being heard while it was held, so nothing was started\.$/.test(log.at(-1)) && tiles.at(-1)?.note === 'gone', 'cut short: said on the tile and in the log', { line: log.at(-1), tile: tiles.at(-1) })
+    // Drive: the words on the tile a moment first, never in the log; pressed again then, cancelled (LOW 5).
+    k.down(22000, { app: 'Mail' }, K); k.up(24000, {})
+    k.said({ phase: 'heard', n: 21 })
+    k.said({ phase: 'preview', mode: 'drive', words: 'delete the old files' })
+    ok(tiles.at(-1)?.state === 'starting' && tiles.at(-1)?.words === 'delete the old files' && tiles.at(-1)?.key === '⌥⇧Space', 'Drive: the words by the pointer, and the key to tap to cancel', tiles.at(-1))
+    k.down(24800, null, K)
+    ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #9: held 2.0 s, in Mail; heard 21 characters; cancelled before it started: the key was pressed again.', 'pressed again in that moment: cancelled, written', log.at(-1))
+    k.up(24900, { tap: true })
+    // A task kept earlier, dropped: its own line.
+    k.said({ phase: 'dropped', code: 'expired', what: 'model' })
+    ok(log.at(-1) === 'Computer Use Key: the task kept earlier wasn\'t started (it waited ten minutes).', 'a kept task dropped: written', log.at(-1))
+    ok(log.every((l) => !/notes|open the|old files/i.test(l)), 'never the words', log)
 
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
     const pilotDown = mainJs.slice(mainJs.indexOf('  pilotDown: (at, info, key) => {'), mainJs.indexOf('  pilotUp: (at,'))
@@ -869,6 +995,7 @@ try {
           const clash = await until(async () => /Your dictation key is ⌥⇧Space too: pick another for one of them\./.test(await p.locator('.modal.settings [data-setting="pilot-key"]').innerText().catch(() => '')), 8000, 200)
           const calls = await kit.api('/calls').catch(() => ({}))
           ok(!!clash && calls?.mac?.pilotKey === null, 'your dictation key the same: said, and the app isn\'t told to take it', calls?.mac)
+          ok(Array.isArray(calls?.mac?.pilotAvoid) && calls.mac.pilotAvoid.includes('Alt+Shift+Space'), 'and the app is told your dictation key, never to move the Computer Use Key onto it', calls?.mac?.pilotAvoid)
           await kit.app('/settings', { dictation: { key: null } }, 'PATCH')
         }
         ok(!real(errors).length, `${mode}: no page errors`, errors)

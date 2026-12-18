@@ -48,6 +48,10 @@ const STATES = { starting: tx('Connecting…'), thinking: tx('Working'), acting:
 const ACTIVE = new Set(['starting', 'thinking', 'acting', 'paused', 'confirm', 'guiding'])
 const STEP_ICON = { executed: 'check', planned: 'dot', failed: 'x', blocked: 'ban', rejected: 'x', skipped: 'minus', paused: 'pause', confirm: 'alert', acting: 'working', done: 'check', guided: 'pointer' }
 const SPEAK_KEY = 'cc-pilot-speak'
+// A task said with the key waits this long for what it needs, then it's dropped; in Drive, its words
+// show by the pointer this long before it starts.
+const KEPT_MS = 600_000
+const PREVIEW_MS = 1500
 // The mode last picked here (the key's task starts in it; Safe until one is picked: Dry-run only plans).
 const MODE_KEY = 'cc-pilot-mode'
 const keptMode = () => { try { const m = localStorage.getItem(MODE_KEY); return MODES[m] ? m : null } catch { return null } }
@@ -134,7 +138,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [ready, setReady] = useState(setUpForGood) // all of it was done once, here: no list
   const [justReady, setJustReady] = useState(false)
   const listedOnce = useRef(false) // the list showed in this box: its last tick says Ready
-  const keyTask = useRef(null) // a task said with the key, not started yet: { text, waited }
+  const keyTask = useRef(null) // a task said with the key, not started yet: { text, waited, until, previewed }
+  const [keyDropped, setKeyDropped] = useState(null) // ...one dropped, said: 'edited' (changed in the box) or 'expired' (waited ten minutes)
   const [keyWait, setKeyWait] = useState(null) // ...what it waits on first, said in one line: { id, why, fix, off }
   const fromKey = useRef(null) // the task the key started, while it works: an Approve it waits for brings the box forward
   const keyed = useRef(null) // the key's dictation, going now: 'task' or 'steer'
@@ -222,6 +227,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     kill.current.reset()
     keyTask.current = null
     setKeyWait(null)
+    setKeyDropped(null)
     setBusy(true)
     const m = said != null && mode === 'dry-run' && !keptMode() ? 'safe' : mode
     if (m !== mode) setModeNow(m)
@@ -280,11 +286,10 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   // back to the window, so what changed meanwhile is said: Remote Screen and Preview turned off, say.)
   useRecheck(() => load(true), showSetup && missing ? 2000 : 0, !active)
   // (While a task said with the key waits on something, looked at again every 2 s even with this window
-  // behind System Settings, for ten minutes at most: what's turned on there carries it on.)
+  // behind System Settings: what's turned on there carries it on. Ten minutes on, it's dropped.)
   useEffect(() => {
     if (!keyWait) return undefined
-    const t0 = Date.now()
-    const tm = setInterval(() => { if (Date.now() - t0 < 600_000) load(true) }, 2000)
+    const tm = setInterval(() => { const k = keyTask.current; if (k && Date.now() > k.until) dropKept('expired'); else load(true) }, 2000)
     return () => clearInterval(tm)
   }, [keyWait?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -302,8 +307,11 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       h.pressed = true
       keyed.current = active ? 'steer' : 'task'
       setKeyHeard(keyed.current)
-      // (A new task, said: from an empty box, not after the last one's words.)
-      if (!active) { keyTask.current = null; setKeyWait(null); setErr(null); field.value = ''; setPrompt('') }
+      // (A new task, said: from an empty box, not after the last one's words; one still kept is dropped.)
+      if (!active) {
+        if (keyTask.current?.waited) tell({ phase: 'dropped', code: 'cancelled', what: keyTask.current.waited })
+        keyTask.current = null; setKeyWait(null); setKeyDropped(null); setErr(null); field.value = ''; setPrompt('')
+      }
       field.focus()
       // (Nothing heard after all, the mic refused or voice not set up: said by dictation, and the key's
       // hold forgotten here.)
@@ -314,12 +322,14 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (h.up != null && !h.released) {
       h.released = true
       keyTaken()
-      // Tapped: the box to type in, nothing listened to.
-      if (h.tap) {
+      // Tapped: the box to type in, nothing listened to. The key stopped being heard while it was held
+      // (gone): what was heard so far is dropped, never started, and said.
+      if (h.tap || h.gone) {
         keyed.current = null
         setKeyHeard(null)
         cancelDictation()
-        setTimeout(() => (active ? steerRef : goalRef).current?.focus(), 0)
+        if (h.gone) tell({ phase: 'nothing', code: 'gone' })
+        else setTimeout(() => (active ? steerRef : goalRef).current?.focus(), 0)
         return
       }
       // (Let go after a hold: the end of it, never hands-free listening on.)
@@ -352,7 +362,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       const v = field.current?.value?.trim()
       if (!v) { if (n++ < 30) tm = setTimeout(go, 50); else tell({ phase: 'nothing', code: 'empty' }); return }
       if (was === 'steer') { steer(null, v); tell({ phase: 'steered', n: v.length }); return }
-      keyTask.current = { text: v, waited: null }
+      keyTask.current = { text: v, waited: null, until: Date.now() + KEPT_MS, previewed: 0 }
       tell({ phase: 'heard', n: v.length })
       tick((x) => x + 1)
     }
@@ -371,11 +381,36 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (here && !handover.known) return 'loading'
     return null
   }
+  // A task said with the key, dropped: changed in the box (the words on screen are what's started, by
+  // Start), waited too long, or another said over it. Said in the box, and to the app for its log.
+  const dropKept = (why) => {
+    const k = keyTask.current
+    if (!k) return
+    keyTask.current = null
+    setKeyWait(null)
+    setKeyDropped(why === 'cancelled' ? null : why)
+    if (k.waited || why !== 'edited') tell({ phase: 'dropped', code: why, ...(k.waited ? { what: k.waited } : {}) })
+  }
+  // (Said again, after one was dropped: the box listens, as its mic does, and Start starts it.)
+  const sayAgain = async () => {
+    setKeyDropped(null)
+    const el = goalRef.current
+    if (!el) return
+    el.value = ''
+    setPrompt('')
+    el.focus()
+    await press(targetFromFocus())
+    release()
+  }
   // Started as soon as nothing's missing; else the box says the first thing it waits on, once, and the
-  // app brings it forward. Looked at on every render, so whatever's fixed meanwhile carries it on.
+  // app brings it forward. Looked at on every render, so whatever's fixed meanwhile carries it on, for
+  // ten minutes (KEPT_MS): after that it's dropped, never started later on whatever's in front then.
+  // Not while Settings is in front (aside): it waits for the box to be back. In Drive, the words show
+  // by the pointer a moment first (PREVIEW_MS), and the key pressed again cancels them.
   useEffect(() => {
     const k = keyTask.current
     if (!k || busy || active) return
+    if (Date.now() > k.until) { dropKept('expired'); return }
     const w = waitOf()
     if (w === 'loading') return
     if (w) {
@@ -385,6 +420,12 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         k.waited = k.waited || w.id
       }
       return
+    }
+    if (aside) return
+    const m = mode === 'dry-run' && !keptMode() ? 'safe' : mode
+    if (m === 'drive') {
+      if (!k.previewed) { k.previewed = Date.now(); tell({ phase: 'preview', mode: m, words: k.text.slice(0, 200) }); setTimeout(() => tick((x) => x + 1), PREVIEW_MS + 30); return }
+      if (Date.now() - k.previewed < PREVIEW_MS) return
     }
     start(null, k.text, { key: true, waited: k.waited })
   })
@@ -412,6 +453,12 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     access: () => t('Computer Use needs Accessibility for Bridge AI, to click and type.'),
     model: () => t('Computer Use needs a model that can see pictures, and none of yours can yet.'),
   }
+  const droppedLine = keyDropped && !keyWait && !active ? (
+    <p className="sp-kept sp-dropped" role="status" data-dropped={keyDropped}>
+      <Icon name="info" size={13} /> <span>{keyDropped === 'expired' ? t('Your task waited ten minutes, so it wasn\'t started.') : t('Changed, so it won\'t start by itself: press Start when it\'s ready.')}</span>
+      {keyDropped === 'expired' && <button type="button" className="btn small" onClick={sayAgain}>{t('Say It Again')}</button>}
+    </p>
+  ) : null
   const waitLine = keyWait && !active ? (
     <div className="sp-key-wait" data-wait={keyWait.id}>
       <p className="sp-need" role="note">
@@ -448,6 +495,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
       {waitLine}
+      {droppedLine}
 
       {/* (While the list shows, or a task said with the key waits on something, the task box alone under it: the mode and model come after.) */}
       {!active && !keyWait && (!showSetup || needLine) && (
@@ -486,7 +534,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       {!active ? (
         <form className="sp-form" onSubmit={start}>
           <div className="sp-goal">
-            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e) }} placeholder={keyHeard === 'task' && d === 'listening' ? t('Listening…') : t('What should it do on the screen?')} aria-label={t('Computer Use task')}
+            <textarea ref={goalRef} className="sp-input" rows={2} value={prompt} onChange={(e) => { setPrompt(e.target.value); enter.box.onSelect(e); dropKept('edited') }} placeholder={keyHeard === 'task' && d === 'listening' ? t('Listening…') : t('What should it do on the screen?')} aria-label={t('Computer Use task')}
               {...enter.box} onKeyDown={(e) => enter.onKeyDown(e)} />
             <Mic field={goalRef} label={t('Say the task')} />
           </div>
