@@ -377,14 +377,11 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     const before = draft.text.trim() ? `${draft.text.replace(/\s+$/, '')}\n\n` : ''
     const text = before + p.text
     setDraft((d) => ({ ...d, text }))
-    requestAnimationFrame(() => {
-      const el = taRef.current
-      if (!el) return
-      el.focus()
-      BLANK.lastIndex = before.length
-      const m = BLANK.exec(text)
-      if (m) { el.selectionStart = m.index; el.selectionEnd = m.index + m[0].length } else el.selectionStart = el.selectionEnd = text.length
-    })
+    BLANK.lastIndex = before.length
+    const m = BLANK.exec(text)
+    BLANK.lastIndex = 0
+    if (m) caretTo(m.index, m.index + m[0].length)
+    else caretTo(text.length)
   }
   // Tab jumps to the next {{blank}} (wrapping around) while there is one.
   const nextBlank = (el) => {
@@ -397,6 +394,26 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   }
   const taRef = useRef(null)
   const fileRef = useRef(null)
+  // Where the caret (or a selection) goes once the box shows the text just put in it (a pick from the
+  // @ or / menu, a saved prompt, a message brought back with ↑, dictation, an edit): put there in the
+  // same update as that text (the layout effect below), never a frame later. A frame later, a select
+  // all and Delete made in between (a quick hand, a busy computer) was undone by it, so the Delete
+  // took nothing and the text you'd cleared stayed in the box. One asked for before you did something
+  // in the box (a key, a click, typing) is dropped: what you did last wins.
+  const caretWant = useRef(null)
+  const moves = useRef(0) // what you've done in the box: each key, click and change
+  const moved = () => { moves.current++ }
+  const caretTo = (from, to = from) => { caretWant.current = { from, to, at: moves.current } }
+  useLayoutEffect(() => {
+    const want = caretWant.current
+    if (!want) return
+    caretWant.current = null
+    const el = taRef.current
+    if (!el || want.at !== moves.current) return
+    const n = el.value.length
+    el.focus()
+    el.setSelectionRange(Math.min(want.from, n), Math.min(want.to, n))
+  })
 
   useEffect(() => { setDraft(loadDraft(id)); setNote(null); hist.current = null }, [id])
   // Its draft changed from outside (Remote Screen's Hand to an agent put @screen in it): taken now.
@@ -413,12 +430,12 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     if (prefill.append) {
       // add: goes after what you've written (a file mentioned from Files); otherwise only into an empty box.
       setDraft((d) => ({ text: !d.text.trim() ? prefill.text || '' : prefill.add ? `${d.text.replace(/\s*$/, ' ')}${prefill.text}` : d.text, files: [...d.files, ...(prefill.files || [])] }))
-      requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length } })
+      caretTo(Infinity)
       return
     }
     if (stash.current == null) stash.current = draft
     setDraft({ text: prefill.text, files: [] })
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length } })
+    caretTo(Infinity)
   }, [prefill?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const endEdit = (cancelled) => {
     if (stash.current) setDraft(stash.current)
@@ -459,7 +476,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     if (i >= h.list.length) { hist.current = null; setDraft((d) => ({ ...d, text: h.saved })); return true }
     h.i = i
     setDraft((d) => ({ ...d, text: h.list[i] }))
-    requestAnimationFrame(() => { const t = taRef.current; if (t) { const p = up ? 0 : t.value.length; t.setSelectionRange(p, p) } })
+    caretTo(up ? 0 : Infinity)
     return true
   }
   useEffect(() => { const t = setTimeout(() => saveDraft(id, draft), 250); return () => clearTimeout(t) }, [id, draft])
@@ -533,7 +550,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       hist.current = null
       setDraft({ ...draftRef.current, text: before + ins + after })
       setDictated(true)
-      requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(a + ins.length, a + ins.length) } })
+      caretTo(a + ins.length)
     },
   }), [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const caretNow = () => { const el = taRef.current; return el ? [el.selectionStart, el.selectionEnd] : null }
@@ -667,7 +684,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setDraft((d) => ({ ...d, text: next }))
     setSlashForced(false)
     setSlashOff(true)
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(next.length, next.length) } })
+    caretTo(next.length)
   }
   const toggleSlash = () => {
     if (!commandsUrl) return
@@ -684,7 +701,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       setDraft((d) => ({ ...d, text: '/' }))
       setSlashOff(false)
       setArgFor(null)
-      requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(1, 1) } })
+      caretTo(1)
     } else if (typed) {
       setSlashOff(false)
       taRef.current?.focus()
@@ -858,7 +875,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setDraft((d) => ({ ...d, text: d.text.slice(0, from) + ins + d.text.slice(to) }))
     const pos = from + ins.length
     setCaret(pos)
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+    caretTo(pos)
   }
   // An email the same way: the thread as a file, from this computer or a copy from the Mac it's on.
   const pickMail = async (it) => {
@@ -876,7 +893,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setDraft((d) => ({ ...d, text: d.text.slice(0, from) + ins + d.text.slice(to) }))
     const pos = from + ins.length
     setCaret(pos)
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+    caretTo(pos)
   }
   // The Screen row: @screen in, once it's ready; else its one fix (then the row is asked again), or
   // what's needed and where, said under the box.
@@ -892,7 +909,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setDraft((d) => ({ ...d, text: d.text.slice(0, from) + ins + d.text.slice(caret) }))
     const pos = from + ins.length
     setCaret(pos)
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+    caretTo(pos)
   }
   // @ from a button (the + on a phone), for someone who doesn't know to type it: the menu of what can
   // be mentioned, files, meetings, mail and Computer Use (@screen), at the caret.
@@ -904,7 +921,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     const pos = from + ins.length
     setCaret(pos)
     setMentionOff(null)
-    requestAnimationFrame(() => { const e = taRef.current; if (e) { e.focus(); e.setSelectionRange(pos, pos) } })
+    caretTo(pos)
   }
   const pickMention = (it) => {
     if (it.screen) { pickScreen(it); return }
@@ -921,7 +938,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     const pos = atStart + ins.length
     setCaret(pos)
     // Folders keep the menu open so you can keep drilling in.
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+    caretTo(pos)
   }
   // Several at once: meetings and files ticked in the list (Space once you've moved in it with ↑/↓,
   // ⌘/Ctrl-click, a row's box, or on a phone its box), then Add or Enter puts each in as its own
@@ -970,7 +987,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setDraft({ ...d, text: head + ins + tail })
     const pos = from + ins.length
     setCaret(pos)
-    requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(pos, pos) } })
+    caretTo(pos)
   }
   const addLabel = !ticked.length ? null
     : !tickedN.file ? (tickedN.meeting === 1 ? t('Add 1 meeting') : t('Add {n} meetings', { n: tickedN.meeting }))
@@ -985,6 +1002,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const enter = useEnter(draft.text, (e) => send(agentBusy && enter.mode !== 'mod' && (e.metaKey || e.ctrlKey)), { onScreen: 'newline' })
 
   const onKeyDown = (e) => {
+    moved()
     // An input method's Enter ends the word it's putting together: it neither sends nor picks.
     if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) return
     if (editing && e.key === 'Escape') { e.preventDefault(); endEdit(true); return }
@@ -1105,8 +1123,9 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
             value={draft.text}
             rows={1}
             placeholder={placeholder}
-            onChange={(e) => { hist.current = null; setDraft((d) => ({ ...d, text: e.target.value })); trackCaret(e); enter.box.onSelect(e) }}
+            onChange={(e) => { moved(); hist.current = null; setDraft((d) => ({ ...d, text: e.target.value })); trackCaret(e); enter.box.onSelect(e) }}
             onSelect={(e) => { trackCaret(e); enter.box.onSelect(e) }}
+            onPointerDown={moved}
             onFocus={(e) => { loadPast(); noteBoxFocus(id); enter.box.onFocus(e) }}
             onBlur={enter.box.onBlur}
             onKeyDown={onKeyDown}
