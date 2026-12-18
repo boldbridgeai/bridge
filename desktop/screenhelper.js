@@ -616,10 +616,11 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       if (m.t === 'in') { const c = chOk && mine.get(ch); if (c && typeof m.b === 'string') c.stdin.write(Buffer.from(m.b, 'base64')); return }
       if (m.t === 'eof') { const c = chOk && mine.get(ch); if (c) c.stdin.end(); return }
       if (m.t === 'kill') { const c = chOk && mine.get(ch); if (c) c.kill(SIGNALS.has(m.sig) ? m.sig : 'SIGTERM'); return }
-      if (m.t === 'status') { const v = await status({ fresh: m.fresh === true }); return reply({ t: 'status', n: m.n ?? null, ...(v || { error: info.error || 'failed' }) }) }
+      // (One app: what macOS says for Bridge AI itself, never the helper's own.)
+      if (m.t === 'status') { const v = oneApp ? await ownLook({ fresh: m.fresh === true }) : await status({ fresh: m.fresh === true }); return reply({ t: 'status', n: m.n ?? null, ...(v || { error: oneApp ? 'failed' : info.error || 'failed' }) }) }
       // (Only Screen Recording, for a meeting's Allow: the rest are asked from the app's own windows.)
-      if (m.t === 'ask') { const v = m.what === 'screen' ? await ask('screen') : null; return reply({ t: 'asked', n: m.n ?? null, what: m.what, allowed: v }) }
-      if (m.t === 'state') return reply({ t: 'state', n: m.n ?? null, ...state() })
+      if (m.t === 'ask') { const v = m.what === 'screen' ? await (oneApp ? askAsOwn('screen') : ask('screen')) : null; return reply({ t: 'asked', n: m.n ?? null, what: m.what, allowed: v }) }
+      if (m.t === 'state') return reply({ t: 'state', n: m.n ?? null, ...(oneApp ? ownState() : state()) })
       reply({ t: 'bad', why: 'unknown' })
     }
     sock.on('data', (d) => {
@@ -666,7 +667,7 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     return typeof r === 'boolean' ? r : null
   }
   // (Where the tools aren't in the build: said as missing, the one reason a run can't start here.)
-  const ownState = () => {
+  function ownState() {
     const file = toolFile('bridgekeys')
     const error = !toolsHere() ? 'second' : platform !== 'darwin' || !file || !exists(file) ? 'missing' : null
     return { ready: !error, pid: null, how: 'own', error, why: error ? WHY[error] : null, probeError: null, trouble: null, keeper: state() }

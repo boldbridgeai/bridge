@@ -136,7 +136,7 @@ try {
     ok(await shows(/Restarting stops this recording\./) && await why.locator('button', { hasText: 'Restart now' }).isVisible(), 'which says first that restarting stops the recording', await text())
     await why.locator('button', { hasText: 'Not now' }).click()
     await click(ABORT, mac('none'))
-    ok(await shows(/^macOS lists no screen for Bridge AI to watch, though Screen Recording is on for it\. macOS can keep an answer that shows as on and doesn't take\./) && (await why.locator('button', { hasText: 'Reset and ask again' }).count() === 1 || /remove Bridge AI Screen from Screen Recording with −/.test(await text())), "on, and still no screen: an answer that doesn't take, with Reset and ask again (or how to in System Settings)", await text())
+    ok(await shows(/^macOS lists no screen for Bridge AI to watch, though Screen Recording is on for it\. macOS can keep an answer that shows as on and doesn't take\./) && await why.locator('button', { hasText: 'Reset and ask again' }).count() === 0 && /remove Bridge AI from Screen Recording with −/.test(await text()), "on, and still no screen: an answer that doesn't take, with how to fix it in System Settings (Bridge AI never resets Screen Recording)", await text())
     await click(ABORT, mac('restricted'))
     ok(await shows(/^A profile on this Mac turns off Screen Recording for Bridge AI, so it can't watch a screen here\.$/), 'Screen Recording turned off by a profile: said', await text())
     await click(ABORT, mac('page'))
