@@ -389,7 +389,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     keyTask.current = null
     setKeyWait(null)
     setKeyDropped(why === 'cancelled' ? null : why)
-    if (k.waited || why !== 'edited') tell({ phase: 'dropped', code: why, ...(k.waited ? { what: k.waited } : {}) })
+    tell({ phase: 'dropped', code: why, ...(k.waited ? { what: k.waited } : {}) })
   }
   // (Said again, after one was dropped: the box listens, as its mic does, and Start starts it.)
   const sayAgain = async () => {

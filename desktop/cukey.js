@@ -88,7 +88,9 @@ function create({ log = () => {}, now = Date.now, wait = 45_000, tile = () => {}
       // (A task kept earlier dropped: changed in the box, or waited too long. Its own line.)
       if (phase === 'dropped') {
         const why = r.code === 'edited' ? 'changed in the box, so it waits for Start' : r.code === 'expired' ? 'it waited ten minutes' : r.code === 'cancelled' ? 'the key was pressed again' : word(r.code) || 'dropped'
-        if (!p) { try { log(`Computer Use Key: the task kept earlier wasn't started (${why}).`) } catch { /* not this time */ } }
+        // (This press's own, changed in the box before it started: its line says so. Else its own line.)
+        if (p && r.code !== 'cancelled') { setTile(null); write(p, `not started: ${why}`); return { show: false } }
+        try { log(`Computer Use Key: the task kept earlier wasn't started (${why}).`) } catch { /* not this time */ }
         return { show: false }
       }
       // Drive: the words on the tile a moment before they start (never in the log).

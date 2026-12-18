@@ -959,6 +959,10 @@ try {
     // A task kept earlier, dropped: its own line.
     k.said({ phase: 'dropped', code: 'expired', what: 'model' })
     ok(log.at(-1) === 'Computer Use Key: the task kept earlier wasn\'t started (it waited ten minutes).', 'a kept task dropped: written', log.at(-1))
+    k.down(30000, null, K); k.up(32000, {})
+    k.said({ phase: 'heard', n: 10 })
+    k.said({ phase: 'dropped', code: 'edited' })
+    ok(log.at(-1) === 'Computer Use Key ⌥⇧Space #11: held 2.0 s; heard 10 characters; not started: changed in the box, so it waits for Start.' && tiles.at(-1) === null, 'changed in the box before it started: its own line says so, the tile gone', log.at(-1))
     ok(log.every((l) => !/notes|open the|old files/i.test(l)), 'never the words', log)
 
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
