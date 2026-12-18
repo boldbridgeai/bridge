@@ -1268,7 +1268,11 @@ try {
     for (const [f, id, name] of [['1Password 7.app', 'com.1password.1password', '1Password'], ['Terminal.app', 'com.apple.Terminal', 'Terminal'], ['Slack.app', 'com.tinyspeck.slackmacgap', 'Slack'], ['Notes.app', 'com.apple.Notes', 'Notes']]) { fs.mkdirSync(path.join(apps, f, 'Contents'), { recursive: true }); fs.writeFileSync(path.join(apps, f, 'Contents', 'Info.plist'), plist(id, name)) }
     const l1 = runAL(`out.list = await m.list()`, appKey1)
     const by = Object.fromEntries((l1.list?.apps || []).map((a) => [a.id, a]))
-    ok(by['com.1password.1password']?.default === 'view' && by['com.1password.1password'].mine === 'allow' && by['com.apple.terminal']?.default === 'click' && by['com.apple.terminal'].installed && by['com.tinyspeck.slackmacgap']?.level === 'never' && by['com.tinyspeck.slackmacgap'].name === 'Slack' && !by['com.apple.notes'] && l1.list.more.some((a) => a.id === 'com.apple.notes' && a.name === 'Notes'), 'the list: installed apps with a limit by default or by you, and the rest for Add App', l1)
+    // (Off a Mac no Applications folder is read, so no app is installed here and none is offered for Add
+    // App: only what was chosen is listed, and Settings doesn't show App Limits there at all.)
+    const mine = by['com.1password.1password']?.default === 'view' && by['com.1password.1password'].mine === 'allow' && by['com.tinyspeck.slackmacgap']?.level === 'never' && by['com.tinyspeck.slackmacgap'].name === 'Slack' && !by['com.apple.notes']
+    if (IS_MAC) ok(mine && by['com.apple.terminal']?.default === 'click' && by['com.apple.terminal'].installed && l1.list.more.some((a) => a.id === 'com.apple.notes' && a.name === 'Notes'), 'the list: installed apps with a limit by default or by you, and the rest for Add App', l1)
+    else ok(mine && l1.list?.apps?.length && !l1.list.apps.some((a) => a.installed) && !by['com.apple.terminal'] && !l1.list.more.some((a) => a.id === 'com.apple.notes'), 'the list off a Mac: the limits you chose, and no Mac app counted installed or offered for Add App', l1)
   }
   }
   {
