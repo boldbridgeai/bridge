@@ -149,9 +149,9 @@ ok(/test:\n\s*name: Tests \(\$\{\{ matrix\.name \}\}\)\n\s*needs: scope\n\s*if: 
 ok(/- name: Tests\n\s*if: steps\.share\.outputs\.count != '0'\n\s*shell: bash\n\s*env:\n\s*ARGS: \$\{\{ needs\.scope\.outputs\.args \}\} \$\{\{ matrix\.share \}\}\n\s*run: node test\/run\.mjs \$ARGS /.test(test), 'the tests in bash on Windows too, where PowerShell reads $ARGS as its own empty list (and ran none, 16 Nov)')
 const job = test.split('\n  test:\n')[1]?.split('\n  ios:\n')[0] || ''
 // The machines, as the scope picks them (its script run here on made-up counts of tests): those in no
-// browser on macOS; those in a browser in WebKit on macOS, in two shares from 16, and in Chromium on
-// Linux, a share for each 25 or so up to four; Windows, and Linux's in no browser, only for every
-// test, and optional there.
+// browser on macOS; those in a browser in WebKit on macOS, a share for each 40 or so up to four, and
+// in Chromium on Linux, a share for each 25 or so up to four; Windows, and Linux's in no browser, only
+// for every test, and optional there.
 const pick = scope.match(/node -e '\n([\s\S]*?)\n {10}'/)?.[1] || ''
 const machinesFor = (browser, none, all = false) => {
   const dir = fs.mkdtempSync(path.join(ROOT, 'test', '.out', 'scope-'))
@@ -165,7 +165,8 @@ const machinesFor = (browser, none, all = false) => {
 }
 const every = machinesFor(107, 46, true), forRelease = machinesFor(107, 46, 'release'), big = machinesFor(107, 46), small = machinesFor(10, 3), quiet = machinesFor(0, 5)
 const lx = (n) => Array.from({ length: n }, (_, i) => `ubuntu-22.04 chromium --browser-only --shard ${i + 1}/${n}`)
-const mac = ['macos-15 chromium --no-browser', 'macos-15 webkit --browser-only --shard 1/2', 'macos-15 webkit --browser-only --shard 2/2']
+const wk = (n) => Array.from({ length: n }, (_, i) => `macos-15 webkit --browser-only --shard ${i + 1}/${n}`)
+const mac = ['macos-15 chromium --no-browser', ...wk(3)]
 ok(JSON.stringify(big) === JSON.stringify([...mac, ...lx(4)]) && JSON.stringify(forRelease) === JSON.stringify(big) && JSON.stringify(every) === JSON.stringify([...mac, ...lx(4), 'windows-latest chromium optional', 'ubuntu-22.04 chromium --no-browser optional']) && JSON.stringify(small) === JSON.stringify(['macos-15 chromium --no-browser', 'macos-15 webkit --browser-only', 'ubuntu-22.04 chromium --browser-only']) && JSON.stringify(quiet) === JSON.stringify(['macos-15 chromium --no-browser']), 'the tests in no browser on macOS, the ones in a browser in WebKit on macOS and in Chromium on Linux, in shares when there are many; Windows and the rest of Linux only for every test, and optional, and not for a release', { every, forRelease, big, small, quiet })
 ok(/matrix: \$\{\{ fromJSON\(needs\.scope\.outputs\.machines\) \}\}/.test(job) && /continue-on-error: \$\{\{ matrix\.optional \}\}/.test(job) && /--list \$args --browser-only > scope-browser\.json/.test(scope) && /--list \$args --no-browser > scope-none\.json/.test(scope), 'the test job takes the machines the scope picked, an optional one failing without failing the run')
 ok(!/^  push:/m.test(test.split('\njobs:\n')[0]), 'a merge to main runs no tests of its own (its pull request\'s did, and the nightly covers what changed since)')
