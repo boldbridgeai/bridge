@@ -6,7 +6,7 @@
 // Ask From Any App's keys and window, makes its own window full screen for Studio's Focus, hands
 // Appearance the Mac's desktop picture and the monospace fonts installed, says whether Bridge AI can
 // be in the menu bar, says what an update would lose in the window, and takes Screenshot Studio's
-// pictures of the screen through Bridge AI Screen. Nothing else is exposed.
+// pictures of the screen through Bridge AI's own tools. Nothing else is exposed.
 const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // Another of your devices, shown through this one (/m/<id>/, at an address of its own: senders.js):
 // its pages get windows and nothing of this computer's (no Finder, files, mic, screen or floating
@@ -14,7 +14,7 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron')
 // agent made, at /api/...), and the app checks each message too (senders.js guard).
 const machine = /^\/m\/([A-Za-z0-9_-]{1,20})\//.exec(location.pathname)?.[1] || null
 const own = !machine && location.protocol === 'http:' && location.hostname === '127.0.0.1' && !location.pathname.startsWith('/api/')
-// A Mac's screen is Bridge AI Screen's to take (desktop/remote.js stream), never Chromium's in this app:
+// A Mac's screen is taken by Bridge AI's own tool (desktop/remote.js stream), never Chromium's in this app:
 // its pictures come here, for the page to draw into a stream of its own (src/components/remote/
 // helperStream.js). Before macOS 15 there's no picker of macOS's own for Watch a screen either, so
 // that takes the main screen this way too (screenByHelper).
@@ -102,7 +102,7 @@ if (!own) {
     fit: (o) => ipcRenderer.invoke('bridge:remote-fit', o),
     ...screenStream,
   },
-  // Watch a screen takes the main screen from Bridge AI Screen (macOS 14: no picker of macOS's own).
+  // Watch a screen takes the main screen from Bridge AI's own tool (macOS 14: no picker of macOS's own).
   screenByHelper: MAC14,
   // Screenshot Studio (desktop/screenshot.js): whether this computer can capture (asking nothing), its
   // screens and windows, a picture (an area dragged out, a screen, a window), a scrolling page taken a
@@ -117,20 +117,13 @@ if (!own) {
     bar: () => ipcRenderer.invoke('bridge:shot-bar', { op: 'state' }),
     stop: () => ipcRenderer.invoke('bridge:shot-bar', { op: 'stop' }),
   },
-  // Handing over to Bridge AI Screen (a Mac: desktop/owngrants.js): what's still Bridge AI's, what a
-  // profile keeps on it, what's on for Bridge AI instead or for both (tied), Bridge AI Screen's own
-  // state and place (helperPath, for + in System Settings); Allow for one ('screen', 'accessibility',
-  // 'listen') or each in turn ('all'); and each change, as it comes (fn(state)), with the way to stop
-  // hearing it.
+  // What Bridge AI itself may do now (a Mac: desktop/owngrants.js, read only: nothing is ever turned
+  // off), and each change as it comes (fn(state)), with the way to stop hearing it; and macOS's own
+  // question as Bridge AI with System Settings at the pane, for one ('screen', 'accessibility',
+  // 'listen').
   ...(MAC ? {
     screenHandover: () => ipcRenderer.invoke('bridge:screen-handover'),
     screenHandoverAsk: (kind) => ipcRenderer.invoke('bridge:screen-handover-ask', String(kind)),
-    screenRestart: () => ipcRenderer.invoke('bridge:screen-restart'),
-    // (Keep a permission on Bridge AI, Try Again, or Clear Bridge AI's Entry Again: only someone at
-    // this computer, main.js checks.)
-    screenTied: (kind, choice) => ipcRenderer.invoke('bridge:screen-tied', Array.isArray(kind) ? kind.slice(0, 3).map(String) : String(kind), String(choice)),
-    // Diagnose Bridge AI Screen (Show Details): { at, lines }, each line in logs/desktop.log too.
-    screenDiagnose: () => ipcRenderer.invoke('bridge:screen-diagnose'),
     onScreenHandover: (fn) => {
       if (typeof fn !== 'function') return () => {}
       const heard = (_e, v) => { try { fn(v) } catch { /* the page's */ } }

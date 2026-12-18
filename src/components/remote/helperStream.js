@@ -36,7 +36,7 @@ export async function helperStream(id, { w = 0, h = 0, fps = 30, quality = 75, c
   const r = await app.stream({ id, w: size.w, h: size.h, fps: rate, quality, codec: want })
   if (!r || r.error) {
     const off = r?.error === 'not-allowed'
-    const e = new DOMException(r?.why || (off ? "macOS hasn't allowed Bridge AI Screen to record the screen" : 'Could not start video source'), off ? 'NotAllowedError' : 'NotReadableError')
+    const e = new DOMException(r?.why || (off ? "macOS hasn't allowed Bridge AI to record the screen" : 'Could not start video source'), off ? 'NotAllowedError' : 'NotReadableError')
     e.helper = r?.error || 'failed'
     throw e
   }

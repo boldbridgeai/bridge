@@ -41,7 +41,7 @@ if (IS_MAC && Number.isInteger(FD) && FD > 2) {
 }
 // 'relay' (the app's pipe), 'none' (the Mac app without it: nothing is run) or 'direct'.
 export const via = () => (sock ? 'relay' : IS_MAC && (IN_APP || opened) ? 'none' : 'direct')
-export const NOT_CONNECTED = 'Bridge AI Screen, which sees the screen and presses keys for Bridge AI, isn\'t connected to this server: open the Bridge AI app.'
+export const NOT_CONNECTED = 'Bridge AI\'s screen tools aren\'t connected to this server: open the Bridge AI app.'
 
 // ---------- the pipe ----------
 const children = new Map() // ch -> child

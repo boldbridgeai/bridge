@@ -439,15 +439,14 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (!ACTIVE.has(session.state)) { fromKey.current = null; return }
     if (session.state === 'confirm' || session.countdown?.needs === 'approve') tell({ phase: 'confirm' })
   }, [session?.id, session?.state, session?.countdown?.needs]) // eslint-disable-line react-hooks/exhaustive-deps
-  // What's missing, in one line, with the one button that fixes it here: System Settings at the pane
-  // for Bridge AI (as the setup's own button asks: ComputerUseSetup.jsx), Add One for a model, or the
-  // fix the computer says.
+  // What's missing, in one line, with the one button that fixes it here: macOS asked for Bridge AI, then
+  // System Settings at its pane, as the setup's own button does (ComputerUseSetup.jsx), Add One for a
+  // model, or the fix the computer says.
   const allowPane = async (id) => {
     const app = window.bridgeApp
     const pane = id === 'access' ? 'accessibility' : 'screen'
     try {
-      if (typeof app?.screenHandoverAsk === 'function') await app.screenHandoverAsk(pane)
-      else if (app?.permission) { const r = await app.permission.ask?.(pane).catch(() => null); if (r !== 'opened') await app.permission.open?.(pane) }
+      if (app?.permission) { const r = await app.permission.ask?.(pane).catch(() => null); if (r !== 'opened' && r !== 'ok') await app.permission.open?.(pane) }
     } catch (e) { setErr(e.message) } finally { load(true) }
   }
   // (Settings at Model Providers: the box steps aside while it's open, the task still kept in it, App.jsx aside.)
@@ -495,7 +494,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       </div>
 
       {showSetup && <PermissionsPanel focus="computer-use" at="box" title={t('Set Up Computer Use')} cu={{ items, here, name, mine, onChanged: () => load(true), onLeave: onClose }} />}
-      {/* (Bridge AI Screen's hand-over, as Settings › Permissions says it, when the list isn't here to.) */}
+      {/* (What Settings › Permissions says of these, when the list isn't here to.) */}
       {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}
       {waitLine}

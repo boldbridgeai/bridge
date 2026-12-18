@@ -241,7 +241,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const word = lockWord()
     const lockOf = word ? { lock: word } : {}
     // No helper to ask (a build without it, or it couldn't start as its own): said, with why.
-    if (allowed === null) return { sources: [], permission: 'denied', none: 'none', problem: (H.state().why || 'Bridge AI Screen isn\'t running').slice(0, 200), ...lockOf }
+    if (allowed === null) return { sources: [], permission: 'denied', none: 'none', problem: (H.state().why || 'Bridge AI\'s screen tools aren\'t in this build').slice(0, 200), ...lockOf }
     if (!allowed) return { sources: [], permission: permission(), none: 'none', ...lockOf }
     let list = null
     let problem = null

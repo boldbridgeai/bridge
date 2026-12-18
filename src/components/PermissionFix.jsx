@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon, { Gi } from './Icon.jsx'
 import { api, viaRelay } from '../api.js'
-import { usePermission, useFix, useRecheck, KINDS, appVersion, updateApp, desktopApp } from '../permissions.js'
+import { usePermission, useFix, useRecheck, KINDS, SHARED, appVersion, updateApp, desktopApp } from '../permissions.js'
 import { t, tx } from '../i18n/index.js'
 import { where as placeIn } from './settings/search.js'
 
@@ -85,9 +85,8 @@ const buttonFor = (pane, state, helper, win) => (pane === 'notifications' || (pa
 //             what it's for, which features use it, whether it's on (ticked by itself), one button
 //   next      (a row) the first one left: its button is the filled one
 //   onState   (a row) told its state as it changes, for the panel's count
-//   onHelper  (a row, Bridge AI Screen's on a Mac) what its button does: the desktop app's hand-over
-//             (desktop/main.js screen-handover-ask), which asks macOS as Bridge AI Screen and opens
-//             System Settings at it with the signed tile beside it
+//   onHelper  (a row) what its button does instead of allow, when the caller has its own way (none
+//             now: Screen Recording, Accessibility and Input Monitoring are asked for as Bridge AI)
 //   readOnly  (a row) another device's or a phone's: what's on and what's missing, no buttons
 //   note      (a row) one calm line under it (on for Bridge AI instead, say)
 //   quiet, initial  not looked at until you act (usePermission), and what it is meanwhile
@@ -111,9 +110,9 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
   const label = t(k.label || 'Privacy & Security')
   const paneLabel = t(k.paneLabel || k.label || 'Privacy & Security')
   const win = p.win
-  // Who macOS lists: the desktop app for what it asks itself (Bridge AI Screen, on a Mac, for what that
-  // holds), else whatever runs the server (the app, or the terminal it was started from).
-  const name = k.helper && p.mac !== false && desktopApp()?.platform === 'darwin' ? 'Bridge AI Screen' : k.app && desktopApp() ? 'Bridge AI' : fix?.app?.name || (fix?.app?.desktop ? 'Bridge AI' : null)
+  // Who macOS lists: the desktop app for what it asks itself, else whatever runs the server (the app,
+  // or the terminal it was started from).
+  const name = k.app && desktopApp() ? 'Bridge AI' : fix?.app?.name || (fix?.app?.desktop ? 'Bridge AI' : null)
   const who = name || t('the terminal you started Bridge AI from')
   const device = p.device || t('that computer')
   const place = win ? t('Windows Settings › Privacy & security › {label}', { label: paneLabel }) : t('System Settings › Privacy & Security › {label}', { label: paneLabel })
@@ -191,8 +190,8 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
   if (row) {
     const done = state === 'ok'
     const tag = p.update ? t('Needs an update') : next && !settled && state !== 'denied' ? t('Next') : t(STATE[state] || STATE.ask)
-    // The one button: Bridge AI Screen's through the hand-over; the rest as everywhere (allow); Restart
-    // is the panel's, once, for all of them; none on another device's page or a phone.
+    // The one button, as everywhere (allow: macOS's own question, then System Settings at the exact
+    // pane); Restart is the panel's, once, for all of them; none on another device's page or a phone.
     let act = null
     if (!readOnly && here && !settled && !p.update && step !== 'resetting' && step !== 'stuck') {
       const go = onHelper ? () => { onHelper(pane); p.opened() } : p.allow
@@ -210,6 +209,8 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
           </span>
           {!done && <span className="sp-setup-why">{t(k.why)}</span>}
           {uses && <span className="perm-uses">{uses}</span>}
+          {/* (What agents can use, said once, calmly, where it's turned on: never a warning.) */}
+          {k.agents && p.mac !== false && <span className="perm-shared muted small">{t(SHARED)}</span>}
           {note && !done && <span className="sp-setup-wrong" role="note"><Icon name="info" size={12} /> <span>{note}</span></span>}
           {more}
           {act && <div className="sp-setup-act">{act}{step === 'settings' || step === 'asking' ? again : null}</div>}

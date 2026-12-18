@@ -1,57 +1,51 @@
-// Bridge AI Screen (native/bridgescreen.swift), from the app's side: the helper app inside Bridge AI
-// that holds Screen Recording, Accessibility and Input Monitoring on a Mac, so agents (which run as
-// Bridge AI's, never as its) can't see the screen or press keys with what you allowed. Everything in
-// Bridge AI that sees the screen or presses keys goes through it: the dictation key's paste and Fn
+// Seeing the screen and pressing keys on a Mac, from the app's side: the dictation key's paste and Fn
 // (dictation.js), Remote Screen and Preview and @screen (remote.js, and the server's remoteinput.js),
 // Watch a screen on macOS 14 (screenpick.js), a call's names from its window (server/calls.js), and
-// Extract Text's part of the screen (server/tools/text.js).
+// Extract Text's part of the screen (server/tools/text.js), each one of Bridge AI's own tools
+// (bridgekeys, callwatch, bridgecapture, and macOS's screencapture for a part of the screen you drag
+// out).
 //
+// One app (oneApp, every Mac since 3.28.0): Screen Recording, Accessibility and Input Monitoring are
+// Bridge AI's own, the one entry macOS lists for each. Every tool is run by the app itself, as its
+// own child, so macOS counts it as Bridge AI's and the switch you turn on for Bridge AI is the one
+// that counts. Nothing here turns any of them off. What Bridge AI may do (status, probe, allowed) is
+// what macOS says for Bridge AI now (ownStatus: main.js, own-access, a new process each time), and
+// macOS's question (ask) is asked as Bridge AI. Agents you run in Bridge AI are Bridge AI's too, as
+// commands in Terminal are Terminal's, so they can use what you turn on (SECURITY.md).
+//
+// The helper app inside Bridge AI (native/bridgescreen.swift, Contents/Helpers) is still started, but
+// only to keep the app's own sealed state (kept, keep: appstate.js); it sees nothing and presses
+// nothing, and never asks macOS for anything. A Mac that listed it in System Settings (an older
+// version asked for it) keeps that entry; nothing uses it, and nothing takes it off.
+//
+// Without oneApp (another system, the tests of the older routes), the helper runs the tools as
+// before: its own when it holds what they need, else the app's own while Bridge AI itself has it.
 // The app starts it (main.js), and only the app talks to it: over the pipes it was started with,
-// which nothing else has, its first line naming the process it started ({ t: 'hello', pid }). It
-// answers only the app that started it, as macOS has it running (native/bridgescreen.swift). The
-// server the app starts reaches it through the app, on a pipe of its own (fd 4, BRIDGE_SCREEN_FD:
-// relay below, server/screenhelper.js), for the few things it runs, each checked here; nothing else
-// does.
+// which nothing else has, its first line naming the process it started ({ t: 'hello', pid }). The
+// server the app starts reaches the tools through the app, on a pipe of its own (fd 4,
+// BRIDGE_SCREEN_FD: relay below, server/screenhelper.js), for the few things it runs, each checked
+// here; nothing else does.
 //
-// Handing over (owngrants.js): until Bridge AI Screen holds a permission, a Mac that had allowed it to
-// Bridge AI itself (every version before this one asked as Bridge AI) keeps using that, so nothing
-// stops working before someone has allowed Bridge AI Screen: a tool that needs it is run by the app
-// itself then (route: 'own'). Once Bridge AI Screen holds it, Bridge AI's own is taken off and the tool
-// is Bridge AI Screen's; one turned on for Bridge AI again while Bridge AI Screen answers without it
-// (instead) is the app's own again meanwhile (main.js ownUsable), so what you turned on keeps working.
-//
-// create({ bin, spawn, platform, own, toolFile }): bin() is the helper's executable (inside its app),
-// or null where there's none (another system, a build without Xcode's tools). own() says what macOS
-// lets Bridge AI itself do now ({ screen, accessibility, listen, post }, looked at without asking: the
-// hand-over); toolFile(name) is a tool's file, for running it as the app's own then. Then:
+// create({ bin, spawn, platform, own, toolFile, oneApp, ownStatus, askOwn }): bin() is the helper's
+// executable (inside its app), or null where there's none. own() says what macOS lets Bridge AI
+// itself do now (the older routes). toolFile(name) is a tool's file, run as the app's own.
+// ownStatus({ fresh }) and askOwn(what) (oneApp): what macOS lets Bridge AI do now ({ screen,
+// accessibility, listen, post }, or null when it can't be read), and macOS's question for
+// Accessibility or posting keys, asked as Bridge AI. Then:
 //   spawn(tool, args)        a tool of Bridge AI's: a child process's shape (stdin, stdout, stderr,
-//                            pid, kill, 'spawn', 'exit', 'close', 'error'), run as Bridge AI Screen's
-//                            (or, handing over, as the app's own)
+//                            pid, kill, 'spawn', 'exit', 'close', 'error')
 //   run(tool, args, opts)    the same, waited for: { code, signal, stdout, stderr, error }
-//   status({ fresh })        what macOS lets it do, without asking: { screen, accessibility, listen, post }.
-//                            fresh: asked now; and when the running helper says no to one, a probe
-//                            (below) too: one macOS has given it since it started (a switch turned on in
-//                            System Settings, which a running app gets only once it's started again) has
-//                            it started again by itself, then asked again (onRestart(what)). Once in 30
-//                            seconds for the same, so a helper that still can't use one isn't started
-//                            over and over: then { ..., stale: [what] } (Diagnose says more).
-//   probe()                  a new process's answer (bridgescreen --probe, started by the helper as its
-//                            own): { screen, accessibility, listen, post, pid, responsible, how }, or null
-//   watch(ms)                someone is turning one on now (the card's Allow, Remote Screen's Allow): for
-//                            that long, a no is looked at again with a probe every moment, not every 15 s
-//   diag()                   what Diagnose Bridge AI Screen says: its pid, responsible pid, how it became its
-//                            own, bundle, id and team, its own look and a probe's, what it couldn't start
+//   status({ fresh })        what macOS lets Bridge AI do, without asking: { screen, accessibility,
+//                            listen, post }
+//   probe()                  the same, read now by a new process
+//   watch(ms)                someone is turning one on now (the older routes: looked at more often)
 //   allowed(kinds)           whether a run needing any of those can go now: { helper, own, any }
-//   ask(what)                macOS's own question ('screen', 'accessibility', 'listen', 'post'), named
-//                            Bridge AI Screen
-//   auth(reason)             Touch ID or the login password (LocalAuthentication), asked by Bridge AI
-//                            Screen: { ok } or { ok: false, why }
-//   state()                  { ready, pid, how, error, why }: error 'missing', 'not-own', 'parent',
-//                            'hello', 'changed', 'not-in-app', 'crashed', 'failed' (WHY)
+//   ask(what)                macOS's own question ('screen', 'accessibility', 'listen', 'post')
+//   state()                  { ready, pid, how, error, why }
 //   relay(socket, { controlOn })  the server's pipe: what it asks checked (relayAllows) and passed on
-//   restart()                ended and started again
-// onStart(info): each time it's started and ready: { pid, how, responsible, bundle, id, team } (the
-// app's log says it, so who macOS counted as responsible is on record for every start).
+//   kept(), keep(v)          the app's sealed state, held by the helper (appstate.js)
+//   restart()                the helper ended and started again
+// onStart(info): each time the helper is started and ready: { pid, how, responsible, bundle, id, team }.
 // It's started when first needed and again after it ends (not more than 3 times in a minute; then
 // said, and tried again on the next use after that minute).
 const { EventEmitter } = require('node:events')
@@ -60,6 +54,7 @@ const { StringDecoder } = require('node:string_decoder')
 const { spawn: spawnReal } = require('node:child_process')
 const os = require('node:os')
 const path = require('node:path')
+const fs = require('node:fs')
 
 const TOOLS = new Set(['bridgekeys', 'callwatch', 'bridgecapture', 'screencapture'])
 const SIGNALS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGKILL'])
@@ -75,19 +70,21 @@ const fourOf = (m) => ({ screen: m.screen === true, accessibility: m.accessibili
 const numOr = (x) => (Number.isInteger(x) ? x : null)
 // Why it isn't there, in words a person reads (Settings, the screen's row, a device asking).
 const WHY = {
-  missing: 'Bridge AI Screen isn\'t in this build of Bridge AI (it needs Xcode\'s command line tools to build).',
-  'not-own': 'macOS didn\'t let Bridge AI Screen run apart from Bridge AI, so it doesn\'t run: seeing the screen and pressing keys are off.',
-  parent: 'Bridge AI Screen didn\'t take this copy of Bridge AI as its own app.',
-  hello: 'Bridge AI Screen didn\'t hear from this copy of Bridge AI as it started.',
-  changed: 'Bridge AI Screen\'s files have changed since it was built, so it doesn\'t run. Install Bridge AI again.',
-  'not-in-app': 'Bridge AI Screen runs only from inside Bridge AI.',
+  missing: 'Bridge AI\'s screen tools aren\'t in this build of Bridge AI (they need Xcode\'s command line tools to build).',
+  'not-own': 'macOS didn\'t let Bridge AI\'s helper run, so seeing the screen and pressing keys are off.',
+  parent: 'Bridge AI\'s helper didn\'t take this copy of Bridge AI as its own app.',
+  hello: 'Bridge AI\'s helper didn\'t hear from this copy of Bridge AI as it started.',
+  changed: 'Bridge AI\'s helper has changed since it was built, so it doesn\'t run. Install Bridge AI again.',
+  'not-in-app': 'Bridge AI\'s helper runs only from inside Bridge AI.',
   second: 'A second copy of Bridge AI (one with a data folder or port of its own) doesn\'t see the screen or press keys: only your usual one does.',
-  crashed: 'Something keeps stopping Bridge AI Screen: it stopped three times in a minute.',
-  unsigned: 'Bridge AI Screen isn\'t the one built with this Bridge AI (its signature doesn\'t match), so it isn\'t used.',
-  stopped: 'Something other than Bridge AI stopped Bridge AI Screen.',
-  silent: 'Bridge AI Screen stopped answering, so Bridge AI stopped it and starts it again.',
-  failed: 'Bridge AI Screen didn\'t start.',
+  crashed: 'Something keeps stopping Bridge AI\'s helper: it stopped three times in a minute.',
+  unsigned: 'Bridge AI\'s helper isn\'t the one built with this Bridge AI (its signature doesn\'t match), so it isn\'t used.',
+  stopped: 'Something other than Bridge AI stopped Bridge AI\'s helper.',
+  silent: 'Bridge AI\'s helper stopped answering, so Bridge AI stopped it and starts it again.',
+  failed: 'Bridge AI\'s helper didn\'t start.',
 }
+// macOS's own screencapture (only ever its picker: relayAllows), run as the app's own in oneApp.
+const SCREENCAPTURE = '/usr/sbin/screencapture'
 const ERRORS = new Set(Object.keys(WHY))
 
 // What a tool's run needs macOS to allow, by its first argument: any one of them will do. (null:
@@ -256,7 +253,7 @@ function wrapOwn(c, p) {
 // ('stopped', 'crashed') waits before it's weighed, so a signal that reached Bridge AI Screen first
 // (an update's installer stops both, the computer shutting down) isn't taken for trouble once the
 // app has heard it's closing too.
-function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null, settleMs = 0 } = {}) {
+function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null, settleMs = 0, oneApp = false, ownStatus = null, askOwn = null, toolsHere = () => true, verifyTool = null, exists = (f) => fs.existsSync(f) } = {}) {
   let proc = null
   let stops = [] // when something other than this app stopped it, or it couldn't start (the last ten minutes)
   let trouble = null
@@ -414,6 +411,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
 
   // What Bridge AI Screen and Bridge AI itself may do now, for where a run goes (routeFor).
   async function routeOf(tool, args) {
+    // One app: every tool is the app's own, so macOS counts it as Bridge AI's.
+    if (oneApp) return 'own'
     const need = needs(tool, args)
     if (!need) return 'helper'
     const mine = (() => { try { return own() || null } catch { return null } })()
@@ -426,10 +425,18 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     const ch = nextCh++
     const c = childOf(send, ch, tool)
     c.ch = ch
-    if (!TOOLS.has(tool) || !Array.isArray(args)) { setImmediate(() => c.end(null, null, Object.assign(new Error(`${tool} isn't run through Bridge AI Screen`), { code: 'EHELPER' }))); return c }
+    if (!TOOLS.has(tool) || !Array.isArray(args)) { setImmediate(() => c.end(null, null, Object.assign(new Error(`${tool} isn't one of Bridge AI's screen tools`), { code: 'EHELPER' }))); return c }
     routeOf(tool, args).then(async (route) => {
       if (c.ended) return
-      const file = route === 'own' ? toolFile(tool) : null
+      const file = route === 'own' ? (tool === 'screencapture' && oneApp ? SCREENCAPTURE : toolFile(tool)) : null
+      // (A second copy never runs them: only your usual one sees the screen or presses keys.)
+      if (oneApp && !toolsHere()) return c.end(null, null, Object.assign(new Error(WHY.second), { code: 'EHELPER', helper: 'second' }))
+      if (oneApp && (!file || !exists(file))) return c.end(null, null, Object.assign(new Error(WHY.missing), { code: 'EHELPER', helper: 'missing' }))
+      // (Each of Bridge AI's own tools checked against the app's signature before it runs, never
+      // after: one that isn't the one built with this app is refused, and said why. macOS's own
+      // screencapture is in /usr/sbin, under System Integrity Protection.)
+      if (oneApp && tool !== 'screencapture' && typeof verifyTool === 'function' && (await Promise.resolve(verifyTool({ tool, file })).catch(() => false)) !== true) return c.end(null, null, Object.assign(new Error(`${tool} isn't the one built with this Bridge AI (its signature doesn't match), so it isn't run. Install Bridge AI again.`), { code: 'EHELPER', helper: 'unsigned' }))
+      if (c.ended) return
       if (route === 'own' && file) {
         let p
         try { p = spawn(file, args.map(String), { stdio: ['pipe', 'pipe', 'pipe'] }) } catch (e) { return c.end(null, null, e) }
@@ -547,9 +554,9 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   // macOS's "Bridge AI Screen is trying to …"). One at a time. { ok } or { ok: false, why }, in words.
   let authing = null
   async function auth(reason) {
-    if (authing) return { ok: false, why: 'Bridge AI Screen is already asking for Touch ID or your password.' }
+    if (authing) return { ok: false, why: 'Bridge AI\'s helper is already asking for Touch ID or your password.' }
     authing = (async () => {
-      if (!(await start())) return { ok: false, why: 'Bridge AI Screen isn\'t running, so Touch ID or your password can\'t be asked for.' }
+      if (!(await start())) return { ok: false, why: 'Bridge AI\'s helper isn\'t running, so Touch ID or your password can\'t be asked for.' }
       send({ t: 'auth', reason: String(reason || '').slice(0, 200) })
       const r = await waitFor('authed', 180_000)
       if (r?.ok) return { ok: true }
@@ -614,10 +621,11 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       if (m.t === 'in') { const c = chOk && mine.get(ch); if (c && typeof m.b === 'string') c.stdin.write(Buffer.from(m.b, 'base64')); return }
       if (m.t === 'eof') { const c = chOk && mine.get(ch); if (c) c.stdin.end(); return }
       if (m.t === 'kill') { const c = chOk && mine.get(ch); if (c) c.kill(SIGNALS.has(m.sig) ? m.sig : 'SIGTERM'); return }
-      if (m.t === 'status') { const v = await status({ fresh: m.fresh === true }); return reply({ t: 'status', n: m.n ?? null, ...(v || { error: info.error || 'failed' }) }) }
+      // (One app: what macOS says for Bridge AI itself, never the helper's own.)
+      if (m.t === 'status') { const v = oneApp ? await ownLook({ fresh: m.fresh === true }) : await status({ fresh: m.fresh === true }); return reply({ t: 'status', n: m.n ?? null, ...(v || { error: oneApp ? 'failed' : info.error || 'failed' }) }) }
       // (Only Screen Recording, for a meeting's Allow: the rest are asked from the app's own windows.)
-      if (m.t === 'ask') { const v = m.what === 'screen' ? await ask('screen') : null; return reply({ t: 'asked', n: m.n ?? null, what: m.what, allowed: v }) }
-      if (m.t === 'state') return reply({ t: 'state', n: m.n ?? null, ...state() })
+      if (m.t === 'ask') { const v = m.what === 'screen' ? await (oneApp ? askAsOwn('screen') : ask('screen')) : null; return reply({ t: 'asked', n: m.n ?? null, what: m.what, allowed: v }) }
+      if (m.t === 'state') return reply({ t: 'state', n: m.n ?? null, ...(oneApp ? ownState() : state()) })
       reply({ t: 'bad', why: 'unknown' })
     }
     sock.on('data', (d) => {
@@ -637,7 +645,57 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   }
 
   const state = () => ({ ...info, probeError, why: info.error ? WHY[info.error] || WHY.failed : null, trouble: trouble && now() - trouble.at < 10 * 60_000 ? { ...trouble, said: WHY[trouble.why] || WHY.failed, history: history.map((x) => ({ ...x, said: WHY[x.why] || WHY.failed })) } : null })
-  return { start, spawn: spawnTool, run, status, probe, diag, watch, allowed, ask, auth, kept, keep, state, relay, stop, restart, ready: () => info.ready }
+  if (!oneApp) return { start, spawn: spawnTool, run, status, probe, diag, watch, allowed, ask, auth, kept, keep, state, relay, stop, restart, ready: () => info.ready }
+
+  // ---------- one app: what Bridge AI itself may do, and asked as Bridge AI ----------
+  // (Read without asking anything: ownStatus, a new process's reading when fresh, kept a moment.)
+  let ownSaid = { at: 0, v: null }
+  // (Asked at once by several, one reading: a fresh one already under way is the answer for each.)
+  let ownLooking = null
+  async function ownLook({ fresh = false } = {}) {
+    if (!fresh && ownSaid.v && now() - ownSaid.at < STATUS_MS) return ownSaid.v
+    if (ownLooking) return ownLooking
+    ownLooking = (async () => {
+      const v = await Promise.resolve(typeof ownStatus === 'function' ? ownStatus({ fresh }) : null).catch(() => null)
+      if (!v || typeof v !== 'object') return null
+      const four = fourOf(v)
+      ownSaid = { at: now(), v: four }
+      return four
+    })().finally(() => { ownLooking = null })
+    return ownLooking
+  }
+  const parse = (out) => { try { return JSON.parse(String(out || '').trim().split('\n').pop()) } catch { return null } }
+  // macOS's question, as Bridge AI: Screen Recording by callwatch screen-ask and Input Monitoring by
+  // bridgekeys listen-ask, each run as the app's own; Accessibility and posting keys by the app
+  // itself (askOwn). true once allowed, false, or null when it couldn't be asked.
+  async function askAsOwn(what) {
+    if (!WHAT.has(what)) return null
+    let r = null
+    if (what === 'screen') r = parse((await run('callwatch', ['screen-ask'], { timeout: 120_000 })).stdout)?.allowed
+    else if (what === 'listen') r = parse((await run('bridgekeys', ['listen-ask'], { timeout: 120_000 })).stdout)?.allowed
+    else r = await Promise.resolve(typeof askOwn === 'function' ? askOwn(what) : null).catch(() => null)
+    ownSaid = { at: 0, v: null }
+    return typeof r === 'boolean' ? r : null
+  }
+  // (Where the tools aren't in the build: said as missing, the one reason a run can't start here.)
+  function ownState() {
+    const file = toolFile('bridgekeys')
+    const error = !toolsHere() ? 'second' : platform !== 'darwin' || !file || !exists(file) ? 'missing' : null
+    return { ready: !error, pid: null, how: 'own', error, why: error ? WHY[error] : null, probeError: null, trouble: null, keeper: state() }
+  }
+  return {
+    start, spawn: spawnTool, run, kept, keep, relay, stop, restart,
+    status: async ({ fresh = false } = {}) => ownLook({ fresh }),
+    probe: async () => { const v = await ownLook({ fresh: true }); return v ? { ...v, pid: null, responsible: null, how: 'own' } : null },
+    allowed: async (kinds) => { const v = await ownLook({ fresh: false }); const own = !!v && kinds.some((k) => v[k]); return { helper: false, own, any: own } },
+    ask: askAsOwn,
+    watch: () => {},
+    diag: async () => null,
+    auth: async () => ({ ok: false, why: 'Nothing here asks for Touch ID or your password.' }),
+    state: ownState,
+    ready: () => ownState().ready,
+    oneApp: true,
+  }
 }
 
 // Whether this run of the app is a second copy, which never starts Bridge AI Screen: one with a data

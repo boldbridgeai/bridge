@@ -257,7 +257,7 @@ try {
     }
     const none = desk.create({ helper: null, platform: 'darwin' })
     const c = await none.can()
-    ok(!c.can && c.code === 'helper' && /Bridge AI Screen/.test(c.why) && c.fix, 'a Mac copy without Bridge AI Screen says so, with what to do', c)
+    ok(!c.can && c.code === 'helper' && /screen tools/.test(c.why) && c.fix, 'a Mac copy without Bridge AI Screen says so, with what to do', c)
     const h = helperOf()
     h.st = { ready: false, error: 'unsigned', why: 'Bridge AI Screen isn\'t the one built with this Bridge AI (its signature doesn\'t match), so it isn\'t used.' }
     const bad = await make(h).d.can()

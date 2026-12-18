@@ -579,9 +579,9 @@ export default function ScreenView({ machine, name, onClose, windowed = false, p
         changed: t('The Remote Access Password changed on {name}. Connect again.', { name }),
         lost: t('The Bridge AI app on {name} stopped sharing its screen.', { name }),
         timeout: t("The password wasn't typed in time. Try again."),
-        screenPermission: t("macOS doesn't let Bridge AI record the screen on {name}. On {name}, turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording.", { name }),
+        screenPermission: t("macOS doesn't let Bridge AI record the screen on {name}. On {name}, turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording.", { name }),
         reopen: t("Screen Recording was turned on for Bridge AI on {name} after it opened, and macOS lets it record only once it's reopened.", { name }),
-        noScreens: t("macOS on {name} gave Bridge AI no screens to share. If it's asking there whether Bridge AI Screen may record the screen, answer it there; if not, reopening Bridge AI there usually sorts it.", { name }),
+        noScreens: t("macOS on {name} gave Bridge AI no screens to share. If it's asking there whether Bridge AI may record the screen, answer it there; if not, reopening Bridge AI there usually sorts it.", { name }),
         reopening: t('Bridge AI is reopening on {name}. Try again in a few seconds.', { name }),
         noCapture: err.cause === 'list' ? t("Bridge AI on {name} opened its screen sharing, but the list of its screens didn't come in time.", { name })
           : err.cause === 'window' ? t("The Bridge AI app on {name} didn't open its screen sharing, even with a second try.", { name }) : null,
@@ -623,7 +623,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false, p
         reopen: t('Reopening Bridge AI on {name}…', { name }),
         open: t('Opening Bridge AI on {name}…', { name }),
         update: t('Updating Bridge AI on {name}…', { name }),
-        allow: t('System Settings is open on {name} at Screen & System Audio Recording. Waiting for someone there to turn on Bridge AI Screen…', { name }),
+        allow: t('System Settings is open on {name} at Screen & System Audio Recording. Waiting for someone there to turn on Bridge AI…', { name }),
       }
       return (
         <div className={`rs-card c-wait w-${wait.why}`} role="status">

@@ -193,10 +193,10 @@ try {
         const by = Object.fromEntries(list.map((x) => [x.id, x]))
         ok(!by.remote && !by.control, 'at the computer itself, no Remote Screen and Preview and no control from your devices: those are for your other devices', list.map((x) => x.id))
         if (IS_MAC) {
-          ok(/Screen Recording/.test(by.screen?.text) && /Lets Bridge AI Screen see your screen\./.test(by.screen?.text) && /Computer Use · Meeting slides · Remote Screen/.test(by.screen?.text) && /Turn on Bridge AI Screen in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: why, and where (no desktop app here to open it)', by.screen)
-          ok(/Accessibility/.test(by.access?.text) && /Lets Bridge AI Screen click, type and paste for you\./.test(by.access?.text) && /System Settings › Privacy & Security › Accessibility/.test(by.access?.text), 'Accessibility: why, and where', by.access)
+          ok(/Screen Recording/.test(by.screen?.text) && /Lets Bridge AI see your screen\./.test(by.screen?.text) && /Computer Use · Meeting slides · Remote Screen/.test(by.screen?.text) && /Turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: why, and where (no desktop app here to open it)', by.screen)
+          ok(/Accessibility/.test(by.access?.text) && /Lets Bridge AI click, type and paste for you\./.test(by.access?.text) && /System Settings › Privacy & Security › Accessibility/.test(by.access?.text), 'Accessibility: why, and where', by.access)
           const note = await p.evaluate(() => { const n = document.querySelectorAll('.sp-panel .perm-screen-note'); return { n: n.length, text: n[0]?.innerText.trim() || '', next: n[0]?.nextElementSibling?.dataset.item || null } })
-          ok(note.n === 1 && note.text === 'Turn on Bridge AI Screen, not Bridge AI: the helper that sees and clicks.' && note.next === 'screen', 'it names the app to turn on, and the one not to, in one line right above Bridge AI Screen\'s first row', note)
+          ok(note.n === 0 && /Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\./.test(by.screen?.text) && /Other programs you run, including agents in Bridge AI, can use this too/.test(by.access?.text) && !/Bridge AI Screen/.test(await p.locator('.sp-panel').innerText()), 'one app: no helper named, and each of the two rows says in one calm line that agents can use it too', { note, screen: by.screen?.text })
         }
         ok(/A model that can see pictures/.test(by.model?.text) && /None of your models can yet/.test(by.model?.text) && /Settings › Agents & Models › Model Providers/.test(by.model?.text) && by.model?.button === 'Add One', 'a model that can see pictures: why, where, and Add One', by.model)
         ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.here === true, 5000, 150)), 'opened in the app\'s window: noted, so agents started from now have the screen tools')
@@ -230,7 +230,7 @@ try {
       const control = list.find((x) => x.id === 'control')
       ok(/Turned on at Studio itself, in Settings › Devices & Access › Remote Access › Remote Screen and Preview\./.test(remote?.text) && !remote?.button, `${mode}: what's done at the computer is said so, with no button that can't work here`, remote)
       ok(/Control from your devices/.test(control?.text) && /Remote Access Password/.test(control?.text) && /Turned on at Studio itself, in .*Let my other devices control this computer, once it has a Remote Access Password\./.test(control?.text) && !control?.button, `${mode}: and control from your devices, with its password, at Studio`, control)
-      if (IS_MAC) ok(list.filter((x) => x.id === 'screen' || x.id === 'access').every((x) => /Turned on at Studio itself: Bridge AI Screen, in System Settings › Privacy & Security › /.test(x.text) && !x.button), `${mode}: Bridge AI Screen's permissions too, at Studio`, list)
+      if (IS_MAC) ok(list.filter((x) => x.id === 'screen' || x.id === 'access').every((x) => /Turned on at Studio itself: Bridge AI, in System Settings › Privacy & Security › /.test(x.text) && !x.button), `${mode}: Bridge AI's Screen Recording and Accessibility too, at Studio`, list)
       const pf = await phoneFaults(f, '.sp-panel')
       ok(!Object.keys(pf).length, `${mode}: the box fits the phone (nothing past its edge, cut off or covered)`, pf)
       await shot(v.p, `${tag}computer-use-phone-setup-${mode}`)
@@ -259,7 +259,7 @@ try {
       const screenBtn = p.locator('.sp-setup-item[data-item="screen"] button', { hasText: 'Open System Settings' })
       ok(!!(await until(() => screenBtn.isVisible(), 8000, 150)), 'in the app: Screen Recording\'s button opens System Settings')
       await screenBtn.click()
-      ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen', 5000, 100)), 'macOS asked for Bridge AI Screen, then System Settings at Screen & System Audio Recording', await p.evaluate(() => window.__perm))
+      ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen', 5000, 100)), 'macOS asked as Bridge AI, then System Settings at Screen & System Audio Recording', await p.evaluate(() => window.__perm))
       ok(!(await listOf(p)).find((x) => x.id === 'screen')?.done, 'not ticked while it\'s still off')
       await shot(p, `${tag}computer-use-setup-missing`)
       fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
@@ -445,91 +445,40 @@ try {
     await ctx.close()
   })
 
-  // ---------- turned on for Bridge AI, not Bridge AI Screen: said calmly, in place ----------
+  // ---------- one app: rows for Bridge AI only, nothing about a hand-over ----------
+  // Screen Recording and Accessibility are Bridge AI's own (desktop/owngrants.js never turns them
+  // off). Whatever an older desktop app says about a hand-over, the box shows none of it: rows for
+  // Bridge AI, each with one calm line that agents can use it too, and Open System Settings asking
+  // macOS as Bridge AI, then the exact pane.
   if (IS_MAC) {
-    await part('the wrong app turned on', async () => {
+    await part('one app: rows for Bridge AI', async () => {
       const { ctx, p, errors } = await desk('dark')
       await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
-      // The desktop app around the page (stood in for): Screen Recording on for Bridge AI instead.
       await p.evaluate(() => {
-        window.__asked = []
-        window.__h = { pending: [], instead: ['screen'], lost: [], helperPath: '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app' }
-        window.__fns = new Set()
-        window.__handover = (v) => { window.__h = { ...window.__h, ...v }; for (const fn of window.__fns) fn(v) }
+        window.__perm = []
         window.bridgeApp = {
           desktop: true, platform: 'darwin',
-          permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ok', ask: async () => 'ok', open: async () => 'opened', reset: async () => null, canReset: async () => false },
-          // (As the app keeps it: what it says now, told to every window that listens.)
-          screenHandover: async () => window.__h,
-          onScreenHandover: (fn) => { window.__fns.add(fn); return () => window.__fns.delete(fn) },
-          screenHandoverAsk: async (k) => { window.__asked.push(k); return 'asked' },
-          screenRestart: async () => { window.__asked.push('restart'); return true },
-          screenTied: async (k, c) => { window.__asked.push(`tied:${[].concat(k).join('+')}:${c}`); return c === 'keep' ? { ok: false, why: 'Touch ID or your password wasn\'t given, so it isn\'t kept. Keep is off for 30 seconds.' } : { ok: true } },
+          permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ask', ask: async (k) => { window.__perm.push(`ask:${k}`); return 'asked' }, open: async (k) => { window.__perm.push(`open:${k}`); return 'opened' }, reset: async () => null, canReset: async () => false },
+          // (An older app's hand-over states: none of them is shown any more.)
+          screenHandover: async () => ({ pending: [], instead: ['screen'], lost: ['accessibility'], down: true, ask: ['screen'], helperPath: '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app' }),
+          onScreenHandover: () => () => {},
+          screenHandoverAsk: async () => 'asked',
         }
       })
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+      await until(async () => (await kit.app('/screen-pilot/models?fresh=1')).setup?.screen === false, 10000, 300)
       await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
       await opened(p)
-      const wrong = await until(async () => { const l = await listOf(p); const x = l.find((i) => i.id === 'screen'); return x && !x.done && /That's on for Bridge AI, the app/.test(x.text) && l }, 10000, 150)
-      ok(!!wrong, 'Screen Recording on for Bridge AI itself: not ticked, and said in place', await listOf(p))
-      const row = (wrong || []).find((i) => i.id === 'screen')
-      ok(/Turn on Bridge AI Screen in the same list instead/.test(row?.text) && row?.button === 'Open System Settings', 'with what to do, and the same button', row)
-      ok((wrong || []).filter((i) => i.done).map((i) => i.id).join() === 'access,model', 'the rest ticked', wrong)
-      const add = p.locator('.sp-setup-add')
-      ok((await add.innerText().catch(() => '')).includes("Bridge AI Screen not in the list? Drag it from the small window beside System Settings into the list. Or click + under the list, press ⌘⇧G and go to /Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app.") && await add.locator('button').count() === 0 && !(await p.locator('.sp-panel').innerText()).includes('Copy'), 'and how to add it when it isn\'t listed: the signed tile beside System Settings, and its place as plain text, as Settings › Permissions says it (no Copy, nothing on the clipboard)', await add.innerText().catch(() => ''))
-      await shot(p, `${tag}computer-use-setup-wrong-app-dark`)
-      await keep(p, 'setup-1280-dark-missing')
-      // Every state of the hand-over (#530), in the box as on Settings › Permissions' card: the same words
-      // and buttons, from one component.
-      const states = p.locator('.sp-setup .perm-states')
-      await p.evaluate(() => window.__handover?.({ instead: [], down: true }))
-      ok(!!(await until(async () => /Bridge AI Screen isn't answering/.test(await states.innerText().catch(() => '')) && /takes Screen Recording, Accessibility and Input Monitoring off itself too, so agents can't use them/.test(await states.innerText()) && (await states.getAttribute('data-down')) === '1', 4000, 100)), 'Bridge AI Screen not answering (after the grace period): said in the box, fail closed', await states.innerText().catch(() => ''))
-      const downRows = await listOf(p)
-      ok(downRows.filter((x) => x.id === 'screen' || x.id === 'access').every((x) => !x.done && !x.button), 'and its two rows not ticked meanwhile, with nothing to open until it answers (said once, above)', downRows)
-      await states.locator('button', { hasText: 'Try Again' }).click()
-      ok(!!(await until(async () => (await p.evaluate(() => window.__asked)).includes('restart'), 3000, 100)), 'Try Again starts Bridge AI Screen again')
-      await p.evaluate(() => window.__handover?.({ down: false, ask: ['screen'] }))
-      const keepBtn = states.locator('button', { hasText: 'Keep It on Bridge AI (agents could use it)' })
-      ok(!!(await until(async () => /Keep Screen Recording on Bridge AI\?/.test(await states.innerText().catch(() => '')) && /you confirm with Touch ID or your password/.test(await states.innerText()) && await keepBtn.isVisible(), 4000, 100)), 'seen twice: Keep It on Bridge AI? asked in the box too, with Touch ID or the password', await states.innerText().catch(() => ''))
-      ok((await listOf(p)).find((x) => x.id === 'screen')?.done === false, 'with Screen Recording not ticked meanwhile')
-      await keepBtn.click()
-      ok(!!(await until(async () => (await p.evaluate(() => window.__asked)).includes('tied:screen:keep') && /Touch ID or your password wasn't given/.test(await states.innerText()), 4000, 100)), 'Keep: asked of the app (Touch ID or the password); not given, said why', await states.innerText().catch(() => ''))
-      await states.locator('.perm-handover-ask button', { hasText: 'Try Again' }).click()
-      ok(!!(await until(async () => (await p.evaluate(() => window.__asked)).includes('tied:screen:again'), 3000, 100)), 'Try Again: asked of the app')
-      await p.evaluate(() => window.__handover?.({ ask: [], tied: ['screen'], lost: ['accessibility'], behind: true }))
-      ok(!!(await until(async () => /Screen Recording stays on for Bridge AI, as you chose/.test(await states.innerText().catch(() => '')) && /so it may come back\. Bridge AI keeps trying\./.test(await states.innerText()), 4000, 100)), 'kept on Bridge AI as chosen, and a Clear not yet saved with Bridge AI Screen ("may come back"): said in the box', await states.innerText().catch(() => ''))
-      await keep(p, 'setup-1280-dark-states')
-      await states.locator('button', { hasText: 'Clear Bridge AI\'s Entry Again' }).click()
-      ok(!!(await until(async () => (await p.evaluate(() => window.__asked)).includes('tied:screen:clear'), 3000, 100)), 'Clear Bridge AI\'s Entry Again: asked of the app')
-      await p.evaluate(() => window.__handover?.({ tied: [], lost: [], behind: false, trouble: { why: 'stopped', n: 2, said: 'Something other than Bridge AI stopped Bridge AI Screen.' }, taken: ['screen'], instead: ['screen'] }))
-      ok(!!(await until(async () => /Bridge AI Screen keeps stopping/.test(await states.innerText().catch(() => '')) && /Screen Recording keeps turning off for Bridge AI Screen/.test(await states.innerText()), 4000, 100)), 'something stopping it, and it keeps turning off: said in the box too', await states.innerText().catch(() => ''))
-      // The same on Settings › Permissions' card, from the same component.
-      await p.evaluate(() => window.__handover?.({ trouble: null, taken: [], instead: ['screen'], down: true, ask: ['accessibility'], behind: true }))
-      await until(async () => /isn't answering/.test(await states.innerText().catch(() => '')) && /Keep Accessibility on Bridge AI\?/.test(await states.innerText()), 4000, 100)
-      const boxSays = { text: (await states.innerText()).replace(/\s+/g, ' '), down: await states.getAttribute('data-down'), ask: await states.getAttribute('data-ask'), behind: await states.getAttribute('data-behind') }
-      await closeBox(p)
-      await listening(p, 'bridge-open-settings')
-      await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'permissions' } })))
-      const cardStates = p.locator('.modal.settings .perm-handover .perm-states')
-      await until(() => cardStates.isVisible(), 8000, 150)
-      const cardSays = { text: (await cardStates.innerText().catch(() => '')).replace(/\s+/g, ' '), down: await cardStates.getAttribute('data-down').catch(() => null), ask: await cardStates.getAttribute('data-ask').catch(() => null), behind: await cardStates.getAttribute('data-behind').catch(() => null) }
-      ok(boxSays.text === cardSays.text && boxSays.down === '1' && cardSays.down === '1' && cardSays.ask === 'accessibility' && boxSays.ask === cardSays.ask && cardSays.behind === '1' && boxSays.behind === '1', 'Settings › Permissions\' card says the same as the box, word for word', { boxSays, cardSays })
-      ok(await p.locator('.modal.settings .sp-setup .perm-states').count() === 0 && await p.locator('.modal.settings .perm-handover-add').count() === 1, 'in Settings, said once: the card under the list says them, and Bridge AI Screen\'s place once', await p.locator('.modal.settings .perm-handover-add').count())
-      await p.locator('.modal.settings [data-setting="computer-use-setup"]').scrollIntoViewIfNeeded().catch(() => {})
-      await keep(p, 'permissions-1280-dark-states')
-      // Bridge AI Screen's app not the one built with it: neither its place nor the tile, said why.
-      await p.evaluate(() => window.__handover?.({ down: false, ask: [], behind: false, helperPath: null, helperBad: true }))
-      ok(!!(await until(async () => /isn't the one built with it \(its signature doesn't match\), so it isn't offered\. Install Bridge AI again\./.test(await p.locator('.modal.settings .perm-handover-add').first().innerText().catch(() => '')) && !(await p.locator('.modal.settings').innerText()).includes('Bridge AI Screen.app'), 4000, 100)), 'its signature not matching: no place and no tile, said why', await p.locator('.modal.settings .perm-handover-add').first().innerText().catch(() => ''))
-      await p.keyboard.press('Escape')
-      await until(async () => !(await p.locator('.modal.settings').count()), 5000, 100)
-      await p.evaluate(() => window.__handover?.({ helperBad: false, helperPath: '/Applications/Bridge AI.app/Contents/Helpers/Bridge AI Screen.app' }))
-      await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
-      await opened(p)
-      await until(async () => (await listOf(p)).some((x) => x.id === 'screen' && !x.done), 8000, 150)
+      const rows = await until(async () => { const l = await listOf(p); const x = l.find((i) => i.id === 'screen'); return x && !x.done && l }, 10000, 150) || await listOf(p)
+      const screen = rows.find((i) => i.id === 'screen')
+      const text = await p.locator('.sp-panel').innerText().catch(() => '')
+      ok(!!screen && /Lets Bridge AI see your screen\./.test(screen.text) && /Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\./.test(screen.text) && screen.button === 'Open System Settings' && !/Bridge AI Screen/.test(text) && !(await p.locator('.sp-panel .perm-states, .sp-panel .perm-screen-note, .sp-setup-add, .sp-handover').count()), 'Screen Recording is Bridge AI\'s row: why, one calm line that agents can use it too, Open System Settings; no hand-over, no helper named', { screen, text })
       await p.locator('.sp-setup-item[data-item="screen"] button', { hasText: 'Open System Settings' }).click()
-      ok(!!(await until(async () => (await p.evaluate(() => window.__asked.at(-1))) === 'screen', 4000, 100)), 'Open System Settings asks for Bridge AI Screen (the desktop app\'s ask, which lists it by name)', await p.evaluate(() => window.__asked))
-      // Moved over: Bridge AI Screen has it now.
-      await p.evaluate(() => window.__handover?.({ instead: [], pending: [] }))
-      ok(!!(await until(async () => !(await p.locator('.sp-setup').count()) && await p.locator('.sp-ready').isVisible().catch(() => false), 10000, 150)), 'moved over to Bridge AI Screen: ticked, and straight into the task')
+      ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen', 5000, 100)), 'Open System Settings: macOS asked as Bridge AI, then System Settings at Screen & System Audio Recording', await p.evaluate(() => window.__perm))
+      await shot(p, `${tag}computer-use-setup-one-app-dark`)
+      await keep(p, 'setup-1280-dark-missing')
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
+      ok(!!(await until(async () => !(await p.locator('.sp-setup').count()) && await p.locator('.sp-ready').isVisible().catch(() => false), 12000, 150)), 'turned on for Bridge AI: ticked by itself, and straight into the task')
       ok(!real(errors).length, 'no page errors', errors)
       await ctx.close()
     })
