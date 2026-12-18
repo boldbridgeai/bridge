@@ -253,7 +253,7 @@ function wrapOwn(c, p) {
 // ('stopped', 'crashed') waits before it's weighed, so a signal that reached Bridge AI Screen first
 // (an update's installer stops both, the computer shutting down) isn't taken for trouble once the
 // app has heard it's closing too.
-function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null, settleMs = 0, oneApp = false, ownStatus = null, askOwn = null, toolsHere = () => true, exists = (f) => fs.existsSync(f) } = {}) {
+function create({ bin = () => null, spawn = spawnReal, platform = process.platform, now = Date.now, readyMs = READY_MS, own = () => null, toolFile = () => null, verify = null, onTrouble = null, quiet = (why) => why === 'missing' || why === 'second', reverifyMs = 5 * 60_000, onStart = null, onRestart = null, settleMs = 0, oneApp = false, ownStatus = null, askOwn = null, toolsHere = () => true, verifyTool = null, exists = (f) => fs.existsSync(f) } = {}) {
   let proc = null
   let stops = [] // when something other than this app stopped it, or it couldn't start (the last ten minutes)
   let trouble = null
@@ -432,6 +432,11 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
       // (A second copy never runs them: only your usual one sees the screen or presses keys.)
       if (oneApp && !toolsHere()) return c.end(null, null, Object.assign(new Error(WHY.second), { code: 'EHELPER', helper: 'second' }))
       if (oneApp && (!file || !exists(file))) return c.end(null, null, Object.assign(new Error(WHY.missing), { code: 'EHELPER', helper: 'missing' }))
+      // (Each of Bridge AI's own tools checked against the app's signature before it runs, never
+      // after: one that isn't the one built with this app is refused, and said why. macOS's own
+      // screencapture is in /usr/sbin, under System Integrity Protection.)
+      if (oneApp && tool !== 'screencapture' && typeof verifyTool === 'function' && (await Promise.resolve(verifyTool({ tool, file })).catch(() => false)) !== true) return c.end(null, null, Object.assign(new Error(`${tool} isn't the one built with this Bridge AI (its signature doesn't match), so it isn't run. Install Bridge AI again.`), { code: 'EHELPER', helper: 'unsigned' }))
+      if (c.ended) return
       if (route === 'own' && file) {
         let p
         try { p = spawn(file, args.map(String), { stdio: ['pipe', 'pipe', 'pipe'] }) } catch (e) { return c.end(null, null, e) }
@@ -645,13 +650,19 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
   // ---------- one app: what Bridge AI itself may do, and asked as Bridge AI ----------
   // (Read without asking anything: ownStatus, a new process's reading when fresh, kept a moment.)
   let ownSaid = { at: 0, v: null }
+  // (Asked at once by several, one reading: a fresh one already under way is the answer for each.)
+  let ownLooking = null
   async function ownLook({ fresh = false } = {}) {
     if (!fresh && ownSaid.v && now() - ownSaid.at < STATUS_MS) return ownSaid.v
-    const v = await Promise.resolve(typeof ownStatus === 'function' ? ownStatus({ fresh }) : null).catch(() => null)
-    if (!v || typeof v !== 'object') return null
-    const four = fourOf(v)
-    ownSaid = { at: now(), v: four }
-    return four
+    if (ownLooking) return ownLooking
+    ownLooking = (async () => {
+      const v = await Promise.resolve(typeof ownStatus === 'function' ? ownStatus({ fresh }) : null).catch(() => null)
+      if (!v || typeof v !== 'object') return null
+      const four = fourOf(v)
+      ownSaid = { at: now(), v: four }
+      return four
+    })().finally(() => { ownLooking = null })
+    return ownLooking
   }
   const parse = (out) => { try { return JSON.parse(String(out || '').trim().split('\n').pop()) } catch { return null } }
   // macOS's question, as Bridge AI: Screen Recording by callwatch screen-ask and Input Monitoring by

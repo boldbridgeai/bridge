@@ -379,7 +379,7 @@ try {
     const s = await settings(d.p)
     await s.locator('.perm-row').first().waitFor({ timeout: 6000 }).catch(() => {})
     const shared = await s.locator('.perm-row .perm-shared').evaluateAll((l) => l.map((e) => [e.closest('.perm-row').dataset.pane, e.innerText.trim()]))
-    ok(shared.map((x) => x[0]).join() === 'screen,accessibility' && shared.every((x) => x[1] === 'Agents you run in Bridge AI can use this too, as commands in Terminal can when Terminal has it.'), 'Screen Recording and Accessibility: each row says, in one calm line, that agents you run in Bridge AI can use it too (no other row does)', shared)
+    ok(shared.map((x) => x[0]).join() === 'screen,accessibility' && shared.every((x) => x[1] === 'Other programs you run, including agents in Bridge AI, can use this too, as with Terminal.'), 'Screen Recording and Accessibility: each row says, in one calm line, that agents you run in Bridge AI can use it too (no other row does)', shared)
     const all = await s.innerText()
     ok(await s.locator('.perm-handover, .perm-helper, .perm-states, .perm-screen-note, .perm-handover-add').count() === 0 && !/Bridge AI Screen|Keep It on Bridge AI|Diagnose/.test(all), 'no hand-over card, states, note or helper place, and no helper named, whatever an older desktop app says', all.slice(0, 400))
     await row(s, 'screen').locator('button', { hasText: 'Open System Settings' }).click()

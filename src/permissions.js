@@ -24,7 +24,8 @@ import { tx } from './i18n/index.js'
 //   restart  what you allow reaches Bridge AI only once it restarts
 //   win    Windows asks about it too
 //   agents what Bridge AI sees the screen and presses keys with, on a Mac: its own, the one entry
-//          macOS lists, so agents you run in Bridge AI can use it too (said in one calm line on its row:
+//          macOS lists, so other programs you run, agents in Bridge AI among them, can use it too (said in one
+//          calm line on its row:
 //          SHARED). Never reset or turned off by Bridge AI (no reset here).
 export const KINDS = {
   microphone: { label: tx('Microphone'), why: tx('Hears you when you dictate, leave a voice note or take meeting notes.'), uses: [tx('Dictation'), tx('Meetings'), tx('Voice notes')], icon: 'mic', color: 'red', app: true, reset: true, win: true },
@@ -55,7 +56,7 @@ export const FEATURES = {
 // The desktop app's names for them (desktop/owngrants.js GROUPS).
 export const HELPER_KIND = { screen: 'screen', accessibility: 'accessibility', 'input-monitoring': 'listen' }
 // Said once, calmly, on the rows of what Bridge AI sees the screen and presses keys with (agents).
-export const SHARED = tx('Agents you run in Bridge AI can use this too, as commands in Terminal can when Terminal has it.')
+export const SHARED = tx('Other programs you run, including agents in Bridge AI, can use this too, as with Terminal.')
 
 // The panel at a feature's first use (PermissionsSheet.jsx, in App.jsx): opened at what that feature
 // needs, it closes by itself once all of it is on, and then() carries on what was waiting. Only for

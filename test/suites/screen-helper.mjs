@@ -1187,6 +1187,22 @@ try {
     const again = await runApp(mac, { handed: { screen: 1, accessibility: 1 } })
     ok(!again.some((x) => x.kind === 'moved') && !mac.resets.length, '...and once they\'re on for Bridge AI, nothing more is said, and nothing is reset', again)
   }
+  // Review L2: the notice is said once for good, kept in the app's sealed state (told, tell), never
+  // again on a later launch: someone who leaves one off isn't asked at every start.
+  {
+    const mac = tcc.create({ mode: 'own', app: [], helper: ['screen', 'listen'] })
+    const sealed = { movedSaid: [] }
+    const told = () => [...sealed.movedSaid]
+    const tell = (gs) => { sealed.movedSaid = [...new Set([...sealed.movedSaid, ...gs])] }
+    const launches = []
+    for (let n = 0; n < 3; n++) {
+      const seen = grants.newSeen()
+      const said = []
+      for (let i = 0; i < 3; i++) said.push(...(await perLook({ id: 'dev.bridge-ai.app', own: async () => ({ ...mac.app(), fresh: mac.fresh() }), handed: () => ({ screen: 1, listen: 1 }), told, tell, seen })).said)
+      launches.push(said.filter((x) => x.kind === 'moved').length)
+    }
+    ok(launches.join() === '1,0,0' && sealed.movedSaid.join() === 'screen,listen' && !mac.resets.length, 'the notice to turn them on for Bridge AI: said once for good (kept sealed), not again on the next launches', { launches, sealed })
+  }
   // Nothing in owngrants can turn anything off, and no reset of the three anywhere in the app.
   {
     const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -1205,7 +1221,7 @@ try {
   // Agents can use what's on, and that's said where it's turned on: one calm line on the rows.
   {
     const kinds = fs.readFileSync(path.join(ROOT, 'src', 'permissions.js'), 'utf8')
-    ok(/export const SHARED = tx\('Agents you run in Bridge AI can use this too, as commands in Terminal can when Terminal has it\.'\)/.test(kinds) && /screen: \{[^\n]*agents: true/.test(kinds) && /accessibility: \{[^\n]*agents: true/.test(kinds) && !/helper: true/.test(kinds) && /k\.agents && p\.mac !== false && <span className="perm-shared muted small">\{t\(SHARED\)\}<\/span>/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'PermissionFix.jsx'), 'utf8')) && /Agents you run can use it too/.test(fs.readFileSync(path.join(ROOT, 'SECURITY.md'), 'utf8')), 'said plainly where it\'s turned on, in one calm line on the row (and in SECURITY.md): agents you run in Bridge AI can use it too', null)
+    ok(/export const SHARED = tx\('Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\.'\)/.test(kinds) && /screen: \{[^\n]*agents: true/.test(kinds) && /accessibility: \{[^\n]*agents: true/.test(kinds) && !/helper: true/.test(kinds) && /k\.agents && p\.mac !== false && <span className="perm-shared muted small">\{t\(SHARED\)\}<\/span>/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'PermissionFix.jsx'), 'utf8')) && /Other programs you run can use it too, agents in Bridge AI among them/.test(fs.readFileSync(path.join(ROOT, 'SECURITY.md'), 'utf8')), 'said plainly where it\'s turned on, in one calm line on the row (and in SECURITY.md): other programs you run, including agents in Bridge AI, can use it too', null)
   }
   // bridgekeys own-access, run as the app's own: it answers only once the app has checked the
   // running process and says go; one that isn't as built, killed, or missing says nothing (null).
@@ -1261,6 +1277,79 @@ else {
       const st2 = await h.status({ fresh: true })
       ok(off.code === 1 && JSON.parse(off.stdout).error === 'not-allowed' && st2.screen === false && (await h.allowed(['screen'])).any === false, `${mode}: Bridge AI's switch off is what counts (the helper's own entry, ${mode === 'own' ? 'still on, is' : 'none, is'} never used)`, { off, st2 })
       h.stop()
+    }
+    // Review L1: each tool's file checked against the app's signature before it runs, never after: one
+    // that isn't the one built with this app never runs (not its first instruction), and says why. The
+    // server's pipe too.
+    {
+      const T2 = path.join(DIR, 'tools-signed')
+      fs.mkdirSync(T2, { recursive: true })
+      const RAN = path.join(DIR, 'tools-signed-ran.log')
+      fs.writeFileSync(RAN, '')
+      for (const name of ['bridgekeys', 'callwatch', 'bridgecapture']) {
+        fs.writeFileSync(path.join(T2, `${name}.cjs`), `require('node:fs').appendFileSync(${JSON.stringify(RAN)}, 'ran ${name}\\n'); console.log('{"allowed":true}')`)
+        fs.writeFileSync(path.join(T2, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(T2, `${name}.cjs`)}" "$@"\n`, { mode: 0o755 })
+      }
+      const order = []
+      const signedOk = new Set(['bridgekeys'])
+      const h2 = lib.create({ bin: () => standInBin(), platform: 'darwin', toolFile: (n) => path.join(T2, n), oneApp: true, ownStatus: async () => ({ screen: true, accessibility: true }), verifyTool: async ({ tool, file }) => { order.push(`check ${tool} ${path.basename(file)}`); return signedOk.has(tool) } })
+      const good = await h2.run('bridgekeys', ['control-access'])
+      const bad = await h2.run('bridgecapture', ['shot', '1'])
+      const ran = fs.readFileSync(RAN, 'utf8')
+      ok(good.code === 0 && order[0] === 'check bridgekeys bridgekeys' && ran === 'ran bridgekeys\n' && bad.error?.code === 'EHELPER' && bad.error.helper === 'unsigned' && /bridgecapture isn't the one built with this Bridge AI \(its signature doesn't match\), so it isn't run\. Install Bridge AI again\./.test(bad.error.message) && !bad.stdout && order.includes('check bridgecapture bridgecapture'), 'each tool checked against the app\'s signature before it runs: a signed one runs after its check; one that isn\'t never runs at all, and says why', { order, ran, bad: bad.error?.message })
+      // The server's pipe: the same check, before anything runs.
+      fs.writeFileSync(RAN, '')
+      const f2 = serverScript(`out.screen = await exec('callwatch', ['screen'], { direct: '/nowhere/callwatch', timeout: 5000 })`)
+      const c2 = spawn(process.execPath, [f2], { stdio: ['ignore', 'pipe', 'inherit', 'ignore', 'pipe'], env: { ...process.env, BRIDGE_SCREEN_FD: '4' } })
+      h2.relay(c2.stdio[4], { controlOn: () => false, looks: {} })
+      let j2 = null
+      try { j2 = JSON.parse((await text(c2)).out.trim().split('\n').pop()) } catch { /* below */ }
+      ok(j2?.screen?.err && /callwatch isn't the one built with this Bridge AI/.test(j2.screen.err.message) && !fs.readFileSync(RAN, 'utf8'), 'the server\'s pipe too: an unsigned callwatch never runs, and the server is told why', j2)
+      h2.stop()
+      // bridgekeys own-access: its file checked before it starts (never run when it isn't the one built
+      // with the app), then its running process before it answers.
+      const ranOa = path.join(DIR, 'own-access-ran.log')
+      const oa2 = path.join(DIR, 'own-access-planted.cjs')
+      fs.writeFileSync(oa2, `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(ranOa)}, 'ran\\n')\nlet b = ''\nprocess.stdin.on('data', (d) => { b += d; if (b.includes('\\n')) { console.log(JSON.stringify({ screen: true, accessibility: true, post: true, listen: true })); process.exit(0) } })\n`, { mode: 0o755 })
+      const grants = require(path.join(ROOT, 'desktop', 'owngrants.js'))
+      const checked = []
+      const refusedOa = await grants.ownAccess({ file: oa2, check: async (f) => { checked.push(f); return false }, verify: async () => true })
+      await sleep(200)
+      const ranBefore = fs.existsSync(ranOa) ? fs.readFileSync(ranOa, 'utf8') : ''
+      const takenOa = await grants.ownAccess({ file: oa2, check: async () => true, verify: async () => true })
+      ok(refusedOa === null && checked.join() === oa2 && !ranBefore && takenOa?.screen === true, 'own-access: its file checked before it starts; one that isn\'t the one built with the app is never run (and nothing is read from it)', { refusedOa, ranBefore, takenOa })
+      // Main.js: the check is the app's signature, under each tool's identifier, kept only while the file
+      // is unchanged; own-access one at a time.
+      const mainSrc = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+      ok(/verifyTool: \(x\) => checkTool\(x\),/.test(mainSrc) && /check: \(f\) => checkTool\(\{ tool: 'bridgekeys', file: f \}\)/.test(mainSrc) && /const req = screenReq\(tool\)/.test(mainSrc) && /await codesig\.holds\(file, req, /.test(mainSrc) && /if \(ok && fileMark\(file\) === before\) \{ toolChecked\.set\(file, before\); return true \}/.test(mainSrc) && /const ownAccess = \(\) => \(ownAccessing \|\|= ownGrants\.ownAccess\(/.test(mainSrc), 'in the app: each tool held to the app\'s signature under its own identifier (codesign) before it runs, kept only while the file is what was checked; own-access one at a time', null)
+    }
+    // Review note: one look asked of by several at once (perms.all: three rows) is one reading.
+    {
+      let reads = 0
+      const h3 = lib.create({ bin: () => null, platform: 'darwin', toolFile: (n) => path.join(T1, n), oneApp: true, ownStatus: async () => { reads++; await sleep(50); return { screen: true, accessibility: false, listen: false, post: false } } })
+      const all = await Promise.all([h3.status({ fresh: true }), h3.status({ fresh: true }), h3.status({ fresh: true })])
+      ok(reads === 1 && all.every((v) => v?.screen === true && v.accessibility === false), 'three asked at once (Screen Recording, Accessibility, Input Monitoring rows): one reading for all', { reads })
+      const mainSrc = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+      ok(/const pane = typeof kind === 'string' && Object\.hasOwn\(PANE, kind\) \? PANE\[kind\] : null/.test(mainSrc), 'screen-handover-ask takes only its own three kinds (not constructor or __proto__)', null)
+    }
+    // Review L3: on a Mac, video through 'media' (a camera, or a screen asked for as chromeMediaSource
+    // 'desktop') only for the page that shares this screen (Remote Screen's capture page); the mic as before.
+    {
+      const senders = require(path.join(ROOT, 'desktop', 'senders.js'))
+      const mac = senders.create(7420, { platform: 'darwin' })
+      const win = senders.create(7420, { platform: 'win32' })
+      const home = 'http://127.0.0.1:7420/'
+      const cap = 'http://127.0.0.1:7420/?remote=capture&token=abc'
+      const r = {
+        micHome: mac.permits('media', { url: home, mediaTypes: ['audio'] }),
+        videoHome: mac.permits('media', { url: home, mediaTypes: ['video'] }),
+        videoCapture: mac.permits('media', { url: cap, mediaTypes: ['video'] }),
+        videoCaptureFrame: mac.permits('media', { url: cap, mediaTypes: ['video'], mainFrame: false }),
+        videoOther: mac.permits('media', { url: 'http://127.0.0.1:7420/?remote=capture2', mediaTypes: ['video'] }),
+        winVideo: win.permits('media', { url: home, mediaTypes: ['video'] }),
+      }
+      const mainSrc = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+      ok(r.micHome && !r.videoHome && r.videoCapture && !r.videoCaptureFrame && !r.videoOther && r.winVideo && /mediaTypes: Array\.isArray\(d\.mediaTypes\) \? d\.mediaTypes : null/.test(mainSrc), 'on a Mac, video through media only for Remote Screen\'s capture page (its main frame); the mic as before; other systems as before', r)
     }
     // macOS's screencapture is its own (only ever the picker: relayAllows); a tool not in the build is said.
     const none = lib.create({ bin: () => null, platform: 'darwin', toolFile: (n) => path.join(DIR, 'nowhere', n), oneApp: true, ownStatus: async () => ({ screen: true }) })

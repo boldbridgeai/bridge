@@ -177,6 +177,28 @@ const screenTool = (name) => screenHelper.toolFile(name, { packaged: app.isPacka
 // bridgekeys own-access by its process before it answers. A build signed ad hoc, or from source, has
 // nothing to hold them to (codeReq null).
 const screenReq = (ident) => { const r = codeReq(); return r && ident ? `identifier "${ident}" and ${r}` : null }
+// Each of Bridge AI's own tools (bridgekeys, callwatch, bridgecapture) checked against the app's own
+// signature, under its own identifier, before it runs (screenhelper.js verifyTool, owngrants.js
+// ownAccess check): one that isn't the one built with this app is refused and said in the log, once
+// for each. Kept while the file is what was checked (its device, inode, times and size), and only when
+// it was still that after the check. From source, or signed ad hoc, there's nothing to hold them to.
+const toolChecked = new Map() // file -> what it was on disk when it held
+const toolRefusedSaid = new Set()
+const fileMark = (file) => { try { const x = fs.statSync(file); return `${x.dev}:${x.ino}:${x.mtimeMs}:${x.ctimeMs}:${x.size}` } catch { return null } }
+async function checkTool({ tool, file }) {
+  if (!BUNDLED) return true
+  if (IS_MAC_APP && !(await bundleIdReady())) return false
+  const req = screenReq(tool)
+  if (!req) return true
+  const before = fileMark(file)
+  if (!before) return false
+  if (toolChecked.get(file) === before) return true
+  const ok = await codesig.holds(file, req, { waits: [15000, 30000] }).catch(() => false)
+  if (ok && fileMark(file) === before) { toolChecked.set(file, before); return true }
+  toolChecked.delete(file)
+  if (!toolRefusedSaid.has(tool)) { toolRefusedSaid.add(tool); desktopLog(`${tool} wasn't run: it isn't the one built with this Bridge AI (its signature doesn't match, or it changed while it was checked). Install Bridge AI again.`) }
+  return false
+}
 async function verifyScreen({ file, pid }) {
   if (!BUNDLED) return true
   // (Held to the app's own id: read first, never skipped for want of it.)
@@ -194,6 +216,7 @@ const bridgeScreen = screenHelper.create({
   // what macOS says for Bridge AI now (ownStatus), and macOS's question is asked as Bridge AI.
   oneApp: IS_MAC_APP,
   toolsHere: () => !SECOND_COPY,
+  verifyTool: (x) => checkTool(x),
   ownStatus: (o) => (SECOND_COPY ? null : ownStatus(o)),
   askOwn: (what) => askOwn(what),
   toolFile: screenTool,
@@ -1120,6 +1143,10 @@ const handedBefore = () => {
   const h = st && !st.damaged ? st.get('handed') : null
   return h && typeof h === 'object' && !Array.isArray(h) ? { ...h } : {}
 }
+// What was already said about that, once for good (kept sealed, as a profile's notice was): never
+// said again on a later launch, so someone who leaves one off isn't asked at every start.
+const toldBefore = () => { const st = appState(); const v = st && !st.damaged ? st.get('movedSaid') : null; return Array.isArray(v) ? v.filter((g) => typeof g === 'string') : [] }
+const tellOnce = (gs) => { const st = appState(); if (st && !st.damaged) st.set('movedSaid', [...new Set([...toldBefore(), ...gs])]) }
 // Control from your devices, when it was on before the app kept it itself: asked once
 // (controlask.js), in the app's own dialog (Turn It Off unless you choose otherwise), in its own window
 // (Settings, bridge:control-answer) or on a phone paired with this Mac before it asked (the server
@@ -1176,7 +1203,10 @@ let ownLooking = false
 let ownFullAt = 0
 // bridgekeys own-access, run as the app's own, checked by its process before it's told to answer
 // (owngrants.js ownAccess): what macOS lets Bridge AI do now, or null.
-const ownAccess = () => ownGrants.ownAccess({ file: screenTool('bridgekeys'), verify: BUNDLED ? (pid) => { const req = screenReq('bridgekeys'); return req ? codesig.holds(String(pid), req, { waits: [8000] }) : true } : null })
+// (Its file checked before it starts, its process again before it answers; one at a time: what's
+// asked while one is under way waits for that one.)
+let ownAccessing = null
+const ownAccess = () => (ownAccessing ||= ownGrants.ownAccess({ file: screenTool('bridgekeys'), check: (f) => checkTool({ tool: 'bridgekeys', file: f }), verify: BUNDLED ? (pid) => { const req = screenReq('bridgekeys'); return req ? codesig.holds(String(pid), req, { waits: [8000] }) : true } : null }).finally(() => { ownAccessing = null }))
 let ownAccessSaid = false
 async function ownNow({ full = false } = {}) {
   const v = { screen: systemPreferences.getMediaAccessStatus('screen') === 'granted', accessibility: !!systemPreferences.isTrustedAccessibilityClient(false), post: ownSaid.v ? ownSaid.v.post : null, listen: ownSaid.v ? ownSaid.v.listen : null }
@@ -1227,7 +1257,7 @@ async function lookAtGrants({ full = false } = {}) {
   try {
     await inTime(confirmState(), 10_000)
     await inTime(bundleIdReady(), 35_000)
-    const r = await ownGrants.look({ id: bundleId(), own: (o) => ownNow(o || {}), handed: handedBefore, seen: grantsSeen, full })
+    const r = await ownGrants.look({ id: bundleId(), own: (o) => ownNow(o || {}), handed: handedBefore, told: toldBefore, tell: tellOnce, seen: grantsSeen, full })
     const was = JSON.stringify(grantsNow)
     grantsNow = { oneApp: true, own: r.now, at: Date.now() }
     for (const x of r.said) sayGrants(x)
@@ -1240,7 +1270,8 @@ ipc.handle('bridge:screen-handover', (e) => (fromApp(e) && IS_MAC ? grantsNow : 
 // Open System Settings at one, from Computer Use's rows: macOS's own question as Bridge AI first (so
 // it's in the list by name), then System Settings at that pane.
 ipc.handle('bridge:screen-handover-ask', async (e, kind) => {
-  const pane = { screen: 'screen', accessibility: 'accessibility', listen: 'input-monitoring' }[kind]
+  const PANE = { screen: 'screen', accessibility: 'accessibility', listen: 'input-monitoring' }
+  const pane = typeof kind === 'string' && Object.hasOwn(PANE, kind) ? PANE[kind] : null
   if (!fromApp(e) || !IS_MAC || !pane) return null
   const r = await perms.ask(pane).catch(() => null)
   desktopLog(`${ownGrants.GROUPS[kind].name} for Bridge AI: asked from the app (${r || 'no answer'}). Nothing was turned off.`)
@@ -2261,7 +2292,7 @@ app.whenReady().then(async () => {
   // Paste Special in Studio's menus (⌘V works without it): what's read stays in the page, on this
   // computer.
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d = {}) => {
-    cb(pages.permits(perm, { url: d.requestingUrl || wc.getURL(), mainFrame: d.isMainFrame !== false }))
+    cb(pages.permits(perm, { url: d.requestingUrl || wc.getURL(), mainFrame: d.isMainFrame !== false, mediaTypes: Array.isArray(d.mediaTypes) ? d.mediaTypes : null }))
   })
   // Watching a screen in a meeting: macOS's own picker (macOS 15 and later), where you pick the
   // window or screen being shared, and which needs no Screen Recording. Electron 45 shows it itself

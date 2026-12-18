@@ -27,7 +27,7 @@ const OUTSIDE = new Set(['http:', 'https:', 'mailto:', 'message:'])
 // what answers at that address is the server the app started (servergate.js); while it isn't, no page
 // there is the app's own: no message from one is taken, nothing is permitted it, and nothing it links
 // to is opened.
-function create(port, { ports = () => ({}), proven = () => true } = {}) {
+function create(port, { ports = () => ({}), proven = () => true, platform = process.platform } = {}) {
   const parse = (u) => { try { const x = new URL(u); return x.protocol === 'http:' && LOOPBACK.has(x.hostname) ? x : null } catch { return null } }
   const machineAt = (p) => Object.entries(ports()).find(([, q]) => q === p)?.[0] || null
   // What a page at u is: { kind: 'own' | 'machine', machine } or null.
@@ -80,8 +80,18 @@ function create(port, { ports = () => ({}), proven = () => true } = {}) {
   // reading the clipboard only for this computer's own page in a window's main frame (not a frame in
   // it: a project's app in Preview, another computer's agent in a tab, nor a window showing another
   // computer, whose permissions are that computer's). Copying, for any page of the app's server.
+  // On a Mac, video through 'media' (the camera, or a screen asked for as chromeMediaSource 'desktop',
+  // which Bridge AI's own Screen Recording now lets through) only for the page that shares this
+  // screen: Remote Screen's capture page (/?remote=capture). The mic stays as it was.
   const ASK = new Set(['media', 'display-capture', 'notifications', 'geolocation', 'clipboard-read'])
-  const permits = (perm, { url, mainFrame = true } = {}) => (!proven() ? false : perm === 'clipboard-sanitized-write' ? local(url) : ASK.has(perm) && mainFrame !== false && of(url)?.kind === 'own')
+  const capturePage = (url) => { const x = parse(url); return !!x && x.pathname === '/' && x.searchParams.get('remote') === 'capture' }
+  const permits = (perm, { url, mainFrame = true, mediaTypes = null } = {}) => {
+    if (!proven()) return false
+    if (perm === 'clipboard-sanitized-write') return local(url)
+    if (!(ASK.has(perm) && mainFrame !== false && of(url)?.kind === 'own')) return false
+    if (perm === 'media' && platform === 'darwin' && Array.isArray(mediaTypes) && mediaTypes.includes('video')) return capturePage(url)
+    return true
+  }
   // Another computer's page, for a window: asked of the app's address, which sends it to its port.
   const machineUrl = (id, rest = '/') => `http://127.0.0.1:${port}/m/${id}${rest}`
   // A redirect while a window's page loads (Electron's will-redirect: details, url): one out of the
