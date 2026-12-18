@@ -147,11 +147,11 @@ function stateAt(file, safeStorage, { profile = null, userData = null, now = Dat
       let K = null
       if (typeof r.v === 'string') { try { K = JSON.parse(r.v) } catch { K = false } }
       trusted = true
-      if (K === false || (K && !ours(K))) { why = 'Bridge AI Screen\'s copy isn\'t this data folder\'s'; breakDown(); return 'damaged' }
+      if (K === false || (K && !ours(K))) { why = 'the helper\'s copy isn\'t this data folder\'s'; breakDown(); return 'damaged' }
       if (!K) {
         // None kept with Bridge AI Screen: a new install (or one from before this kept it) has none
         // in the file either; one that had a file has had Bridge AI Screen's taken away.
-        if (there || damaged) { why = 'none kept with Bridge AI Screen, though this install had kept one'; breakDown(); return 'damaged' }
+        if (there || damaged) { why = 'none kept with Bridge AI\'s helper, though this install had kept one'; breakDown(); return 'damaged' }
         save()
         return 'ok'
       }

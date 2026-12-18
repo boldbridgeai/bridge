@@ -150,7 +150,7 @@ export default function Dictation() {
           )}
           {status?.needs === 'input-monitoring' && (
             <div className="perm-needs dict-listen-access" data-pane="input-monitoring">
-              <p className="small">{t('Holding {key} in other apps needs Input Monitoring for Bridge AI Screen, so Bridge AI can hear it. Until it\'s on, {other} works there.', { key: keyLabel(d.key, plat), other: keyLabel(status.fallback || dictationKey({}), plat) })}</p>
+              <p className="small">{t('Holding {key} in other apps needs Input Monitoring for Bridge AI, so it can hear it. Until it\'s on, {other} works there.', { key: keyLabel(d.key, plat), other: keyLabel(status.fallback || dictationKey({}), plat) })}</p>
               <button type="button" className="btn small" onClick={() => setUp('input-monitoring')}>{t('Set Up')}</button>
             </div>
           )}
@@ -171,7 +171,7 @@ export default function Dictation() {
           {needsAccess && (
             <div className="dict-paste-access">
               <div className="perm-needs" data-pane="accessibility">
-                <p className="small">{t('Pasting needs Accessibility for Bridge AI Screen, so Bridge AI can press ⌘V in the app you\'re typing in. Until it\'s on, the small window shows what you said, to copy.')}</p>
+                <p className="small">{t('Pasting needs Accessibility for Bridge AI, so it can press ⌘V in the app you\'re typing in. Until it\'s on, the small window shows what you said, to copy.')}</p>
                 <button type="button" className="btn small" onClick={() => setUp('accessibility')}>{t('Set Up')}</button>
               </div>
             </div>
@@ -208,7 +208,7 @@ export default function Dictation() {
               <span><b>{t('Edit by voice')}</b> <span className="muted small">{t('Select text in another app, hold {key} and say what to change.', { key: label })} <More>{t('With text selected in another app, hold {key} and say what to change ("make this shorter", "in Spanish"): the model you pick rewrites it, and it\'s put back in its place.', { key: label })}</More></span></span></label>
             {d.edit === true && <EditModel value={d.editModel || null} onPick={(m) => set({ editModel: m })} />}
             {d.edit === true && !needsAccess && status.edit.asks === 'accessibility' && !status.paste?.allowed && (
-              <div className="perm-needs" data-pane="accessibility"><p className="small">{t('Reading what you selected, and putting the new text in its place, need Accessibility for Bridge AI Screen.')}</p><button type="button" className="btn small" onClick={() => setUp('accessibility')}>{t('Set Up')}</button></div>
+              <div className="perm-needs" data-pane="accessibility"><p className="small">{t('Reading what you selected, and putting the new text in its place, need Accessibility for Bridge AI.')}</p><button type="button" className="btn small" onClick={() => setUp('accessibility')}>{t('Set Up')}</button></div>
             )}
             </>}
             <Tidy d={d} set={set} />

@@ -66,7 +66,9 @@ process.stdin.on('data', (d) => {
       const file = path.join(process.env.BRIDGESCREEN_TOOLS || '/nowhere', m.tool)
       const node = fs.existsSync(`${file}.cjs`)
       if (!node && !fs.existsSync(file)) { say({ t: 'spawn-error', ch, error: `${m.tool} isn't in this build` }); continue }
-      const c = node ? spawn(process.execPath, [`${file}.cjs`, ...m.args], { stdio: ['pipe', 'pipe', 'pipe'] }) : spawn(file, m.args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      // (BRIDGESCREEN_SPAWNED: a tool can tell it was the helper's child, not the app's own.)
+      const env = { ...process.env, BRIDGESCREEN_SPAWNED: '1' }
+      const c = node ? spawn(process.execPath, [`${file}.cjs`, ...m.args], { stdio: ['pipe', 'pipe', 'pipe'], env }) : spawn(file, m.args, { stdio: ['pipe', 'pipe', 'pipe'], env })
       const st = { c, out: false, err: false, exit: null }
       children.set(ch, st)
       const done = () => { if (st.out && st.err && st.exit) { children.delete(ch); say({ t: 'exit', ch, code: st.exit.code, signal: st.exit.signal }) } }

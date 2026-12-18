@@ -153,7 +153,7 @@ they're never sent anywhere, not to your other devices either, and Forget voices
 
 Speakers from the call's video (on a Mac, on unless you turn it off in Settings › Meetings & Voice ›
 Meetings) takes a few pictures of the call's window while someone talks, only once you've allowed
-Screen Recording for Bridge AI Screen (as names from the call need; it never asks for it itself), and
+Screen Recording for Bridge AI (as names from the call need; it never asks for it itself), and
 reads them on your Mac with Apple's Vision: where the faces are, how much each mouth moved and the
 names under them. The pictures stay in memory and are never written to disk; only those numbers and
 names are kept, in that meeting's folder (`sights.jsonl`), and they go with it when it's deleted.
@@ -206,14 +206,14 @@ let go; on Windows and Linux a keyboard hook runs only while the key is held, an
 Shift and the Windows key are let go too (a few seconds at most), to hear them let go, and ignores
 every other key. If you pick one key on its own instead (Fn or the right ⌥ on a Mac, Right Alt on
 Windows and Linux), it can't be registered that way, so Bridge AI listens to the keyboard while
-that's your key: on a Mac with a listen-only event tap (macOS asks to allow Input Monitoring for Bridge AI Screen), on
+that's your key: on a Mac with a listen-only event tap (macOS asks to allow Input Monitoring for Bridge AI), on
 Windows and Linux with the keyboard hook. It looks for that key going down and up, and only notes
 that some other key was pressed while it's held (which cancels); it never records which key, or
 anything you type.
 Nothing is pasted into other apps unless you pick "Where I'm typing" there. Then, after you let go
 of the key, the text is put on the clipboard for a moment (marked so clipboard managers skip it on a
 Mac), ⌘V or Ctrl+V is pressed in the app you were in, and what you had copied is put back; on
-Wayland it's typed in by wtype instead. On a Mac pressing ⌘V needs Accessibility for Bridge AI Screen
+Wayland it's typed in by wtype instead. On a Mac pressing ⌘V needs Accessibility for Bridge AI
 (the helper app inside Bridge AI that holds it, so your agents don't), which you're asked for when
 you pick it, and Bridge AI uses it for that paste only.
 Edit by voice (a Mac, off until you turn it on) reads the text you have selected in that app as you
@@ -261,7 +261,7 @@ NG on your computer.
 Ask From Any App (a beta feature, off until you turn it on) reads what's open and selected in the
 app you're in when you press its key there, on your computer: the app and its window's title, a
 browser's page, the file it has open and the text selected (on a Mac through Accessibility for
-Bridge AI Screen, which you're asked for the first time it's needed), and the files selected in Finder (macOS asks once to
+Bridge AI, which you're asked for the first time it's needed), and the files selected in Finder (macOS asks once to
 let Bridge AI ask Finder) or File Explorer. On Linux, the desktop's own selection may be another
 app's (or another tab's), so it's shown in the box and goes only if you say so there. Its keys are
 heard as the dictation key is. What it read is shown in
@@ -274,7 +274,7 @@ passwords, iPhone Mirroring, a browser's password pages and password managers' w
 never read, nor Mail (and mail in a browser) until you turn it on, and no text while a password
 field has the keyboard. A picture of the window is taken only when you ask for one (asked for in
 what you say, it's shown in the box first and goes only when you press Ask; on a Mac, taken by
-Bridge AI Screen, with Screen Recording for it asked for the first time), and kept for that message alone: in Chief of Staff's own
+Bridge AI, with Screen Recording for it asked for the first time), and kept for that message alone: in Chief of Staff's own
 folder when it's for Chief of Staff, else in `~/.bridge-ai/ask/pictures`, which other agents ask
 you before they read. It's deleted once the answer comes back, and after a day at most. Reminders
 you make from there ("Remind me to…") are kept on your computer, in `~/.bridge-ai/reminders.json`,
@@ -560,9 +560,8 @@ why (the last 100) in `~/.bridge-ai/remote.json`, readable by you only, shown in
 when you set one at that computer, is kept there only as a salted scrypt hash in that same file: the
 password you type on the device looking goes to that computer over the end-to-end encrypted link to
 be checked, and is never kept, logged or sent anywhere else. On a Mac, macOS asks about Screen
-Recording for Bridge AI Screen the first time one of your devices looks, and about Accessibility for
-it when you turn control on; never when you install. A Mac that allowed these to Bridge AI itself
-before keeps using that until Bridge AI Screen has them (Bridge AI then takes its own off). On a Mac
+Recording for Bridge AI the first time one of your devices looks, and about Accessibility for
+it when you turn control on; never when you install. Bridge AI never turns either off. On a Mac
 the screen is made into video (H.264) by the Mac's own encoder, on that computer, before it goes over
 the encrypted link, and isn't kept. While a session lasts, the device looking can ask for a small still of each of
 that computer's screens, to pick one; they go over the same encrypted link and aren't kept. Unless

@@ -89,7 +89,7 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
   const counted = useRef(false)
 
   // What capturing can do here, asked of the app (it asks macOS nothing).
-  const recheck = useCallback(() => { if (shot) shot.can().then(setCap, () => setCap({ can: false, code: 'helper', why: t('Bridge AI couldn\'t ask Bridge AI Screen.'), fix: null })) }, [shot])
+  const recheck = useCallback(() => { if (shot) shot.can().then(setCap, () => setCap({ can: false, code: 'helper', why: t('Bridge AI couldn\'t check whether it may capture the screen.'), fix: null })) }, [shot])
   useEffect(recheck, [recheck])
   // (Back from System Settings: looked at again.)
   useEffect(() => { window.addEventListener('focus', recheck); return () => window.removeEventListener('focus', recheck) }, [recheck])
@@ -466,7 +466,7 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
       <section className="shot-pick">
         <p className="muted small">{pick.kind === 'screen' ? t('Pick a screen.') : pick.kind === 'scrolling' ? t('Pick the window to scroll. Bridge AI\'s window steps aside while it\'s captured; Esc or Stop ends it.') : t('Pick a window. It\'s captured by itself, even with other windows over it.')}</p>
         {pick.kind === 'scrolling' && !cap?.control && (
-          <p className="tl-note muted small shot-control"><Icon name="info" size={12} /><span>{t('You scroll it as it\'s captured. Bridge AI can scroll it for you once Bridge AI Screen may control this computer (Accessibility).')} <button type="button" className="btn small" onClick={() => shot.allow('accessibility')}>{t('Allow')}</button></span></p>
+          <p className="tl-note muted small shot-control"><Icon name="info" size={12} /><span>{t('You scroll it as it\'s captured. Bridge AI can scroll it for you once Bridge AI may control this computer (Accessibility).')} <button type="button" className="btn small" onClick={() => shot.allow('accessibility')}>{t('Allow')}</button></span></p>
         )}
         <ul className="shot-list">
           {pick.list.map((x) => (
@@ -499,11 +499,11 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
         {canCapture && (
           <p className="muted small tl-note shot-how">
             <Icon name="info" size={12} />
-            <span>{busy?.what === 'area' ? t('Drag over the part you want, or press Esc.') : busy ? t('Capturing…') : cap.screen === 'ask' ? t('Bridge AI Screen takes the picture, and Bridge AI\'s own window steps aside. The first time, macOS asks whether Bridge AI Screen may record the screen.') : t('Bridge AI Screen takes the picture, and Bridge AI\'s own window steps aside.')}</span>
+            <span>{busy?.what === 'area' ? t('Drag over the part you want, or press Esc.') : busy ? t('Capturing…') : cap.screen === 'ask' ? t('Bridge AI takes the picture, and its own window steps aside. The first time, macOS asks whether Bridge AI may record the screen.') : t('Bridge AI takes the picture, and its own window steps aside.')}</span>
           </p>
         )}
         {canCapture && cap.screen === 'off' && !err && (
-          <div className="tl-error" role="alert"><b>{t('macOS hasn\'t allowed Bridge AI Screen to record the screen.')}</b><span className="muted small">{t('Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then capture again.')}</span><span><button type="button" className="btn small" onClick={() => shot.allow('screen')}>{t('Open System Settings')}</button></span></div>
+          <div className="tl-error" role="alert"><b>{t('macOS hasn\'t allowed Bridge AI to record the screen.')}</b><span className="muted small">{t('Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then capture again.')}</span><span><button type="button" className="btn small" onClick={() => shot.allow('screen')}>{t('Open System Settings')}</button></span></div>
         )}
         {captureWhy && <p className="tl-note muted small shot-cant" data-why={!shot ? (phone ? 'phone' : 'browser') : cap?.code}><Icon name="info" size={12} /><span>{captureWhy}</span></p>}
         {shot && !cap && <div className="skeleton-rows"><div /></div>}

@@ -569,7 +569,7 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
         pid = now.pid
       }
       const r = await helperPaste({ bin: helperBin(), text, pid, spawnFn: permitted })
-      if (r.error === 'accessibility') console.error('dictation: macOS said Bridge AI Screen has Accessibility, then that its paste (bridgekeys) doesn\'t')
+      if (r.error === 'accessibility') console.error('dictation: macOS said Bridge AI has Accessibility, then that its paste (bridgekeys) doesn\'t')
       return r
     }
     // Elsewhere it has it if it was clicked, and on Wayland it may have taken it when it showed:

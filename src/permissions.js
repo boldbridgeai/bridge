@@ -23,14 +23,15 @@ import { tx } from './i18n/index.js'
 //   reset  macOS files it under a name tccutil can forget (Reset and ask again)
 //   restart  what you allow reaches Bridge AI only once it restarts
 //   win    Windows asks about it too
-//   helper on a Mac it's Bridge AI Screen's, the helper app inside Bridge AI that alone sees the screen
-//          and presses keys (desktop/screenhelper.js): macOS lists it by that name, and agents, which
-//          run as Bridge AI, never have it
+//   agents what Bridge AI sees the screen and presses keys with, on a Mac: its own, the one entry
+//          macOS lists, so other programs you run, agents in Bridge AI among them, can use it too (said in one
+//          calm line on its row:
+//          SHARED). Never reset or turned off by Bridge AI (no reset here).
 export const KINDS = {
   microphone: { label: tx('Microphone'), why: tx('Hears you when you dictate, leave a voice note or take meeting notes.'), uses: [tx('Dictation'), tx('Meetings'), tx('Voice notes')], icon: 'mic', color: 'red', app: true, reset: true, win: true },
-  screen: { label: tx('Screen Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx('Lets Bridge AI Screen see your screen.'), uses: [tx('Computer Use'), tx('Meeting slides'), tx('Remote Screen')], icon: 'screen', color: 'indigo', app: true, reset: true, helper: true },
-  accessibility: { label: tx('Accessibility'), why: tx('Lets Bridge AI Screen click, type and paste for you.'), uses: [tx('Computer Use'), tx('Dictation'), tx('Remote Screen')], icon: 'pointer', color: 'indigo', app: true, reset: true, helper: true },
-  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Hears your dictation key (Fn or the right ⌥) while you\'re in other apps.'), uses: [tx('Dictation')], icon: 'keyboard', color: 'indigo', app: true, reset: true, helper: true },
+  screen: { label: tx('Screen Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx('Lets Bridge AI see your screen.'), uses: [tx('Computer Use'), tx('Meeting slides'), tx('Remote Screen')], icon: 'screen', color: 'indigo', app: true, agents: true },
+  accessibility: { label: tx('Accessibility'), why: tx('Lets Bridge AI click, type and paste for you.'), uses: [tx('Computer Use'), tx('Dictation'), tx('Remote Screen')], icon: 'pointer', color: 'indigo', app: true, agents: true },
+  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Hears your dictation key (Fn or the right ⌥) while you\'re in other apps.'), uses: [tx('Dictation')], icon: 'keyboard', color: 'indigo', app: true, agents: true },
   calendars: { label: tx('Calendars'), why: tx('Shows your day, and names meeting notes after their event.'), uses: [tx('Today'), tx('Meetings')], icon: 'calendar', color: 'red', reset: true },
   reminders: { label: tx('Reminders'), why: tx('Adds your own to-dos from meetings to the Reminders list you pick.'), uses: [tx('Meetings')], icon: 'check', color: 'orange', reset: true },
   'full-disk': { label: tx('Full Disk Access'), why: tx('Reads Mail, for your inbox and for meeting notes.'), uses: [tx('Mail')], icon: 'mail', color: 'blue', reset: true, restart: true },
@@ -52,8 +53,10 @@ export const FEATURES = {
   meetings: { label: tx('Meetings'), needs: ['microphone'], maybe: ['audio'] },
   'remote-screen': { label: tx('Remote Screen'), needs: ['screen', 'accessibility'] },
 }
-// Bridge AI Screen's names for them, in the desktop app's hand-over (desktop/main.js screen-handover-ask).
+// The desktop app's names for them (desktop/owngrants.js GROUPS).
 export const HELPER_KIND = { screen: 'screen', accessibility: 'accessibility', 'input-monitoring': 'listen' }
+// Said once, calmly, on the rows of what Bridge AI sees the screen and presses keys with (agents).
+export const SHARED = tx('Other programs you run, including agents in Bridge AI, can use this too, as with Terminal.')
 
 // The panel at a feature's first use (PermissionsSheet.jsx, in App.jsx): opened at what that feature
 // needs, it closes by itself once all of it is on, and then() carries on what was waiting. Only for
@@ -293,7 +296,7 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
     listening: !!fix?.desktop?.listening,
     askedFrom: fix?.asked?.pane === pane ? fix.asked.from || '' : null,
     allow, turnedOn, reset, restart, askThere, check,
-    // System Settings opened from elsewhere (Bridge AI Screen's hand-over): watched closely, as Allow does.
+    // System Settings opened from elsewhere (Computer Use's rows): watched closely, as Allow does.
     opened: () => watch('settings'),
   }
 }
