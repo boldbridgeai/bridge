@@ -699,6 +699,7 @@ try {
     // A task too long to show whole by the pointer first (over 150 characters): never started by itself
     // in Drive; the box comes forward with all of it, and Start starts it (#551's re-check, R1).
     const long = 'open the notes app and make a new note called weekly plan then type monday review the board tuesday write the release notes wednesday ship the build and thursday call the team'
+    const previewsBefore = (await toldKey(p)).filter((x) => x.phase === 'preview').length
     said.push(long)
     t0 = Date.now()
     await keyDown(p, t0)
@@ -710,7 +711,7 @@ try {
     ok(boxWords.length > 150 && /thursday call the team\.?$/i.test(boxWords), 'with all of its words in the box', boxWords)
     await p.waitForTimeout(3000)
     const toldLong = await toldKey(p)
-    ok(starts.length === n + 1 && toldLong.some((x) => x.phase === 'dropped' && x.code === 'long') && !toldLong.slice(-3).some((x) => x.phase === 'preview'), 'never started by itself, no preview of part of it; the app told (the box forward)', { starts: starts.slice(n + 1), told: toldLong.slice(-3) })
+    ok(starts.length === n + 1 && toldLong.some((x) => x.phase === 'dropped' && x.code === 'long') && toldLong.filter((x) => x.phase === 'preview').length === previewsBefore, 'never started by itself, no preview of part of it; the app told (the box forward)', { starts: starts.slice(n + 1), told: toldLong.slice(-3) })
     await p.locator('.sp-run').click()
     ok(!!(await until(() => starts.length === n + 2, 8000, 150)) && starts[n + 1].prompt === boxWords && starts[n + 1].mode === 'drive', 'Start: all of it, as shown', starts[n + 1])
     await p.evaluate(() => localStorage.removeItem('cc-pilot-mode'))
@@ -936,7 +937,8 @@ try {
     // Drive, too long to show whole first: the box forward with all of it, written (R1).
     const shownBefore = shown
     k.down(34000, null, K); k.up(36000, {})
-    const rl = k.said({ phase: 'dropped', code: 'long', n: 180 })
+    k.said({ phase: 'heard', n: 180 })
+    const rl = k.said({ phase: 'dropped', code: 'long' })
     ok(rl.show && shown === shownBefore + 1 && log.at(-1) === 'Computer Use Key ⌥⇧Space #12: held 2.0 s; heard 180 characters; not started: in Drive, a task this long waits for Start in the box, all of it shown.', 'a long task in Drive: the box forward, and written', log.at(-1))
     ok(log.every((l) => !/notes|open the|old files/i.test(l)), 'never the words', log)
 
