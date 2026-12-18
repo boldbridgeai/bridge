@@ -864,6 +864,12 @@ jobs:
           - name: 1920×1080 at 150%, then 1024×768
             size: '1920 1080 150'
             then: '1024 768 100'
+          # As for someone whose name has a space and accents in it (their home folder too): the app and its
+          # data folder in folders named so.
+          - name: in folders with spaces and accents
+            size: '1366 768 100'
+            then: '1024 768 100'
+            odd: true
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:
@@ -905,8 +911,17 @@ jobs:
             if ((Get-FileHash -Algorithm SHA256 $exe).Hash -ne $want) { Write-Host "It doesn't match the release's checksum"; exit 1 }
           }
           Write-Host "$exe, $((Get-Item $exe).Length) bytes, Bridge AI $env:TAG"
+          # Where it goes, and its data folder: as usual, or in folders with spaces and accents, the
+          # data folder by BRIDGE_HOME for the app the installer opens (through Explorer, which takes
+          # the user's) and the ones the steps open (theirs).
+          $dir = ''; $data = Join-Path $HOME '.bridge-ai'
+          if ('${{ matrix.odd }}' -eq 'true') {
+            $dir = Join-Path $HOME "Prögrams Ünï\Bridge AI"
+            $data = Join-Path $HOME "Dätä Brïdge – José"
+            [Environment]::SetEnvironmentVariable('BRIDGE_HOME', $data, 'User')
+          }
           # (No BOM: Windows PowerShell's utf8 has one, which GitHub would take as part of the name.)
-          [IO.File]::AppendAllText($env:GITHUB_ENV, "EXE=$exe`nSINCE=$((Get-Date).ToString('o'))`n")
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "EXE=$exe`nSINCE=$((Get-Date).ToString('o'))`nDIR=$dir`nDATA=$data`n$(if ($dir) { "BRIDGE_HOME=$data`n" })", [Text.UTF8Encoding]::new($false))
 
       - name: The screen of a laptop
         # (Each step after one that failed too, for what it shows.)
@@ -922,7 +937,8 @@ jobs:
         run: |
           . .\scripts\windesk.ps1
           $t0 = Get-Date
-          $inst = Start-Process -FilePath $env:EXE -PassThru
+          # (Into another folder: NSIS's /D=, last and unquoted, spaces and all.)
+          $inst = if ($env:DIR) { Start-Process -FilePath $env:EXE -ArgumentList "/D=$env:DIR" -PassThru } else { Start-Process -FilePath $env:EXE -PassThru }
           $null = $inst.Handle # (else its exit code is lost)
           # Its window and then the app's, as they come and go: a picture every other look, for three
           # minutes at most, until the installer has ended and the app's window is up. And how long
@@ -944,8 +960,9 @@ jobs:
             Write-Host "Bridge AI's first window showed $gap s after the installer's window went"
             if ($gap -gt 30) { Add-Finding "Nothing on the screen for $gap s between the installer's window and Bridge AI's" }
           } elseif (-not $first) { Add-Finding "Bridge AI showed no window within 3 minutes of the installer starting" }
-          $app = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs') -Filter 'Bridge AI.exe' -Recurse -Depth 1 | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $app) { Add-Finding "Not installed in $env:LOCALAPPDATA\Programs" } else { Write-Host "Installed: $app" }
+          $in = if ($env:DIR) { $env:DIR } else { Join-Path $env:LOCALAPPDATA 'Programs' }
+          $app = Get-ChildItem -Path $in -Filter 'Bridge AI.exe' -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $app) { Add-Finding "Not installed in $in" } else { Write-Host "Installed: $app" }
           [IO.File]::AppendAllText($env:GITHUB_ENV, "OPENED=$((Get-Date).ToString('o'))`n")
 
       - name: The app opens, whole on the screen
@@ -1005,7 +1022,7 @@ jobs:
           # off its bigger monitor), and opened from the Start menu.
           Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 3
-          Get-Content "$env:APPDATA\Bridge AI\window.json" -ErrorAction SilentlyContinue | Write-Host
+          Get-Content "$env:APPDATA\Bridge AI\window.json", "$env:DATA\desktop\window.json" -ErrorAction SilentlyContinue | Write-Host
           $w, $h, $s = '${{ matrix.then }}'.Split(' ') | ForEach-Object { [int]$_ }
           if (-not (Set-Screen $w $h $s)) { Write-Host "::notice::This screen can't be made ${w}x${h} at $s%: opened again on the same one" }
           Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Bridge AI.lnk')
@@ -1022,16 +1039,17 @@ jobs:
           $ev | Format-List TimeCreated, ProviderName, Id, LevelDisplayName, Message | Out-File -Encoding utf8 "$env:OUT\events.txt"
           $crash = @($ev | Where-Object { $_.ProviderName -in 'Application Error', 'Application Hang', 'Windows Error Reporting' -and $_.Message -match 'Bridge AI|Bridge-AI' })
           foreach ($e in $crash) { Add-Finding "Windows recorded: $($e.ProviderName) $($e.Id): $(($e.Message -split "`n")[0..3] -join ' ')" }
-          $dumps = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\Crashpad", "$env:LOCALAPPDATA\CrashDumps" | Where-Object { $_.Extension -eq '.dmp' -and $_.LastWriteTime -gt $since })
+          $dumps = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\Crashpad", "$env:DATA\desktop\Crashpad", "$env:LOCALAPPDATA\CrashDumps" | Where-Object { $_.Extension -eq '.dmp' -and $_.LastWriteTime -gt $since })
           foreach ($d in $dumps) { Add-Finding "A crash report: $($d.FullName)"; Copy-Item $d.FullName "$env:OUT\" }
 
       - name: Keep its logs with the run
         if: always()
         run: |
           New-Item -ItemType Directory -Force "$env:OUT\bridge-ai", "$env:OUT\app-data" | Out-Null
-          Copy-Item -Recurse -ErrorAction SilentlyContinue "$HOME\.bridge-ai\logs", "$HOME\.bridge-ai\host\host.log" "$env:OUT\bridge-ai\"
-          Copy-Item -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\*.json" "$env:OUT\app-data\"
-          Get-ChildItem -Recurse -File "$HOME\.bridge-ai\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
+          Copy-Item -Recurse -ErrorAction SilentlyContinue "$env:DATA\logs", "$env:DATA\host\host.log" "$env:OUT\bridge-ai\"
+          # (The window's profile: with BRIDGE_HOME, in its desktop folder.)
+          Copy-Item -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\*.json", "$env:DATA\desktop\*.json" "$env:OUT\app-data\"
+          Get-ChildItem -Recurse -File "$env:DATA\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
