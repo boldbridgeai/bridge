@@ -14,6 +14,8 @@
 // seven, the latest four and a row for the 3 more, which opens Meetings with the word kept and
 // what's ticked still ticked; with more than Meetings lists (20), its end says how to find an
 // older one. Screenshots light and dark, at a desk and on a phone.
+// Also, at a desk: the box cleared straight after a pick, before the page's next frame, stays
+// empty, and letters typed then go where they're typed.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -133,11 +135,47 @@ try {
   await settle((x) => x[0]?.label === 'app.js')
   await p.keyboard.press('Enter')
   await until(async () => (await box.inputValue()) === '@src/app.js ', 5000, 100)
-  await p.waitForTimeout(200) // (the caret is put after it a frame later)
   await type('@src/api')
   await settle((x) => x[0]?.label === 'api.js')
   await p.keyboard.press('Enter')
   ok(!!(await until(async () => (await box.inputValue()) === multiFiles, 5000, 100)), 'picked one by one, the message is the same', [await box.inputValue(), multiFiles])
+  await clear()
+  // Cleared straight after a pick, before the page's next frame (a quick hand, a busy computer, a
+  // test's fill): it stays cleared; and what's typed straight after a pick goes where it's typed. The
+  // page's frames are held from the pick until the select-all (or the first letter), then let go.
+  // (The caret used to be put after a pick a frame later, undoing a select-all made in between, so
+  // the Delete took nothing and the text came back with the next pick: mention-multi on Linux CI.)
+  const holdFrames = () => p.evaluate(() => {
+    const run = window.requestAnimationFrame
+    const held = []
+    window.requestAnimationFrame = (cb) => held.push(cb)
+    window.__letFramesGo = () => { window.requestAnimationFrame = run; for (const cb of held.splice(0)) cb(performance.now()) }
+  })
+  const letFramesGo = () => p.evaluate(() => window.__letFramesGo())
+  await type('@src/')
+  await settle((x) => x.some((y) => y.label === 'app.js') && x.some((y) => y.label === 'api.js'))
+  await moveTo('app.js')
+  await p.keyboard.press('Space')
+  await moveTo('api.js')
+  await p.keyboard.press('Space')
+  await settle((x) => x.filter((y) => y.ticked).length === 2)
+  await holdFrames()
+  await p.keyboard.press('Enter')
+  await until(async () => (await box.inputValue()) === multiFiles, 5000, 100)
+  await p.keyboard.press('ControlOrMeta+a')
+  await letFramesGo()
+  await p.keyboard.press('Delete')
+  ok(!!(await until(async () => (await box.inputValue()) === '', 3000, 100)), 'several added, then all of it selected and deleted before the next frame: the box stays empty', await box.inputValue())
+  await clear()
+  await type('@notes')
+  await settle((x) => x[0]?.label === 'notes.md')
+  await holdFrames()
+  await p.keyboard.press('Enter')
+  await until(async () => (await box.inputValue()) === '@notes.md ', 5000, 100)
+  await p.keyboard.type('h')
+  await letFramesGo()
+  await p.keyboard.type('i')
+  ok(!!(await until(async () => (await box.inputValue()) === '@notes.md hi', 3000, 100)), 'typed straight after a pick, before the next frame: each letter goes where it\'s typed', await box.inputValue())
   await clear()
 
   // ---------- files by mouse ----------
