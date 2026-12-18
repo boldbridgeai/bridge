@@ -1312,7 +1312,7 @@ function App() {
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
-      {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
+      {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}

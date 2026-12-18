@@ -42,6 +42,7 @@ import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
 import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
+import { parseKey, keyString } from '../shared/dictation/keys.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
@@ -4089,8 +4090,11 @@ app.get('/api/calls', wrap(() => {
     // elsewhere, where there's no calendar to read.
     menuBar: cfg.desktop?.menuBar !== false,
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
-    // set; heard: whether the app has said what came of them since this server started.
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    // set; heard: whether the app has said what came of them since this server started. pilotPicked:
+    // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
+    // on from to the next when macOS or another app won't give it); pilotAvoid: your dictation and Ask
+    // keys, which it never moves to.
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -4932,8 +4936,16 @@ const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command
 // Stop key ⌃⌥⌘.). One that's your dictation key or Ask From Any App's too isn't taken (pilotClash):
 // Settings says so, to pick another.
 const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
-const keyParts = (k) => String(k || '').split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
+// (A key however it's spelled, Ctrl+Option+Cmd+Space as Control+Alt+Command+Space: as a Mac reads it.)
+const macKeyName = (k) => keyString(parseKey(String(k || ''), 'darwin'), 'darwin') || String(k || '')
+const keyParts = (k) => macKeyName(k).split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
 const pilotPicked = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
+// Your dictation key and Ask From Any App's, as set: never the Computer Use Key's, picked or moved to
+// (desktop/macmode.js skips them when it moves on from one it can't have: pilotAvoid in /api/calls).
+const pilotAvoid = () => [
+  ...(cfg.dictation?.on !== false ? [cfg.dictation?.key || 'Alt+Space'] : []),
+  ...(cfg.trials?.['ask-anywhere'] === true ? [cfg.ask?.shortcut || 'Command+Shift+J', cfg.ask?.key] : []),
+].filter((x) => typeof x === 'string' && x).map(macKeyName)
 function pilotClash() {
   const k = keyParts(pilotPicked())
   if (!k) return null
@@ -4943,6 +4955,9 @@ function pilotClash() {
 }
 const pilotKey = () => (pilotClash() ? null : pilotPicked())
 let macSaid = null
+// ...and the one the app has on now: another of PILOT_KEYS when macOS or another app wouldn't give it
+// that one (desktop/macmode.js), as the box says to hold.
+const pilotKeyNow = () => { const k = pilotKey(); return k && macSaid?.pilotKey === k && macSaid.pilotKeyUsed ? macSaid.pilotKeyUsed : k }
 const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotPicked(), pilotKeys: PILOT_KEYS, pilotClash: pilotClash(), stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
 const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
@@ -5011,7 +5026,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -5987,7 +6002,7 @@ app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.p
 app.get('/api/screen-pilot/models', wrap(async (req) => {
   const fresh = req.query.fresh === '1'
   const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
-  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKey() : null } : setup }
+  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKeyNow() : null } : setup }
 }))
 // Computer Use opened in this computer's own window for the first time (src/components/ScreenPilot.jsx):
 // noted, so agents started from now on have the screen tools for @screen. From the app's window here

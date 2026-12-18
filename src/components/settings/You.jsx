@@ -256,6 +256,8 @@ function PilotKey({ app, onSaid }) {
   const said = app.said
   const clash = app.pilotKey && CLASH[app.pilotClash] ? app.pilotClash : null
   const held = !clash && said && said.pilotKey === app.pilotKey && app.pilotKey && said.pilotKeyOk === false
+  // (The first as it comes, which macOS or another app wouldn't give it here: the next one that works.)
+  const moved = !clash && !held && said && said.pilotKey === app.pilotKey && said.pilotKeyUsed && said.pilotKeyUsed !== app.pilotKey ? said.pilotKeyUsed : null
   return (
     <section className="st-sec st-mac" data-setting="pilot-key">
       <Line label={t('Computer Use Key')} hint={t('Hold it in any app and say what to do on the screen; tap it for the Computer Use box.')}>
@@ -265,6 +267,7 @@ function PilotKey({ app, onSaid }) {
           ))}
         </div>
       </Line>
+      {moved && <p className="st-note st-mac-line" role="status" data-used={moved}><Icon name="info" size={13} /> {t('{key} couldn\'t be had on this Mac, so it\'s {used}: hold that one instead.', { key: keyLabel(app.pilotKey), used: keyLabel(moved) })}</p>}
       {app.pilotKey && !held && !clash && <p className="st-mac-line muted small">{app.stopKeyOk === false ? t('Like dictation: held, it listens until you let go, then starts. While it works, Esc twice stops it from any app (another app has ⌃⌥⌘.).') : t('Like dictation: held, it listens until you let go, then starts. While it works, Esc twice or ⌃⌥⌘. stops it from any app.')}</p>}
       {clash && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t(CLASH[clash], { key: keyLabel(app.pilotKey) })}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.pilotKey) })}</p>}

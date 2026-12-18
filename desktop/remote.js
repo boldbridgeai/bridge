@@ -579,16 +579,45 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     w.loadURL(companionPage()).catch(() => {})
     return w
   }
+  // The Computer Use Key's own tile (main.js, cukey.js): where the pointer is as the key goes down,
+  // before any task has the screen (Listening…, then Getting your words…, or a moment of Bridge AI's
+  // note: nothing heard), drawn by these same windows, as dictation's pill shows at once; gone once a
+  // task has the screen (its own tile then) or the box comes up. o: { state, note, words, key } or
+  // null (words: in Drive, what was heard, a moment before it starts; key: the key, to tap to cancel). The
+  // windows stay a couple of minutes after, so the next press shows at once too.
+  let keyEntry = null
+  let serverList = []
+  let warmUntil = 0
+  let warmTimer = null
+  function keyTile(o) {
+    if (!MAC) return
+    if (o && typeof o === 'object') {
+      let at = null
+      let display = null
+      try { at = screen.getCursorScreenPoint(); display = screen.getDisplayNearestPoint(at).bounds } catch { /* no pointer: the top of the screen */ }
+      keyEntry = { id: 'cu-key', key: true, name: 'Computer Use', state: typeof o.state === 'string' ? o.state : 'listening', keyNote: typeof o.note === 'string' ? o.note : null, words: typeof o.words === 'string' ? (o.words.length > 160 ? `${o.words.slice(0, 159)}…` : o.words) : null, keyMark: typeof o.key === 'string' ? o.key.slice(0, 20) : null, note: null, caption: null, at, display, ink: [], countdown: null, before: keyEntry?.before || serverList.map((x) => x.id) }
+      warmUntil = Date.now() + 120_000
+      clearTimeout(warmTimer)
+      warmTimer = setTimeout(() => companion(serverList), 121_000)
+      warmTimer.unref?.()
+    } else keyEntry = null
+    companion(serverList)
+  }
   function companion(list) {
     const live = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string')
-    const was = companionList
+    serverList = live
+    const was = companionList.filter((x) => !x.key)
     clearTimeout(lingerTimer)
     // (One that finished says Done, or why it stopped (Bridge AI's note), a moment before it goes.)
     const done = was.filter((x) => (x.state === 'done' || x.note) && !x.leaving && !live.some((y) => y.id === x.id)).map((x) => ({ ...x, countdown: null, leaving: true }))
-    companionList = [...live, ...done]
+    // (A task has the screen now, one that wasn't there as the key went down: its own tile, not the key's.)
+    if (keyEntry && live.some((x) => !keyEntry.before.includes(x.id))) keyEntry = null
+    companionList = [...live, ...done, ...(keyEntry ? [keyEntry] : [])]
     if (done.length) { lingerTimer = setTimeout(() => companion(live), lingerMs); lingerTimer.unref?.() }
     setStopKey(live.length > 0)
     keepUpShown(live.length > 0)
+    // (Kept, drawing nothing, a while after the key's tile went: the next press shows at once.)
+    if (!companionList.length && MAC && companions.size && Date.now() < warmUntil) { tellCompanions(); return }
     // (Only where its window can be left out of the screen's pictures, a Mac's: on Windows and Linux
     // nothing is drawn over the screen, and the Pilot box, the phone and the cards show each step.)
     if (!companionList.length || !MAC) {
@@ -839,7 +868,7 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
   }
   // (As the app starts: whether what it shows over the screen is left out of its pictures, said.)
   sayOverlay()
-  return { onEvent, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values(), ...companions.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size, leftOut, companions: () => [...companions.values()], windowsChanged, STOP_KEY }
+  return { onEvent, keyTile, sources, thumbs, permission, view, fit, isView: (w) => [...views.values()].includes(w), isCapture: (wc) => liveCapture(wc), controlOn: controlNow, serverSaysControl: () => serverWord, setControl: (on) => keep(on), windows: () => [capture, badge, ...views.values(), ...companions.values()].filter(Boolean), locked: () => lock.locked, streamStart, frameDone, streams: () => streams.size, leftOut, companions: () => [...companions.values()], windowsChanged, STOP_KEY }
 }
 
 module.exports = { create, fitWindow, displayFor, STOP_KEY }

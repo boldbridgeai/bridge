@@ -200,6 +200,9 @@ if (!own) {
   monoFonts: () => ipcRenderer.invoke('bridge:mono-fonts'),
   // Studio's Focus: this window full screen (true) or back (false), or whether it is (nothing).
   fullScreen: (on) => ipcRenderer.invoke('bridge:full-screen', typeof on === 'boolean' ? on : null),
+  // The Computer Use Key (desktop/cukey.js): what the box made of a press, for the app's log and for
+  // the box to come forward when it needs you. Answers { show }.
+  computerUseKey: (o) => ipcRenderer.invoke('bridge:cu-key', o && typeof o === 'object' ? { ...o } : {}),
   // Dictation's key from other apps (Settings › Voice & Meetings), and its window (?dictate=1): what was
   // pressed before it was ready, its size, whether it's listening (Esc is held for it then), hiding,
   // copying, and the keyboard while its words are edited there (taken, then given back). Pasting
