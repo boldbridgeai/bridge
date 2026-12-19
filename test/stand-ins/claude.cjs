@@ -95,7 +95,9 @@
 //                                           and whether a screenshot came with it), then, as Claude Code
 //                                           would with that server, its computer tool called with each
 //                                           of ~/claude-cu.json's steps ({ steps: [lines | { hold: ms }],
-//                                           final }), stopping where a result says the task is over,
+//                                           final, child }), stopping where a result says the task is
+//                                           over (child: a process of its own first that takes no notice
+//                                           of SIGTERM, its pid logged, as a tool's process can be),
 //                                           and its events printed as stream-json. Each run's start,
 //                                           each call's result and its end go in ~/claude-cu.log
 //                                           ({ pid, at: 'start' | 'call' | 'end', ... }). Signed out
@@ -189,12 +191,17 @@ async function computerUse() {
   const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
   let rules = ''
   try { rules = fs.readFileSync(val('--system-prompt-file'), 'utf8') } catch { /* none */ }
-  note({ at: 'start', args, session, resumed: !!val('--resume'), image: content.some((c) => c.type === 'image' && c.source?.data), task: text.slice(0, 400), rules: rules.slice(0, 60) })
+  let settings = null
+  try { settings = JSON.parse(fs.readFileSync(val('--settings'), 'utf8')) } catch { /* none */ }
+  note({ at: 'start', args, session, resumed: !!val('--resume'), image: content.some((c) => c.type === 'image' && c.source?.data), task: text.slice(0, 400), rules: rules.slice(0, 60), settings, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? null })
   const quit = (said) => { out({ type: 'result', subtype: 'success', is_error: true, result: said, num_turns: 1 }); note({ at: 'end', said }); process.exit(1) }
   if (fs.existsSync(path.join(dir, 'stand-in-signed-out'))) return quit('Invalid API key · Please run /login')
   if (fs.existsSync(path.join(dir, 'stand-in-limit'))) return quit('You\'ve hit your weekly limit · resets 4am (America/Los_Angeles)')
   let script = {}
   try { script = JSON.parse(fs.readFileSync(path.join(home, 'claude-cu.json'), 'utf8')) } catch { /* the default */ }
+  if (script.child) { const c = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: 'ignore' }); note({ at: 'child', child: c.pid }) }
+  // (Stopped: it goes at once, as Claude Code does, leaving what doesn't listen.)
+  process.on('SIGTERM', () => process.exit(143))
   // Its MCP server, as Claude Code starts one from --mcp-config: JSON-RPC a line.
   const srv = JSON.parse(fs.readFileSync(val('--mcp-config'), 'utf8')).mcpServers?.bridge_screen
   const allowed = val('--allowedTools') === 'mcp__bridge_screen__computer' && args.includes('--strict-mcp-config') && val('--permission-mode') === 'dontAsk' && val('--tools') === ''

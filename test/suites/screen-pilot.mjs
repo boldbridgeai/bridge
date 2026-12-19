@@ -1079,11 +1079,11 @@ try {
     await ap.waitFor(k3.id)
     await sleep(100)
     ok(runs[2].killed && ap.get(k3.id, window).state === 'stopped' && !ra.pressed.some((x) => x.t === 'down') && ap.get(k3.id, window).canResume, 'Stop (Esc twice, the Stop key, a card): the agent is ended, nothing more pressed, and it can be resumed', ap.get(k3.id, window))
-    // Resume: the same conversation taken up again, told to carry on.
+    // Resume: a new run (nothing of the last was kept), told the task and to carry on.
     steps = ['done Carried on.']
     const k3b = await ap.resume(k3.id, {}, window)
     await ap.waitFor(k3b.id)
-    ok(runs[3].o.resume === 'sess-1' && /stopped you partway through this task/.test(runs[3].o.prompt) && ap.get(k3b.id, window).summary === 'Carried on.', 'Resume takes up its conversation again, told to carry on', runs[3].o)
+    ok(!('resume' in runs[3].o) && /stopped you partway through this task/.test(runs[3].o.prompt) && /The person's task: A long one/.test(runs[3].o.prompt) && ap.get(k3b.id, window).summary === 'Carried on.', 'Resume: a new run, told the task, what already ran, and to carry on', runs[3].o)
     // Dry-run: its first batch planned and pinned, nothing pressed, and its run told it's over.
     steps = ['click 300,200 -- Compose\ntype hi', 'click 1,1']
     ra.pressed.length = 0
@@ -1126,14 +1126,34 @@ try {
   // ---------- each agent's run, as cuagent.js starts it (never run here) ----------
   {
     const cuagent = await import('../../server/cuagent.js')
-    const files = { config: '/run/screen-mcp.json', rules: '/run/rules.md', agy: '/run/agy-settings.json', server: { command: '/node', args: ['/screenmcp.js', '/run/screen-key.json'], env: {} } }
-    const o = { files, prompt: 'The person\'s task: Pay the invoice', image: { type: 'image/jpeg', data: 'AAAA' }, shotFile: '/run/screen.jpg', session: 's-1', resume: null, maxTurns: 25 }
+    const files = { config: '/run/screen-mcp.json', rules: '/run/rules.md', claude: '/run/claude-settings.json', agy: '/run/agy-settings.json', server: { command: '/node', args: ['/screenmcp.js', '/run/screen-key.json'], env: {} } }
+    const o = { files, prompt: 'The person\'s task: Pay the invoice', image: { type: 'image/jpeg', data: 'AAAA' }, shotFile: '/run/screen.jpg', maxTurns: 25 }
     const cl = cuagent.specFor('claude', o)
     const at = (a, f) => a[a.indexOf(f) + 1]
     const msg = JSON.parse(cl.stdin)
-    ok(cl.args[0] === '-p' && at(cl.args, '--input-format') === 'stream-json' && at(cl.args, '--output-format') === 'stream-json' && at(cl.args, '--tools') === '' && at(cl.args, '--allowedTools') === 'mcp__bridge_screen__computer' && at(cl.args, '--permission-mode') === 'dontAsk' && cl.args.includes('--strict-mcp-config') && at(cl.args, '--mcp-config') === files.config && at(cl.args, '--system-prompt-file') === files.rules && at(cl.args, '--session-id') === 's-1' && at(cl.args, '--max-turns') === '27', 'Claude Code: print mode, stream-json both ways, its own tools off, only the screen server and only its computer tool, anything else refused, the rules as its system prompt, its session Bridge AI\'s', cl.args)
+    ok(cl.args[0] === '-p' && at(cl.args, '--input-format') === 'stream-json' && at(cl.args, '--output-format') === 'stream-json' && at(cl.args, '--tools') === '' && at(cl.args, '--allowedTools') === 'mcp__bridge_screen__computer' && at(cl.args, '--permission-mode') === 'dontAsk' && cl.args.includes('--strict-mcp-config') && at(cl.args, '--mcp-config') === files.config && at(cl.args, '--system-prompt-file') === files.rules && at(cl.args, '--max-turns') === '27' && cl.args.includes('--no-session-persistence') && !cl.args.includes('--session-id') && !cl.args.includes('--resume') && at(cl.args, '--settings') === files.claude && cl.env.ENABLE_CLAUDEAI_MCP_SERVERS === 'false', 'Claude Code: print mode, stream-json both ways, its own tools off, only the screen server and only its computer tool, anything else refused, the rules as its system prompt, nothing of it kept on disk, Bridge AI\'s settings over yours (hooks off), your claude.ai connectors not fetched', { args: cl.args, env: cl.env })
     ok(!cl.args.some((a) => /Pay the invoice/.test(a)) && msg.message.content[0].text.includes('Pay the invoice') && msg.message.content[1]?.source?.data === 'AAAA', 'the task and the screenshot on its input, never its command line', msg)
-    ok(at(cuagent.specFor('claude', { ...o, resume: 's-0' }).args, '--resume') === 's-0', 'Resume: its session taken up again')
+    // Automatic's order for now: Claude Code, then Gemini CLI. Codex and Antigravity CLI never run.
+    const later = await Promise.all(['codex', 'agy'].map((kind) => cuagent.start({ kind, pane: 'pilot:x', id: `sp-later-${kind}`, prompt: 'x' }).done))
+    ok(cuagent.ORDER.join() === 'claude,gemini' && cuagent.LATER.join() === 'codex,agy' && later.every((x) => x.error?.code === 'later' && !x.calls), 'Automatic takes Claude Code, then Gemini CLI; Codex and Antigravity CLI aren\'t offered yet, and never run if asked', later.map((x) => x.error))
+    // What Gemini CLI kept for a run's folder: gone after it, by its own names for it; another's stays.
+    const gh = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-gemini-home-'))
+    const work = path.join(gh, 'runs', 'sp-1', 'work')
+    const other = path.join(gh, 'project')
+    const G = path.join(gh, '.gemini')
+    const put = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text) }
+    put(path.join(G, 'projects.json'), JSON.stringify({ projects: { [work]: 'work', [other]: 'project' } }))
+    put(path.join(G, 'tmp', 'work', '.project_root'), work); put(path.join(G, 'tmp', 'work', 'chats', 'session-1.json'), '{"task":"Pay the invoice"}')
+    put(path.join(G, 'history', 'work', '.project_root'), work)
+    put(path.join(G, 'tmp', 'project', '.project_root'), other); put(path.join(G, 'tmp', 'project', 'chats', 'session-2.json'), '{}')
+    const hash = (await import('node:crypto')).createHash('sha256').update(work).digest('hex')
+    put(path.join(G, 'tmp', hash, 'chats', 'old.json'), '{}')
+    cuagent.forgetGemini(work, { home: gh })
+    ok(!fs.existsSync(path.join(G, 'tmp', 'work')) && !fs.existsSync(path.join(G, 'history', 'work')) && !fs.existsSync(path.join(G, 'tmp', hash)) && fs.existsSync(path.join(G, 'tmp', 'project', 'chats', 'session-2.json')), 'Gemini CLI keeps a session it has no switch against: what it kept for the run\'s folder goes after it, another project\'s stays')
+    put(path.join(G, 'projects.json'), JSON.stringify({ projects: { [work]: 'project' } }))
+    cuagent.forgetGemini(work, { home: gh })
+    ok(fs.existsSync(path.join(G, 'tmp', 'project', 'chats', 'session-2.json')), 'a folder its list names for the run but that says it\'s another\'s (.project_root): kept')
+    fs.rmSync(gh, { recursive: true, force: true })
     const cx = cuagent.specFor('codex', o)
     ok(cx.args[0] === 'exec' && cx.args.includes('--json') && at(cx.args, '-s') === 'read-only' && cx.args.includes('features.shell_tool=false') && cx.args.includes('web_search="disabled"') && cx.args.includes('mcp_servers.bridge_screen.enabled_tools=["computer"]') && cx.args.includes('mcp_servers.bridge_screen.default_tools_approval_mode="approve"') && cx.args.includes('mcp_servers.bridge_screen.tool_timeout_sec=600') && cx.args.includes('--image=/run/screen.jpg') && cx.args.at(-1) === '-' && cx.stdin.startsWith('You are Bridge AI\'s Computer Use') && !cx.args.some((a) => /Pay the invoice/.test(a)), 'Codex: exec, its shell and web search off, read-only, the server for this run with its computer tool alone, the screenshot by --image=, the rules and task on its input', cx.args)
     const ag = cuagent.specFor('agy', o)

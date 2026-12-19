@@ -20,7 +20,7 @@
 // Its log lines say timings, verbs and errors only: never what's on the screen, what's typed or the task.
 //
 // Its model: one of yours that can see pictures (an API key: chatmodels.js), or, with none, an agent of
-// yours already signed in (cuagent.js: Claude Code, then Codex, Antigravity CLI, Gemini CLI), run once
+// yours already signed in (cuagent.js: Claude Code, then Gemini CLI), run once
 // for the task with this computer's screen as its only tool ("agent:<kind>"). Automatic ('auto', unless
 // Settings › You says another: pick) takes the first API model, else the first agent. An agent's run
 // drives itself: each call of its computer tool comes here (act) and goes through the same executor,
@@ -463,19 +463,19 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       if (ENDED.includes(s.state)) return
       s.screenSize = { w: shot.w, h: shot.h }
       const text = [
-        resumeOf ? resumeOf.note : `The person's task: ${s.prompt}`,
-        ...(resumeOf && !resumeOf.agentSession ? [`The person's task: ${s.prompt}`] : []),
+        // (Resume: a new run, as nothing of the last was kept, told the task and what already ran.)
+        ...(resumeOf ? [resumeOf.note] : []),
+        `The person's task: ${s.prompt}`,
         `Mode: ${modeWords[s.mode] || 'Drive'}. At most ${s.maxTurns} calls of computer.`,
         ...screenText(s, shot, { image }),
       ].join('\n\n')
       setState(s, 'thinking')
       s.agentAt = Date.now()
-      s.agent = agents.start({ kind: s.agentKind, pane: s.pane, id: s.id, prompt: text, image: image ? shot.image : null, resume: resumeOf?.agentSession || null, account: resumeOf?.agentAccount || null, maxTurns: s.maxTurns, log })
+      s.agent = agents.start({ kind: s.agentKind, pane: s.pane, id: s.id, prompt: text, image: image ? shot.image : null, account: resumeOf?.agentAccount || null, maxTurns: s.maxTurns, log })
       // (The most one task gets, Resume included: ended then, whatever it's doing.)
       s.capTimer = setTimeout(() => { if (!ENDED.includes(s.state)) { s.abort.abort(); finish(s, 'stopped', { stopReason: 'cap', summary: `Stopped after ${Math.round(CAP_MS / 60000)} minutes, the most one task gets (Resume included).` }) } }, Math.max(0, s.deadline - Date.now()))
       s.capTimer.unref?.()
       const r = await s.agent.done
-      s.agentSession = r.session || s.agentSession
       s.agentAccount = r.account || s.agentAccount
       // (Ended with a call of its still going, it crashed, say: the task ends here, which stops that
       // call's lines too, as its screen session does.)
@@ -700,8 +700,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       startedAt: resumeOf?.startedAt || now, deadline: (resumeOf?.startedAt || now) + CAP_MS,
       abort: new AbortController(), createdAt: now, updatedAt: now, endedAt: null, done: null, ex: null,
       // (An agent's run: its kind, its screen session's pane for its tool, its calls one at a time, and
-      // what Resume takes up again.)
-      ...(agentKind ? { agentKind, via: { kind: agentKind, label: all.find((m) => m.id === model)?.label || agentKind, provider: all.find((m) => m.id === model)?.provider || null, ...(consented ? { first: true } : {}) }, pane: sid ? lastPane : null, chain: Promise.resolve(), agent: null, agentSession: resumeOf?.agentSession || null, agentAccount: resumeOf?.agentAccount || null } : {}),
+      // the account it ran on, for Resume.)
+      ...(agentKind ? { agentKind, via: { kind: agentKind, label: all.find((m) => m.id === model)?.label || agentKind, provider: all.find((m) => m.id === model)?.provider || null, ...(consented ? { first: true } : {}) }, pane: sid ? lastPane : null, chain: Promise.resolve(), agent: null, agentAccount: resumeOf?.agentAccount || null } : {}),
     }
     // (Its countdowns, said in the session too, for Cancel in the box and on the phone.)
     const rem = demo ? DEMO_REMOTE : {
@@ -817,8 +817,8 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     const ran = old.ex?.state.ran || []
     const note = `The person stopped you partway through this task and now wants you to carry on. Look at the screen as it is, skip what is already done, and go on from there.${ran.length ? ` Commands that already ran:\n${ran.join('\n')}` : ''}`
     const model = body.model || old.model
-    // (An agent's: its conversation taken up again, where its CLI can, so it isn't told it all again.)
-    const same = old.agentKind && model === old.model ? { agentSession: old.agent?.session?.() || old.agentSession || null, agentAccount: old.agent?.account?.() || old.agentAccount || null } : {}
+    // (An agent's: on the same account of yours it ran on.)
+    const same = old.agentKind && model === old.model ? { agentAccount: old.agent?.account?.() || old.agentAccount || null } : {}
     return start({ ...body, hand: handOf(req) || body.hand, prompt: old.prompt, mode: PILOT_MODES.includes(body.mode) ? body.mode : old.mode, model, screen: old.screen }, req, { resumeOf: { prompt: old.prompt, ran, note, startedAt: old.startedAt, ...same } })
   }
   // Its screen session ended at remote.js's end (Stop on a card, Esc twice, a guardrail).

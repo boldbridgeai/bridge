@@ -1,6 +1,8 @@
 // Computer Use through your own agent (screenpilot.js, a model named "agent:<kind>"): with no model of
 // yours that can see pictures set up (an API key), a task runs through an agent you've installed and
-// signed in to, in this order: Claude Code, Codex, Antigravity CLI, Gemini CLI. Nothing to set up.
+// signed in to, in this order: Claude Code, then Gemini CLI. Nothing to set up. (Codex and Antigravity
+// CLI have their runs below but aren't offered yet: each can still be handed tools of the person's own
+// besides the computer tool, and Antigravity CLI takes its task on its command line. LATER.)
 //
 // Which: installed (agents.js installed) and not signed out (providers.js subscriptions: the same
 // look Settings and the chat's model list take; one it can't tell is tried), not hidden, and able to
@@ -16,8 +18,12 @@
 //                tools off (--tools ""), only that server (--mcp-config, --strict-mcp-config), only
 //                its computer tool allowed and anything else refused rather than asked (--allowedTools,
 //                --permission-mode dontAsk), Computer Use's rules as its system prompt
-//                (--system-prompt-file), a session id of Bridge AI's choosing, which Resume takes up
-//                again (--resume), and turns capped (--max-turns). code.claude.com/docs/en/cli-reference.
+//                (--system-prompt-file), turns capped (--max-turns), and nothing kept of it on disk
+//                (--no-session-persistence: Resume starts a new run told the task and what ran). And
+//                none of the person's own on the way: their hooks off (--settings with disableAllHooks,
+//                which leaves only managed ones) and their claude.ai connectors not fetched
+//                (ENABLE_CLAUDEAI_MCP_SERVERS=false, disableClaudeAiConnectors). code.claude.com/docs/en/
+//                cli-reference, settings-reference, env-vars.
 //   Codex        exec --json, its shell and web search off and its sandbox read-only, the server for
 //                that run only (-c mcp_servers…: its computer tool alone, not asked about, with how
 //                long a call may take: an Approve can), the screenshot attached (--image), the rules
@@ -28,12 +34,17 @@
 //   Gemini CLI   -p --output-format stream-json in a folder of the run's own, whose .gemini/settings.json
 //                names the server (trusted, computer only) with its own tools left out, and no other
 //                server (--allowed-mcp-server-names); the rules and task on stdin. geminicli.com/docs/cli.
+//                It has no switch for not keeping a session, so what it kept for the run's folder
+//                (~/.gemini/tmp/<its id for the folder>, and history) goes once the run's over (forgetGemini).
+// Bridge AI's own run folder goes once the run's over, and anything left of one (the server stopped
+// as it ran) as the server starts again (sweep).
 // Stop (Esc twice, ⌃⌥⌘., the card's Stop, the box's) ends it and what it started (its process group).
 // What can't start says why in one line with its fix (not signed in, its usage limit, too old to take
 // the tool), and the server's log says so, never the task or the screen.
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { installed, loginPath, adapter, versionOf, AGY_SANDBOX_MIN } from './agents.js'
 import { subscriptions, providerEnv } from './providers.js'
@@ -46,7 +57,11 @@ import * as screenTools from './screentools.js'
 import { ofAgent } from '../shared/aiproviders.js'
 import { PILOT_AGENT_PROMPT } from '../shared/screenpilot.js'
 
-export const ORDER = ['claude', 'codex', 'agy', 'gemini']
+export const ORDER = ['claude', 'gemini']
+// Not offered yet (their runs are kept below, never reached): Codex can be handed the person's apps and
+// MCP servers besides the screen tool, Antigravity CLI takes its task and the screen's controls on its
+// command line and leaves the web to the person's own settings. Security review of #560, MEDIUM-1 to -3.
+export const LATER = ['codex', 'agy']
 // The folder each runs in (empty: Claude Code keeps a folder's sessions apart, so Resume finds one
 // here), and each run's own, for its key and files, gone once it's over.
 const WORK = () => dataFile('computer-use', 'agent')
@@ -82,13 +97,12 @@ export async function list() {
 // ---------- each one's run ----------
 // args: its command line; stdin: what goes in on its input (null: nothing, closed at once); cwd; env.
 const SPEC = {
-  claude: ({ files, prompt, image, session, resume, maxTurns }) => ({
-    args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-      ...(resume ? ['--resume', resume] : ['--session-id', session]),
+  claude: ({ files, prompt, image, maxTurns }) => ({
+    args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
       '--mcp-config', files.config, '--strict-mcp-config', '--tools', '', '--allowedTools', TOOL, '--permission-mode', 'dontAsk',
-      '--system-prompt-file', files.rules, '--max-turns', String(maxTurns + 2)],
+      '--settings', files.claude, '--system-prompt-file', files.rules, '--max-turns', String(maxTurns + 2)],
     stdin: `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }, ...(image?.data ? [{ type: 'image', source: { type: 'base64', media_type: image.type || 'image/jpeg', data: image.data } }] : [])] } })}\n`,
-    env: { MCP_TOOL_TIMEOUT: '600000', MCP_TIMEOUT: '30000' },
+    env: { MCP_TOOL_TIMEOUT: '600000', MCP_TIMEOUT: '30000', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
   }),
   codex: ({ files, prompt, shotFile }) => ({
     // (--image= takes that one file: -i would take the - after it as another.)
@@ -170,26 +184,59 @@ export function whyNot(kind, said, { mcp = null } = {}) {
 // The runs going now: each ended with the server (its own process group, which outlives it otherwise).
 const running = new Set()
 process.once('exit', () => { for (const k of running) k() })
+// As the server starts: what's left of a run from before (the server stopped while it ran) goes. Its
+// key was in that server's memory only, so it was no use already.
+export function sweep() { try { fs.rmSync(RUNS(), { recursive: true, force: true }) } catch { /* nothing there */ } }
+// A process group, and every process in it, ended at once: nothing of a run outlives its end. ESRCH
+// once it's empty. (Only the group of a run started here.)
+const killGroup = (child, sig = 'SIGKILL') => { try { if (!IS_WIN) process.kill(-child.pid, sig); else child.kill(sig) } catch { /* gone */ } }
+
+// What Gemini CLI kept for a run's folder, gone once the run's over (it has no switch for not keeping
+// it): its folder under its runtime folder (~/.gemini, or ~/.cache/.gemini where it's sandboxed), named
+// as its projects.json says for that folder (each such folder says whose it is in .project_root), and
+// the older name, the folder's path's SHA-256, in tmp and history. Only a folder of that run's: its
+// path is the run's own. (google-gemini/gemini-cli packages/core/src/config/storage.ts, projectRegistry.ts.)
+export function forgetGemini(work, { home = process.env.GEMINI_CLI_HOME || os.homedir() } = {}) {
+  const at = path.resolve(work)
+  const hash = crypto.createHash('sha256').update(at).digest('hex')
+  for (const base of [path.join(home, '.gemini'), path.join(home, '.cache', '.gemini')]) {
+    let slug = null
+    try { slug = JSON.parse(fs.readFileSync(path.join(base, 'projects.json'), 'utf8'))?.projects?.[IS_WIN ? at.toLowerCase() : at] || null } catch { /* none */ }
+    for (const dir of ['tmp', 'history']) {
+      if (typeof slug === 'string' && /^[a-z0-9-]+$/.test(slug)) {
+        const d = path.join(base, dir, slug)
+        let owner = null
+        try { owner = fs.readFileSync(path.join(d, '.project_root'), 'utf8').trim() } catch { /* none */ }
+        if (owner && path.resolve(owner) === at) fs.rmSync(d, { recursive: true, force: true })
+      }
+      fs.rmSync(path.join(base, dir, hash), { recursive: true, force: true })
+    }
+  }
+}
 
 // One run, for one task (screenpilot.js): { done (a promise of { session, text, usage, calls, error }),
-// kill(), session() }. pane: its screen session's; prompt: the task message; image: the screenshot,
-// for an agent whose first message takes one; resume: its session to take up again (Claude Code);
-// account: which of yours (accounts.js), else the one new agents start on.
-export function start({ kind, pane, id, prompt, image = null, resume = null, account = null, maxTurns = 25, log = console.log }) {
-  const r = { session: kind === 'claude' ? resume || crypto.randomUUID() : null, text: '', usage: null, calls: 0, failed: null, said: '', mcp: null, err: '', account: null }
+// kill(), account() }. pane: its screen session's; prompt: the task message; image: the screenshot,
+// for an agent whose first message takes one; account: which of yours (accounts.js), else the one new
+// agents start on. (Nothing of a run is kept to take up again: Resume is a new run, told what ran.)
+export function start({ kind, pane, id, prompt, image = null, account = null, maxTurns = 25, log = console.log }) {
+  const r = { session: null, text: '', usage: null, calls: 0, failed: null, said: '', mcp: null, err: '', account: null }
   const dir = path.join(RUNS(), String(id).replace(/[^\w.-]+/g, '-'))
   let child = null
   let killed = false
+  let closed = false
+  // Stop, its end, the server going: its process group asked to stop, then ended whatever it did
+  // meanwhile (its leader gone, one of what it started may still be running). Once it has closed,
+  // its end below has done that already.
   const kill = () => {
     killed = true
     screenTools.pilotDrop(pane, dir)
-    if (!child || child.exitCode != null || child.signalCode != null) return
-    // (Its process group: it and what it started, the screen server too. Only the one started here.)
-    const pid = child.pid
-    try { if (!IS_WIN) process.kill(-pid, 'SIGTERM'); else child.kill() } catch { try { child.kill() } catch { /* gone */ } }
-    setTimeout(() => { try { if (child.exitCode == null && child.signalCode == null) { if (!IS_WIN) process.kill(-pid, 'SIGKILL'); else child.kill('SIGKILL') } } catch { /* gone */ } }, 3000).unref?.()
+    if (!child || closed) return
+    killGroup(child, 'SIGTERM')
+    setTimeout(() => { if (!closed) killGroup(child) }, 3000).unref?.()
   }
   const done = (async () => {
+    // (Not offered yet: never run, whatever asked.)
+    if (!ORDER.includes(kind)) return { ...r, error: { code: 'later', message: `${adapter(kind).label} isn't used for Computer Use yet: pick another model in Settings.`, fix: 'model' } }
     const bin = (await installed().catch(() => [])).find((a) => a.kind === kind)?.path
     if (!bin) return { ...r, error: { code: 'missing', message: `${adapter(kind).label} isn't installed here any more.`, fix: 'signin' } }
     fs.mkdirSync(WORK(), { recursive: true })
@@ -197,6 +244,9 @@ export function start({ kind, pane, id, prompt, image = null, resume = null, acc
     try {
       files.rules = path.join(dir, 'rules.md')
       fs.writeFileSync(files.rules, PILOT_AGENT_PROMPT, { mode: 0o600 })
+      // (Claude Code's for this run, over the person's own: their hooks off, their claude.ai connectors
+      // not fetched. code.claude.com/docs/en/settings-reference: disableAllHooks, disableClaudeAiConnectors.)
+      if (kind === 'claude') { files.claude = path.join(dir, 'claude-settings.json'); fs.writeFileSync(files.claude, JSON.stringify({ disableAllHooks: true, disableClaudeAiConnectors: true }), { mode: 0o600 }) }
       // (Antigravity CLI's for this run: the server, its computer tool allowed, and its own commands,
       // files and pages refused, as a -p run refuses what would ask: antigravity.google/docs/cli/permissions.)
       if (kind === 'agy') { files.agy = path.join(dir, 'agy-settings.json'); fs.writeFileSync(files.agy, JSON.stringify({ mcpServers: { [screenTools.SERVER]: { command: files.server.command, args: files.server.args, env: files.server.env } }, permissions: { allow: [`mcp(${screenTools.SERVER}/computer)`], deny: ['command(*)', 'write_file(*)', 'read_file(*)', 'read_url(*)'] } }), { mode: 0o600 }) }
@@ -204,7 +254,7 @@ export function start({ kind, pane, id, prompt, image = null, resume = null, acc
       if (kind === 'gemini') { fs.mkdirSync(path.join(dir, 'work', '.gemini'), { recursive: true }); fs.writeFileSync(path.join(dir, 'work', '.gemini', 'settings.json'), JSON.stringify({ mcpServers: { [screenTools.SERVER]: { command: files.server.command, args: files.server.args, env: files.server.env, trust: true, timeout: 600000, includeTools: ['computer'] } }, tools: { exclude: GEMINI_OWN } }), { mode: 0o600 }) }
       let shotFile = null
       if (kind === 'codex' && image?.data) { shotFile = path.join(dir, `screen.${/png/.test(image.type || '') ? 'png' : 'jpg'}`); fs.writeFileSync(shotFile, Buffer.from(image.data, 'base64'), { mode: 0o600 }) }
-      const spec = SPEC[kind]({ files, prompt, image, shotFile, session: r.session, resume, maxTurns })
+      const spec = SPEC[kind]({ files, prompt, image, shotFile, maxTurns })
       // (The account it runs on: yours given, else the one new agents start on.)
       const ids = accounts.supports(kind) ? accounts.forRun(kind) : [null]
       const acct = account && ids.includes(account) ? account : ids[0] || null
@@ -214,13 +264,18 @@ export function start({ kind, pane, id, prompt, image = null, resume = null, acc
       const how = launchSpec(bin, spec.args)
       const t0 = Date.now()
       child = spawn(how.file, how.args, { ...how.opts, cwd: spec.own ? path.join(dir, 'work') : WORK(), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !IS_WIN })
-      running.add(kill)
+      // (The server going: ended at once, as there's no later for it.)
+      const hard = Object.assign(() => { killed = true; screenTools.pilotDrop(pane, dir); if (!closed) killGroup(child) }, { run: dir })
+      running.add(hard)
       let buf = ''
       child.stdout.on('data', (d) => { buf += d; let at; while ((at = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, at).trim(); buf = buf.slice(at + 1); if (line) read(kind, line, r) } })
       child.stderr.on('data', (d) => { if (r.err.length < 4000) r.err += d })
       child.stdin.on('error', () => {})
       if (spec.stdin) child.stdin.end(spec.stdin); else child.stdin.end()
       const code = await new Promise((resolve) => { child.on('error', (e) => { r.err += String(e.message); resolve(-1) }); child.on('close', (c) => resolve(c)) })
+      // (However it ended: anything it started that's still going ends with it.)
+      closed = true
+      killGroup(child)
       if (buf.trim()) read(kind, buf.trim(), r)
       log(`Computer Use: ${adapter(kind).label} ran ${Math.round((Date.now() - t0) / 1000)} s, ${r.calls} call(s) of the screen tool${r.usage ? `, ${r.usage.in} tokens in (${r.usage.cached} cached), ${r.usage.out} out` : ''}${killed ? ', stopped' : code ? `, exit ${code}` : ''}`)
       if (killed) return { ...r, error: null }
@@ -232,10 +287,12 @@ export function start({ kind, pane, id, prompt, image = null, resume = null, acc
       if (error) log(`Computer Use: ${adapter(kind).label} couldn't do it (${error.code})`)
       return { ...r, error }
     } finally {
-      running.delete(kill)
+      for (const k of running) if (k.run === dir) running.delete(k)
+      if (child && !closed) { closed = true; killGroup(child) }
       screenTools.pilotDrop(pane, dir)
+      if (kind === 'gemini') { try { forgetGemini(path.join(dir, 'work')) } catch (e) { log(`Computer Use: what Gemini CLI kept of a run couldn't all be removed (${e.code || 'failed'})`) } }
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })()
-  return { done, kill, session: () => r.session, account: () => r.account }
+  return { done, kill, account: () => r.account }
 }

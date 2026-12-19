@@ -280,6 +280,8 @@ pointers.useCli(agentNote.CLI)
 // from the settings themselves: agents are reopened before the rest of this file has run.)
 screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() || computerUseHere() })
 screenTools.resetKeys()
+// (What's left of a Computer Use run through your agent from before, the server stopped as it ran: gone.)
+cuAgent.sweep()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
 agentNote.writeFiles()
@@ -7056,12 +7058,14 @@ const screenKept = (req, next) => {
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
 // settings, as their own routes are (/api/mac/*). Turned off by anyone.
 // (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
-// (And which model Computer Use sends your screen to, computerUse.model.)
-const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here'], ['computerUse', 'model']]
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
   if (on && !personOf(req)) throw Object.assign(new Error(`That's turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  // Which model Computer Use sends your screen to (computerUse.model): any change, back to Automatic
+  // too, only by a person (Automatic isn't "off": it can be a cloud model where one on this computer was picked).
+  if ((next?.computerUse?.model ?? null) !== (was?.computerUse?.model ?? null) && !personOf(req)) throw Object.assign(new Error(`Computer Use's model is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
 }
 app.get('/api/settings', wrap(() => settingsView()))
 // Meeting notes' model as Meetings & Voice had it (meetings.model: saved before 3.22.0, sent by an
