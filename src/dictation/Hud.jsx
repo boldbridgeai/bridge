@@ -486,7 +486,8 @@ export default function Hud() {
             ) : (
               <div className="hud-row">
                 <span className="hud-note">{s.note}</span>
-                {s.retry && <button type="button" className="btn small" onClick={retry}>{t('Try again')}</button>}
+                {s.retry && <button type="button" className="btn small" onClick={() => retry()}>{t('Try again')}</button>}
+                {s.useService && <button type="button" className="btn small" onClick={() => retry(s.useService.id)}>{t('Use {service} for this', { service: s.useService.label })}</button>}
                 <button type="button" className="dp-x" onClick={hide} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
               </div>
             )}

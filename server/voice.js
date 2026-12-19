@@ -115,7 +115,9 @@ async function viaFfmpeg(audio, type) {
 // is, and what to download (the page offers it in one click, then sends the recording again).
 function notYet(s) {
   const m = s.model
-  if (!m.usable) return Object.assign(new Error(`${m.label} can't run on this computer.`), { status: 409, model: m })
+  if (!m.usable) return Object.assign(new Error(/^This computer can't run/.test(m.why || '') ? m.why : `${m.label} can't run on this computer.${m.why ? ` ${m.why}` : ''}`), { status: 409, model: m })
+  // Downloaded once, and since cut short or lost: said as that, not as a first download.
+  if (m.partly) return Object.assign(new Error(`${m.label}'s files are incomplete, so it can't run. Download it again to fix it (${m.mb} MB). It stays on this computer, and so does what you say.`), { code: 'needs-model', status: 409, model: m })
   return Object.assign(new Error(`Speech to text needs a one-time download: ${m.label}, ${m.mb} MB. It stays on this computer, and so does what you say.`), { code: 'needs-model', status: 409, model: m })
 }
 
@@ -135,16 +137,22 @@ export function listenFor(more = []) {
   return { prompt, words: [...(own ? own.split(',') : WORDS), ...vocab, ...more] }
 }
 
-// Speech to text for a voice note: { text, engine }. Throws with code and status when it can't
-// (needs-model: the page offers the download). more: names Bridge AI knows (dictation.js: your
-// agents, projects and branches), listened for after the ones here.
-export async function transcribe(audio, type, { more = [] } = {}) {
+// Speech to text for a voice note: { text, engine, note? }. Throws with code and status when it can't
+// (needs-model: the page offers the download, also for a model whose files the engine found damaged
+// and set aside). more: names Bridge AI knows (dictation.js: your agents, projects and branches),
+// listened for after the ones here. via: the speech service picked for meetings, for this one, asked
+// with a click (an error's offer: nothing on this computer could). note, fellBack: the model picked couldn't run, so another wrote
+// it (speech.js localOrElse): a line to show, and what it was ({ from, fromLabel, to, why, files, downloading }).
+export async function transcribe(audio, type, { more = [], via = null } = {}) {
   if (!audio?.length) throw Object.assign(new Error('No audio received'), { status: 400 })
   const s = await status()
   if (!s.ready) throw notYet(s)
   const pcm = readWav(audio)
   const wav = pcm ? wavOf(pcm) : await viaFfmpeg(audio, type)
   const { prompt, words } = listenFor(more)
-  const r = await speech.voice(wav, { cfg, prompt, words })
-  return { text: r.text, engine: r.engine }
+  const r = await speech.voice(wav, { cfg, prompt, words, via }).catch(async (e) => {
+    if (e?.needs === 'model') throw Object.assign(new Error(e.message), { code: 'needs-model', status: 409, model: (await status()).model, ...(e.offer ? { offer: e.offer } : {}) })
+    throw e
+  })
+  return { text: r.text, engine: r.engine, ...(r.note ? { note: r.note, fellBack: r.fellBack } : {}) }
 }

@@ -6,6 +6,7 @@ import { usePersisted } from './layout.jsx'
 import Lightbox from './Lightbox.jsx'
 import { Menu } from './Rail.jsx'
 import PermissionFix from './PermissionFix.jsx'
+import { openSettings } from './SignIn.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
 import { LiveWords } from '../dictation/Pill.jsx'
@@ -57,6 +58,20 @@ export function carryDraft(from, to) {
 // words, one button to download it with progress, then what you said, kept meanwhile
 // (initial.audio: dictation/controller.js holds it), turned into text by onReady, which sends it
 // again.
+// The speech model picked couldn't run, so another wrote what was said (server/speech.js localOrElse;
+// fb: its fellBack): beside the line saying so, Download again for a model whose files were damaged
+// (unless it's downloading again already), and Fix, where speech to text is set up.
+export function FellBack({ fb }) {
+  const [asked, setAsked] = useState(false)
+  if (!fb) return null
+  return (
+    <>
+      {fb.files && !fb.downloading && <button type="button" className="link-btn" disabled={asked} onClick={() => { setAsked(true); api(`/speech/models/${encodeURIComponent(fb.from)}`, { method: 'POST' }).catch(() => setAsked(false)) }}>{asked ? t('Downloading…') : t('Download again')}</button>}
+      <button type="button" className="link-btn" onClick={() => openSettings('meetings-voice')}>{t('Fix')}</button>
+    </>
+  )
+}
+
 export function VoiceSetup({ initial, onReady, onClose }) {
   const [v, setV] = useState(initial)
   const [started, setStarted] = useState(!!initial.downloading)
@@ -86,7 +101,11 @@ export function VoiceSetup({ initial, onReady, onClose }) {
   else if (v.ready) text = t('Voice notes are ready. Tap the mic and talk.')
   else if (v.error) { text = t("The speech model didn't download: {error}", { error: v.error }); actions = <button className="btn small primary" onClick={setup}>{t('Try again')}</button> }
   else if (v.downloading) text = audio ? t("Downloading {model}… {percent}%. What you said is kept, and turned into text when it's done.", { model: model.label, percent: v.downloading.percent }) : t('Downloading {model}… {percent}%', { model: model.label, percent: v.downloading.percent })
-  else {
+  else if (model.partly) {
+    // Downloaded before, and its files since cut short or found damaged (set aside): downloaded again.
+    text = t("{model}'s files are incomplete or damaged, so it can't run. Download it again to fix it ({mb} MB).", { model: model.label, mb: model.mb })
+    actions = <button className="btn small primary" onClick={setup}><Icon name="download" size={12} /> {audio ? t('Download again, then transcribe') : t('Download again')}</button>
+  } else {
     // In your language from what's needed; else the server's own words from its answer.
     text = model.label ? t('Speech to text needs a one-time download: {model}, {mb} MB. It stays on this computer, and so does what you say.', { model: model.label, mb: model.mb }) : initial.ask || t('Speech to text needs a one-time download.')
     if (touch && !audio) text = `${text} ${t("Your keyboard's own mic works meanwhile.")}`
@@ -1073,7 +1092,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
-      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={retry}>{t('Try again')}</button>} <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
           <span className="comp-busy-text" role="status">

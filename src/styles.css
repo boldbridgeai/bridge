@@ -3192,6 +3192,8 @@ select.st-input:hover { border-color: var(--ink-3); }
    going under the tick (a phone's Settings › Notifications). */
 .ph-check > input[type=checkbox] { flex: none; }
 .ph-check > input[type=checkbox] + span { flex: 1 1 0; min-width: 0; }
+/* A status chip in the row (Awake now) stays its own size, wherever it sits. */
+.ph-check > .st-chip { flex: none; }
 .ph-awake { display: flex; flex-direction: column; gap: 4px; }
 .ph-awake .muted { margin: 0 0 0 23px; }
 .ph-select { width: auto; height: 32px; }

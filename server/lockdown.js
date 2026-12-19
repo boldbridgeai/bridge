@@ -14,7 +14,8 @@
 //     changed after that (the server loads some of its code only when it's first needed) from loading.
 //     The processes the server starts on the app's Node (the terminal host, workers) take the list
 //     from a file of the server's own (BRIDGE_ROOT_LIST, in a folder only you can open, made each
-//     start), held to the same hash.
+//     start), held to the same hash. That file is there again whenever one starts (keeper below): a
+//     computer's cleaner of temporary files takes it while the server runs for days.
 //   - in the Mac app, a server or process of its own without the list doesn't run at all.
 // The app runs this from the bytes it checked against the list (desktop/serverflags.js lockdownOf), so
 // this file changed on disk is never the one that runs: __BRIDGE_ROOT__ is then the copy's folder.
@@ -146,6 +147,34 @@ export function keepForChildren(text) {
     return f
   } catch { return null }
 }
+// The kept list there whenever a process of the server's own starts. A computer's cleaner of
+// temporary files takes a file nobody changed for a few days (macOS's each night at 3:35 after 3
+// days, Windows' Storage Sense, systemd-tmpfiles), and a server that had run that long then started
+// none of its own processes at all: each stopped as it loaded, on a list it couldn't read (the speech
+// engine said only "stopped (1): Node.js v24"). Each ask: the file touched, so a cleaner leaves it,
+// or, gone (or not the file it was, word for word, or no longer yours), made again in a new folder of its own. Its
+// path, or null. (What it says is held to its hash by each process that reads it, whoever made it.)
+export function keeper(text, file = null) {
+  let at = file
+  const size = Buffer.byteLength(text)
+  const mine = (st) => !process.getuid || st.uid === process.getuid()
+  return () => {
+    try {
+      const st = fs.lstatSync(at)
+      const dir = fs.lstatSync(path.dirname(at))
+      // (Its words too, not just its size: one changed by a byte would be refused by every process after.)
+      if (st.isFile() && st.size === size && mine(st) && dir.isDirectory() && mine(dir) && fs.readFileSync(at, 'utf8') === text) {
+        // (Touched as the file it is, never one a link put there leads to.)
+        try { const now = new Date(); fs.lutimesSync(at, now, now) } catch { /* a cleaner may take it sooner */ }
+        return at
+      }
+    } catch { /* gone */ }
+    at = keepForChildren(text)
+    return at
+  }
+}
+// What paths.js keepRootList asks before it starts one (process.env.BRIDGE_ROOT_LIST is then its path).
+const KEPT = Symbol.for('bridge-ai.root-list-kept')
 
 if (process.versions.electron && !globalThis[KEY]) {
   globalThis[KEY] = true
@@ -161,6 +190,15 @@ if (process.versions.electron && !globalThis[KEY]) {
     if (kept) process.env.BRIDGE_ROOT_LIST = kept
     else delete process.env.BRIDGE_ROOT_LIST
   } else if (process.env.BRIDGE_ROOT_LIST) text = listFrom(process.env.BRIDGE_ROOT_LIST, sha)
-  if (text != null) heldTo(ROOT, text, { req: process.env.BRIDGE_CODE_REQ || null })
-  else if (inMacApp(ROOT)) throw changed('app-root.list', 'wasn\'t handed over, so nothing of the server\'s is loaded')
+  // Handed the list's hash but no list (it couldn't be kept for it): refused, on every computer, as
+  // in the Mac app, never run with nothing held to the list.
+  else if (sha) throw changed('app-root.list', 'wasn\'t handed over, so nothing of the server\'s is loaded')
+  if (text != null) {
+    heldTo(ROOT, text, { req: process.env.BRIDGE_CODE_REQ || null })
+    const keep = keeper(text, process.env.BRIDGE_ROOT_LIST || null)
+    const again = () => { const f = keep(); if (f) process.env.BRIDGE_ROOT_LIST = f; else delete process.env.BRIDGE_ROOT_LIST; return f }
+    Object.defineProperty(globalThis, KEPT, { value: again })
+    // (The server's, touched now and then too, for a process started some other way.)
+    if (fd) setInterval(again, 6 * 60 * 60 * 1000).unref()
+  } else if (inMacApp(ROOT)) throw changed('app-root.list', 'wasn\'t handed over, so nothing of the server\'s is loaded')
 }

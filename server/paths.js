@@ -33,6 +33,12 @@ export const NODE = { bin: process.execPath, env: IN_APP ? { ELECTRON_RUN_AS_NOD
 // The very lockdown the server was started with (the app's checked bytes, a data: URL), never the
 // file as it is now.
 export const OWN_NODE_FLAGS = IN_APP ? ['--disable-sigusr1', '--import', (() => { const i = process.execArgv.indexOf('--import'); const v = i >= 0 ? String(process.execArgv[i + 1] || '') : ''; return v.startsWith('data:text/javascript') ? v : pathToFileURL(path.join(ROOT, 'server', 'lockdown.js')).href })()] : []
+// Asked just before starting one of those (the speech engine, the natural voice, the terminal host, a
+// projects job): the list of the app's files it's held to as it loads (lockdown.js, BRIDGE_ROOT_LIST
+// in process.env), there again if a cleaner of temporary files took it while the server ran. Without
+// it, the process stops as it loads. From source: nothing to do.
+const KEPT_LIST = Symbol.for('bridge-ai.root-list-kept')
+export function keepRootList() { try { return globalThis[KEPT_LIST]?.() ?? null } catch { return null } }
 
 // Environment for starting the desktop app or its update installer: drops the server's own internal
 // settings (lockdown's list, signing requirement, pipes, Electron's run-as-Node/logging, and on Linux

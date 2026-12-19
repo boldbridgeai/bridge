@@ -10,6 +10,10 @@
 //     -> { id, v: Float32Array or null (too short), ms }: how the voice sounds, for voices.js
 //   { id, type: 'load', model, threads } -> { id, loadMs }: the model loaded ahead of what's coming
 //     (a dictation while you talk), so that doesn't wait for it after.
+// As it starts it says { type: 'up', ok, error } (whether the addon loaded): until then, a process
+// that stops stopped as it started (asr.js doesn't start it again at once). An error says what it was
+// about when it can (code): 'addon' (sherpa-onnx doesn't load here), 'model' (a file of the model
+// missing or cut short), 'load' (sherpa-onnx couldn't load the model's files).
 // BRIDGE_SHERPA (tests): a module to load instead of sherpa-onnx-node, with the same API.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -21,6 +25,19 @@ let loadError = null
 try { sherpa = process.env.BRIDGE_SHERPA ? require(process.env.BRIDGE_SHERPA) : require('sherpa-onnx-node') } catch (e) { loadError = e }
 // The first line of why it didn't load ("Could not find sherpa-onnx-node", a missing symbol...).
 const why = (e) => String(e?.message || e).split('\n').find((l) => l.trim())?.trim().slice(0, 300) || 'it didn\'t load'
+const coded = (e, code) => Object.assign(e instanceof Error ? e : new Error(String(e)), { code })
+const noAddon = () => coded(new Error(`sherpa-onnx doesn't load here: ${why(loadError)}`), 'addon')
+
+// The model's files there, each at its size (sizes: from speech.js's list), before sherpa-onnx is
+// given them: for one missing or cut short it would stop the process, or say only to check its config.
+function filesThere(model) {
+  for (const [role, name] of Object.entries(model.files || {})) {
+    let n = -1
+    try { n = fs.statSync(path.join(model.dir, name)).size } catch { /* not there */ }
+    const want = model.sizes?.[role]
+    if (n <= 0 || (want && n !== want)) throw coded(new Error(`${name} is ${n < 0 ? 'missing' : 'incomplete'}`), 'model')
+  }
+}
 
 let loaded = null // { key, recognizer }
 
@@ -39,6 +56,7 @@ function bpeVocab(dir, tokens) {
 async function recognizer(model, threads) {
   if (loaded?.key === model.key) return { r: loaded.recognizer, loadMs: 0 }
   loaded = null
+  filesThere(model)
   const t0 = Date.now()
   const f = (n) => path.join(model.dir, model.files[n])
   const config = model.whisper ? {
@@ -67,13 +85,14 @@ async function recognizer(model, threads) {
     maxActivePaths: 4,
     hotwordsScore: 1.5,
   }
-  const r = sherpa.OfflineRecognizer.createAsync ? await sherpa.OfflineRecognizer.createAsync(config) : new sherpa.OfflineRecognizer(config)
+  let r
+  try { r = sherpa.OfflineRecognizer.createAsync ? await sherpa.OfflineRecognizer.createAsync(config) : new sherpa.OfflineRecognizer(config) } catch (e) { throw coded(e, 'load') }
   loaded = { key: model.key, recognizer: r }
   return { r, loadMs: Date.now() - t0 }
 }
 
 async function decode({ model, pcm, hotwords, threads }) {
-  if (!sherpa) throw new Error(`sherpa-onnx doesn't load here: ${why(loadError)}`)
+  if (!sherpa) throw noAddon()
   const { r, loadMs } = await recognizer(model, threads || 2)
   const t0 = Date.now()
   const samples = new Float32Array(pcm.length)
@@ -89,7 +108,7 @@ async function decode({ model, pcm, hotwords, threads }) {
 }
 
 async function load({ model, threads }) {
-  if (!sherpa) throw new Error(`sherpa-onnx doesn't load here: ${why(loadError)}`)
+  if (!sherpa) throw noAddon()
   const { loadMs } = await recognizer(model, threads || 2)
   return { loadMs }
 }
@@ -97,7 +116,7 @@ async function load({ model, threads }) {
 // The speaker model (voices.js), loaded the first time and kept beside the recognizer.
 let voices = null // { file, ex }
 async function embed({ voice, pcm, threads }) {
-  if (!sherpa) throw new Error(`sherpa-onnx doesn't load here: ${why(loadError)}`)
+  if (!sherpa) throw noAddon()
   if (voices?.file !== voice.file) {
     if (!fs.existsSync(voice.file)) throw new Error('The voice model isn\'t downloaded')
     voices = { file: voice.file, ex: new sherpa.SpeakerEmbeddingExtractor({ model: voice.file, numThreads: threads || 1, provider: 'cpu', debug: 0 }) }
@@ -118,8 +137,9 @@ process.on('message', (msg) => {
   if (msg?.type === 'unload') { loaded = null; return }
   chain = chain.then(() => (msg?.type === 'embed' ? embed(msg) : msg?.type === 'load' ? load(msg) : decode(msg)).then(
     (r) => process.send({ id: msg.id, ...r }),
-    (e) => process.send({ id: msg.id, error: why(e) }),
+    (e) => process.send({ id: msg.id, error: why(e), ...(['addon', 'model', 'load'].includes(e?.code) ? { code: e.code } : {}) }),
   ))
 })
+process.send?.({ type: 'up', ok: !!sherpa, error: sherpa ? null : why(loadError) })
 // The server gone (it quit or crashed): so is this.
 process.on('disconnect', () => process.exit(0))

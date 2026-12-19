@@ -418,7 +418,7 @@ export function KeepAwake({ st: given = null, onChange }) {
   return (
     <div className="ph-awake" data-setting="keep-awake">
       <label className="ph-check">
-        <input type="checkbox" checked={!!st.awake} onChange={(e) => set(e.target.checked)} /> {t('Keep this computer awake while your phone can reach it')}
+        <input type="checkbox" checked={!!st.awake} onChange={(e) => set(e.target.checked)} /> <span>{t('Keep this computer awake while your phone can reach it')}</span>
         {st.awake && st.awakeNow && <span className="st-chip good">{t('Awake now')}</span>}
       </label>
       <p className="muted small">{t("The screen still locks; closing a laptop's lid can still put it to sleep.")} <More>{t("Walk away and your agents are still a tap away. The screen still turns off and locks. Closing a laptop's lid can still put it to sleep.")}</More></p>
