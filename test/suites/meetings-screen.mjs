@@ -466,7 +466,8 @@ try {
       await noServiceWorker(c)
       await c.route('**/api/calls/screen*', (r) => r.fulfill({ json: { allowed: false, started: new Date().toISOString(), picker: false } }))
       // The server found Teams on the meeting (calls.js, as callwatch hears it take the mic).
-      await c.route(/\/api\/calls(\?|$)/, async (r) => { const res = await r.fetch(); const j = await res.json().catch(() => ({})); if (j?.recording) j.recording.callApps = ['Teams']; await r.fulfill({ response: res, json: j }) })
+      // (A poll still under way as the page closes ends with it: nothing to answer then.)
+      await c.route(/\/api\/calls(\?|$)/, async (r) => { try { const res = await r.fetch(); const j = await res.json().catch(() => ({})); if (j?.recording) j.recording.callApps = ['Teams']; await r.fulfill({ response: res, json: j }) } catch { await r.abort().catch(() => {}) } })
       await c.addInitScript(screenStandIn, which === 'webkit')
       await c.addInitScript(() => {
         // Teams' meeting window as bridgecapture takes it (a PNG): a dark stage with a slide on it.
@@ -560,6 +561,7 @@ try {
     await bar.locator('button.danger-soft', { hasText: 'Stop' }).click()
     await until(async () => (await api(`/meetings/${R.id}`)).status !== 'recording', 10000)
     ok(withoutCutOff(cs.errors).length === 0, 'Capture on a Teams call: no page errors', cs.errors)
+    await cs.ctx.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
     await cs.ctx.close()
   }
 } catch (e) {
