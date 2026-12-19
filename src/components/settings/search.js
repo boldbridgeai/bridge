@@ -28,7 +28,7 @@ export const SETTINGS = [
     ['quick-actions', tx('Quick Actions in Finder'), 'finder right click right-click context menu quick actions services compress merge extract text remove background convert password shortcuts automator on this mac', { when: 'mac', near: 'tools' }],
     ['tools-key', tx('Tools Key'), 'tools key keyboard shortcut hotkey global shortcut any app open tools on this mac', { when: 'mac', near: 'tools' }],
     ['pilot-key', tx('Computer Use Key'), 'computer use key keyboard shortcut hotkey global shortcut any app hold to talk say a task push to talk option shift space control my computer use my screen screen agent stop esc screen pilot', { when: 'mac', near: 'tools' }],
-    ['computer-use-model', tx('Model for Computer Use'), 'computer use model vision model that can see pictures automatic claude code codex antigravity gemini sign-in signed in subscription screen agent control my computer use my screen api key'],
+    ['computer-use-model', tx('Model for Computer Use'), 'computer use model vision model that can see pictures automatic claude code gemini cli sign-in signed in subscription screen agent control my computer use my screen api key'],
     ['app-limits', tx('App Limits'), 'computer use app limits apps allowed view only never block app banks bank password manager 1password terminal finder system settings what it may do per app screen agent', { when: 'mac', near: 'tools' }],
     ['menu-bar-only', tx('Menu Bar Only'), 'menu bar only dock icon hide dock no dock icon accessory status bar on this mac', { when: 'mac', near: 'tools' }],
     ['enter-key', tx('Enter Key'), 'enter return key send new line line break message box smart command ctrl shift typing'],

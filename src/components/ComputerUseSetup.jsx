@@ -154,7 +154,9 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
       const agent = x.signIn?.label || 'Claude Code'
       label = t('Something to see your screen with')
       why = t('Sign in to {agent} and Computer Use runs through it, with nothing more to set up. Or add a model from Anthropic, OpenAI or Google in {place}.', { agent, place: where('providers') })
-      if (here) act = <>{<SignInButton kind={x.signIn?.kind || 'claude'} label={t('Sign in to {name}', { name: agent })} className={`btn small${x.id === next ? ' primary' : ''}`} onCheck={onChanged} />}{button({ id: 'model-add' }, t('Add a Model'), providers)}</>
+      // (From a phone or another computer: both are done at that computer.)
+      if (!here) act = <span className="sp-setup-there">{t('Done at {name} itself.', { name: at })}</span>
+      else act = <>{<SignInButton kind={x.signIn?.kind || 'claude'} label={t('Sign in to {name}', { name: agent })} className={`btn small${x.id === next ? ' primary' : ''}`} onCheck={onChanged} />}{button({ id: 'model-add' }, t('Add a Model'), providers)}</>
     }
     const state = x.done ? 'done' : x.id === next ? 'next' : 'later'
     // (The (i) beside the name: why, and, for the screen and the keys, what else can use it.)

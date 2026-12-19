@@ -244,6 +244,8 @@ try {
       ok(/Turned on at Studio itself, in Settings › Devices & Access › Remote Access › Remote Screen and Preview\./.test(remote?.text) && !remote?.button, `${mode}: what's done at the computer is said so, with no button that can't work here`, remote)
       ok(/Control from your devices/.test(control?.text) && /Remote Access Password/.test(control?.text) && /Turned on at Studio itself, in .*Let my other devices control this computer, once it has a Remote Access Password\./.test(control?.text) && !control?.button, `${mode}: and control from your devices, with its password, at Studio`, control)
       if (IS_MAC) ok(list.filter((x) => x.id === 'screen' || x.id === 'access').every((x) => /Turned on at Studio itself: Bridge AI, in System Settings › Privacy & Security › /.test(x.text) && !x.button), `${mode}: Bridge AI's Screen Recording and Accessibility too, at Studio`, list)
+      const seeWith = list.find((x) => x.id === 'model')
+      ok(/Sign in to Claude Code/.test(seeWith?.text) && /Done at Studio itself\./.test(seeWith?.text) && !seeWith?.button, `${mode}: and something to see the screen with: done at Studio, with no button that can't work here`, seeWith)
       const pf = await phoneFaults(f, '.sp-panel')
       ok(!Object.keys(pf).length, `${mode}: the box fits the phone (nothing past its edge, cut off or covered)`, pf)
       await shot(v.p, `${tag}computer-use-phone-setup-${mode}`)
@@ -611,6 +613,10 @@ try {
     ok(!!(await until(() => starts.length === 1, 10000, 100)), 'let go: the task starts', starts)
     ok(/^open the notes app\.?$/i.test(starts[0]?.prompt || '') && starts[0]?.mode === 'safe' && starts[0]?.via === 'key' && starts[0]?.model && starts[0].model !== 'demo', 'with what was said, in Safe (it does it, with your Approve on each batch), a model of yours, never the demo', starts[0])
     ok(!!(await until(async () => /Done: it opened Notes\./.test(await p.locator('.sp-summary').innerText().catch(() => '')), 5000, 100)), 'and the box shows how it went')
+    // (The words are in the box itself: dictation's "Added where you were typing" pill isn't shown as well.)
+    let pill = false
+    for (let i = 0; i < 20 && !pill; i++) { pill = /Added where you were typing/.test(await p.evaluate(() => document.querySelector('.dict-dock')?.innerText || '')); if (!pill) await p.waitForTimeout(100) }
+    ok(!pill, 'no "Added where you were typing" pill over the box: its words are in the box')
     const told = await toldKey(p)
     ok(told.length === 2 && told[0].phase === 'heard' && told[0].n === starts[0].prompt.length && told[1].phase === 'started' && told[1].id === 'sp-test1' && told[1].mode === 'safe' && told[1].model === starts[0].model && !JSON.stringify(told).includes('notes'), 'the app told, for its log: how long the words were (never them), and what started', told)
     await shot(p, `${tag}computer-use-key-held`)
@@ -686,6 +692,8 @@ try {
     const wait = p.locator('.sp-key-wait[data-wait="model"]')
     ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)) && starts.length === n, 'no model of yours can see pictures: said, nothing started (never the demo)', starts.slice(n))
     ok(/Computer Use needs something to see your screen with: sign in to Claude Code, or add a model\./.test(await wait.innerText()) && (await wait.locator('button').allInnerTexts()).map((x) => x.trim()).join() === 'Sign in to Claude Code,Add a Model' && /Your task is kept: it starts as soon as that's done\./.test(await wait.innerText()), 'in one line, with its two buttons (Sign In to Claude Code, Add a Model), and the task kept', await wait.innerText())
+    const inset = await p.evaluate(() => { const b = document.querySelector('.sp-panel').getBoundingClientRect(); const n = document.querySelector('.sp-key-wait .sp-need').getBoundingClientRect(); const btn = [...document.querySelectorAll('.sp-key-wait .sp-need .btn')].map((e) => e.getBoundingClientRect().height); return { left: n.left - b.left, right: b.right - n.right, btn } })
+    ok(inset.left >= 10 && inset.right >= 10 && inset.btn.every((h) => h < 40), 'the line set in from the box\'s edges, as the rest, each button\'s name on one line', inset)
     ok(!(await p.locator('.sp-setup').count()) && !(await p.locator('.sp-modes').isVisible().catch(() => false)), 'no list, nothing else to read first')
     const told = await toldKey(p)
     ok(told.some((x) => x.phase === 'missing' && x.what === 'model'), 'the app told what it waits on (its log, and the box forward)', told)

@@ -102,7 +102,9 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   // Another device's agent in a tab: its page puts them where you were typing there (asked out loud
   // there, it says what came of them itself).
   const frame = (k === 'composer' && box(last.current.id)?.frame) || (k === 'frame' && !last.current.ask)
-  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && (k === 'terminal' || k === 'field' || frame)
+  // (Computer Use's own task box shows the words in place, and starts or steers with them: no pill.)
+  const inBox = k === 'field' && !!last.current?.el?.closest?.('.sp-panel')
+  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || frame)
     ? (k === 'terminal' ? t('Typed into the terminal') : t('Added where you were typing')) : null
 
   const label = keyLabel(key, keysPlatform())
