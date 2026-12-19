@@ -179,7 +179,9 @@ export async function screenStatus({ fresh = false } = {}) {
 // lets it record only once Bridge AI restarts). null where there's no app to ask (from source, or
 // another system). The tests stand in for the app with BRIDGE_TEST_GRANTS (a JSON file: none there,
 // null).
-const TEST_GRANTS = process.env.BRIDGE_TEST_GRANTS || ''
+// (The tests' stand-in, BRIDGE_TEST_GRANTS, is read only in a test run: BRIDGE_FIX_DRYRUN, as the
+// capture page's test token is.)
+const TEST_GRANTS = process.env.BRIDGE_FIX_DRYRUN === '1' ? process.env.BRIDGE_TEST_GRANTS || '' : ''
 export async function grants({ fresh = false } = {}) {
   if (TEST_GRANTS) { try { const j = JSON.parse(fs.readFileSync(TEST_GRANTS, 'utf8')); return j && typeof j === 'object' ? j : null } catch { return null } }
   if (via() !== 'relay') return null

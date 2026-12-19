@@ -19,6 +19,7 @@
 //     control   Let my other devices control this computer, with its Remote Access Password
 //   (Computer Use at the computer itself needs neither: those are for your other devices.)
 import { useState } from 'react'
+import { usePoll } from '../api.js'
 import Icon, { Gi } from './Icon.jsx'
 import { t, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -42,10 +43,11 @@ export function setupItems(setup, mine, hand = {}) {
   const mac = (id) => {
     const why = down ? 'down' : wrong.includes(id) ? 'wrong' : lost.includes(id) ? 'lost' : null
     const done = setup[id] === true && !why
-    return { id, done, ...(why === 'wrong' ? { wrong: true } : why ? { off: why } : {}), ...(id === 'screen' && !done && setup.restart === true ? { restart: true } : {}) }
+    return { id, done, ...(why === 'wrong' ? { wrong: true } : why ? { off: why } : {}), ...(id === 'screen' && !done && setup.restart === true ? { restart: true, ...(setup.pipe === false ? { pipe: false } : {}) } : {}) }
   }
   if ('screen' in setup) list.push(mac('screen'))
-  if ('access' in setup) list.push(mac('access'))
+  // (A server without the pipe to its screen tools can't say Accessibility: Restart Bridge AI first.)
+  if ('access' in setup && setup.pipe !== false) list.push(mac('access'))
   list.push({ id: 'model', done: mine.length > 0 })
   return list
 }
@@ -56,13 +58,27 @@ export function useHandover() {
   return { h: null, wrong: [], lost: [], down: false, known: true }
 }
 
-// Restart Bridge AI to finish (Screen Recording on that the running app can't record with yet): the
-// app relaunched as Quit & Reopen does (agents carry on), and Computer Use's box opened again by
-// itself once it's back (App.jsx takeReturn) when it was asked from the box.
-export function restartForScreen({ box = false } = {}) {
-  window.__bridgeReturn = { pane: 'screen', section: box ? null : 'permissions', box: box ? 'computer-use' : null, at: Date.now() }
+// Restart Bridge AI to finish (Screen Recording on that the running app can't record with yet, or a
+// server without the pipe to its screen tools): Bridge AI and its server started again (the pipe only
+// ever reaches a server the app starts, so the app alone can't keep the server for this), as the top
+// bar's Restart does; agents carry on unless Keep agents running is off, which RestartNote says first.
+// Asked from Computer Use's box, the box opens again by itself once it's back, with a task said with
+// the key (task) in it to start, never started by itself (App.jsx takeReturn).
+export function restartForScreen({ box = false, task = null } = {}) {
+  const words = typeof task === 'string' && task.trim() ? task.trim().slice(0, 2000) : null
+  window.__bridgeReturn = { pane: 'screen', section: box ? null : 'permissions', box: box ? 'computer-use' : null, ...(box && words ? { task: words } : {}), at: Date.now() }
   keepReturn()
   return Promise.resolve(window.bridgeApp?.restart?.())
+}
+// What a restart does to your agents, as the top bar's Restart says it (RestartChip.jsx): with Keep
+// agents running on (or herdr), they carry on; off, the ones working are interrupted.
+export function RestartNote() {
+  const { data: conf } = usePoll('/config', 60_000)
+  const { data: fleet } = usePoll('/fleet', 5000)
+  const working = (fleet?.agents || []).filter((a) => a.status === 'working').length
+  const keep = !!conf?.runtime?.keep || conf?.runtime?.name === 'herdr'
+  if (!working) return <span className="perm-restart-note muted small" data-agents="0">{t('It restarts Bridge AI and its server.')}</span>
+  return <span className="perm-restart-note muted small" data-agents={working} data-keep={keep ? '1' : '0'}>{keep ? t('It restarts Bridge AI and its server. Your agents keep running meanwhile.') : working === 1 ? t('{n} agent is working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working }) : t('{n} agents are working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working })}</span>
 }
 
 // Computer Use's own rows in the Permissions panel (PermissionsPanel.jsx), in its rows' look: items,
@@ -72,7 +88,7 @@ export function restartForScreen({ box = false } = {}) {
 // Settings; noteBefore: what goes right above its first Screen Recording or Accessibility row;
 // compact (Computer Use's box): each row one line and one button, why and what else can use it in
 // the (i) beside its name.
-export function CuItems({ items, here, name, mine, next, onChanged, onLeave, noteBefore = null, compact = false }) {
+export function CuItems({ items, here, name, mine, next, onChanged, onLeave, noteBefore = null, compact = false, task = null }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   const app = desktopApp()
@@ -120,8 +136,8 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
       note = t(SHARED)
       // On, and the running app can't record with it yet: one line, and Restart Bridge AI.
       if (x.restart) {
-        why = t('Turned on. Restart Bridge AI to finish.')
-        act = here && window.bridgeApp?.restart ? button(x, t('Restart Bridge AI'), () => doIt(x.id, () => restartForScreen({ box: compact }))) : <span className="sp-setup-there">{here ? t('Turned on. Restart Bridge AI to finish.') : t('Turned on at {name}: Bridge AI restarts there to finish.', { name: at })}</span>
+        why = x.pipe === false ? t('Restart Bridge AI to finish.') : t('Turned on. Restart Bridge AI to finish.')
+        act = here && window.bridgeApp?.restart ? button(x, t('Restart Bridge AI'), () => doIt(x.id, () => restartForScreen({ box: compact, task: typeof task === 'function' ? task() : null }))) : <span className="sp-setup-there">{here ? why : t('Turned on at {name}: Bridge AI restarts there to finish.', { name: at })}</span>
       } else if (!x.done) {
         act = here && app?.permission?.open ? button(x, t('Open System Settings'), () => allow(x.id))
           : <span className="sp-setup-there">{here ? t('Turn on Bridge AI in {place}.', { place: pane }) : t('Turned on at {name} itself: Bridge AI, in {place}.', { name: at, place: pane })}</span>
@@ -134,7 +150,9 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
     }
     const state = x.done ? 'done' : x.id === next ? 'next' : 'later'
     // (The (i) beside the name: why, and, for the screen and the keys, what else can use it.)
-    const info = [compact && !x.restart ? why : null, note].filter(Boolean).join(' ')
+    // (Compact: why and what else can use it, in the (i). Elsewhere, where it's turned on, what else can
+    // use it is a line of its own, never hover-only.)
+    const info = compact ? [!x.restart ? why : null, note].filter(Boolean).join(' ') : ''
     const i = info ? <span className="perm-shared-i" role="img" aria-label={info} title={info}><Icon name="info" size={12} /></span> : null
     if (compact) {
       return (
@@ -146,6 +164,7 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
               {x.restart && <span className="sp-setup-why">{why}</span>}
               {act && <span className="sp-setup-act">{act}</span>}
             </span>
+            {x.restart && here && window.bridgeApp?.restart && <RestartNote />}
             {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
           </div>
         </li>
@@ -162,6 +181,8 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
           {/* (Once done, only which models: the rest has nothing more to say.) */}
           {(!x.done || x.id === 'model') && <span className="sp-setup-why">{why}</span>}
           {uses && <span className="perm-uses">{uses}</span>}
+          {note && <span className="perm-shared muted small">{note}</span>}
+          {x.restart && here && window.bridgeApp?.restart && <RestartNote />}
           {act && <div className="sp-setup-act">{act}</div>}
           {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
         </div>

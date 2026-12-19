@@ -2371,7 +2371,9 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .perm-tag.on svg { color: var(--good); }
 .perm-item .sp-setup-why { font-size: 12.5px; line-height: 1.45; }
 .perm-uses { font-size: 11.5px; color: var(--ink-3); }
-/* What other programs can use too (Screen Recording, Accessibility, Input Monitoring): a small (i) beside the name. */
+/* What other programs can use too (Screen Recording, Accessibility, Input Monitoring): a muted line
+   where it's turned on, a small (i) beside the name in Computer Use's box. */
+.perm-shared, .perm-restart-note { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
 .perm-shared-i { display: inline-flex; vertical-align: -1px; color: var(--ink-3); font-weight: 400; cursor: help; }
 .perm-shared-i:hover { color: var(--ink-2); }
 /* Computer Use's box: each missing one a line, its name and its button. */

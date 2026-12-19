@@ -253,7 +253,7 @@ async function passwordMatches(stored, pw) {
 // onUntick(id): a device you unticked here (setDevice: here, Block This Device, or another of your
 // computers blocking one that came through it), which this computer passes on to the others its
 // phones reach (index.js). onTick(id): one you ticked here (let in again).
-export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, grants = async () => null, devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
+export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, grants = async () => null, screenPipe = () => 'relay', devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
   // One line each, whatever is in it: nothing in it starts another.
   const log = (line) => logOut(String(line).replace(/[\r\n\u2028\u2029]+/g, ' '))
   let conf = read()
@@ -1911,6 +1911,10 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // look: Computer Use's Guide mode, which presses nothing: only seeing the screen is needed (no input
   // helper, no Accessibility).
   async function agentNeeds(who = null, { look = false } = {}) {
+    // (On a Mac, what macOS lets Bridge AI do now, as the app's own new process reads it: the one
+    // reading, never a kept answer: a capture page's last look or a key press that failed before.
+    // Read first, so every check below is of the moment it answers: none waits after them.)
+    const g = os === 'mac' && !look ? await ownGrants() : null
     const here = !who
     const name = thisName()
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }
@@ -1927,9 +1931,6 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       if (lock) return { code: 'locked', why: lockedWhy(lock.until) }
       if (!controlOn()) return { code: 'control', why: controlOffWhy() }
     }
-    // (On a Mac, what macOS lets Bridge AI do now, as the app's own new process reads it: the one
-    // reading, never a kept answer: a capture page's last look or a key press that failed before.)
-    const g = os === 'mac' && !look ? await ownGrants() : null
     const axOff = g ? !(g.accessibility || g.post) : st.allowed === false || sinkError === 'accessibility'
     if (os === 'mac' && !look && axOff) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
     const screenOff = g ? g.screen !== true : null
@@ -1962,6 +1963,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     // What macOS lets Bridge AI do now, read by a new process run as the app's own: the one reading.
     // Screen Recording on that the running app can't record with yet: restart (said with Restart
     // Bridge AI). Without the app to ask (from source), as the server sees it itself, below.
+    // (A server the app didn't start this run has no pipe to its screen tools: only a restart of
+    // Bridge AI gives it one. Said as Restart Bridge AI to finish.)
+    if (screenPipe() === 'none') return { ...out, screen: false, access: null, restart: true, pipe: false }
     const g = await ownGrants({ fresh })
     if (g) {
       out.access = g.accessibility === true || g.post === true

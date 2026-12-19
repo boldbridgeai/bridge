@@ -1012,7 +1012,12 @@ function App() {
   useEffect(() => {
     const r = takeReturn()
     if (r?.section) setSettings(r.section)
-    if (r?.box === 'computer-use') { const tm = setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot')), 800); return () => clearTimeout(tm) }
+    // (With a task said with the key that was waiting: put in the box to start, never started by itself.)
+    if (r?.box === 'computer-use') {
+      window.__bridgePilotTask = typeof r.task === 'string' && r.task.trim() ? r.task.slice(0, 2000) : null
+      const tm = setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot')), 800)
+      return () => clearTimeout(tm)
+    }
     return undefined
   }, [])
   // An early-access link (?early=, with or without a code): About & Updates, at the Update Channel.

@@ -123,7 +123,7 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
     const i = byPane.get(k) || { pane: k }
     return (
       <PermissionFix key={k} pane={k} row next={!calm && k === next} quiet={k === 'files'} initial={i.state || null} onState={onState}
-        readOnly={!here} ask={ask?.pane === k ? ask.n : 0} />
+        readOnly={!here} ask={ask?.pane === k ? ask.n : 0} shared={box ? 'i' : 'line'} />
     )
   }
   const count = !counted.length ? null
@@ -148,7 +148,7 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
       <SettingsAt.Provider value="permissions">
         {(needed.length > 0 || cuItems.length > 0 || !calmRest) && (
           <ol className="sp-setup-list perm-list">
-            {cu && <CuItems items={cuItems} here={cu.here} name={cu.name} mine={cu.mine || []} next={next} onChanged={cu.onChanged} onLeave={cu.onLeave} compact={box} />}
+            {cu && <CuItems items={cuItems} here={cu.here} name={cu.name} mine={cu.mine || []} next={next} onChanged={cu.onChanged} onLeave={cu.onLeave} compact={box} task={cu.task || null} />}
             {rows((focus || cu ? needed : rest).filter((k) => !box || !isOk(k)))}
           </ol>
         )}

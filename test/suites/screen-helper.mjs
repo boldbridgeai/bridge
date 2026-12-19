@@ -1221,7 +1221,7 @@ try {
   // Agents can use what's on, and that's said where it's turned on: one calm line on the rows.
   {
     const kinds = fs.readFileSync(path.join(ROOT, 'src', 'permissions.js'), 'utf8')
-    ok(/export const SHARED = tx\('Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\.'\)/.test(kinds) && /screen: \{[^\n]*agents: true/.test(kinds) && /accessibility: \{[^\n]*agents: true/.test(kinds) && !/helper: true/.test(kinds) && /k\.agents && p\.mac !== false && <> <span className="perm-shared-i" role="img" aria-label=\{t\(SHARED\)\} title=\{t\(SHARED\)\}>/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'PermissionFix.jsx'), 'utf8')) && /Other programs you run can use it too, agents in Bridge AI among them/.test(fs.readFileSync(path.join(ROOT, 'SECURITY.md'), 'utf8')), 'said plainly where it\'s turned on, in one calm line on the row (and in SECURITY.md): other programs you run, including agents in Bridge AI, can use it too', null)
+    ok(/export const SHARED = tx\('Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\.'\)/.test(kinds) && /screen: \{[^\n]*agents: true/.test(kinds) && /accessibility: \{[^\n]*agents: true/.test(kinds) && !/helper: true/.test(kinds) && /k\.agents && p\.mac !== false && shared !== 'i' && <span className="perm-shared muted small">\{t\(SHARED\)\}<\/span>/.test(fs.readFileSync(path.join(ROOT, 'src', 'components', 'PermissionFix.jsx'), 'utf8')) && /Other programs you run can use it too, agents in Bridge AI among them/.test(fs.readFileSync(path.join(ROOT, 'SECURITY.md'), 'utf8')), 'said plainly where it\'s turned on, in one calm line on the row (and in SECURITY.md): other programs you run, including agents in Bridge AI, can use it too', null)
   }
   // bridgekeys own-access, run as the app's own: it answers only once the app has checked the
   // running process and says go; one that isn't as built, killed, or missing says nothing (null).
@@ -1367,6 +1367,7 @@ else {
 // preflight, the input check, a capture page's last word, a key press that failed before. Here those
 // say off (screenAllowed false, the input stand-in's .noax) and the app's reading says on.
 try {
+  const grantsLib = require(path.join(ROOT, 'desktop', 'owngrants.js'))
   const unit = path.join(DIR, 'one-reading')
   fs.mkdirSync(unit, { recursive: true })
   const inputsU = path.join(unit, 'input.jsonl')
@@ -1383,6 +1384,9 @@ g = { screen: true, accessibility: true, post: true, listen: true, usable: false
 out.restart = await r.agentSetup({ fresh: true }); out.restartNeeds = await r.agentNeeds(null)
 g = null
 out.none = await r.agentSetup({ fresh: true }); out.noneNeeds = await r.agentNeeds(null)
+// (A server the app didn't start this run: no pipe to its screen tools.)
+const r2 = makeRemote({ os: 'mac', devices: () => [], deviceOf: () => null, byKey: () => null, thisName: () => 'UnitMac', trialOn: () => false, isDevPort: async () => false, here: () => true, onChange: () => {}, onBlocked: () => {}, log: () => {}, screenAllowed: async () => true, grants: async () => null, screenPipe: () => 'none' })
+out.pipeless = await r2.agentSetup({ fresh: true })
 console.log(JSON.stringify(out))
 process.exit(0)
 `)
@@ -1392,6 +1396,28 @@ process.exit(0)
   ok(j?.on?.screen === true && j.on.access === true && !j.on.restart && j.onNeeds === null, 'the app reads all three on, the server\'s own looks say off: Computer Use\'s setup and its needs go by the app\'s reading (ready)', j || ran.stderr)
   ok(j?.restart?.screen === false && j.restart.restart === true && j.restart.access === true && j.restartNeeds?.code === 'screenPermission' && j.restartNeeds.restart === true && /Restart Bridge AI to finish/.test(j.restartNeeds.why) && !j.restartNeeds.fix, 'Screen Recording on as the app reads it, but the running app can\'t record yet: restart (Restart Bridge AI to finish), no other button', j)
   ok(j?.none?.screen === false && j.none.access === false && j.noneNeeds?.code === 'accessibility', 'no app to ask (from source): the server\'s own looks, as before', j)
+  // Review #559 (sec559), LOW-1: a server the app didn't start this run (macOS's Quit & Reopen keeps
+  // it) has no pipe to its screen tools: its setup says Restart Bridge AI to finish, and the app starts
+  // such a server again, with the pipe, when that keeps your agents or none is working.
+  const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function replacePipeless\(\)/.test(mainNow) && /if \(await serverUp\(\) && BUNDLED && serverProven\(\)\) await replacePipeless\(\)/.test(mainNow) && /const keep = conf\?\.runtime\?\.keep === true \|\| conf\?\.runtime\?\.name === 'herdr'/.test(mainNow) && /if \(!keep && working\) \{ desktopLog/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app when that keeps your agents (Keep agents running, herdr) or none is working, else left and said', j?.pipeless)
+  // LOW-2: only macOS's refusal reads as "Restart to finish"; any other ScreenCaptureKit failure says nothing.
+  const cv = grantsLib.captureVerdict
+  const verdicts = typeof cv === 'function' ? [cv({ screens: [{ id: 'screen:1' }] }).v, cv({ error: 'not-allowed' }).v, cv({ error: 'failed', why: 'SCStreamErrorDomain -3801: The user declined TCCs for application, window, display capture' }).v, cv({ error: 'failed', why: 'SCStreamErrorDomain -3812 (no display)' }).v, cv({ error: 'failed', why: 'SCStreamErrorDomain -3812 (no display)' }).why, cv(null).v] : null
+  ok(verdicts && verdicts[0] === true && verdicts[1] === false && verdicts[2] === false && verdicts[3] === null && /-3812/.test(verdicts[4]) && verdicts[5] === null && /const \{ v, why \} = ownGrants\.captureVerdict\(j\)/.test(mainNow), 'the capture test: only macOS\'s refusal (not-allowed, or the user declined: -3801) is "not yet"; any other failure says nothing (and its reason goes in the log)', verdicts)
+  // INFO-1: in agentNeeds, the app's reading is waited for before any check, so none is of a moment past.
+  const remoteSrc = fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')
+  const needsSrc = remoteSrc.slice(remoteSrc.indexOf('async function agentNeeds('), remoteSrc.indexOf('async function agentSetup('))
+  ok(needsSrc.indexOf('await ownGrants()') > 0 && needsSrc.indexOf('await ownGrants()') < needsSrc.indexOf('heldForAgent()') && (needsSrc.match(/await ownGrants\(/g) || []).length === 1, 'agentNeeds reads the app\'s answer first, then checks an agent holding the screen (no wait after the check)', null)
+  // INFO-2: the tests' stand-in for the app's reading is read only in a test run.
+  const gfile = path.join(unit, 'grants.json')
+  fs.writeFileSync(gfile, JSON.stringify({ screen: true, accessibility: true }))
+  const gscript = path.join(unit, 'g.mjs')
+  fs.writeFileSync(gscript, `const m = await import(${JSON.stringify(path.join(ROOT, 'server', 'screenhelper.js'))}); console.log(JSON.stringify(await m.grants({ fresh: true }))); process.exit(0)`)
+  const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'BRIDGE_FIX_DRYRUN' && k !== 'BRIDGE_SCREEN_FD'))
+  const outside = spawnSync(process.execPath, [gscript], { env: { ...baseEnv, BRIDGE_HOME: path.join(unit, 'home'), BRIDGE_TEST_GRANTS: gfile }, encoding: 'utf8', timeout: 20000 })
+  const inside = spawnSync(process.execPath, [gscript], { env: { ...baseEnv, BRIDGE_HOME: path.join(unit, 'home'), BRIDGE_TEST_GRANTS: gfile, BRIDGE_FIX_DRYRUN: '1' }, encoding: 'utf8', timeout: 20000 })
+  ok(String(outside.stdout).trim().split('\n').pop() === 'null' && JSON.parse(String(inside.stdout).trim().split('\n').pop() || 'null')?.screen === true, 'BRIDGE_TEST_GRANTS is read only in a test run (BRIDGE_FIX_DRYRUN): anywhere else it says nothing', { outside: outside.stdout, inside: inside.stdout })
   // The app's side: the reading is own-access's (a new process), with usable from a real capture test
   // as Bridge AI's own (bridgecapture list, a second at most), passed along the pipe and to the panel.
   const mainSrc = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
