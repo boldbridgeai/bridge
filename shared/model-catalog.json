@@ -15,6 +15,7 @@
     "gemini-4-carbon": "Gemini 4 Carbon",
     "gemini-4-neon": "Gemini 4 Neon",
     "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "gemini-helium": "Gemini Helium",
     "gemini-4-argon": "Gemini 4 Argon",
     "gemini-3.8-flash": "Gemini 3.8 Flash",
     "grok-4.7": "Grok 4.7",
@@ -36,10 +37,12 @@
     "openai/gpt-oss-120b": "GPT-OSS 120B",
     "openai/gpt-oss-20b": "GPT-OSS 20B",
     "gpt-oss-120b": "GPT-OSS 120B",
-    "gpt-oss-20b": "GPT-OSS 20B"
+    "gpt-oss-20b": "GPT-OSS 20B",
+    "sonar-pro": "Sonar Pro"
   },
   "retired": {
     "anthropic": {
+      "claude-opus-4-5": "2027-01-22",
       "claude-sonnet-4-5": "2026-11-30",
       "claude-opus-4-1": "2026-08-05",
       "claude-opus-4-20250514": "2026-06-15",
@@ -91,18 +94,53 @@
       "gpt-5-mini": "2026-12-11",
       "gpt-5-nano": "2026-12-11",
       "o3-pro": "2026-12-11",
-      "o3": "2026-12-11"
+      "o3": "2026-12-11",
+      "gpt-5.1": "2027-04-01",
+      "gpt-4.1": "2027-01-14",
+      "gpt-4.1-mini": "2027-01-14",
+      "gpt-4o": "2027-01-14",
+      "gpt-4o-mini": "2027-01-14",
+      "gpt-4.1-nano": "2026-10-23",
+      "o4-mini": "2026-10-23",
+      "o3-mini": "2026-10-23",
+      "o1": "2026-10-23",
+      "o1-pro": "2026-10-23",
+      "gpt-4-turbo": "2026-10-23",
+      "gpt-4": "2026-10-23",
+      "gpt-3.5-turbo": "2026-10-23"
     },
     "zai": {}
   },
   "successors": {
+    "anthropic": {
+      "claude-opus-4-5": "claude-opus-5-5",
+      "claude-opus-4-1": "claude-opus-5-5",
+      "claude-opus-4-20250514": "claude-opus-5-5",
+      "claude-opus-4-0": "claude-opus-5-5",
+      "claude-3-opus": "claude-opus-5-5",
+      "claude-sonnet-4-5": "claude-sonnet-5-5",
+      "claude-sonnet-4-20250514": "claude-sonnet-5-5",
+      "claude-sonnet-4-0": "claude-sonnet-5-5",
+      "claude-3-7-sonnet": "claude-sonnet-5-5",
+      "claude-3-5-sonnet": "claude-sonnet-5-5",
+      "claude-3-5-haiku": "claude-haiku-5-5",
+      "claude-3-haiku": "claude-haiku-5-5"
+    },
     "openai": {
       "gpt-5-pro": "gpt-6.3-astra",
       "gpt-5": "gpt-6.2-sol",
       "gpt-5-mini": "gpt-6.1-terra",
       "gpt-5-nano": "gpt-6-luna",
       "o3-pro": "gpt-6.3-astra",
-      "o3": "gpt-6.2-sol"
+      "o3": "gpt-6.2-sol",
+      "gpt-5.1": "gpt-6.2-sol",
+      "gpt-4.1": "gpt-6.2-sol",
+      "gpt-4.1-mini": "gpt-6.1-terra",
+      "gpt-4.1-nano": "gpt-6-luna",
+      "gpt-4o": "gpt-6.2-sol",
+      "gpt-4o-mini": "gpt-6-luna",
+      "o4-mini": "gpt-6.2-sol",
+      "o3-mini": "gpt-6.2-sol"
     }
   },
   "defaults": {
@@ -140,7 +178,8 @@
       "model": "gemini-4-neon",
       "also": [
         "gemini-4-carbon",
-        "gemini-4-hydrogen"
+        "gemini-4-hydrogen",
+        "gemini-helium"
       ]
     },
     "perplexity": {
@@ -212,6 +251,10 @@
         [
           "claude-haiku-5-5",
           "Claude Haiku 5.5"
+        ],
+        [
+          "claude-fable-5-2",
+          "Claude Fable 5.2"
         ]
       ]
     }
@@ -273,10 +316,15 @@
         75,
         1.5
       ],
+      "claude-3-opus": [
+        15,
+        75,
+        1.5
+      ],
       "claude-sonnet-5-5": [
         2,
         10,
-        0.2
+        0.1
       ],
       "claude-sonnet-5": [
         2,
@@ -298,6 +346,16 @@
         15,
         0.3
       ],
+      "claude-3-7-sonnet": [
+        3,
+        15,
+        0.3
+      ],
+      "claude-3-5-sonnet": [
+        3,
+        15,
+        0.3
+      ],
       "claude-haiku-5-5": [
         0.1,
         0.5,
@@ -312,6 +370,11 @@
         0.8,
         4,
         0.08
+      ],
+      "claude-3-haiku": [
+        0.25,
+        1.25,
+        0.03
       ]
     },
     "openai": {
@@ -469,6 +532,11 @@
         15,
         0.15
       ],
+      "gemini-helium": [
+        1.5,
+        7.5,
+        0.075
+      ],
       "gemini-4-hydrogen": [
         1.5,
         7.5,
@@ -497,14 +565,14 @@
     },
     "deepseek": {
       "deepseek-flash": [
-        0.28,
-        0.42,
-        0.028
+        0.3,
+        1.2,
+        0.006
       ],
       "deepseek-v4-pro": [
-        0.55,
-        2.19,
-        0.055
+        1.32,
+        3.96,
+        0.044
       ],
       "deepseek-chat": [
         0.28,
@@ -750,6 +818,22 @@
       [
         "gemini-4-carbon-low",
         "Gemini 4 Carbon (Low)"
+      ],
+      [
+        "gemini-helium-high",
+        "Gemini Helium (High)"
+      ],
+      [
+        "gemini-helium-xhigh",
+        "Gemini Helium (XHigh)"
+      ],
+      [
+        "gemini-helium-medium",
+        "Gemini Helium (Medium)"
+      ],
+      [
+        "gemini-helium-low",
+        "Gemini Helium (Low)"
       ],
       [
         "gemini-4-hydrogen-high",

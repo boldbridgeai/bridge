@@ -55,6 +55,9 @@ Computer Use works your computer's screen for a task you say or type: hold ‚å•‚á
 - **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
 - **Meetings' header fits a phone** with all six views.
 - **A short video says 120 KB**, not 0 MB.
+- **A retired Claude model moves to its own kind**: a pick of Claude Sonnet 4.5 (retired 30 November) or another retired Sonnet now answers with Claude Sonnet 5.5, and a retired Haiku with Claude Haiku 5.5, not Claude Opus 5.5; Claude Opus 4.5 moves to Opus 5.5 when Anthropic retires it on 22 January. OpenAI's GPT-4o, GPT-4.1 and o-series models move to their GPT-6 tier on the dates OpenAI retires them.
+- **Gemini Helium** is offered for Google Gemini and Antigravity CLI, and Claude Fable 5.2 on Vertex AI.
+- **Usage costs**: Claude Sonnet 5.5's cache reads and DeepSeek's models are counted at their current prices.
 
 ## 3.27.1
 
