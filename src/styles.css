@@ -3181,6 +3181,10 @@ select.st-input:hover { border-color: var(--ink-3); }
 .ph-code .mono { font-size: 14px; letter-spacing: .04em; }
 .ph-check { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
 .ph-check input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+/* A tick's words beside it, wrapping under themselves on a narrow screen rather than the whole line
+   going under the tick (a phone's Settings › Notifications). */
+.ph-check > input[type=checkbox] { flex: none; }
+.ph-check > input[type=checkbox] + span { flex: 1 1 0; min-width: 0; }
 .ph-awake { display: flex; flex-direction: column; gap: 4px; }
 .ph-awake .muted { margin: 0 0 0 23px; }
 .ph-select { width: auto; height: 32px; }

@@ -52,7 +52,7 @@ export default function BoardSettings({ look, onLook, prefs, onPrefs, onClose })
       <p className="muted small">{look === 'clean' ? t('Straight lines, a plain font and right-angled arrows that snap to shapes. For this whiteboard and new ones.') : t('Sketchy lines and a handwritten font. For this whiteboard and new ones.')}</p>
 
       <h5>{t('Preferences')}</h5>
-      <label className="ph-check small"><input type="checkbox" checked={prefs?.on !== false} onChange={(e) => send({ on: e.target.checked })} /> {t('Learn from what I change after a model draws')}</label>
+      <label className="ph-check small"><input type="checkbox" checked={prefs?.on !== false} onChange={(e) => send({ on: e.target.checked })} /><span>{t('Learn from what I change after a model draws')}</span></label>
       {prefs?.on !== false && (
         <>
           <p className="small wb-summary">{summary ? <><span className="muted">{t('You like:')}</span> {summary}</> : t('Nothing learnt yet. Change what a model draws (the direction, colours, names, icons) and it learns what you like.')}</p>

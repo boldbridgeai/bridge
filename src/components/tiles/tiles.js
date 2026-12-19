@@ -26,7 +26,7 @@ export const ABOUT = {
   ready: tx('Finished work, meeting notes and whiteboards an agent changed'),
   coming: tx('The next meetings and the tasks that name a day'),
   chief: tx('Its helpers at work, its tasks, and Ask Chief of Staff'),
-  todos: tx('Yours from your meetings, soonest due first, with Plan my day'),
+  todos: tx('Yours from your meetings, soonest due first, with Plan My Day'),
   issues: tx('Issues assigned to you and your agents\' pull requests'),
   start: tx('What should we build? One box to start an agent'),
   usage: tx('What your models cost this week'),

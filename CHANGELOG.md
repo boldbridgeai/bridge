@@ -55,6 +55,9 @@ Computer Use works your computer's screen for a task you say or type: hold ⌥�
 - **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
 - **Meetings' header fits a phone** with all six views.
 - **A short video says 120 KB**, not 0 MB.
+- **Ticks in Settings fit a phone**: a long line beside a tick (Notifications, Usage Counts, Crash Reports) wraps beside it instead of dropping under it.
+- **Plan My Day and Plan Tomorrow** are written the same in Meetings › To-dos as on Home.
+- **Agents' Sort fits a phone**: "Needs you" is no longer cut short.
 
 ## 3.27.1
 
