@@ -72,21 +72,35 @@ function PathWords({ text }) {
   out.push(text.slice(at))
   return out
 }
+// A web link (http or https only), opened outside the app: its own words, never its Markdown.
+const webHref = (href) => { try { const u = new URL(href); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null } catch { return null } }
+function WebLink({ href, children }) {
+  return <a className="web-link" href={href} target="_blank" rel="noopener noreferrer" title={href}>{children}</a>
+}
 function LinkSpan({ label, href, raw }) {
   const openPath = useContext(PathCtx)
+  const web = webHref(href)
+  if (web) return <WebLink href={web}>{label}</WebLink>
   const p = hrefPath(href)
   if (!openPath || !p) return raw
   return <button className="path-link words" onClick={() => openPath(p)} title={p}>{label}</button>
 }
+// A web address written out (https://github.com/acme/app/pull/3), less what ends the sentence.
+const BARE_URL = /(https?:\/\/[^\s<>()[\]`"]*[^\s<>()[\]`".,;:!?'])/
 
-// Minimal, safe markdown: code fences, headings, tables, lists, **bold**, `code` and links to files. No HTML is injected.
+// Minimal, safe markdown: code fences, headings, tables, lists, **bold**, `code`, links to files and
+// web links. No HTML is injected.
 function Inline({ text }) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/).map((s, j) => {
     if (s.length > 2 && s.startsWith('`') && s.endsWith('`')) return <CodeSpan key={j} text={s.slice(1, -1)} />
     if (s.length > 4 && s.startsWith('**') && s.endsWith('**')) return <strong key={j}>{s.slice(2, -2)}</strong>
     const link = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/.exec(s)
     if (link) return <LinkSpan key={j} label={link[1]} href={link[2]} raw={s} />
-    return s && <PathWords key={j} text={s} />
+    if (!s) return s
+    return <Fragment key={j}>{s.split(BARE_URL).map((w, i) => {
+      const web = i % 2 === 1 && webHref(w)
+      return web ? <WebLink key={i} href={web}>{w}</WebLink> : w && <PathWords key={i} text={w} />
+    })}</Fragment>
   })
 }
 
@@ -186,7 +200,11 @@ function ToolGroup({ items }) {
 }
 
 // "[Request interrupted by user]" isn't a new message from you: what follows carries on the same
-// reply, as does one it took in between two steps (mid).
+// reply, as does one it took in between two steps (mid). Claude Code logs it as yours when its turn
+// is stopped (Stop, Esc, or Esc at a permission prompt: "... for tool use"), so Chat shows it as
+// what it is, a line saying it stopped, not a message you sent.
+const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]\s*$/
+const stoppedMark = (m) => m.role === 'user' && INTERRUPTED.test(m.text || '')
 const opensReply = (m) => m.role === 'user' && !m.mid && !/^\[Request interrupted/.test(m.text || '')
 
 // The replies that changed files, by the index of each one's last part: the index of your message
@@ -594,6 +612,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {messages.flatMap((m, i) => { const k = m.id || m.items?.[0]?.id || i; const r = replies.get(i); return [(
           m.role === 'tools'
             ? <ToolGroup key={k} items={m.items} />
+            : stoppedMark(m)
+            ? <div key={k} className="chat-event ev-stopped"><span className="ev-dot" /><span>{t('Stopped')}</span><time>{fmtTime(m.ts)}</time></div>
             : m.role === 'event'
             ? m.summary
               ? <details key={k} className="chat-summary"><summary className={`chat-event ev-${m.status}`}><span className="ev-dot" /><span>{m.text}</span><time>{fmtTime(m.ts)}</time><Icon name="chevron" size={10} className="sum-caret" /></summary><div className="chat-summary-body"><RichText text={m.summary} /></div></details>

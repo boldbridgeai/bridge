@@ -14,6 +14,7 @@
 //   scrolled to its end, at 320 and 390 px and with the largest text.
 // - In Chat, the long failed notice is a rounded box, not an oval (its radius under half its
 //   height), with nothing past its edges and its time on one line, at 320 and 390 px.
+// - In Chat, the reply's web link is its words, a link opened outside the app, not its Markdown.
 // - The tray of what runs in the background says what's in it whole at 320 px, with Show 10
 //   finished on a line of its own under it.
 // Pictures of each at 320 and 390 px, light and dark.
@@ -167,6 +168,12 @@ try {
       ok(box.h > 2 * box.line && box.radius < box.h / 2 && box.radius <= 16, `${t} ${width}: the long notice is a rounded box, not an oval (radius ${box.radius} px, ${Math.round(box.h)} px high)`, box)
       ok(box.past?.length === 0 && box.wide <= 1, `${t} ${width}: nothing in it runs past its edges, its address broken to fit`, box)
       ok(box.time <= box.line + 1, `${t} ${width}: its time is on one line`, box)
+      // The reply's web link: its words, a link that opens outside the app, never its Markdown.
+      const web = await p.locator('.msg-text').evaluateAll((l) => {
+        const a = l.flatMap((x) => [...x.querySelectorAll('a.web-link')]).find((x) => x.textContent === 'excerpt')
+        return { href: a?.getAttribute('href'), target: a?.getAttribute('target'), rel: a?.getAttribute('rel'), raw: l.some((x) => x.textContent.includes('[excerpt](')) }
+      }).catch((e) => ({ error: e.message }))
+      ok(web.href === 'https://github.com/acme/app/pull/1' && web.target === '_blank' && /noopener/.test(web.rel || '') && !web.raw, `${t} ${width}: the reply's web link is a link, its Markdown not shown`, web)
       await shot(p, `${tag}phone-formatting-chat-${t}-${width}`)
       const tray = p.locator('.sa-tray:not(.quiet)').first()
       ok(!!(await until(() => tray.isVisible(), 20000)), `${t} ${width}: the tray of what runs in the background is there`)

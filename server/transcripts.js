@@ -1061,9 +1061,13 @@ function previewOf(kind, sessionId, file) {
   const last = [...msgs].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
   const lastTool = msgs.at(-1)?.role === 'tool' ? msgs.at(-1) : null
   if (!last && !lastTool) return null
+  // Its words: Claude Code's "[Request interrupted by user]", logged as yours when a turn is
+  // stopped, isn't something anyone said, so the message before it is shown (its role stays).
+  const stopped = (m) => m.role === 'user' && /^\[Request interrupted by user[^\]]*\]\s*$/.test(m.text || '')
+  const words = last && stopped(last) ? [...msgs].reverse().find((m) => (m.role === 'assistant' || m.role === 'user') && !stopped(m)) || last : last
   return {
-    text: last ? excerpt(last.text, 220) : '',
-    said: last ? last.text.slice(0, 4000) : '',
+    text: words ? excerpt(words.text, 220) : '',
+    said: words ? words.text.slice(0, 4000) : '',
     role: last?.role || null,
     tool: lastTool ? `${lastTool.tool}${lastTool.hint ? `: ${lastTool.hint}` : ''}` : null,
     ts: msgs.at(-1)?.ts || null,
