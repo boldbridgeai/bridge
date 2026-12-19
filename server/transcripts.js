@@ -1220,8 +1220,10 @@ export function usedPaths({ kind, sessionId, cwd }) {
 // a review's, a one-off run's), so Chat showed another conversation, or none.
 const looks = new Map() // cwd -> what the last look for one there saw (whyNoSession)
 const realDir = (p) => { const r = path.resolve(String(p || '')); try { return fs.realpathSync.native(r) } catch { return r } }
-export function discoverSession(kind, cwd, since, taken = new Set()) {
-  if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since, taken) } catch { return null } }
+// hints: what it was started with, and what the others still looking were ({ said, others }), for
+// an agent whose logs don't say which folder they're from (Antigravity CLI's).
+export function discoverSession(kind, cwd, since, taken = new Set(), hints = {}) {
+  if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since, taken, hints) } catch { return null } }
   if (kind !== 'codex') return null
   const root = codexRoot()
   const here = realDir(cwd)
