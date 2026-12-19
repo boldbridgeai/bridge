@@ -2203,7 +2203,12 @@ ipc.handle('bridge:float-watch', async (e, o) => {
 // that call app (callLooks.recording, as for the words and faces it reads there; a browser only at
 // the call's window its detection picked). app: the call app's name as the server has it. The
 // picture goes back to that page; what was found and how it went is the page's line in the log.
+// Only while the call app is on a call now, as the server hears it (serverSaid.calls; a meeting goes
+// on recording after its call ends, and its call app keeps its other windows: chats); a browser's
+// call by its window as the server picked it. One at a time: a click while one is being taken is
+// told so (busy), not run beside it.
 let callShot = null
+let callShotBusy = false
 ipc.handle('bridge:call-shot', async (e, o) => {
   if (!fromApp(e)) return null
   const name = typeof o?.app === 'string' && o.app.length < 40 ? o.app : null
@@ -2212,10 +2217,15 @@ ipc.handle('bridge:call-shot', async (e, o) => {
   const bundles = [...screenHelper.CALL_APPS].filter(([, n]) => n === name).map(([id]) => id)
   const browser = bundles.some(isBrowser)
   const window = browser && Number.isInteger(o?.window) ? o.window : null
-  if (!bundles.length || !callLooks.recording(bundles, { window })) return { error: 'not-recording', why: browser && window == null ? `Bridge AI hasn't found which ${name} window has the call yet.` : `The meeting isn't recording with ${name} on it now.` }
-  callShot ||= callShotDesk.create({ helper: bridgeScreen })
-  const r = await callShot.take({ app: name, bundles, window }).catch((x) => ({ error: 'failed', why: String(x?.message || x).slice(0, 200) }))
-  return r.png ? { png: new Uint8Array(r.png), app: r.app, w: r.w, h: r.h } : r
+  if (!bundles.length || !callLooks.recording(bundles, { window })) return browser && window == null ? { error: 'no-call-window', why: `Bridge AI hasn't found which ${name} window has the call yet.` } : { error: 'not-recording', why: `The meeting isn't recording with ${name} on it now.` }
+  if (!browser && !serverSaid.calls.includes(name)) return { error: 'no-call', why: `${name} isn't on a call now.` }
+  if (callShotBusy) return { error: 'busy', why: 'Capture is already taking a picture.' }
+  callShotBusy = true
+  try {
+    callShot ||= callShotDesk.create({ helper: bridgeScreen })
+    const r = await callShot.take({ app: name, bundles, window }).catch((x) => ({ error: 'failed', why: String(x?.message || x).slice(0, 200) }))
+    return r.png ? { png: new Uint8Array(r.png), app: r.app, w: r.w, h: r.h } : r
+  } finally { callShotBusy = false }
 })
 // Take notes for the call: the recording runs in the main window (it has the mic), shown or not.
 // event: the calendar event picked on the card, with more than one on (else the main window's pick).

@@ -131,6 +131,9 @@ function callShotErr(r, app) {
     case 'gone': return screenErr(t("{app}'s window closed or was minimized as it was taken. Open its meeting window, then click Capture again.", { app }))
     case 'unsigned': return screenErr(t("Bridge AI's screen tool isn't the one built with this Bridge AI, so it wasn't run. Install Bridge AI again."))
     case 'not-recording': return screenErr(t("Bridge AI hasn't confirmed this meeting is recording with {app} on it yet. Click Capture again in a moment, or Watch a screen and pick its window.", { app }))
+    case 'no-call': return screenErr(t("{app} isn't on a call now, so Capture doesn't take its windows. Watch a screen and pick the window to keep.", { app }))
+    case 'no-call-window': return screenErr(t("Bridge AI hasn't found which {app} window has the call yet: it looks every few seconds. Click Capture again in a moment.", { app }))
+    case 'busy': return screenErr(t('Already taking a picture.'))
     default: return screenErr(t("Bridge AI couldn't take {app}'s window ({why}). Click Capture again, or Watch a screen and pick it.", { app, why: why || t('no answer') }))
   }
 }
@@ -784,17 +787,31 @@ export function MeetingsProvider({ children }) {
   // title) and how it went. The card hears how it went (captured, or the error), to say so.
   // from: 'bar', 'menu', 'card' or 'other'.
   const caps = useRef(0)
-  useEffect(() => { setShots(0) }, [rec?.id])
+  const keptIds = useRef({ call: new Set(), watched: new Set() }) // what Capture kept, for Undo on the card
+  useEffect(() => { setShots(0); keptIds.current = { call: new Set(), watched: new Set() } }, [rec?.id])
+  // The call app whose window Capture takes: one the server found on this meeting and hears on a call
+  // now (a meeting goes on recording after its call ends, and the app's other windows are chats), with
+  // a browser's call window as the server picked it (browser: none yet, said why on a click).
   const callNow = () => {
-    const r = callsNow.current?.recording
+    const c = callsNow.current
+    const r = c?.recording
     const apps = r && rec && r.id === rec.id ? r.callApps || [] : []
-    return apps[0] ? { app: apps[0], window: r.callWindow?.app === apps[0] && Number.isInteger(r.callWindow.id) ? r.callWindow.id : null } : null
+    const on = Array.isArray(c?.calls) ? c.calls : []
+    for (const app of apps) {
+      const live = on.find((x) => x?.app === app)
+      if (!live) continue
+      return { app, browser: !!live.browser, window: r.callWindow?.app === app && Number.isInteger(r.callWindow.id) ? r.callWindow.id : null }
+    }
+    return null
   }
   const capture = async ({ from = 'other' } = {}) => {
     const n = ++caps.current
     const at = Date.now()
     const mid = rec?.id || held.current || null
     const line = (x) => api('/meetings/capture-log', { method: 'POST', body: { n, from, meeting: mid, ms: Date.now() - at, ...x } }).catch(() => {})
+    // (Said at once, so the card waits for how it went rather than taking it as no answer.)
+    chan.current?.postMessage({ type: 'capturing', n })
+    const keptNow = (c, kind) => { if (c?.id) keptIds.current[kind].add(c.id); chan.current?.postMessage({ type: 'captured', n, meeting: mid, cid: c?.id || null }) }
     const w = share.current
     if (w) {
       let got
@@ -807,14 +824,24 @@ export function MeetingsProvider({ children }) {
         throw err
       }
       line({ via: 'watched', end: got?.kept === false ? 'not-kept' : 'kept', last: !!got?.last, ...pickedOf(shown.current), w: got?.w ?? null, h: got?.h ?? null })
-      chan.current?.postMessage({ type: 'captured', n })
+      keptNow(got?.c, 'watched')
       return
     }
     const call = callNow()
     const app = window.bridgeApp
     if (!call || !app?.callShot) {
       const err = screenErr(call ? t('Watch a screen first: click Watch a screen and pick the window being shared.') : t('Watch a screen first: click Watch a screen and pick the window or screen being shared.'))
-      line({ via: 'none', end: 'refused', why: !call ? 'no call app found on this meeting' : 'no call window to take here (not the desktop app on a Mac)', said: err.message })
+      line({ via: 'none', end: 'refused', why: !call ? 'no call app on a call on this meeting' : 'no call window to take here (not the desktop app on a Mac)', said: err.message })
+      throw err
+    }
+    // A call in a browser: its window is known only once the server has picked it, which it does only
+    // with the call's window watched by itself (Settings › Meetings & Voice › Screen).
+    if (call.browser && call.window == null) {
+      const s = await api('/settings').catch(() => null)
+      const err = s?.effective?.meetings?.screenWatch === true
+        ? screenErr(t("Bridge AI hasn't found which {app} window has the call yet: it looks every few seconds. Click Capture again in a moment.", { app: call.app }))
+        : screenErr(t("Capture for a call in a browser needs Settings › Meetings & Voice › Screen › Watch the call's window by itself on, so Bridge AI knows which window has the call."), 'settings')
+      line({ via: 'call-window', app: call.app, end: 'refused', error: 'no-call-window', why: s?.effective?.meetings?.screenWatch === true ? 'its call window not found yet' : "Watch the call's window by itself is off", said: err.message })
       throw err
     }
     const r = await Promise.resolve(app.callShot(call)).catch((e) => ({ error: 'failed', why: e?.message || String(e) }))
@@ -829,12 +856,18 @@ export function MeetingsProvider({ children }) {
       setShots((k) => k + 1)
       cropKept(mid, c, blob)
       line({ via: 'call-window', app: call.app, end: 'kept', w: r.w ?? null, h: r.h ?? null })
-      chan.current?.postMessage({ type: 'captured', n })
+      keptNow(c, 'call')
     } catch (e) {
       const err = screenErr(t("The picture wasn't kept: {why}", { why: e?.message || String(e) }))
       line({ via: 'call-window', app: call.app, end: 'failed', why: 'sending it', w: r.w ?? null, h: r.h ?? null, said: err.message })
       throw err
     }
+  }
+  // Undo on the card took a picture Capture kept back out of the meeting: counted one less.
+  const uncaptured = (cid) => {
+    const k = keptIds.current
+    if (k.call.delete(cid)) setShots((x) => Math.max(0, x - 1))
+    else if (k.watched.delete(cid)) setScreen((x) => (x ? { ...x, kept: Math.max(0, x.kept - 1) } : x))
   }
   const unwatch = () => share.current?.stop()
   // (Its meeting from held, not rec: a Stop asked before this window has drawn the recording, or from
@@ -906,7 +939,7 @@ export function MeetingsProvider({ children }) {
   }, [calls, listed]) // eslint-disable-line react-hooks/exhaustive-deps
   // The floating card: what's recording, and Pause, Resume and Stop from it.
   const fns = useRef(null)
-  fns.current = { pause, resume, stop, start, recordAgain, startForCall, section, watchScreen, capture: () => capture({ from: 'card' }), unwatch, cancelPick, stopVideo: () => film.current?.stop(), recordScreen: () => watchScreen({ from: 'card', video: true }), noteScreen: setScreenNote, mine: (id) => !!handle.current && held.current === id, starting: (id) => !handle.current && taking.current?.id === id }
+  fns.current = { pause, resume, stop, start, recordAgain, startForCall, section, watchScreen, capture: () => capture({ from: 'card' }), unwatch, cancelPick, stopVideo: () => film.current?.stop(), recordScreen: () => watchScreen({ from: 'card', video: true }), uncaptured, noteScreen: setScreenNote, mine: (id) => !!handle.current && held.current === id, starting: (id) => !handle.current && taking.current?.id === id }
   const chan = useRef(null)
   useEffect(() => {
     const ch = new BroadcastChannel(MEETINGS_CHANNEL)
@@ -920,6 +953,7 @@ export function MeetingsProvider({ children }) {
       if (d.type === 'op' && d.op === 'stop' && d.id && fns.current.starting(d.id)) Promise.resolve().then(() => fns.current.stop()).catch((err) => ch.postMessage({ type: 'error', text: err.message }))
       if (d.type === 'op' && handle.current && (!d.id || fns.current.mine(d.id)) && fns.current[d.op] && ['pause', 'resume', 'stop', 'section', 'capture', 'watchScreen', 'recordScreen', 'stopVideo', 'unwatch', 'cancelPick'].includes(d.op)) Promise.resolve().then(() => (d.op === 'watchScreen' ? fns.current.watchScreen({ from: 'card' }) : fns.current[d.op]())).catch((err) => { if (d.op === 'watchScreen' || d.op === 'recordScreen') fns.current.noteScreen(err); ch.postMessage({ type: 'error', text: err.message }) })
       if (d.type === 'hello') ch.postMessage({ type: 'hello-back' })
+      if (d.type === 'uncaptured' && typeof d.cid === 'string') fns.current.uncaptured(d.cid)
     }
     // resume: carry on the meeting that stopped when Bridge AI closed (the floating card asked);
     // fresh: a new meeting instead. done: told how it went once it's tried, null or why not (the
@@ -1195,7 +1229,9 @@ export function ScreenWhy({ e, recording = false, className = 'error-text small 
   if (!e) return null
   const text = e.text ?? e.message
   const fix = ['screen', 'restart', 'reset'].includes(e.fix) && onThisComputer() ? e.fix : null
-  return <span className={className || undefined} role={role || undefined}>{text}{fix && <ScreenFix fix={fix} recording={recording} />}</span>
+  // (settings: a switch in Settings › Meetings & Voice, opened there.)
+  const open = e.fix === 'settings' ? <> <button type="button" className="link-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'voice' } }))}>{t('Open')}</button></> : null
+  return <span className={className || undefined} role={role || undefined}>{text}{fix && <ScreenFix fix={fix} recording={recording} />}{open}</span>
 }
 function ScreenFix({ fix, recording }) {
   const { data, refresh } = useScreenAccess()

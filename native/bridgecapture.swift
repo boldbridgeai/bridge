@@ -8,9 +8,12 @@
 //   bridgecapture list
 //     {"screens":[{"id":"screen:<display id>","display_id":"…","name":"Built-in Retina Display","w":3024,"h":1964,
 //       "scale":2,"primary":true,"bounds":{"x":0,"y":0,"width":1512,"height":982}}],
-//      "windows":[{"id":"window:<window id>","name":"…","app":"Safari","bundle":"com.apple.Safari","x":0,"y":25,"w":1200,"h":800}]}
+//      "windows":[{"id":"window:<window id>","name":"…","app":"Safari","bundle":"com.apple.Safari","x":0,"y":25,"w":1200,"h":800,"z":3}]}
 //     A screen's w and h in pixels, its bounds in points on the whole desktop, as the system places
-//     displays; a window's x, y, w and h in points there (where a scrolling capture scrolls it).
+//     displays; a window's x, y, w and h in points there (where a scrolling capture scrolls it), and
+//     z: its place front to back among the windows on screen (0 in front), as the window server
+//     orders them (CGWindowListCopyWindowInfo, which needs no permission for the numbers), or none
+//     when it can't be told. The windows are listed front to back.
 //   bridgecapture thumbs <px>
 //     a small still of each screen, inside px x px: [{"id":"screen:…","data":"data:image/jpeg;base64,…"}]
 //   bridgecapture shot <id>
@@ -168,7 +171,16 @@ func pickable(_ w: SCWindow) -> Bool {
   guard w.isOnScreen, w.windowLayer == 0, w.owningApplication != nil else { return false }
   return w.frame.width >= 40 && w.frame.height >= 40
 }
-func windowInfo(_ w: SCWindow) -> [String: Any] {
+// The windows on screen, front to back (window number -> place), from the window server's own order.
+func frontToBack() -> [UInt32: Int] {
+  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [:] }
+  var order: [UInt32: Int] = [:]
+  for (i, w) in list.enumerated() {
+    if let n = w[kCGWindowNumber as String] as? NSNumber, order[n.uint32Value] == nil { order[n.uint32Value] = i }
+  }
+  return order
+}
+func windowInfo(_ w: SCWindow, _ z: Int? = nil) -> [String: Any] {
   var info: [String: Any] = [:]
   info["id"] = "window:\(w.windowID)"
   info["name"] = w.title ?? ""
@@ -178,6 +190,7 @@ func windowInfo(_ w: SCWindow) -> [String: Any] {
   info["y"] = Int(w.frame.origin.y)
   info["w"] = Int(w.frame.width)
   info["h"] = Int(w.frame.height)
+  if let z = z { info["z"] = z }
   return info
 }
 func content() async throws -> SCShareableContent { try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) }
@@ -186,7 +199,10 @@ func list() async {
   if test { return out(["screens": FAKE_SCREENS, "windows": [["id": "window:7", "name": "Test Window", "app": "Test", "bundle": "dev.bridge-ai.test", "x": 100, "y": 80, "w": 1200, "h": 800]]]) }
   do {
     let c = try await content()
-    let windows: [[String: Any]] = c.windows.filter(pickable).prefix(60).map(windowInfo)
+    // (Front to back: the window in front first, so the 60 kept are the ones a person sees.)
+    let z = frontToBack()
+    let sorted = c.windows.filter(pickable).sorted { (z[$0.windowID] ?? Int.max) < (z[$1.windowID] ?? Int.max) }
+    let windows: [[String: Any]] = sorted.prefix(60).map { windowInfo($0, z[$0.windowID]) }
     out(["screens": c.displays.map(screenInfo), "windows": windows])
   } catch { out(["error": "failed", "why": String(describing: error).prefix(200)]); exit(1) }
 }

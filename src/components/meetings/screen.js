@@ -90,13 +90,14 @@ export function watch(stream, { onPicture, onEnd, glance, onGlance, onLook }) {
   track.addEventListener('ended', end)
   return {
     label: track.label || 'Your screen',
-    // Capture: keep what's showing now. { w, h, last, kept }: the picture's size, whether it's the
-    // last frame shown (none new came: a screen that hasn't changed), and what onPicture said. Its
+    // Capture: keep what's showing now. { w, h, last, kept, c }: the picture's size, whether it's the
+    // last frame shown (none new came: a screen that hasn't changed), and what onPicture said (c: the
+    // picture as the server keeps it, for Undo on the card). Its
     // errors have a code: stopped (not watched any more), nothing (no frame has come from it yet).
     now: async () => {
       if (stopped || track.readyState !== 'live') throw Object.assign(new Error('Not watching a screen'), { code: 'stopped' })
       const f = await frame()
-      try { changes.byHand(tiny(f)); const r = await onPicture(await still(f.src, f.w, f.h), 'screen'); return { w: f.w, h: f.h, last: !!f.last, kept: r?.kept !== false } } finally { f.done() }
+      try { changes.byHand(tiny(f)); const r = await onPicture(await still(f.src, f.w, f.h), 'screen'); return { w: f.w, h: f.h, last: !!f.last, kept: r?.kept !== false, c: r?.kept !== false ? r : null } } finally { f.done() }
     },
     stop: end,
   }

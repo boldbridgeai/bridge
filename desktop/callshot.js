@@ -4,17 +4,22 @@
 // Teams call (19 Dec: no answer for a minute, asked again five times), and the window picked in it
 // before was Teams' small call window, not the stage, so Capture kept little or nothing.
 //
-// Which window: of the call app's windows on screen (bridgecapture list: normal level, on screen),
-// the biggest at least 320 x 200, as callwatch picks the one it reads (native/callwatch.swift
-// callWindowOf), so Teams' sharing bar and its small call window never win over its meeting window. A
-// browser's (Teams or Meet in a tab) only at the window the server's detection picked for the call
-// (calls.js callWindow), never its biggest, which can be any tab.
+// Which window: of the call app's windows on screen (bridgecapture list: normal level, on screen), the
+// one in front (z, the window server's order front to back; the list's own order where it isn't
+// given), of those at least 640 x 400 where there's one (else at least 320 x 200). In a meeting that's
+// its meeting window, over Teams' main window of chats and activity, which is often bigger and is
+// on screen though covered (the biggest, as callwatch reads words, took it: the security review of
+// #574, F2); its sharing bar and its small call window are smaller. No title is gone by: they're in
+// the language Teams is in. A wrong window is one click to undo: the floating card shows each
+// picture Capture keeps for a few seconds, with Undo. A browser's (Teams or Meet in a tab) only at
+// the window the server's detection picked for the call (calls.js callWindow), never another tab's.
 //
 // Who: main.js lets only the window recording the meeting ask, while the server says that meeting
 // records with that call app (callLooks.recording, the same as the words and faces it reads there).
 // Taken by Bridge AI's own bridgecapture (screenhelper.js, checked before it runs); the picture goes to
 // that page and nowhere else, and nothing is kept here. What comes back says which window was found
-// (its app and size, never its title) for the page's line in the log.
+// (its app and size, never its title) for the page's line in the log. One at a time (busy): a click
+// while one is being taken is told so, not run beside it (main.js).
 //
 // create({ helper, platform }): helper is screenhelper.js's (null where there's none). take({ app,
 // bundles, window }): { png, app, bundle, w, h } or { error, why } with error one of: mac (not a Mac),
@@ -31,10 +36,11 @@ const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0)
 // bundle IDs; window: a browser's call window as the server picked it (its number), else null.
 function pick(windows, bundles, window = null) {
   const want = new Set(bundles || [])
-  const all = (Array.isArray(windows) ? windows : []).filter((x) => x && ID.test(String(x.id)) && want.has(String(x.bundle || '')))
-    .map((x) => ({ id: String(x.id), bundle: String(x.bundle), w: num(x.w), h: num(x.h) }))
+  const all = (Array.isArray(windows) ? windows : []).map((x, i) => ({ x, i })).filter(({ x }) => x && ID.test(String(x.id)) && want.has(String(x.bundle || '')))
+    .map(({ x, i }) => ({ id: String(x.id), bundle: String(x.bundle), w: num(x.w), h: num(x.h), z: Number.isInteger(x.z) && x.z >= 0 ? x.z : 1e6 + i }))
   const fits = all.filter((x) => x.w >= 320 && x.h >= 200 && (window == null || x.id === `window:${window}`))
-  return fits.sort((a, b) => b.w * b.h - a.w * a.h)[0] || null
+  const big = fits.filter((x) => x.w >= 640 && x.h >= 400)
+  return (big.length ? big : fits).sort((a, b) => a.z - b.z)[0] || null
 }
 
 function create({ helper = null, platform = process.platform } = {}) {
