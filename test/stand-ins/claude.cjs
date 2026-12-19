@@ -90,6 +90,19 @@
 //                                           session only)"), and said on its screen; typed while it
 //                                           works, taken once the turn is done, as Claude Code does.
 //                                           Each in ~/claude-commands.log ({ session, text })
+//   claude -p --input-format stream-json --mcp-config <file> ...   Computer Use run through it
+//                                           (server/cuagent.js): its message read from stdin (the task,
+//                                           and whether a screenshot came with it), then, as Claude Code
+//                                           would with that server, its computer tool called with each
+//                                           of ~/claude-cu.json's steps ({ steps: [lines | { hold: ms }],
+//                                           final, child }), stopping where a result says the task is
+//                                           over (child: a process of its own first that takes no notice
+//                                           of SIGTERM, its pid logged, as a tool's process can be),
+//                                           and its events printed as stream-json. Each run's start,
+//                                           each call's result and its end go in ~/claude-cu.log
+//                                           ({ pid, at: 'start' | 'call' | 'end', ... }). Signed out
+//                                           (stand-in-signed-out) or at its limit (stand-in-limit) in
+//                                           its config folder: it says so as Claude Code does, and exits 1.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -161,6 +174,61 @@ if (args[0] === 'auth') {
   try { plan = JSON.parse(fs.readFileSync(path.join(dir, 'stand-in-plan.json'), 'utf8')) } catch { /* Max */ }
   console.log(JSON.stringify(signedIn ? { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max', ...plan } : { loggedIn: false, authMethod: 'none', subscriptionType: null }))
   process.exit(signedIn ? 0 : 1)
+}
+if (args.includes('-p') && args.includes('--mcp-config') && args.includes('--input-format')) return computerUse()
+async function computerUse() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
+  const home = os.homedir()
+  const val = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null }
+  const session = val('--session-id') || val('--resume')
+  const out = (o) => process.stdout.write(`${JSON.stringify({ session_id: session, ...o })}\n`)
+  const note = (o) => fs.appendFileSync(path.join(home, 'claude-cu.log'), `${JSON.stringify({ pid: process.pid, ...o })}\n`)
+  let input = ''
+  for await (const d of process.stdin) input += d
+  let first = {}
+  try { first = JSON.parse(input.split('\n').find((l) => l.trim()) || '{}') } catch { /* none */ }
+  const content = Array.isArray(first.message?.content) ? first.message.content : []
+  const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
+  let rules = ''
+  try { rules = fs.readFileSync(val('--system-prompt-file'), 'utf8') } catch { /* none */ }
+  let settings = null
+  try { settings = JSON.parse(fs.readFileSync(val('--settings'), 'utf8')) } catch { /* none */ }
+  note({ at: 'start', args, session, resumed: !!val('--resume'), image: content.some((c) => c.type === 'image' && c.source?.data), task: text.slice(0, 400), rules: rules.slice(0, 60), settings, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? null })
+  const quit = (said) => { out({ type: 'result', subtype: 'success', is_error: true, result: said, num_turns: 1 }); note({ at: 'end', said }); process.exit(1) }
+  if (fs.existsSync(path.join(dir, 'stand-in-signed-out'))) return quit('Invalid API key · Please run /login')
+  if (fs.existsSync(path.join(dir, 'stand-in-limit'))) return quit('You\'ve hit your weekly limit · resets 4am (America/Los_Angeles)')
+  let script = {}
+  try { script = JSON.parse(fs.readFileSync(path.join(home, 'claude-cu.json'), 'utf8')) } catch { /* the default */ }
+  if (script.child) { const c = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: 'ignore' }); note({ at: 'child', child: c.pid }) }
+  // (Stopped: it goes at once, as Claude Code does, leaving what doesn't listen.)
+  process.on('SIGTERM', () => process.exit(143))
+  // Its MCP server, as Claude Code starts one from --mcp-config: JSON-RPC a line.
+  const srv = JSON.parse(fs.readFileSync(val('--mcp-config'), 'utf8')).mcpServers?.bridge_screen
+  const allowed = val('--allowedTools') === 'mcp__bridge_screen__computer' && args.includes('--strict-mcp-config') && val('--permission-mode') === 'dontAsk' && val('--tools') === ''
+  const p = spawn(srv.command, srv.args, { env: { ...process.env, ...(srv.env || {}) }, stdio: ['pipe', 'pipe', 'ignore'] })
+  let buf = ''
+  let n = 1
+  const waiting = new Map()
+  p.stdout.on('data', (d) => { buf += d; for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) { const line = buf.slice(0, i); buf = buf.slice(i + 1); try { const m = JSON.parse(line); waiting.get(m.id)?.(m); waiting.delete(m.id) } catch { /* not one */ } } })
+  const ask = (method, params) => new Promise((resolve) => { const id = n++; waiting.set(id, resolve); p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`) })
+  await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.312' } })
+  const tools = ((await ask('tools/list', {})).result?.tools || []).map((t) => t.name)
+  out({ type: 'system', subtype: 'init', tools: tools.map((t) => `mcp__bridge_screen__${t}`), mcp_servers: [{ name: 'bridge_screen', status: 'connected' }] })
+  note({ at: 'tools', tools, allowed })
+  for (const step of script.steps || ['done Nothing to do.']) {
+    if (step && typeof step === 'object' && step.hold) { await new Promise((r) => setTimeout(r, step.hold)); continue }
+    if (!allowed) break
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${n}`, name: 'mcp__bridge_screen__computer', input: { commands: step } }] } })
+    const r = await ask('tools/call', { name: 'computer', arguments: { commands: step } })
+    const c = r.result?.content || []
+    const said = c.filter((x) => x.type === 'text').map((x) => x.text).join('\n')
+    note({ at: 'call', step: String(step).split('\n')[0], text: said.slice(0, 1500), image: c.some((x) => x.type === 'image'), error: !!r.result?.isError })
+    if (/task is over/i.test(said)) break
+  }
+  try { p.stdin.end(); p.kill() } catch { /* gone */ }
+  out({ type: 'result', subtype: 'success', is_error: false, result: script.final || 'Finished.', num_turns: 2, usage: { input_tokens: 12, cache_creation_input_tokens: 300, cache_read_input_tokens: 2000, output_tokens: 150 } })
+  note({ at: 'end' })
+  process.exit(0)
 }
 if (args.includes('-p')) {
   const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')

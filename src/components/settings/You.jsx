@@ -11,6 +11,7 @@ import { useKept, clearKept } from '../tools/toolsapi.js'
 import { api } from '../../api.js'
 import Icon from '../Icon.jsx'
 import { ago } from '../Machines.jsx'
+import { where } from './search.js'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
@@ -67,6 +68,7 @@ export default function You() {
 
       <MenuBar on={eff.desktop?.menuBar !== false} save={(on) => save({ desktop: { menuBar: on } })} />
       <OnThisMac />
+      <CuModel pick={eff.computerUse?.model || 'auto'} save={save} />
 
       <section className="st-sec" data-setting="enter-key">
         <Line label={t('Enter Key')} hint={t('Smart: Enter sends from the end, and makes a new line mid-message.')}
@@ -272,6 +274,31 @@ function PilotKey({ app, onSaid }) {
       {clash && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t(CLASH[clash], { key: keyLabel(app.pilotKey) })}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.pilotKey) })}</p>}
       {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
+    </section>
+  )
+}
+
+// Computer Use's model (computerUse.model, server/screenpilot.js): Automatic unless you pick another, a
+// model of yours that can see pictures (an API key) or one of your agents signed in (Claude Code,
+// Codex, ...: the task runs through it, server/cuagent.js), each as the box lists it. Automatic says
+// what it takes now. With nothing to see your screen with, it says how to have something.
+function CuModel({ pick, save }) {
+  const [d, setD] = useState(null)
+  useEffect(() => { api('/screen-pilot/models').then(setD, () => setD(null)) }, [])
+  if (!d) return null
+  const models = (d.models || []).filter((m) => m.id !== 'demo')
+  const c = d.choice || {}
+  const value = pick !== 'auto' && models.some((m) => m.id === pick) ? pick : 'auto'
+  const name = (m) => (m.via === 'agent' ? t('{agent}, your sign-in', { agent: m.label }) : `${m.label}${m.provider ? ` · ${m.provider}` : ''}`)
+  return (
+    <section className="st-sec" data-setting="computer-use-model">
+      <Line label={t('Model for Computer Use')} hint={t('What sees your screen and acts on it. Automatic: a model of yours that can see pictures, else your own agent, signed in.')}>
+        <select className="st-input" value={value} onChange={(e) => save({ computerUse: { model: e.target.value === 'auto' ? null : e.target.value } })} aria-label={t('Model for Computer Use')}>
+          <option value="auto">{c.auto ? t('Automatic ({model})', { model: name(c.auto) }) : t('Automatic')}</option>
+          {models.map((m) => <option key={m.id} value={m.id}>{name(m)}</option>)}
+        </select>
+      </Line>
+      {!c.auto && <p className="muted small">{t('Nothing can see your screen yet: sign in to {agent}, or add a model that can see pictures in {place}.', { agent: c.signIn?.label || 'Claude Code', place: where('providers') })}</p>}
     </section>
   )
 }

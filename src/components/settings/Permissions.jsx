@@ -28,7 +28,7 @@ function useComputerUse(on) {
   const here = d?.setup?.where === 'here'
   const handover = useHandover(on && here)
   const mine = (d?.models || []).filter((m) => m.id !== 'demo')
-  const items = setupItems(d?.setup, mine, handover)
+  const items = setupItems(d?.setup, mine, handover, d?.choice)
   useRecheck(() => load(true), 2000, on && !!d?.setup && items.some((x) => !x.done))
   const usable = !!d?.setup && !d.here?.never && items.some((x) => x.id !== 'model')
   return usable ? { items, here, mine, onChanged: () => load(true) } : null

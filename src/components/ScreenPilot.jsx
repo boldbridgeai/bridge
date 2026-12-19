@@ -22,6 +22,10 @@
 // starts by itself, no list and no Settings on the way. A model of yours that can see pictures
 // always: never the demo. Each press is told to the app for its log (computerUseKey.js tell): how
 // long the words were, never them, what was missing, what started, or why nothing did.
+// Its model: Automatic unless picked here or in Settings › You (Model for Computer Use): a model of
+// yours that can see pictures, else your own agent signed in (Claude Code, Codex, ...: the task runs
+// through it, server/cuagent.js), said once, the first time, in one line with where to change it. One
+// that can't start (not signed in, its limit, too old) says why in one line, with Sign In where that's it.
 //   PilotOverlays    its pins and drawings over Remote Screen's picture
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
@@ -37,6 +41,7 @@ import { setupItems, useHandover, restartForScreen, RestartNote } from './Comput
 import PermissionsPanel from './PermissionsPanel.jsx'
 import { HandoverStates } from './ScreenHandover.jsx'
 import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
+import SignInButton from './SignIn.jsx'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -136,6 +141,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [mode, setModeNow] = useState(() => keptMode() || 'dry-run')
   const setMode = (m) => { setModeNow(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* this time */ } }
   const [models, setModels] = useState(null)
+  const [choice, setChoice] = useState(null) // Automatic now, Settings' pick, your agents (server: choice)
+  const [errFix, setErrFix] = useState(null) // what fixes the error said: 'signin' (your agent's sign-in)
   const [need, setNeed] = useState(null)
   const [setup, setSetup] = useState(null) // what Computer Use needs on that computer: Setup
   const [ready, setReady] = useState(setUpForGood) // all of it was done once, here: no list
@@ -175,8 +182,12 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     setSetup(d?.setup || null)
     // (The first time it's opened in this computer's own window: from now, agents get the screen tools.)
     if (d?.setup?.where === 'here' && d.setup.opened === false && !opened.current) { opened.current = true; fetch(`${base}/api/screen-pilot/here`, { method: 'POST' }).catch(() => {}) }
-    // (A model of yours over the demo, once there is one.)
-    setModel((m) => (m === 'demo' && list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : m))
+    // (Automatic over the demo, once there's something to see with, or what Settings picked while it's
+    // there; one gone since is Automatic again.)
+    const c = d?.choice || null
+    setChoice(c)
+    const has = (id) => id === 'auto' ? !!c?.auto : list.some((x) => x.id === id)
+    setModel((m) => (m !== 'demo' && has(m) ? m : c?.auto ? (c.pick !== 'auto' && has(c.pick) ? c.pick : 'auto') : list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : 'demo'))
   }).catch(() => setModels([{ id: 'demo', label: 'Demo', via: 'demo' }]))
   useEffect(() => { load() }, [base]) // eslint-disable-line react-hooks/exhaustive-deps
   // (Opened here, its key tapped say: the cursor in the task box, to type.)
@@ -235,14 +246,18 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     setBusy(true)
     const m = said != null && mode === 'dry-run' && !keptMode() ? 'safe' : mode
     if (m !== mode) setModeNow(m)
-    const use = key && model === 'demo' ? (mine[0]?.id || 'demo') : model
+    // (The key's task: never the demo, Automatic instead.)
+    const use = key && model === 'demo' ? 'auto' : model
     if (use !== model) setModel(use)
     setErr(null)
+    setErrFix(null)
     call(base, '/start', { method: 'POST', body: { prompt: goal, mode: m, model: use, ...(key ? { via: 'key' } : {}), ...(screenId ? { screen: screenId } : {}), ...(hand ? { hand } : {}) } })
       .then((s) => {
         if (s?.id) setSession(s)
+        // (Its provider noted as allowed just now: Automatic's line says so no more after this one.)
+        if (s?.via?.first) load()
         if (key) { fromKey.current = s?.id || null; tell({ phase: 'started', id: s?.id, mode: m, model: use, ...(waited ? { kept: true, what: waited } : {}) }) }
-      }, (e2) => { setErr(e2.message); if (key) tell({ phase: 'error', code: e2.code || 'failed', error: e2.message }) })
+      }, (e2) => { setErr(e2.message); setErrFix(e2.code === 'signin' ? 'signin' : null); if (key) tell({ phase: 'error', code: e2.code || 'failed', error: e2.message }) })
       .finally(() => setBusy(false))
   }
   const steer = (e, said = null) => {
@@ -258,10 +273,11 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const stop = (reason = 'stopped') => session?.id && act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/stop`, { method: 'POST', body: { reason } }))
   const resume = () => act(() => call(base, `/sessions/${encodeURIComponent(session.id)}/resume`, { method: 'POST', body: {}, hand }))
   const fix = async () => { const ok = await fixScreen({ need }, null, { note: setErr, restarted: () => {} }); if (ok) load() }
-  // (Where the model picked sends the screen, when its address was set by hand: allowed here only.)
-  const chosen = (models || []).find((m) => m.id === model) || null
+  // (Where the model picked sends the screen, when its address was set by hand: allowed here only.
+  // Automatic: the one it takes now.)
+  const chosen = (models || []).find((m) => m.id === (model === 'auto' ? choice?.auto?.id : model)) || null
   const endpoint = chosen?.endpoint || null
-  const allowEndpoint = () => act(async () => { try { await call(base, '/endpoint', { method: 'POST', body: { model, host: endpoint?.host || '' } }) } finally { await load() } return null })
+  const allowEndpoint = () => act(async () => { try { await call(base, '/endpoint', { method: 'POST', body: { model: chosen?.id || model, host: endpoint?.host || '' } }) } finally { await load() } return null })
 
   const st = session?.state || 'idle'
   const cd = session?.countdown && secondsLeft(session.countdown.until) > 0 ? session.countdown : null
@@ -271,7 +287,22 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   // instead).
   const here = setup?.where === 'here'
   const handover = useHandover(here)
-  const items = setupItems(setup, mine, handover)
+  const items = setupItems(setup, mine, handover, choice)
+  // Your own agent, the first time it would see your screen (its provider not noted as allowed yet), or
+  // the task that just noted it: one line, with where to change it.
+  const firstAgent = session?.via?.first ? { label: session.via.label, provider: session.via.provider }
+    : !session && chosen?.via === 'agent' && choice?.agents?.find((a) => a.kind === chosen.kind)?.allowed === false ? { label: chosen.label, provider: chosen.provider } : null
+  const toModelSetting = () => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-model' } }))
+  const usesLine = firstAgent ? (
+    <p className="sp-uses muted small" role="note" data-uses="agent"><Icon name="info" size={12} /> <span>{t('Uses your {agent} ({provider}) to see your screen and act.', { agent: firstAgent.label, provider: firstAgent.provider })}</span> <button type="button" className="link-btn" onClick={toModelSetting}>{t('Change in Settings')}</button></p>
+  ) : null
+  // (An error whose fix is a sign-in, or another model: that, in one click.)
+  const fixOf = session?.state === 'error' ? session.fix : errFix
+  const fixKind = session?.via?.kind || chosen?.kind || choice?.signIn?.kind || 'claude'
+  const fixLabel = session?.via?.label || chosen?.label || choice?.signIn?.label || 'Claude Code'
+  const fixRow = fixOf === 'signin' && here ? <p className="sp-fix"><SignInButton kind={fixKind} label={t('Sign in to {name}', { name: fixLabel })} onCheck={() => load(true)} /></p>
+    : fixOf === 'model' ? <p className="sp-fix"><button type="button" className="btn small" onClick={toModelSetting}>{t('Change in Settings')}</button></p> : null
+
   const missing = items.some((x) => !x.done)
   // (Set up once, then Screen Recording or Accessibility gone: the list again, with what's missing.)
   const again = ready && here && ['accessibility', 'screenPermission'].includes(need?.code)
@@ -455,7 +486,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const WAIT_WORDS = {
     screen: () => t('Computer Use needs Screen Recording for Bridge AI, to see your screen.'),
     access: () => t('Computer Use needs Accessibility for Bridge AI, to click and type.'),
-    model: () => t('Computer Use needs a model that can see pictures, and none of yours can yet.'),
+    model: () => t('Computer Use needs something to see your screen with: sign in to {agent}, or add a model.', { agent: choice?.signIn?.label || 'Claude Code' }),
   }
   const droppedLine = keyDropped && !keyWait && !active ? (
     <p className="sp-kept sp-dropped" role="status" data-dropped={keyDropped}>
@@ -471,7 +502,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {keyWait.id === 'screen' && keyWait.off === 'restart' && here && window.bridgeApp?.restart && <button type="button" className="btn small primary" onClick={() => restartForScreen({ box: true, task: keyTask.current?.text || prompt })}>{t('Restart Bridge AI')}</button>}
         {keyWait.id === 'screen' && keyWait.off === 'restart' && here && window.bridgeApp?.restart && <RestartNote />}
         {(keyWait.id === 'screen' || keyWait.id === 'access') && keyWait.off !== 'down' && keyWait.off !== 'restart' && here && <button type="button" className="btn small primary" onClick={() => allowPane(keyWait.id)}>{t('Open System Settings')}</button>}
-        {keyWait.id === 'model' && here && <button type="button" className="btn small primary" onClick={addModel}>{t('Add One')}</button>}
+        {keyWait.id === 'model' && here && <SignInButton kind={choice?.signIn?.kind || 'claude'} label={t('Sign in to {name}', { name: choice?.signIn?.label || 'Claude Code' })} onCheck={() => load(true)} />}
+        {keyWait.id === 'model' && here && <button type="button" className="btn small" onClick={addModel}>{t('Add a Model')}</button>}
         {keyWait.fix && !phone && <button type="button" className="btn small primary" onClick={fix}>{keyWait.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}
       </p>
       {!keyWait.never && !need?.never && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts as soon as that\'s done.')}</span></p>}
@@ -516,7 +548,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               <label className="sp-field">
                 <span className="sp-label">{t('Model')}</span>
                 <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Computer Use model')}>
-                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : `${m.label}${m.provider ? ` · ${m.provider}` : ''}${m.endpoint ? ` · ${m.endpoint.host}` : ''}`}</option>)}
+                  {choice?.auto && <option value="auto">{t('Automatic ({model})', { model: choice.auto.via === 'agent' ? t('{agent}, your sign-in', { agent: choice.auto.label }) : `${choice.auto.label}${choice.auto.provider ? ` · ${choice.auto.provider}` : ''}` })}</option>}
+                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : m.via === 'agent' ? t('{agent}, your sign-in', { agent: m.label }) : `${m.label}${m.provider ? ` · ${m.provider}` : ''}${m.endpoint ? ` · ${m.endpoint.host}` : ''}`}</option>)}
                 </select>
               </label>
               {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
@@ -530,7 +563,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
                   {!endpoint.allowed && here && <button type="button" className="btn small" onClick={allowEndpoint}>{t('Allow {host}', { host: endpoint.host })}</button>}
                 </p>
               )}
-              {models && !mine.length && !showSetup && <p className="sp-mode-desc muted">{t('Add a model that can see pictures ({place}) to use Computer Use on your screen.', { place: where('providers') })}</p>}
+              {models && !mine.length && !showSetup && <p className="sp-mode-desc muted">{t('Sign in to {agent}, or add a model that can see pictures ({place}), to use Computer Use on your screen.', { agent: choice?.signIn?.label || 'Claude Code', place: where('providers') })}</p>}
             </>
           )}
           {needLine}
@@ -568,7 +601,9 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         </form>
       )}
 
+      {usesLine}
       {err && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></div>}
+      {!session?.error && fixRow}
 
       {cd && (
         <div className="sp-confirm sp-count" role="alertdialog" aria-label={t('About to do a step')}>
@@ -610,6 +645,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {session?.said?.length > 0 && active && st !== 'guiding' && <p className="sp-said"><Icon name="chat" size={12} /> {session.said[session.said.length - 1]}</p>}
         {session?.summary && <div className={`sp-summary s-${st}`}><Icon name={st === 'error' ? 'alert' : st === 'stopped' ? 'stop' : 'check'} size={13} /><span>{session.summary}</span></div>}
         {session?.error && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{session.error}</span></div>}
+        {session?.error && fixRow}
         {session?.steps?.length > 0 ? (
           <ol className="sp-steps">
             {session.steps.map((s, i) => (

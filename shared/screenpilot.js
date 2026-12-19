@@ -912,6 +912,16 @@ export const PILOT_SYSTEM_PROMPT = [
   '- In Safe mode the person approves each batch that changes anything before it runs; if they skip it, ask what they want instead. In Guide mode nothing is pressed: each step you write is shown to the person, who does it; send one step a batch.',
   '- Never change Bridge AI\'s own settings or its security.',
 ].join('\n')
+// The same rules, as an agent run for Computer Use (server/cuagent.js: Claude Code, Codex, Antigravity
+// CLI or Gemini CLI, signed in as you) is told them: its computer tool is Bridge AI's screen tool
+// (bridge_screen), its only tool; the task comes as the person's own words with the screen as it is.
+export const PILOT_AGENT_PROMPT = [
+  'You are Bridge AI\'s Computer Use. You work a person\'s computer for them through the computer tool of the bridge_screen server, whose commands argument is a few lines of this language, one command a line:',
+  ...PILOT_SYSTEM_PROMPT.split('\n').slice(1),
+  '- The computer tool is your only tool: no files, commands, web pages or other tools, and no questions in words partway. Each result also says what the person said meanwhile and the screen as it is now.',
+  '- If your task message has no screenshot, start with the controls it lists, or with look.',
+  '- When the task is done, or can\'t be, call computer with done TEXT (an answer, or what\'s needed), then end your turn without more words.',
+].join('\n')
 // For a model that can't call tools: the same lines as its answer.
 export const PILOT_TEXT_ONLY = 'You can\'t call tools here: answer with the command lines alone, one a line, nothing else.'
 

@@ -210,9 +210,14 @@ export async function options() {
 const CMD_META = /([()\][%!^"`<>&|;, *?])/g
 const forCmd = (a) => `"${String(a).replace(/\r\n|\r|\n/g, ' ').replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(CMD_META, '^$1').replace(CMD_META, '^$1')
 export function launch(bin, args, opts, done) {
-  if (!IS_WIN || /\.exe$/i.test(bin)) return execFile(bin, args, opts, done)
+  const s = launchSpec(bin, args)
+  return execFile(s.file, s.args, { ...opts, ...s.opts }, done)
+}
+// ...as spawn takes it too (a run read as it goes: cuagent.js): { file, args, opts }.
+export function launchSpec(bin, args) {
+  if (!IS_WIN || /\.exe$/i.test(bin)) return { file: bin, args, opts: {} }
   const line = [bin.replace(CMD_META, '^$1'), ...args.map(forCmd)].join(' ')
-  return execFile(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...opts, windowsVerbatimArguments: true }, done)
+  return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], opts: { windowsVerbatimArguments: true } }
 }
 
 // signal: stop it (a chat's Esc).

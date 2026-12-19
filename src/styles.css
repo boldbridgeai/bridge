@@ -2351,6 +2351,12 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 @media (max-width: 600px) { .sp-setup-act .btn, .sp-setup-add .btn { min-height: 40px; } }
 .sp-kept { display: flex; align-items: center; gap: 6px; margin: 10px 14px 0; font-size: 12.5px; color: var(--ink-2); }
 .sp-kept svg { flex: none; color: var(--ink-3); }
+/* Computer Use through your own agent: said once, the first time (which, and where to change it); and
+   an error's one fix (Sign In). */
+.sp-uses { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 14px 0; font-size: 12px; line-height: 1.4; }
+.sp-uses svg { flex: none; color: var(--ink-3); }
+.sp-uses span { flex: 1; min-width: 160px; }
+.sp-fix { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 14px 0; }
 /* The one Permissions panel (PermissionsPanel.jsx): a row each, its icon (the only colour), name,
    one line on what it's for, which features use it, its state in words with a tick, and one button;
    the first one left is Next, with the filled button; done ones fold to a line. The same in
