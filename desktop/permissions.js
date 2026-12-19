@@ -64,7 +64,8 @@ function create({ platform = process.platform, systemPreferences, openExternal, 
   function status(kind) {
     if (!askable(kind)) return null
     if (kind === 'microphone') return media()
-    if (kind === 'screen') return said().then((s) => (s.screen ? 'ok' : askedScreen ? 'denied' : 'ask'))
+    // (On, and the running app can't record with it yet: 'restart', said with Restart Bridge AI.)
+    if (kind === 'screen') return said().then((s) => (s.screen ? (s.usable === false ? 'restart' : 'ok') : askedScreen ? 'denied' : 'ask'))
     if (kind === 'accessibility') return said().then((s) => (s.accessibility ? 'ok' : askedAx ? 'denied' : 'ask'))
     if (kind === 'input-monitoring') return listening().then((on) => (on ? 'ok' : askedListen ? 'denied' : 'ask'))
     return 'unknown' // notifications: neither system says whether they're on

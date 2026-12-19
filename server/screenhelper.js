@@ -14,7 +14,8 @@
 //                    Windows and Linux have no such permissions.
 // spawnTool(tool, args, { direct }): a child process's shape; direct is the tool's own file, for
 // anywhere else. execTool(tool, args, { direct, timeout, maxBuffer, input }, cb): as execFile.
-// screenStatus(): what macOS lets Bridge AI Screen do, without asking (null where there's no helper).
+// screenStatus(): what macOS lets Bridge AI do, without asking (null where there's no app here).
+// grants({ fresh }): the same, the one reading the setup and the panel go by, with usable (below).
 import fs from 'node:fs'
 import net from 'node:net'
 import { EventEmitter } from 'node:events'
@@ -162,11 +163,27 @@ export function execTool(tool, args, opts = {}, cb = () => {}) {
   else c.stdin.end()
   return c
 }
-// What macOS lets Bridge AI Screen do now, without asking: { screen, accessibility, listen, post },
-// or null when there's no helper here (or it isn't running: { error }).
+// What macOS lets Bridge AI do now, without asking: { screen, accessibility, listen, post },
+// or null when there's no app here (or it isn't answering: { error }).
 export async function screenStatus({ fresh = false } = {}) {
   if (via() !== 'relay') return null
   const m = await ask({ t: 'status', fresh })
   if (!m) return null
   return m.error ? { error: m.error } : { screen: !!m.screen, accessibility: !!m.accessibility, listen: !!m.listen, post: !!m.post }
+}
+
+// What macOS lets Bridge AI itself do now, the one reading every place that shows Screen Recording,
+// Accessibility and Input Monitoring goes by: read by a new process run as the app's own (the app's
+// own-access, over the pipe, never a running process's own look or a kept answer), with usable: false
+// when Screen Recording is on and the running app still can't record (a capture test there: macOS
+// lets it record only once Bridge AI restarts). null where there's no app to ask (from source, or
+// another system). The tests stand in for the app with BRIDGE_TEST_GRANTS (a JSON file: none there,
+// null).
+const TEST_GRANTS = process.env.BRIDGE_TEST_GRANTS || ''
+export async function grants({ fresh = false } = {}) {
+  if (TEST_GRANTS) { try { const j = JSON.parse(fs.readFileSync(TEST_GRANTS, 'utf8')); return j && typeof j === 'object' ? j : null } catch { return null } }
+  if (via() !== 'relay') return null
+  const m = await ask({ t: 'status', fresh })
+  if (!m || m.error) return null
+  return { screen: !!m.screen, accessibility: !!m.accessibility, listen: !!m.listen, post: !!m.post, ...(typeof m.usable === 'boolean' ? { usable: m.usable } : {}) }
 }

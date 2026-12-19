@@ -1225,7 +1225,34 @@ async function ownNow({ full = false } = {}) {
 // last one a moment old), else the app's own view; null when there's none.
 async function ownStatus({ fresh = false } = {}) {
   const v = fresh || !ownSaid.v || Date.now() - ownSaid.at > 1500 ? await ownNow({ full: fresh }) : ownSaid.v
-  return v ? (v.fresh || { screen: v.screen, accessibility: v.accessibility, post: v.post ?? v.accessibility, listen: v.listen }) : null
+  const out = v ? { ...(v.fresh || { screen: v.screen, accessibility: v.accessibility, post: v.post ?? v.accessibility, listen: v.listen }) } : null
+  // Screen Recording on: whether the running app can record with it yet (a capture test, below).
+  if (out?.screen === true) { const u = await screenUsable(); if (typeof u === 'boolean') out.usable = u } else screenUsableIs = { v: null, at: 0, testing: null }
+  return out
+}
+// Whether the running app can record the screen yet, once Screen Recording is on: a real capture test
+// as Bridge AI's own (bridgecapture list: ScreenCaptureKit's list of screens and windows, the gate a
+// recording goes through; nothing is captured, shown or kept), under a second. macOS lets an app
+// record only once it restarts after the switch is turned on, so on but not usable is said as
+// "Restart Bridge AI to finish". true is kept until Screen Recording reads off; false is tried again
+// at most every second and a half; null: couldn't say (no answer in time), which says nothing.
+let screenUsableIs = { v: null, at: 0, testing: null }
+let screenUsableSaid = null
+function screenUsable() {
+  const u = screenUsableIs
+  if (u.v === true) return Promise.resolve(true)
+  if (u.testing) return u.testing
+  if (u.v === false && Date.now() - u.at < 1500) return Promise.resolve(false)
+  u.testing = (async () => {
+    const r = await bridgeScreen.run('bridgecapture', ['list'], { timeout: 1000, maxBuffer: 2 * 1024 * 1024 }).catch(() => null)
+    let j = null
+    try { j = JSON.parse(String(r?.stdout || '').trim().split('\n').pop()) } catch { /* below */ }
+    const v = Array.isArray(j?.screens) && j.screens.length > 0 ? true : j?.error === 'not-allowed' || j?.error === 'failed' ? false : null
+    if (screenUsableIs === u) { u.v = v; u.at = Date.now() }
+    if (v !== null && v !== screenUsableSaid) { screenUsableSaid = v; desktopLog(v ? 'Screen Recording for Bridge AI: on, and a capture test as Bridge AI\'s own can record. Nothing was turned off.' : `Screen Recording for Bridge AI: on, and a capture test as Bridge AI's own can't record yet (${j.error}): macOS lets it record once Bridge AI restarts, so the setup says Restart Bridge AI to finish. Nothing was turned off.`) }
+    return v
+  })().finally(() => { u.testing = null })
+  return u.testing
 }
 // macOS's own question for Accessibility (and posting keys), asked as Bridge AI itself.
 const askOwn = async (what) => (what === 'accessibility' || what === 'post' ? !!systemPreferences.isTrustedAccessibilityClient(true) : null)

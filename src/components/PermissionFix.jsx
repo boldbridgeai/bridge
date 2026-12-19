@@ -204,13 +204,12 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
         <Gi icon={k.icon || 'shield'} color={k.color || 'gray'} size={13} className="perm-gi" />
         <div className="sp-setup-body">
           <span className="sp-setup-line">
-            <b>{label}</b>
+            {/* (What other programs can use too, said calmly where it's turned on: a small (i) beside the name, never a warning.) */}
+            <b>{label}{k.agents && p.mac !== false && <> <span className="perm-shared-i" role="img" aria-label={t(SHARED)} title={t(SHARED)}><Icon name="info" size={12} /></span></>}</b>
             <span className={`sp-setup-tag perm-tag${done ? ' on' : ''}`}>{done && <Icon name="check" size={11} />}{tag}</span>
           </span>
           {!done && <span className="sp-setup-why">{t(k.why)}</span>}
           {uses && <span className="perm-uses">{uses}</span>}
-          {/* (What agents can use, said once, calmly, where it's turned on: never a warning.) */}
-          {k.agents && p.mac !== false && <span className="perm-shared muted small">{t(SHARED)}</span>}
           {note && !done && <span className="sp-setup-wrong" role="note"><Icon name="info" size={12} /> <span>{note}</span></span>}
           {more}
           {act && <div className="sp-setup-act">{act}{step === 'settings' || step === 'asking' ? again : null}</div>}

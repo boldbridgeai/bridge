@@ -121,6 +121,7 @@ import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
 import * as projects from './projects.js'
+import { grants as appGrants } from './screenhelper.js'
 import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
 import * as perf from './perf.js'
@@ -373,7 +374,7 @@ const shutOut = (id) => {
 }
 const remote = makeRemote({
   trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
-  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)),
+  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)), grants: (o) => (IS_MAC ? appGrants(o) : Promise.resolve(null)),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
   // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
   // a phone paired here is kept out of your other computers it reached through this one too, now or as

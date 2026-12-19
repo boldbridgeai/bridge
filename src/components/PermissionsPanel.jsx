@@ -84,11 +84,14 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
   const want = [...must, ...maybe]
   const needed = want.filter((k, i) => want.indexOf(k) === i && !cuOwn.has(k))
   const rest = panes.filter((k) => !needed.includes(k) && !cuOwn.has(k))
-  const cuItems = cu?.items || []
-  const isOk = (pane) => states[pane] === 'ok' || cuItems.some((x) => CU_PANE[x.id] === pane && x.done)
+  // (Computer Use's box: only what's still missing, each one line and one button.)
+  const box = at === 'box'
+  const cuAll = cu?.items || []
+  const cuItems = cuAll.filter((x) => !box || !x.done)
+  const isOk = (pane) => states[pane] === 'ok' || cuAll.some((x) => CU_PANE[x.id] === pane && x.done)
   // How many are ready: the feature's, or all of them.
-  const counted = focus || cu ? [...needed, ...cuItems.map((x) => x.id)] : rest
-  const ready = (focus || cu ? [...needed.filter(isOk), ...cuItems.filter((x) => x.done)] : rest.filter(isOk)).length
+  const counted = focus || cu ? [...needed, ...cuAll.map((x) => x.id)] : rest
+  const ready = (focus || cu ? [...needed.filter(isOk), ...cuAll.filter((x) => x.done)] : rest.filter(isOk)).length
   const left = counted.length - ready
   // (The first one left, with the filled button: only where it can be turned on, here.)
   const next = !here ? null : [...cuItems.filter((x) => !x.done && x.off !== 'down').map((x) => x.id), ...(focus || cu ? needed : rest).filter((k) => !isOk(k) && states[k] !== 'restricted' && states[k] !== 'restart')][0] || null
@@ -127,7 +130,9 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
     : left === 0 ? (named ? t('Ready for {feature}', { feature: named }) : focus || cu ? t('All set') : t('All on'))
       : named ? t('{n} of {m} ready for {feature}', { n: ready, m: counted.length, feature: named })
         : focus || cu ? t('{n} of {m} ready', { n: ready, m: counted.length }) : t('{n} of {m} on', { n: ready, m: counted.length })
-  const calmRest = (focus || cu) && rest.length > 0
+  // (The rest, folded below a feature's rows: in Settings and a feature's first use, never in
+  // Computer Use's box, which says only what it needs.)
+  const calmRest = (focus || cu) && rest.length > 0 && !box
   return (
     <section className={`perm-panel sp-setup at-${at}`} aria-label={title || t('Permissions')} data-left={left} data-focus={focus || ''}>
       {(title || count) && (
@@ -143,8 +148,8 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
       <SettingsAt.Provider value="permissions">
         {(needed.length > 0 || cuItems.length > 0 || !calmRest) && (
           <ol className="sp-setup-list perm-list">
-            {cu && <CuItems items={cuItems} here={cu.here} name={cu.name} mine={cu.mine || []} next={next} onChanged={cu.onChanged} onLeave={cu.onLeave} />}
-            {rows(focus || cu ? needed : rest)}
+            {cu && <CuItems items={cuItems} here={cu.here} name={cu.name} mine={cu.mine || []} next={next} onChanged={cu.onChanged} onLeave={cu.onLeave} compact={box} />}
+            {rows((focus || cu ? needed : rest).filter((k) => !box || !isOk(k)))}
           </ol>
         )}
         {calmRest && (
@@ -154,8 +159,8 @@ export default function PermissionsPanel({ focus = null, needs = null, cu = null
           </details>
         )}
       </SettingsAt.Provider>
-      {here && mac && screenLeft && <p className="sp-setup-hint perm-reopen">{t('If macOS offers Quit & Reopen, either button is fine: Bridge AI picks it up either way, and this ticks.')}</p>}
-      {here && restarting.length > 0 && (
+      {here && mac && screenLeft && !box && <p className="sp-setup-hint perm-reopen">{t('If macOS offers Quit & Reopen, either button is fine: Bridge AI picks it up either way, and this ticks.')}</p>}
+      {here && restarting.length > 0 && !box && (
         <div className="perm-restart" role="status">
           <Icon name="refresh" size={14} />
           <span>{restarting.length === 1 ? t('{what} is on. Bridge AI starts using it after a restart; your agents carry on.', { what: t(KINDS[restarting[0]].label) }) : t('{what} are on. Bridge AI starts using them after a restart; your agents carry on.', { what: restarting.map((k) => t(KINDS[k].label)).join(', ') })}</span>

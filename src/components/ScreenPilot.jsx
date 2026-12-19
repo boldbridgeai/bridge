@@ -33,7 +33,7 @@ import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { useRecheck } from '../permissions.js'
-import { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import { setupItems, useHandover, restartForScreen } from './ComputerUseSetup.jsx'
 import PermissionsPanel from './PermissionsPanel.jsx'
 import { HandoverStates } from './ScreenHandover.jsx'
 import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
@@ -378,7 +378,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (!models) return 'loading'
     if (need?.never) return { id: need.code, why: need.why }
     const first = items.find((x) => !x.done)
-    if (first) return { id: first.id, off: first.off || null }
+    if (first) return { id: first.id, off: first.off || (first.restart ? 'restart' : null) }
     if (!mine.length) return { id: 'model' }
     if (need) return { id: need.code, why: need.why, fix: need.fix || null }
     if (here && !handover.known) return 'loading'
@@ -465,8 +465,10 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const waitLine = keyWait && !active ? (
     <div className="sp-key-wait" data-wait={keyWait.id}>
       <p className="sp-need" role="note">
-        <Icon name="info" size={13} /> <span>{WAIT_WORDS[keyWait.id]?.() || keyWait.why || t('Computer Use can\'t start here yet.')}</span>
-        {(keyWait.id === 'screen' || keyWait.id === 'access') && keyWait.off !== 'down' && here && <button type="button" className="btn small primary" onClick={() => allowPane(keyWait.id)}>{t('Open System Settings')}</button>}
+        <Icon name="info" size={13} /> <span>{keyWait.off === 'restart' ? t('Turned on. Restart Bridge AI to finish.') : WAIT_WORDS[keyWait.id]?.() || keyWait.why || t('Computer Use can\'t start here yet.')}</span>
+        {/* (Screen Recording on, the running app not recording with it yet: Restart Bridge AI to finish.) */}
+        {keyWait.id === 'screen' && keyWait.off === 'restart' && here && window.bridgeApp?.restart && <button type="button" className="btn small primary" onClick={() => restartForScreen({ box: true })}>{t('Restart Bridge AI')}</button>}
+        {(keyWait.id === 'screen' || keyWait.id === 'access') && keyWait.off !== 'down' && keyWait.off !== 'restart' && here && <button type="button" className="btn small primary" onClick={() => allowPane(keyWait.id)}>{t('Open System Settings')}</button>}
         {keyWait.id === 'model' && here && <button type="button" className="btn small primary" onClick={addModel}>{t('Add One')}</button>}
         {keyWait.fix && !phone && <button type="button" className="btn small primary" onClick={fix}>{keyWait.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}
       </p>
