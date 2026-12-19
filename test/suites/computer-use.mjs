@@ -298,7 +298,9 @@ try {
     await act.click()
     ok(await opened(p), 'it opens the box')
     const before = await until(async () => { const l = await listOf(p); return l.length > 0 && l }, 10000, 150) || []
-    ok(before.map((x) => x.id).join() === 'model' && !before[0].done && /^2 of 3 ready for Computer Use$/.test(await p.locator('.sp-setup-count').innerText().catch(() => '')), 'the list again, only the model left (the box lists only what\'s missing), 2 of 3 ready', before)
+    // (On a Mac, Screen Recording and Accessibility ticked by now: 2 of 3. Elsewhere the model is all of it: 0 of 1.)
+    const countNow = `${MISSING.length - 1} of ${MISSING.length} ready for Computer Use`
+    ok(before.map((x) => x.id).join() === 'model' && !before[0].done && (await p.locator('.sp-setup-count').innerText().catch(() => '')).trim() === countNow, `the list again, only the model left (the box lists only what's missing), ${countNow.replace(' for Computer Use', '')}`, { before, count: await p.locator('.sp-setup-count').innerText().catch(() => '') })
     await shot(p, `${tag}computer-use-setup-model-left`)
     // One of yours that can see, added (elsewhere: the stand-in's GPT-5): ticked, then Ready.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
@@ -366,6 +368,31 @@ try {
   })
 
   // ---------- the ready box, dark; the folded sidebar; Settings › Remote Access ----------
+  // ---------- a computer that isn't a Mac: no Screen Recording or Accessibility rows ----------
+  // (Its setup stood in for here, as Linux's and Windows' server says it: the model is all of the list.)
+  // Once something can see the screen, the list goes, Ready is said, and it's kept, as on a Mac.
+  await part('not a Mac: only something to see the screen with, then Ready', async () => {
+    // (No service worker, so the stand-in below answers what the page asks: WebKit's would answer first.)
+    const { ctx, p, errors } = await desk('light', { before: (c) => noServiceWorker(c) })
+    let blind = true
+    await p.route('**/api/screen-pilot/models*', async (r) => {
+      const j = await (await r.fetch()).json()
+      if (j.setup) for (const k of ['screen', 'access', 'restart', 'pipe']) delete j.setup[k]
+      if (blind) { j.models = j.models.filter((m) => m.id === 'demo'); if (j.choice) j.choice = { ...j.choice, auto: null, signIn: { kind: 'claude', label: 'Claude Code' } } }
+      return r.fulfill({ json: j })
+    })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+    await opened(p)
+    const only = await until(async () => { const l = await listOf(p); return l.length > 0 && l }, 10000, 150) || []
+    ok(only.map((x) => x.id).join() === 'model' && (await p.locator('.sp-setup-count').innerText().catch(() => '')).trim() === '0 of 1 ready for Computer Use', 'nothing to see the screen with: the model row alone, 0 of 1 ready', { only, count: await p.locator('.sp-setup-count').innerText().catch(() => '') })
+    blind = false
+    ok(!!(await until(async () => !(await p.locator('.sp-setup').count()) && /Ready\. Say what you want done\./.test(await p.locator('.sp-ready').innerText().catch(() => '')), 15000, 200)), 'something that can see, added: the list gone, and Ready')
+    ok(await p.evaluate(() => localStorage.getItem('cc-computer-use-ready')) === '1', 'and kept on this device, as on a Mac')
+    await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+
   await part('the ready box, and the other ways in', async () => {
     const { ctx, p, errors } = await desk('dark')
     await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
