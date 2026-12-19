@@ -244,6 +244,8 @@ try {
       ok(/Turned on at Studio itself, in Settings › Devices & Access › Remote Access › Remote Screen and Preview\./.test(remote?.text) && !remote?.button, `${mode}: what's done at the computer is said so, with no button that can't work here`, remote)
       ok(/Control from your devices/.test(control?.text) && /Remote Access Password/.test(control?.text) && /Turned on at Studio itself, in .*Let my other devices control this computer, once it has a Remote Access Password\./.test(control?.text) && !control?.button, `${mode}: and control from your devices, with its password, at Studio`, control)
       if (IS_MAC) ok(list.filter((x) => x.id === 'screen' || x.id === 'access').every((x) => /Turned on at Studio itself: Bridge AI, in System Settings › Privacy & Security › /.test(x.text) && !x.button), `${mode}: Bridge AI's Screen Recording and Accessibility too, at Studio`, list)
+      const seeWith = list.find((x) => x.id === 'model')
+      ok(/Sign in to Claude Code/.test(seeWith?.text) && /Done at Studio itself\./.test(seeWith?.text) && !seeWith?.button, `${mode}: and something to see the screen with: done at Studio, with no button that can't work here`, seeWith)
       const pf = await phoneFaults(f, '.sp-panel')
       ok(!Object.keys(pf).length, `${mode}: the box fits the phone (nothing past its edge, cut off or covered)`, pf)
       await shot(v.p, `${tag}computer-use-phone-setup-${mode}`)

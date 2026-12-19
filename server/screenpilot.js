@@ -635,7 +635,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     // (Automatic: an API model of yours that can see pictures, else an agent of yours signed in. The
     // key's task with the demo picked means Automatic too: never the demo.)
     if (model === 'auto' || (viaKey && model === 'demo')) model = autoOf(all)?.id || 'none'
-    if (model === 'none') throw err(400, `None of your models can see pictures, and no agent of yours is signed in, so Computer Use has nothing to see your screen with. Sign in to ${(await choice(all)).signIn?.label || 'Claude Code'}, or add a model from Anthropic, OpenAI or Google in Settings › Model Providers.`, 'model')
+    if (model === 'none') throw err(400, `None of your models can see pictures, and no agent of yours is signed in, so Computer Use has nothing to see your screen with. Sign in to ${(await choice(all)).signIn?.label || 'Claude Code'}, or add a model from Anthropic, OpenAI or Google in Settings › Agents & Models › Model Providers.`, 'model')
     // (Only a model that can see pictures, from the list the box shows, sending the screen only where
     // its provider is or the person allowed; and not while App Limits taken away outside Bridge AI
     // haven't been set again.)
