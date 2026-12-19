@@ -1007,7 +1007,19 @@ function App() {
   }, [])
   // Back from a restart to apply a permission: Settings where it was asked for, to see it's on (the
   // agent you had open comes back by itself).
-  useEffect(() => { const r = takeReturn(); if (r?.section) setSettings(r.section) }, [])
+  // (Back after a restart asked for: where it was asked, Settings' section or Computer Use's box, which
+  // opens again by itself once it can be heard.)
+  useEffect(() => {
+    const r = takeReturn()
+    if (r?.section) setSettings(r.section)
+    // (With a task said with the key that was waiting: put in the box to start, never started by itself.)
+    if (r?.box === 'computer-use') {
+      window.__bridgePilotTask = typeof r.task === 'string' && r.task.trim() ? r.task.slice(0, 2000) : null
+      const tm = setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot')), 800)
+      return () => clearTimeout(tm)
+    }
+    return undefined
+  }, [])
   // An early-access link (?early=, with or without a code): About & Updates, at the Update Channel.
   useEffect(() => { if (takeEarlyLink()) setSettings('channel') }, [])
   // Restart to apply, asked for in Settings: the top bar's Restart to apply decides it (with what it

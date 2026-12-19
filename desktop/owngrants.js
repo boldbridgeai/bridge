@@ -102,4 +102,16 @@ function ownAccess({ file, verify = null, check = null, spawn = require('node:ch
   })
 }
 
-module.exports = { look, GROUPS, newSeen, ownAccess }
+// What a capture test as Bridge AI's own says (bridgecapture list's answer, parsed: main.js
+// screenUsable): true when it lists a screen; false only for macOS's refusal (not-allowed, or
+// ScreenCaptureKit's "the user declined", -3801), which a restart of Bridge AI is what fixes; null for
+// anything else (another ScreenCaptureKit failure, no answer), which says nothing and never asks for a
+// restart. why: ScreenCaptureKit's own words, for the log (never a window's name).
+function captureVerdict(j) {
+  const why = j && typeof j.why === 'string' ? j.why.replace(/[\r\n]+/g, ' ').slice(0, 160) : ''
+  if (j && Array.isArray(j.screens) && j.screens.length > 0) return { v: true, why: '' }
+  const refused = !!j && (j.error === 'not-allowed' || (j.error === 'failed' && /-3801\b|declined|not authori[sz]ed|\bTCC\b/i.test(why)))
+  return { v: refused ? false : null, why, error: j && typeof j.error === 'string' ? j.error.slice(0, 40) : null }
+}
+
+module.exports = { look, GROUPS, newSeen, ownAccess, captureVerdict }

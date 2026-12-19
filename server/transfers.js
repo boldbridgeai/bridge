@@ -671,6 +671,9 @@ const shownIn = (x) => ({
   id: x.id, kind: 'in', name: x.name, dir: x.dir, count: x.files.length, from: x.from.name || (x.from.kind === 'here' ? null : x.from.kind), fromKind: x.from.kind,
   state: x.state, got: sum(x.files), total: x.total, into: x.where, result: x.state === 'done' ? landed(x) : null, at: x.at, endedAt: x.endedAt || null, here: true,
 })
+// How many copies are going, waiting or queued from here, and coming in now (what a restart of the
+// server would interrupt: /api/system/busy).
+export const goingNow = () => st.jobs.filter((j) => ['going', 'waiting', 'queued'].includes(j.state)).length + st.incoming.filter((x) => x.state === 'coming').length
 export function list() {
   const now = Date.now()
   return {
