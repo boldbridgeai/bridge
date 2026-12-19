@@ -152,7 +152,7 @@ export function keepForChildren(text) {
 // days, Windows' Storage Sense, systemd-tmpfiles), and a server that had run that long then started
 // none of its own processes at all: each stopped as it loaded, on a list it couldn't read (the speech
 // engine said only "stopped (1): Node.js v24"). Each ask: the file touched, so a cleaner leaves it,
-// or, gone (or not the file it was, or no longer yours), made again in a new folder of its own. Its
+// or, gone (or not the file it was, word for word, or no longer yours), made again in a new folder of its own. Its
 // path, or null. (What it says is held to its hash by each process that reads it, whoever made it.)
 export function keeper(text, file = null) {
   let at = file
@@ -162,7 +162,12 @@ export function keeper(text, file = null) {
     try {
       const st = fs.lstatSync(at)
       const dir = fs.lstatSync(path.dirname(at))
-      if (st.isFile() && st.size === size && mine(st) && dir.isDirectory() && mine(dir)) { const now = new Date(); fs.utimesSync(at, now, now); return at }
+      // (Its words too, not just its size: one changed by a byte would be refused by every process after.)
+      if (st.isFile() && st.size === size && mine(st) && dir.isDirectory() && mine(dir) && fs.readFileSync(at, 'utf8') === text) {
+        // (Touched as the file it is, never one a link put there leads to.)
+        try { const now = new Date(); fs.lutimesSync(at, now, now) } catch { /* a cleaner may take it sooner */ }
+        return at
+      }
     } catch { /* gone */ }
     at = keepForChildren(text)
     return at
@@ -185,6 +190,9 @@ if (process.versions.electron && !globalThis[KEY]) {
     if (kept) process.env.BRIDGE_ROOT_LIST = kept
     else delete process.env.BRIDGE_ROOT_LIST
   } else if (process.env.BRIDGE_ROOT_LIST) text = listFrom(process.env.BRIDGE_ROOT_LIST, sha)
+  // Handed the list's hash but no list (it couldn't be kept for it): refused, on every computer, as
+  // in the Mac app, never run with nothing held to the list.
+  else if (sha) throw changed('app-root.list', 'wasn\'t handed over, so nothing of the server\'s is loaded')
   if (text != null) {
     heldTo(ROOT, text, { req: process.env.BRIDGE_CODE_REQ || null })
     const keep = keeper(text, process.env.BRIDGE_ROOT_LIST || null)

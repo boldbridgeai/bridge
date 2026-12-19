@@ -46,7 +46,7 @@ const SOUND_MS = 3000
 // memory while idle and is loading again (warmModels, below): "Loading the model…" until it's in.
 export const LEVELS = 18
 const QUIET = Array(LEVELS).fill(0)
-let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false, fellBack: null }
+let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false, fellBack: null, useService: null }
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
 const set = (p) => { st = { ...st, ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
@@ -373,7 +373,7 @@ export async function press(target, at = Date.now()) {
   const id = ++seq
   pressAt = at
   ending = false
-  set({ phase: 'opening', mode: 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null, fellBack: null })
+  set({ phase: 'opening', mode: 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null, fellBack: null, useService: null })
   words()
   // The models it needs, loaded while you talk rather than after (warmModels).
   warmModels(id, tidyFor(target))
@@ -448,7 +448,7 @@ export function cancel() {
   rec = null
   set({ phase: 'idle', mode: null, level: 0, note: null, setup: null })
 }
-export const dismiss = () => set({ note: null, setup: null, retry: false, result: null, fellBack: null })
+export const dismiss = () => set({ note: null, setup: null, retry: false, result: null, fellBack: null, useService: null })
 
 // Stop listening, turn it into text, put it where it goes.
 export async function finish() {
@@ -471,16 +471,18 @@ export async function finish() {
 }
 // The last recording again: after the computer couldn't turn it into text, or once the speech model
 // it needed is here (the setup panel's onReady).
-export async function retry() {
+// via: the speech service picked for meetings, for this recording only, when nothing on this
+// computer could turn it into text and you clicked Use it for this (the answer's offer).
+export async function retry(via = null) {
   if (!lastAudio || st.phase !== 'idle') return
   const id = ++seq
-  set({ phase: 'working', target: lastAudio.target, note: null, retry: false, setup: null, fellBack: null })
-  await transcribe(id)
+  set({ phase: 'working', target: lastAudio.target, note: null, retry: false, setup: null, fellBack: null, useService: null })
+  await transcribe(id, typeof via === 'string' ? via : null)
 }
-async function transcribe(id) {
+async function transcribe(id, via = null) {
   const { blob, target } = lastAudio
   try {
-    const res = await fetch(apiUrl('/transcribe'), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob })
+    const res = await fetch(apiUrl(`/transcribe${via ? `?via=${encodeURIComponent(via)}` : ''}`), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob })
     const data = await res.json().catch(() => ({}))
     if (seq !== id) return
     // Not set up yet (the speech model to download): the setup panel, in
@@ -491,7 +493,7 @@ async function transcribe(id) {
       set({ phase: 'idle', mode: null, setup: { ...v, ask: data.error, audio: true } })
       return
     }
-    if (!res.ok) throw Object.assign(new Error(data.error || t('Transcription failed')), { said: data.error })
+    if (!res.ok) throw Object.assign(new Error(data.error || t('Transcription failed')), { said: data.error, offer: data.offer || null })
     const w = await words()
     // The style for the app it goes into (A Style for Each App): word for word (exact) adds no
     // capital or full stop, and isn't tidied.
@@ -530,7 +532,8 @@ async function transcribe(id) {
     const v = await api('/voice').catch(() => null)
     if (seq !== id) return
     // What the computer said, as it said it (a speech model to download first, say).
-    set({ phase: 'idle', mode: null, setup: v && !v.ready ? v : null, retry: true, note: e.said || t("Couldn't transcribe: {error}", { error: e.message }) })
+    // (Nothing on this computer could: the speech service picked for meetings is offered, for a click.)
+    set({ phase: 'idle', mode: null, setup: v && !v.ready ? v : null, retry: true, note: e.said || t("Couldn't transcribe: {error}", { error: e.message }), useService: e.offer || null })
   }
 }
 

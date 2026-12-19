@@ -1092,7 +1092,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
-      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={retry}>{t('Try again')}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
           <span className="comp-busy-text" role="status">

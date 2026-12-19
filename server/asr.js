@@ -36,11 +36,13 @@ function spawnWorker(o = {}) {
 }
 
 // Why it stopped, from what it wrote (stderr.js), as { kind, line, message }: kind 'app' (Bridge AI
-// couldn't check its own files for it), 'addon' (sherpa-onnx's library didn't load), 'model' (the
+// couldn't check its own files for it: the list of them), 'changed' (a file of its own isn't as built,
+// so lockdown.js refused it: never said as something this computer can't do), 'addon' (sherpa-onnx's library didn't load), 'model' (the
 // model's files), 'memory', or 'crash' (anything else); message, words to show as they are, never
 // Node's own last line. at: 'start' (it stopped before it was up) or 'working'.
 const KINDS = [
-  ['app', /ERR_BRIDGE_|loads only its own code|app-root\.list/],
+  ['app', /app-root\.list/],
+  ['changed', /ERR_BRIDGE_|loads only its own code/],
   ['addon', /sherpa-onnx|dlopen|Library not loaded|image not found|specified module could not be found|not a valid Win32|wrong ELF class|incompatible architecture|GLIBC_|ERR_DLOPEN|\.node\b/i],
   ['model', /does not exist|No such file|Load model|Protobuf|INVALID_PROTOBUF|NO_SUCHFILE|INVALID_GRAPH|check your config/i],
   ['memory', /bad_alloc|out of memory|ENOMEM|Allocation failed|heap limit/i],
@@ -58,11 +60,20 @@ export function addonWhy(said) {
   // Else what it said, each path as its file's name.
   return t.replace(/(?:[A-Za-z]:)?[\\/][^\s,;:'")]*[\\/]([^\s\\/,;:'")]+)/g, '$1').slice(0, 160) || 'it didn\'t load'
 }
-export const cantRunHere = (said) => `This computer can't run the on-device speech engine (${addonWhy(said)}).`
+// A file of Bridge AI's own refused as it loaded (lockdown.js: changed since it was built, not on its
+// list, not signed as the app is, or from outside it), its path as lockdown.js said it.
+export function changedFiles(said) {
+  const t = String(said || '')
+  const rel = /as it was built: (\S+)/.exec(t)?.[1] || /"([^"]+)" would come from/.exec(t)?.[1] || null
+  return `Bridge AI's own files changed${rel ? ` (${rel})` : ''}, so it won't run them. Install Bridge AI again.`
+}
+const refused = (said) => /ERR_BRIDGE_|loads only its own code/.test(String(said || '')) && !/app-root\.list/.test(String(said || ''))
+export const cantRunHere = (said) => (refused(said) ? changedFiles(said) : `This computer can't run the on-device speech engine (${addonWhy(said)}).`)
 export function stopped(stderr, { code = null, signal = null, at = 'working' } = {}) {
   const { line, frames } = meaning(stderr)
   const kind = (line && KINDS.find(([, re]) => re.test(line))?.[0]) || 'crash'
   const message = kind === 'app' ? 'The speech engine couldn\'t start: Bridge AI couldn\'t check its own files for it. Quit Bridge AI and open it again.'
+    : kind === 'changed' ? changedFiles(line)
     : kind === 'addon' ? cantRunHere(line)
       : kind === 'model' ? 'The speech model\'s files are incomplete or damaged.'
         : kind === 'memory' ? 'The speech engine ran out of memory. Close some apps, or pick a smaller speech model in Settings › Voice & Meetings, and try again.'
@@ -92,7 +103,7 @@ function start() {
     if (me.loading && (m.loadMs != null || m.error || p.msg.type === 'load')) { me.loading = null; if (!m.error) me.ready = me.model; letGo.changed() }
     // Unused for a while from now: the model's memory goes back.
     if (!me.pending.size) idleLater(me)
-    if (m.error) p.reject(Object.assign(new Error(m.code === 'addon' ? cantRunHere(m.error) : m.error), { engine: true, kind: m.code || null, detail: m.error }))
+    if (m.error) p.reject(Object.assign(new Error(m.code === 'addon' ? cantRunHere(m.error) : m.error), { engine: true, kind: m.code === 'addon' && refused(m.error) ? 'changed' : m.code || null, detail: m.error }))
     else p.resolve(m)
   })
   proc.on('error', () => {})

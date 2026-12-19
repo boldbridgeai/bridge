@@ -12,8 +12,11 @@
 //   the log for each stop, the same words for a request a moment later), a model file missing, cut
 //   short or damaged (set aside, and downloaded again by itself), a path with spaces and letters
 //   beyond English. And when the model picked can't run, another way that works writes the
-//   dictation, one line saying so: another speech model here, the Mac's own speech, or the speech
-//   service picked for meetings; only when none can is there an error, in its words.
+//   dictation, one line saying so: another speech model here, or the Mac's own speech; only when
+//   none can is there an error, in its words, with the speech service picked for meetings offered
+//   for a click (never used for dictation by itself). The list kept for processes on the app's Node:
+//   refused when it's not there or not word for word, never followed through a link; a file of the
+//   app's own refused is said as that; a model's download never writes through a link.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -48,6 +51,13 @@ for (const [what, stderr, kind, says] of read) {
   ok(s.kind === kind && says.test(s.message) && !/Node\.js v/.test(s.message), `${what}: said in words (${kind}), never Node's last line`, s)
 }
 ok(asr.stopped('', { signal: 'SIGKILL' }).message === 'The speech engine stopped unexpectedly.', 'a stop that wrote nothing: said as that')
+{
+  const CHANGED = "Bridge AI's own files changed (node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node), so it won't run them. Install Bridge AI again."
+  const s = asr.stopped("node:internal/x:1\n\nError: Bridge AI's server loads only its own code as it was built: node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node has changed since it was built\n    at check (data:text/javascript;base64,AA:1:1) {\n  code: 'ERR_BRIDGE_CHANGED'\n}\n\nNode.js v24.22.3\n", { code: 1, at: 'start' })
+  const said = asr.cantRunHere("sherpa-onnx doesn't load here: Bridge AI's server loads only its own code as it was built: node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node isn't signed as the app is")
+  ok(s.kind === 'changed' && s.message === CHANGED && said === CHANGED, 'a file of Bridge AI\'s own refused as it loads (changed, unsigned): said as Bridge AI\'s files changed, with its path, and to install it again, never as something this computer can\'t do', { s: s.message, said })
+  ok(asr.cantRunHere('Bridge AI\'s server loads only its own code: "bufferutil" would come from /Users/me/.node_modules/bufferutil/index.js') === 'Bridge AI\'s own files changed (bufferutil), so it won\'t run them. Install Bridge AI again.', 'one from outside the app: the same, naming what was asked for')
+}
 
 // ---------- The cause, on Electron's Node stood in for, with lockdown.js ----------
 const LOCKDOWN = path.join(ROOT, 'server', 'lockdown.js')
@@ -85,6 +95,29 @@ else {
   ok(gone.code === 1 && NODE_VERSION.test(last) && /ENOENT.*app-root\.list/.test(gone.err), 'a speech engine started on a list of the app\'s files that\'s gone stops as it starts (1), Node\'s version the last thing it wrote: what people saw', { code: gone.code, last })
   ok(said.kind === 'app' && !/Node\.js/.test(said.message) && /ENOENT.*app-root\.list/.test(said.line), 'what it wrote, read: the error itself, and words to show for it', said)
 
+  // A worker started as by the server, on the app's Node: { code, err, messages } once it ends (or is ended, after its probe's answer).
+  const worker = (env) => new Promise((resolve) => {
+    const p = spawn(process.execPath, [...flags, path.join(ROOT, 'server', 'asr-worker.js')], { cwd: ROOT, env: { ...base, ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    let err = ''
+    const messages = []
+    p.stderr.on('data', (b) => { err += b })
+    p.on('message', (m) => { messages.push(m); if (m?.type === 'probe') p.kill() })
+    p.on('close', (code) => resolve({ code, err, messages }))
+    p.on('spawn', () => { try { p.send({ type: 'probe' }) } catch { /* gone */ } })
+    setTimeout(() => p.kill('SIGKILL'), 20000).unref()
+  })
+  // Handed the list's hash but no list (it couldn't be kept for it): refused, on any computer, not run unchecked.
+  const nolist = await worker({ BRIDGE_ROOT_LIST_SHA256: sha(listText) })
+  ok(nolist.code !== 0 && /app-root\.list wasn't handed over/.test(nolist.err) && !nolist.messages.length && asr.stopped(nolist.err, { code: nolist.code, at: 'start' }).kind === 'app', 'a process handed the list\'s hash but no list stops as it starts, on any computer (not only in the Mac app), saying so', { code: nolist.code, err: nolist.err.slice(0, 300), messages: nolist.messages })
+  // A file of its own changed since the list was made (the stand-in addon): refused as it loads, and said as that.
+  const otherList = listText.replace(/^[0-9a-f]{64}(\t-\ttest\/stand-ins\/sherpa\.cjs)$/m, `${'0'.repeat(64)}$1`)
+  const otherFile = path.join(tmp, 'changed-list', 'app-root.list')
+  fs.mkdirSync(path.dirname(otherFile), { recursive: true })
+  fs.writeFileSync(otherFile, otherList)
+  const changedRun = await worker({ BRIDGE_ROOT_LIST: otherFile, BRIDGE_ROOT_LIST_SHA256: sha(otherList) })
+  const probed = changedRun.messages.find((m) => m.type === 'probe')
+  ok(otherList !== listText && probed && !probed.ok && /test\/stand-ins\/sherpa\.cjs has changed since it was built/.test(probed.error || '') && asr.cantRunHere(probed.error) === 'Bridge AI\'s own files changed (test/stand-ins/sherpa.cjs), so it won\'t run them. Install Bridge AI again.', 'the speech library changed since it was built: refused as it loads, and said as Bridge AI\'s own files changed, with its path', probed)
+
   // The server stood in for (stand-ins/own-node.mjs), started as desktop/main.js starts the app's.
   const host = spawn(process.execPath, [...flags, path.join(TEST, 'stand-ins', 'own-node.mjs')], { cwd: ROOT, env: { ...base, BRIDGE_ROOT_FD: '3', BRIDGE_ROOT_LIST_SHA256: sha(listText), BRIDGE_TEST_MODEL: JSON.stringify(MODEL), BRIDGE_ASR_RETRY_MS: '200' }, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
   host.stdio[3].on('error', () => {})
@@ -115,6 +148,26 @@ else {
     await ask({ do: 'stop' })
     const again = await ask({ do: 'hear' })
     ok(again?.text && !again.error && fs.existsSync(again.list), 'its folder taken too: made again, and the engine starts', again)
+
+    // The same size, other words (a byte changed): not kept as it is, made again.
+    const sameSize = fs.readFileSync(again.list, 'utf8').replace(/^([0-9a-f])/, (c) => (c === 'a' ? 'b' : 'a'))
+    fs.writeFileSync(again.list, sameSize)
+    await ask({ do: 'stop' })
+    const rewritten = await ask({ do: 'hear' })
+    ok(rewritten?.text && !rewritten.error && rewritten.list !== again.list && fs.readFileSync(rewritten.list, 'utf8') === listText, 'a kept list of the same size with other words: made again, and the engine still starts (not refused until the server restarts)', { rewritten, was: again.list })
+    // A link put where it was, to a file that's days old: never touched through it, a new one made.
+    const target = path.join(tmp, 'elsewhere.list')
+    fs.writeFileSync(target, listText)
+    const days = new Date(Date.now() - 5 * 24 * 3600_000)
+    fs.utimesSync(target, days, days)
+    if (!IS_WIN) {
+      fs.rmSync(rewritten.list)
+      fs.symlinkSync(target, rewritten.list)
+      await ask({ do: 'stop' })
+      const linked = await ask({ do: 'hear' })
+      ok(linked?.text && linked.list !== rewritten.list && Math.abs(fs.statSync(target).mtimeMs - days.getTime()) < 2000, 'a link where the kept list was: not followed, not touched; a new one made', { linked, targetAge: Date.now() - fs.statSync(target).mtimeMs })
+      again.list = linked.list
+    } else again.list = rewritten.list
 
     // Left alone for days: touched as each engine starts, so a cleaner leaves it.
     const old = new Date(Date.now() - 4 * 24 * 3600_000)
@@ -179,8 +232,16 @@ fs.rmSync(BREAK, { force: true })
 const enc = path.join(odd, 'models', 'parakeet-v3', 'encoder.int8.onnx')
 try {
   await kit.api('/setup', { name: 'Tester' })
+  // A link planted where the encoder's part file goes, to a file elsewhere: the download never writes through it.
+  const victim = path.join(path.dirname(odd), 'victim.txt')
+  if (!IS_WIN) {
+    fs.writeFileSync(victim, 'mine')
+    fs.mkdirSync(path.join(odd, 'models', 'parakeet-v3'), { recursive: true })
+    fs.symlinkSync(victim, `${enc}.part`)
+  }
   await kit.api('/voice/setup', {})
   ok(!!(await until(async () => (await kit.api('/voice')).ready, 15000)), 'Parakeet downloads into a data folder whose path has spaces and letters beyond English')
+  if (!IS_WIN) ok(fs.readFileSync(victim, 'utf8') === 'mine' && fs.lstatSync(enc).isFile() && served.sha(fs.readFileSync(enc)) === served.sha(served.files['encoder.int8.onnx']), 'a link planted where its part file goes: not written through (the file it leads to untouched), and the model whole', fs.readFileSync(victim, 'utf8').slice(0, 20))
   let r = await post(kit)
   ok(r.status === 200 && r.text === 'Open the work tree in Claud Code.' && fs.existsSync(enc), 'and a dictation is turned into text there', r)
 
@@ -307,8 +368,9 @@ else {
   fs.rmSync(BREAK2, { force: true })
 }
 
-// A speech service picked for meetings (allowed there, its key saved): it writes the dictation when
-// nothing on this computer can, saying so. A stand-in for the service, on this computer.
+// A speech service picked for meetings (allowed there, its key saved): never used for a dictation by
+// itself (it was allowed for meetings); when nothing on this computer can, offered, and sent to only
+// once that's clicked (?via=). A stand-in for the service, on this computer.
 {
   const asked = []
   const svc = http.createServer((req, res) => { asked.push(req.url); req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: 'Heard by the service.' })) }) })
@@ -325,7 +387,12 @@ else {
     await sleep(1300)
     fs.writeFileSync(BREAK3, 'start')
     r = await post(k)
-    ok(r.status === 200 && r.text === 'Heard by the service.' && r.note === 'Parakeet couldn\'t run here, so this used OpenAI.' && asked.some((u) => /\/v1\/audio\/transcriptions$/.test(u)), 'nothing on this computer can: the service you picked for meetings writes it, saying so', { r, asked })
+    ok(r.status === 502 && /^The speech engine couldn't start: TypeError/.test(r.error || '') && r.offer?.id === 'openai' && r.offer.label === 'OpenAI' && !asked.length, 'nothing on this computer can: a dictation never goes to the service picked for meetings by itself; the real cause, and that service offered (Use OpenAI for this)', { r, asked })
+    const via = async (id) => { const x = await fetch(`${k.url}/api/transcribe?via=${id}`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(1) }); return { status: x.status, ...(await x.json().catch(() => ({}))) } }
+    r = await via('openai')
+    ok(r.status === 200 && r.text === 'Heard by the service.' && asked.filter((u) => /\/v1\/audio\/transcriptions$/.test(u)).length === 1, 'clicked: sent to it, this once', { r, asked })
+    r = await via('groq')
+    ok(r.status === 409 && asked.length === 1, 'a service not picked for meetings: refused, nothing sent', { r, asked })
   } catch (e) {
     ok(false, `the service standing in crashed: ${e.stack}`)
     console.log(k.log().slice(-2000))

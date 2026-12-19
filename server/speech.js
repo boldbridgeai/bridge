@@ -341,6 +341,9 @@ async function fetchFile(m, f, d) {
   const dest = path.join(dirOf(m), f.name)
   if (f.bytes ? size(dest) === f.bytes : size(dest) > 0) { d.got += f.bytes || 0; return }
   const tmp = `${dest}.part`
+  // (Written as the file it is, never through a link put where it goes: one there is taken away, a
+  // new part made only where nothing is, and the rest added only to the file itself.)
+  try { if (!fs.lstatSync(tmp).isFile()) fs.rmSync(tmp, { force: true }) } catch { /* none yet */ }
   let at = Math.max(0, size(tmp))
   if (f.bytes && at > f.bytes) { fs.rmSync(tmp, { force: true }); at = 0 }
   // What's there already counts, and goes into the checksum first.
@@ -351,14 +354,21 @@ async function fetchFile(m, f, d) {
     if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`)
     // Asked for the rest but sent the whole file: that file starts again.
     if (at && res.status !== 206) { d.got -= at; at = 0; h = crypto.createHash('sha256') }
-    const out = fs.createWriteStream(tmp, { flags: at ? 'a' : 'w' })
+    if (!at) fs.rmSync(tmp, { force: true })
+    const out = fs.createWriteStream(tmp, { flags: at ? fs.constants.O_WRONLY | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW || 0) : 'wx' })
+    // (Opened first: one refused, as through a link, is said as the download's error.)
+    let failed = null
+    out.on('error', (e) => { failed ||= e })
+    await new Promise((resolve) => { out.once('open', resolve); out.once('error', resolve) })
     try {
       for await (const chunk of res.body) {
+        if (failed) throw failed
         d.got += chunk.length
         h.update(chunk)
-        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r))
+        if (!out.write(chunk)) await new Promise((r) => { out.once('drain', r); out.once('error', r) })
       }
-    } finally { await new Promise((resolve) => out.end(resolve)) }
+      if (failed) throw failed
+    } finally { await new Promise((resolve) => { if (out.destroyed || failed) resolve(); else out.end(resolve) }) }
     if (f.bytes && size(tmp) !== f.bytes) throw new Error('The download was cut short; try again')
   }
   if (f.sha256 && h.digest('hex') !== f.sha256) {
@@ -687,11 +697,13 @@ const serviceReady = (id) => { const s = SERVICES[id]; const e = env(); return !
 // or its files were damaged and are downloading again), another way that works, so what was said still
 // turns into text: another speech model already downloaded that runs here (in the list's order:
 // Parakeet, then the lighter Whisper models, Large last), then the Mac's own speech, then the speech
-// service you picked for meetings, if you did. The first that answers writes it, and fellBack says so
-// ({ from, fromLabel, to, why, files, downloading }, note: a line to show). Nothing works: the picked
-// model's own error, in its words. { r, used } (used: what wrote it, for usage stats).
+// service you picked for meetings, if you did (cloud: false, for a dictation or a voice note: that
+// service was allowed for meetings, not for them, so it's only offered: offer on the error, { id,
+// label }, which the page asks for with a click, voice() via). The first that answers writes it, and
+// fellBack says so ({ from, fromLabel, to, why, files, downloading }, note: a line to show). Nothing
+// works: the picked model's own error, in its words. { r, used } (used: what wrote it, for usage stats).
 const loggedAt = new Map() // what localOrElse said -> when it was last logged
-async function localOrElse(wav, o, mac) {
+async function localOrElse(wav, o, mac, { cloud = true } = {}) {
   const m = o.model || localModel(o.cfg)
   try { return { r: await local(wav, o), used: localEngine(o.cfg) } } catch (e) {
     if (!e?.engine && !(e?.needs === 'model' && partly(m))) throw e
@@ -699,7 +711,8 @@ async function localOrElse(wav, o, mac) {
     for (const x of offered()) if (x.id !== m.id && runnable(x)) tries.push({ label: x.label, used: x.whisper ? 'whisper' : 'parakeet', run: () => local(wav, { ...o, fetch: false, model: x }) })
     if (mac?.available) tries.push({ label: 'the Mac\'s own speech', used: 'apple', run: () => apple(wav, o) })
     const svc = o.cfg?.meetings?.engine
-    if (svc && SERVICES[svc] && serviceReady(svc)) tries.push({ label: SERVICES[svc].label, used: svc, run: () => service(svc, wav, o) })
+    const svcHere = svc && SERVICES[svc] && serviceReady(svc)
+    if (svcHere && cloud) tries.push({ label: SERVICES[svc].label, used: svc, run: () => service(svc, wav, o) })
     for (const t of tries) {
       let r
       try { r = await t.run() } catch (e2) { console.error(`Speech to text: ${t.label} couldn't stand in for ${m.label} either: ${e2.message}`); continue }
@@ -712,6 +725,7 @@ async function localOrElse(wav, o, mac) {
       if (Date.now() - (loggedAt.get(said) || 0) > 10 * 60_000) { loggedAt.set(said, Date.now()); console.error(`Speech to text: ${said}`) }
       return { r: { ...r, fellBack, note }, used: t.used }
     }
+    if (svcHere && !cloud) e.offer = { id: svc, label: SERVICES[svc].label }
     throw e
   }
 }
@@ -726,14 +740,22 @@ const heard = (engine, wav) => counts.transcribed(engine, Math.max(0, (wav?.leng
 // The model picked can't run (it couldn't start or load, or its files were damaged): another that
 // works writes it (localOrElse), and fellBack and note say so (the page shows the line), so you can
 // still dictate while it's put right.
+// via: the speech service picked for meetings, asked for this one recording with a click (the
+// error's offer); never one not picked there.
 export async function voice(wav, o = {}) {
   const lang = o.cfg?.voice?.language || o.cfg?.meetings?.language
+  if (o.via) {
+    if (o.via !== o.cfg?.meetings?.engine || !SERVICES[o.via] || !serviceReady(o.via)) throw Object.assign(fatal('That speech service isn\'t the one picked for meetings, so it isn\'t used for this.'), { status: 409 })
+    const r = await service(o.via, wav, { ...o, language: lang })
+    heard(o.via, wav)
+    return { ...r, text: memory.fix(spoken(r.text)) }
+  }
   const mac = await appleStatus(lang)
   const useMac = (o.cfg?.speech?.model === 'apple' && mac.available) || (!(await localReady(o.cfg)) && mac.available)
   let r
   let used = 'apple'
   if (useMac) r = await apple(wav, { ...o, language: lang })
-  else ({ r, used } = await localOrElse(wav, { ...o, language: lang, fetch: false }, mac))
+  else ({ r, used } = await localOrElse(wav, { ...o, language: lang, fetch: false }, mac, { cloud: false }))
   heard(used, wav)
   return { ...r, text: memory.fix(spoken(r.text)) }
 }

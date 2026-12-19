@@ -140,17 +140,18 @@ export function listenFor(more = []) {
 // Speech to text for a voice note: { text, engine, note? }. Throws with code and status when it can't
 // (needs-model: the page offers the download, also for a model whose files the engine found damaged
 // and set aside). more: names Bridge AI knows (dictation.js: your agents, projects and branches),
-// listened for after the ones here. note, fellBack: the model picked couldn't run, so another wrote
+// listened for after the ones here. via: the speech service picked for meetings, for this one, asked
+// with a click (an error's offer: nothing on this computer could). note, fellBack: the model picked couldn't run, so another wrote
 // it (speech.js localOrElse): a line to show, and what it was ({ from, fromLabel, to, why, files, downloading }).
-export async function transcribe(audio, type, { more = [] } = {}) {
+export async function transcribe(audio, type, { more = [], via = null } = {}) {
   if (!audio?.length) throw Object.assign(new Error('No audio received'), { status: 400 })
   const s = await status()
   if (!s.ready) throw notYet(s)
   const pcm = readWav(audio)
   const wav = pcm ? wavOf(pcm) : await viaFfmpeg(audio, type)
   const { prompt, words } = listenFor(more)
-  const r = await speech.voice(wav, { cfg, prompt, words }).catch(async (e) => {
-    if (e?.needs === 'model') throw Object.assign(new Error(e.message), { code: 'needs-model', status: 409, model: (await status()).model })
+  const r = await speech.voice(wav, { cfg, prompt, words, via }).catch(async (e) => {
+    if (e?.needs === 'model') throw Object.assign(new Error(e.message), { code: 'needs-model', status: 409, model: (await status()).model, ...(e.offer ? { offer: e.offer } : {}) })
     throw e
   })
   return { text: r.text, engine: r.engine, ...(r.note ? { note: r.note, fellBack: r.fellBack } : {}) }

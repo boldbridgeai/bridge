@@ -150,7 +150,8 @@ function Note({ s }) {
       {s.setup ? (s.setup.mic ? <MicFix stale={s.setup.stale} onClose={dismiss} /> : <VoiceSetup initial={s.setup} onReady={retry} onClose={dismiss} />) : (
         <div className="dict-row">
           <span className="dict-hint">{s.note}</span>
-          {s.retry && <button className="btn small" onClick={retry}>{t('Try again')}</button>}
+          {s.retry && <button className="btn small" onClick={() => retry()}>{t('Try again')}</button>}
+          {s.useService && <button className="btn small" onClick={() => retry(s.useService.id)}>{t('Use {service} for this', { service: s.useService.label })}</button>}
           <FellBack fb={s.fellBack} />
           <button className="dp-x" onClick={dismiss} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
         </div>
