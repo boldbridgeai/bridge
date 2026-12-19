@@ -10,12 +10,15 @@
 //   Each way it can fail, said in words with what to do, never Node's last line: a library that
 //   doesn't load, a process that stops as it starts (not started again at once: no loop, one line in
 //   the log for each stop, the same words for a request a moment later), a model file missing, cut
-//   short or damaged (set aside, and Download again puts it right), a path with spaces and letters
-//   beyond English. And where the Mac's own speech is here, it writes the dictation instead, saying why.
+//   short or damaged (set aside, and downloaded again by itself), a path with spaces and letters
+//   beyond English. And when the model picked can't run, another way that works writes the
+//   dictation, one line saying so: another speech model here, the Mac's own speech, or the speech
+//   service picked for meetings; only when none can is there an error, in its words.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import http from 'node:http'
 import Module from 'node:module'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
@@ -233,13 +236,39 @@ try {
   fs.writeSync(fd, Buffer.from('DAMAGED'), 0, 7, 0)
   fs.closeSync(fd)
   await letGo()
+  served.asked.length = 0
   r = await post(kit)
-  v = await kit.api('/voice')
-  ok(r.status === 409 && r.code === 'needs-model' && /^Parakeet's files are incomplete or damaged, so they were set aside\. Download it again to fix it\.$/.test(r.error || '') && NO_NODE(r), 'a model file damaged at its full size: the engine can\'t load it; it\'s found by its checksum, set aside, and said so', r)
-  ok(!fs.existsSync(enc) && fs.existsSync(path.join(odd, 'models', 'parakeet-v3', 'decoder.int8.onnx')) && v.model.partly && v.needs === 'model', 'only the damaged file is gone, and the mic offers Download again', { partly: v.model.partly, needs: v.needs })
+  ok(r.status === 409 && r.code === 'needs-model' && /^Parakeet's files are incomplete or damaged, so they were set aside and are downloading again\. Download it again to fix it\.$/.test(r.error || '') && NO_NODE(r), 'a model file damaged at its full size, and no other model here: the engine can\'t load it; it\'s found by its checksum, set aside, said so, and downloading again by itself', r)
   ok(/Parakeet couldn't be loaded \(Load model from .* failed:Protobuf parsing failed\.\); encoder\.int8\.onnx wasn't as downloaded/.test(serverLog(kit)), 'the server\'s log says what was wrong and what was set aside')
+  ok(!!(await until(async () => (await kit.api('/voice')).ready, 15000)) && served.asked.map((a) => a.name).join() === 'encoder.int8.onnx' && served.sha(fs.readFileSync(enc)) === served.sha(served.files['encoder.int8.onnx']), 'put right in the background: only the damaged file downloaded again, matching its checksum', served.asked.map((a) => a.name))
+  await letGo()
+  ok((await post(kit)).status === 200, 'and it hears again')
+
+  // Another speech model here (Whisper base): when Parakeet can't load, it writes the dictation,
+  // and one line says so, with Download again and Fix (the page's); Parakeet is put right meanwhile.
+  await kit.api('/settings', { speech: { model: 'whisper-base' } }, 'PATCH')
   await kit.api('/voice/setup', {})
-  ok(!!(await until(async () => (await kit.api('/voice')).ready, 15000)) && (await post(kit)).status === 200, 'Download again: it hears again')
+  await until(async () => (await kit.api('/voice')).ready, 15000)
+  await kit.api('/settings', { speech: { model: 'parakeet-v3' } }, 'PATCH')
+  await post(kit)
+  await letGo()
+  const fd2 = fs.openSync(enc, 'r+')
+  fs.writeSync(fd2, Buffer.from('DAMAGED'), 0, 7, 0)
+  fs.closeSync(fd2)
+  r = await post(kit)
+  ok(r.status === 200 && r.engine === 'Whisper base' && r.text && r.note === 'Parakeet couldn\'t load here, so this used Whisper base. Parakeet is downloading again.' && r.fellBack?.from === 'parakeet-v3' && r.fellBack.files && NO_NODE(r), 'Parakeet damaged with Whisper base here: Whisper base writes the dictation, and one line says so', r)
+  ok(!!(await until(async () => (await kit.api('/voice')).model.have, 15000)), 'Parakeet put right in the background')
+  await letGo()
+  r = await post(kit)
+  ok(r.status === 200 && r.engine === 'Parakeet' && !r.note, 'and the next dictation is Parakeet\'s again, with nothing to say', r)
+
+  // The engine itself not starting, with Whisper base here too: it runs on the same engine, so it
+  // can't stand in; with nothing else here, the error, in its words.
+  await letGo()
+  fs.writeFileSync(BREAK, 'start')
+  r = await post(kit)
+  ok(r.status === 502 && /^The speech engine couldn't start: TypeError/.test(r.error || '') && NO_NODE(r) && /Whisper base couldn't stand in for Parakeet either/.test(serverLog(kit)), 'the engine not starting and nothing else here: the error, in its words (Whisper base tried, on the same engine)', r)
+  fs.rmSync(BREAK, { force: true })
   ok(!/hotword|Node\.js v\d+\.\d+\.\d+\s*$/m.test(serverLog(kit).split('\n').filter((l) => /^Speech to text/.test(l)).join('\n')), 'nothing in the log\'s lines about it is Node\'s last line or a name it listens for')
 } catch (e) {
   ok(false, `the speech engine in the server crashed: ${e.stack}`)
@@ -269,13 +298,38 @@ else {
     await sleep(1300)
     fs.writeFileSync(BREAK2, 'start')
     r = await post(mac)
-    ok(r.status === 200 && r.text === 'Heard by the Mac.' && /^The Mac's own speech wrote this\. The speech engine couldn't start: TypeError/.test(r.note || ''), 'the engine stops as it starts: the Mac\'s own speech writes it instead, and the answer says so and why (the page shows it)', r)
-    ok(/Speech to text: the Mac's own speech wrote this one instead/.test(mac.log()), 'and the log says so')
+    ok(r.status === 200 && r.text === 'Heard by the Mac.' && r.note === 'Parakeet couldn\'t run here, so this used the Mac\'s own speech.' && r.fellBack?.to === 'the Mac\'s own speech' && /couldn't start: TypeError/.test(r.fellBack.why) && !r.fellBack.files, 'the engine stops as it starts: the Mac\'s own speech writes it instead, and one line says so (why kept for Fix)', r)
+    ok(/Speech to text: Parakeet couldn't run here, so this used the Mac's own speech\. \(The speech engine couldn't start: TypeError/.test(mac.log()), 'and the log says so, and why')
   } catch (e) {
     ok(false, `the Mac's own speech standing in crashed: ${e.stack}`)
     console.log(mac.log().slice(-2000))
   } finally { mac.stop() }
   fs.rmSync(BREAK2, { force: true })
+}
+
+// A speech service picked for meetings (allowed there, its key saved): it writes the dictation when
+// nothing on this computer can, saying so. A stand-in for the service, on this computer.
+{
+  const asked = []
+  const svc = http.createServer((req, res) => { asked.push(req.url); req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: 'Heard by the service.' })) }) })
+  await new Promise((r) => svc.listen(0, '127.0.0.1', r))
+  const BREAK3 = path.join(OUT, 'kits', 'speech-start-svc-break.txt')
+  fs.rmSync(BREAK3, { force: true })
+  const k = await startKit('speech-start-svc', { env: served.env({ BRIDGE_SHERPA_BREAK: BREAK3, BRIDGE_ASR_IDLE_MS: '800', OPENAI_API_KEY: 'sk-stand-in', OPENAI_BASE_URL: `http://127.0.0.1:${svc.address().port}/v1` }), config: { meetings: { engine: 'openai' } } })
+  try {
+    await k.api('/setup', { name: 'Tester' })
+    await k.api('/voice/setup', {})
+    await until(async () => (await k.api('/voice')).ready, 15000)
+    let r = await post(k)
+    ok(r.status === 200 && r.engine === 'Parakeet' && !asked.length, 'with a service picked for meetings, a dictation is still Parakeet\'s, on this computer', { r, asked })
+    await sleep(1300)
+    fs.writeFileSync(BREAK3, 'start')
+    r = await post(k)
+    ok(r.status === 200 && r.text === 'Heard by the service.' && r.note === 'Parakeet couldn\'t run here, so this used OpenAI.' && asked.some((u) => /\/v1\/audio\/transcriptions$/.test(u)), 'nothing on this computer can: the service you picked for meetings writes it, saying so', { r, asked })
+  } catch (e) {
+    ok(false, `the service standing in crashed: ${e.stack}`)
+    console.log(k.log().slice(-2000))
+  } finally { k.stop(); svc.close(); fs.rmSync(BREAK3, { force: true }) }
 }
 
 fs.rmSync(BREAK, { force: true })

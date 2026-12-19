@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
-import { VoiceSetup, MicFix } from '../components/Composer.jsx'
+import { VoiceSetup, MicFix, FellBack } from '../components/Composer.jsx'
 import { parseKey, keyLabel, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
 import { useDictation, getState, configure, setOnScreen, press, release, finish, cancel, dismiss, retry, targetFromFocus, isPaused, box, keysPlatform, dictationKey, listeningHint, answerOffer, eventTime, take, lentTarget, lookAt, lendTo } from './controller.js'
 import { embedded } from '../api.js'
@@ -91,7 +91,8 @@ export default function Dictation({ conf, onScreen, looking = null }) {
     return () => window.removeEventListener('bridge-dictated', heard)
   }, [])
   // A line said for a moment, then gone.
-  useEffect(() => { if (!s.note || s.setup || s.retry) return; const id = setTimeout(dismiss, 6000); return () => clearTimeout(id) }, [s.note, s.setup, s.retry])
+  // (A line with something to do, another model having written it, stays until it's closed.)
+  useEffect(() => { if (!s.note || s.setup || s.retry || s.fellBack) return; const id = setTimeout(dismiss, 6000); return () => clearTimeout(id) }, [s.note, s.setup, s.retry, s.fellBack])
   // Typed into a terminal or another box: said for a moment in the pill, then it's gone. Worked out
   // as the words arrive (not a moment after), so the pill goes straight from Transcribing… to this.
   const last = useRef(null)
@@ -150,6 +151,7 @@ function Note({ s }) {
         <div className="dict-row">
           <span className="dict-hint">{s.note}</span>
           {s.retry && <button className="btn small" onClick={retry}>{t('Try again')}</button>}
+          <FellBack fb={s.fellBack} />
           <button className="dp-x" onClick={dismiss} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
         </div>
       )}

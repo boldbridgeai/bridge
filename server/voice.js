@@ -140,7 +140,8 @@ export function listenFor(more = []) {
 // Speech to text for a voice note: { text, engine, note? }. Throws with code and status when it can't
 // (needs-model: the page offers the download, also for a model whose files the engine found damaged
 // and set aside). more: names Bridge AI knows (dictation.js: your agents, projects and branches),
-// listened for after the ones here. note: the Mac's own speech wrote it instead, and why.
+// listened for after the ones here. note, fellBack: the model picked couldn't run, so another wrote
+// it (speech.js localOrElse): a line to show, and what it was ({ from, fromLabel, to, why, files, downloading }).
 export async function transcribe(audio, type, { more = [] } = {}) {
   if (!audio?.length) throw Object.assign(new Error('No audio received'), { status: 400 })
   const s = await status()
@@ -152,5 +153,5 @@ export async function transcribe(audio, type, { more = [] } = {}) {
     if (e?.needs === 'model') throw Object.assign(new Error(e.message), { code: 'needs-model', status: 409, model: (await status()).model })
     throw e
   })
-  return { text: r.text, engine: r.engine, ...(r.note ? { note: r.note } : {}) }
+  return { text: r.text, engine: r.engine, ...(r.note ? { note: r.note, fellBack: r.fellBack } : {}) }
 }

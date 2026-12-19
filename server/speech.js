@@ -206,8 +206,10 @@ async function engineFailed(e, m) {
       for (const name of bad) await fs.promises.rm(path.join(dirOf(m), name), { force: true }).catch(() => {})
       setAside.add(m.id)
       if (fitted) fitted.at = 0
+      // Put right in the background: only what was set aside comes again (the rest is kept).
+      try { fetchModel(m.id) } catch { /* said when it's asked for */ }
       console.error(`Speech to text: ${m.label} couldn't be loaded (${e.detail || e.message}); ${bad.join(', ')} ${bad.length === 1 ? 'wasn\'t' : 'weren\'t'} as downloaded, so ${bad.length === 1 ? 'it was' : 'they were'} set aside for downloading again`)
-      return Object.assign(fatal(`${m.label}'s files are incomplete or damaged, so they were set aside. Download it again to fix it.`), { engine: true, kind: 'model', needs: 'model', model: m.id })
+      return Object.assign(fatal(`${m.label}'s files are incomplete or damaged, so they were set aside${downloading(m.id) && !downloading(m.id).error ? ' and are downloading again' : ''}. Download it again to fix it.`), { engine: true, kind: 'model', needs: 'model', model: m.id })
     }
     if (e.kind === 'model') return Object.assign(fatal(`${m.label}'s files are incomplete. Download it again to fix it.`), { engine: true, kind: 'model', needs: 'model', model: m.id })
     if (e.kind === 'load') {
@@ -670,9 +672,48 @@ export async function transcribe(wav, o = {}) {
   // A speech model picked but not on this computer yet: the Mac's own speech stands in when it has
   // your language, so a recording still turns into text instead of waiting on a download.
   if (id === 'local' && !(await localReady(o.cfg)) && mac.available) id = 'apple'
-  const out = await (id === 'local' ? local(wav, o) : id === 'apple' ? apple(wav, o) : service(id, wav, o))
-  heard(id === 'local' ? localEngine(o.cfg) : id, wav)
+  if (id === 'local') {
+    const { r, used } = await localOrElse(wav, o, mac)
+    heard(used, wav)
+    return r
+  }
+  const out = await (id === 'apple' ? apple(wav, o) : service(id, wav, o))
+  heard(id, wav)
   return out
+}
+// The speech service you picked for meetings, with its key or address saved (allowed there already).
+const serviceReady = (id) => { const s = SERVICES[id]; const e = env(); return !!s && (s.custom ? !!e.SPEECH_BASE_URL : !!(e[s.key] || (id === 'gemini' && (e.GOOGLE_API_KEY || e.GOOGLE_GENERATIVE_AI_API_KEY)))) }
+// The speech model picked, on this computer; when it can't run (the engine couldn't start or load it,
+// or its files were damaged and are downloading again), another way that works, so what was said still
+// turns into text: another speech model already downloaded that runs here (in the list's order:
+// Parakeet, then the lighter Whisper models, Large last), then the Mac's own speech, then the speech
+// service you picked for meetings, if you did. The first that answers writes it, and fellBack says so
+// ({ from, fromLabel, to, why, files, downloading }, note: a line to show). Nothing works: the picked
+// model's own error, in its words. { r, used } (used: what wrote it, for usage stats).
+const loggedAt = new Map() // what localOrElse said -> when it was last logged
+async function localOrElse(wav, o, mac) {
+  const m = o.model || localModel(o.cfg)
+  try { return { r: await local(wav, o), used: localEngine(o.cfg) } } catch (e) {
+    if (!e?.engine && !(e?.needs === 'model' && partly(m))) throw e
+    const tries = []
+    for (const x of offered()) if (x.id !== m.id && runnable(x)) tries.push({ label: x.label, used: x.whisper ? 'whisper' : 'parakeet', run: () => local(wav, { ...o, fetch: false, model: x }) })
+    if (mac?.available) tries.push({ label: 'the Mac\'s own speech', used: 'apple', run: () => apple(wav, o) })
+    const svc = o.cfg?.meetings?.engine
+    if (svc && SERVICES[svc] && serviceReady(svc)) tries.push({ label: SERVICES[svc].label, used: svc, run: () => service(svc, wav, o) })
+    for (const t of tries) {
+      let r
+      try { r = await t.run() } catch (e2) { console.error(`Speech to text: ${t.label} couldn't stand in for ${m.label} either: ${e2.message}`); continue }
+      const files = e.kind === 'model' || e.needs === 'model'
+      const dl = downloading(m.id)
+      const fellBack = { from: m.id, fromLabel: m.label, to: t.label, why: e.message, files, downloading: !!(dl && !dl.error) }
+      const note = `${m.label} couldn't ${files || e.kind === 'load' ? 'load' : 'run'} here, so this used ${t.label}.${fellBack.downloading ? ` ${m.label} is downloading again.` : ''}`
+      // (Logged once in 10 minutes for the same reason: a meeting asks for every stretch.)
+      const said = `${note} (${e.message})`
+      if (Date.now() - (loggedAt.get(said) || 0) > 10 * 60_000) { loggedAt.set(said, Date.now()); console.error(`Speech to text: ${said}`) }
+      return { r: { ...r, fellBack, note }, used: t.used }
+    }
+    throw e
+  }
 }
 // Usage stats: minutes of speech turned into text, by engine (parakeet or whisper on this computer,
 // apple, or the service's id); a 16 kHz mono WAV is 32,000 bytes a second.
@@ -682,26 +723,19 @@ const heard = (engine, wav) => counts.transcribed(engine, Math.max(0, (wav?.leng
 // The model picked in Settings › Voice & Meetings (or the Mac's own, picked there); not downloaded yet, the
 // Mac's own speech stands in when it can; else the model says what it needs (needs: 'model').
 // Names in meeting memory come out spelled its way.
-// The speech engine on this computer couldn't do it (it couldn't start, or the model's files were
-// damaged): the Mac's own speech writes this one when it's here, and note says so, and why (the
-// page shows it), so you can still dictate while it's put right.
+// The model picked can't run (it couldn't start or load, or its files were damaged): another that
+// works writes it (localOrElse), and fellBack and note say so (the page shows the line), so you can
+// still dictate while it's put right.
 export async function voice(wav, o = {}) {
   const lang = o.cfg?.voice?.language || o.cfg?.meetings?.language
   const mac = await appleStatus(lang)
   const useMac = (o.cfg?.speech?.model === 'apple' && mac.available) || (!(await localReady(o.cfg)) && mac.available)
   let r
-  let note = null
+  let used = 'apple'
   if (useMac) r = await apple(wav, { ...o, language: lang })
-  else {
-    try { r = await local(wav, { ...o, language: lang, fetch: false }) } catch (e) {
-      if (!e?.engine || !mac.available) throw e
-      console.error(`Speech to text: the Mac's own speech wrote this one instead: ${e.message}`)
-      r = await apple(wav, { ...o, language: lang })
-      note = `The Mac's own speech wrote this. ${e.message}`
-    }
-  }
-  heard(useMac || note ? 'apple' : localEngine(o.cfg), wav)
-  return { ...r, text: memory.fix(spoken(r.text)), ...(note ? { note } : {}) }
+  else ({ r, used } = await localOrElse(wav, { ...o, language: lang, fetch: false }, mac))
+  heard(used, wav)
+  return { ...r, text: memory.fix(spoken(r.text)) }
 }
 // Loaded ahead of a voice note or a dictation while you talk (POST /api/voice/warm), so the words
 // don't wait for the model after it let go of its memory (letgo.js): resolves once it's in, with
@@ -828,7 +862,9 @@ export async function voiceStatus(cfg) {
   const wantMac = cfg?.speech?.model === 'apple'
   const needs = localNeeds(m)
   const engine = wantMac && mac.available ? 'apple' : 'local'
-  const standIn = engine === 'local' && needs && mac.available ? 'apple' : null
+  // (A model that was here and broke, downloading again: another already here that runs stands in.)
+  const other = needs && partly(m) ? offered().find((x) => x.id !== m.id && runnable(x)) : null
+  const standIn = engine === 'local' && needs && mac.available ? 'apple' : engine === 'local' && other ? other.id : null
   return {
     ready: engine === 'apple' || !needs || !!standIn,
     engine,

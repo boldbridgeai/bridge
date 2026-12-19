@@ -46,7 +46,7 @@ const SOUND_MS = 3000
 // memory while idle and is loading again (warmModels, below): "Loading the model…" until it's in.
 export const LEVELS = 18
 const QUIET = Array(LEVELS).fill(0)
-let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false }
+let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false, fellBack: null }
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
 const set = (p) => { st = { ...st, ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
@@ -373,7 +373,7 @@ export async function press(target, at = Date.now()) {
   const id = ++seq
   pressAt = at
   ending = false
-  set({ phase: 'opening', mode: 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null })
+  set({ phase: 'opening', mode: 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null, fellBack: null })
   words()
   // The models it needs, loaded while you talk rather than after (warmModels).
   warmModels(id, tidyFor(target))
@@ -448,7 +448,7 @@ export function cancel() {
   rec = null
   set({ phase: 'idle', mode: null, level: 0, note: null, setup: null })
 }
-export const dismiss = () => set({ note: null, setup: null, retry: false, result: null })
+export const dismiss = () => set({ note: null, setup: null, retry: false, result: null, fellBack: null })
 
 // Stop listening, turn it into text, put it where it goes.
 export async function finish() {
@@ -474,7 +474,7 @@ export async function finish() {
 export async function retry() {
   if (!lastAudio || st.phase !== 'idle') return
   const id = ++seq
-  set({ phase: 'working', target: lastAudio.target, note: null, retry: false, setup: null })
+  set({ phase: 'working', target: lastAudio.target, note: null, retry: false, setup: null, fellBack: null })
   await transcribe(id)
 }
 async function transcribe(id) {
@@ -519,8 +519,9 @@ async function transcribe(id) {
     if (seq !== id) return
     if (!put) set({ note: t('Nowhere to put it, so here it is: {text}', { text: out }) })
     else {
-      // Written by the Mac's own speech, as the speech engine here couldn't: said, with why.
-      if (data.note) set({ note: data.note })
+      // The model picked couldn't run, so another wrote it: one line saying so, with Fix and Download
+      // again (FellBack, Composer.jsx).
+      if (data.note) set({ note: data.note, fellBack: data.fellBack || null })
       if (target?.kind !== 'hud') offerAnyApp()
     }
   } catch (e) {

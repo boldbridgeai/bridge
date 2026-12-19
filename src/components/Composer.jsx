@@ -6,6 +6,7 @@ import { usePersisted } from './layout.jsx'
 import Lightbox from './Lightbox.jsx'
 import { Menu } from './Rail.jsx'
 import PermissionFix from './PermissionFix.jsx'
+import { openSettings } from './SignIn.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
 import { LiveWords } from '../dictation/Pill.jsx'
@@ -57,6 +58,20 @@ export function carryDraft(from, to) {
 // words, one button to download it with progress, then what you said, kept meanwhile
 // (initial.audio: dictation/controller.js holds it), turned into text by onReady, which sends it
 // again.
+// The speech model picked couldn't run, so another wrote what was said (server/speech.js localOrElse;
+// fb: its fellBack): beside the line saying so, Download again for a model whose files were damaged
+// (unless it's downloading again already), and Fix, where speech to text is set up.
+export function FellBack({ fb }) {
+  const [asked, setAsked] = useState(false)
+  if (!fb) return null
+  return (
+    <>
+      {fb.files && !fb.downloading && <button type="button" className="link-btn" disabled={asked} onClick={() => { setAsked(true); api(`/speech/models/${encodeURIComponent(fb.from)}`, { method: 'POST' }).catch(() => setAsked(false)) }}>{asked ? t('Downloading…') : t('Download again')}</button>}
+      <button type="button" className="link-btn" onClick={() => openSettings('meetings-voice')}>{t('Fix')}</button>
+    </>
+  )
+}
+
 export function VoiceSetup({ initial, onReady, onClose }) {
   const [v, setV] = useState(initial)
   const [started, setStarted] = useState(!!initial.downloading)
@@ -1077,7 +1092,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
-      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={retry}>{t('Try again')}</button>} <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={retry}>{t('Try again')}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
           <span className="comp-busy-text" role="status">
