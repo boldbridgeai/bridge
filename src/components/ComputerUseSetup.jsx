@@ -12,7 +12,10 @@
 //     opens System Settings at that pane; each row says, in one calm line, that agents you run in
 //     Bridge AI can use it too (as commands in Terminal can when Terminal has it). Bridge AI never
 //     turns either off.
-//   model     a model of yours that can see pictures: which of yours can, or Add One (Model Providers)
+//   model     something to see the screen with, shown only while there's nothing: a model of yours that
+//             can see pictures (an API key), or an agent of yours signed in (Claude Code, Codex, ...: Computer
+//             Use runs the task through it, server/cuagent.js). Sign In to the agent (its own sign-in, in a
+//             terminal tab) or Add a Model (Model Providers). Once there's one, it's ready, and no row shows.
 //   From your phone or another computer, also what only that computer can turn on (said as done
 //   there, with no button that can't work here):
 //     remote    Remote Screen and Preview, so your other devices may use its screen at all
@@ -23,12 +26,15 @@ import Icon, { Gi } from './Icon.jsx'
 import { t, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { desktopApp, KINDS, SHARED } from '../permissions.js'
+import SignInButton from './SignIn.jsx'
 
 const PANES = { screen: tx('Screen & System Audio Recording'), access: tx('Accessibility') }
 
-// The rows, in order, from the server's setup and the models that can see pictures (mine). hand: what
-// useHandover says (nothing now: every one is Bridge AI's own, ticked as the server sees it).
-export function setupItems(setup, mine, hand = {}) {
+// The rows, in order, from the server's setup and the models that can see pictures (mine: yours, and
+// your agents signed in). hand: what useHandover says (nothing now: every one is Bridge AI's own,
+// ticked as the server sees it). choice: the server's (/api/screen-pilot/models), for the agent to
+// sign in to when there's nothing.
+export function setupItems(setup, mine, hand = {}, choice = null) {
   if (!setup) return []
   const { wrong = [], lost = [], down = false } = Array.isArray(hand) ? { wrong: hand } : hand || {}
   const list = []
@@ -42,7 +48,8 @@ export function setupItems(setup, mine, hand = {}) {
   }
   if ('screen' in setup) list.push(mac('screen'))
   if ('access' in setup) list.push(mac('access'))
-  list.push({ id: 'model', done: mine.length > 0 })
+  // (Something to see the screen with: once there is, ready, and no row.)
+  if (!mine.length) list.push({ id: 'model', done: false, signIn: choice?.signIn || { kind: 'claude', label: 'Claude Code' } })
   return list
 }
 
@@ -75,7 +82,7 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
     if (r !== 'opened' && r !== 'ok') await app.permission.open(pane)
   })
   const providers = () => { onLeave?.(); window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } })) }
-  const seeing = mine.slice(0, 3).map((m) => m.label).join(', ') + (mine.length > 3 ? ` ${t('and {n} more', { n: mine.length - 3 })}` : '')
+  void mine
   const button = (x, label, onClick) => <button type="button" className={`btn small${x.id === next ? ' primary' : ''}`} disabled={busy === x.id} onClick={onClick}>{label}</button>
   const row = (x) => {
     let label = null
@@ -108,10 +115,12 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
           : <span className="sp-setup-there">{here ? t('Turn on Bridge AI in {place}.', { place: pane }) : t('Turned on at {name} itself: Bridge AI, in {place}.', { name: at, place: pane })}</span>
       }
     } else {
+      // (Shown only while there's nothing to see the screen with: setupItems.)
       look = ['sparkle', 'purple']
-      label = t('A model that can see pictures')
-      why = x.done ? t('Yours that can: {list}.', { list: seeing }) : t('So it can read what\'s on the screen. None of your models can yet: add one from Anthropic, OpenAI or Google, say, in {place}.', { place: where('providers') })
-      if (!x.done && here) act = button(x, t('Add One'), providers)
+      const agent = x.signIn?.label || 'Claude Code'
+      label = t('Something to see your screen with')
+      why = t('Sign in to {agent} and Computer Use runs through it, with nothing more to set up. Or add a model from Anthropic, OpenAI or Google in {place}.', { agent, place: where('providers') })
+      if (here) act = <>{<SignInButton kind={x.signIn?.kind || 'claude'} label={t('Sign in to {name}', { name: agent })} className={`btn small${x.id === next ? ' primary' : ''}`} onCheck={onChanged} />}{button({ id: 'model-add' }, t('Add a Model'), providers)}</>
     }
     const state = x.done ? 'done' : x.id === next ? 'next' : 'later'
     return (

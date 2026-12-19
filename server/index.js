@@ -223,6 +223,7 @@ import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
 import { makeScreenPilot } from './screenpilot.js'
+import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 
@@ -397,11 +398,13 @@ const screenUse = makeScreenUse({
   apps: appLimits.forExecutor,
 })
 // Computer Use (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
-// live mid-task steering, Esc×2 kill-switch, and command-level risk gating.
+// live mid-task steering, Esc×2 kill-switch, and command-level risk gating. Its model: Settings › You's
+// Model for Computer Use (computerUse.model: Automatic unless picked), with your signed-in agents
+// (cuagent.js) when no model of yours can see pictures.
 const screenPilot = makeScreenPilot({
   remote, chatModels, thisName: () => relay.thisName(),
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker, os: machines.OS,
-  apps: appLimits.forExecutor,
+  apps: appLimits.forExecutor, agents: cuAgent, pick: () => cfg.computerUse?.model || 'auto', consent: aiConsent,
 })
 // A person here asked what goes on to another of your computers (machines.js personOf): this app's
 // own window (its proof over the request), never while an agent has this screen with nobody at it
@@ -5987,8 +5990,11 @@ app.get('/api/screen-use/status', wrap((req) => screenUse.status(req, String(req
 app.post('/api/screen-use/ready', wrap((req) => screenUse.ready(req, String(req.body?.pane || ''), req.body?.password, { hand: req.body?.hand, nonce: req.body?.screenNonce })))
 // What an agent's screen tools ask (screenmcp.js): with that pane's own key only (apiauth.js marks
 // the request as that pane's), and done only while it has a grant (screenuse.js act).
+// (Computer Use's run through your own agent, its screen session's pane: Computer Use's own executor
+// for that task, screenpilot.js act.)
 app.post('/api/screen-use/act', wrap((req) => {
   if (!req.screenPane) throw Object.assign(new Error('Only an agent\'s own screen tools ask this, with their own key.'), { status: 403 })
+  if (req.screenPane.startsWith('pilot:')) return screenPilot.act(req.screenPane, req.body || {}, req.screenGrant === true)
   return screenUse.act(req.screenPane, req.body || {}, req.screenGrant === true)
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
@@ -6002,7 +6008,9 @@ app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.p
 app.get('/api/screen-pilot/models', wrap(async (req) => {
   const fresh = req.query.fresh === '1'
   const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
-  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKeyNow() : null } : setup }
+  // (choice: what Automatic takes now, Settings' pick, your agents, and the one to sign in to when none can.)
+  const choice = await screenPilot.choice(models).catch(() => null)
+  return { models, ...(choice ? { choice } : {}), here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKeyNow() : null } : setup }
 }))
 // Computer Use opened in this computer's own window for the first time (src/components/ScreenPilot.jsx):
 // noted, so agents started from now on have the screen tools for @screen. From the app's window here
@@ -7048,7 +7056,8 @@ const screenKept = (req, next) => {
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
 // settings, as their own routes are (/api/mac/*). Turned off by anyone.
 // (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
-const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
+// (And which model Computer Use sends your screen to, computerUse.model.)
+const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here'], ['computerUse', 'model']]
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -7077,7 +7086,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {

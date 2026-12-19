@@ -1069,6 +1069,73 @@ try {
     cap.stop()
   })
 
+  // ---------- Computer Use through your own agent (server/cuagent.js) ----------
+  // No model of yours that can see pictures, the stand-in Claude Code signed in: the box's Automatic,
+  // and the key's task, run through it, its screen tool's calls through Computer Use's own executor
+  // (Safe asks first), its provider noted as allowed the first time only; Stop ends it, its process
+  // gone; signed out, one line with Sign In as its fix.
+  await part('Computer Use through your signed-in Claude Code', async () => {
+    const inp = `${inputs}-cuagent`
+    for (const f of [inp, `${inp}.local`]) fs.rmSync(f, { force: true })
+    fs.writeFileSync(`${inp}.focus`, JSON.stringify({ front: 'com.apple.TextEdit', role: '', subrole: '' }))
+    // (Signed in before the server first looks: as Claude Code leaves its sign-in.)
+    const signIn = (home) => { fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"stand-in":true}') }
+    const k = await startKit('screen-use-cuagent', { window: true, config: { remoteScreen: { on: true } }, env: ({ home }) => { signIn(home); return { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inp } } })
+    kits.push(k)
+    k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+    await k.api('/agents/catalog')
+    await k.api('/setup', { name: 'Tester' })
+    const cw = windowFetch(k.windowSecret)
+    const asK = async (p, body) => { const r = await cw(`${k.url}/api${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, ...(await r.json().catch(() => ({}))) } }
+    const cuLog = () => lines(path.join(k.home, 'claude-cu.log'))
+    const script = (o) => fs.writeFileSync(path.join(k.home, 'claude-cu.json'), JSON.stringify(o))
+    const endOf = (id) => until(async () => { const x = await asK(`/screen-pilot/sessions/${enc(id)}`); return ['done', 'stopped', 'error'].includes(x.state) && x }, 30000, 200)
+    const m0 = await asK('/screen-pilot/models')
+    ok(m0.choice?.auto?.id === 'agent:claude' && m0.models.some((m) => m.id === 'agent:claude' && m.via === 'agent') && m0.choice.auto.allowed === false && !m0.choice.signIn, 'no model that can see pictures: Automatic is your signed-in Claude Code, its provider not allowed yet', m0.choice)
+    // The key's task, in Safe.
+    script({ steps: ['look', 'click 500,500 -- Save\ntype hello', 'done Saved it.'], final: 'Saved it.' })
+    const s1 = await asK('/screen-pilot/start', { prompt: 'Save my draft', mode: 'safe', model: 'auto', via: 'key' })
+    ok(s1.model === 'agent:claude' && s1.via?.kind === 'claude' && s1.via.first === true, 'the key\'s task runs through it, said once (first)', { status: s1.status, model: s1.model, via: s1.via, error: s1.error })
+    const asking = await until(async () => { const x = await asK(`/screen-pilot/sessions/${enc(s1.id)}`); return x.state === 'confirm' && x }, 30000, 200)
+    const pressedNow = lines(inp)
+    ok(asking?.pendingConfirm?.batch?.some((x) => x.description === 'Click Save') && !pressedNow.some((x) => x.t === 'text' || x.t === 'click'), 'Safe asks first: the batch its agent sent waits for Approve, nothing pressed', { batch: asking?.pendingConfirm, pressedNow })
+    // (Approve, from the box: someone at Desk, as it's only taken from them while an agent has the screen.)
+    fs.writeFileSync(`${inp}.local`, String(Date.now()))
+    await sleep(3300)
+    const yes = await asK(`/screen-pilot/sessions/${enc(s1.id)}/confirm`, { approve: true })
+    ok(yes.status === 200, 'Approve, from someone at Desk', yes)
+    const end1 = await endOf(s1.id)
+    const st = cuLog().find((x) => x.at === 'start')
+    const tl = cuLog().find((x) => x.at === 'tools')
+    const calls = cuLog().filter((x) => x.at === 'call')
+    ok(end1?.state === 'done' && end1.summary === 'Saved it.' && JSON.stringify(lines(inp)).includes('hello'), 'approved: its lines ran, and done ended it', { end1: end1 && { state: end1.state, summary: end1.summary, error: end1.error }, input: lines(inp).slice(-4) })
+    ok(st?.image && /The person's task: Save my draft/.test(st.task) && /^You are Bridge AI's Computer Use/.test(st.rules || '') && tl?.tools?.join() === 'computer' && tl.allowed === true && !st.args.some((a) => /Save my draft/.test(a)), 'Claude Code started once for it: the task and screenshot on its input (never its command line), the rules as its system prompt, Bridge AI\'s computer tool its only tool, nothing else allowed', { st, tl })
+    ok(calls.length === 3 && /✓ look/.test(calls[0].text) && /✓ click 500,500 -- Save\n✓ type hello/.test(calls[1].text) && /task is over/.test(calls[2].text), 'each call went through Computer Use\'s executor, and done told it the task is over', calls.map((x) => x.text.slice(0, 100)))
+    const allowedNow = (await k.api('/ai-consent')).allowed || []
+    const m1 = await asK('/screen-pilot/models')
+    ok(allowedNow.some((x) => x.id === 'anthropic') && m1.choice?.auto?.allowed === true, 'its provider noted as allowed (Settings › About & Updates › AI Providers), so the box\'s line shows no more', allowedNow)
+    ok(!fs.existsSync(path.join(k.data, 'computer-use', 'runs')) || !fs.readdirSync(path.join(k.data, 'computer-use', 'runs')).length, 'its run\'s key and files gone once it\'s over')
+    // Stop: the agent ended, its process gone.
+    script({ steps: ['look', { hold: 60000 }, 'click 10,10'] })
+    const s2 = await asK('/screen-pilot/start', { prompt: 'A long one', mode: 'drive', model: 'auto' })
+    ok(s2.model === 'agent:claude' && !s2.via?.first, 'the next time: no line, as it\'s allowed now', s2.via)
+    await until(() => cuLog().filter((x) => x.at === 'call').length >= 4, 20000, 200)
+    const pid = cuLog().filter((x) => x.at === 'start').at(-1)?.pid
+    await asK(`/screen-pilot/sessions/${enc(s2.id)}/stop`, { reason: 'stopped' })
+    const gone = await until(() => { try { process.kill(pid, 0); return false } catch { return true } }, 10000, 100)
+    const end2 = await endOf(s2.id)
+    ok(!!pid && gone && end2?.state === 'stopped' && !lines(inp).some((x) => x.x === 12 || /10,10/.test(JSON.stringify(x))) && end2.canResume, 'Stop: its agent ends (its process gone), nothing more pressed, and it can be resumed', { pid, gone, state: end2?.state })
+    // Signed out, as Claude Code says it: one line, with Sign In.
+    fs.writeFileSync(path.join(k.home, '.claude', 'stand-in-signed-out'), '')
+    script({ steps: ['done Nothing.'] })
+    const s3 = await asK('/screen-pilot/start', { prompt: 'Write Sam a note', mode: 'drive', model: 'auto' })
+    const end3 = await endOf(s3.id)
+    ok(end3?.state === 'error' && /Claude Code isn't signed in on this computer: sign in to it, then try again\./.test(end3.error) && end3.fix === 'signin' && !end3.canResume && /Computer Use: Claude Code couldn't do it \(signin\)/.test(k.log()), 'not signed in: said in one line with Sign In as its fix, and in the log', end3 && { error: end3.error, fix: end3.fix })
+    fs.rmSync(path.join(k.home, '.claude', 'stand-in-signed-out'), { force: true })
+    ok(!/Save my draft|Write Sam a note|hello/.test(k.log()), 'the server\'s log never says the task or what was typed')
+    k.stop()
+  })
+
   // ---------- the message box ----------
   await part('the message box, at a desk', async () => {
     await ended(A.pane)

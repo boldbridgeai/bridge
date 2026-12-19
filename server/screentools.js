@@ -116,6 +116,42 @@ export function flags({ kind, access = null, paneId } = {}) {
   ]
 }
 
+// Computer Use run through your own agent (screenpilot.js, cuagent.js): the same server, its computer
+// tool alone, for one task's run. Its files in that run's own folder (dir, readable by you only), never
+// beside the panes' ones, which prune clears: the key (a random one of the run's own, live from now
+// until pilotDrop, never written anywhere else) and the server as Claude Code and Gemini CLI take it.
+// pane: the run's screen session's (pilot:<id>), which the route answers for (screenpilot.js act).
+// { config, keyFile, server }.
+export function pilotRun(pane, dir) {
+  if (!token() || !reach()) throw new Error('Bridge AI\'s screen tool isn\'t ready yet.')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const key = crypto.randomBytes(32).toString('base64url')
+  const keyFile = path.join(dir, 'screen-key.json')
+  writeFileAtomic(keyFile, `${JSON.stringify({ url: reach(), pane, key, kind: 'pilot' })}\n`, { mode: 0o600 })
+  const s = { type: 'stdio', command: NODE.bin, args: [SCRIPT, keyFile], env: { ...NODE.env } }
+  const config = path.join(dir, 'screen-mcp.json')
+  writeFileAtomic(config, `${JSON.stringify({ mcpServers: { [SERVER]: s } }, null, 2)}\n`, { mode: 0o600 })
+  live.set(pane, key)
+  return { config, keyFile, server: s }
+}
+// ...over: its key is no use from now, and its file goes.
+export function pilotDrop(pane, dir = null) {
+  live.delete(pane)
+  if (dir) { try { fs.rmSync(path.join(dir, 'screen-key.json'), { force: true }) } catch { /* its key is gone from memory all the same */ } }
+}
+// Codex's -c values for a Computer Use run's server (TOML): its computer tool alone, called without
+// Codex asking (Computer Use's own executor asks what's asked: approve, codex-rs AppToolApproval),
+// and how long a call (an Approve can take minutes) and its start may take.
+export const codexServer = (s, { toolSec = 600, startSec = 30 } = {}) => [
+  '-c', `mcp_servers.${SERVER}.command=${toml(s.command)}`,
+  '-c', `mcp_servers.${SERVER}.args=${toml(s.args)}`,
+  ...(Object.keys(s.env || {}).length ? ['-c', `mcp_servers.${SERVER}.env=${toml(s.env)}`] : []),
+  '-c', `mcp_servers.${SERVER}.enabled_tools=${toml(['computer'])}`,
+  '-c', `mcp_servers.${SERVER}.default_tools_approval_mode="approve"`,
+  '-c', `mcp_servers.${SERVER}.tool_timeout_sec=${toolSec}`,
+  '-c', `mcp_servers.${SERVER}.startup_timeout_sec=${startSec}`,
+]
+
 // The panes that are gone: their files go too (index.js, now and then). Their keys would be no use,
 // as there's no pane to give the screen to.
 export async function prune(live) {
