@@ -279,6 +279,14 @@ try {
     if (a.log) {
       const seen = await until(async () => { const t = await p.locator('.chat .msg.user .msg-text').allInnerTexts(); return t.some((x) => x.trim() === `hello ${short(a.kind)}`) && (await p.locator('.chat .msg.assistant').count()) > 0 }, 15000, 200)
       ok(!!seen, `${n}: its Chat shows your message and its reply`, await p.locator('.chat').innerText().catch(() => ''))
+      // Claude Code logs a stopped turn as "[Request interrupted by user]", as if you'd said it: Chat
+      // shows it as a quiet line saying it stopped, and its tile the message before it.
+      if (a.kind === 'claude') {
+        const marks = await p.locator('.chat .msg.user .msg-text').allInnerTexts()
+        const stopped = await until(async () => (await p.locator('.chat .chat-event.ev-stopped').count()) > 0, 5000, 200)
+        const tile = (await kit.api('/previews'))[a.paneId]?.text || ''
+        ok(!!stopped && !marks.some((x) => /Request interrupted/.test(x)) && !/Request interrupted/.test(tile), `${n}: a turn it stopped shows in Chat as a line saying so, not as your message; nor on its tile`, { marks, tile })
+      }
     } else {
       const note = p.locator('.chat-term-note')
       const seen = await until(async () => /Replies show in the terminal/.test(await note.innerText().catch(() => '')) && (await p.locator('.chat .msg.assistant .term-reply').allInnerTexts()).some((x) => x.trim() === `Done: hello ${short(a.kind)}`), 15000, 200)
