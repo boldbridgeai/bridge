@@ -41,6 +41,8 @@
       "contextmenu.js",
       "permissions.js",
       "floatfit.js",
+    "onscreen.js",
+    "splash.js",
       "floatshare.js",
       "senders.js",
       "screenpick.js",

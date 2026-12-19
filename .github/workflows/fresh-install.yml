@@ -3,10 +3,13 @@
 # three more kinds of Linux in containers, and Windows in both PowerShells. For each: the app is
 # where the installer said, it opens, its server answers on 127.0.0.1:7420 and on nothing else,
 # nothing went in its error logs, running the installer again updates it, and on a Mac Gatekeeper
-# lets it open as if it came from a browser. Screenshots and logs are kept with the run.
+# lets it open as if it came from a browser. On Windows the installer people download is also run as
+# they run it, on laptop-sized screens, with every window checked to be whole on the screen.
+# Screenshots and logs are kept with the run.
 #   After every release, weekly (GitHub's machines and the latest release can change under us), and
 #   by hand: Actions › Fresh install › Run workflow, with the installers from any branch, and the
-#   latest release or the build from a Release run (to try it before it's published).
+#   latest release or the build from a Release run (to try it before it's published), or the
+#   Windows app built from the branch it's run on (Windows only).
 name: Fresh install
 
 on:
@@ -30,6 +33,14 @@ on:
       run:
         description: Or the build from this Release run (the number in its address)
         default: ''
+      build:
+        description: Or build the Windows app from the branch this runs on, and install that (Windows only)
+        type: boolean
+        default: false
+      windows:
+        description: Only Windows
+        type: boolean
+        default: false
 
 # actions: read, for a Release run's build.
 permissions:
@@ -46,6 +57,8 @@ env:
   # Empty: the latest release, as people get it.
   BRIDGE_VERSION: ${{ inputs.version || (github.event_name == 'release' && github.event.release.tag_name) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch) || '' }}
   FROM_RUN: ${{ inputs.run || '' }}
+  # The Windows app built in this run (build-win), from the branch it runs on.
+  BUILT: ${{ inputs.build && 'yes' || '' }}
   BASE: http://127.0.0.1:7420
 
 jobs:
@@ -58,11 +71,21 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - id: tag
+      - name: Which release, or which build
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -n "$FROM_RUN" ]; then
+          # One build at a time: this run's (Build) or a Release run's, never both, as the Windows jobs
+          # would install one and check it against the other's version.
+          if [ -n "$BUILT" ] && [ -n "$FROM_RUN" ]; then
+            echo "::error::Build and a Release run ($FROM_RUN) are both set: pick one (Build installs the branch's own build, a run number that run's)"
+            exit 1
+          fi
+          if [ -n "$BUILT" ]; then
+            tag="v$(gh api "repos/$GITHUB_REPOSITORY/contents/desktop/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)"
+            echo "Bridge AI $tag as this run builds it from $GITHUB_REF_NAME ($GITHUB_SHA), with the installers from $INSTALLER"
+          elif [ -n "$FROM_RUN" ]; then
             sha="$(gh run view "$FROM_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)"
             tag="v$(gh api "repos/$GITHUB_REPOSITORY/contents/desktop/package.json?ref=$sha" --jq .content | base64 -d | jq -r .version)"
             echo "Bridge AI $tag as Release run $FROM_RUN built it ($sha), with the installers from $INSTALLER"
@@ -75,6 +98,7 @@ jobs:
   mac:
     name: macOS ${{ matrix.name }}
     needs: release
+    if: ${{ !inputs.build && !inputs.windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -234,6 +258,7 @@ jobs:
   mac-dmg:
     name: macOS .dmg (${{ matrix.arch }})
     needs: release
+    if: ${{ !inputs.build && !inputs.windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -367,6 +392,7 @@ jobs:
   linux:
     name: ${{ matrix.os }}
     needs: release
+    if: ${{ !inputs.build && !inputs.windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -493,6 +519,7 @@ jobs:
   linux-other:
     name: ${{ matrix.name }}
     needs: release
+    if: ${{ !inputs.build && !inputs.windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -635,9 +662,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The Windows app built from the branch this runs on (Run workflow, Build ticked), as release.yml's
+  # Build (win) builds it, for the Windows jobs below to install instead of a release's. Nothing is
+  # published.
+  build-win:
+    name: Build (win)
+    if: inputs.build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm --prefix desktop ci --no-audit --no-fund
+
+      - name: Copy Bridge AI into the app
+        working-directory: desktop
+        run: node stage.js
+
+      - name: Draw the app icon
+        working-directory: desktop
+        timeout-minutes: 5
+        run: for try in 1 2 3; do npx electron render-icons.js && exit 0; echo "Drawing the icon failed (try $try of 3)"; done; exit 1
+
+      - name: Build the app
+        working-directory: desktop
+        run: npx electron-builder --win --publish never
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bridge-ai-win
+          if-no-files-found: error
+          path: desktop/dist/Bridge-AI-*.exe
+          retention-days: 7
+
   windows:
     name: Windows (${{ matrix.name }})
-    needs: release
+    needs: [release, build-win]
+    # (After the build, when this run makes one.)
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build-win.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -656,18 +731,18 @@ jobs:
       OUT: ${{ github.workspace }}\out
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.FROM_RUN
+        if: env.FROM_RUN || env.BUILT
         with:
           name: bridge-ai-win
           path: ${{ runner.temp }}/build
-          run-id: ${{ env.FROM_RUN }}
+          run-id: ${{ env.FROM_RUN || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Install with the README's one line (scripts not allowed, as on a new PC)
         run: |
           New-Item -ItemType Directory -Force $env:OUT | Out-Null
           # A run's build instead of the release's download: the installer's BRIDGE_EXE.
-          if ($env:FROM_RUN) { $env:BRIDGE_EXE = "$env:RUNNER_TEMP\build\Bridge-AI-win-x64.exe"; "BRIDGE_EXE=$env:BRIDGE_EXE" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV }
+          if ($env:FROM_RUN -or $env:BUILT) { $env:BRIDGE_EXE = "$env:RUNNER_TEMP\build\Bridge-AI-win-x64.exe"; "BRIDGE_EXE=$env:BRIDGE_EXE" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV }
           # A new PC doesn't run .ps1 files (Restricted); pasting the line still works.
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Restricted -Command "irm $env:INSTALLER/install.ps1 | iex" *>&1 | Tee-Object -FilePath "$env:OUT\install.log"
 
@@ -682,7 +757,8 @@ jobs:
           if (-not $app) { Write-Host "Not in $env:LOCALAPPDATA\Programs"; exit 1 }
           $v = ([version](Get-Item $app).VersionInfo.ProductVersion).ToString(3)
           Write-Host "Bridge AI $v in $app"
-          if ("v$v" -ne $env:TAG) { Write-Host "Expected $env:TAG"; exit 1 }
+          # (Windows' version of a file has no -rc.3: a pre-release is its version's three numbers.)
+          if ("v$v" -ne ($env:TAG -replace '-.*$', '')) { Write-Host "Expected $env:TAG"; exit 1 }
           "APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Bridge AI.lnk'
           if (-not (Test-Path $menu)) { Get-ChildItem ([Environment]::GetFolderPath('Programs')); Write-Host "No Start menu entry"; exit 1 }
@@ -765,3 +841,236 @@ jobs:
           path: out
           if-no-files-found: ignore
           retention-days: 14
+
+  # The Windows installer as people download it (Bridge-AI-win-x64.exe, from the website and the
+  # release), run as a person runs it: opened, not silently, so its window and the app's first start
+  # are as they'd see them, on a screen the size of a common laptop's, scaled as Windows scales it
+  # there. At each step a picture of the whole desktop, and where each of its windows is against the
+  # screen's work area (the screen less the taskbar), as windows.txt says: every one must be whole on
+  # the screen. Then its setup gone through, the app still open a minute on, its window closed and the
+  # app opened again from the Start menu (it shows its window), and opened again once the screen is
+  # smaller than the one it was last on. Its logs, Windows' own record of any crash and Chromium's
+  # crash reports are kept with the pictures; findings.txt says what was wrong.
+  windows-exe:
+    name: Windows installer (${{ matrix.name }})
+    needs: [release, build-win]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build-win.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 1024×768, then 800×600
+            size: '0 0 100'
+            then: '800 600 100'
+          - name: 1366×768 at 125%, then 1024×768
+            size: '1366 768 125'
+            then: '1024 768 100'
+          - name: 1920×1080, then 1366×768
+            size: '1920 1080 100'
+            then: '1366 768 100'
+          - name: 1920×1080 at 150%, then 1024×768
+            size: '1920 1080 150'
+            then: '1024 768 100'
+          # As for someone whose name has a space and accents in it (their home folder too): the app and its
+          # data folder in folders named so.
+          - name: in folders with spaces and accents
+            size: '1366 768 100'
+            then: '1024 768 100'
+            odd: true
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        # Windows PowerShell, for System.Drawing and UI Automation (scripts/windesk.ps1).
+        shell: powershell
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      OUT: ${{ github.workspace }}\out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/windesk.ps1
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.FROM_RUN || env.BUILT
+        with:
+          name: bridge-ai-win
+          path: ${{ runner.temp }}/build
+          run-id: ${{ env.FROM_RUN || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download the installer, as from the website
+        run: |
+          New-Item -ItemType Directory -Force $env:OUT | Out-Null
+          $dl = Join-Path $env:USERPROFILE 'Downloads'
+          New-Item -ItemType Directory -Force $dl | Out-Null
+          $exe = Join-Path $dl 'Bridge-AI-win-x64.exe'
+          if ($env:FROM_RUN -or $env:BUILT) { Copy-Item "$env:RUNNER_TEMP\build\Bridge-AI-win-x64.exe" $exe }
+          else {
+            $ProgressPreference = 'SilentlyContinue'
+            $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
+            Invoke-WebRequest "$base/Bridge-AI-win-x64.exe" -OutFile $exe -UseBasicParsing
+            $sums = (Invoke-WebRequest "$base/SHA256SUMS.txt" -UseBasicParsing).Content
+            if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
+            $want = $sums -split "`n" | Where-Object { ($_ -split '\s+')[1] -eq 'Bridge-AI-win-x64.exe' } | ForEach-Object { ($_ -split '\s+')[0] } | Select-Object -First 1
+            if ((Get-FileHash -Algorithm SHA256 $exe).Hash -ne $want) { Write-Host "It doesn't match the release's checksum"; exit 1 }
+          }
+          Write-Host "$exe, $((Get-Item $exe).Length) bytes, Bridge AI $env:TAG"
+          # Where it goes, and its data folder: as usual, or in folders with spaces and accents, the
+          # data folder by BRIDGE_HOME for the app the installer opens (through Explorer, which takes
+          # the user's) and the ones the steps open (theirs).
+          $dir = ''; $data = Join-Path $HOME '.bridge-ai'
+          if ('${{ matrix.odd }}' -eq 'true') {
+            # (By their codes: Windows PowerShell reads this script as Windows-1252, where an accent's
+            # UTF-8 bytes are other letters, and an en dash's end in a curly quote, which ends a string.)
+            $dir = Join-Path $HOME ("Pr{0}grams {1}n{2}\Bridge AI" -f [char]0xF6, [char]0xDC, [char]0xEF)
+            $data = Join-Path $HOME ("D{0}t{0} Br{1}dge Jos{2}" -f [char]0xE4, [char]0xEF, [char]0xE9)
+            [Environment]::SetEnvironmentVariable('BRIDGE_HOME', $data, 'User')
+          }
+          # (No BOM: Windows PowerShell's utf8 has one, which GitHub would take as part of the name.)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "EXE=$exe`nSINCE=$((Get-Date).ToString('o'))`nDIR=$dir`nDATA=$data`n$(if ($dir) { "BRIDGE_HOME=$data`n" })", [Text.UTF8Encoding]::new($false))
+
+      - name: The screen of a laptop
+        # (Each step after one that failed too, for what it shows.)
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          $w, $h, $s = '${{ matrix.size }}'.Split(' ') | ForEach-Object { [int]$_ }
+          if (-not (Set-Screen $w $h $s)) { exit 1 }
+          [void](Note-Desk '0-screen')
+
+      - name: Run the installer as a person does (opened, not silently)
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          $t0 = Get-Date
+          # (Into another folder: NSIS's /D=, last and unquoted, spaces and all.)
+          $inst = if ($env:DIR) { Start-Process -FilePath $env:EXE -ArgumentList "/D=$env:DIR" -PassThru } else { Start-Process -FilePath $env:EXE -PassThru }
+          $null = $inst.Handle # (else its exit code is lost)
+          # Its window and then the app's, as they come and go: a picture every other look, for three
+          # minutes at most, until the installer has ended and the app's window is up. And how long
+          # between the installer's window going and the app's first: nothing on the screen for long,
+          # and people take it for a crash.
+          $had = $false; $gone = $null; $first = $null
+          for ($n = 0; ((Get-Date) - $t0).TotalSeconds -lt 180; $n++) {
+            $seen = Note-Desk ('1-install-{0:d2}' -f $n) -NoShot:($n % 2 -or $n -gt 40)
+            $setup = [bool]($seen | Where-Object process -eq 'Bridge-AI-win-x64')
+            if ($setup) { $had = $true } elseif ($had -and -not $gone) { $gone = Get-Date }
+            if (-not $first -and ($seen | Where-Object process -eq 'Bridge AI')) { $first = Get-Date }
+            if ($inst.HasExited -and $first) { break }
+            Start-Sleep -Milliseconds 600
+          }
+          Write-Host "The installer ended with code $($inst.ExitCode), after $([int]((Get-Date) - $t0).TotalSeconds) s"
+          if ($inst.ExitCode -ne 0) { Add-Finding "The installer ended with code $($inst.ExitCode)" }
+          if ($gone -and $first) {
+            $gap = [int]($first - $gone).TotalSeconds
+            Write-Host "Bridge AI's first window showed $gap s after the installer's window went"
+            if ($gap -gt 30) { Add-Finding "Nothing on the screen for $gap s between the installer's window and Bridge AI's" }
+          } elseif (-not $first) { Add-Finding "Bridge AI showed no window within 3 minutes of the installer starting" }
+          $in = if ($env:DIR) { $env:DIR } else { Join-Path $env:LOCALAPPDATA 'Programs' }
+          $app = Get-ChildItem -Path $in -Filter 'Bridge AI.exe' -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $app) { Add-Finding "Not installed in $in" } else { Write-Host "Installed: $app" }
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "OPENED=$((Get-Date).ToString('o'))`n")
+
+      - name: The app opens, whole on the screen
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          $w = Wait-AppWindow 60
+          if (-not $w.Count) { Add-Finding "Bridge AI showed no window after the installer opened it" }
+          Start-Sleep 8 # its page draws
+          [void](Note-Desk '2-opened')
+          Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue | Format-Table Id, StartTime, MainWindowTitle -AutoSize | Out-String | Write-Host
+
+      - name: Its setup, step by step
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          # The setup's own buttons only (inside its dialog, "Set up Bridge AI"), as a person goes through
+          # it: what it suggests on each step, then Start.
+          for ($i = 1; $i -le 6; $i++) {
+            if (-not (Press-Button 'Bridge AI' @('Continue', 'Set up Node.js', 'Start', 'Import * project*') -Within 'Set up Bridge AI' -Tries 8)) { Write-Host 'The setup is done (or has no button to press)'; break }
+            Start-Sleep 5
+            [void](Note-Desk "3-setup-$i")
+          }
+          Start-Sleep 5
+          [void](Note-Desk '3-setup-done')
+
+      - name: Still open a minute on
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          $left = 60 - ((Get-Date) - [datetime]$env:OPENED).TotalSeconds
+          if ($left -gt 0) { Start-Sleep ([int]$left) }
+          if (-not (Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue)) { Add-Finding "Bridge AI wasn't running a minute after it opened" }
+          if (-not (Wait-AppWindow 5).Count) { Add-Finding "Bridge AI had no window on the screen a minute after it opened" }
+          [void](Note-Desk '4-a-minute-on')
+          try { Invoke-RestMethod "$env:BASE/api/health" -TimeoutSec 5 | ConvertTo-Json -Compress | Write-Host } catch { Add-Finding "Its server didn't answer a minute after it opened: $_" }
+
+      - name: Its window closed, then opened again from the Start menu
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          # Closed with its ×, as a person closes it: the app stays in the system tray.
+          foreach ($w in Wait-AppWindow 5) { [WinDesk]::Close($w.handle) }
+          Start-Sleep 4
+          [void](Note-Desk '5-closed')
+          Write-Host "Still running: $(@(Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue).Count) of its processes"
+          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Bridge AI.lnk')
+          if (-not (Wait-AppWindow 30).Count) { Add-Finding "Opened again from the Start menu with its window closed, Bridge AI showed no window" }
+          Start-Sleep 5
+          [void](Note-Desk '5-opened-again')
+
+      - name: Opened again on a smaller screen than it was last on
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          # Quit (as the computer shutting down would end it), the screen made smaller (a laptop taken
+          # off its bigger monitor), and opened from the Start menu.
+          Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          Get-Content "$env:APPDATA\Bridge AI\window.json", "$env:DATA\desktop\window.json" -ErrorAction SilentlyContinue | Write-Host
+          $w, $h, $s = '${{ matrix.then }}'.Split(' ') | ForEach-Object { [int]$_ }
+          if (-not (Set-Screen $w $h $s)) { Write-Host "::notice::This screen can't be made ${w}x${h} at $s%: opened again on the same one" }
+          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Bridge AI.lnk')
+          if (-not (Wait-AppWindow 60).Count) { Add-Finding "Opened on a smaller screen, Bridge AI showed no window" }
+          Start-Sleep 8
+          [void](Note-Desk '6-smaller-screen')
+
+      - name: Windows' record of crashes, and Chromium's
+        if: always()
+        run: |
+          . .\scripts\windesk.ps1
+          $since = [datetime]$env:SINCE
+          $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue | Where-Object { $_.Level -le 3 -or $_.ProviderName -in 'Application Error', 'Application Hang', 'Windows Error Reporting' })
+          $ev | Format-List TimeCreated, ProviderName, Id, LevelDisplayName, Message | Out-File -Encoding utf8 "$env:OUT\events.txt"
+          $crash = @($ev | Where-Object { $_.ProviderName -in 'Application Error', 'Application Hang', 'Windows Error Reporting' -and $_.Message -match 'Bridge AI|Bridge-AI' })
+          foreach ($e in $crash) { Add-Finding "Windows recorded: $($e.ProviderName) $($e.Id): $(($e.Message -split "`n")[0..3] -join ' ')" }
+          $dumps = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\Crashpad", "$env:DATA\desktop\Crashpad", "$env:LOCALAPPDATA\CrashDumps" | Where-Object { $_.Extension -eq '.dmp' -and $_.LastWriteTime -gt $since })
+          foreach ($d in $dumps) { Add-Finding "A crash report: $($d.FullName)"; Copy-Item $d.FullName "$env:OUT\" }
+
+      - name: Keep its logs with the run
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force "$env:OUT\bridge-ai", "$env:OUT\app-data" | Out-Null
+          Copy-Item -Recurse -ErrorAction SilentlyContinue "$env:DATA\logs", "$env:DATA\host\host.log" "$env:OUT\bridge-ai\"
+          # (The window's profile: with BRIDGE_HOME, in its desktop folder.)
+          Copy-Item -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\*.json", "$env:DATA\desktop\*.json" "$env:OUT\app-data\"
+          Get-ChildItem -Recurse -File "$env:DATA\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: windows-exe-${{ strategy.job-index }}
+          path: out
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Every window whole on the screen, and nothing crashed
+        if: always()
+        run: |
+          $f = "$env:OUT\findings.txt"
+          if (Test-Path $f) { Get-Content $f; exit 1 }
+          Write-Host 'All well'

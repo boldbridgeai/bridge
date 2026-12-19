@@ -43,6 +43,7 @@ const { execFile, spawn } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const dict = require('./dictation.js')
 const { zoomOf } = require('./floatfit.js')
+const onscreen = require('./onscreen.js')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const run = (cmd, args, o = {}) => new Promise((resolve) => execFile(cmd, args, { timeout: 4000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, ...o }, (err, out) => resolve(err ? null : String(out))))
@@ -147,7 +148,8 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
   const CLICK_THROUGH = IS_MAC || process.platform === 'win32'
   const place = (w = SIZE.w, h = SIZE.h) => {
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + 2), width: w, height: h }
+    // (Never taller than the screen: onscreen.js.)
+    return onscreen.fitOn(screen, { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + 2), width: w, height: h })
   }
   function show() {
     if (!win || win.isDestroyed()) {
@@ -553,7 +555,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
     const nw = 2 * Math.ceil((SIZE.w * z) / 2), nh = Math.ceil(tall * z)
     const b = win.getBounds()
     if (b.height === nh && b.width === nw) return
-    win.setBounds({ x: Math.round(b.x + (b.width - nw) / 2), y: b.y, width: nw, height: nh })
+    win.setBounds(onscreen.fitOn(screen, { x: Math.round(b.x + (b.width - nw) / 2), y: b.y, width: nw, height: nh }))
   })
   ipcMain.on('bridge:ask-pointer', (e, on) => { if (fromPanel(e) && CLICK_THROUGH) win.setIgnoreMouseEvents?.(!on, { forward: true }) })
   // (Not while it waits for an answer, which can be minutes: Esc is the other apps' again by then.)
