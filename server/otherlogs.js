@@ -470,12 +470,21 @@ function agyDiffs(file, ids) {
   }
   return ids.map((id) => byId.get(id)).filter(Boolean)
 }
+// A first message as words to compare: its spaces made one.
+const sameWords = (s) => String(s || '').replace(/\s+/g, ' ').trim()
 const agy = {
-  discover(cwd, since, taken) {
+  // Its conversations are all in one folder, whatever folder it runs in, and its first message
+  // doesn't say which folder that is, so two started moments apart could each be given the
+  // other's. said: the first message this one was started with; others: those the others still
+  // looking for theirs were started with. One begun with this one's message comes first, and one
+  // begun with another's is left for that one.
+  discover(cwd, since, taken, { said = '', others = [] } = {}) {
     const root = agyRoot()
     const home = os.homedir()
     const resolved = cwd ? path.resolve(cwd) : ''
     const tilde = resolved && resolved.startsWith(home + path.sep) ? `~${resolved.slice(home.length)}` : ''
+    const mine = sameWords(said)
+    const theirs = new Set(others.map(sameWords).filter((x) => x && x !== mine))
     const found = []
     for (const id of list(root)) {
       if (!/^[\w-]{8,64}$/.test(id) || taken?.has(id)) continue
@@ -487,10 +496,12 @@ const agy = {
       const at = Date.parse(first?.created_at || '') || born(f)
       if (at < since - 5000) continue
       const txt = String(first?.content || '')
+      const words = sameWords(agyUserText(txt))
+      if (theirs.has(words)) continue
       const matchCwd = !!(resolved && (txt.includes(resolved) || (tilde && txt.includes(tilde))))
-      found.push({ id, at, matchCwd })
+      found.push({ id, at, matchCwd, matchSaid: !!mine && words === mine })
     }
-    found.sort((a, b) => (Number(b.matchCwd) - Number(a.matchCwd)) || (a.at - b.at))
+    found.sort((a, b) => (Number(b.matchCwd) - Number(a.matchCwd)) || (Number(b.matchSaid) - Number(a.matchSaid)) || (a.at - b.at))
     return found[0]?.id || null
   },
   locate(id) { return agyFile(id) },
