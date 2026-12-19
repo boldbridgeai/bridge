@@ -96,11 +96,14 @@ For the project's owner, or a fork's: what `npm run release` puts out, and who i
   for what they change pass on the computer they're made on (`npm test -- --browser both`, Chromium
   and WebKit). The pull request's run on GitHub goes on in the background, and what it finds is
   fixed in the next change. A pull request from anyone else is merged once its run on GitHub
-  passes. A merge to main runs no tests of its own. Every test runs on main each night, and your
-  own computers get each night's main (Nightly, below), tested for what changed since the night
-  before. A release runs every test again while it's built, and is published only once they pass.
-  Windows, and Linux's tests in no browser, run in the full run each night, where a failure is
-  said but doesn't stop anything. A fix that can't wait is a patch release at any time.
+  passes. Every test runs on main each night, and your own computers get main after each merge
+  that changes the app (Nightly, below), tested for what changed since the last nightly. A release
+  runs every test again while it's built, and is published only once they pass. Windows, and
+  Linux's tests in no browser, run in the full run each night, where a failure is said but doesn't
+  stop anything. A test that fails now and then for a reason not yet fixed goes in
+  `test/quarantine.json` with the board item fixing it: its failure is said, as a warning on
+  GitHub, and stops nothing, so a flaky test never holds a nightly or a release. A fix that can't
+  wait is a patch release at any time.
 - **Shipping from your computer, a step at a time** (`npm run ship`, `scripts/ship.js`; git and the
   GitHub CLI signed in). `npm run ship` says where things stand: this branch, main's version, the
   newest nightly, beta and release, the runs going, and this computer's version and channel.

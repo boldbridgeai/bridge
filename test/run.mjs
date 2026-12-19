@@ -15,7 +15,10 @@
 //   --shard I/N   the I-th of N shares of those tests, each about as long (CI splits them across
 //                 machines)
 // The app is built first when its source is newer than the build. A test that fails, then passes
-// on its own, is reported as flaky rather than failed. Logs and pictures go in test/.out.
+// on its own, is reported as flaky rather than failed. A test named in test/quarantine.json (one
+// that fails now and then for reasons not yet fixed, with the board item fixing it) is reported when
+// it fails, and doesn't fail the run: a flaky test never holds a release. Logs and pictures go in
+// test/.out.
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -649,6 +652,13 @@ await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, async () 
     if (r.flaky && process.env.GITHUB_ACTIONS) console.log(`::group::${j.label}: the end of the try that failed\n${fs.readFileSync(r.flaky.log, 'utf8').slice(-8000)}\n::endgroup::`)
   }
 }))
-const failed = results.filter((x) => !x.r.ok)
-console.log(`\n${failed.length ? `${failed.length} of ${results.length} failed` : `All ${results.length} passed`} in ${Math.round((Date.now() - t0) / 1000)} s on ${os.platform()}. Logs: ${path.relative(ROOT, path.join(OUT, 'logs'))}`)
+// A quarantined test that failed is said, on GitHub as a warning, and not counted as failed.
+const quarantine = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'quarantine.json'), 'utf8')) } catch { return {} } })()
+const held = results.filter((x) => !x.r.ok && quarantine[x.j.name])
+for (const { j } of held) {
+  const why = `${j.label} failed, and is in test/quarantine.json (${quarantine[j.name].item || 'no item'}): reported, not counted`
+  console.log(process.env.GITHUB_ACTIONS ? `::warning::${why}` : `QUARANTINED ${why}`)
+}
+const failed = results.filter((x) => !x.r.ok && !quarantine[x.j.name])
+console.log(`\n${failed.length ? `${failed.length} of ${results.length} failed` : `All ${results.length - held.length} passed${held.length ? `; ${held.length} quarantined failed` : ''}`} in ${Math.round((Date.now() - t0) / 1000)} s on ${os.platform()}. Logs: ${path.relative(ROOT, path.join(OUT, 'logs'))}`)
 process.exit(failed.length ? 1 : 0)
