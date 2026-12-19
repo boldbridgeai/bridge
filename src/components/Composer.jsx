@@ -86,7 +86,11 @@ export function VoiceSetup({ initial, onReady, onClose }) {
   else if (v.ready) text = t('Voice notes are ready. Tap the mic and talk.')
   else if (v.error) { text = t("The speech model didn't download: {error}", { error: v.error }); actions = <button className="btn small primary" onClick={setup}>{t('Try again')}</button> }
   else if (v.downloading) text = audio ? t("Downloading {model}… {percent}%. What you said is kept, and turned into text when it's done.", { model: model.label, percent: v.downloading.percent }) : t('Downloading {model}… {percent}%', { model: model.label, percent: v.downloading.percent })
-  else {
+  else if (model.partly) {
+    // Downloaded before, and its files since cut short or found damaged (set aside): downloaded again.
+    text = t("{model}'s files are incomplete or damaged, so it can't run. Download it again to fix it ({mb} MB).", { model: model.label, mb: model.mb })
+    actions = <button className="btn small primary" onClick={setup}><Icon name="download" size={12} /> {audio ? t('Download again, then transcribe') : t('Download again')}</button>
+  } else {
     // In your language from what's needed; else the server's own words from its answer.
     text = model.label ? t('Speech to text needs a one-time download: {model}, {mb} MB. It stays on this computer, and so does what you say.', { model: model.label, mb: model.mb }) : initial.ask || t('Speech to text needs a one-time download.')
     if (touch && !audio) text = `${text} ${t("Your keyboard's own mic works meanwhile.")}`

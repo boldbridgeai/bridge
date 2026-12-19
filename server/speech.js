@@ -159,16 +159,64 @@ const has = (f) => size(f) > 0
 // What each of a model's files is to sherpa-onnx (asr-worker.js), by its name: { encoder, decoder,
 // joiner, tokens }.
 export const rolesOf = (m) => Object.fromEntries(filesOf(m).map((f) => [/tokens/.test(f.name) ? 'tokens' : /encoder/.test(f.name) ? 'encoder' : /decoder/.test(f.name) ? 'decoder' : /joiner/.test(f.name) ? 'joiner' : f.name.split('.')[0], f.name]))
-// What asr.js is given to run a model: Whisper with the language spoken ('' when it's to tell).
+// What asr.js is given to run a model: Whisper with the language spoken ('' when it's to tell), and
+// each file's size, which the engine checks before it loads them.
+const sizesOf = (m) => { const roles = rolesOf(m); return Object.fromEntries(Object.entries(roles).map(([role, name]) => [role, filesOf(m).find((f) => f.name === name)?.bytes || 0])) }
 export const specOf = (m, { language = null } = {}) => {
   const lang = m.whisper && language && language !== 'auto' ? String(language).toLowerCase().split('-')[0] : ''
-  return { key: m.whisper ? `${m.id}:${lang || 'auto'}` : m.id, id: m.id, dir: dirOf(m), files: rolesOf(m), hotwords: !!m.hotwords, ...(m.whisper ? { whisper: { language: lang } } : {}) }
+  return { key: m.whisper ? `${m.id}:${lang || 'auto'}` : m.id, id: m.id, dir: dirOf(m), files: rolesOf(m), sizes: sizesOf(m), hotwords: !!m.hotwords, ...(m.whisper ? { whisper: { language: lang } } : {}) }
 }
 const urlOf = (m, f) => (process.env.BRIDGE_MODELS_URL ? `${HF()}/${m.id}/${f.name}` : `${HF()}/${m.repo}/resolve/${m.rev}/${f.name}`)
 const size = (f) => { try { return fs.statSync(f).size } catch { return -1 } }
 // Downloaded: every file there at its full size (each was checked against its SHA-256 before it
 // got its name).
 export const have = (m) => filesOf(m).every((f) => { const n = size(path.join(dirOf(m), f.name)); return f.bytes ? n === f.bytes : n > 0 })
+// Some of its files there, but not all of them whole: downloaded once, and since cut short or lost
+// (a disk that filled up, a cleaner, a copy from another computer), or set aside as damaged.
+const setAside = new Set() // ids of models whose damaged files were set aside (engineFailed), until downloaded again
+export const partly = (m) => !have(m) && (setAside.has(m.id) || filesOf(m).some((f) => size(path.join(dirOf(m), f.name)) > 0))
+
+// The files of a model the engine couldn't load, checked again against their SHA-256: the names of
+// those that aren't right (cut short, damaged, gone). Files checked and found right aren't hashed
+// again until they change.
+const checkedOk = new Map() // file -> its size and time, as it was when it was found right
+async function damaged(m) {
+  const bad = []
+  for (const f of filesOf(m)) {
+    const file = path.join(dirOf(m), f.name)
+    let st = null
+    try { st = await fs.promises.stat(file) } catch { /* gone */ }
+    if (!st || st.size <= 0 || (f.bytes && st.size !== f.bytes)) { bad.push(f.name); continue }
+    const stamp = `${st.size}:${st.mtimeMs}`
+    if (!f.sha256 || checkedOk.get(file) === stamp) continue
+    if ((await hashOf(file)).digest('hex') === f.sha256) checkedOk.set(file, stamp)
+    else bad.push(f.name)
+  }
+  return bad
+}
+// The engine couldn't run this model, in what's said to you. Its files (it couldn't load them, or it
+// stopped as it loaded them): checked, and any that aren't right are set aside, so the next voice
+// note or dictation asks for the download again (needs: 'model'), and this one says so. Else what
+// the engine said (asr.js). Logged either way.
+async function engineFailed(e, m) {
+  if (!e?.engine) return e
+  if (e.kind === 'model' || e.kind === 'load' || e.loading) {
+    const bad = await damaged(m).catch(() => [])
+    if (bad.length) {
+      for (const name of bad) await fs.promises.rm(path.join(dirOf(m), name), { force: true }).catch(() => {})
+      setAside.add(m.id)
+      if (fitted) fitted.at = 0
+      console.error(`Speech to text: ${m.label} couldn't be loaded (${e.detail || e.message}); ${bad.join(', ')} ${bad.length === 1 ? 'wasn\'t' : 'weren\'t'} as downloaded, so ${bad.length === 1 ? 'it was' : 'they were'} set aside for downloading again`)
+      return Object.assign(fatal(`${m.label}'s files are incomplete or damaged, so they were set aside. Download it again to fix it.`), { engine: true, kind: 'model', needs: 'model', model: m.id })
+    }
+    if (e.kind === 'model') return Object.assign(fatal(`${m.label}'s files are incomplete. Download it again to fix it.`), { engine: true, kind: 'model', needs: 'model', model: m.id })
+    if (e.kind === 'load') {
+      console.error(`Speech to text: ${m.label} couldn't be loaded, its files as downloaded: ${e.detail || e.message}`)
+      return Object.assign(new Error(`The speech engine couldn't load ${m.label}: ${String(e.detail || e.message).slice(0, 200)}`), { engine: true, kind: 'load' })
+    }
+  }
+  return e
+}
 
 // The downloads of earlier Whisper models (EARLIER_FILES), which nothing uses now: { files, mb }.
 // Where whisper.cpp runs Whisper, they're in use: none.
@@ -238,6 +286,14 @@ const portable = () => offered().find((x) => x.id === DEFAULT) || [...offered()]
 const runnable = (m) => have(m) && shown(m.id)
 // Why a model can't run here, in words; null when it can.
 export const whyNot = (id) => (shown(id) ? null : fitted.models.get(id)?.why || 'That model can\'t run on this computer')
+// The same, said to you (a dictation, a voice note, the mic's setup): for sherpa-onnx's library that
+// doesn't load here, what was missing in a few words (asr.js), not what the loader said.
+const plainWhy = (id) => {
+  if (shown(id)) return null
+  const m = modelById(id)
+  if (m?.runtime === 'sherpa' && fitted?.probe && !fitted.probe.ok && !fitted.whisperHere) return asr.cantRunHere(fitted.probe.error)
+  return whyNot(id)
+}
 
 // The model picked (Settings › Voice & Meetings › Speech to Text, or an older pick in its Meetings tab), when it can run
 // here; else one already here that can run, Parakeet first; else the portable default. A Whisper
@@ -327,6 +383,7 @@ export function fetchModel(id) {
       if (free != null && free < left + 100e6) throw new Error(`Not enough free space: ${m.label} needs ${Math.ceil((left + 100e6) / 1e6)} MB, and there's ${Math.floor(free / 1e6)} MB free.`)
       for (const f of files) { url = urlOf(m, f); await fetchFile(m, f, d) }
       downloads.delete(m.id)
+      setAside.delete(m.id)
       if (fitted) fitted.at = 0
     } catch (e) {
       if (d.stop.signal.aborted) { if (downloads.get(m.id) === d) downloads.delete(m.id) } else d.error = downloadError(e, url)
@@ -473,9 +530,9 @@ async function local(wav, o) {
   await fit()
   const m = model || localModel(cfg)
   if (!have(m)) { if (o.fetch !== false) fetchModel(m.id); throw fatal(`The speech model (${m.label}, ${m.mb} MB) is still downloading. The missed parts can be transcribed again once it's here.`, { needs: 'model', model: m.id }) }
-  if (!shown(m.id)) throw fatal(whyNot(m.id) || `${m.label} can't run on this computer`)
+  if (!shown(m.id)) throw fatal(plainWhy(m.id) || `${m.label} can't run on this computer`)
   if (m.runtime === 'whisper') return viaWhisperCpp(m, wav, o)
-  const r = await asr.recognize(specOf(m, { language }), pcmOf(wav), { hotwords: m.hotwords ? wordsOf(words) : [] })
+  const r = await asr.recognize(specOf(m, { language }), pcmOf(wav), { hotwords: m.hotwords ? wordsOf(words) : [] }).catch(async (e) => { throw await engineFailed(e, m) })
   return { text: r.text, engine: m.label, ms: r.ms, ...(r.lang ? { lang: r.lang } : {}) }
 }
 
@@ -625,13 +682,26 @@ const heard = (engine, wav) => counts.transcribed(engine, Math.max(0, (wav?.leng
 // The model picked in Settings › Voice & Meetings (or the Mac's own, picked there); not downloaded yet, the
 // Mac's own speech stands in when it can; else the model says what it needs (needs: 'model').
 // Names in meeting memory come out spelled its way.
+// The speech engine on this computer couldn't do it (it couldn't start, or the model's files were
+// damaged): the Mac's own speech writes this one when it's here, and note says so, and why (the
+// page shows it), so you can still dictate while it's put right.
 export async function voice(wav, o = {}) {
   const lang = o.cfg?.voice?.language || o.cfg?.meetings?.language
   const mac = await appleStatus(lang)
   const useMac = (o.cfg?.speech?.model === 'apple' && mac.available) || (!(await localReady(o.cfg)) && mac.available)
-  const r = useMac ? await apple(wav, { ...o, language: lang }) : await local(wav, { ...o, language: lang, fetch: false })
-  heard(useMac ? 'apple' : localEngine(o.cfg), wav)
-  return { ...r, text: memory.fix(spoken(r.text)) }
+  let r
+  let note = null
+  if (useMac) r = await apple(wav, { ...o, language: lang })
+  else {
+    try { r = await local(wav, { ...o, language: lang, fetch: false }) } catch (e) {
+      if (!e?.engine || !mac.available) throw e
+      console.error(`Speech to text: the Mac's own speech wrote this one instead: ${e.message}`)
+      r = await apple(wav, { ...o, language: lang })
+      note = `The Mac's own speech wrote this. ${e.message}`
+    }
+  }
+  heard(useMac || note ? 'apple' : localEngine(o.cfg), wav)
+  return { ...r, text: memory.fix(spoken(r.text)), ...(note ? { note } : {}) }
 }
 // Loaded ahead of a voice note or a dictation while you talk (POST /api/voice/warm), so the words
 // don't wait for the model after it let go of its memory (letgo.js): resolves once it's in, with
@@ -693,7 +763,7 @@ const engineHere = (f) => ({ engine: f.sherpa.ok ? 'sherpa-onnx' : f.whisperHere
 // One model as Settings shows it: what it is, whether it's here, ready to run, or downloading.
 const modelInfo = (x) => ({
   id: x.id, runtime: x.runtime, whisper: !!x.whisper, label: x.label, short: x.short || x.label, note: x.note, mb: x.mb, best: !!x.best, languages: x.languages, license: x.license, by: x.by,
-  have: have(x), downloading: progress(x.id), usable: shown(x.id),
+  have: have(x), partly: partly(x), downloading: progress(x.id), usable: shown(x.id), why: plainWhy(x.id),
 })
 // What a speech model on this computer needs before it can transcribe: null (ready) or 'model' (its
 // download).

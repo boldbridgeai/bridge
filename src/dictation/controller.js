@@ -518,7 +518,11 @@ async function transcribe(id) {
     // (A tab's page answers in a moment: by then you may be saying the next thing.)
     if (seq !== id) return
     if (!put) set({ note: t('Nowhere to put it, so here it is: {text}', { text: out }) })
-    else if (target?.kind !== 'hud') offerAnyApp()
+    else {
+      // Written by the Mac's own speech, as the speech engine here couldn't: said, with why.
+      if (data.note) set({ note: data.note })
+      if (target?.kind !== 'hud') offerAnyApp()
+    }
   } catch (e) {
     if (seq !== id) return
     voiceOk = 0

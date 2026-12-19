@@ -4,11 +4,16 @@
 // a while after the last use (about 2 GB of memory for Parakeet; letgo.js: 5 minutes unless Settings
 // says otherwise), then the process ends and gives it back. A process that stops is started again with the next request, and the one it
 // was working on is tried once more. Takes 16 kHz mono PCM, 16-bit.
+// One that stops as it starts (before it says it's up) isn't started again at once: it would stop
+// the same way, so for a little while each request is told why without starting another. Why is what
+// it wrote as it stopped, made into words (stopped below), and the server's log has what it wrote,
+// once for each stop.
 import os from 'node:os'
 import path from 'node:path'
 import { fork } from 'node:child_process'
-import { ROOT, NODE } from './paths.js'
+import { ROOT, NODE, keepRootList } from './paths.js'
 import * as letGo from './letgo.js'
+import { grow, meaning, forLog } from './stderr.js'
 
 const WORKER = path.join(ROOT, 'server', 'asr-worker.js')
 // How long it stays loaded after the last use (letgo.js; BRIDGE_ASR_IDLE_MS, tests), or null to keep it.
@@ -16,15 +21,68 @@ const idleMs = () => letGo.ms(process.env.BRIDGE_ASR_IDLE_MS)
 // Two to four cores: more were slower on an M4 (its efficiency cores), and it leaves the rest free.
 export const threads = () => Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2)))
 
-let child = null // { proc, pending: Map(id -> { resolve, reject, msg, tries, timer }), model, last, ready }
+let child = null // { proc, pending: Map(id -> { resolve, reject, msg, tries, timer }), model, last, ready, up }
 let ids = 0
-let probed = null
+let probed = null // { at, ok, p }
+// It stopped as it started a moment ago ({ at, said }): asked within BROKEN_MS, said again, nothing started.
+let broken = null
+const BROKEN_MS = Number(process.env.BRIDGE_ASR_RETRY_MS) || 30_000 // (BRIDGE_ASR_RETRY_MS: tests)
+
+// On the app's own Node, as the server is: the list of the app's files it's held to there made again
+// first, when a cleaner of temporary files took it (paths.js keepRootList).
+function spawnWorker(o = {}) {
+  keepRootList()
+  return fork(WORKER, [], { execPath: NODE.bin, env: { ...process.env, ...NODE.env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true, ...o })
+}
+
+// Why it stopped, from what it wrote (stderr.js), as { kind, line, message }: kind 'app' (Bridge AI
+// couldn't check its own files for it), 'addon' (sherpa-onnx's library didn't load), 'model' (the
+// model's files), 'memory', or 'crash' (anything else); message, words to show as they are, never
+// Node's own last line. at: 'start' (it stopped before it was up) or 'working'.
+const KINDS = [
+  ['app', /ERR_BRIDGE_|loads only its own code|app-root\.list/],
+  ['addon', /sherpa-onnx|dlopen|Library not loaded|image not found|specified module could not be found|not a valid Win32|wrong ELF class|incompatible architecture|GLIBC_|ERR_DLOPEN|\.node\b/i],
+  ['model', /does not exist|No such file|Load model|Protobuf|INVALID_PROTOBUF|NO_SUCHFILE|INVALID_GRAPH|check your config/i],
+  ['memory', /bad_alloc|out of memory|ENOMEM|Allocation failed|heap limit/i],
+]
+// Why sherpa-onnx's library doesn't load here, in a few words (from what loading it said).
+export function addonWhy(said) {
+  const t = String(said || '').replace(/^sherpa-onnx doesn't load here:\s*/, '')
+  const lib = /Library not loaded:\s*(\S+)/.exec(t)?.[1]
+  if (lib) return `a library it needs isn't there: ${path.basename(lib)}`
+  if (/incompatible architecture|wrong ELF class|not a valid Win32|bad CPU type/i.test(t)) return 'it\'s built for another kind of processor'
+  const glibc = /GLIBC_[\d.]+/.exec(t)?.[0]
+  if (glibc) return `it needs ${glibc.replace('_', ' ')} or later`
+  if (/specified module could not be found|cannot open shared object|image not found/i.test(t)) return 'a library it needs isn\'t there'
+  if (/Could not find|Cannot find module/i.test(t)) return 'its library isn\'t in this copy of Bridge AI'
+  // Else what it said, each path as its file's name.
+  return t.replace(/(?:[A-Za-z]:)?[\\/][^\s,;:'")]*[\\/]([^\s\\/,;:'")]+)/g, '$1').slice(0, 160) || 'it didn\'t load'
+}
+export const cantRunHere = (said) => `This computer can't run the on-device speech engine (${addonWhy(said)}).`
+export function stopped(stderr, { code = null, signal = null, at = 'working' } = {}) {
+  const { line, frames } = meaning(stderr)
+  const kind = (line && KINDS.find(([, re]) => re.test(line))?.[0]) || 'crash'
+  const message = kind === 'app' ? 'The speech engine couldn\'t start: Bridge AI couldn\'t check its own files for it. Quit Bridge AI and open it again.'
+    : kind === 'addon' ? cantRunHere(line)
+      : kind === 'model' ? 'The speech model\'s files are incomplete or damaged.'
+        : kind === 'memory' ? 'The speech engine ran out of memory. Close some apps, or pick a smaller speech model in Settings › Voice & Meetings, and try again.'
+          : at === 'start' ? `The speech engine couldn't start${line ? `: ${line}` : '.'}`
+            : `The speech engine stopped unexpectedly${line ? `: ${line}` : '.'}`
+  return { kind, line, frames, message, code, signal, at }
+}
+const errorOf = (s, more = {}) => Object.assign(new Error(s.message), { stopped: true, engine: true, kind: s.kind, detail: s.line, ...more })
+// Once for each stop, in the server's log: why, and what it wrote (stderr.js forLog).
+function logStop(s, err, pid, what = 'the speech engine') {
+  const why = s.signal || s.code
+  console.error(`Speech to text: ${what} ${s.at === 'start' ? 'stopped as it started' : 'stopped'} (${why}, pid ${pid}, ${s.kind}): ${s.line || 'it wrote nothing'}${err.trim() ? `\n${forLog(err)}` : ''}`)
+}
 
 function start() {
-  const proc = fork(WORKER, [], { execPath: NODE.bin, env: { ...process.env, ...NODE.env }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true })
-  const me = { proc, pending: new Map(), model: null, last: Date.now(), err: '' }
-  proc.stderr.on('data', (b) => { me.err = (me.err + b).slice(-1000) })
+  const proc = spawnWorker({ serialization: 'advanced' })
+  const me = { proc, pending: new Map(), model: null, last: Date.now(), err: '', up: false }
+  proc.stderr.on('data', (b) => { me.err = grow(me.err, b) })
   proc.on('message', (m) => {
+    if (m?.type === 'up') { me.up = true; return }
     const p = m?.id != null && me.pending.get(m.id)
     if (!p) return
     me.pending.delete(m.id)
@@ -34,28 +92,43 @@ function start() {
     if (me.loading && (m.loadMs != null || m.error || p.msg.type === 'load')) { me.loading = null; if (!m.error) me.ready = me.model; letGo.changed() }
     // Unused for a while from now: the model's memory goes back.
     if (!me.pending.size) idleLater(me)
-    if (m.error) p.reject(new Error(m.error))
+    if (m.error) p.reject(Object.assign(new Error(m.code === 'addon' ? cantRunHere(m.error) : m.error), { engine: true, kind: m.code || null, detail: m.error }))
     else p.resolve(m)
   })
   proc.on('error', () => {})
   proc.on('exit', (code, signal) => {
     clearTimeout(me.idle)
     if (child === me) child = null
+    me.wasLoading = !!me.loading
     if (me.loading) { me.loading = null; letGo.changed() }
-    // Stopped mid-request (a crash in native code, or out of memory): each request it had goes to
-    // a new one, once; a second stop means it's the request, and it says so.
-    const why = signal || code
-    for (const p of me.pending.values()) {
-      clearTimeout(p.timer)
-      if (p.tries < 2 && !me.killed) send(p.msg, p.tries + 1).then(p.resolve, p.reject)
-      else p.reject(Object.assign(new Error(me.killed === 'timeout' ? 'The speech engine took too long, so it was stopped' : `The speech engine stopped (${why})${me.err.trim() ? `: ${me.err.trim().split('\n').pop().slice(0, 200)}` : ''}`), { stopped: true }))
-    }
-    me.pending.clear()
+    // (What it wrote is read to its end first: that comes after it exits.)
+    setTimeout(() => ended(me, code, signal), 1000).unref?.()
   })
+  proc.on('close', (code, signal) => ended(me, code, signal))
   return me
 }
 
+// Gone. Stopped mid-request (a crash in native code, or out of memory): each request it had goes to
+// a new one, once; a second stop means it's the request, and it says so. Stopped as it started:
+// another would stop the same way, so none is started for BROKEN_MS, and every request says why.
+function ended(me, code, signal) {
+  if (me.ended) return
+  me.ended = true
+  const s = me.killed ? null : stopped(me.err, { code, signal, at: me.up ? 'working' : 'start' })
+  if (s) logStop(s, me.err, me.proc.pid)
+  if (s && !me.up) broken = { at: Date.now(), said: s }
+  for (const p of me.pending.values()) {
+    clearTimeout(p.timer)
+    if (me.up && p.tries < 2 && !me.killed) send(p.msg, p.tries + 1).then(p.resolve, p.reject)
+    else if (me.killed) p.reject(Object.assign(new Error(me.killed === 'timeout' ? 'The speech engine took too long, so it was stopped' : 'The speech engine was stopped'), { stopped: true, engine: true, kind: me.killed === 'timeout' ? 'slow' : 'stopped' }))
+    else p.reject(errorOf(s, { loading: me.wasLoading }))
+  }
+  me.pending.clear()
+}
+
 function send(msg, tries = 1) {
+  if (broken && Date.now() - broken.at < BROKEN_MS) return Promise.reject(errorOf(broken.said))
+  broken = null
   if (!child || child.proc.exitCode !== null) child = start()
   const me = child
   return new Promise((resolve, reject) => {
@@ -123,20 +196,35 @@ export function split(pcm, max = MAX) {
 }
 
 // Whether sherpa-onnx's addon loads on this computer: { ok, error }, asked of a process of its own
-// once (it's built for newer systems than some Bridge AI runs on, and a library that won't load
-// should hide the engine, not break it). Kept for as long as the server runs.
+// (it's built for newer systems than some Bridge AI runs on, and a library that won't load should
+// hide the engine, not break it). Loaded: kept for as long as the server runs. Not: asked again after
+// 10 minutes, as what stopped it may have been passing.
 export function probe() {
-  return (probed ||= new Promise((resolve) => {
-    const proc = fork(WORKER, [], { execPath: NODE.bin, env: { ...process.env, ...NODE.env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true })
+  if (probed && (probed.ok !== false || Date.now() - probed.at < 10 * 60_000)) return probed.p
+  const was = { at: Date.now(), ok: null, p: null }
+  was.p = new Promise((resolve) => {
+    const proc = spawnWorker()
     let err = ''
-    proc.stderr.on('data', (b) => { err = (err + b).slice(-600) })
-    const done = (r) => { clearTimeout(limit); try { proc.kill() } catch { /* gone */ } resolve(r) }
+    let answered = false
+    proc.stderr.on('data', (b) => { err = grow(err, b) })
+    const done = (r) => { if (answered) return; answered = true; clearTimeout(limit); try { proc.kill() } catch { /* gone */ } was.ok = r.ok; resolve(r) }
     const limit = setTimeout(() => done({ ok: false, error: 'It took too long to load' }), 30_000)
     proc.on('message', (m) => { if (m?.type === 'probe') done({ ok: !!m.ok, error: m.error || null }) })
     proc.on('error', (e) => done({ ok: false, error: e.message }))
-    proc.on('exit', (code, signal) => done({ ok: false, error: `It stopped as it loaded (${signal || code})${err.trim() ? `: ${err.trim().split('\n').pop().slice(0, 200)}` : ''}` }))
+    // (Stopped before it answered: why, once what it wrote is read to its end.)
+    let gone = null
+    const stoppedHere = (code, signal) => {
+      if (answered || gone) return
+      gone = stopped(err, { code, signal, at: 'start' })
+      logStop(gone, err, proc.pid, 'the speech engine\'s check')
+      done({ ok: false, error: gone.line || `it stopped as it loaded (${signal || code})` })
+    }
+    proc.on('exit', (code, signal) => { setTimeout(() => stoppedHere(code, signal), 1000).unref?.() })
+    proc.on('close', stoppedHere)
     proc.send({ type: 'probe' })
-  }))
+  })
+  probed = was
+  return was.p
 }
 
 // Unused for a while from now: the model's memory goes back (letgo.js). Asked to let go while it
@@ -161,6 +249,7 @@ export async function warm(model) {
 
 // The model let go of (removed, or another picked): the process ends, and the next request starts one.
 export function stop(key) {
+  broken = null
   if (!child || (key && child.model !== key)) return
   child.killed = 'stopped'
   try { child.proc.kill() } catch { /* gone */ }

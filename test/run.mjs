@@ -298,6 +298,9 @@ const SUITES = [
   { name: 'chat-auto', build: 'dist', browser: true, covers: [/^shared\/router\.js$/, /^server\/(chatagent|chatmodels|models|modellist|transcripts|index)\.js$/, /^src\/components\/(ModelChip|ModelFlyout|Home|NewAgent|Console)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/(model|local-model)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'model-router', build: 'dist', browser: true, covers: [/^shared\/router\.js$/, /^server\/(autohandoff|modeljobs|modellist|meetings|handoff|transcripts|needsyou|fileinsights|backup|tools\/index|index)\.js$/, /^src\/components\/settings\/(ModelRouter\.jsx|Providers\.jsx|providers\.css|search\.js)$/, /^src\/components\/SetupAll\.jsx$/, /^test\/stand-ins\/(model|local-model|claude|codex)\.m?c?js$/] },
   { name: 'speech', build: null, covers: [/^server\/(speech|voice|asr|asr-worker|machine|meetmemory|meetings)\.js$/, /^test\/stand-ins\/(sherpa|whisper-cli)\.cjs$/] },
+  // The speech engine that can't start or can't run: each cause said in words, no loop, a damaged model
+  // set aside and downloaded again, and the list of the app's files a cleaner took (lockdown.js).
+  { name: 'speech-start', build: null, covers: [/^server\/(speech|voice|asr|asr-worker|stderr|lockdown|paths|machine)\.js$/, /^test\/stand-ins\/(sherpa\.cjs|electron-node\.mjs|own-node\.mjs)$/] },
   // Bridge AI's tools (server/tools/, src/tools.js): each one's function on real files, every way in,
   // the launcher (⌘K and the Tools page), and the failures that say why. tools-mac: the Mac's own
   // helper (native/bridgetools), built and run on real files.
