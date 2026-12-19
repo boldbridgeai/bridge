@@ -20,6 +20,8 @@ const APPS = [
   ['org.mozilla.firefox', 'Firefox'], ['company.thebrowser.Browser', 'Arc'], ['com.brave.Browser', 'Brave'], ['com.vivaldi.Vivaldi', 'Vivaldi'],
   ['com.operasoftware.Opera', 'Opera'], ['com.openai.atlas', 'ChatGPT Atlas'],
 ]
+// Their names, as a meeting has them (callApps): what a line in the log may name a call app by.
+export const APP_NAMES = new Set(APPS.map(([, n]) => n))
 export const BROWSERS = new Set(['Chrome', 'Edge', 'Safari', 'Firefox', 'Arc', 'Brave', 'Vivaldi', 'Opera', 'ChatGPT Atlas'])
 const appOf = (bundle) => APPS.find(([id]) => bundle === id || bundle.startsWith(`${id}.`))?.[1] || null
 const START_MS = Number(process.env.BRIDGE_CALL_START_MS || 3000)

@@ -199,6 +199,8 @@ export default function FloatCard() {
       if (d.type === 'state') { setLive(d); if (d.you != null) heardMic(d.you) }
       if (d.type === 'level') heardMic(d.you)
       if (d.type === 'error') setErr(d.text)
+      // Capture kept a picture (the window recording says so): a moment's Kept on the chip.
+      if (d.type === 'captured') { setCapAsked(0); setKept(Date.now()) }
       // Said, then over (a picker's wait, once a screen came after all).
       if (d.type === 'unsaid') setErr((x) => (x === d.text ? null : x))
     }
@@ -214,6 +216,23 @@ export default function FloatCard() {
     const late = setTimeout(() => { setAsked(0); setErr(t("The window recording this meeting didn't answer. Open the meeting and click Watch a screen there.")) }, Math.max(0, asked + 5000 - Date.now()))
     return () => clearTimeout(late)
   }, [asked, live?.picking, live?.screen, err])
+  // Capture clicked here (capAsked: when): the window recording answers with captured or an error. No
+  // answer in a few seconds is said, and written in the server's log, not nothing.
+  const [capAsked, setCapAsked] = useState(0)
+  const [kept, setKept] = useState(0) // when the last Capture from here was kept
+  useEffect(() => {
+    if (!capAsked) return
+    if (err) { setCapAsked(0); return }
+    const late = setTimeout(() => {
+      setCapAsked(0)
+      const said = t("The window recording this meeting didn't answer. Open the meeting and click Capture there.")
+      setErr(said)
+      api('/meetings/capture-log', { method: 'POST', body: { n: 0, from: 'card', meeting: live?.rec?.id || null, end: 'unanswered', ms: Date.now() - capAsked, said } }).catch(() => {})
+    }, Math.max(0, capAsked + 8000 - Date.now()))
+    return () => clearTimeout(late)
+  }, [capAsked, err]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!kept) return; const t1 = setTimeout(() => setKept(0), 1500); return () => clearTimeout(t1) }, [kept])
+  const capture = () => { setErr(null); setKept(0); setCapAsked(Date.now()); chan.current?.postMessage({ type: 'op', op: 'capture' }) }
   // (film: Record screen, the screen watched and recorded as a video.)
   const watch = (film = false) => { setErr(null); setAsked(Date.now()); Promise.resolve(film ? app().floatWatch({ video: true }) : app().floatWatch()).catch((e) => setErr(e.message)) }
   // The window fits the card (the desktop app makes it the card's size times its zoom). Open, what's
@@ -440,7 +459,7 @@ export default function FloatCard() {
               {here && (screen
                 ? <>
                   <button type="button" className="fc-chip on" aria-pressed="true" onClick={() => chan.current?.postMessage({ type: 'op', op: 'unwatch' })} title={t('Watching {name}. Click to stop.', { name: screen.label })}><Icon name="screen" size={12} /> {t('Watching')}</button>
-                  <button type="button" className="fc-chip" onClick={() => chan.current?.postMessage({ type: 'op', op: 'capture' })} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name="camera" size={12} /> {t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
+                  <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked ? 'true' : undefined} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
                   {/* The screen as a video, apart from the meeting's sound, which records on either way:
                       its size so far, and a click stops it (what was recorded is kept); or Record screen. */}
                   {screen.video
@@ -457,6 +476,8 @@ export default function FloatCard() {
                   : live.canWatch && app().floatWatch && <>
                     <button type="button" className="fc-chip" onClick={() => watch()} title={t('Pick the window or screen being shared. A picture is kept each time it changes.')}><Icon name="screen" size={12} /> {t('Watch screen')}</button>
                     {live.canFilm && <button type="button" className="fc-chip fc-film" onClick={() => watch(true)} title={t("Pick the window or screen to record as a video, with the meeting's sound, on this computer.")}><Icon name="record" size={12} /> {t('Record screen')}</button>}
+                    {/* On a call on a Mac: one picture of the call's own window (Teams' meeting window), with no picker. */}
+                    {live.callShot && <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked ? 'true' : undefined} title={t("Keep a picture of {app}'s window now, cropped to what's shared in it", { app: live.callShot })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : t('Capture')}{live.shots ? ` · ${live.shots}` : ''}</button>}
                   </>)}
             </div>
             {/* AI Assist's live board (a beta feature): how much is on it, a click from opening it. */}

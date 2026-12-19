@@ -33,6 +33,7 @@ const toolProgressDesk = require('./toolprogress.js')
 const inboxNoteDesk = require('./inboxnote.js')
 const senders = require('./senders.js')
 const screenpick = require('./screenpick.js')
+const callShotDesk = require('./callshot.js')
 const look = require('./look.js')
 const { execFile } = require('node:child_process')
 const fs = require('node:fs')
@@ -2196,6 +2197,25 @@ ipc.handle('bridge:float-watch', async (e, o) => {
   const said = await Promise.race([w.webContents.executeJavaScript(WATCH_JS(o?.video === true), true).catch(() => null), new Promise((r) => setTimeout(() => r(null), 120_000))])
   if (said?.focus && !w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus() }
   return true
+})
+// Capture on a call with no screen watched (callshot.js): one picture of the call's own window, for
+// the window recording the meeting only, and only while the server says that meeting records with
+// that call app (callLooks.recording, as for the words and faces it reads there; a browser only at
+// the call's window its detection picked). app: the call app's name as the server has it. The
+// picture goes back to that page; what was found and how it went is the page's line in the log.
+let callShot = null
+ipc.handle('bridge:call-shot', async (e, o) => {
+  if (!fromApp(e)) return null
+  const name = typeof o?.app === 'string' && o.app.length < 40 ? o.app : null
+  if (!IS_MAC) return { error: 'mac', why: 'Capture finds a call\'s window only on a Mac.' }
+  if (!name || e.sender !== recorder) return { error: 'not-recording', why: 'This window isn\'t the one recording the meeting.' }
+  const bundles = [...screenHelper.CALL_APPS].filter(([, n]) => n === name).map(([id]) => id)
+  const browser = bundles.some(isBrowser)
+  const window = browser && Number.isInteger(o?.window) ? o.window : null
+  if (!bundles.length || !callLooks.recording(bundles, { window })) return { error: 'not-recording', why: browser && window == null ? `Bridge AI hasn't found which ${name} window has the call yet.` : `The meeting isn't recording with ${name} on it now.` }
+  callShot ||= callShotDesk.create({ helper: bridgeScreen })
+  const r = await callShot.take({ app: name, bundles, window }).catch((x) => ({ error: 'failed', why: String(x?.message || x).slice(0, 200) }))
+  return r.png ? { png: new Uint8Array(r.png), app: r.app, w: r.w, h: r.h } : r
 })
 // Take notes for the call: the recording runs in the main window (it has the mic), shown or not.
 // event: the calendar event picked on the card, with more than one on (else the main window's pick).

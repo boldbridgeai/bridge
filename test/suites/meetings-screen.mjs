@@ -452,6 +452,116 @@ try {
     ok(withoutCutOff(lk.errors).length === 0, 'the screen locking, an ask never answered, another window: no page errors', lk.errors)
     await lk.ctx.close()
   }
+
+  // ---------- Capture on a Teams call: never nothing, and each click a line in the log ----------
+  // The owner's Teams call (19 Dec): macOS's picker gave Teams' small call window, then nothing for a
+  // minute, and Capture kept little or nothing, with no line in either log. Now, with no screen
+  // watched, Capture on a call on a Mac takes the call app's own window, which the desktop app finds
+  // (bridgeApp.callShot stood in for: desktop/callshot.js, which screen-watch checks), on the
+  // recording bar and the floating card; why it can't is said in one line with what to do; a click
+  // on the card that no window answers is said there; and every click, kept or not, writes one line
+  // in the server's log: where, what it took (never a window's title) and how it went.
+  {
+    const cs = await page(b, kit.url, { store: { 'cc-rail-meetings': true }, before: async (c) => {
+      await noServiceWorker(c)
+      await c.route('**/api/calls/screen*', (r) => r.fulfill({ json: { allowed: false, started: new Date().toISOString(), picker: false } }))
+      // The server found Teams on the meeting (calls.js, as callwatch hears it take the mic).
+      await c.route(/\/api\/calls(\?|$)/, async (r) => { const res = await r.fetch(); const j = await res.json().catch(() => ({})); if (j?.recording) j.recording.callApps = ['Teams']; await r.fulfill({ response: res, json: j }) })
+      await c.addInitScript(screenStandIn, which === 'webkit')
+      await c.addInitScript(() => {
+        // Teams' meeting window as bridgecapture takes it (a PNG): a dark stage with a slide on it.
+        const teams = async () => {
+          const cv = document.createElement('canvas')
+          cv.width = 1440
+          cv.height = 900
+          const x = cv.getContext('2d')
+          x.fillStyle = '#1f1f1f'; x.fillRect(0, 0, 1440, 900)
+          x.fillStyle = '#fff'; x.fillRect(120, 110, 1000, 600)
+          x.fillStyle = '#123'; x.font = '48px sans-serif'; x.fillText('Quarterly numbers', 200, 300)
+          const blob = await new Promise((r) => cv.toBlob(r, 'image/png'))
+          return { png: new Uint8Array(await blob.arrayBuffer()), app: 'Teams', w: 1440, h: 900 }
+        }
+        window.__shotAsked = []
+        window.__shotAnswer = 'png'
+        window.bridgeApp = {
+          desktop: true,
+          platform: 'darwin',
+          screenHow: async () => ({ picker: false, off: null, away: null, n: 0 }),
+          screenWhy: async () => null,
+          restart: async () => true,
+          callShot: async (o) => {
+            window.__shotAsked.push(o)
+            const a = window.__shotAnswer
+            if (a === 'hang') return new Promise(() => {})
+            return a === 'png' ? teams() : a
+          },
+        }
+      })
+    } })
+    const q = cs.p
+    const bar = q.locator('.mt-recbar')
+    const why = bar.locator('.mt-screen-why')
+    const text = (where = why) => where.innerText().catch(() => '')
+    const shows = async (re, where = why) => !!(await until(async () => re.test((await where.innerText().catch(() => '')).trim()), 8000))
+    const lines = () => kit.log().split('\n').filter((l) => /^Capture /.test(l))
+    const logged = (re, ms = 8000) => until(() => lines().find((l) => re.test(l)), ms)
+    await q.waitForSelector('.rail-nav-row', { timeout: 15000 }).catch(() => {})
+    await until(async () => { await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return q.locator('.mt-home').isVisible() }, 10000, 1000)
+    await q.locator('.pane-head button', { hasText: 'Start recording' }).click()
+    const R = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
+    const shotBtn = bar.locator('button.mt-call-shot')
+    ok(!!R && !!(await until(() => shotBtn.isVisible(), 10000)) && await bar.locator('button', { hasText: 'Watch a screen' }).isVisible(), 'on a Teams call on a Mac, with no screen watched: Capture beside Watch a screen', await text(bar))
+    await shotBtn.click()
+    const kept = await until(async () => { const c = (await api(`/meetings/${R.id}`)).captures || []; return c.length === 1 && c[0] }, 10000)
+    const asked = await q.evaluate(() => window.__shotAsked)
+    ok(!!kept && kept.kind === 'screen' && kept.source === 'Teams' && asked.length === 1 && asked[0].app === 'Teams' && asked[0].window == null && !!(await until(async () => /Capture · 1/.test(await shotBtn.innerText().catch(() => '')), 5000)), "Capture: Teams' window taken by the app (no picker), kept as a picture of the screen, and counted", { kept, asked, btn: await shotBtn.innerText().catch(() => '') })
+    ok(!!(await logged(new RegExp(`^Capture #1 for meeting ${R.id} from the recording bar: Teams's own window, found by the app \\(1440x900\\): kept a picture after [\\d.]+ s$`))), "its line in the server's log: where, what was found and its size, kept", lines().slice(-3))
+    await q.evaluate(() => { window.__shotAnswer = { error: 'no-window', why: 'Teams has no window open on the screen.' } })
+    await shotBtn.click()
+    ok(await shows(/^Teams has no window open on the screen to take\. Open its meeting window \(not minimized\), then click Capture again, or Watch a screen and pick it\.$/), "Teams with no window on screen: said in one line, with what to do, not nothing", await text())
+    ok(!!(await logged(/^Capture #2 for meeting [\w-]+ from the recording bar: Teams's own window, found by the app: not taken after [\d.]+ s \(no-window\): Teams has no window open on the screen\.; said "Teams has no window open on the screen to take\./)), "and its line in the log: not taken, why, and what was said", lines().slice(-3))
+    await q.evaluate(() => { window.__shotAnswer = { error: 'not-allowed', why: 'Screen Recording is off for Bridge AI.' } })
+    await shotBtn.click()
+    ok(await shows(/^Screen Recording is off for Bridge AI, so it can't take Teams's window\./) && await why.locator('button', { hasText: 'Open it' }).isVisible(), 'Screen Recording off: said, with Open it', await text())
+
+    // The floating card: Capture there too, Kept once the window recording says so, and a click no
+    // window answers said on the card and in the log.
+    await q.evaluate(() => { window.__shotAnswer = 'png' })
+    const card = await cs.ctx.newPage()
+    card.on('pageerror', (e) => cs.errors.push(`card: ${e.message}`))
+    await card.addInitScript(() => { window.bridgeApp = { platform: 'darwin', floatWatch: async () => true } })
+    await card.setViewportSize({ width: 360, height: 520 })
+    await card.goto(`${kit.url}/?float=1`)
+    await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
+    await card.hover('.float-card .fc-head')
+    const chip = card.locator('.fc-modes .fc-capture')
+    const cardErr = card.locator('.float-card > .error-text')
+    ok(!!(await until(() => chip.isVisible(), 10000)), "the card on a Teams call: Capture beside Watch screen", await card.locator('.fc-modes').innerText().catch(() => ''))
+    await chip.click()
+    ok(!!(await until(async () => ((await api(`/meetings/${R.id}`)).captures || []).length === 2, 10000)) && !!(await until(async () => /Capture · 2/.test(await chip.innerText().catch(() => '')), 6000)), "Capture on the card: Teams' window kept, and counted there", await chip.innerText().catch(() => ''))
+    ok(!!(await logged(/^Capture #4 for meeting [\w-]+ from the floating card: Teams's own window, found by the app \(1440x900\): kept a picture after [\d.]+ s$/)), "its line in the log: from the floating card", lines().slice(-3))
+    await q.evaluate(() => { window.__shotAnswer = 'hang' })
+    await chip.click()
+    ok(!!(await until(async () => /^The window recording this meeting didn't answer\. Open the meeting and click Capture there\.$/.test(await cardErr.innerText().catch(() => '')), 12000)), 'a Capture on the card that no window answers: said on the card, not nothing', await cardErr.innerText().catch(() => ''))
+    ok(!!(await logged(/^Capture for meeting [\w-]+ from the floating card: no answer from the window recording the meeting after [\d.]+ s; said "The window recording this meeting didn't answer\./)), 'and in the log', lines().slice(-3))
+    await card.close()
+
+    // A screen watched: Capture keeps what's on it, as before, and says so in the log (its kind and
+    // size; never its title).
+    await q.evaluate(() => { window.__shotAnswer = 'png' })
+    await bar.locator('button', { hasText: 'Watch a screen' }).click()
+    const capBtn = bar.locator('button:not(.mt-call-shot)', { hasText: 'Capture' })
+    ok(!!(await until(() => capBtn.isVisible(), 8000)), 'a screen watched: Capture keeps what is on it', await text(bar))
+    await new Promise((r) => setTimeout(r, 1200))
+    const before = ((await api(`/meetings/${R.id}`)).captures || []).length
+    await capBtn.click()
+    ok(!!(await logged(/^Capture #\d+ for meeting [\w-]+ from the recording bar: the screen being watched, a screen or window \(640x360\)(, its last frame \(none new came\))?: kept a picture after [\d.]+ s$/)) && !!(await until(async () => ((await api(`/meetings/${R.id}`)).captures || []).length > before, 8000)), "Capture of the screen watched: kept, with its line in the log (its size, not its title)", lines().slice(-3))
+    ok(!lines().some((l) => /Quarterly|Microsoft Teams \|/.test(l)), "no window's title in any Capture line", lines())
+    await bar.locator('button.danger-soft', { hasText: 'Stop' }).click()
+    await until(async () => (await api(`/meetings/${R.id}`)).status !== 'recording', 10000)
+    ok(withoutCutOff(cs.errors).length === 0, 'Capture on a Teams call: no page errors', cs.errors)
+    await cs.ctx.close()
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

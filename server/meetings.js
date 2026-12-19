@@ -2646,6 +2646,31 @@ export function screenLine(b = {}) {
   return `Watch a screen #${n}${meeting} from ${from} via ${via}${off}${took}${b.more ? ' (a later line)' : ''}: ${end}${away}`
 }
 
+// Capture, a line in the server's log for each click (recording.jsx capture, and the floating card
+// when the window recording doesn't answer it), so one that kept nothing can be traced: its number in
+// that window, where it was clicked, what it took and how it went. What it took: the screen being
+// watched (its kind and size; last: no new frame came, so the one showing), or a call app's own window
+// as the desktop app found it (callshot.js: the app's name and the window's size), or nothing (no
+// screen watched and no call window to take). Never a window's title: only a call app's name from
+// the list of them (calls.js APP_NAMES), and the rest short words this file writes.
+const CAPTURE_END = { kept: 'kept a picture', 'not-kept': 'not kept (the server left it out)', failed: 'failed', refused: 'not taken', unanswered: "no answer from the window recording the meeting" }
+const CAPTURE_ERR = new Set(['mac', 'helper', 'not-allowed', 'unsigned', 'no-window', 'gone', 'failed', 'not-recording', 'none'])
+export function captureLine(b = {}, { apps = new Set() } = {}) {
+  const n = Number.isInteger(b.n) && b.n > 0 && b.n < 1e6 ? ` #${b.n}` : ''
+  const from = SCREEN_FROM[b.from] || SCREEN_FROM.other
+  const meeting = typeof b.meeting === 'string' && /^[\w-]{1,80}$/.test(b.meeting) ? ` for meeting ${b.meeting}` : ''
+  const size = Number.isInteger(b.w) && Number.isInteger(b.h) && b.w > 0 && b.h > 0 ? ` (${b.w}x${b.h})` : ''
+  const app = typeof b.app === 'string' && apps.has(b.app) ? b.app : null
+  const took = b.via === 'watched' ? `the screen being watched, ${SCREEN_KIND[b.surface] || 'a screen or window'}${size}${b.last ? ', its last frame (none new came)' : ''}`
+    : b.via === 'call-window' ? `${app ? `${app}'s` : "the call app's"} own window, found by the app${size}`
+      : b.via === 'none' ? 'nothing to take' : null
+  const err = CAPTURE_ERR.has(b.error) ? ` (${b.error})` : ''
+  const why = b.why ? `: ${oneLine(b.why, 120)}` : ''
+  const end = `${CAPTURE_END[b.end] || `ended as "${oneLine(b.end, 20)}"`}${secs(b.ms) ? ` after ${secs(b.ms)}` : ''}${b.end === 'kept' || b.end === 'not-kept' ? '' : `${err}${why}`}`
+  const said = b.said && b.end !== 'kept' ? `; said "${oneLine(b.said)}"` : ''
+  return `Capture${n}${meeting} from ${from}${took ? `: ${took}` : ''}: ${end}${said}`
+}
+
 // kind: 'screen' (Capture), 'auto' (the watched screen changed, screen.js) or 'paste'. An 'auto' one is
 // read straight away on a Mac and kept only when its words aren't the last picture's; else
 // { kept: false } and nothing is kept.

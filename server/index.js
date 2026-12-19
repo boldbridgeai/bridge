@@ -3786,6 +3786,8 @@ app.post('/api/granola/import', wrap(() => granola.bringIn()))
 app.post('/api/granola/import/stop', wrap(() => granola.stopBringIn()))
 // Watch a screen: how each try went, a line in this log (meetings.js screenLine).
 app.post('/api/meetings/screen-log', wrap((req) => { console.log(meetings.screenLine(req.body || {})); return { ok: true } }))
+// Capture: a line in the log for each click, so one that kept nothing can be traced (meetings.js captureLine).
+app.post('/api/meetings/capture-log', wrap((req) => { console.log(meetings.captureLine(req.body || {}, { apps: calls.APP_NAMES })); return { ok: true } }))
 // Several meetings as one (meetings.js combine): a combined meeting with an overview across them;
 // they stay as they are.
 app.post('/api/meetings/combine', wrap((req) => meetings.combine([].concat(req.body?.ids || []).map(String).slice(0, 100), { title: req.body?.title })))
