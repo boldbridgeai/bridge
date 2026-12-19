@@ -2357,6 +2357,10 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .sp-uses svg { flex: none; color: var(--ink-3); }
 .sp-uses span { flex: 1; min-width: 160px; }
 .sp-fix { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 14px 0; }
+/* A task said with the key, waiting on something: its line set in from the box's edges as the rest,
+   and a button's name on one line (the line's words wrap instead). */
+.sp-key-wait .sp-need { margin: 10px 14px 0; }
+.sp-need .btn { white-space: nowrap; }
 /* The one Permissions panel (PermissionsPanel.jsx): a row each, its icon (the only colour), name,
    one line on what it's for, which features use it, its state in words with a tick, and one button;
    the first one left is Next, with the filled button; done ones fold to a line. The same in
