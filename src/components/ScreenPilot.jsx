@@ -189,7 +189,9 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     const has = (id) => id === 'auto' ? !!c?.auto : list.some((x) => x.id === id)
     setModel((m) => (m !== 'demo' && has(m) ? m : c?.auto ? (c.pick !== 'auto' && has(c.pick) ? c.pick : 'auto') : list.some((x) => x.id !== 'demo') ? list.find((x) => x.id !== 'demo').id : 'demo'))
   }).catch(() => setModels([{ id: 'demo', label: 'Demo', via: 'demo' }]))
-  useEffect(() => { load() }, [base]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (Opened, by its key too: what this computer has, read now, never a look a moment old: Screen
+  // Recording turned on just before the key was pressed is on.)
+  useEffect(() => { load(true) }, [base]) // eslint-disable-line react-hooks/exhaustive-deps
   // (Opened here, its key tapped say: the cursor in the task box, to type.)
   useEffect(() => { if (standalone) setTimeout(() => { if (!keyNow() && !document.activeElement?.closest?.('.sp-panel')) goalRef.current?.focus() }, 0) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Opened again while one works: back to it.
@@ -308,14 +310,16 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const again = ready && here && ['accessibility', 'screenPermission'].includes(need?.code)
   // (A task said with the key waiting on one of them: that one alone, in a line, instead: keyWait.)
   const showSetup = (!ready || again) && !active && !!models && items.length > 0 && !need?.never && (missing || listedOnce.current) && !keyWait && !keyHeard && !keyTask.current
+  // (Ready once what this computer has is known and nothing is missing: on a computer that isn't a Mac,
+  // with something to see the screen with, there's no row left at all, and that's ready too.)
   useEffect(() => {
-    if (ready || !models || !items.length || missing || !handover.known) return
+    if (ready || !models || !setup || missing || !handover.known) return
     try { localStorage.setItem(READY_KEY, '1') } catch { /* asked again next time */ }
     setReady(true)
     setJustReady(listedOnce.current)
     // All of it ticked: straight on into the task (one said with the key starts by itself: keyTask).
     if (!keyTask.current) setTimeout(() => goalRef.current?.focus(), 0)
-  }, [ready, models, items.length, missing, handover.known]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, models, !!setup, missing, handover.known]) // eslint-disable-line react-hooks/exhaustive-deps
   if (showSetup) listedOnce.current = true
   // (Looked at again every couple of seconds while the list waits on something, and whenever you come
   // back to the window, so what changed meanwhile is said: Remote Screen and Preview turned off, say.)

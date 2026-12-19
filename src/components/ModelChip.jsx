@@ -413,7 +413,7 @@ function Levels({ data, onPick }) {
     </div>
   )
   // Where its level comes from, when it isn't plain to see: one it can't report, a change made in
-  // its terminal Bridge AI can't read, or its own default.
+  // its terminal Bridge AI can't read, or its own default. Not said of a model with no levels.
   const says = lv.unsure ? t('Changed in its terminal with its own list: {agent} doesn\'t say which level it picked. Pick one here to set it.', { agent: data.label })
     : !on && lv.dflt ? t('On its own setting ({effort} for this model, unless you changed it).', { effort: levelName(lv.dflt) })
     : !on ? t('On its own setting, which {agent} doesn\'t report.', { agent: data.label })
@@ -424,7 +424,7 @@ function Levels({ data, onPick }) {
     <div className="acct-sec" aria-hidden="true">{t('Effort')}</div>
     {levels.length ? seg(levels, on, t('Effort'), (x) => onPick({ effort: x }), (x) => [levelName(x), effortNote(data.kind, x), lv.dflt === x ? t('{agent}\'s default for this model.', { agent: data.label }) : ''].filter(Boolean).join(' '))
       : <p className="model-note muted">{t('This model has no effort setting.')}</p>}
-    {says && <p className="model-note muted mc-level-note">{says}</p>}
+    {says && levels.length > 0 && <p className="model-note muted mc-level-note">{says}</p>}
     {lv.speeds && <>
       <div className="acct-sec" aria-hidden="true">{t('Speed')}</div>
       {seg(lv.speeds, lv.speed, t('Speed'), (x) => onPick({ speed: x }), (x) => (x === 'fast' ? t('Faster replies, using your limits faster.') : t('Its usual speed.')))}

@@ -244,6 +244,8 @@ try {
       ok(/Turned on at Studio itself, in Settings › Devices & Access › Remote Access › Remote Screen and Preview\./.test(remote?.text) && !remote?.button, `${mode}: what's done at the computer is said so, with no button that can't work here`, remote)
       ok(/Control from your devices/.test(control?.text) && /Remote Access Password/.test(control?.text) && /Turned on at Studio itself, in .*Let my other devices control this computer, once it has a Remote Access Password\./.test(control?.text) && !control?.button, `${mode}: and control from your devices, with its password, at Studio`, control)
       if (IS_MAC) ok(list.filter((x) => x.id === 'screen' || x.id === 'access').every((x) => /Turned on at Studio itself: Bridge AI, in System Settings › Privacy & Security › /.test(x.text) && !x.button), `${mode}: Bridge AI's Screen Recording and Accessibility too, at Studio`, list)
+      const seeWith = list.find((x) => x.id === 'model')
+      ok(/Sign in to Claude Code/.test(seeWith?.text) && /Done at Studio itself\./.test(seeWith?.text) && !seeWith?.button, `${mode}: and something to see the screen with: done at Studio, with no button that can't work here`, seeWith)
       const pf = await phoneFaults(f, '.sp-panel')
       ok(!Object.keys(pf).length, `${mode}: the box fits the phone (nothing past its edge, cut off or covered)`, pf)
       await shot(v.p, `${tag}computer-use-phone-setup-${mode}`)
@@ -296,7 +298,9 @@ try {
     await act.click()
     ok(await opened(p), 'it opens the box')
     const before = await until(async () => { const l = await listOf(p); return l.length > 0 && l }, 10000, 150) || []
-    ok(before.map((x) => x.id).join() === 'model' && !before[0].done && /^2 of 3 ready for Computer Use$/.test(await p.locator('.sp-setup-count').innerText().catch(() => '')), 'the list again, only the model left (the box lists only what\'s missing), 2 of 3 ready', before)
+    // (On a Mac, Screen Recording and Accessibility ticked by now: 2 of 3. Elsewhere the model is all of it: 0 of 1.)
+    const countNow = `${MISSING.length - 1} of ${MISSING.length} ready for Computer Use`
+    ok(before.map((x) => x.id).join() === 'model' && !before[0].done && (await p.locator('.sp-setup-count').innerText().catch(() => '')).trim() === countNow, `the list again, only the model left (the box lists only what's missing), ${countNow.replace(' for Computer Use', '')}`, { before, count: await p.locator('.sp-setup-count').innerText().catch(() => '') })
     await shot(p, `${tag}computer-use-setup-model-left`)
     // One of yours that can see, added (elsewhere: the stand-in's GPT-5): ticked, then Ready.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
@@ -364,6 +368,31 @@ try {
   })
 
   // ---------- the ready box, dark; the folded sidebar; Settings › Remote Access ----------
+  // ---------- a computer that isn't a Mac: no Screen Recording or Accessibility rows ----------
+  // (Its setup stood in for here, as Linux's and Windows' server says it: the model is all of the list.)
+  // Once something can see the screen, the list goes, Ready is said, and it's kept, as on a Mac.
+  await part('not a Mac: only something to see the screen with, then Ready', async () => {
+    // (No service worker, so the stand-in below answers what the page asks: WebKit's would answer first.)
+    const { ctx, p, errors } = await desk('light', { before: (c) => noServiceWorker(c) })
+    let blind = true
+    await p.route('**/api/screen-pilot/models*', async (r) => {
+      const j = await (await r.fetch()).json()
+      if (j.setup) for (const k of ['screen', 'access', 'restart', 'pipe']) delete j.setup[k]
+      if (blind) { j.models = j.models.filter((m) => m.id === 'demo'); if (j.choice) j.choice = { ...j.choice, auto: null, signIn: { kind: 'claude', label: 'Claude Code' } } }
+      return r.fulfill({ json: j })
+    })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+    await opened(p)
+    const only = await until(async () => { const l = await listOf(p); return l.length > 0 && l }, 10000, 150) || []
+    ok(only.map((x) => x.id).join() === 'model' && (await p.locator('.sp-setup-count').innerText().catch(() => '')).trim() === '0 of 1 ready for Computer Use', 'nothing to see the screen with: the model row alone, 0 of 1 ready', { only, count: await p.locator('.sp-setup-count').innerText().catch(() => '') })
+    blind = false
+    ok(!!(await until(async () => !(await p.locator('.sp-setup').count()) && /Ready\. Say what you want done\./.test(await p.locator('.sp-ready').innerText().catch(() => '')), 15000, 200)), 'something that can see, added: the list gone, and Ready')
+    ok(await p.evaluate(() => localStorage.getItem('cc-computer-use-ready')) === '1', 'and kept on this device, as on a Mac')
+    await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+
   await part('the ready box, and the other ways in', async () => {
     const { ctx, p, errors } = await desk('dark')
     await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
@@ -584,6 +613,31 @@ try {
     })
   }
 
+  // ---------- what's so as the box opens: never a look a moment old ----------
+  // Screen Recording turned on in System Settings, then the key pressed within seconds: the box (and a
+  // task said with the key) goes by what macOS says now, never the server's look from a moment ago
+  // (calls.screen keeps one 30 seconds; the app's own-access, a minute between full readings), which
+  // said off and made the key's task wait on Screen Recording and say it missing (rc.6, WebKit).
+  if (IS_MAC) {
+    await part('what\'s so as the box opens', async () => {
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+      // (The server's own look, a moment ago: off, kept.)
+      const was = await kit.app('/calls/screen?fresh=1').catch(() => null)
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
+      const { ctx, p, errors } = await desk('light')
+      await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+      // (Not set up on this device yet: what the box reads first is what it lists, before its two-second look again.)
+      await p.evaluate(() => localStorage.removeItem('cc-computer-use-ready'))
+      await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+      ok(await opened(p), 'the box opens')
+      await p.waitForTimeout(1200)
+      const rows = await listOf(p)
+      ok(was?.allowed === false && !rows.some((x) => x.id === 'screen') && !(await p.locator('.sp-setup').count()) && await p.locator('.sp-input').isVisible(), 'Screen Recording turned on a moment before the box opens: on, as macOS says now (the server\'s look from a moment ago said off)', { was, rows })
+      ok(!real(errors).length, 'no page errors', errors)
+      await ctx.close()
+    })
+  }
+
   // ---------- the Computer Use Key ----------
   await part('the Computer Use Key, tapped and held', async () => {
     const { ctx, p, errors } = await desk('light', { before: voiced })
@@ -611,6 +665,10 @@ try {
     ok(!!(await until(() => starts.length === 1, 10000, 100)), 'let go: the task starts', starts)
     ok(/^open the notes app\.?$/i.test(starts[0]?.prompt || '') && starts[0]?.mode === 'safe' && starts[0]?.via === 'key' && starts[0]?.model && starts[0].model !== 'demo', 'with what was said, in Safe (it does it, with your Approve on each batch), a model of yours, never the demo', starts[0])
     ok(!!(await until(async () => /Done: it opened Notes\./.test(await p.locator('.sp-summary').innerText().catch(() => '')), 5000, 100)), 'and the box shows how it went')
+    // (The words are in the box itself: dictation's "Added where you were typing" pill isn't shown as well.)
+    let pill = false
+    for (let i = 0; i < 20 && !pill; i++) { pill = /Added where you were typing/.test(await p.evaluate(() => document.querySelector('.dict-dock')?.innerText || '')); if (!pill) await p.waitForTimeout(100) }
+    ok(!pill, 'no "Added where you were typing" pill over the box: its words are in the box')
     const told = await toldKey(p)
     ok(told.length === 2 && told[0].phase === 'heard' && told[0].n === starts[0].prompt.length && told[1].phase === 'started' && told[1].id === 'sp-test1' && told[1].mode === 'safe' && told[1].model === starts[0].model && !JSON.stringify(told).includes('notes'), 'the app told, for its log: how long the words were (never them), and what started', told)
     await shot(p, `${tag}computer-use-key-held`)
@@ -686,6 +744,8 @@ try {
     const wait = p.locator('.sp-key-wait[data-wait="model"]')
     ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)) && starts.length === n, 'no model of yours can see pictures: said, nothing started (never the demo)', starts.slice(n))
     ok(/Computer Use needs something to see your screen with: sign in to Claude Code, or add a model\./.test(await wait.innerText()) && (await wait.locator('button').allInnerTexts()).map((x) => x.trim()).join() === 'Sign in to Claude Code,Add a Model' && /Your task is kept: it starts as soon as that's done\./.test(await wait.innerText()), 'in one line, with its two buttons (Sign In to Claude Code, Add a Model), and the task kept', await wait.innerText())
+    const inset = await p.evaluate(() => { const b = document.querySelector('.sp-panel').getBoundingClientRect(); const n = document.querySelector('.sp-key-wait .sp-need').getBoundingClientRect(); const btn = [...document.querySelectorAll('.sp-key-wait .sp-need .btn')].map((e) => e.getBoundingClientRect().height); return { left: n.left - b.left, right: b.right - n.right, btn } })
+    ok(inset.left >= 10 && inset.right >= 10 && inset.btn.every((h) => h < 40), 'the line set in from the box\'s edges, as the rest, each button\'s name on one line', inset)
     ok(!(await p.locator('.sp-setup').count()) && !(await p.locator('.sp-modes').isVisible().catch(() => false)), 'no list, nothing else to read first')
     const told = await toldKey(p)
     ok(told.some((x) => x.phase === 'missing' && x.what === 'model'), 'the app told what it waits on (its log, and the box forward)', told)

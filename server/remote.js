@@ -1910,11 +1910,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // helper), so the @ menu doesn't offer it. who: the device asking (null: this computer's own window).
   // look: Computer Use's Guide mode, which presses nothing: only seeing the screen is needed (no input
   // helper, no Accessibility).
-  async function agentNeeds(who = null, { look = false } = {}) {
+  async function agentNeeds(who = null, { look = false, fresh = false } = {}) {
     // (On a Mac, what macOS lets Bridge AI do now, as the app's own new process reads it: the one
     // reading, never a kept answer: a capture page's last look or a key press that failed before.
     // Read first, so every check below is of the moment it answers: none waits after them.)
-    const g = os === 'mac' && !look ? await ownGrants() : null
+    const g = os === 'mac' && !look ? await ownGrants({ fresh }) : null
     const here = !who
     const name = thisName()
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }

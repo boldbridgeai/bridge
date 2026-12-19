@@ -101,8 +101,8 @@ export function TodosView({ onOpen, onMeetings = null }) {
     <div className="td-view">
       <div className="td-head">
         <p className="muted small">{data.open.length === 1 ? t('{n} to-do of yours from your meetings, the soonest due first.', { n: data.open.length }) : t('{n} to-dos of yours from your meetings, the soonest due first.', { n: data.open.length })}</p>
-        <button type="button" className="btn small primary" disabled={!!busy || !data.open.length} onClick={() => planDay('today')}><Icon name="calendar" size={12} /> {busy === 'today' ? t('Planning…') : t('Plan my day')}</button>
-        <button type="button" className="btn small" disabled={!!busy || !data.open.length} onClick={() => planDay('tomorrow')}>{busy === 'tomorrow' ? t('Planning…') : t('Plan tomorrow')}</button>
+        <button type="button" className="btn small primary" disabled={!!busy || !data.open.length} onClick={() => planDay('today')}><Icon name="calendar" size={12} /> {busy === 'today' ? t('Planning…') : t('Plan My Day')}</button>
+        <button type="button" className="btn small" disabled={!!busy || !data.open.length} onClick={() => planDay('tomorrow')}>{busy === 'tomorrow' ? t('Planning…') : t('Plan Tomorrow')}</button>
       </div>
       {rem}
       {plan && plan.items.length > 0 && (

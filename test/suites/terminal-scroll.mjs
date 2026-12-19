@@ -315,6 +315,7 @@ try {
   await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), plain.paneId)
   await ph.p.locator('.console [role="tab"]').nth(1).click({ timeout: 20000 })
   ok(!!(await until(async () => /line 8000 of/.test(await ph.p.locator(`${TERM} .xterm-rows`).filter({ visible: true }).first().innerText().catch(() => '')), 20000)), 'phone: the Terminal tab opens on the latest line')
+  ok(/^Tap the terminal to type/.test(await hint(ph.p)), 'phone: its hint says to tap, not click', await hint(ph.p))
   const pb = await ph.p.locator(`${TERM} .terminal-host`).filter({ visible: true }).first().boundingBox()
   const px = pb.x + 120
   const phoneTop = await top(ph.p)
