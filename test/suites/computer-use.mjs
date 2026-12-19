@@ -613,6 +613,31 @@ try {
     })
   }
 
+  // ---------- what's so as the box opens: never a look a moment old ----------
+  // Screen Recording turned on in System Settings, then the key pressed within seconds: the box (and a
+  // task said with the key) goes by what macOS says now, never the server's look from a moment ago
+  // (calls.screen keeps one 30 seconds; the app's own-access, a minute between full readings), which
+  // said off and made the key's task wait on Screen Recording and say it missing (rc.6, WebKit).
+  if (IS_MAC) {
+    await part('what\'s so as the box opens', async () => {
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+      // (The server's own look, a moment ago: off, kept.)
+      const was = await kit.app('/calls/screen?fresh=1').catch(() => null)
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
+      const { ctx, p, errors } = await desk('light')
+      await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+      // (Not set up on this device yet: what the box reads first is what it lists, before its two-second look again.)
+      await p.evaluate(() => localStorage.removeItem('cc-computer-use-ready'))
+      await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+      ok(await opened(p), 'the box opens')
+      await p.waitForTimeout(1200)
+      const rows = await listOf(p)
+      ok(was?.allowed === false && !rows.some((x) => x.id === 'screen') && !(await p.locator('.sp-setup').count()) && await p.locator('.sp-input').isVisible(), 'Screen Recording turned on a moment before the box opens: on, as macOS says now (the server\'s look from a moment ago said off)', { was, rows })
+      ok(!real(errors).length, 'no page errors', errors)
+      await ctx.close()
+    })
+  }
+
   // ---------- the Computer Use Key ----------
   await part('the Computer Use Key, tapped and held', async () => {
     const { ctx, p, errors } = await desk('light', { before: voiced })

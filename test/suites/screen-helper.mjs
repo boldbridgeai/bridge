@@ -1455,7 +1455,7 @@ process.exit(0)
   // INFO-1: in agentNeeds, the app's reading is waited for before any check, so none is of a moment past.
   const remoteSrc = fs.readFileSync(path.join(ROOT, 'server', 'remote.js'), 'utf8')
   const needsSrc = remoteSrc.slice(remoteSrc.indexOf('async function agentNeeds('), remoteSrc.indexOf('async function agentSetup('))
-  ok(needsSrc.indexOf('await ownGrants()') > 0 && needsSrc.indexOf('await ownGrants()') < needsSrc.indexOf('heldForAgent()') && (needsSrc.match(/await ownGrants\(/g) || []).length === 1, 'agentNeeds reads the app\'s answer first, then checks an agent holding the screen (no wait after the check)', null)
+  ok(needsSrc.indexOf('await ownGrants(') > 0 && needsSrc.indexOf('await ownGrants(') < needsSrc.indexOf('heldForAgent()') && (needsSrc.match(/await ownGrants\(/g) || []).length === 1, 'agentNeeds reads the app\'s answer first, then checks an agent holding the screen (no wait after the check)', null)
   // INFO-2: the tests' stand-in for the app's reading is read only in a test run.
   const gfile = path.join(unit, 'grants.json')
   fs.writeFileSync(gfile, JSON.stringify({ screen: true, accessibility: true }))

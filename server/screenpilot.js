@@ -734,10 +734,11 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
 
   // What this computer needs before it may be used (for the box): for the person asking. Neither the
   // app's window nor a person's device (a browser tab here, a bot's device), said, never nothing.
-  async function needs(req) {
+  // (fresh: what macOS lets Bridge AI do read now, as the box opens and while it waits.)
+  async function needs(req, { fresh = false } = {}) {
     const who = req ? asker(req) : null
-    if (who) return who.person ? (await remote.agentNeeds?.(who)) || null : { code: 'person', why: 'Only a person at a paired Bridge AI app may use Computer Use.', never: true }
-    return req && fromWindow(req) ? (await remote.agentNeeds?.(null)) || null : { code: 'window', why: usedFrom(), never: true }
+    if (who) return who.person ? (await remote.agentNeeds?.(who, { fresh })) || null : { code: 'person', why: 'Only a person at a paired Bridge AI app may use Computer Use.', never: true }
+    return req && fromWindow(req) ? (await remote.agentNeeds?.(null, { fresh })) || null : { code: 'window', why: usedFrom(), never: true }
   }
   // Its first-run list (remote.js agentSetup), for a person only: where: 'here' (this computer's own
   // window, where each is one click) or 'device' (turned on at the computer itself).

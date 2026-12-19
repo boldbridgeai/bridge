@@ -6010,7 +6010,7 @@ app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.p
 // while the list waits for something to come on).
 app.get('/api/screen-pilot/models', wrap(async (req) => {
   const fresh = req.query.fresh === '1'
-  const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
+  const [n, setup, models] = await Promise.all([screenPilot.needs(req, { fresh }).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
   // (choice: what Automatic takes now, Settings' pick, your agents, and the one to sign in to when none can.)
   const choice = await screenPilot.choice(models).catch(() => null)
   return { models, ...(choice ? { choice } : {}), here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKeyNow() : null } : setup }
