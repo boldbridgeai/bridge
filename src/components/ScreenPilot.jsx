@@ -37,7 +37,7 @@ import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { useRecheck } from '../permissions.js'
-import { setupItems, useHandover } from './ComputerUseSetup.jsx'
+import { setupItems, useHandover, restartForScreen, RestartNote } from './ComputerUseSetup.jsx'
 import PermissionsPanel from './PermissionsPanel.jsx'
 import { HandoverStates } from './ScreenHandover.jsx'
 import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
@@ -156,7 +156,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const [keyHeard, setKeyHeard] = useState(null) // ...said in the box while it listens
   const opened = useRef(false) // Computer Use noted as opened here (server: agents get the screen tools)
   const [model, setModel] = useState('demo')
-  const [prompt, setPrompt] = useState('')
+  // (Back from Restart Bridge AI with a task said with the key that was waiting: in the box, to start.)
+  const [prompt, setPrompt] = useState(() => { const w = typeof window !== 'undefined' ? window.__bridgePilotTask : null; if (typeof w === 'string' && w) { window.__bridgePilotTask = null; return w } return '' })
   const [steerText, setSteerText] = useState('')
   const [session, setSession] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -409,7 +410,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     if (!models) return 'loading'
     if (need?.never) return { id: need.code, why: need.why }
     const first = items.find((x) => !x.done)
-    if (first) return { id: first.id, off: first.off || null }
+    if (first) return { id: first.id, off: first.off || (first.restart ? 'restart' : null) }
     if (!mine.length) return { id: 'model' }
     if (need) return { id: need.code, why: need.why, fix: need.fix || null }
     if (here && !handover.known) return 'loading'
@@ -496,8 +497,11 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const waitLine = keyWait && !active ? (
     <div className="sp-key-wait" data-wait={keyWait.id}>
       <p className="sp-need" role="note">
-        <Icon name="info" size={13} /> <span>{WAIT_WORDS[keyWait.id]?.() || keyWait.why || t('Computer Use can\'t start here yet.')}</span>
-        {(keyWait.id === 'screen' || keyWait.id === 'access') && keyWait.off !== 'down' && here && <button type="button" className="btn small primary" onClick={() => allowPane(keyWait.id)}>{t('Open System Settings')}</button>}
+        <Icon name="info" size={13} /> <span>{keyWait.off === 'restart' ? t('Turned on. Restart Bridge AI to finish.') : WAIT_WORDS[keyWait.id]?.() || keyWait.why || t('Computer Use can\'t start here yet.')}</span>
+        {/* (Screen Recording on, the running app not recording with it yet: Restart Bridge AI to finish.) */}
+        {keyWait.id === 'screen' && keyWait.off === 'restart' && here && window.bridgeApp?.restart && <button type="button" className="btn small primary" onClick={() => restartForScreen({ box: true, task: keyTask.current?.text || prompt })}>{t('Restart Bridge AI')}</button>}
+        {keyWait.id === 'screen' && keyWait.off === 'restart' && here && window.bridgeApp?.restart && <RestartNote />}
+        {(keyWait.id === 'screen' || keyWait.id === 'access') && keyWait.off !== 'down' && keyWait.off !== 'restart' && here && <button type="button" className="btn small primary" onClick={() => allowPane(keyWait.id)}>{t('Open System Settings')}</button>}
         {keyWait.id === 'model' && here && <SignInButton kind={choice?.signIn?.kind || 'claude'} label={t('Sign in to {name}', { name: choice?.signIn?.label || 'Claude Code' })} onCheck={() => load(true)} />}
         {keyWait.id === 'model' && here && <button type="button" className="btn small" onClick={addModel}>{t('Add a Model')}</button>}
         {keyWait.fix && !phone && <button type="button" className="btn small primary" onClick={fix}>{keyWait.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}
@@ -525,7 +529,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {onClose && <button type="button" className="win-btn sp-close" onClick={onClose} aria-label={t('Close Computer Use')}><Icon name="x" size={14} /></button>}
       </div>
 
-      {showSetup && <PermissionsPanel focus="computer-use" at="box" title={t('Set Up Computer Use')} cu={{ items, here, name, mine, onChanged: () => load(true), onLeave: onClose }} />}
+      {showSetup && <PermissionsPanel focus="computer-use" at="box" title={t('Set Up Computer Use')} cu={{ items, here, name, mine, onChanged: () => load(true), onLeave: onClose, task: () => keyTask.current?.text || prompt }} />}
       {/* (What Settings › Permissions says of these, when the list isn't here to.) */}
       {!showSetup && !active && here && <div className="sp-handover"><HandoverStates h={handover.h} compact /></div>}
       {justReady && !active && !session && <p className="sp-ready" role="status"><Icon name="check" size={13} /> {t('Ready. Say what you want done.')}</p>}

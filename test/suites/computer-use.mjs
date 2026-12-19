@@ -57,6 +57,10 @@ if (process.argv[2] === 'screen' || process.argv[2] === 'screen-ask') say({ allo
 setInterval(() => {}, 1000); process.stdout.write('{"input":[]}\\n')`
 let bin = null
 let inputs = null
+// The desktop app's reading of what macOS lets Bridge AI do now (its own-access, a new process; usable:
+// whether the running app can record yet), stood in for (server/screenhelper.js grants): none there,
+// and the server goes by its own looks, as from source.
+let grantsFile = null
 const relay = await startRelay('computer-use')
 const model = await startModel('computer-use')
 const kit = await startKit('computer-use', {
@@ -71,14 +75,16 @@ const kit = await startKit('computer-use', {
     fs.writeFileSync(`${cw}.cjs`, CALLWATCH)
     fs.writeFileSync(cw, `#!/bin/sh\nexec "${process.execPath}" "${cw}.cjs" "$@"\n`, { mode: 0o755 })
     fs.writeFileSync(path.join(k.bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+    grantsFile = path.join(k.data, 'grants.json')
     // (No model of this computer's own is found: a local one on its usual port isn't asked.)
-    return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_CALLWATCH: cw, OLLAMA_HOST: 'http://127.0.0.1:9', LM_STUDIO_BASE_URL: 'http://127.0.0.1:9/v1' }
+    return { BRIDGE_TEST_GRANTS: grantsFile, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_CALLWATCH: cw, OLLAMA_HOST: 'http://127.0.0.1:9', LM_STUDIO_BASE_URL: 'http://127.0.0.1:9/v1' }
   },
 })
 const real = (errors) => withoutCutOff(errors).filter((e) => !/\/api\/\S+ due to access control checks|^Error: (Reconnecting to your computer|Connection lost)/.test(e) && !browserNotice(e))
 // What the list says: each item's id, whether it's ticked, its words, and its button.
+// (With the words in a row's (i): why, and what else can use it, in Computer Use's box.)
 const listOf = (p) => p.evaluate(() => [...document.querySelectorAll('.sp-setup-item[data-item]')].map((e) => ({
-  id: e.dataset.item, done: e.dataset.done === '1', text: e.innerText.replace(/\s+/g, ' ').trim(), button: e.querySelector('.sp-setup-act button')?.innerText.trim() || null,
+  id: e.dataset.item, done: e.dataset.done === '1', restart: e.dataset.restart === '1', text: `${e.innerText} ${e.querySelector('.perm-shared-i')?.getAttribute('aria-label') || ''}`.replace(/\s+/g, ' ').trim(), button: e.querySelector('.sp-setup-act button')?.innerText.trim() || null,
 })))
 const MISSING = IS_MAC ? ['screen', 'access', 'model'] : ['model']
 // (From a phone, what only the computer turns on for its other devices too.)
@@ -133,7 +139,8 @@ const toldKey = (p) => p.evaluate(() => window.__told || [])
 const box = (p) => p.locator('.sp-panel')
 const opened = async (p) => !!(await until(async () => (await box(p).isVisible().catch(() => false)) && (await p.locator('.sp-title-wrap b').innerText().catch(() => '')) === 'Computer Use', 8000, 100))
 const closeBox = async (p) => { await p.locator('.sp-close').click(); return !!(await until(async () => !(await box(p).count()), 5000, 100)) }
-const ticked = (p, id, ms = 12000) => until(async () => (await listOf(p)).find((x) => x.id === id)?.done === true, ms, 200)
+// (Ticked: on, or gone from Computer Use's box, which lists only what's still missing.)
+const ticked = (p, id, ms = 12000) => until(async () => { const l = await listOf(p); const x = l.find((i) => i.id === id); return x ? x.done === true : l.length > 0 || !(await p.locator('.sp-setup').count()) }, ms, 200)
 const desk = (mode, o = {}) => page(b, kit.url, { mode, width: 1280, height: 800, window: kit.windowSecret, ...o })
 // ⌘K, open (pressed again if the first press came before the page listened), with q typed.
 const palette = async (p, q) => {
@@ -196,10 +203,12 @@ try {
         const by = Object.fromEntries(list.map((x) => [x.id, x]))
         ok(!by.remote && !by.control, 'at the computer itself, no Remote Screen and Preview and no control from your devices: those are for your other devices', list.map((x) => x.id))
         if (IS_MAC) {
-          ok(/Screen Recording/.test(by.screen?.text) && /Lets Bridge AI see your screen\./.test(by.screen?.text) && /Computer Use · Meeting slides · Remote Screen/.test(by.screen?.text) && /Turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: why, and where (no desktop app here to open it)', by.screen)
+          ok(/Screen Recording/.test(by.screen?.text) && /Lets Bridge AI see your screen\./.test(by.screen?.text) && /Turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording\./.test(by.screen?.text), 'Screen Recording: where to turn it on (no desktop app here to open it), and why in its (i)', by.screen)
           ok(/Accessibility/.test(by.access?.text) && /Lets Bridge AI click, type and paste for you\./.test(by.access?.text) && /System Settings › Privacy & Security › Accessibility/.test(by.access?.text), 'Accessibility: why, and where', by.access)
           const note = await p.evaluate(() => { const n = document.querySelectorAll('.sp-panel .perm-screen-note'); return { n: n.length, text: n[0]?.innerText.trim() || '', next: n[0]?.nextElementSibling?.dataset.item || null } })
-          ok(note.n === 0 && /Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\./.test(by.screen?.text) && /Other programs you run, including agents in Bridge AI, can use this too/.test(by.access?.text) && !/Bridge AI Screen/.test(await p.locator('.sp-panel').innerText()), 'one app: no helper named, and each of the two rows says in one calm line that agents can use it too', { note, screen: by.screen?.text })
+          ok(note.n === 0 && /Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\./.test(by.screen?.text) && /Other programs you run, including agents in Bridge AI, can use this too/.test(by.access?.text) && !/Bridge AI Screen/.test(await p.locator('.sp-panel').innerText()), 'one app: no helper named, and each of the two rows says in its (i) that other programs, agents in Bridge AI among them, can use it too', { note, screen: by.screen?.text })
+          const compact = await p.evaluate(() => ({ fold: document.querySelectorAll('.sp-panel details.perm-rest').length, foot: document.querySelectorAll('.sp-panel .perm-reopen, .sp-panel .perm-restart').length, paragraphs: document.querySelectorAll('.sp-panel .sp-setup-item.compact .perm-uses, .sp-panel .perm-shared').length }))
+          ok(compact.fold === 0 && compact.foot === 0 && compact.paragraphs === 0, 'the box says only what it needs: no Everything else fold, no footnotes, each row its name, (i) and one button', compact)
         }
         const modelButtons = (await p.locator('.sp-setup-item[data-item="model"] .sp-setup-act button').allInnerTexts()).map((x) => x.trim())
         ok(/Something to see your screen with/.test(by.model?.text) && /Sign in to Claude Code and Computer Use runs through it, with nothing more to set up\./.test(by.model?.text) && /Or add a model from Anthropic, OpenAI or Google in Settings › Agents & Models › Model Providers\./.test(by.model?.text) && modelButtons.join() === 'Sign in to Claude Code,Add a Model', 'nothing to see the screen with: why, Sign In to Claude Code (your own agent, nothing more to set up) and Add a Model', { model: by.model, modelButtons })
@@ -273,7 +282,7 @@ try {
       ok(!!(await until(async () => (await p.evaluate(() => window.__perm.join())) === 'ask:screen,open:screen,ask:accessibility,open:accessibility', 5000, 100)), 'Accessibility: asked, then System Settings at Accessibility', await p.evaluate(() => window.__perm))
       fs.rmSync(`${inputs}.noax`, { force: true })
       ok(!!(await ticked(p, 'access')), 'turned on there: ticked by itself')
-      if (ph) ok(!!(await until(async () => (await listOf(ph.f)).filter((x) => x.done).map((x) => x.id).join() === 'screen,access', 15000, 200)), 'the phone\'s list ticks them too', await listOf(ph.f))
+      if (ph) ok(!!(await until(async () => { const l = await listOf(ph.f); return l.length > 0 && !l.some((x) => ['screen', 'access'].includes(x.id)) }, 15000, 200)), 'the phone\'s list ticks them too (gone from its list of what\'s missing)', await listOf(ph.f))
     }
     // Nothing to see the screen with: Add a Model goes to Settings at Model Providers.
     await p.locator('.sp-setup-item[data-item="model"] button', { hasText: 'Add a Model' }).click()
@@ -286,8 +295,8 @@ try {
     ok(!!(await until(async () => /Computer Use/.test(await act.innerText().catch(() => '')), 5000, 100)), '⌘K: Computer Use')
     await act.click()
     ok(await opened(p), 'it opens the box')
-    const before = await until(async () => { const l = await listOf(p); return l.length === MISSING.length && l }, 10000, 150) || []
-    ok(before.filter((x) => !x.done).map((x) => x.id).join() === 'model', 'the list again, only the model left', before)
+    const before = await until(async () => { const l = await listOf(p); return l.length > 0 && l }, 10000, 150) || []
+    ok(before.map((x) => x.id).join() === 'model' && !before[0].done && /^2 of 3 ready for Computer Use$/.test(await p.locator('.sp-setup-count').innerText().catch(() => '')), 'the list again, only the model left (the box lists only what\'s missing), 2 of 3 ready', before)
     await shot(p, `${tag}computer-use-setup-model-left`)
     // One of yours that can see, added (elsewhere: the stand-in's GPT-5): ticked, then Ready.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
@@ -337,8 +346,8 @@ try {
     ok(tab instanceof Error && /403|own window/.test(tab.message), 'a program with the key can\'t note Computer Use as opened here', tab?.message)
     if (!ph) return
     // From the phone: still listed until Remote Screen and Preview, a password and control are on at Studio.
-    const left = await until(async () => { const l = await listOf(ph.f); return l.length === PHONE_WITH_MODEL.length && l }, 10000, 200) || []
-    ok(left.filter((x) => !x.done).map((x) => x.id).join() === 'remote,control', 'the phone: Remote Screen and Preview and control still to do, at Studio', left)
+    const left = await until(async () => { const l = await listOf(ph.f); return l.length > 0 && l }, 10000, 200) || []
+    ok(left.filter((x) => !x.done).map((x) => x.id).join() === 'remote,control' && left.every((x) => !x.done), 'the phone: Remote Screen and Preview and control still to do, at Studio', left)
     await kit.app('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok(!!(await ticked(ph.f, 'remote', 15000)), 'Remote Screen and Preview on at Studio: ticked on the phone by itself')
     await kit.app('/remote/password', { password: PW })
@@ -487,6 +496,91 @@ try {
       ok(!!(await until(async () => !(await p.locator('.sp-setup').count()) && await p.locator('.sp-ready').isVisible().catch(() => false), 12000, 150)), 'turned on for Bridge AI: ticked by itself, and straight into the task')
       ok(!real(errors).length, 'no page errors', errors)
       await ctx.close()
+    })
+  }
+
+  // ---------- one reading: the app's own new process, never the server's own looks ----------
+  // The owner's rc.5 (19 Dec): all three on as the app's own-access read them (04:24:47), and Computer
+  // Use's box still said 0 of 3, Screen Recording Next. The box went by the server's own looks
+  // (callwatch's preflight, the input check, a capture page's last word, a key press that failed
+  // before), never the app's reading. Here those still say off (callwatch.json, the input stand-in's
+  // .noax), and the app's reading (BRIDGE_TEST_GRANTS) says on: the box goes by the app's.
+  if (IS_MAC) {
+    await part('one reading: what the app reads, never the server\'s own looks', async () => {
+      // (What a restart of the server would cut, as the app asks before replacing one: read only.)
+      const busyNow = await kit.app('/system/busy').catch((e) => e)
+      ok(typeof busyNow?.busy === 'boolean' && Number.isInteger(busyNow.agents) && ['tools', 'smaller', 'exports', 'copies'].every((k) => Number.isInteger(busyNow.jobs?.[k])) && typeof busyNow.meeting === 'boolean' && typeof busyNow.dictation === 'boolean', 'what a restart of the server would cut, read only: agents (bots\' runs too), a meeting, dictation, and its long jobs (tools, Make Smaller, exports, copies)', busyNow)
+      const G = (v) => fs.writeFileSync(grantsFile, JSON.stringify(v))
+      fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
+      fs.writeFileSync(`${inputs}.noax`, '')
+      const app = (c) => c.addInitScript(() => {
+        window.__restarts = 0
+        window.bridgeApp = {
+          desktop: true, platform: 'darwin',
+          restart: async () => { window.__restarts++; try { localStorage.setItem('cu-test-restarted', '1') } catch { /* none */ } return true },
+          permission: { kinds: async () => ['screen', 'accessibility'], status: async () => 'ask', ask: async () => 'asked', open: async () => 'opened', reset: async () => null, canReset: async () => false },
+        }
+      })
+      try {
+        // On as the app reads it, and the running app can't record yet: Restart Bridge AI to finish.
+        G({ screen: true, accessibility: true, post: true, listen: true, usable: false })
+        const { ctx, p, errors } = await desk('dark', { before: app })
+        await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+        await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+        ok(await opened(p), 'the box opens')
+        const rows = await until(async () => { const l = await listOf(p); return l.some((x) => x.id === 'screen' && x.restart) && l }, 10000, 150) || await listOf(p)
+        const screen = rows.find((x) => x.id === 'screen')
+        ok(!!screen?.restart && /Turned on\. Restart Bridge AI to finish\./.test(screen.text) && screen.button === 'Restart Bridge AI' && !rows.some((x) => x.id === 'access'), 'Screen Recording on as the app reads it, the running app not recording yet: one line, Turned on. Restart Bridge AI to finish., with Restart Bridge AI; Accessibility on (gone from the box), though the server\'s own looks say off', rows)
+        const note = await p.locator('.sp-setup-item[data-item="screen"] .perm-restart-note').innerText().catch(() => '')
+        ok(/^It restarts Bridge AI and its server\.( Your agents keep running meanwhile\.)?$|will be interrupted/.test(note), 'with what a restart does, as the top bar\'s Restart says it: Bridge AI and its server, and your agents', note)
+        // A task waiting in the box: kept through the restart, to start, never started by itself.
+        const before = (await kit.app('/screen-pilot/sessions').catch(() => []))
+        await p.locator('.sp-input').fill('open the notes app')
+        await shot(p, `${tag}computer-use-setup-restart`)
+        await keep(p, 'state-restart')
+        await p.locator('.sp-setup-item[data-item="screen"] button', { hasText: 'Restart Bridge AI' }).click()
+        ok(!!(await until(async () => (await p.evaluate(() => window.__restarts)) === 1, 4000, 100)) && (await p.evaluate(() => JSON.parse(localStorage.getItem('cc-perm-return') || 'null')?.box)) === 'computer-use', 'Restart Bridge AI: the app relaunched (agents carry on), and the box marked to open again once it\'s back', await p.evaluate(() => localStorage.getItem('cc-perm-return')))
+        // The stand-in relaunch: the app back, and now it can record. The box opens again by itself, ready.
+        G({ screen: true, accessibility: true, post: true, listen: true, usable: true })
+        await p.reload()
+        ok(!!(await until(async () => (await box(p).isVisible().catch(() => false)) && !(await p.locator('.sp-setup').count()) && await p.locator('.sp-input').isVisible().catch(() => false), 12000, 150)), 'back after the restart: the box open again by itself, nothing to set up, straight into the task')
+        const after = (await kit.app('/screen-pilot/sessions').catch(() => []))
+        ok((await p.locator('.sp-input').inputValue().catch(() => '')) === 'open the notes app' && (Array.isArray(after) ? after.length : after?.sessions?.length) === (Array.isArray(before) ? before.length : before?.sessions?.length), 'the task that was waiting is in the box again, to start: never started by itself', { after, before })
+        await shot(p, `${tag}computer-use-setup-after-restart`)
+        await keep(p, 'state-after-restart')
+        ok(!real(errors).length, 'no page errors', errors)
+        await ctx.close()
+        // All on, as the app reads it: no setup at all, though the server's own looks still say off.
+        const a = await desk('light', { before: app })
+        await a.p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+        await a.p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+        ok(await opened(a.p), 'opened in a new window')
+        await a.p.waitForTimeout(2500)
+        ok(!(await a.p.locator('.sp-setup').count()) && await a.p.locator('.sp-input').isVisible(), 'all three on as the app reads them, and a model ready: the setup doesn\'t show at all')
+        await shot(a.p, `${tag}computer-use-setup-all-on`)
+        await keep(a.p, 'state-all-on')
+        await a.ctx.close()
+        // A switch turned on while the box is open: ticked within about two seconds.
+        G({ screen: false, accessibility: true, post: true, listen: true })
+        const c = await desk('light', { before: app })
+        await c.p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+        await c.p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+        await opened(c.p)
+        const off = await until(async () => { const l = await listOf(c.p); return l.some((x) => x.id === 'screen' && !x.done && x.button === 'Open System Settings') && l }, 10000, 150) || await listOf(c.p)
+        ok(off.map((x) => x.id).join() === 'screen', 'Screen Recording off as the app reads it: the box lists only it, one line and Open System Settings', off)
+        await shot(c.p, `${tag}computer-use-setup-missing-one`)
+        await keep(c.p, 'state-missing')
+        const t0 = Date.now()
+        G({ screen: true, accessibility: true, post: true, listen: true, usable: true })
+        const gone = await until(async () => !(await c.p.locator('.sp-setup').count()) && await c.p.locator('.sp-input').isVisible().catch(() => false), 6000, 100)
+        const took = Date.now() - t0
+        ok(!!gone && took <= 3000, `turned on in System Settings while the box is open: ticked within about two seconds (${took} ms), and straight into the task`, { took })
+        await c.ctx.close()
+      } finally {
+        fs.rmSync(grantsFile, { force: true })
+        fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: true }))
+        fs.rmSync(`${inputs}.noax`, { force: true })
+      }
     })
   }
 
@@ -1163,7 +1257,7 @@ try {
           await listening(p, 'bridge-open-screen-pilot')
           await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot')))
           await opened(p)
-          const one = await until(async () => { const l = await listOf(p); return l.length === WITH_MODEL.length && l.filter((x) => !x.done).map((x) => x.id).join() === 'screen' && l }, 10000, 150)
+          const one = await until(async () => { const l = await listOf(p); return l.map((x) => x.id).join() === 'screen' && !l[0].done && l }, 10000, 150)
           ok(!!one, `${width} ${mode}: Screen Recording missing, the rest ticked`, await listOf(p))
           if (width < 500) {
             const pf = await phoneFaults(p, '.sp-panel')

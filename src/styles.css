@@ -2377,8 +2377,16 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .perm-tag.on svg { color: var(--good); }
 .perm-item .sp-setup-why { font-size: 12.5px; line-height: 1.45; }
 .perm-uses { font-size: 11.5px; color: var(--ink-3); }
-/* What agents you run can use too (Screen Recording, Accessibility, Input Monitoring): one calm line. */
-.perm-shared { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+/* What other programs can use too (Screen Recording, Accessibility, Input Monitoring): a muted line
+   where it's turned on, a small (i) beside the name in Computer Use's box. */
+.perm-shared, .perm-restart-note { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+.perm-shared-i { display: inline-flex; vertical-align: -1px; color: var(--ink-3); font-weight: 400; cursor: help; }
+.perm-shared-i:hover { color: var(--ink-2); }
+/* Computer Use's box: each missing one a line, its name and its button. */
+.sp-setup-item.compact .sp-setup-line { align-items: center; flex-wrap: wrap; row-gap: 4px; }
+.sp-setup-item.compact .sp-setup-line b { flex: 0 1 auto; }
+.sp-setup-item.compact .sp-setup-line .sp-setup-why { flex: 1 1 auto; min-width: 0; }
+.sp-setup-item.compact .sp-setup-act { margin-left: auto; }
 .perm-item .sp-setup-act { margin-top: 8px; align-items: center; }
 .perm-lead { max-width: 52em; }
 .perm-screen-note { display: flex; align-items: center; gap: 6px; margin: 4px 0 -2px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }

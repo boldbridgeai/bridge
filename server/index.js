@@ -121,6 +121,7 @@ import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
 import * as projects from './projects.js'
+import { grants as appGrants, via as screenPipeVia } from './screenhelper.js'
 import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
 import * as perf from './perf.js'
@@ -376,7 +377,7 @@ const shutOut = (id) => {
 }
 const remote = makeRemote({
   trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
-  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)),
+  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)), grants: (o) => (IS_MAC ? appGrants(o) : Promise.resolve(null)), screenPipe: () => screenPipeVia(),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
   // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
   // a phone paired here is kept out of your other computers it reached through this one too, now or as
@@ -6839,6 +6840,19 @@ updates.useQuiet(async () => {
   }
 })
 app.get('/api/updates/auto', wrap(() => updates.autoView()))
+// What a restart of this server would cut short now, read only: agents working or waiting on you
+// (bots' runs too: fleetView unfiltered, as /api/fleet?all=1), a meeting recording, dictation being
+// heard, and the server's own long jobs (tools running, Make Smaller, meeting exports, copies going or
+// coming). The desktop app asks before it starts again a server it found without the screen tools'
+// pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
+app.get('/api/system/busy', wrap(async () => {
+  const f = await fleetView().catch(() => null)
+  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow() }
+  const agents = f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null
+  const meeting = !!meetings.busy()
+  const dictation = hearing > 0 || !!livewords.active()
+  return { agents, meeting, dictation, jobs, busy: agents !== 0 || meeting || dictation || Object.values(jobs).some((n) => n > 0) }
+}))
 app.post('/api/updates/auto', wrap((req) => {
   if (!fromHere(req)) throw Object.assign(new Error('Only the desktop app says this'), { status: 403 })
   return updates.autoView({ said: Array.isArray(req.body?.why) ? req.body.why : [] })

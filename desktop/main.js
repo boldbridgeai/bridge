@@ -746,6 +746,41 @@ async function replaceUnproven() {
   await proveServer()
 }
 
+// A server of the app's own found running that this run didn't start (macOS's Quit & Reopen, or the
+// app quit and opened again: quitting leaves the server running) has no pipe to the screen tools: only
+// the server the app starts gets one (fd 4). Computer Use, Remote Screen's control, a call's names and
+// Extract Text's picker can't run through it then, and its setup says Restart Bridge AI to finish. So
+// it's started again, with the pipe, only when nothing it runs would be cut (/api/system/busy: agents
+// working or waiting on you, bots' runs too, a meeting recording, dictation, the server's long jobs),
+// or when your agents carry on through it (Keep agents running, herdr) and nothing else runs.
+// Anything not answered in time counts as busy. Left, it's said, and the setup's Restart Bridge AI
+// does it.
+async function replacePipeless() {
+  if (!IS_MAC || !BUNDLED || SECOND_COPY || serverChild || !serverProven()) return
+  const pid = pidFile() // (never what the answer says: replaceStale)
+  if (!bundledServer(pid)) return
+  const get = (p) => fetch(`${URL_BASE}${p}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null), () => null)
+  // (Fails closed: what isn't answered in time, or answered wrong, counts as busy, and the server is
+  // left. The setup's Restart Bridge AI still does it, saying first what it cuts.)
+  const [conf, now] = await Promise.all([get('/api/config'), get('/api/system/busy')])
+  const left = (why) => desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: left as it is (${why}). Computer Use's setup says Restart Bridge AI to finish.`)
+  if (!conf || !now || typeof now !== 'object' || !now.jobs || typeof now.jobs !== 'object') return left('it didn\'t say in time what it\'s running, so it counts as busy')
+  const keep = conf.runtime?.keep === true || conf.runtime?.name === 'herdr'
+  const jobs = Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`)
+  const agents = Number.isInteger(now.agents) ? now.agents : null
+  // Started again only when nothing at all would be cut, or when your agents carry on through it
+  // (Keep agents running, herdr) and nothing else is running: no long job, meeting or dictation.
+  if (jobs.length || now.meeting || now.dictation) return left(`running now: ${[...jobs, now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ')}`)
+  if (agents === null || (agents > 0 && !keep)) return left(agents === null ? 'it couldn\'t say whether agents are working, so it counts as busy' : `${agents} agent${agents === 1 ? ' is' : 's are'} working or waiting on you, with Keep agents running off`)
+  desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: started again with it, so Computer Use, Remote Screen and a call's names can use the screen and keys (${agents ? 'your agents carry on' : 'nothing was running'}).`)
+  try { process.kill(pid, 'SIGTERM') } catch { return }
+  for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
+  if (await serverUp()) return
+  if (!(await startServer())) return
+  for (let i = 0; i < 300 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 100))
+  await proveServer()
+}
+
 // An agent in a window of its own (the ⧉ button in its header), one window per agent. Only the
 // app's own pages can ask, and only for the app's own page.
 const pops = new Map() // paneId -> BrowserWindow
@@ -901,8 +936,11 @@ ipc.handle('bridge:idle', (e) => (fromApp(e) ? powerMonitor.getSystemIdleTime() 
 // Built app: relaunch with no arguments so macOS's -psn_ or any stale switch isn't carried over.
 const relaunchApp = () => { relaunching = true; app.relaunch(BUNDLED ? { args: [] } : undefined) }
 // Restart Bridge AI, server too: what you allow in System Settings (Full Disk Access, say) only
-// reaches processes started after. The relaunched app starts the server again. Agents keep
-// running in the terminal host meanwhile, unless Keep agents running is off.
+// reaches processes started after, and the screen tools' pipe (fd 4) only ever reaches a server the
+// app starts, so a relaunch of the app alone can't keep the server for Screen Recording either (macOS's
+// own Quit & Reopen keeps it, and replacePipeless starts it again then). The relaunched app starts
+// the server again. Agents keep running in the terminal host meanwhile, unless Keep agents running is
+// off (the buttons that ask for this say so first, as RestartChip does).
 ipc.handle('bridge:restart', (e) => {
   if (!fromApp(e)) return false
   relaunchApp()
@@ -1225,7 +1263,39 @@ async function ownNow({ full = false } = {}) {
 // last one a moment old), else the app's own view; null when there's none.
 async function ownStatus({ fresh = false } = {}) {
   const v = fresh || !ownSaid.v || Date.now() - ownSaid.at > 1500 ? await ownNow({ full: fresh }) : ownSaid.v
-  return v ? (v.fresh || { screen: v.screen, accessibility: v.accessibility, post: v.post ?? v.accessibility, listen: v.listen }) : null
+  const out = v ? { ...(v.fresh || { screen: v.screen, accessibility: v.accessibility, post: v.post ?? v.accessibility, listen: v.listen }) } : null
+  // Screen Recording on: whether the running app can record with it yet (a capture test, below).
+  if (out?.screen === true) { const u = await screenUsable(); if (typeof u === 'boolean') out.usable = u } else screenUsableIs = { v: null, at: 0, testing: null }
+  return out
+}
+// Whether the running app can record the screen yet, once Screen Recording is on: a real capture test
+// as Bridge AI's own (bridgecapture list: ScreenCaptureKit's list of screens and windows, the gate a
+// recording goes through; nothing is captured, shown or kept), under a second. macOS lets an app
+// record only once it restarts after the switch is turned on, so on but not usable is said as
+// "Restart Bridge AI to finish". true is kept until Screen Recording reads off; false is tried again
+// at most every second and a half; null: couldn't say (no answer in time), which says nothing.
+let screenUsableIs = { v: null, at: 0, testing: null }
+let screenUsableSaid = null
+let screenUsableOther = null
+function screenUsable() {
+  const u = screenUsableIs
+  if (u.v === true) return Promise.resolve(true)
+  if (u.testing) return u.testing
+  if (u.v === false && Date.now() - u.at < 1500) return Promise.resolve(false)
+  u.testing = (async () => {
+    const r = await bridgeScreen.run('bridgecapture', ['list'], { timeout: 1000, maxBuffer: 2 * 1024 * 1024 }).catch(() => null)
+    let j = null
+    try { j = JSON.parse(String(r?.stdout || '').trim().split('\n').pop()) } catch { /* below */ }
+    // (Only macOS's refusal reads as not yet (owngrants.js captureVerdict). Any other failure says
+    // nothing, so it can't send anyone round a restart that won't help; its reason is said in the log,
+    // never a window's name: bridgecapture's why is ScreenCaptureKit's.)
+    const { v, why } = ownGrants.captureVerdict(j)
+    if (screenUsableIs === u) { u.v = v; u.at = Date.now() }
+    if (v === null && j?.error && `x${why}` !== screenUsableOther) { screenUsableOther = `x${why}`; desktopLog(`Screen Recording for Bridge AI: on, and a capture test as Bridge AI's own failed for another reason (${j.error}${why ? `: ${why}` : ''}): the setup goes by what macOS says, and doesn't ask for a restart. Nothing was turned off.`) }
+    if (v !== null && v !== screenUsableSaid) { screenUsableSaid = v; desktopLog(v ? 'Screen Recording for Bridge AI: on, and a capture test as Bridge AI\'s own can record. Nothing was turned off.' : `Screen Recording for Bridge AI: on, and a capture test as Bridge AI's own can't record yet (macOS refused: ${j.error}${why ? `, ${why}` : ''}): macOS lets it record once Bridge AI restarts, so the setup says Restart Bridge AI to finish. Nothing was turned off.`) }
+    return v
+  })().finally(() => { u.testing = null })
+  return u.testing
 }
 // macOS's own question for Accessibility (and posting keys), asked as Bridge AI itself.
 const askOwn = async (what) => (what === 'accessibility' || what === 'post' ? !!systemPreferences.isTrustedAccessibilityClient(true) : null)
@@ -1373,6 +1443,8 @@ async function connect() {
   // Never in the way of opening: if the check fails, use whatever server is there.
   if (await serverUp()) await replaceStale().catch(() => {})
   if (await serverUp() && BUNDLED && !(await proveServer())) await replaceUnproven().catch(() => {})
+  // (One it didn't start this run, proven: started again with the screen tools' pipe when it may be.)
+  if (await serverUp() && BUNDLED && serverProven()) await replacePipeless().catch(() => {})
   // (A server this app can't prove it started, on the address it uses: its page isn't shown here.)
   if (await serverUp()) return showServer()
   win.loadURL(splash(STARTING))
