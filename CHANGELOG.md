@@ -53,7 +53,7 @@ Computer Use works your computer's screen for a task you say or type: hold ‚å•‚á
 - **No notification that Bridge AI's screen helper stopped, after every update.**
 - **Web links in an agent's reply are links**: written out or in Markdown, they open in your browser, not shown as `[words](address)`.
 - **A stopped turn says Stopped** in Chat, not "[Request interrupted by user]" as a message from you, and the agent's card shows its last message.
-- **An agent's model menu** no longer says a model is on its own effort setting when the model has none.
+- **An agent's model menu** shows each model's name whole on a computer, and no longer says a model is on its own effort setting when the model has none.
 - **A menu never runs off a phone**: a long item wraps instead of being cut off, in every language.
 - **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
 - **Meetings' header fits a phone** with all six views.
