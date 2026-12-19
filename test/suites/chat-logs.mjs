@@ -111,6 +111,28 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.writeFileSync(c, [JSON.stringify({ type: 'session.journal_link', data: { previousFile: 'events.1.jsonl', sessionId: 's' } }), ev('1', 'user.message', { content: 'hi copilot' }), ev('1', 'user.message', { content: 'hi copilot' }),
     ev('2', 'assistant.message', { content: 'Hel', chunkIndex: 0, chunkCount: 2 }), ev('3', 'assistant.message', { content: 'lo.', chunkIndex: 1, chunkCount: 2 }), ev('4', 'assistant.message', { content: 'a subagent', agentId: 'sub' })].join('\n') + '\n')
   ok(JSON.stringify(texts({ messages: OTHER.copilot.read(c) })) === JSON.stringify(['user: hi copilot', 'assistant: Hello.']), 'Copilot CLI 1.0.124: each event once, a reply in parts whole, a subagent\'s left out', texts({ messages: OTHER.copilot.read(c) }))
+
+  // Antigravity CLI: its conversations are all in one folder and its first message doesn't say which
+  // folder it's from, so two started moments apart each find their own by the message they were
+  // started with, and one begun with the other's is left for that one, even when it's the older.
+  {
+    process.env.AGY_HOME = path.join(base, 'agy')
+    const since = Date.now() - 1000
+    const conv = (id, text, at) => {
+      const d = path.join(process.env.AGY_HOME, 'brain', id, '.system_generated', 'logs')
+      fs.mkdirSync(d, { recursive: true })
+      fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date(at).toISOString(), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is now.\n</ADDITIONAL_METADATA>` })}\n`)
+    }
+    const one = crypto.randomUUID()
+    const two = crypto.randomUUID()
+    conv(one, 'Start one', Date.now() - 500)
+    const onlyOne = OTHER.agy.discover(path.join(base, 'two'), since, new Set(), { said: 'Start two', others: ['Start one'] })
+    conv(two, 'Start   two', Date.now())
+    const got = { two: OTHER.agy.discover(path.join(base, 'two'), since, new Set(), { said: 'Start two', others: ['Start one'] }), one: OTHER.agy.discover(path.join(base, 'one'), since, new Set([two]), { said: 'Start one', others: [] }) }
+    const plain = OTHER.agy.discover(path.join(base, 'x'), since, new Set())
+    ok(onlyOne === null && got.two === two && got.one === one && plain === one, 'Antigravity CLI: two started together each find the conversation begun with their own first message, never the other\'s (and without one, the oldest, as before)', { onlyOne, got, plain, one, two })
+    delete process.env.AGY_HOME
+  }
 }
 
 // ---------- a server, and the stand-in Codex ----------

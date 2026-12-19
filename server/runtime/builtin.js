@@ -199,7 +199,8 @@ function tryDiscover(p, force = false) {
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
-  const sid = discoverSession(p.kind, p.cwd, p.startedAt, takenIds(p.kind, p))
+  const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && x.launchOpts?.opening)
+  const sid = discoverSession(p.kind, p.cwd, p.startedAt, takenIds(p.kind, p), { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
   if (sid) { p.sessionId = sid; p.seq++; save() }
 }
 function findSession(p, setup, at = [1000, 3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {

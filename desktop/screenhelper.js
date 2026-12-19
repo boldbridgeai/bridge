@@ -658,7 +658,8 @@ function create({ bin = () => null, spawn = spawnReal, platform = process.platfo
     ownLooking = (async () => {
       const v = await Promise.resolve(typeof ownStatus === 'function' ? ownStatus({ fresh }) : null).catch(() => null)
       if (!v || typeof v !== 'object') return null
-      const four = fourOf(v)
+      // (With usable: whether the running app can record yet, once Screen Recording is on: main.js.)
+      const four = { ...fourOf(v), ...(typeof v.usable === 'boolean' ? { usable: v.usable } : {}) }
       ownSaid = { at: now(), v: four }
       return four
     })().finally(() => { ownLooking = null })

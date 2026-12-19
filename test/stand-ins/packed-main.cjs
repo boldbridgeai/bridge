@@ -59,7 +59,7 @@ class BrowserWindow extends EventEmitter {
     this.webContents = standIn('webContents', Object.assign(new EventEmitter(), { id: 1, getURL: () => '', isDestroyed: () => false, session: any('session') }))
   }
 
-  loadURL(url) { got.pages.push(String(url).slice(0, 6000)); say(); return Promise.resolve() }
+  loadURL(url) { got.pages.push(String(url).slice(0, 20000)); say(); return Promise.resolve() }
   loadFile(file) { got.pages.push(`file:${file}`); say(); return Promise.resolve() }
   isDestroyed() { return false }
   static getAllWindows() { return [] }

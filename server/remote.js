@@ -253,7 +253,7 @@ async function passwordMatches(stored, pw) {
 // onUntick(id): a device you unticked here (setDevice: here, Block This Device, or another of your
 // computers blocking one that came through it), which this computer passes on to the others its
 // phones reach (index.js). onTick(id): one you ticked here (let in again).
-export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
+export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, grants = async () => null, screenPipe = () => 'relay', devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
   // One line each, whatever is in it: nothing in it starts another.
   const log = (line) => logOut(String(line).replace(/[\r\n\u2028\u2029]+/g, ' '))
   let conf = read()
@@ -1910,7 +1910,11 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // helper), so the @ menu doesn't offer it. who: the device asking (null: this computer's own window).
   // look: Computer Use's Guide mode, which presses nothing: only seeing the screen is needed (no input
   // helper, no Accessibility).
-  async function agentNeeds(who = null, { look = false } = {}) {
+  async function agentNeeds(who = null, { look = false, fresh = false } = {}) {
+    // (On a Mac, what macOS lets Bridge AI do now, as the app's own new process reads it: the one
+    // reading, never a kept answer: a capture page's last look or a key press that failed before.
+    // Read first, so every check below is of the moment it answers: none waits after them.)
+    const g = os === 'mac' && !look ? await ownGrants({ fresh }) : null
     const here = !who
     const name = thisName()
     if (os === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !FAKE && !capture) return { code: 'noDisplay', never: true, why: `${name} has no screen to use (Bridge AI runs there without a desktop).` }
@@ -1927,11 +1931,24 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       if (lock) return { code: 'locked', why: lockedWhy(lock.until) }
       if (!controlOn()) return { code: 'control', why: controlOffWhy() }
     }
-    if (os === 'mac' && !look && (st.allowed === false || sinkError === 'accessibility')) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
+    const axOff = g ? !(g.accessibility || g.post) : st.allowed === false || sinkError === 'accessibility'
+    if (os === 'mac' && !look && axOff) return { code: 'accessibility', why: axWhy(here), ...(here ? { fix: 'accessibility' } : {}) }
+    const screenOff = g ? g.screen !== true : null
+    // (On, and the running app can't record with it yet: the setup's Screen Recording row says
+    // Restart Bridge AI to finish, so it's that row's code; no other button.)
+    if (g && g.screen === true && g.usable === false) return { code: 'screenPermission', restart: true, why: here ? 'Screen Recording is on for Bridge AI. Restart Bridge AI to finish: macOS lets it record only once it restarts.' : `Screen Recording is on for Bridge AI on ${name}, and macOS lets it record only once Bridge AI restarts there.` }
     const sc = screenStatus({ local: here })
-    if (sc.code === 'screenPermission') return { code: 'screenPermission', why: here ? 'macOS doesn\'t let Bridge AI record this screen, so an agent couldn\'t see it. Turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording.' : permissionWhy(), ...(here ? { fix: 'screen' } : {}) }
-    if (!sc.can) return { code: sc.code, why: sc.why }
+    if (screenOff === true || (screenOff === null && sc.code === 'screenPermission')) return { code: 'screenPermission', why: here ? 'macOS doesn\'t let Bridge AI record this screen, so an agent couldn\'t see it. Turn on Bridge AI in System Settings › Privacy & Security › Screen & System Audio Recording.' : permissionWhy(), ...(here ? { fix: 'screen' } : {}) }
+    if (!sc.can && sc.code !== 'screenPermission') return { code: sc.code, why: sc.why }
     return null
+  }
+  // (The app's reading, or null where there's none. Accessibility on there: a key press that failed
+  // before it was turned on is old news, once nothing's pressing.)
+  async function ownGrants({ fresh = false } = {}) {
+    const g = await Promise.resolve(grants({ fresh })).catch(() => null)
+    if (!g || typeof g !== 'object' || g.error) return null
+    if ((g.accessibility || g.post) && sinkError === 'accessibility' && !sink) sinkError = null
+    return g
   }
   // Computer Use's setup (src/components/ComputerUseSetup.jsx: the box's first run and Settings ›
   // Permissions), each thing this computer needs for it and whether it's so now, whatever else is
@@ -1943,6 +1960,19 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   async function agentSetup({ fresh = false } = {}) {
     const out = { remote: trialOn(), control: controlOn() && !!conf.password }
     if (os !== 'mac') return out
+    // What macOS lets Bridge AI do now, read by a new process run as the app's own: the one reading.
+    // Screen Recording on that the running app can't record with yet: restart (said with Restart
+    // Bridge AI). Without the app to ask (from source), as the server sees it itself, below.
+    // (A server the app didn't start this run has no pipe to its screen tools: only a restart of
+    // Bridge AI gives it one. Said as Restart Bridge AI to finish.)
+    if (screenPipe() === 'none') return { ...out, screen: false, access: null, restart: true, pipe: false }
+    const g = await ownGrants({ fresh })
+    if (g) {
+      out.access = g.accessibility === true || g.post === true
+      out.screen = g.screen === true && g.usable !== false
+      if (g.screen === true && g.usable === false) out.restart = true
+      return out
+    }
     const st = await input.status({ fresh })
     out.access = sinkError === 'accessibility' ? false : st.can && typeof st.allowed === 'boolean' ? st.allowed : null
     const perm = capture?.permission || null

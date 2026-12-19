@@ -1061,9 +1061,13 @@ function previewOf(kind, sessionId, file) {
   const last = [...msgs].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
   const lastTool = msgs.at(-1)?.role === 'tool' ? msgs.at(-1) : null
   if (!last && !lastTool) return null
+  // Its words: Claude Code's "[Request interrupted by user]", logged as yours when a turn is
+  // stopped, isn't something anyone said, so the message before it is shown (its role stays).
+  const stopped = (m) => m.role === 'user' && /^\[Request interrupted by user[^\]]*\]\s*$/.test(m.text || '')
+  const words = last && stopped(last) ? [...msgs].reverse().find((m) => (m.role === 'assistant' || m.role === 'user') && !stopped(m)) || last : last
   return {
-    text: last ? excerpt(last.text, 220) : '',
-    said: last ? last.text.slice(0, 4000) : '',
+    text: words ? excerpt(words.text, 220) : '',
+    said: words ? words.text.slice(0, 4000) : '',
     role: last?.role || null,
     tool: lastTool ? `${lastTool.tool}${lastTool.hint ? `: ${lastTool.hint}` : ''}` : null,
     ts: msgs.at(-1)?.ts || null,
@@ -1220,8 +1224,10 @@ export function usedPaths({ kind, sessionId, cwd }) {
 // a review's, a one-off run's), so Chat showed another conversation, or none.
 const looks = new Map() // cwd -> what the last look for one there saw (whyNoSession)
 const realDir = (p) => { const r = path.resolve(String(p || '')); try { return fs.realpathSync.native(r) } catch { return r } }
-export function discoverSession(kind, cwd, since, taken = new Set()) {
-  if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since, taken) } catch { return null } }
+// hints: what it was started with, and what the others still looking were ({ said, others }), for
+// an agent whose logs don't say which folder they're from (Antigravity CLI's).
+export function discoverSession(kind, cwd, since, taken = new Set(), hints = {}) {
+  if (OTHER[kind]) { try { return OTHER[kind].discover(cwd, since, taken, hints) } catch { return null } }
   if (kind !== 'codex') return null
   const root = codexRoot()
   const here = realDir(cwd)

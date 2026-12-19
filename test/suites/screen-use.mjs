@@ -1069,6 +1069,107 @@ try {
     cap.stop()
   })
 
+  // ---------- Computer Use through your own agent (server/cuagent.js) ----------
+  // No model of yours that can see pictures, the stand-in Claude Code signed in: the box's Automatic,
+  // and the key's task, run through it, its screen tool's calls through Computer Use's own executor
+  // (Safe asks first), its provider noted as allowed the first time only; Stop ends it, its process
+  // and what it started gone; signed out, one line with Sign In as its fix. And the security review's
+  // fixes (scratchpad/sec560-report.md): Codex isn't offered yet; Claude Code keeps nothing of the run and
+  // gets none of your hooks or claude.ai connectors; Search and Insights leave its folders out; what a
+  // crash left is cleared at the next start; any change of the model needs a person.
+  await part('Computer Use through your signed-in Claude Code', async () => {
+    const inp = `${inputs}-cuagent`
+    for (const f of [inp, `${inp}.local`]) fs.rmSync(f, { force: true })
+    fs.writeFileSync(`${inp}.focus`, JSON.stringify({ front: 'com.apple.TextEdit', role: '', subrole: '' }))
+    // (Signed in before the server first looks: as Claude Code leaves its sign-in.)
+    // (Codex installed and signed in too, and a run's folder left from before, as a crash would.)
+    const signIn = (home) => {
+      fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"stand-in":true}')
+      fs.mkdirSync(path.join(home, '.codex'), { recursive: true }); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{"tokens":{"id_token":"stand-in"}}')
+    }
+    const left = (data) => path.join(data, 'computer-use', 'runs', 'sp-before')
+    const k = await startKit('screen-use-cuagent', { window: true, config: { remoteScreen: { on: true } }, env: ({ home, data }) => { signIn(home); fs.mkdirSync(left(data), { recursive: true }); fs.writeFileSync(path.join(left(data), 'screen-key.json'), '{}'); return { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inp } } })
+    kits.push(k)
+    ok(!fs.existsSync(left(k.data)), 'what a run left (the server stopped as it ran) is cleared as the server starts')
+    k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+    k.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
+    await k.api('/agents/catalog')
+    await k.api('/setup', { name: 'Tester' })
+    const cw = windowFetch(k.windowSecret)
+    const asK = async (p, body) => { const r = await cw(`${k.url}/api${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, ...(await r.json().catch(() => ({}))) } }
+    const cuLog = () => lines(path.join(k.home, 'claude-cu.log'))
+    const script = (o) => fs.writeFileSync(path.join(k.home, 'claude-cu.json'), JSON.stringify(o))
+    const endOf = (id) => until(async () => { const x = await asK(`/screen-pilot/sessions/${enc(id)}`); return ['done', 'stopped', 'error'].includes(x.state) && x }, 30000, 200)
+    const m0 = await asK('/screen-pilot/models')
+    ok(m0.choice?.auto?.id === 'agent:claude' && m0.models.some((m) => m.id === 'agent:claude' && m.via === 'agent') && m0.choice.auto.allowed === false && !m0.choice.signIn, 'no model that can see pictures: Automatic is your signed-in Claude Code, its provider not allowed yet', m0.choice)
+    const codexTry = await asK('/screen-pilot/start', { prompt: 'Save my draft', mode: 'safe', model: 'agent:codex' })
+    ok(!m0.models.some((m) => m.id === 'agent:codex') && m0.choice.agents.map((a) => a.kind).join() === 'claude,gemini' && codexTry.status >= 400 && !cuLog().length, 'Codex, signed in here: not offered yet (not in the list, nor among the choices), and asked for by name, refused', { agents: m0.choice.agents, codexTry })
+    // The key's task, in Safe.
+    script({ steps: ['look', 'click 500,500 -- Save\ntype hello', 'done Saved it.'], final: 'Saved it.', child: true })
+    const s1 = await asK('/screen-pilot/start', { prompt: 'Save my draft', mode: 'safe', model: 'auto', via: 'key' })
+    ok(s1.model === 'agent:claude' && s1.via?.kind === 'claude' && s1.via.first === true, 'the key\'s task runs through it, said once (first)', { status: s1.status, model: s1.model, via: s1.via, error: s1.error })
+    const asking = await until(async () => { const x = await asK(`/screen-pilot/sessions/${enc(s1.id)}`); return x.state === 'confirm' && x }, 30000, 200)
+    const pressedNow = lines(inp)
+    ok(asking?.pendingConfirm?.batch?.some((x) => x.description === 'Click Save') && !pressedNow.some((x) => x.t === 'text' || x.t === 'click'), 'Safe asks first: the batch its agent sent waits for Approve, nothing pressed', { batch: asking?.pendingConfirm, pressedNow })
+    // (Approve, from the box: someone at Desk, as it's only taken from them while an agent has the screen.)
+    fs.writeFileSync(`${inp}.local`, String(Date.now()))
+    await sleep(3300)
+    const yes = await asK(`/screen-pilot/sessions/${enc(s1.id)}/confirm`, { approve: true })
+    ok(yes.status === 200, 'Approve, from someone at Desk', yes)
+    const end1 = await endOf(s1.id)
+    const st = cuLog().find((x) => x.at === 'start')
+    const tl = cuLog().find((x) => x.at === 'tools')
+    const calls = cuLog().filter((x) => x.at === 'call')
+    ok(end1?.state === 'done' && end1.summary === 'Saved it.' && JSON.stringify(lines(inp)).includes('hello'), 'approved: its lines ran, and done ended it', { end1: end1 && { state: end1.state, summary: end1.summary, error: end1.error }, input: lines(inp).slice(-4) })
+    ok(st?.image && /The person's task: Save my draft/.test(st.task) && /^You are Bridge AI's Computer Use/.test(st.rules || '') && tl?.tools?.join() === 'computer' && tl.allowed === true && !st.args.some((a) => /Save my draft/.test(a)), 'Claude Code started once for it: the task and screenshot on its input (never its command line), the rules as its system prompt, Bridge AI\'s computer tool its only tool, nothing else allowed', { st, tl })
+    ok(st?.args.includes('--no-session-persistence') && st.settings?.disableAllHooks === true && st.settings?.disableClaudeAiConnectors === true && st.connectors === 'false' && !fs.existsSync(path.join(k.home, '.claude', 'projects')), 'nothing of the run kept by Claude Code (--no-session-persistence), your hooks off and your claude.ai connectors not fetched for it', { args: st?.args, settings: st?.settings, connectors: st?.connectors })
+    const child1 = cuLog().find((x) => x.at === 'child')?.child
+    const goneAll = async (pids) => !!(await until(() => pids.every((x) => { try { process.kill(x, 0); return false } catch { return true } }), 10000, 100))
+    ok(!!child1 && await goneAll([child1, st.pid]), 'its run over: it and what it started gone, one that takes no notice of SIGTERM too', { child1 })
+    ok(calls.length === 3 && /✓ look/.test(calls[0].text) && /✓ click 500,500 -- Save\n✓ type hello/.test(calls[1].text) && /task is over/.test(calls[2].text), 'each call went through Computer Use\'s executor, and done told it the task is over', calls.map((x) => x.text.slice(0, 100)))
+    const allowedNow = (await k.api('/ai-consent')).allowed || []
+    const m1 = await asK('/screen-pilot/models')
+    ok(allowedNow.some((x) => x.id === 'anthropic') && m1.choice?.auto?.allowed === true, 'its provider noted as allowed (Settings › About & Updates › AI Providers), so the box\'s line shows no more', allowedNow)
+    ok(!fs.existsSync(path.join(k.data, 'computer-use', 'runs')) || !fs.readdirSync(path.join(k.data, 'computer-use', 'runs')).length, 'its run\'s key and files gone once it\'s over')
+    // Stop: the agent ended, its process gone.
+    script({ steps: ['look', { hold: 60000 }, 'click 10,10'], child: true })
+    const s2 = await asK('/screen-pilot/start', { prompt: 'A long one', mode: 'drive', model: 'auto' })
+    ok(s2.model === 'agent:claude' && !s2.via?.first, 'the next time: no line, as it\'s allowed now', s2.via)
+    await until(() => cuLog().filter((x) => x.at === 'call').length >= 4, 20000, 200)
+    const pid = cuLog().filter((x) => x.at === 'start').at(-1)?.pid
+    const child2 = cuLog().filter((x) => x.at === 'child').at(-1)?.child
+    await asK(`/screen-pilot/sessions/${enc(s2.id)}/stop`, { reason: 'stopped' })
+    const gone = child2 !== child1 && await goneAll([pid, child2])
+    const end2 = await endOf(s2.id)
+    ok(!!pid && gone && end2?.state === 'stopped' && !lines(inp).some((x) => x.x === 12 || /10,10/.test(JSON.stringify(x))) && end2.canResume, 'Stop: its agent ends (its process gone), nothing more pressed, and it can be resumed', { pid, gone, state: end2?.state })
+    // Signed out, as Claude Code says it: one line, with Sign In.
+    fs.writeFileSync(path.join(k.home, '.claude', 'stand-in-signed-out'), '')
+    script({ steps: ['done Nothing.'] })
+    const s3 = await asK('/screen-pilot/start', { prompt: 'Write Sam a note', mode: 'drive', model: 'auto' })
+    const end3 = await endOf(s3.id)
+    ok(end3?.state === 'error' && /Claude Code isn't signed in on this computer: sign in to it, then try again\./.test(end3.error) && end3.fix === 'signin' && !end3.canResume && /Computer Use: Claude Code couldn't do it \(signin\)/.test(k.log()), 'not signed in: said in one line with Sign In as its fix, and in the log', end3 && { error: end3.error, fix: end3.fix })
+    fs.rmSync(path.join(k.home, '.claude', 'stand-in-signed-out'), { force: true })
+    ok(!/Save my draft|Write Sam a note|hello/.test(k.log()), 'the server\'s log never says the task or what was typed')
+    // Any change of the model, back to Automatic too, from a person only.
+    const patch = async (body, asWin) => (asWin ? (await cw(`${k.url}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status : await k.api('/settings', body, 'PATCH').then(() => 200, (e) => e.status || 500))
+    const setBy = { window: await patch({ computerUse: { model: 'agent:claude' } }, true), program: await patch({ computerUse: { model: null } }, false), programPick: await patch({ computerUse: { model: 'agent:gemini' } }, false) }
+    const kept = (await k.api('/settings')).user?.computerUse?.model
+    setBy.windowBack = await patch({ computerUse: { model: null } }, true)
+    ok(setBy.window === 200 && setBy.program === 403 && setBy.programPick === 403 && kept === 'agent:claude' && setBy.windowBack === 200 && !(await k.api('/settings')).user?.computerUse?.model, 'the model for Computer Use: picked or put back to Automatic by a person only; a program with the key can\'t, either way', { setBy, kept })
+    // Search and Insights leave Computer Use's folders out (what was on your screen went with them).
+    const word = 'zebrafinch'
+    const logIn = (cwd, id) => { const d = path.join(k.home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${id}.jsonl`), `${JSON.stringify({ type: 'user', message: { role: 'user', content: `pay the ${word} invoice` }, timestamp: new Date().toISOString(), cwd, sessionId: id })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] }, timestamp: new Date().toISOString(), cwd, sessionId: id })}\n`) }
+    const cuCwd = path.join(k.data, 'computer-use', 'agent')
+    const elsewhere = path.join(k.home, 'billing')
+    logIn(cuCwd, '11111111-1111-4111-8111-111111111111')
+    logIn(elsewhere, '22222222-2222-4222-8222-222222222222')
+    const found = (await k.api(`/search?q=${word}`)).results || []
+    const ins = await k.api('/insights?refresh=1')
+    const places = (ins.stats?.projects || []).map((x) => x.name)
+    ok(found.length === 1 && found[0].sessionId === '22222222-2222-4222-8222-222222222222' && places.includes('billing') && !places.includes('agent'), 'Search and Insights: another folder\'s conversation is found and counted; one in Computer Use\'s folder isn\'t', { found: found.map((x) => [x.sessionId, x.fullCwd]), places })
+    k.stop()
+  })
+
   // ---------- the message box ----------
   await part('the message box, at a desk', async () => {
     await ended(A.pane)

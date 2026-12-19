@@ -134,9 +134,9 @@ function WhatToSend() {
   return (
     <section className="st-sec" data-setting="notify">
       <h4>{t('What to notify about')}</h4>
-      <label className="ph-check"><input type="checkbox" checked={n.needsYou !== false} onChange={(e) => set('needsYou', e.target.checked)} /> {t('An agent needs you (a question, a permission)')}</label>
-      <label className="ph-check"><input type="checkbox" checked={n.finished !== false} onChange={(e) => set('finished', e.target.checked)} /> {t('An agent finished')}</label>
-      <label className="ph-check"><input type="checkbox" checked={n.inbox !== false} onChange={(e) => set('inbox', e.target.checked)} /> {t('Files arrive in Bridge AI Inbox (from your phone or another computer)')}</label>
+      <label className="ph-check"><input type="checkbox" checked={n.needsYou !== false} onChange={(e) => set('needsYou', e.target.checked)} /><span>{t('An agent needs you (a question, a permission)')}</span></label>
+      <label className="ph-check"><input type="checkbox" checked={n.finished !== false} onChange={(e) => set('finished', e.target.checked)} /><span>{t('An agent finished')}</span></label>
+      <label className="ph-check"><input type="checkbox" checked={n.inbox !== false} onChange={(e) => set('inbox', e.target.checked)} /><span>{t('Files arrive in Bridge AI Inbox (from your phone or another computer)')}</span></label>
       <label className="ph-check">{t('Usage running low:')}
         <select className="st-input ph-select" value={below} onChange={(e) => set('quotaBelow', Number(e.target.value))}>
           <option value={0}>{t('Don\'t tell me')}</option>
@@ -147,8 +147,8 @@ function WhatToSend() {
       <Advanced order={30}>
         <section className="st-sec" data-setting="notify-more">
           <h4>{t('Your Phone and Muted Agents')}</h4>
-          <label className="ph-check" title={t('Where the phone shows them: Android and Chrome on a computer, not iPhone. A button only answers if the agent is still asking the same thing; otherwise Bridge AI opens.')}><input type="checkbox" checked={n.actions !== false} onChange={(e) => set('actions', e.target.checked)} /> {t('Answer buttons for simple questions (yes or no, or two short choices)')}</label>
-          <label className="ph-check" title={t('Otherwise your phone stays quiet while Bridge AI is in front on this computer, or you typed or clicked in it in the last 2 minutes. This computer\'s own notifications don\'t change.')}><input type="checkbox" checked={!!n.phoneAtComputer} onChange={(e) => set('phoneAtComputer', e.target.checked)} /> {t('Notify my phone even when I\'m at the computer')}</label>
+          <label className="ph-check" title={t('Where the phone shows them: Android and Chrome on a computer, not iPhone. A button only answers if the agent is still asking the same thing; otherwise Bridge AI opens.')}><input type="checkbox" checked={n.actions !== false} onChange={(e) => set('actions', e.target.checked)} /><span>{t('Answer buttons for simple questions (yes or no, or two short choices)')}</span></label>
+          <label className="ph-check" title={t('Otherwise your phone stays quiet while Bridge AI is in front on this computer, or you typed or clicked in it in the last 2 minutes. This computer\'s own notifications don\'t change.')}><input type="checkbox" checked={!!n.phoneAtComputer} onChange={(e) => set('phoneAtComputer', e.target.checked)} /><span>{t('Notify my phone even when I\'m at the computer')}</span></label>
           {muted.length > 0 && (
             <>
               <p className="muted small">{t('Muted (an agent\'s ⋯ menu): no notifications from these until you unmute them.')}</p>

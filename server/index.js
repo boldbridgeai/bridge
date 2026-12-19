@@ -121,6 +121,7 @@ import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
 import * as projects from './projects.js'
+import { grants as appGrants, via as screenPipeVia } from './screenhelper.js'
 import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
 import * as perf from './perf.js'
@@ -223,6 +224,7 @@ import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
 import { makeScreenPilot } from './screenpilot.js'
+import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 
@@ -279,6 +281,8 @@ pointers.useCli(agentNote.CLI)
 // from the settings themselves: agents are reopened before the rest of this file has run.)
 screenTools.configure({ key: localKey, url: () => `http://127.0.0.1:${cfg.port || 7420}`, trialOn: () => remoteOn() || computerUseHere() })
 screenTools.resetKeys()
+// (What's left of a Computer Use run through your agent from before, the server stopped as it ran: gone.)
+cuAgent.sweep()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
 agentNote.writeFiles()
@@ -373,7 +377,7 @@ const shutOut = (id) => {
 }
 const remote = makeRemote({
   trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), thisName: () => relay.thisName(), os: machines.OS,
-  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)),
+  hosted: () => !!relay.status().hosted, isDevPort, screenAllowed: (o) => (IS_MAC ? calls.screen(o) : Promise.resolve(null)), grants: (o) => (IS_MAC ? appGrants(o) : Promise.resolve(null)), screenPipe: () => screenPipeVia(),
   devices: () => relay.status().devices, byKey: (key) => relay.deviceByKey(key), onBlocked: shutOut,
   // Unticked here: no code another of your computers handed for it pairs here any more (relay.js), and
   // a phone paired here is kept out of your other computers it reached through this one too, now or as
@@ -397,11 +401,13 @@ const screenUse = makeScreenUse({
   apps: appLimits.forExecutor,
 })
 // Computer Use (screenpilot.js): fast multi-model screen control with Dry-run / Safe / Drive modes,
-// live mid-task steering, Esc×2 kill-switch, and command-level risk gating.
+// live mid-task steering, Esc×2 kill-switch, and command-level risk gating. Its model: Settings › You's
+// Model for Computer Use (computerUse.model: Automatic unless picked), with your signed-in agents
+// (cuagent.js) when no model of yours can see pictures.
 const screenPilot = makeScreenPilot({
   remote, chatModels, thisName: () => relay.thisName(),
   fromWindow: (req) => windowkey.fromWindow(req, atThisComputer(req)), asker: screenAsker, os: machines.OS,
-  apps: appLimits.forExecutor,
+  apps: appLimits.forExecutor, agents: cuAgent, pick: () => cfg.computerUse?.model || 'auto', consent: aiConsent,
 })
 // A person here asked what goes on to another of your computers (machines.js personOf): this app's
 // own window (its proof over the request), never while an agent has this screen with nobody at it
@@ -5987,8 +5993,11 @@ app.get('/api/screen-use/status', wrap((req) => screenUse.status(req, String(req
 app.post('/api/screen-use/ready', wrap((req) => screenUse.ready(req, String(req.body?.pane || ''), req.body?.password, { hand: req.body?.hand, nonce: req.body?.screenNonce })))
 // What an agent's screen tools ask (screenmcp.js): with that pane's own key only (apiauth.js marks
 // the request as that pane's), and done only while it has a grant (screenuse.js act).
+// (Computer Use's run through your own agent, its screen session's pane: Computer Use's own executor
+// for that task, screenpilot.js act.)
 app.post('/api/screen-use/act', wrap((req) => {
   if (!req.screenPane) throw Object.assign(new Error('Only an agent\'s own screen tools ask this, with their own key.'), { status: 403 })
+  if (req.screenPane.startsWith('pilot:')) return screenPilot.act(req.screenPane, req.body || {}, req.screenGrant === true)
   return screenUse.act(req.screenPane, req.body || {}, req.screenGrant === true)
 }))
 // Stop, from the agent's own view, on any of your devices (it only narrows, as the cards' Stop does).
@@ -6001,8 +6010,10 @@ app.post('/api/screen-use/stop', wrap((req) => screenUse.stop(String(req.body?.p
 // while the list waits for something to come on).
 app.get('/api/screen-pilot/models', wrap(async (req) => {
   const fresh = req.query.fresh === '1'
-  const [n, setup, models] = await Promise.all([screenPilot.needs(req).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
-  return { models, here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKeyNow() : null } : setup }
+  const [n, setup, models] = await Promise.all([screenPilot.needs(req, { fresh }).catch(() => null), screenPilot.setup(req, { fresh }).catch(() => null), screenPilot.models()])
+  // (choice: what Automatic takes now, Settings' pick, your agents, and the one to sign in to when none can.)
+  const choice = await screenPilot.choice(models).catch(() => null)
+  return { models, ...(choice ? { choice } : {}), here: n ? { code: n.code, why: n.why, ...(n.fix ? { fix: n.fix } : {}), ...(n.never ? { never: true } : {}) } : null, setup: setup && setup.where === 'here' ? { ...setup, opened: computerUseHere(), key: IS_MAC ? pilotKeyNow() : null } : setup }
 }))
 // Computer Use opened in this computer's own window for the first time (src/components/ScreenPilot.jsx):
 // noted, so agents started from now on have the screen tools for @screen. From the app's window here
@@ -6829,6 +6840,19 @@ updates.useQuiet(async () => {
   }
 })
 app.get('/api/updates/auto', wrap(() => updates.autoView()))
+// What a restart of this server would cut short now, read only: agents working or waiting on you
+// (bots' runs too: fleetView unfiltered, as /api/fleet?all=1), a meeting recording, dictation being
+// heard, and the server's own long jobs (tools running, Make Smaller, meeting exports, copies going or
+// coming). The desktop app asks before it starts again a server it found without the screen tools'
+// pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
+app.get('/api/system/busy', wrap(async () => {
+  const f = await fleetView().catch(() => null)
+  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow() }
+  const agents = f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null
+  const meeting = !!meetings.busy()
+  const dictation = hearing > 0 || !!livewords.active()
+  return { agents, meeting, dictation, jobs, busy: agents !== 0 || meeting || dictation || Object.values(jobs).some((n) => n > 0) }
+}))
 app.post('/api/updates/auto', wrap((req) => {
   if (!fromHere(req)) throw Object.assign(new Error('Only the desktop app says this'), { status: 403 })
   return updates.autoView({ said: Array.isArray(req.body?.why) ? req.body.why : [] })
@@ -7053,6 +7077,9 @@ const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
   if (on && !personOf(req)) throw Object.assign(new Error(`That's turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  // Which model Computer Use sends your screen to (computerUse.model): any change, back to Automatic
+  // too, only by a person (Automatic isn't "off": it can be a cloud model where one on this computer was picked).
+  if ((next?.computerUse?.model ?? null) !== (was?.computerUse?.model ?? null) && !personOf(req)) throw Object.assign(new Error(`Computer Use's model is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
 }
 app.get('/api/settings', wrap(() => settingsView()))
 // Meeting notes' model as Meetings & Voice had it (meetings.model: saved before 3.22.0, sent by an
@@ -7077,7 +7104,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null]]
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {

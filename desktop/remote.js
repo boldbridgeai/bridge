@@ -38,6 +38,7 @@
 // opened inside the work area of the display it opens on, in that screen's shape (fit, once the page
 // knows it), at the size you left it for that computer when you've sized it yourself.
 // Everything it uses comes in (create's options), so the tests can stand in for Electron.
+const onscreen = require('./onscreen.js')
 const MAX_FRAME = 180 * 1024
 // macOS listing the screens (or the windows) for the capture page: given this long, so a list that
 // never comes can't keep the page from saying it has none (and why).
@@ -811,7 +812,8 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const was = sizes?.get(key)
     // Left somewhere that's still on a display: there again, as you sized it.
     const kept = was && Number.isFinite(was.width) && screen.getAllDisplays().some((d) => meets(d.workArea, was)) ? was : null
-    const at = kept || fitWindow(display.workArea, 16, 10, { w: 0, h: 52 })
+    // (Whole on that screen, never bigger than it: onscreen.js.)
+    const at = onscreen.fitOn(screen, kept || fitWindow(display.workArea, 16, 10, { w: 0, h: 52 }))
     const w = new BrowserWindow({
       x: at.x, y: at.y, width: at.width, height: at.height, minWidth: 480, minHeight: 320,
       title: `${String(name || 'Screen').slice(0, 60)}'s Screen · Bridge AI`,

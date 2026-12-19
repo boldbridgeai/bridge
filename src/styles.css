@@ -990,6 +990,9 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .path-link.words { font: inherit; line-height: inherit; text-align: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 2px; }
 .path-link.words:hover { background: var(--accent-soft); border-radius: 3px; }
 .msg.user .path-link.words { color: inherit; text-decoration-color: currentColor; }
+/* A web link in a reply (Console.jsx WebLink): opened outside the app; a long address breaks to fit. */
+.web-link { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.web-link:hover { text-decoration-color: currentColor; }
 .composer-wrap[hidden] { display: none !important; }
 
 /* quick open */
@@ -2351,6 +2354,16 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 @media (max-width: 600px) { .sp-setup-act .btn, .sp-setup-add .btn { min-height: 40px; } }
 .sp-kept { display: flex; align-items: center; gap: 6px; margin: 10px 14px 0; font-size: 12.5px; color: var(--ink-2); }
 .sp-kept svg { flex: none; color: var(--ink-3); }
+/* Computer Use through your own agent: said once, the first time (which, and where to change it); and
+   an error's one fix (Sign In). */
+.sp-uses { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 14px 0; font-size: 12px; line-height: 1.4; }
+.sp-uses svg { flex: none; color: var(--ink-3); }
+.sp-uses span { flex: 1; min-width: 160px; }
+.sp-fix { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 14px 0; }
+/* A task said with the key, waiting on something: its line set in from the box's edges as the rest,
+   and a button's name on one line (the line's words wrap instead). */
+.sp-key-wait .sp-need { margin: 10px 14px 0; }
+.sp-need .btn { white-space: nowrap; }
 /* The one Permissions panel (PermissionsPanel.jsx): a row each, its icon (the only colour), name,
    one line on what it's for, which features use it, its state in words with a tick, and one button;
    the first one left is Next, with the filled button; done ones fold to a line. The same in
@@ -2371,8 +2384,16 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .perm-tag.on svg { color: var(--good); }
 .perm-item .sp-setup-why { font-size: 12.5px; line-height: 1.45; }
 .perm-uses { font-size: 11.5px; color: var(--ink-3); }
-/* What agents you run can use too (Screen Recording, Accessibility, Input Monitoring): one calm line. */
-.perm-shared { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+/* What other programs can use too (Screen Recording, Accessibility, Input Monitoring): a muted line
+   where it's turned on, a small (i) beside the name in Computer Use's box. */
+.perm-shared, .perm-restart-note { font-size: 11.5px; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+.perm-shared-i { display: inline-flex; vertical-align: -1px; color: var(--ink-3); font-weight: 400; cursor: help; }
+.perm-shared-i:hover { color: var(--ink-2); }
+/* Computer Use's box: each missing one a line, its name and its button. */
+.sp-setup-item.compact .sp-setup-line { align-items: center; flex-wrap: wrap; row-gap: 4px; }
+.sp-setup-item.compact .sp-setup-line b { flex: 0 1 auto; }
+.sp-setup-item.compact .sp-setup-line .sp-setup-why { flex: 1 1 auto; min-width: 0; }
+.sp-setup-item.compact .sp-setup-act { margin-left: auto; }
 .perm-item .sp-setup-act { margin-top: 8px; align-items: center; }
 .perm-lead { max-width: 52em; }
 .perm-screen-note { display: flex; align-items: center; gap: 6px; margin: 4px 0 -2px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
@@ -3167,6 +3188,10 @@ select.st-input:hover { border-color: var(--ink-3); }
 .ph-code .mono { font-size: 14px; letter-spacing: .04em; }
 .ph-check { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
 .ph-check input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+/* A tick's words beside it, wrapping under themselves on a narrow screen rather than the whole line
+   going under the tick (a phone's Settings › Notifications). */
+.ph-check > input[type=checkbox] { flex: none; }
+.ph-check > input[type=checkbox] + span { flex: 1 1 0; min-width: 0; }
 .ph-awake { display: flex; flex-direction: column; gap: 4px; }
 .ph-awake .muted { margin: 0 0 0 23px; }
 .ph-select { width: auto; height: 32px; }
@@ -3688,6 +3713,9 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .model-item:not(.auto) { min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
 .model-desc { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-3); }
 .model-desc.id { font: 11px var(--font-mono); }
+/* On a computer, a model's name is whole and the id beside it gives way (Gemini 4 Carbon, not "Gemini 4 Carbo"). */
+.app:not(.narrow) .model-pop .model-item:not(.auto) { grid-template-columns: 16px minmax(0, max-content) minmax(0, 1fr); }
+.app:not(.narrow) .model-pop .model-item:not(.auto) .model-desc { justify-self: end; max-width: 100%; }
 .model-note { margin: 2px 8px 4px; font-size: 11.5px; line-height: 1.45; color: var(--ink-2); }
 .model-note.muted { color: var(--ink-3); }
 .model-other { display: flex; gap: 6px; padding: 4px 6px; }

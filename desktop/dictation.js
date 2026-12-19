@@ -40,6 +40,7 @@ const path = require('node:path')
 const { spawn, execFile } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { zoomOf } = require('./floatfit.js')
+const onscreen = require('./onscreen.js')
 
 // ---------- What hears the key ----------
 // Each: { ok, stop() }, calling onDown(at, info) and onUp(at). at: when, in ms since 1970.
@@ -437,7 +438,8 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
   const CLICK_THROUGH = IS_MAC || process.platform === 'win32'
   function place(w = SIZE.w, h = SIZE.h) {
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + 2), width: w, height: h }
+    // (Never taller than the screen: onscreen.js.)
+    return onscreen.fitOn(screen, { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + 2), width: w, height: h })
   }
   function showHud() {
     if (!hud || hud.isDestroyed()) {
@@ -489,7 +491,7 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
     const b = hud.getBounds()
     if (b.height === nh && b.width === nw) return
     // It grows down, keeping its top and its middle where they were.
-    hud.setBounds({ x: Math.round(b.x + (b.width - nw) / 2), y: b.y, width: nw, height: nh })
+    hud.setBounds(onscreen.fitOn(screen, { x: Math.round(b.x + (b.width - nw) / 2), y: b.y, width: nw, height: nh }))
   })
   // The pointer on the pill: clicks are the window's; off it, they go through to what's beneath.
   ipcMain.on('bridge:hud-pointer', (e, on) => { if (fromHud(e) && CLICK_THROUGH) hud.setIgnoreMouseEvents?.(!on, { forward: true }) })

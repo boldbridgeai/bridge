@@ -42,7 +42,8 @@ const writeJSON = (f, v) => { try { ensureDir(path.dirname(f)); fs.writeFileSync
 let chiefDir = null
 export function setup(o) { chiefDir = o.chiefDir ? path.resolve(o.chiefDir) : null }
 // Bridge AI's own one-off runs (consults, these write-ups) aren't your work.
-const ours = (cwd) => !!cwd && [dataFile('consult'), dataFile('insights')].some((d) => path.resolve(cwd) === d)
+// (Computer Use's runs through your agent too, in its folders: what was on your screen isn't Insights'.)
+const ours = (cwd) => !!cwd && ([dataFile('consult'), dataFile('insights')].some((d) => path.resolve(cwd) === d) || path.resolve(cwd).startsWith(dataFile('computer-use') + path.sep))
 
 // ---------- Bridge AI's record of the agents it ran ----------
 const ACT = dataFile('activity.json')
@@ -284,8 +285,9 @@ function claudeFiles(since) {
   let dirs = []
   try { dirs = fs.readdirSync(CLAUDE) } catch { return out }
   const own = new Set([dataFile('consult'), dataFile('insights')].map((p) => p.replace(/[^a-zA-Z0-9]/g, '-')))
+  const cu = dataFile('computer-use').replace(/[^a-zA-Z0-9]/g, '-')
   for (const d of dirs) {
-    if (own.has(d)) continue
+    if (own.has(d) || d.startsWith(cu)) continue
     let names = []
     try { names = fs.readdirSync(path.join(CLAUDE, d)) } catch { continue }
     for (const n of names) {

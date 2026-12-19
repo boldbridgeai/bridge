@@ -35,13 +35,16 @@ function readCatalog() {
   return JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'))
 }
 
+// A retired name covers itself and its dated snapshots (gpt-4o-2024-08-06), as the server's
+// livemodels.js fits has it: not another model that starts with it (gpt-4o-mini-transcribe).
+const DATED = /^(\d{4}(\d{4})?|\d{4}-\d{2}-\d{2})$/
 function isRetiredOn(retiredMap, route, id, now = new Date()) {
   const by = retiredMap?.[route]
   if (!by || !id) return null
   const today = now.toISOString().slice(0, 10)
   let best = null
   for (const [prefix, since] of Object.entries(by)) {
-    if (id === prefix || id.startsWith(`${prefix}-`)) {
+    if (id === prefix || (id.startsWith(`${prefix}-`) && DATED.test(id.slice(prefix.length + 1)))) {
       if (!best || prefix.length > best.prefix.length) best = { prefix, since }
     }
   }

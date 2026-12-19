@@ -881,11 +881,17 @@ try {
   ok(remote.ended.some((e) => /^sid-pilot:/.test(e.sid) && e.why === 'turn'), 'its screen session ends with it', remote.ended)
   const logged = said.join('\n')
   ok(/Screen Pilot sp-\w+: started \(drive, a model of yours, openai:vision\) from this computer, a task of 25 characters/.test(logged) && /turn 1, 3 line\(s\) \(say, click, type\)/.test(logged) && !/quarterly|report|Safari|second window/.test(logged), 'its log: which model, how long the task was, timings, verbs and how it ended; never the task, what was typed or said', logged)
-  // The Computer Use Key's task (via: key): never the demo (said why, in the log too), and marked so in the log.
+  // The Computer Use Key's task (via: key): never the demo (Automatic instead; with nothing to see the
+  // screen with, refused saying why, in the log too), and marked so in the log.
   said.length = 0
   let keyDemo = null
-  try { await pilot.start({ prompt: 'open my private journal', mode: 'safe', model: 'demo', via: 'key' }, window) } catch (e) { keyDemo = e }
-  ok(keyDemo?.code === 'model' && keyDemo.status === 400 && /None of your models can see pictures/.test(keyDemo.message), 'from the key with no model that can see pictures: refused with why, never the demo', keyDemo?.message)
+  const blind = makeScreenPilot({ remote: fakeRemote(), chatModels: { models: async () => [], canSee: async () => false }, thisName: () => 'Studio', fromWindow: (req) => !!req?.isWindow, asker: () => null, log })
+  try { await blind.start({ prompt: 'open my private journal', mode: 'safe', model: 'demo', via: 'key' }, window) } catch (e) { keyDemo = e }
+  ok(keyDemo?.code === 'model' && keyDemo.status === 400 && /None of your models can see pictures, and no agent of yours is signed in/.test(keyDemo.message), 'from the key with nothing that can see pictures: refused with why, never the demo', keyDemo?.message)
+  replies = [{ text: '', calls: [{ id: 'kd', name: 'computer', args: { commands: 'done Nothing to do.' } }] }]
+  const keyAuto = await pilot.start({ prompt: 'open my private journal', mode: 'safe', model: 'demo', via: 'key' }, window)
+  await pilot.waitFor(keyAuto.id)
+  ok(keyAuto.model === 'openai:vision', 'from the key with the demo picked and a model that can: Automatic takes that model, never the demo', keyAuto.model)
   let refused = null
   try { await pilot.start({ prompt: 'open my private journal', mode: 'drive', model: 'ollama:text', via: 'key' }, window) } catch (e) { refused = e.code }
   replies = [{ text: '', calls: [{ id: 'k1', name: 'computer', args: { commands: 'done Nothing to do.' } }] }]
@@ -999,6 +1005,163 @@ try {
   try { await pilot.resume(capped.id, {}, window) } catch (e) { resumeCap = e.code }
   ok(capEnd.stopReason === 'cap' && /the most one task gets \(Resume included\)/.test(capEnd.summary) && resumeCap === 'cap', 'the time limit: stopped, said, and Resume refused past it', { r: capEnd.stopReason, s: capEnd.summary, resumeCap })
   replies = []
+
+  // ---------- Computer Use through your own agent (server/cuagent.js stood in for) ----------
+  // No model of yours that can see pictures: Automatic takes your signed-in agent, whose run calls the
+  // computer tool (act), each call through the same executor, mode and Approve; its provider noted as
+  // allowed the first time, said once; Stop ends it; one not signed in says so with its fix; an API
+  // model set is taken first.
+  {
+    const allowed = new Set()
+    const consent = { allowed: (id) => allowed.has(id), allow: (p) => allowed.add(p.id), needAgent: () => {} }
+    const runs = []
+    let steps = []
+    let signedIn = true
+    let failWith = null
+    const agents = {
+      list: async () => [{ kind: 'claude', label: 'Claude Code', provider: 'Anthropic', installed: true, signedIn, ready: signedIn, image: true, ...(signedIn ? {} : { why: 'Claude Code isn\'t signed in.' }) }, { kind: 'codex', label: 'Codex', provider: 'OpenAI', installed: false, signedIn: null, ready: false, why: 'Codex isn\'t installed.' }],
+      start: (o) => {
+        const run = { o, killed: false, results: [] }
+        runs.push(run)
+        run.done = (async () => {
+          if (failWith) return { session: null, text: '', calls: 0, error: failWith }
+          for (const st of steps) {
+            if (run.killed) break
+            if (typeof st === 'number') { for (const end = Date.now() + st; Date.now() < end && !run.killed;) await sleep(20); continue }
+            const r = await ap.act(o.pane, { do: 'computer', commands: st }, true)
+            run.results.push(r)
+            if (/task is over/.test(r.text)) break
+          }
+          return { session: 'sess-1', account: null, text: 'All done here.', calls: run.results.length, error: null }
+        })()
+        return { done: run.done, kill: () => { run.killed = true }, session: () => 'sess-1', account: () => null }
+      },
+    }
+    const noSee = { models: async () => [{ id: 'ollama:text', label: 'Text Only', provider: 'Ollama', via: 'local' }], canSee: async () => false, reply: async () => { throw new Error('no model should be asked') } }
+    const ra = fakeRemote({ looks: [1, 1] })
+    const alog = []
+    const ap = makeScreenPilot({ remote: ra, chatModels: noSee, thisName: () => 'Studio', fromWindow: (req) => !!req?.isWindow, asker: (req) => req?.who || null, log: (l) => alog.push(l), agents, consent })
+    const am = await ap.models()
+    const c0 = await ap.choice()
+    ok(am.map((m) => m.id).join() === 'demo,agent:claude' && c0.auto?.id === 'agent:claude' && c0.auto.via === 'agent' && c0.auto.allowed === false && c0.pick === 'auto' && !c0.signIn, 'no model that can see pictures: your signed-in Claude Code is listed, and Automatic takes it (its provider not allowed yet)', { am, c0 })
+    // The key's task (via: key, the demo picked: Automatic), in Safe.
+    steps = ['look', 'click 500,500 -- Save\ntype hello', 'done Saved it.']
+    ra.pressed.length = 0
+    const k1 = await ap.start({ prompt: 'Save my draft', mode: 'safe', model: 'demo', via: 'key' }, window)
+    ok(k1.model === 'agent:claude' && k1.via?.kind === 'claude' && k1.via.first === true && allowed.has('anthropic'), 'the key\'s task runs through it, and its provider is noted as allowed, said once (first)', { model: k1.model, via: k1.via })
+    const asking = await until(() => ap.get(k1.id, window).state === 'confirm' && ap.get(k1.id, window), 4000)
+    ok(asking?.pendingConfirm?.batch?.some((x) => x.description === 'Click Save') && !ra.pressed.length, 'Safe asks first: its batch waits for Approve, nothing pressed', asking?.pendingConfirm)
+    ap.confirm(k1.id, { approve: true }, window)
+    await ap.waitFor(k1.id)
+    const k1End = ap.get(k1.id, window)
+    const r1 = runs[0]
+    ok(k1End.state === 'done' && k1End.summary === 'Saved it.' && ra.pressed.some((x) => x.t === 'text' && x.s === 'hello'), 'approved: its lines run through the executor, and done ends it', k1End)
+    ok(!!r1.o.image?.data && /The person's task: Save my draft/.test(r1.o.prompt) && /Mode: Safe/.test(r1.o.prompt) && r1.o.pane === ra.begun.at(-1).replace(/^sid-/, '') && /Result of your last batch:\n✓ look/.test(r1.results[0].text) && /Result of your last batch:\n✓ click 500,500 -- Save\n✓ type hello/.test(r1.results[1].text) && /Call computer with your next lines\./.test(r1.results[1].text), 'its run: the task and the screenshot first, then each call\'s result with the screen once it settled', { prompt: r1.o.prompt, results: r1.results.map((x) => x.text.slice(0, 80)) })
+    ok(/task is over/.test(r1.results[2].text) && !r1.results[2].error, 'done: told the task is over, to end its turn', r1.results[2])
+    ok(alog.some((l) => /started \(safe, your signed-in agent, claude\) from this computer with the Computer Use Key, a task of 13 characters/.test(l)) && !alog.join('\n').includes('Save my draft') && !alog.join('\n').includes('hello'), 'its log: through your agent, how long the task was, never its words or what was typed', alog)
+    const late = await ap.act(r1.o.pane, { do: 'computer', commands: 'click 10,10' }, true)
+    const notGranted = await ap.act(r1.o.pane, { do: 'computer', commands: 'click 10,10' }, false)
+    ok(late.error && /task is over/.test(late.text) && notGranted.error && !ra.pressed.some((x) => x.x === Math.round(0.01 * 1279)), 'a call once it\'s over, or without its run\'s key: nothing pressed', { late, notGranted })
+    // Once noted: no line the next time; steering reaches it in its next result.
+    steps = ['look', 300, 'wait 100', 'done Fine.']
+    const k2 = await ap.start({ prompt: 'Tidy the desktop', mode: 'drive', model: 'auto' }, window)
+    ok(!k2.via?.first && (await ap.choice()).auto.allowed === true, 'the next time: no line, as it\'s allowed now')
+    await until(() => runs[1]?.results.length >= 1, 3000)
+    ap.steer(k2.id, { text: 'only the screenshots folder' }, window)
+    await ap.waitFor(k2.id)
+    ok(runs[1].results.some((x) => /The person says: only the screenshots folder — follow this from now on\./.test(x.text)), 'steering reaches the agent in its next call\'s result', runs[1].results.map((x) => x.text.slice(0, 120)))
+    // Stop ends it at once.
+    steps = ['look', 5000, 'click 10,10']
+    ra.pressed.length = 0
+    const k3 = await ap.start({ prompt: 'A long one', mode: 'drive', model: 'agent:claude' }, window)
+    await until(() => runs[2]?.results.length >= 1, 3000)
+    ap.stop(k3.id, { reason: 'esc-double' })
+    await ap.waitFor(k3.id)
+    await sleep(100)
+    ok(runs[2].killed && ap.get(k3.id, window).state === 'stopped' && !ra.pressed.some((x) => x.t === 'down') && ap.get(k3.id, window).canResume, 'Stop (Esc twice, the Stop key, a card): the agent is ended, nothing more pressed, and it can be resumed', ap.get(k3.id, window))
+    // Resume: a new run (nothing of the last was kept), told the task and to carry on.
+    steps = ['done Carried on.']
+    const k3b = await ap.resume(k3.id, {}, window)
+    await ap.waitFor(k3b.id)
+    ok(!('resume' in runs[3].o) && /stopped you partway through this task/.test(runs[3].o.prompt) && /The person's task: A long one/.test(runs[3].o.prompt) && ap.get(k3b.id, window).summary === 'Carried on.', 'Resume: a new run, told the task, what already ran, and to carry on', runs[3].o)
+    // Dry-run: its first batch planned and pinned, nothing pressed, and its run told it's over.
+    steps = ['click 300,200 -- Compose\ntype hi', 'click 1,1']
+    ra.pressed.length = 0
+    const k4 = await ap.start({ prompt: 'Write hi', mode: 'dry-run', model: 'auto' }, window)
+    await ap.waitFor(k4.id)
+    ok(ap.get(k4.id, window).state === 'done' && ap.get(k4.id, window).steps.every((x) => x.status === 'planned') && !ra.pressed.length && runs[4].results.length === 1 && /task is over/.test(runs[4].results[0].text), 'Dry-run through it: one batch planned, nothing pressed', ap.get(k4.id, window).steps)
+    // Couldn't: why, in one line, with its fix.
+    failWith = { code: 'signin', message: 'Claude Code isn\'t signed in on this computer: sign in to it, then try again.', fix: 'signin' }
+    const k5 = await ap.start({ prompt: 'Write Sam a note', mode: 'drive', model: 'auto' }, window)
+    await ap.waitFor(k5.id)
+    const k5End = ap.get(k5.id, window)
+    ok(k5End.state === 'error' && /isn't signed in on this computer/.test(k5End.error) && k5End.fix === 'signin' && !k5End.canResume, 'it couldn\'t start (not signed in): said in one line, with Sign In as its fix', k5End)
+    failWith = null
+    // Not signed in, so nothing to see with: the start says so, and which to sign in to.
+    signedIn = false
+    const c1 = await ap.choice()
+    let none = null
+    try { await ap.start({ prompt: 'Write Sam a note', mode: 'safe', model: 'auto', via: 'key' }, window) } catch (e) { none = e }
+    let picked = null
+    try { await ap.start({ prompt: 'Write Sam a note', mode: 'safe', model: 'agent:claude' }, window) } catch (e) { picked = e }
+    ok(!c1.auto && c1.signIn?.kind === 'claude' && none?.code === 'model' && /Sign in to Claude Code, or add a model/.test(none.message) && picked?.code === 'signin' && /isn't signed in/.test(picked.message), 'not signed in: nothing to take, said with Sign In to Claude Code or Add a Model', { c1, none: none?.message, picked: picked?.message })
+    signedIn = true
+    // An API model of yours that can see pictures: Automatic takes it, never the agent.
+    const asked2 = []
+    const withApi = { models: async () => [{ id: 'openai:vision', label: 'Vision', provider: 'OpenAI', via: 'key' }], canSee: async () => true, reply: async (model, messages) => { asked2.push(model); return { text: '', calls: [{ id: 'a1', name: 'computer', args: { commands: 'done From the API.' } }] } } }
+    const ap2 = makeScreenPilot({ remote: fakeRemote({ looks: [1, 1] }), chatModels: withApi, thisName: () => 'Studio', fromWindow: (req) => !!req?.isWindow, asker: () => null, log: () => {}, agents, consent })
+    const before = runs.length
+    const c2 = await ap2.choice()
+    const k6 = await ap2.start({ prompt: 'Write Sam a note', mode: 'drive', model: 'auto' }, window)
+    await ap2.waitFor(k6.id)
+    ok(c2.auto?.id === 'openai:vision' && k6.model === 'openai:vision' && asked2[0] === 'openai:vision' && runs.length === before && ap2.get(k6.id, window).summary === 'From the API.', 'an API model set: Automatic takes it, and no agent runs', { c2, model: k6.model })
+    // From a phone: the phone's own consent first (aiconsent.js need), never noted here.
+    const refusing = { ...consent, allowed: () => false, needAgent: () => { throw Object.assign(new Error('Not sent: Anthropic needs your OK first.'), { status: 409, code: 'consent' }) } }
+    const ap3 = makeScreenPilot({ remote: fakeRemote({ looks: [1, 1] }), chatModels: noSee, thisName: () => 'Studio', fromWindow: (req) => !!req?.isWindow, asker: (req) => req?.who || null, log: () => {}, agents, consent: refusing })
+    let phoneSaid = null
+    try { await ap3.start({ prompt: 'Write Sam a note', mode: 'drive', model: 'auto', hand: 'h1' }, phone) } catch (e) { phoneSaid = e }
+    ok(phoneSaid?.code === 'consent' && phoneSaid.status === 409, 'from a phone: its own consent asked first, as for any provider', phoneSaid?.message)
+  }
+
+  // ---------- each agent's run, as cuagent.js starts it (never run here) ----------
+  {
+    const cuagent = await import('../../server/cuagent.js')
+    const files = { config: '/run/screen-mcp.json', rules: '/run/rules.md', claude: '/run/claude-settings.json', agy: '/run/agy-settings.json', server: { command: '/node', args: ['/screenmcp.js', '/run/screen-key.json'], env: {} } }
+    const o = { files, prompt: 'The person\'s task: Pay the invoice', image: { type: 'image/jpeg', data: 'AAAA' }, shotFile: '/run/screen.jpg', maxTurns: 25 }
+    const cl = cuagent.specFor('claude', o)
+    const at = (a, f) => a[a.indexOf(f) + 1]
+    const msg = JSON.parse(cl.stdin)
+    ok(cl.args[0] === '-p' && at(cl.args, '--input-format') === 'stream-json' && at(cl.args, '--output-format') === 'stream-json' && at(cl.args, '--tools') === '' && at(cl.args, '--allowedTools') === 'mcp__bridge_screen__computer' && at(cl.args, '--permission-mode') === 'dontAsk' && cl.args.includes('--strict-mcp-config') && at(cl.args, '--mcp-config') === files.config && at(cl.args, '--system-prompt-file') === files.rules && at(cl.args, '--max-turns') === '27' && cl.args.includes('--no-session-persistence') && !cl.args.includes('--session-id') && !cl.args.includes('--resume') && at(cl.args, '--settings') === files.claude && cl.env.ENABLE_CLAUDEAI_MCP_SERVERS === 'false', 'Claude Code: print mode, stream-json both ways, its own tools off, only the screen server and only its computer tool, anything else refused, the rules as its system prompt, nothing of it kept on disk, Bridge AI\'s settings over yours (hooks off), your claude.ai connectors not fetched', { args: cl.args, env: cl.env })
+    ok(!cl.args.some((a) => /Pay the invoice/.test(a)) && msg.message.content[0].text.includes('Pay the invoice') && msg.message.content[1]?.source?.data === 'AAAA', 'the task and the screenshot on its input, never its command line', msg)
+    // Automatic's order for now: Claude Code, then Gemini CLI. Codex and Antigravity CLI never run.
+    const later = await Promise.all(['codex', 'agy'].map((kind) => cuagent.start({ kind, pane: 'pilot:x', id: `sp-later-${kind}`, prompt: 'x' }).done))
+    ok(cuagent.ORDER.join() === 'claude,gemini' && cuagent.LATER.join() === 'codex,agy' && later.every((x) => x.error?.code === 'later' && !x.calls), 'Automatic takes Claude Code, then Gemini CLI; Codex and Antigravity CLI aren\'t offered yet, and never run if asked', later.map((x) => x.error))
+    // What Gemini CLI kept for a run's folder: gone after it, by its own names for it; another's stays.
+    const gh = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-gemini-home-'))
+    const work = path.join(gh, 'runs', 'sp-1', 'work')
+    const other = path.join(gh, 'project')
+    const G = path.join(gh, '.gemini')
+    const put = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text) }
+    put(path.join(G, 'projects.json'), JSON.stringify({ projects: { [work]: 'work', [other]: 'project' } }))
+    put(path.join(G, 'tmp', 'work', '.project_root'), work); put(path.join(G, 'tmp', 'work', 'chats', 'session-1.json'), '{"task":"Pay the invoice"}')
+    put(path.join(G, 'history', 'work', '.project_root'), work)
+    put(path.join(G, 'tmp', 'project', '.project_root'), other); put(path.join(G, 'tmp', 'project', 'chats', 'session-2.json'), '{}')
+    const hash = (await import('node:crypto')).createHash('sha256').update(work).digest('hex')
+    put(path.join(G, 'tmp', hash, 'chats', 'old.json'), '{}')
+    cuagent.forgetGemini(work, { home: gh })
+    ok(!fs.existsSync(path.join(G, 'tmp', 'work')) && !fs.existsSync(path.join(G, 'history', 'work')) && !fs.existsSync(path.join(G, 'tmp', hash)) && fs.existsSync(path.join(G, 'tmp', 'project', 'chats', 'session-2.json')), 'Gemini CLI keeps a session it has no switch against: what it kept for the run\'s folder goes after it, another project\'s stays')
+    put(path.join(G, 'projects.json'), JSON.stringify({ projects: { [work]: 'project' } }))
+    cuagent.forgetGemini(work, { home: gh })
+    ok(fs.existsSync(path.join(G, 'tmp', 'project', 'chats', 'session-2.json')), 'a folder its list names for the run but that says it\'s another\'s (.project_root): kept')
+    fs.rmSync(gh, { recursive: true, force: true })
+    const cx = cuagent.specFor('codex', o)
+    ok(cx.args[0] === 'exec' && cx.args.includes('--json') && at(cx.args, '-s') === 'read-only' && cx.args.includes('features.shell_tool=false') && cx.args.includes('web_search="disabled"') && cx.args.includes('mcp_servers.bridge_screen.enabled_tools=["computer"]') && cx.args.includes('mcp_servers.bridge_screen.default_tools_approval_mode="approve"') && cx.args.includes('mcp_servers.bridge_screen.tool_timeout_sec=600') && cx.args.includes('--image=/run/screen.jpg') && cx.args.at(-1) === '-' && cx.stdin.startsWith('You are Bridge AI\'s Computer Use') && !cx.args.some((a) => /Pay the invoice/.test(a)), 'Codex: exec, its shell and web search off, read-only, the server for this run with its computer tool alone, the screenshot by --image=, the rules and task on its input', cx.args)
+    const ag = cuagent.specFor('agy', o)
+    const ge = cuagent.specFor('gemini', o)
+    ok(ag.args.includes('--settings=/run/agy-settings.json') && at(ag.args, '--output-format') === 'stream-json' && at(ge.args, '--allowed-mcp-server-names') === 'bridge_screen' && at(ge.args, '--output-format') === 'stream-json' && ge.own && ge.stdin.includes('Pay the invoice'), 'Antigravity CLI and Gemini CLI: print mode, stream-json, the screen server for this run only', { ag: ag.args.slice(-3), ge: ge.args })
+    const w = (said, more) => cuagent.whyNot('claude', said, more)
+    ok(w('You\'ve hit your weekly limit · resets 4am (America/Los_Angeles)').code === 'limit' && w('Invalid API key · Please run /login').code === 'signin' && w('Invalid API key · Please run /login').fix === 'signin' && w("error: unknown option '--tools'").code === 'old' && /update it \(claude update\)/.test(w("error: unknown option '--tools'").message) && w('', { mcp: 'down' }).code === 'mcp' && w('Something else broke').code === 'failed', 'why one couldn\'t: its limit, not signed in (Sign In), too old (how to update), the screen tool not up, else what it said', ['limit', 'signin', 'old', 'mcp', 'failed'].map((x) => x))
+  }
 
   // ---------- the front window's controls, by number (BR-208) ----------
   {

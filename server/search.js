@@ -8,12 +8,17 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { spawn } from 'node:child_process'
 import { loginPath } from './agents.js'
-import { IS_WIN } from './paths.js'
+import { IS_WIN, dataFile } from './paths.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
 const CODEX = path.join(HOME, '.codex', 'sessions')
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/
+// Computer Use's runs through your agent (cuagent.js), in folders of Bridge AI's own: never searched
+// (what was on your screen went with them). By their folder, and Claude Code's log folder named for it.
+const CU = () => dataFile('computer-use')
+const cuLogs = () => CU().replace(/[^a-zA-Z0-9]/g, '-')
+export const computerUse = (cwd) => { if (!cwd) return false; const p = path.resolve(String(cwd)); return p === CU() || p.startsWith(CU() + path.sep) }
 
 // What a log line says, if it's a message from you or the agent: { role, text, ts, cwd? }.
 function messageOf(kind, line) {
@@ -92,7 +97,7 @@ async function viaRipgrep(q) {
     const out = []
     let p
     try {
-      p = spawn(IS_WIN ? 'rg.exe' : 'rg', ['--json', '-i', '-F', '-m', '6', '-e', q, '--glob', '*.jsonl', '--glob', '!**/subagents/**', ...roots], { env: { ...process.env, PATH }, windowsHide: true })
+      p = spawn(IS_WIN ? 'rg.exe' : 'rg', ['--json', '-i', '-F', '-m', '6', '-e', q, '--glob', '*.jsonl', '--glob', '!**/subagents/**', '--glob', `!${cuLogs()}*/**`, ...roots], { env: { ...process.env, PATH }, windowsHide: true })
     } catch { return resolve(null) }
     const timer = setTimeout(() => p.kill(), 15000)
     p.on('error', () => { clearTimeout(timer); resolve(null) })
@@ -112,7 +117,7 @@ async function viaNode(q) {
     try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
     for (const e of ents) {
       const p = path.join(dir, e.name)
-      if (e.isDirectory() && depth < 4 && e.name !== 'subagents') walk(p, depth + 1)
+      if (e.isDirectory() && depth < 4 && e.name !== 'subagents' && !(dir === CLAUDE && e.name.startsWith(cuLogs()))) walk(p, depth + 1)
       else if (e.name.endsWith('.jsonl')) { try { files.push([p, fs.statSync(p).mtimeMs]) } catch { /* gone */ } }
     }
   }
@@ -151,6 +156,7 @@ export async function search(q, { limit = 30 } = {}) {
     const meta = sessionMeta(file)
     if (!meta?.sessionId) continue
     const r = { ...meta, cwd: meta.cwd || g.cwd, title: meta.title || g.hits[0].text.replace(/^…/, '').slice(0, 120), hits: g.hits, last: g.last || meta.modified }
+    if (computerUse(r.cwd) || path.basename(path.dirname(file)).startsWith(cuLogs())) continue
     const key = `${meta.kind}:${meta.sessionId}`
     if (!bySid.has(key) || bySid.get(key).modified < meta.modified) bySid.set(key, r)
   }

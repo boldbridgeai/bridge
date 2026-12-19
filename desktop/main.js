@@ -43,6 +43,24 @@ const crashes = require('./crashes.js')
 const apiToken = require('./apitoken.js')
 const screenHelper = require('./screenhelper.js')
 const { floatWindow, zoomOf, floatResizer, fitWhileResizing } = require('./floatfit.js')
+// The pages the app shows itself (splash.js).
+const splashPages = require('./splash.js')
+// Every window whole on a screen, as it opens and as the screens change (onscreen.js).
+const onscreen = require('./onscreen.js')
+const displays = () => ({ list: screen.getAllDisplays(), primary: screen.getPrimaryDisplay() })
+// bounds made whole on a screen; min: its minimum size, no bigger than that screen. If the screens
+// can't be read, its size only (Electron then centres it on the main screen, and fits it there).
+function onScreen(bounds, min = null) {
+  try {
+    const d = displays()
+    const b = onscreen.fit(bounds, d.list, { primary: d.primary })
+    return min ? { ...b, ...(({ width, height }) => ({ minWidth: width, minHeight: height }))(onscreen.minSize(min, d.list, d.primary, b)) } : b
+  } catch (e) {
+    desktopLog(`Where to open a window couldn't be worked out (${e.message}): in the middle of the main screen instead.`)
+    const size = (v, or) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : or)
+    return { width: size(bounds?.width, 1000), height: size(bounds?.height, 700), ...(min ? { minWidth: min.width, minHeight: min.height } : {}) }
+  }
+}
 
 // Where Bridge AI's code is: inside the app when built, the repo next to this folder from source
 // (BRIDGE_ROOT: another clone, from source only). A built app is always its own copy: nothing in the
@@ -558,7 +576,7 @@ function tryLater(why) {
   later = setTimeout(() => { later = null; restarts.length = 0; connect().catch(() => {}) }, LATER_MS[Math.min(laterN++, LATER_MS.length - 1)])
   later.unref?.()
 }
-const RESTART_BUTTON = () => `<button onclick="document.title='${RESTART}'" style="-webkit-app-region:no-drag;margin-top:14px;padding:8px 18px;border:0;border-radius:8px;background:#3b6df5;color:#fff;font:inherit;cursor:pointer">Restart</button>`
+const RESTART_BUTTON = () => splashPages.restartButton()
 const NOT_BACK = () => `Bridge AI's server stopped and didn't come back.<br>${RESTART_BUTTON()}`
 function notBack() { if (win && !win.isDestroyed()) win.loadURL(splash(NOT_BACK())).catch(() => {}) }
 async function restartServer() {
@@ -577,7 +595,7 @@ async function restartServer() {
 // The Restart on that page (and on the one saying the server isn't answering): the page's title set
 // to this, only from the main window's own page of that (a data: page of the app's), never from a
 // page of the server's address.
-const RESTART = 'bridge-ai-restart-server'
+const RESTART = splashPages.RESTART
 function restartAsked(title) {
   if (title !== RESTART || !win || win.isDestroyed() || !win.webContents.getURL().startsWith('data:')) return
   restarts.length = 0
@@ -585,8 +603,11 @@ function restartAsked(title) {
   connect().catch(() => {})
 }
 
+// Where the main window was left (window.json), or 1500 by 960 the first time: either made whole on
+// a screen as it opens (onScreen), in the middle of the main one the first time.
 function loadBounds() {
-  try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { return { width: 1500, height: 960 } }
+  try { const b = JSON.parse(fs.readFileSync(STATE, 'utf8')); if (b && typeof b === 'object') return b } catch { /* the first time */ }
+  return { width: 1500, height: 960 }
 }
 function saveBounds() {
   if (!win || win.isMinimized()) return
@@ -645,33 +666,30 @@ function backForward(w) {
   w.on('swipe', (_e, dir) => { if (dir === 'right') go('back'); else if (dir === 'left') go('forward') })
 }
 
-// Shown for the second or so while the server starts: the logo and a line of text.
-const LOGO = (() => { for (const f of ['dist/mark.svg', 'public/mark.svg']) { try { return fs.readFileSync(path.join(ROOT, f), 'utf8') } catch { /* next */ } } return '' })()
-function splash(text) {
-  const bg = nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3'
-  const fg = nativeTheme.shouldUseDarkColors ? '#a9b0bf' : '#4a5263'
-  const logo = LOGO ? `<div style="width:64px;height:64px;margin:0 auto 16px;border-radius:15px;overflow:hidden;box-shadow:0 10px 30px rgb(0 0 0 / .25)">${LOGO.replace('<svg ', '<svg width="64" height="64" ')}</div>` : ''
-  return `data:text/html;charset=utf-8,${encodeURIComponent(`<html><body style="margin:0;height:100vh;display:grid;place-items:center;background:${bg};color:${fg};font:14px -apple-system,system-ui,sans-serif;-webkit-app-region:drag"><div style="text-align:center">${logo}${text}</div></body></html>`)}`
-}
+// Shown for the second or so while the server starts: the logo and a line of text (splash.js: the
+// logo is embedded in the app, never read from app-root, which these pages can show before its check
+// or after it failed; nothing else loads, and only Restart's one line runs).
+function splash(text) { return splashPages.page(text, { dark: nativeTheme.shouldUseDarkColors }) }
 
 async function createWindow() {
-  const b = loadBounds()
+  const saved = loadBounds()
+  const b = onScreen(saved, { width: 420, height: 500 })
   win = new BrowserWindow({
-    width: b.width, height: b.height, x: b.x, y: b.y, minWidth: 420, minHeight: 500,
+    width: b.width, height: b.height, x: b.x, y: b.y, minWidth: b.minWidth, minHeight: b.minHeight,
     title: 'Bridge AI',
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
-  if (b.maximized) win.maximize()
-  win.once('ready-to-show', () => win.show())
+  if (saved.maximized) win.maximize()
+  win.once('ready-to-show', () => { win.show(); closeOpening() })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
   win.on('close', (e) => { if (recording && !quitting) { e.preventDefault(); win.hide() } })
   // With an agent open in its own window, closing this one doesn't end the app; forget it so the
   // Dock icon, the shortcut or Bring back opens a new one.
   const self = win
-  win.on('closed', () => { if (win === self) win = null })
+  win.on('closed', () => { if (win === self) win = null; closeOpening() })
   win.on('session-end', shuttingDown) // Windows: shutting down, restarting or signing out
 
   // Links to anything but the app open in their own apps (Teams, Outlook, Mail, the browser), and a
@@ -746,6 +764,41 @@ async function replaceUnproven() {
   await proveServer()
 }
 
+// A server of the app's own found running that this run didn't start (macOS's Quit & Reopen, or the
+// app quit and opened again: quitting leaves the server running) has no pipe to the screen tools: only
+// the server the app starts gets one (fd 4). Computer Use, Remote Screen's control, a call's names and
+// Extract Text's picker can't run through it then, and its setup says Restart Bridge AI to finish. So
+// it's started again, with the pipe, only when nothing it runs would be cut (/api/system/busy: agents
+// working or waiting on you, bots' runs too, a meeting recording, dictation, the server's long jobs),
+// or when your agents carry on through it (Keep agents running, herdr) and nothing else runs.
+// Anything not answered in time counts as busy. Left, it's said, and the setup's Restart Bridge AI
+// does it.
+async function replacePipeless() {
+  if (!IS_MAC || !BUNDLED || SECOND_COPY || serverChild || !serverProven()) return
+  const pid = pidFile() // (never what the answer says: replaceStale)
+  if (!bundledServer(pid)) return
+  const get = (p) => fetch(`${URL_BASE}${p}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null), () => null)
+  // (Fails closed: what isn't answered in time, or answered wrong, counts as busy, and the server is
+  // left. The setup's Restart Bridge AI still does it, saying first what it cuts.)
+  const [conf, now] = await Promise.all([get('/api/config'), get('/api/system/busy')])
+  const left = (why) => desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: left as it is (${why}). Computer Use's setup says Restart Bridge AI to finish.`)
+  if (!conf || !now || typeof now !== 'object' || !now.jobs || typeof now.jobs !== 'object') return left('it didn\'t say in time what it\'s running, so it counts as busy')
+  const keep = conf.runtime?.keep === true || conf.runtime?.name === 'herdr'
+  const jobs = Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`)
+  const agents = Number.isInteger(now.agents) ? now.agents : null
+  // Started again only when nothing at all would be cut, or when your agents carry on through it
+  // (Keep agents running, herdr) and nothing else is running: no long job, meeting or dictation.
+  if (jobs.length || now.meeting || now.dictation) return left(`running now: ${[...jobs, now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ')}`)
+  if (agents === null || (agents > 0 && !keep)) return left(agents === null ? 'it couldn\'t say whether agents are working, so it counts as busy' : `${agents} agent${agents === 1 ? ' is' : 's are'} working or waiting on you, with Keep agents running off`)
+  desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: started again with it, so Computer Use, Remote Screen and a call's names can use the screen and keys (${agents ? 'your agents carry on' : 'nothing was running'}).`)
+  try { process.kill(pid, 'SIGTERM') } catch { return }
+  for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
+  if (await serverUp()) return
+  if (!(await startServer())) return
+  for (let i = 0; i < 300 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 100))
+  await proveServer()
+}
+
 // An agent in a window of its own (the ⧉ button in its header), one window per agent. Only the
 // app's own pages can ask, and only for the app's own page.
 const pops = new Map() // paneId -> BrowserWindow
@@ -785,8 +838,7 @@ ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
   const at = win && !win.isDestroyed() ? win.getBounds() : null
   const n = pops.size
   const w = new BrowserWindow({
-    width: 980, height: 840, minWidth: 420, minHeight: 400,
-    ...(at ? { x: at.x + 60 + n * 28, y: at.y + 50 + n * 28 } : {}),
+    ...onScreen({ width: 980, height: 840, ...(at ? { x: at.x + 60 + n * 28, y: at.y + 50 + n * 28 } : {}) }, { width: 420, height: 400 }),
     title: `${String(title || 'Agent').slice(0, 80)} · Bridge AI`,
     ...(IS_MAC ? {} : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
@@ -825,8 +877,7 @@ ipc.handle('bridge:open-machine', (e, { id = null, agent = null, pass = '', scre
   const at = win && !win.isDestroyed() ? win.getBounds() : null
   const was = deviceBounds()[key]
   const w = new BrowserWindow({
-    width: was?.width || at?.width || 1280, height: was?.height || at?.height || 820, minWidth: 420, minHeight: 400,
-    ...(was ? { x: was.x, y: was.y } : at ? { x: at.x + 40, y: at.y + 40 } : {}),
+    ...onScreen({ width: was?.width || at?.width || 1280, height: was?.height || at?.height || 820, ...(was ? { x: was.x, y: was.y } : at ? { x: at.x + 40, y: at.y + 40 } : {}) }, { width: 420, height: 400 }),
     title: 'Bridge AI',
     ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 17 } } : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
@@ -901,8 +952,11 @@ ipc.handle('bridge:idle', (e) => (fromApp(e) ? powerMonitor.getSystemIdleTime() 
 // Built app: relaunch with no arguments so macOS's -psn_ or any stale switch isn't carried over.
 const relaunchApp = () => { relaunching = true; app.relaunch(BUNDLED ? { args: [] } : undefined) }
 // Restart Bridge AI, server too: what you allow in System Settings (Full Disk Access, say) only
-// reaches processes started after. The relaunched app starts the server again. Agents keep
-// running in the terminal host meanwhile, unless Keep agents running is off.
+// reaches processes started after, and the screen tools' pipe (fd 4) only ever reaches a server the
+// app starts, so a relaunch of the app alone can't keep the server for Screen Recording either (macOS's
+// own Quit & Reopen keeps it, and replacePipeless starts it again then). The relaunched app starts
+// the server again. Agents keep running in the terminal host meanwhile, unless Keep agents running is
+// off (the buttons that ask for this say so first, as RestartChip does).
 ipc.handle('bridge:restart', (e) => {
   if (!fromApp(e)) return false
   relaunchApp()
@@ -1225,7 +1279,39 @@ async function ownNow({ full = false } = {}) {
 // last one a moment old), else the app's own view; null when there's none.
 async function ownStatus({ fresh = false } = {}) {
   const v = fresh || !ownSaid.v || Date.now() - ownSaid.at > 1500 ? await ownNow({ full: fresh }) : ownSaid.v
-  return v ? (v.fresh || { screen: v.screen, accessibility: v.accessibility, post: v.post ?? v.accessibility, listen: v.listen }) : null
+  const out = v ? { ...(v.fresh || { screen: v.screen, accessibility: v.accessibility, post: v.post ?? v.accessibility, listen: v.listen }) } : null
+  // Screen Recording on: whether the running app can record with it yet (a capture test, below).
+  if (out?.screen === true) { const u = await screenUsable(); if (typeof u === 'boolean') out.usable = u } else screenUsableIs = { v: null, at: 0, testing: null }
+  return out
+}
+// Whether the running app can record the screen yet, once Screen Recording is on: a real capture test
+// as Bridge AI's own (bridgecapture list: ScreenCaptureKit's list of screens and windows, the gate a
+// recording goes through; nothing is captured, shown or kept), under a second. macOS lets an app
+// record only once it restarts after the switch is turned on, so on but not usable is said as
+// "Restart Bridge AI to finish". true is kept until Screen Recording reads off; false is tried again
+// at most every second and a half; null: couldn't say (no answer in time), which says nothing.
+let screenUsableIs = { v: null, at: 0, testing: null }
+let screenUsableSaid = null
+let screenUsableOther = null
+function screenUsable() {
+  const u = screenUsableIs
+  if (u.v === true) return Promise.resolve(true)
+  if (u.testing) return u.testing
+  if (u.v === false && Date.now() - u.at < 1500) return Promise.resolve(false)
+  u.testing = (async () => {
+    const r = await bridgeScreen.run('bridgecapture', ['list'], { timeout: 1000, maxBuffer: 2 * 1024 * 1024 }).catch(() => null)
+    let j = null
+    try { j = JSON.parse(String(r?.stdout || '').trim().split('\n').pop()) } catch { /* below */ }
+    // (Only macOS's refusal reads as not yet (owngrants.js captureVerdict). Any other failure says
+    // nothing, so it can't send anyone round a restart that won't help; its reason is said in the log,
+    // never a window's name: bridgecapture's why is ScreenCaptureKit's.)
+    const { v, why } = ownGrants.captureVerdict(j)
+    if (screenUsableIs === u) { u.v = v; u.at = Date.now() }
+    if (v === null && j?.error && `x${why}` !== screenUsableOther) { screenUsableOther = `x${why}`; desktopLog(`Screen Recording for Bridge AI: on, and a capture test as Bridge AI's own failed for another reason (${j.error}${why ? `: ${why}` : ''}): the setup goes by what macOS says, and doesn't ask for a restart. Nothing was turned off.`) }
+    if (v !== null && v !== screenUsableSaid) { screenUsableSaid = v; desktopLog(v ? 'Screen Recording for Bridge AI: on, and a capture test as Bridge AI\'s own can record. Nothing was turned off.' : `Screen Recording for Bridge AI: on, and a capture test as Bridge AI's own can't record yet (macOS refused: ${j.error}${why ? `, ${why}` : ''}): macOS lets it record once Bridge AI restarts, so the setup says Restart Bridge AI to finish. Nothing was turned off.`) }
+    return v
+  })().finally(() => { u.testing = null })
+  return u.testing
 }
 // macOS's own question for Accessibility (and posting keys), asked as Bridge AI itself.
 const askOwn = async (what) => (what === 'accessibility' || what === 'post' ? !!systemPreferences.isTrustedAccessibilityClient(true) : null)
@@ -1373,6 +1459,8 @@ async function connect() {
   // Never in the way of opening: if the check fails, use whatever server is there.
   if (await serverUp()) await replaceStale().catch(() => {})
   if (await serverUp() && BUNDLED && !(await proveServer())) await replaceUnproven().catch(() => {})
+  // (One it didn't start this run, proven: started again with the screen tools' pipe when it may be.)
+  if (await serverUp() && BUNDLED && serverProven()) await replacePipeless().catch(() => {})
   // (A server this app can't prove it started, on the address it uses: its page isn't shown here.)
   if (await serverUp()) return showServer()
   win.loadURL(splash(STARTING))
@@ -1627,16 +1715,18 @@ async function stopAllAndQuit() {
 }
 
 function toggleWindow() {
-  if (!win) return createWindow()
+  // (Still starting: the window saying so, never the main one before its check: showOpening.)
+  if (!mainMade) return showOpening()
+  if (!win || win.isDestroyed()) return createWindow()
   if (win.isFocused()) win.hide()
-  else { forward(); win.show(); win.focus() }
+  else { forward(); onscreen.keep(win, screen); win.show(); win.focus() }
 }
 // With no Dock icon (the menu bar only: macmode.js), the app itself comes forward with its window,
 // as it doesn't by itself then.
 const forward = () => { if (IS_MAC && macMode.hidden()) app.focus({ steal: true }) }
 // The Computer Use Key, press by press (cukey.js): one line in desktop.log for each, from the key
 // going down to what came of it, and the companion's tile by the pointer meanwhile (remote.js keyTile).
-const showMain = () => { forward(); if (!win || win.isDestroyed()) { createWindow(); return } if (win.isMinimized()) win.restore(); win.show(); win.focus() }
+const showMain = () => { forward(); if (!win || win.isDestroyed()) { createWindow(); return } if (win.isMinimized()) win.restore(); onscreen.keep(win, screen); win.show(); win.focus() }
 const cuPresses = cuKeyDesk.create({ log: desktopLog, tile: (o) => remote?.keyTile?.(o), show: showMain })
 // One of the app's own windows in front: the key goes to the box there, shown, as dictation's goes to
 // the page in front.
@@ -2222,7 +2312,54 @@ app.on('before-quit', (e) => {
 })
 // The graphics process went away (Chromium starts it again): written down, to offer a report.
 app.on('child-process-gone', (_e, d) => { if (!quitting) crashes.note(crashes.fromChildGone(d), { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {}) })
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } })
+// Opened again while it's running (the Start menu, a shortcut, the taskbar, the app's own icon): its
+// window in front, or a new one if it was closed (Windows and Linux keep the app running in the
+// system tray then, and opening it again showed nothing at all).
+// (Before the app has made its first window as it starts: the window saying it's starting. Not while
+// it quits: Quit and Stop Agents would start the server again.)
+let mainMade = false
+app.on('second-instance', () => { if (quitting) return; if (mainMade) showMain(); else if (app.isReady()) showOpening() })
+
+// As it starts, the app's own copy is checked (checkRoot) before any window of its own opens: on a
+// Windows PC whose antivirus looks at each of its files the first time, that can take a while after
+// the installer's window has gone, and with nothing on the screen people took it for a crash. If it
+// takes more than a moment, a small window says Bridge AI is starting, until the main window shows
+// (or is closed, or couldn't be made, or half a minute after it was made, whichever is first).
+// Its page is the app's own words and logo, both built into the app (splash.js), and nothing else:
+// no script, no preload, no frame may go anywhere, a profile of its own in memory (none of the app's,
+// nothing from disk), and a policy that lets the page load nothing.
+let opening = null
+let openingTimer = null
+let openingEnd = null
+function showOpening() {
+  if (mainMade) return
+  if (opening && !opening.isDestroyed()) { opening.show(); opening.focus(); return }
+  opening = new BrowserWindow({
+    ...onScreen({ width: 380, height: 240 }), frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    title: 'Bridge AI', show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
+    webPreferences: { partition: 'bridge-opening', sandbox: true, contextIsolation: true, javascript: false, spellcheck: false, v8CacheOptions: 'none' },
+  })
+  opening.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  opening.webContents.on('will-navigate', (e) => e.preventDefault())
+  opening.webContents.on('will-frame-navigate', (e) => e.preventDefault())
+  opening.once('ready-to-show', () => opening?.show())
+  opening.on('closed', () => { opening = null })
+  opening.loadURL(splash(STARTING)).catch(() => {})
+}
+// The main window as the app starts, not made at all: the window saying it's starting goes, and
+// you're told why. Made, but its page didn't load: it shows when it does, or says why itself.
+function openFailed(e) {
+  if (win && !win.isDestroyed()) { console.warn(`The window's page: ${e?.message || e}`); return }
+  closeOpening()
+  desktopLog(`Bridge AI's window didn't open: ${e?.message || e}`)
+  dialog.showErrorBox('Bridge AI couldn\'t open its window', `${e?.message || e}\n\nOpen Bridge AI again. If this keeps happening, install it again.`)
+}
+function closeOpening() {
+  clearTimeout(openingTimer)
+  clearTimeout(openingEnd)
+  if (opening && !opening.isDestroyed()) opening.destroy()
+  opening = null
+}
 // Audio or video dropped on the Dock icon, or opened with Bridge AI from Finder (Open With; a
 // folder's files too): transcribed (server/meetfiles.js), each as a meeting of its own, with the
 // speech model and language picked in Settings, and Meetings shows how far each has got. The app
@@ -2300,7 +2437,7 @@ function transcribeOpened() {
   })().catch((e) => console.error('transcribe:', e.message)).finally(() => { transcribing = null; if (toTranscribe.length) transcribeOpened() })
 }
 // (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
-app.on('activate', () => { forward(); if (!win) createWindow(); else win.show() })
+app.on('activate', () => { forward(); if (!mainMade) showOpening(); else if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
 app.on('window-all-closed', () => { win = null })
 app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
@@ -2355,15 +2492,22 @@ app.whenReady().then(async () => {
   contextMenu.attach({ app, Menu, clipboard: electron.clipboard, session })
   buildMenu()
   globalShortcut.register(SHORTCUT, toggleWindow)
+  openingTimer = setTimeout(showOpening, 1500)
   await letInWindows()
   // The app's page has no service worker (src/pwa.js: that's for a phone or a browser): any one an
   // older version left in the app's windows goes, so nothing answers for the server but the server.
   await session.defaultSession.clearStorageData({ storages: ['serviceworkers'] }).catch(() => {})
   // The app's own copy checked before any window opens (checkRoot): its keys and a server only after.
-  // (Checked later, once the window is loading, a service worker in it never started.)
+  // (Checked later, once the window is loading, a service worker in it never started.) Only the
+  // window saying it's starting may show meanwhile, if this takes a while: showOpening.
   await checkRoot()
   windowsSendSecret()
-  createWindow()
+  createWindow().catch(openFailed)
+  mainMade = true
+  // (The window saying it's starting covers the check alone: once the main window is made, it says so.
+  // At most half a minute more, should that window never show.)
+  clearTimeout(openingTimer)
+  if (opening) openingEnd = setTimeout(closeOpening, 30_000)
   // Remote Screen and Preview's windows: the capture page, the badge, a project's app drawn off screen.
   try { remoteShared = await rootImport(path.join('shared', 'remote.js')) } catch (e) { console.error('remote:', e.message) }
   // Reopened from a device (Screen Recording takes effect once the app reopens): the app only, as
@@ -2399,6 +2543,16 @@ app.whenReady().then(async () => {
   const keepClearOf = (w) => { for (const ev of ['show', 'move', 'resize']) w.on(ev, () => remote?.windowsChanged?.()) }
   for (const w of BrowserWindow.getAllWindows()) keepClearOf(w)
   app.on('browser-window-created', (_e, w) => keepClearOf(w))
+  // A screen added, taken away or changed (its size, its scaling, the taskbar moved): every window
+  // made whole on a screen again (onscreen.js), but the companion (which covers a whole screen on
+  // purpose, remote.js) and pages drawn off screen. The floating card may sit its see-through margin
+  // past the edge, as it does when put against one.
+  // Remote Screen's own windows are left where it put them (the badge's place is told to the server,
+  // which refuses an agent's click there, and Windows doesn't say when a window is moved for it), but
+  // for a screen in a window of its own, which is yours to move.
+  onscreen.watch(screen, () => BrowserWindow.getAllWindows()
+    .filter((w) => !w.isDestroyed() && !w.webContents.isOffscreen?.() && !remote?.companions?.().includes(w) && !(remote?.windows?.().includes(w) && !remote?.isView?.(w)))
+    .map((w) => (w === float ? { win: w, slack: Math.round(12 * zoomOf(w)) } : w)))
   // Screenshot Studio's captures (screenshot.js): Bridge AI's own tools' pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
   // window of its own: not the floating card, an agent popped out, Remote Screen's or dictation's

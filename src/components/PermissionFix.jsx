@@ -93,7 +93,7 @@ const buttonFor = (pane, state, helper, win) => (pane === 'notifications' || (pa
 //   ask       a number: each new one asks right away, as Allow access does (a setting just picked
 //             that needs it, or another device asking for it)
 //   children  one short sentence: why
-export default function PermissionFix({ pane, folder, onCheck, stale = false, row = false, ask = 0, quiet = false, initial = null, next = false, onState, onHelper = null, readOnly = false, note = null, children }) {
+export default function PermissionFix({ pane, folder, onCheck, stale = false, row = false, ask = 0, quiet = false, initial = null, next = false, onState, onHelper = null, readOnly = false, note = null, shared = 'line', children }) {
   const p = usePermission(pane, { folder, onAllowed: onCheck, stale, quiet, initial, live: row })
   const { k, fix, where, state, step } = p
   useEffect(() => { if (ask) p.allow() }, [ask]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,13 +204,14 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
         <Gi icon={k.icon || 'shield'} color={k.color || 'gray'} size={13} className="perm-gi" />
         <div className="sp-setup-body">
           <span className="sp-setup-line">
-            <b>{label}</b>
+            {/* (What other programs can use too, said calmly where it's turned on: a line under the row
+                where you turn it on, or, in Computer Use's box (shared: 'i'), a small (i) beside the name.) */}
+            <b>{label}{k.agents && p.mac !== false && shared === 'i' && <> <span className="perm-shared-i" role="img" aria-label={t(SHARED)} title={t(SHARED)}><Icon name="info" size={12} /></span></>}</b>
             <span className={`sp-setup-tag perm-tag${done ? ' on' : ''}`}>{done && <Icon name="check" size={11} />}{tag}</span>
           </span>
           {!done && <span className="sp-setup-why">{t(k.why)}</span>}
           {uses && <span className="perm-uses">{uses}</span>}
-          {/* (What agents can use, said once, calmly, where it's turned on: never a warning.) */}
-          {k.agents && p.mac !== false && <span className="perm-shared muted small">{t(SHARED)}</span>}
+          {k.agents && p.mac !== false && shared !== 'i' && <span className="perm-shared muted small">{t(SHARED)}</span>}
           {note && !done && <span className="sp-setup-wrong" role="note"><Icon name="info" size={12} /> <span>{note}</span></span>}
           {more}
           {act && <div className="sp-setup-act">{act}{step === 'settings' || step === 'asking' ? again : null}</div>}

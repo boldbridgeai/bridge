@@ -2,13 +2,13 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.28.0
+## 3.28.0-rc.6
 
 Computer Use works your computer's screen for a task you say or type: hold ⌥⇧Space in any app and say it. What Bridge AI can use on this computer is set up in one place, with a line on why for each, and Screen Recording, Accessibility and Input Monitoring are turned on once, for Bridge AI, and stay on. Antigravity CLI's Chat reads like Claude Code's and it asks less, an agent's model menu has its reasoning levels and follows /model, and Markets, Rates and News open at once. Meetings leave Bridge AI with everything in them: pick several meetings or a folder and Export… makes one zip with their documents, screenshots and screen videos, or one document. Each meeting gets a Smart Summary, written once by AI Assist with its pictures in place, kept and editable, and several meetings get a combined summary across them. Every meeting Word file is ready to send as it is. A running tool can be minimized while you keep working. Bots are in the sidebar for everyone and a bot is set up in one conversation. On a Mac, Bridge AI's tools are in Finder's right-click menu, a key brings up Tools from any app, Bridge AI can live in the menu bar only, and PDFs can open in Bridge AI. Codex's Chat shows every message, every agent works the same way in Chat, switching an agent's model keeps your place, and @ puts the current folder's files first. Every language has the new words.
 
 ### What's new
 
-- **Computer Use** (the sidebar, ⌘K, or the **Computer Use Key**): a model of yours that can see pictures works this computer's screen for a task you give it. Hold ⌥⇧Space in any app and say the task, and it starts as you let go, as dictation does; tap the key to type it instead (Settings › You › On This Mac picks another key, or Off). A tile by the pointer shows it listening at once. If something it needs is missing, such as Screen Recording for Bridge AI or a model that can see pictures, the box says so in one line with one button, and your task starts by itself once it's there (for up to ten minutes, and not if you change it). In Drive, it shows your words for a moment first, and a long task waits for you to press Start. A see-through tile by its pointer says what it's doing, and the badge at the top of the screen has Stop. Your own mouse or keyboard pauses it, Esc twice or ⌃⌥⌘. stops it, and a high-risk step shows a countdown you can cancel. What you say or type while it runs steers it, and Resume starts again from the current screen. Each screenshot is taken once the screen has settled. The mic is Bridge AI's own dictation, so no sound goes to a model provider. On the phone, More › Computer Use opens it beside your computer's screen.
+- **Computer Use** (the sidebar, ⌘K, or the **Computer Use Key**): it works this computer's screen for a task you give it, with a model of yours that can see pictures or, with none set up, the Claude Code (or Gemini CLI) you're signed into, on your own plan. The first time, one line says which it uses and where your screen goes; Settings › You › Model for Computer Use picks another. Hold ⌥⇧Space in any app and say the task, and it starts as you let go, as dictation does; tap the key to type it instead (Settings › You › On This Mac picks another key, or Off). A tile by the pointer shows it listening at once. If something it needs is missing, such as Screen Recording for Bridge AI, the box says so in one line with one button, and your task starts by itself once it's there (for up to ten minutes, and not if you change it); when macOS needs Bridge AI restarted for it, one button does that and says what happens to your agents. With everything ready there's nothing to set up. In Drive, it shows your words for a moment first, and a long task waits for you to press Start. A see-through tile by its pointer says what it's doing, and the badge at the top of the screen has Stop. Your own mouse or keyboard pauses it, Esc twice or ⌃⌥⌘. stops it, and a high-risk step shows a countdown you can cancel. What you say or type while it runs steers it, and Resume starts again from the current screen. Each screenshot is taken once the screen has settled. The mic is Bridge AI's own dictation, so no sound goes to a model provider. On the phone, More › Computer Use opens it beside your computer's screen.
 - **Computer Use for agents**: `@screen`, or Computer Use in an agent's @ menu, lets Claude Code, Antigravity CLI, or Codex on macOS and Linux, use the screen of the computer it runs on for that task, a few steps at a time, each said done or not.
 - **Permissions in One Place** (Settings › You › Permissions): everything Bridge AI can use on this computer is a row with a line on why, what uses it, and one button: Allow where macOS asks in place, or Open System Settings at the exact pane. Each row ticks by itself once it's on, and the next one is marked. It's an optional step in setup, where nothing is asked until you click, and the first time Dictation, Meetings or Computer Use needs something, the same list opens at just that feature's rows. On a phone or another computer it shows what that computer has, read-only.
 - **Reasoning levels in an agent's model menu**: a running agent's model menu has its effort levels (Claude Code's, Codex's and Antigravity CLI's), and a model or level changed with /model in its terminal shows in the menu.
@@ -43,6 +43,7 @@ Computer Use works your computer's screen for a task you say or type: hold ⌥�
 - **Every agent works the same in Chat**: Codex's Chat shows every message, including after `/new`, `/resume` or a thread begun inside Codex, and Claude Code's after `/clear`. Stop and the model menu work the same for every kind of agent.
 - **Tools keep your work when you close**: a choice made just before a tool's form, the window or the app closes is kept. Passwords are never kept.
 - **Every count of tools agrees**: Home's Tools tile and view count what the Tools page offers, Chief of Staff's jobs and Screenshot Studio included.
+- **Windows: Bridge AI's windows always open on a screen**: every window opens whole on one of your screens and is fitted again when screens change, opening Bridge AI again from the Start menu shows its window, and a small Starting Bridge AI window shows while a first start checks its files.
 - **Typing straight after an @ pick goes where you type it**: letters typed right after picking a file or meeting with @ go after it, and clearing the message box straight after a pick keeps it clear.
 - **Switching an agent's model keeps your place**: for an agent that restarts to change model, such as Codex, the tab, split, popped-out window or phone view stays where it was, with your unsent message and the view you were on, and it no longer asks first.
 - **A calmer Home**: the categories and Sort sit in one row (on the phone, one strip and one row of controls), and tiles keep their colour to the icons and status dots.
@@ -51,10 +52,21 @@ Computer Use works your computer's screen for a task you say or type: hold ⌥�
 ### Fixes
 
 - **No notification that Bridge AI's screen helper stopped, after every update.**
+- **An agent's terminal on a phone** says to tap it to type, and to tap a numbered option, not click.
+- **Two Antigravity CLI agents started moments apart** each show their own conversation in Chat, not the other's.
+- **Web links in an agent's reply are links**: written out or in Markdown, they open in your browser, not shown as `[words](address)`.
+- **A stopped turn says Stopped** in Chat, not "[Request interrupted by user]" as a message from you, and the agent's card shows its last message.
+- **An agent's model menu** shows each model's name whole on a computer, and no longer says a model is on its own effort setting when the model has none.
 - **A menu never runs off a phone**: a long item wraps instead of being cut off, in every language.
 - **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
 - **Meetings' header fits a phone** with all six views.
 - **A short video says 120 KB**, not 0 MB.
+- **A retired Claude model moves to its own kind**: a pick of Claude Sonnet 4.5 (retired 30 November) or another retired Sonnet now answers with Claude Sonnet 5.5, and a retired Haiku with Claude Haiku 5.5, not Claude Opus 5.5; Claude Opus 4.5 moves to Opus 5.5 when Anthropic retires it on 22 January. OpenAI's GPT-4o, GPT-4.1 and o-series models move to their GPT-6 tier on the dates OpenAI retires them.
+- **Gemini Helium** is offered for Google Gemini and Antigravity CLI, and Claude Fable 5.2 on Vertex AI.
+- **Usage costs**: Claude Sonnet 5.5's cache reads and DeepSeek's models are counted at their current prices.
+- **Ticks in Settings fit a phone**: a long line beside a tick (Notifications, Usage Counts, Crash Reports) wraps beside it instead of dropping under it.
+- **Plan My Day and Plan Tomorrow** are written the same in Meetings › To-dos as on Home.
+- **Agents' Sort fits a phone**: "Needs you" is no longer cut short.
 
 ## 3.27.1
 

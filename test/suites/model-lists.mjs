@@ -112,14 +112,15 @@ ok(cm.insteadOf('gemini') === 'gemini:gemini-4-neon' && cm.insteadOf('vertex') =
   ok(g?.successor === true && /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(cm.retiredLine(g)) && cm.retiredWhy(g) === 'OpenAI retired gpt-5-mini on 11 December 2026, so GPT-6.1 Terra, its successor, answers in its place', 'said where it\'s picked, short, and in a job\'s last run', { line: g && cm.retiredLine(g), why: g && cm.retiredWhy(g) })
   const pro = cm.retiredInfo('openai:o3-pro')
   ok(pro?.successor === true && /^o3-pro was retired on 11 Dec( 2026)?; using GPT-6\.3 Astra\.$/.test(cm.retiredLine(pro)), 'o3-pro: GPT-6.3 Astra, by its name', pro && cm.retiredLine(pro))
-  ok(!cm.retiredInfo('openai:gpt-6.2-sol') && !cm.retiredInfo('openai:gpt-6.3-astra') && !cm.retiredInfo('openai:gpt-6.2-astra') && !cm.retiredInfo('openai:gpt-6.1-terra') && !cm.retiredInfo('openai:gpt-5.1'), 'its current models, and one the catalog doesn\'t retire, aren\'t')
+  ok(!cm.retiredInfo('openai:gpt-6.2-sol') && !cm.retiredInfo('openai:gpt-6.3-astra') && !cm.retiredInfo('openai:gpt-6.2-astra') && !cm.retiredInfo('openai:gpt-6.1-terra') && !cm.retiredInfo('openai:gpt-5.1'), 'its current models, and one the catalog retires later (gpt-5.1, 1 April 2027), aren\'t')
   // A successor that has retired too: the provider's current model, not one a tier away retired.
+  const kept = [lm.RETIRED.openai['gpt-4.1-mini'], lm.SUCCESSORS.openai['gpt-4.1-mini']]
   lm.RETIRED.openai['gpt-4.1-mini'] = '2026-06-01'
   lm.SUCCESSORS.openai['gpt-4.1-mini'] = 'gpt-5-mini'
   const two = cm.retiredInfo('openai:gpt-4.1-mini')
   ok(two?.instead === 'openai:gpt-6.2-sol' && two.successor === false && /its current model/.test(cm.retiredWhy(two)), 'a successor retired too: the provider\'s current model instead', two)
-  delete lm.RETIRED.openai['gpt-4.1-mini']
-  delete lm.SUCCESSORS.openai['gpt-4.1-mini']
+  lm.RETIRED.openai['gpt-4.1-mini'] = kept[0]
+  lm.SUCCESSORS.openai['gpt-4.1-mini'] = kept[1]
   // Nothing to use instead (a provider with no current model to name): said, to pick another.
   const none = cm.retiredLine({ label: 'm-old', since: '2026-12-11', how: 'known', instead: null, provider: 'Together AI' })
   ok(/^m-old was retired on 11 Dec( 2026)?, and Together AI has no current model here to use instead: pick another\.$/.test(none), 'with nothing to use instead: said, and to pick another', none)
@@ -271,11 +272,11 @@ try {
   // Staff's question.
   d = await kit.api('/model-jobs')
   const pick = d.retired?.find((r) => r.id === 'anthropic:claude-3-5-haiku-20241022')
-  ok(pick && pick.how === 'known' && pick.since === '2026-02-19' && JSON.stringify(pick.where) === '["Studio"]' && /^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Opus 5\.5, its current model, answers in its place$/.test(pick.why), 'a model picked for Studio that Anthropic has retired: said, with where it was picked', d.retired)
+  ok(pick && pick.how === 'known' && pick.since === '2026-02-19' && JSON.stringify(pick.where) === '["Studio"]' && /^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Haiku 5\.5, its successor, answers in its place$/.test(pick.why), 'a model picked for Studio that Anthropic has retired: said, with where it was picked', d.retired)
   ok(!d.retired.some((r) => r.where.some((w) => /notes/i.test(w))), '(a job\'s own list says it in its row, not here too)')
   an.asked.length = 0
   const asked = await kit.api('/consult', { who: 'claude', via: 'api', model: 'claude-3-5-haiku-20241022', prompt: 'What is two and two?' })
-  ok(asked.model === 'claude-opus-5-5' && JSON.stringify(an.asked) === '["claude-opus-5-5"]' && /^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026/.test(asked.retired || ''), 'the Chief of Staff asking that model: Claude Opus 5.5 answers, and the answer says why', asked)
+  ok(asked.model === 'claude-haiku-5-5' && JSON.stringify(an.asked) === '["claude-haiku-5-5"]' && /^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Haiku 5\.5, its successor/.test(asked.retired || ''), 'the Chief of Staff asking that model: Claude Haiku 5.5, its successor, answers, and the answer says why', asked)
 
   // ---------- Settings › Models for Each Task says so ----------
   await own('notes', ['openai:gpt-old-test'])
@@ -293,7 +294,7 @@ try {
   const lastLine = await box.locator('li[data-job="notes"] [data-job-last]').innerText()
   ok(/^Last run .* on GPT-6\.2 Sol: OpenAI doesn't know gpt-gone-test, so GPT-6\.2 Sol, its current model, answers in its place/.test(lastLine), 'and its last run (the one before, on a model OpenAI didn\'t know): which answered and why', lastLine)
   const elsewhere = box.locator('[data-retired-pick="anthropic:claude-3-5-haiku-20241022"]')
-  ok(/^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Opus 5\.5, its current model, answers in its place\. Picked for Studio: pick another there to change it\.$/.test(await elsewhere.innerText().catch(() => '')), 'and the one picked for Studio, at the top', await elsewhere.innerText().catch(() => ''))
+  ok(/^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Haiku 5\.5, its successor, answers in its place\. Picked for Studio: pick another there to change it\.$/.test(await elsewhere.innerText().catch(() => '')), 'and the one picked for Studio, at the top', await elsewhere.innerText().catch(() => ''))
   await box.locator('li[data-job="notes"]').scrollIntoViewIfNeeded()
   await shot(p, `model-lists-${which}-retired`)
   ok(!errors.length, 'no page errors', errors)
