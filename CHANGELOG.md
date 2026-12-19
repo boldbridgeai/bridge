@@ -51,6 +51,7 @@ Computer Use works your computer's screen for a task you say or type: hold ‚å•‚á
 ### Fixes
 
 - **No notification that Bridge AI's screen helper stopped, after every update.**
+- **An agent's terminal on a phone** says to tap it to type, and to tap a numbered option, not click.
 - **A menu never runs off a phone**: a long item wraps instead of being cut off, in every language.
 - **Reduce all videos**: the Bigger than pick's chevron no longer sits on the word.
 - **Meetings' header fits a phone** with all six views.

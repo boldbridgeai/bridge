@@ -551,6 +551,8 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     if (menu) send([{ keys: [m[1]] }])
   }
 
+  // A phone or tablet: taps and swipes, not clicks and a wheel.
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   return (
     <div className={`live-term ${focused ? 'focused' : ''}`} data-find="terminal" ref={wrapRef}>
       <FindBar host={wrapRef} finder={finder} label={t('Find in this terminal')} />
@@ -565,8 +567,8 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
           : error ? <span className="error-text">{error}</span>
           : more === 'loading' ? <span>{t('Loading earlier output…')}</span>
           : more === 'all' ? <span>{t('That\'s as far back as this terminal keeps.')}</span>
-          : focused ? <><span className="live-dot" /> {shell ? t('Typing into the terminal.') : t('Typing into the terminal. Esc and arrows go to the agent. Click a numbered option to pick it.')}</>
-            : <>{t('Click the terminal to type. Scroll up to read history.')}</>}
+          : focused ? <><span className="live-dot" /> {shell ? t('Typing into the terminal.') : touch ? t('Typing into the terminal. Tap a numbered option to pick it.') : t('Typing into the terminal. Esc and arrows go to the agent. Click a numbered option to pick it.')}</>
+            : <>{touch ? t('Tap the terminal to type. Scroll up to read history.') : t('Click the terminal to type. Scroll up to read history.')}</>}
       </div>
     </div>
   )
