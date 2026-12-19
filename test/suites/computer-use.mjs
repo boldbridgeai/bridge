@@ -501,6 +501,9 @@ try {
   // .noax), and the app's reading (BRIDGE_TEST_GRANTS) says on: the box goes by the app's.
   if (IS_MAC) {
     await part('one reading: what the app reads, never the server\'s own looks', async () => {
+      // (What a restart of the server would cut, as the app asks before replacing one: read only.)
+      const busyNow = await kit.app('/system/busy').catch((e) => e)
+      ok(typeof busyNow?.busy === 'boolean' && Number.isInteger(busyNow.agents) && ['tools', 'smaller', 'exports', 'copies'].every((k) => Number.isInteger(busyNow.jobs?.[k])) && typeof busyNow.meeting === 'boolean' && typeof busyNow.dictation === 'boolean', 'what a restart of the server would cut, read only: agents (bots\' runs too), a meeting, dictation, and its long jobs (tools, Make Smaller, exports, copies)', busyNow)
       const G = (v) => fs.writeFileSync(grantsFile, JSON.stringify(v))
       fs.writeFileSync(path.join(bin, 'callwatch.json'), JSON.stringify({ screen: false }))
       fs.writeFileSync(`${inputs}.noax`, '')

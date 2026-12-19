@@ -168,6 +168,10 @@ export async function status() {
 // or separated meanwhile).
 export const busy = (id) => [...jobs.values()].some((j) => j.id === String(id) && live(j))
 
+// How many are waiting or being made smaller now (what a restart of the server would cut: the app's
+// replacePipeless asks, through /api/system/busy).
+export const running = () => [...jobs.values()].filter(live).length
+
 // Bridge AI quitting: every encoder stops now (what it was making is tidied as it starts again).
 export function stopAll() {
   for (const j of jobs.values()) if (live(j)) { j.cancelled = true; j.kill?.() }

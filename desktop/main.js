@@ -750,18 +750,29 @@ async function replaceUnproven() {
 // app quit and opened again: quitting leaves the server running) has no pipe to the screen tools: only
 // the server the app starts gets one (fd 4). Computer Use, Remote Screen's control, a call's names and
 // Extract Text's picker can't run through it then, and its setup says Restart Bridge AI to finish. So
-// it's started again, with the pipe, when that keeps your agents (Keep agents running, the default) or
-// none is working; otherwise it's left, and said, and the setup's Restart Bridge AI does it.
+// it's started again, with the pipe, only when nothing it runs would be cut (/api/system/busy: agents
+// working or waiting on you, bots' runs too, a meeting recording, dictation, the server's long jobs),
+// or when your agents carry on through it (Keep agents running, herdr) and nothing else runs.
+// Anything not answered in time counts as busy. Left, it's said, and the setup's Restart Bridge AI
+// does it.
 async function replacePipeless() {
   if (!IS_MAC || !BUNDLED || SECOND_COPY || serverChild || !serverProven()) return
   const pid = pidFile() // (never what the answer says: replaceStale)
   if (!bundledServer(pid)) return
   const get = (p) => fetch(`${URL_BASE}${p}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null), () => null)
-  const conf = await get('/api/config')
-  const keep = conf?.runtime?.keep === true || conf?.runtime?.name === 'herdr'
-  const working = keep ? 0 : ((await get('/api/fleet'))?.agents || []).filter((a) => a.status === 'working').length
-  if (!keep && working) { desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools, and ${working} agent${working === 1 ? ' is' : 's are'} working with Keep agents running off: left as it is. Computer Use's setup says Restart Bridge AI to finish.`); return }
-  desktopLog('Bridge AI\'s server was running from before this start, without the pipe to its screen tools: started again with it, so Computer Use, Remote Screen and a call\'s names can use the screen and keys (agents carry on).')
+  // (Fails closed: what isn't answered in time, or answered wrong, counts as busy, and the server is
+  // left. The setup's Restart Bridge AI still does it, saying first what it cuts.)
+  const [conf, now] = await Promise.all([get('/api/config'), get('/api/system/busy')])
+  const left = (why) => desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: left as it is (${why}). Computer Use's setup says Restart Bridge AI to finish.`)
+  if (!conf || !now || typeof now !== 'object' || !now.jobs || typeof now.jobs !== 'object') return left('it didn\'t say in time what it\'s running, so it counts as busy')
+  const keep = conf.runtime?.keep === true || conf.runtime?.name === 'herdr'
+  const jobs = Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`)
+  const agents = Number.isInteger(now.agents) ? now.agents : null
+  // Started again only when nothing at all would be cut, or when your agents carry on through it
+  // (Keep agents running, herdr) and nothing else is running: no long job, meeting or dictation.
+  if (jobs.length || now.meeting || now.dictation) return left(`running now: ${[...jobs, now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ')}`)
+  if (agents === null || (agents > 0 && !keep)) return left(agents === null ? 'it couldn\'t say whether agents are working, so it counts as busy' : `${agents} agent${agents === 1 ? ' is' : 's are'} working or waiting on you, with Keep agents running off`)
+  desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: started again with it, so Computer Use, Remote Screen and a call's names can use the screen and keys (${agents ? 'your agents carry on' : 'nothing was running'}).`)
   try { process.kill(pid, 'SIGTERM') } catch { return }
   for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
   if (await serverUp()) return

@@ -481,6 +481,8 @@ function jobFor(id, asker) {
   if (asker !== 'here' && !(asker && asker === j.owner)) throw Object.assign(new Error('That export was started on another device. Export it again from this one.'), { status: 403, code: 'notYours' })
   return j
 }
+// How many exports are being made now (what a restart of the server would cut: /api/system/busy).
+export const runningNow = () => [...jobs.values()].filter((j) => j.active || j.state === 'running').length
 export function status(id, { asker = 'here' } = {}) {
   for (const [k, j] of jobs) if (!j.active && Date.now() - Date.parse(j.endedAt || j.at) > KEEP_MS) jobs.delete(k)
   return viewOf(jobFor(id, asker))
