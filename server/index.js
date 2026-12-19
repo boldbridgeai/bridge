@@ -3146,10 +3146,11 @@ app.post('/api/fix/install', wrap(async (req) => {
 let hearing = 0
 app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), async (req, res) => {
   hearing++
-  try { res.json(await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources) })); counts.add('voice.transcribed') } catch (e) {
+  try { res.json(await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })); counts.add('voice.transcribed') } catch (e) {
     // (Not one waiting on something to set up first: a model to download, whisper, ffmpeg.)
     if (!/^needs-/.test(String(e.code || ''))) counts.add('fail.speech')
-    res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.model ? { model: e.model } : {}) })
+    // offer: nothing on this computer could, and the speech service picked for meetings can, if asked (?via=).
+    res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.model ? { model: e.model } : {}), ...(e.offer ? { offer: e.offer } : {}) })
   } finally { hearing-- }
 })
 // Dictation: the names it spells the way they're written (dictation.js; the page tidies the text),

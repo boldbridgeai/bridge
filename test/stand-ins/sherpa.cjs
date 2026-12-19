@@ -10,10 +10,27 @@
 // request crash the process (then it's removed); crash-always, every request; slow, each one take
 // 90% of the sound's length. BRIDGE_SHERPA_HOLD_MB: memory a recognizer holds once loaded, as a real
 // model does (written to, so it's resident); BRIDGE_SHERPA_LOAD_MS: how long loading one takes.
+// A model whose encoder starts with DAMAGED doesn't load, in onnxruntime's words.
+// BRIDGE_SHERPA_BREAK: a file whose word, while it's there, breaks each process that loads this, as
+// it loads it (logged as { broke }): "throw", requiring this throws as a library that won't load does
+// (dlopen's words); "start", the process stops as it starts with an error nothing caught, as Node
+// writes one (its version last); "list", the same with the error a process on the app's Node stopped
+// with when the list of the app's files it's held to was gone (lockdown.js).
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 
 const log = (o) => { if (process.env.BRIDGE_SHERPA_LOG) fs.appendFileSync(process.env.BRIDGE_SHERPA_LOG, `${JSON.stringify({ pid: process.pid, ...o })}\n`) }
+
+const BREAK = (() => { try { return fs.readFileSync(process.env.BRIDGE_SHERPA_BREAK, 'utf8').trim() } catch { return '' } })()
+if (BREAK) log({ broke: BREAK })
+if (BREAK === 'throw') throw new Error('dlopen(/stand-in/node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node, 0x0001): Library not loaded: @rpath/libonnxruntime.1.17.1.dylib')
+if (BREAK === 'start' || BREAK === 'list') {
+  // (As Node writes an error nothing caught, then stops with 1: the code it points at, the error, where it was, its version.)
+  const e = BREAK === 'list' ? Object.assign(new Error(`ENOENT: no such file or directory, open '${path.join(os.tmpdir(), 'bridge-root-Xa4TxM', 'app-root.list')}'`), { code: 'ENOENT' }) : new TypeError("Cannot read properties of undefined (reading 'OfflineRecognizer')")
+  fs.writeSync(2, `node:fs:441\n    return binding.readFileUtf8(path, stringToFlags(options.flag));\n                   ^\n\n${e.stack}${e.code ? ` {\n  errno: -2,\n  code: '${e.code}',\n  syscall: 'open'\n}` : ''}\n\nNode.js ${process.version}\n`)
+  process.exit(1)
+}
 
 const WORDS = 'ship the fix for the payments page then run every test again and tell me what failed and why it did before lunch today please'.split(' ').concat(Array.from({ length: 400 }, (_, i) => `w${i}`))
 
@@ -35,6 +52,8 @@ class OfflineRecognizer {
     const w = config.modelConfig.whisper
     const t = config.modelConfig.transducer
     for (const f of w ? [w.encoder, w.decoder, config.modelConfig.tokens] : [t.encoder, t.decoder, t.joiner, config.modelConfig.tokens]) if (!fs.existsSync(f)) throw new Error(`stand-in: no such file ${f}`)
+    const enc = w ? w.encoder : t.encoder
+    if (fs.readFileSync(enc).subarray(0, 7).toString() === 'DAMAGED') throw new Error(`Load model from ${enc} failed:Protobuf parsing failed.`)
     this.dir = path.dirname(w ? w.encoder : t.encoder)
     this.config = config
     this.whisper = w ? { language: w.language || '' } : null

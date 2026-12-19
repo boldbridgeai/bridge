@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { DATA, dataFile, expand, writeFileAtomic } from './paths.js'
+import { DATA, dataFile, expand, writeFileAtomic, keepRootList } from './paths.js'
 
 const HOME = os.homedir()
 const CLAUDE = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'projects')
@@ -178,6 +178,7 @@ const helpers = new Set()
 process.once('exit', () => { for (const h of helpers) try { h.kill('SIGKILL') } catch { /* gone */ } })
 function work(job) {
   const run = busy.then(() => new Promise((resolve, reject) => {
+    keepRootList() // (on the app's Node: the list of its files it's held to, there first: paths.js)
     const h = fork(fileURLToPath(import.meta.url), [], { env: { ...process.env, BRIDGE_PROJECTS_JOB: '1' }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
     helpers.add(h)
     const limit = setTimeout(() => h.kill('SIGKILL'), 10 * 60_000)

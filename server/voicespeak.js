@@ -8,7 +8,8 @@
 import path from 'node:path'
 import { execFile, fork } from 'node:child_process'
 import { tool } from './fixes.js'
-import { NODE, ROOT } from './paths.js'
+import { NODE, ROOT, keepRootList } from './paths.js'
+import { grow, meaning, forLog } from './stderr.js'
 import { machine } from './machine.js'
 import * as speech from './speech.js'
 import * as asr from './asr.js'
@@ -85,9 +86,11 @@ let child = null // { proc, pending: Map(id -> { resolve, reject, timer }), err,
 let ids = 0
 
 function start() {
+  // (The list of the app's files it's held to on the app's Node there first: paths.js.)
+  keepRootList()
   const proc = fork(WORKER, [], { execPath: NODE.bin, env: { ...process.env, ...NODE.env }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true })
   const me = { proc, pending: new Map(), err: '', idle: null, killed: null }
-  proc.stderr.on('data', (b) => { me.err = (me.err + b).slice(-1000) })
+  proc.stderr.on('data', (b) => { me.err = grow(me.err, b) })
   proc.on('message', (m) => {
     const p = m?.id != null && me.pending.get(m.id)
     if (!p) return
@@ -103,7 +106,9 @@ function start() {
     clearTimeout(me.idle)
     if (child === me) child = null
     if (me.loading) { me.loading = false; letGo.changed() }
-    const last = me.err.trim().split('\n').pop()?.slice(0, 200)
+    // Why, from what it wrote (never Node's own last line, its version); in the log, once.
+    const last = me.killed ? null : meaning(me.err).line
+    if (!me.killed) console.error(`Spoken answers: the natural voice stopped (${signal || code}, pid ${proc.pid}): ${last || 'it wrote nothing'}${me.err.trim() ? `\n${forLog(me.err)}` : ''}`)
     for (const p of me.pending.values()) {
       clearTimeout(p.timer)
       p.reject(Object.assign(new Error(me.killed === 'timeout' ? 'The natural voice took too long, so it was stopped' : `The natural voice stopped (${signal || code})${last ? `: ${last}` : ''}`), { status: 502 }))

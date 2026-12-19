@@ -1009,6 +1009,43 @@ jobs:
           [void](Note-Desk '4-a-minute-on')
           try { Invoke-RestMethod "$env:BASE/api/health" -TimeoutSec 5 | ConvertTo-Json -Compress | Write-Host } catch { Add-Finding "Its server didn't answer a minute after it opened: $_" }
 
+      # Speech to text on the app's own engine (sherpa-onnx, in a process of its own on the app's Node),
+      # in folders with spaces and accents: it loads, and a dictation with Whisper base (the smallest
+      # download, 161 MB from Hugging Face) comes back as text, not "The speech engine stopped".
+      - name: Speech to text works there
+        if: ${{ !cancelled() && matrix.odd }}
+        run: |
+          . .\scripts\windesk.ps1
+          $key = Get-Content (Join-Path $env:DATA 'api-token') -ErrorAction SilentlyContinue
+          if (-not $key) { Add-Finding "No key in $env:DATA to ask its server about speech to text with"; exit 0 }
+          $h = @{ Authorization = "Bearer $($key.Trim())" }
+          $sp = Invoke-RestMethod "$env:BASE/api/speech" -Headers $h -TimeoutSec 90
+          Write-Host "sherpa-onnx here: $($sp.machine.sherpa | ConvertTo-Json -Compress)"
+          if (-not $sp.machine.sherpa.ok) { Add-Finding "The speech engine doesn't load here: $($sp.machine.sherpa.error)"; exit 0 }
+          Invoke-RestMethod "$env:BASE/api/settings" -Method Patch -Headers $h -ContentType 'application/json' -Body '{"speech":{"model":"whisper-base"}}' | Out-Null
+          Invoke-RestMethod "$env:BASE/api/voice/setup" -Method Post -Headers $h -ContentType 'application/json' -Body '{}' | Out-Null
+          $v = $null
+          for ($i = 0; $i -lt 180; $i++) { $v = Invoke-RestMethod "$env:BASE/api/voice" -Headers $h; if ($v.ready -or $v.error) { break }; Start-Sleep 2 }
+          if (-not $v.ready) { Add-Finding "Whisper base didn't download: $($v.error)"; exit 0 }
+          Write-Host "Whisper base is in $env:DATA\models"
+          # A second of a tone, as a 16 kHz mono 16-bit WAV.
+          $n = 16000
+          $ms = New-Object IO.MemoryStream
+          $bw = New-Object IO.BinaryWriter($ms)
+          $bw.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $bw.Write([int](36 + $n * 2)); $bw.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+          $bw.Write([int]16); $bw.Write([int16]1); $bw.Write([int16]1); $bw.Write([int]16000); $bw.Write([int]32000); $bw.Write([int16]2); $bw.Write([int16]16)
+          $bw.Write([Text.Encoding]::ASCII.GetBytes('data')); $bw.Write([int]($n * 2))
+          for ($i = 0; $i -lt $n; $i++) { $bw.Write([int16]([Math]::Sin(2 * [Math]::PI * 220 * $i / 16000) * 8000)) }
+          $bw.Flush()
+          try {
+            $r = Invoke-RestMethod "$env:BASE/api/transcribe" -Method Post -Headers $h -ContentType 'audio/wav' -Body $ms.ToArray() -TimeoutSec 300
+            Write-Host "A dictation there: $($r | ConvertTo-Json -Compress)"
+          } catch {
+            $said = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+            Add-Finding "A dictation there didn't come back as text: $said"
+          }
+          Get-Content (Join-Path $env:DATA 'logs\server.log') -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'Speech to text' | ForEach-Object { Write-Host $_.Line }
+
       - name: Its window closed, then opened again from the Start menu
         if: ${{ !cancelled() }}
         run: |
