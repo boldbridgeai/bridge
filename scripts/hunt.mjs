@@ -30,7 +30,8 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const KIT_FILE = path.join(ROOT, 'test', '.out', 'hunt', 'kit.json')
+// (BRIDGE_HUNT_KIT: another place for it, so two can run at once: the hunt suite in each browser.)
+const KIT_FILE = process.env.BRIDGE_HUNT_KIT || path.join(ROOT, 'test', '.out', 'hunt', 'kit.json')
 const STAND_INS = path.join(ROOT, 'test', 'stand-ins')
 
 // A program on the kit's PATH: a Node script, with a shell line beside it.

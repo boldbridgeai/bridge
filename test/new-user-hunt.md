@@ -100,4 +100,4 @@ and its rank. Then:
 
 | Release | Date | Tasks | Found |
 | --- | --- | --- | --- |
-| 3.28.1 | 19 Dec 2026 | setup; meeting notes; dictation; Claude Code chat (installed, not installed, signed out); Computer Use | 0 blocks, 8 confuses, 12 polish; 5 fixed with this runbook, the rest on the board (BR-271) |
+| 3.28.1 | 19 Dec 2026 | setup; meeting notes; dictation; a chat with Claude Code (installed, not installed, signed out); Computer Use | 0 blocks, 8 confuses, 9 polish; 5 fixed with this runbook (BR-271), the rest BR-275 to BR-281 |

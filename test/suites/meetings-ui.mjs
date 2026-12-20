@@ -223,8 +223,8 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
     await p.locator('.mt-recbar button', { hasText: 'Stop' }).click()
     await until(async () => !(await api('/meetings')).meetings.some((x) => x.status === 'recording'), 8000)
     await until(async () => (await p.locator('.mt-elsewhere').count()) === 0 && (await p.locator('.mt-view button', { hasText: 'Resume recording' }).count()) > 0, 8000)
-    const said = await p.evaluate(() => { window.__sayObs.disconnect(); return window.__said })
-    ok(said.elsewhere === 0, 'Stop on its page: never "This meeting is recording in another window" while it stops', said)
+    const stopSaid = await p.evaluate(() => { window.__sayObs.disconnect(); return window.__said })
+    ok(stopSaid.elsewhere === 0, 'Stop on its page: never "This meeting is recording in another window" while it stops', stopSaid)
     if (rec2) await api(`/meetings/${rec2.id}`, { title: 'Follow-up chat' }, 'PATCH')
     await until(async () => (await row('Follow-up chat').count()) === 1 && (await p.locator('.rail-meetings .rm-row .rec-dot').count()) === 0, 12000)
   } else {

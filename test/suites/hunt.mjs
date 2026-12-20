@@ -12,8 +12,10 @@ import { checks, until, browser, ROOT, rawFetch } from '../lib/harness.mjs'
 import { openAsNewUser } from '../../scripts/hunt.mjs'
 
 const { ok, done } = checks('hunt')
-const KIT_FILE = path.join(ROOT, 'test', '.out', 'hunt', 'kit.json')
-const run = spawn(process.execPath, [path.join(ROOT, 'scripts', 'hunt.mjs')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+// (A kit file of its own, as this suite can run in both browsers at once.)
+const KIT_FILE = path.join(ROOT, 'test', '.out', 'hunt', `kit-${process.env.BRIDGE_TEST_BROWSER || 'chromium'}.json`)
+const env = { ...process.env, BRIDGE_HUNT_KIT: KIT_FILE }
+const run = spawn(process.execPath, [path.join(ROOT, 'scripts', 'hunt.mjs')], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 let said = ''
 run.stdout.on('data', (d) => { said += d })
 run.stderr.on('data', (d) => { said += d })
@@ -38,7 +40,7 @@ try {
   // A new person's page, on a laptop and a phone: setup first, no tour done, no look picked.
   for (const phone of [false, true]) {
     const { ctx: c, p, errors } = await openAsNewUser(b, kit, { phone })
-    ok(!!(await p.waitForSelector('.wiz-levels', { timeout: 20000 }).catch(() => null)) && await p.evaluate(() => localStorage.getItem('cc-toured') === null), `${phone ? 'phone' : 'laptop'}: a new person's page starts at setup, with no tour done`)
+    ok(!!(await p.waitForSelector('.wiz-levels', { timeout: 20000 }).catch(() => null)) && await p.evaluate(() => { try { const t = JSON.parse(localStorage.getItem('cc-toured') || '{}'); return !t.desktop && !t.phone } catch { return false } }), `${phone ? 'phone' : 'laptop'}: a new person's page starts at setup, with no tour done`)
     ok(errors.length === 0, `${phone ? 'phone' : 'laptop'}: no page errors`, errors)
     await c.close()
   }
@@ -46,7 +48,7 @@ try {
   // The stand-ins: the calendar asks nothing until the app asks; Screen Recording and Accessibility
   // off until allowed.
   ok(JSON.parse(fs.readFileSync(path.join(kit.bin, 'bridgecal.json'), 'utf8')).status === 'unknown' && spawnSync(path.join(kit.bin, 'bridgecal'), ['status'], { encoding: 'utf8' }).stdout.trim() === 'unknown', 'the calendar: not asked yet, as a new Mac\'s')
-  const allow = (what) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hunt.mjs'), 'allow', what], { cwd: ROOT, encoding: 'utf8' })
+  const allow = (what) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hunt.mjs'), 'allow', what], { cwd: ROOT, env, encoding: 'utf8' })
   ok(JSON.parse(fs.readFileSync(path.join(kit.bin, 'callwatch.json'), 'utf8')).screen === false && fs.existsSync(path.join(kit.data, 'input.jsonl.noax')), 'Screen Recording and Accessibility start off')
   ok(allow('screen').status === 0 && allow('accessibility').status === 0 && JSON.parse(fs.readFileSync(path.join(kit.bin, 'callwatch.json'), 'utf8')).screen === true && !fs.existsSync(path.join(kit.data, 'input.jsonl.noax')), 'allow screen and allow accessibility turn each on')
 

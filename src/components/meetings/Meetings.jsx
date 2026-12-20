@@ -822,16 +822,20 @@ export function MeetingPage({ id, onBack }) {
   const live = m?.rec?.id === id
   // Stopped from this window: "Stopping…" until its page has it from the server stopped, rather than
   // that it's recording in another window (the server has it recording until its last words are in).
-  const [ending, setEnding] = useState(false)
+  // A stop the server never takes shows it recording again after 10 s, with Stop.
+  const [endingId, setEndingId] = useState(null)
+  const ending = endingId === id || m?.stopping === id
   // (Its transcript and pictures as what changed since the last look: meetingpoll.js.)
   const { data, refresh, errorCode } = useMeeting(id, live || ending ? 1500 : 4000)
+  useEffect(() => { if (m?.stopping === id) setEndingId(id) }, [m?.stopping, id])
   useEffect(() => {
-    if (m?.stopping === id) { setEnding(true); return }
     if (!ending) return
-    let on = true
-    refresh().finally(() => { if (on) setEnding(false) })
-    return () => { on = false }
-  }, [m?.stopping, id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (data && data.status !== 'recording' && data.status !== 'paused') { setEndingId(null); return }
+    if (m?.stopping === id) return
+    refresh()
+    const t = setTimeout(() => setEndingId(null), 10_000)
+    return () => clearTimeout(t)
+  }, [ending, data?.status, m?.stopping, id]) // eslint-disable-line react-hooks/exhaustive-deps
   useCropping(id, data, refresh)
   const { data: list } = usePoll('/meetings', 60_000)
   const models = useChatModels()
