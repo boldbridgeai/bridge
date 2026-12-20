@@ -2604,7 +2604,9 @@ const brings = (text, before) => {
 const SCREEN_FROM = { bar: 'the recording bar', menu: "the top bar's menu", card: 'the floating card', start: 'the start of the recording (Record the screen too)', other: 'elsewhere' }
 const SCREEN_KIND = { monitor: 'a screen', window: 'a window', browser: 'a tab' }
 const SCREEN_VIA = { 'macos-picker': "macOS's picker", app: "the app's own answer", browser: "the browser's picker" }
-const oneLine = (v, n = 160) => String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, n)
+// (One line in any viewer: controls, C1's NEL, the line and paragraph separators and the marks that
+// turn text round (bidi) are spaces.)
+const oneLine = (v, n = 160) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, n)
 const secs = (ms) => (Number.isFinite(Number(ms)) && ms != null ? `${(Math.max(0, Number(ms)) / 1000).toFixed(1)} s` : null)
 export function screenLine(b = {}) {
   const n = Number.isInteger(b.n) && b.n > 0 && b.n < 1e6 ? b.n : '?'
@@ -2644,6 +2646,34 @@ export function screenLine(b = {}) {
   const took = Number.isInteger(b.took) && b.took > 0 && b.took < 1e6 ? ` (taking over the ask still open from #${b.took})` : ''
   const away = b.away === 'locked' ? '; the screen locked while it waited' : b.away === 'asleep' ? '; the computer slept while it waited' : ''
   return `Watch a screen #${n}${meeting} from ${from} via ${via}${off}${took}${b.more ? ' (a later line)' : ''}: ${end}${away}`
+}
+
+// Capture, a line in the server's log for each click (recording.jsx capture, and the floating card
+// when the window recording doesn't answer it), so one that kept nothing can be traced: its number in
+// that window, where it was clicked, what it took and how it went. What it took: the screen being
+// watched (its kind and size; last: no new frame came, so the one showing), or a call app's own window
+// as the desktop app found it (callshot.js: the app's name and the window's size), or nothing (no
+// screen watched and no call window to take). Never a window's title: only a call app's name from
+// the list of them (calls.js APP_NAMES), and the rest short words this file writes.
+const CAPTURE_END = { kept: 'kept a picture', 'not-kept': 'not kept (the server left it out)', failed: 'failed', refused: 'not taken', unanswered: 'no answer from the window recording the meeting', slow: 'no result from the window recording the meeting in time' }
+const CAPTURE_ERR = new Set(['mac', 'helper', 'not-allowed', 'unsigned', 'no-window', 'gone', 'failed', 'not-recording', 'no-call', 'no-call-window', 'busy', 'none'])
+// Only a key of these fixed lists: anything else (a prototype's own names too) is none of them.
+const fromList = (list, k) => (typeof k === 'string' && Object.hasOwn(list, k) ? list[k] : null)
+export function captureLine(b = {}, { apps = new Set() } = {}) {
+  const n = Number.isInteger(b.n) && b.n > 0 && b.n < 1e6 ? ` #${b.n}` : ''
+  const from = fromList(SCREEN_FROM, b.from) || SCREEN_FROM.other
+  const meeting = typeof b.meeting === 'string' && /^[\w-]{1,80}$/.test(b.meeting) ? ` for meeting ${b.meeting}` : ''
+  const size = Number.isInteger(b.w) && Number.isInteger(b.h) && b.w > 0 && b.h > 0 && b.w < 1e5 && b.h < 1e5 ? ` (${b.w}x${b.h})` : ''
+  const app = typeof b.app === 'string' && apps.has(b.app) ? b.app : null
+  const took = b.via === 'watched' ? `the screen being watched, ${fromList(SCREEN_KIND, b.surface) || 'a screen or window'}${size}${b.last === true ? ', its last frame (none new came)' : ''}`
+    : b.via === 'call-window' ? `${app ? `${app}'s` : "the call app's"} own window, found by the app${size}`
+      : b.via === 'none' ? 'nothing to take' : null
+  const err = typeof b.error === 'string' && CAPTURE_ERR.has(b.error) ? ` (${b.error})` : ''
+  const why = b.why ? `: ${oneLine(b.why, 120)}` : ''
+  const ended = fromList(CAPTURE_END, b.end)
+  const end = `${ended || 'ended another way'}${secs(b.ms) ? ` after ${secs(b.ms)}` : ''}${b.end === 'kept' || b.end === 'not-kept' ? '' : `${err}${why}`}`
+  const said = b.said && b.end !== 'kept' ? `; said "${oneLine(b.said)}"` : ''
+  return `Capture${n}${meeting} from ${from}${took ? `: ${took}` : ''}: ${end}${said}`
 }
 
 // kind: 'screen' (Capture), 'auto' (the watched screen changed, screen.js) or 'paste'. An 'auto' one is

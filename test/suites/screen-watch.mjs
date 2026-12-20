@@ -371,4 +371,77 @@ function run(frames) {
   }
 }
 
+// ---------- Capture on a call: the call's own window, found by the app (desktop/callshot.js) ----------
+// The owner's Teams call (19 Dec): Watch a screen's pick in macOS's picker gave Teams' small call
+// window (572x358), then nothing for a minute, and Capture kept little or nothing, with no line in
+// either log. Capture with no screen watched now takes the call app's own window, found by its bundle
+// ID: of its windows on screen, the one in front (bridgecapture's z, front to back) of those at least
+// 640 x 400, so Teams' sharing bar and small call window don't win, nor its main window of chats
+// behind the meeting, however big (the security review's F2); a browser's only at the window the
+// server picked for the call. Each way it can't is said, with what it is. One at a time, and only
+// while the app is on a call now (main.js).
+{
+  const require = createRequire(import.meta.url)
+  const { create, pick } = require('../../desktop/callshot.js')
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)])
+  const NEW = ['com.microsoft.teams2', 'com.microsoft.teams']
+  // Windows as bridgecapture list gives them, front to back (z): Bridge AI's card, new Teams' small
+  // call window and sharing bar in front, its meeting window, a big browser window, and Teams' main
+  // window of chats behind, bigger than the meeting.
+  const teams2 = [
+    { id: 'window:20', name: 'Bridge AI', app: 'Bridge AI', bundle: 'dev.bridge-ai.app', w: 1600, h: 1000, z: 0 },
+    { id: 'window:12', name: 'Meeting compact view | Microsoft Teams', app: 'Microsoft Teams', bundle: 'com.microsoft.teams2', w: 572, h: 358, z: 1 },
+    { id: 'window:11', name: 'Sharing control bar | Microsoft Teams', app: 'Microsoft Teams', bundle: 'com.microsoft.teams2', w: 420, h: 48, z: 2 },
+    { id: 'window:13', name: 'Weekly sync | Microsoft Teams', app: 'Microsoft Teams', bundle: 'com.microsoft.teams2', w: 1280, h: 800, z: 3 },
+    { id: 'window:30', name: 'Inbox', app: 'Google Chrome', bundle: 'com.google.Chrome', w: 1920, h: 1080, z: 4 },
+    { id: 'window:14', name: 'Chat | Microsoft Teams', app: 'Microsoft Teams', bundle: 'com.microsoft.teams2', w: 1728, h: 1080, z: 5 },
+  ]
+  ok(pick(teams2, NEW)?.id === 'window:13', "new Teams (com.microsoft.teams2): its meeting window (1280x800, in front), not its main window of chats behind it (1728x1080), its sharing bar, its small call window or another app's", pick(teams2, NEW))
+  // (Listed in another order, z decides; with no z, as an older bridgecapture lists them, the list's order.)
+  ok(pick([...teams2].reverse(), NEW)?.id === 'window:13' && pick([teams2[5], teams2[3]].map(({ z, ...x }) => x), NEW)?.id === 'window:14' && pick([teams2[3], teams2[5]].map(({ z, ...x }) => x), NEW)?.id === 'window:13', "z decides, not the list's order; without z, the first listed (bridgecapture lists them front to back)", null)
+  ok(pick([teams2[1], teams2[2]], NEW)?.id === 'window:12', 'only its small call window on screen: that one, the only one there is', pick([teams2[1], teams2[2]], NEW))
+  const classic = [{ id: 'window:42', name: 'Microsoft Teams Notification', bundle: 'com.microsoft.teams', w: 360, h: 120, z: 0 }, { id: 'window:41', name: 'Meeting in "General" | Microsoft Teams classic', bundle: 'com.microsoft.teams', w: 1280, h: 800, z: 1 }]
+  ok(pick(classic, NEW)?.id === 'window:41', 'classic Teams (com.microsoft.teams): its meeting window, not its notification', pick(classic, NEW))
+  const tabs = [{ id: 'window:51', name: 'Inbox - Gmail', bundle: 'com.google.Chrome', w: 1920, h: 1080 }, { id: 'window:52', name: 'Meeting | Microsoft Teams', bundle: 'com.google.Chrome', w: 1280, h: 760 }]
+  ok(pick(tabs, ['com.google.Chrome'], 52)?.id === 'window:52' && pick(tabs, ['com.google.Chrome'], 99) === null, "Teams in a browser tab: only the window the server picked for the call, never the browser's biggest", pick(tabs, ['com.google.Chrome'], 52))
+  ok(pick([teams2[0]], NEW) === null && pick([], NEW) === null && pick([{ id: 'screen:1', bundle: 'com.microsoft.teams2', w: 2000, h: 1000 }, { id: 'window:9; rm', bundle: 'com.microsoft.teams2', w: 2000, h: 1000 }], NEW) === null, 'only a sharing bar, nothing on screen, or no window id as bridgecapture gives one: none', null)
+
+  // take(): bridgecapture stood in for (list, then shot of the window found).
+  const helperOf = ({ list = { windows: teams2 }, shot = { code: 0, stdout: PNG }, listErr = null } = {}) => {
+    const ran = []
+    return { ran, run: async (tool, args) => { ran.push([tool, ...args]); if (listErr) return listErr; if (args[0] === 'list') return { code: list?.error ? 1 : 0, stdout: JSON.stringify(list), stderr: '' }; return { stderr: '', ...shot } } }
+  }
+  {
+    const h = helperOf()
+    const r = await create({ helper: h, platform: 'darwin' }).take({ app: 'Teams', bundles: NEW })
+    ok(r.png?.equals(PNG) && r.app === 'Teams' && r.w === 1280 && r.h === 800 && h.ran.length === 2 && h.ran[1].join(' ') === 'bridgecapture shot window:13', "taken: Teams' meeting window, its size said (never its title)", { ran: h.ran, w: r.w, h: r.h, keys: Object.keys(r) })
+  }
+  const why = async (o, opts = {}) => create({ platform: 'darwin', ...opts, helper: opts.helper === undefined ? helperOf(o) : opts.helper }).take({ app: 'Teams', bundles: NEW })
+  const nw = await why({ list: { windows: [teams2[0], teams2[4]] } })
+  ok(nw.error === 'no-window' && /^Teams has no window open on the screen\.$/.test(nw.why), "Teams with no window on screen (minimized, or closed): said, nothing taken", nw)
+  const na = await why({ list: { error: 'not-allowed' } })
+  ok(na.error === 'not-allowed', 'Screen Recording off for Bridge AI: said', na)
+  const us = await why({ listErr: { code: null, stdout: '', stderr: '', error: Object.assign(new Error("bridgecapture isn't the one built with this Bridge AI (its signature doesn't match), so it isn't run. Install Bridge AI again."), { code: 'EHELPER', helper: 'unsigned' }) } })
+  ok(us.error === 'unsigned' && /Install Bridge AI again/.test(us.why), "bridgecapture refused before it runs (its signature): said, not nothing", us)
+  const gone = await why({ shot: { code: 4, stdout: Buffer.alloc(0), stderr: '{"error":"gone"}' } })
+  ok(gone.error === 'gone' && gone.w === 1280, 'its window closed or minimized as it was taken: said', gone)
+  const failed = await why({ shot: { code: 1, stdout: Buffer.alloc(0), stderr: 'boom' } })
+  ok(failed.error === 'failed' && /bridgecapture ended 1/.test(failed.why), 'any other failure: said, with how it ended', failed)
+  const off = await create({ helper: helperOf(), platform: 'linux' }).take({ app: 'Teams', bundles: NEW })
+  const none = await create({ helper: null, platform: 'darwin' }).take({ app: 'Teams', bundles: NEW })
+  ok(off.error === 'mac' && none.error === 'helper', 'off a Mac, or with no screen tools: said', { off, none })
+
+  // main.js lets only the window recording the meeting ask, only while the server says that meeting
+  // records with that call app (callLooks.recording), and a browser only with its call's window.
+  const main = fs.readFileSync(new URL('../../desktop/main.js', import.meta.url), 'utf8')
+  const handler = main.slice(main.indexOf("ipc.handle('bridge:call-shot'"), main.indexOf("ipc.handle('bridge:float-start'"))
+  ok(/if \(!fromApp\(e\)\) return null/.test(handler) && /e\.sender !== recorder/.test(handler) && /callLooks\.recording\(bundles, \{ window \}\)/.test(handler) && /browser && Number\.isInteger\(o\?\.window\)/.test(handler), "main.js: the call's window only for the window recording the meeting, while the server says it records with that app; a browser's only at its call's window", handler.slice(0, 200))
+  // F1: only while the app is on a call now, as the server hears it (a meeting records on after its
+  // call ends); F3: one at a time.
+  const gate = handler.indexOf('callLooks.recording(bundles'), onCall = handler.indexOf("if (!browser && !serverSaid.calls.includes(name)) return { error: 'no-call'"), busy = handler.indexOf("if (callShotBusy) return { error: 'busy'"), takes = handler.indexOf('callShot.take(')
+  ok(gate > 0 && onCall > gate && busy > onCall && takes > busy && /callShotBusy = true/.test(handler) && /finally \{ callShotBusy = false \}/.test(handler), "main.js: the app on a call now (not just on the meeting), then one picture at a time, before anything is taken", { gate, onCall, busy, takes })
+  const swift = fs.readFileSync(new URL('../../native/bridgecapture.swift', import.meta.url), 'utf8')
+  ok(/CGWindowListCopyWindowInfo\(\[\.optionOnScreenOnly, \.excludeDesktopElements\]/.test(swift) && /info\["z"\] = z/.test(swift) && /sorted \{ \(z\[\$0\.windowID\] \?\? Int\.max\) < \(z\[\$1\.windowID\] \?\? Int\.max\) \}/.test(swift), "bridgecapture list: each window's place front to back (z), the windows listed in that order", null)
+}
+
 process.exit(done().fail ? 1 : 0)
