@@ -39,8 +39,8 @@ GitHub Actions runs the tests on macOS, Windows and Linux (`.github/workflows/te
 the change needs: for a pull request or a push to main, the tests for the files it changes (each
 suite's `covers` below), and none when no test covers them; for a nightly build, those for what
 changed since the last nightly; and every test for a release (while it's built, and published only
-once they pass; Windows and Linux's tests in no browser are left to the night's run), each night (on
-main, while nobody waits on it) and when run by hand (Actions › Tests ›
+once they pass; Windows and Linux's tests in no browser run after a release to everyone, at its
+tag, and stop nothing), each week (on main, every platform, while nobody waits on it) and when run by hand (Actions › Tests ›
 Run workflow; give it a base to run only what changed since). `node test/run.mjs --list` says which
 it would run. On macOS the app's tests run in WebKit too, split between two machines
 (`--browser-only --shard 1/2` and `2/2`, each about as long); the tests in no browser run once there,
@@ -284,7 +284,7 @@ A change runs the tests for what it changes (`lib/scope.mjs`, `pick`; `test-scop
 - `run.mjs`: the tests whose entry in its list changed, or all of them when more of it did.
 
 What can't be read so (a line that starts no statement, a file git can't compare) runs every test.
-The nightly runs what changed since the last one, and the run each night and a release every test.
+The nightly runs what changed since the last one, and the run each week and a release every test.
 
 ## Not covered here
 

@@ -96,11 +96,12 @@ For the project's owner, or a fork's: what `npm run release` puts out, and who i
   for what they change pass on the computer they're made on (`npm test -- --browser both`, Chromium
   and WebKit). The pull request's run on GitHub goes on in the background, and what it finds is
   fixed in the next change. A pull request from anyone else is merged once its run on GitHub
-  passes. Every test runs on main each night, and your own computers get main after each merge
+  passes. Every test runs on main each week, and your own computers get main after each merge
   that changes the app (Nightly, below), tested for what changed since the last nightly. A release
   runs every test again while it's built, and is published only once they pass. Windows, and
-  Linux's tests in no browser, run in the full run each night, where a failure is said but doesn't
-  stop anything. A test that fails now and then for a reason not yet fixed goes in
+  Linux's tests in no browser, run after each release to everyone (at its tag) and in the run each
+  week, where a failure is said but doesn't stop anything: the computers Bridge AI runs on are Macs,
+  so macOS comes first and nightlies are built for macOS only. A test that fails now and then for a reason not yet fixed goes in
   `test/quarantine.json` with the board item fixing it: its failure is said, as a warning on
   GitHub, and stops nothing, so a flaky test never holds a nightly or a release. A fix that can't
   wait is a patch release at any time.
@@ -171,7 +172,7 @@ For the project's owner, or a fork's: what `npm run release` puts out, and who i
   Nightly stays on the beta or nightly it has until a regular release is newer.
 - **Nightly builds.** `.github/workflows/nightly.yml` builds main each night it has changed (about
   3 AM in California; Actions › Nightly › Run workflow builds one now) through the release
-  workflow: the tests for what changed since the last nightly on all three systems, then the app
+  workflow: the tests for what changed since the last nightly, then the app, for macOS only,
   signed and notarized as a release is, at a version like `3.20.1-nightly.20261116.57`
   (`scripts/nightly.js`: what main is heading for, the day and the run), set in that build only, so
   main gets no commit. It's a GitHub pre-release, never the latest, with what changed since the last

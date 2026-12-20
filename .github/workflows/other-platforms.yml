@@ -1,0 +1,24 @@
+# After a release to everyone (3.28.1, not a beta or a nightly): Windows, and Linux's tests in no
+# browser, at its tag. The release itself tests on macOS (and in Chromium on Linux) and waits for
+# nothing else: Bridge AI's computers are Macs first. A failure here is said, and fixed in the next
+# change. Every platform also runs each week (test.yml).
+name: Other platforms
+
+on:
+  # release.yml publishes with GitHub's own token, which starts no `release` event; the run ending
+  # does.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # A release's tag (pushed, or started by release-start.yml on GitHub) is v3.28.1; a beta's has a -.
+    if: github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v') && !contains(github.event.workflow_run.head_branch, '-')
+    uses: ./.github/workflows/test.yml
+    with:
+      others: true
+      ref: ${{ github.event.workflow_run.head_sha }}

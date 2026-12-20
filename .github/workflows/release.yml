@@ -79,7 +79,8 @@ jobs:
           fi
 
   # Every test for a release to everyone; a nightly or a beta, only those for what changed since.
-  # Not Windows, nor Linux's tests in no browser: they stop nothing, and the run each night has them.
+  # Not Windows, nor Linux's tests in no browser: they stop nothing, and run after a release to
+  # everyone (other-platforms.yml) and each week.
   # The builds go at the same time, and nothing is published unless the tests pass.
   test:
     needs: guard
@@ -91,16 +92,12 @@ jobs:
   build:
     name: Build (${{ matrix.platform }})
     needs: guard
+    # A nightly is for the owner's own computers, which are Macs: macOS only. A beta and a release
+    # to everyone, every platform.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            platform: mac
-          - os: windows-latest
-            platform: win
-          - os: ubuntu-22.04
-            platform: linux
+        include: ${{ fromJSON(inputs.nightly && '[{"os":"macos-15","platform":"mac"}]' || '[{"os":"macos-15","platform":"mac"},{"os":"windows-latest","platform":"win"},{"os":"ubuntu-22.04","platform":"linux"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
