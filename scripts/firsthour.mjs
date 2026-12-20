@@ -39,7 +39,7 @@ const APP = 'Bridge AI'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const say = (s) => console.log(s)
-export function finding(line) {
+function finding(line) {
   console.log(`::error::${line}`)
   fs.appendFileSync(path.join(OUT, 'findings.txt'), `${line}\n`)
 }

@@ -1007,14 +1007,12 @@ jobs:
           $bad = $false
           # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts, not its line saying whether usage stats and crash reports are on. logs\desktop.log: a line saying something went wrong, as on a Mac (above). Any other log with something in it.
           $desk = '(?i)error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed'
-          Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0 | ForEach-Object {
-            Write-Host "== $($_.FullName)"; Get-Content $_.FullName
-            $hit = switch ($_.Name) {
-              'server.log' { Get-Content $_.FullName | Where-Object { $_ -notmatch 'crash reports are' } | Select-String -Pattern 'error|fatal|exception|crash' -Quiet }
-              'desktop.log' { Get-Content $_.FullName | Where-Object { $_ -match $desk -and $_ -notmatch '(?i)stopped being heard \(its listener ended[^)]*\): heard again in a moment' } | ForEach-Object { Write-Host "Counts: $_"; $true } | Select-Object -First 1 }
-              default { $true }
-            }
-            if ($hit) { $bad = $true }
+          foreach ($f in Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0) {
+            Write-Host "== $($f.FullName)"; $lines = @(Get-Content $f.FullName); $lines | Write-Host
+            if ($f.Name -eq 'server.log') { $hit = @($lines | Where-Object { $_ -notmatch 'crash reports are' -and $_ -match '(?i)error|fatal|exception|crash' }) }
+            elseif ($f.Name -eq 'desktop.log') { $hit = @($lines | Where-Object { $_ -match $desk -and $_ -notmatch '(?i)stopped being heard \(its listener ended[^)]*\): heard again in a moment' }); $hit | ForEach-Object { Write-Host "Counts: $_" } }
+            else { $hit = @($f.Name) }
+            if ($hit.Count) { $bad = $true }
           }
           $host_log = Join-Path $data 'host\host.log'
           if ((Test-Path $host_log) -and (Select-String -Path $host_log -Pattern 'error|fatal|exception')) { Get-Content $host_log; $bad = $true }
@@ -1146,7 +1144,8 @@ jobs:
             Write-Host "$person, a standard account, at $home_"
           }
           $roaming = Join-Path $home_ 'AppData\Roaming'
-          $lines = "PERSON=$person`nPERSON_PASSWORD=$pass`nPERSON_HOME=$home_`nFOR_HOME=$home_`nROAMING=$roaming`nLOCAL=$(Join-Path $home_ 'AppData\Local')`nPROGRAMS=$(Join-Path $roaming 'Microsoft\Windows\Start Menu\Programs')`n"
+          # (EXPECT_NAME: the name setup suggests must come through whole, accents and all.)
+          $lines = "PERSON=$person`nPERSON_PASSWORD=$pass`nPERSON_HOME=$home_`nFOR_HOME=$home_`nEXPECT_NAME=$person`nROAMING=$roaming`nLOCAL=$(Join-Path $home_ 'AppData\Local')`nPROGRAMS=$(Join-Path $roaming 'Microsoft\Windows\Start Menu\Programs')`n"
           # (No BOM: Windows PowerShell's utf8 has one, which GitHub would take as part of the name.)
           [IO.File]::AppendAllText($env:GITHUB_ENV, $lines, [Text.UTF8Encoding]::new($false))
 
