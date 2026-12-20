@@ -137,7 +137,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   // right there, as setup's card does, rather than a chat that starts at the agent's own sign-in.
   const [subs, setSubs] = useState(null)
   const recheck = (fresh = true) => api(`/subscriptions${fresh ? '?refresh=1' : ''}`).then(setSubs).catch(() => {})
-  useEffect(() => { recheck(false) }, [])
+  useEffect(() => { recheck(false) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const signedOut = (k) => !!subs?.some((x) => x.kind === k && x.signedIn === false)
   const project = noProject ? null : projects.find((p) => p.path === pref.project) || projects[0] || null
   const choices = [...(kinds || []), ANY]

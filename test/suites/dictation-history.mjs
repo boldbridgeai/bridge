@@ -538,10 +538,12 @@ try {
     ok(!/Click where the words should go/.test(await p.locator('body').innerText()), 'and nothing says to click somewhere first')
     await shots(p, 'dictations-said-here')
     // Its Memory tab: no list to keep them in.
+    said.length = 0 // (what wasn't heard above isn't kept for what's said next)
     await v.locator('.pane-head .seg button[data-view="memory"]').click()
     await p.evaluate(() => document.activeElement?.blur?.())
+    const n1 = (await list()).total
     const note = await hold(async () => until(async () => { const y = await p.locator('.dict-dock').innerText().catch(() => ''); return /Click where the words should go/.test(y) && y }, 5000, 100))
-    ok(!!note && (await list()).total === n0 + 1, 'on its Memory tab: nothing takes them, and it says where to click first', note)
+    ok(!!note && (await list()).total === n1, 'on its Memory tab: nothing takes them, and it says where to click first', note)
     await v.locator('.pane-head .seg button[data-view="list"]').click()
     ok(real(errors).length === 0, 'said on the Dictations page: no page errors', errors)
     await ctx.close()
