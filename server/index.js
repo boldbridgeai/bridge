@@ -790,8 +790,8 @@ async function findAgent(paneId) {
 
 app.get('/api/fleet', wrap(async (req) => (req.query.all === '1' ? fleetView() : shownFleet(await fleetView()))))
 // How Bridge AI is doing: its CPU, how long its event loop was held up, the slowest requests
-// (perf.js). reset=1: count afresh from now.
-app.get('/api/perf', wrap((req) => perf.snapshot({ reset: req.query.reset === '1' })))
+// (perf.js). reset=1: count afresh from now. gc=1: memory as held, for a test's server.
+app.get('/api/perf', wrap((req) => perf.snapshot({ reset: req.query.reset === '1', gc: req.query.gc === '1' })))
 
 // Pane geometry (columns) for the terminal mirror, refreshed at most every few seconds.
 let geo = { at: 0, cols: {} }

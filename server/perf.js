@@ -41,16 +41,26 @@ export function timing(req, res, next) {
 
 // The figures since the last reset: CPU as a share of one core, the event loop's delays in ms,
 // memory, the requests that took the most time in all, and the tallies. reset: start counting afresh.
-export function snapshot({ reset = false } = {}) {
+// Memory: what the system gives the server (memMB), and of it, in MB to a tenth, the JavaScript
+// heap in use (heapMB) and what lives outside it (externalMB: Buffers, a recording's sound). gc: a
+// full collection first, for a server started with --expose-gc (a test's; never the app's), so
+// those two are what it still holds rather than garbage not yet collected. (Two: the Buffers one
+// finds are let go of in the background after it, and the next waits for that.)
+export function snapshot({ reset = false, gc = false } = {}) {
   look()
   const wall = performance.now() - since.at
   const cpu = process.cpuUsage(since.cpu)
   const ms = (ns) => Math.round(ns / 1e5) / 10
+  if (gc && typeof globalThis.gc === 'function') { globalThis.gc(); globalThis.gc() }
+  const mem = process.memoryUsage()
   const out = {
     seconds: Math.round(wall / 100) / 10,
     cpu: Math.round(((cpu.user + cpu.system) / 1000 / wall) * 1000) / 10, // % of one core
     loop: { p50: ms(loop.percentile(50)), p99: ms(loop.percentile(99)), max: ms(loop.max) },
-    memMB: Math.round(process.memoryUsage().rss / 1e6),
+    memMB: Math.round(mem.rss / 1e6),
+    heapMB: Math.round(mem.heapUsed / 1e5) / 10,
+    externalMB: Math.round(mem.external / 1e5) / 10,
+    collected: !!(gc && typeof globalThis.gc === 'function'),
     requests: [...routes].map(([route, r]) => ({ route, n: r.n, ms: Math.round(r.ms), avg: Math.round((r.ms / r.n) * 10) / 10, max: Math.round(r.max) })).sort((a, b) => b.ms - a.ms).slice(0, 25),
     tallies: Object.fromEntries(tallies),
   }
