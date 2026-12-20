@@ -5,7 +5,12 @@
 // gets the menu; and Windows and Linux spell in the computer's languages. The menu bar's ⌘R (Ctrl+R
 // on Windows and Linux): the window's page asked first, a sheet with focus taking it (Fill Right),
 // and Reload when the page doesn't take it, doesn't answer in time or has gone, or the item was
-// picked with the pointer. Also: every file the desktop app loads goes into the built app.
+// picked with the pointer. Also: every file the desktop app loads goes into the built app. And every
+// way the app quits or relaunches says who started it, for a crash report (desktop/crashes.js
+// ending): its own Quit (the menu's, ⌘Q, the menu bar's, Quit and Stop Agents) is yours, a relaunch
+// names who asked, and anything else is the system's or an update's, said as the quit begins; a
+// renderer or graphics process going away is written down only through the check that it wasn't
+// part of the app ending (packed-start.mjs runs each way).
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -121,5 +126,30 @@ const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
 ok(/contextMenu\.pageFirst\(\{ label: 'Reload', accelerator: 'CmdOrCtrl\+R' \}, \(\) => win\?\.webContents\.reload\(\)\)/.test(main) && (main.match(/accelerator: 'CmdOrCtrl\+R'/g) || []).length === 1, 'the app\'s View › Reload is that item, and nothing else in its menu has ⌘R')
 const ready = main.slice(main.indexOf('app.whenReady()'))
 ok(ready.indexOf('contextMenu.attach(') > 0 && ready.indexOf('contextMenu.attach(') < ready.indexOf('createWindow()'), 'the app sets the menu up before its first window opens')
+
+// Who started the app's end (shared/crashcontext.js BY).
+{
+  const { BY } = await import('../../shared/crashcontext.js')
+  const code = main.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  const appMenu = code.slice(code.indexOf('function buildMenu()'), code.indexOf("{ role: 'editMenu' }"))
+  ok(!/role: 'quit'/.test(code) && /\{ label: process\.platform === 'win32' \? 'Exit' : IS_MAC \? `Quit \$\{app\.getName\(\)\}` : 'Quit', \.\.\.\(process\.platform === 'win32' \? \{\} : \{ accelerator: 'CmdOrCtrl\+Q' \}\), click: \(\) => quitAs\('you'\) \}/.test(appMenu) && (code.match(/CmdOrCtrl\+Q/g) || []).length === 1, 'the app menu\'s Quit is the app\'s own, which says it was you, named and keyed as the role was on each (⌘Q; Exit with no key on Windows, where it quits fully), and nothing else has the key')
+  ok(/label: 'Quit and Stop Agents', click: \(\) => \{ endAs\('quit', 'you'\);/.test(appMenu) && /\bquit: \(\) => quitAs\('you'\)/.test(code), 'Quit and Stop Agents, and the menu bar\'s Quit, say it was you too')
+  const relaunches = [...code.matchAll(/relaunchApp\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => a !== 'by')
+  ok(relaunches.length >= 2 && relaunches.every((a) => BY.includes(a.replace(/^'|'$/g, ''))), 'every relaunch names who asked (Restart Bridge AI for permissions, another device)', relaunches)
+  const restart = code.slice(code.indexOf("ipc.handle('bridge:restart'"), code.indexOf("ipc.handle('bridge:restart'") + 300)
+  ok(/permsAt\(permsFlow\?\.kind, 'restart'\)\s*relaunchApp\('permissions'\)/.test(restart), 'Restart Bridge AI (to finish allowing something) is a relaunch for permissions, after what was asked', restart)
+  const beforeQuit = code.slice(code.indexOf("app.on('before-quit'"), code.indexOf("app.on('before-quit'") + 200)
+  ok(/quitting = true\s*endAs\('quit', updateInProgress\(\) \? 'update' : systemNow\(\) \? 'system' : 'os'\)/.test(beforeQuit), 'any other quit is said as it begins: an update\'s, the computer shutting down, or the system or a program asking', beforeQuit)
+  const notes = [...code.matchAll(/crashes\.note\(/g)].length
+  const settled = code.slice(code.indexOf('async function noteSettled('), code.indexOf('async function noteSettled(') + 1400)
+  ok(notes === 3 && /if \(c\) noteSettled\(c, d\)/.test(code.slice(code.indexOf("app.on('child-process-gone'"))) && /if \(appEnding\(\) \|\| d\?\.reason === 'clean-exit'\) return\s*const c = crashes\.fromWindowGone\(d\)\s*if \(c\) noteSettled\(c, d, self\.webContents\)/.test(code), 'the window\'s renderer and the graphics process going away are written down only through noteSettled; the server\'s end as before', notes)
+  ok(/await crashes\.note\(\{ \.\.\.c, id, context, settling: true \}, opts\)[\s\S]*crashes\.settle\([\s\S]*if \(!s\) return crashes\.drop\(id, opts\)[\s\S]*crashes\.note\(\{ \.\.\.c, id, context:/.test(settled) && /loaded: wc \? \(\) => loadedSince\(wc, at\)/.test(settled), 'noteSettled writes it down at once as settling, then makes sure of it or takes it back; a window\'s came back only when its own page loaded again', settled.slice(0, 300))
+  const ready2 = code.slice(code.indexOf('app.whenReady()'))
+  const startSrv = code.slice(code.indexOf('async function startServer() {'), code.indexOf('async function startServer() {') + 700)
+  ok(/leftOverDone = crashes\.leftOver\(typeof startedAs\.started !== 'object'/.test(ready2) && ready2.indexOf('crashes.leftOver(') < ready2.indexOf('await checkRoot()') && /return false\n\s+\}\n\s+await leftOverDone\n/.test(startSrv), 'as it starts, a crash left settling is kept when the last run ended without a word, and no server starts before that\'s done', startSrv.slice(0, 400))
+  ok(/function appEnding\(\) \{ return quitting \|\| relaunching \|\| systemNow\(\) \}/.test(code) && !/function appEnding[^\n]*updateInProgress/.test(code), 'ending is quitting, relaunching or a shutdown heard of in the last minute: not an update under way (its installer quits the app with a signal)')
+  ok(/function systemNow\(\) \{\s*if \(systemGoing && !quitting && Date\.now\(\) - systemGoingAt >= SYSTEM_MS\)/.test(code) && /const SYSTEM_MS = 60_000/.test(code) && /function shuttingDown\(\) \{\s*systemGoing = true\s*systemGoingAt = Date\.now\(\)\s*endAs\('quit', 'system'\)/.test(code), 'a shutdown, restart or logout heard of (Windows too) is the run ending, for a minute: called off after that')
+  ok(/wc\.on\('will-prevent-unload', \(\) => \{ if \(quitting\) setImmediate\(quitCalledOff\) \}\)/.test(code) && /quitWatch = setTimeout\(quitCalledOff, QUIT_MS\)/.test(code) && /app\.on\('will-quit', \(\) => \{ clearTimeout\(quitWatch\);/.test(code) && /function quitCalledOff\(\) \{[\s\S]{0,200}quitting = false\s*quitTold = false\s*relaunching = false\s*notEnding\(\)/.test(code), 'a quit a page calls off (unsaved changes), or one that hasn\'t closed the app 15 s on: not quitting, relaunching or ending after all')
+}
 
 process.exit(done().fail ? 1 : 0)

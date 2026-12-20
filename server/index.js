@@ -6905,6 +6905,8 @@ app.post('/api/ui-error', wrap(async (req) => {
 app.get('/api/crashes', wrap(() => crashes.pending()))
 app.post('/api/crashes', wrap((req) => crashes.record(req.body, VERSION)))
 app.post('/api/crashes/dismiss', wrap(() => crashes.dismiss()))
+app.post('/api/crashes/drop', wrap((req) => crashes.drop(req.body)))
+app.post('/api/crashes/left', wrap((req) => crashes.left(req.body)))
 app.post('/api/crashes/report', wrap(async (req) => crashes.report(req.body, { version: VERSION, settings: crashSettings(), names: await personalNames() })))
 // The settings that change how Bridge AI runs, none of them about you.
 const crashSettings = () => ({

@@ -826,6 +826,39 @@ you or your computer, so one already sent can't be found again to delete. A copy
 is kept in `~/.bridge-ai/telemetry/crashes`, and Settings lists them. If the project stops
 collecting, Bridge AI turns crash reports off and says so.
 
+**What the desktop app knew.** A report of the desktop app's window or graphics process going away,
+or of its server ending by itself, also has a few lines of codes about the app at that moment, made
+only from a list of what can't say anything about you
+([shared/crashcontext.js](shared/crashcontext.js)): whether it was quitting or restarting, and who
+started that (you, with its own Quit, Quit and Stop Agents or the menu bar's Quit; the system or
+another program asking it to quit, as System Settings' Quit & Reopen, the Dock's Quit or a signal
+do; the computer shutting down, restarting or logging out; an update's installer; Restart Bridge AI;
+or another of your devices); how its last run ended; how long it had been open, and how long after
+the last run ended it started (to the second under a minute, then in whole minutes, hours or days);
+how many times it started in the last ten minutes; what the exit code says; the graphics features
+Chromium reports and the graphics chip's vendor and device ids (the same on every computer with that
+chip, never a serial number); how many times the graphics process went away in that run; whether a
+window was showing and in front, and whether it came back; and what Bridge AI last asked to be
+allowed in the ten minutes before (Screen Recording, Accessibility, Input Monitoring, the
+microphone, notifications, or the part of System Settings its tile pointed to: Full Disk Access,
+Files and Folders, Calendars, Automation or System Audio Recording), and how long before.
+**Report on GitHub** shows them as they go, and the crash server keeps those lines only in those
+shapes, whatever was sent.
+
+To count its starts and say how the last run ended, the desktop app keeps
+`~/.bridge-ai/cache/starts.json`: the times it started in the last ten minutes (50 at most), and
+how and when its last run ended. It's kept with usage stats and crash reports off too, on this
+computer only, and nothing in it goes anywhere but as those lines of a crash report.
+
+A window or graphics process going away is written down at once and looked at again five seconds
+later. If by then Bridge AI was quitting or restarting, or the computer had said in the minute
+before that it was shutting down, restarting or logging out, it was part of that: it isn't a crash,
+and it's taken back, so it's neither reported nor kept. If Bridge AI itself ended in those seconds
+without quitting, it's kept, and reported once Bridge AI is open again. The graphics process
+restarting itself after its graphics chip's work was lost, with the window drawing again, is counted
+and sent (with crash reports on) like any crash, but no card shows for it: you saw a flicker at
+most.
+
 **Report this.** Beside an error Bridge AI shows you, **Report this** shows, right there, all of a
 report that would go. It's made only from what's known to say nothing about you: what kind of
 failure it was (its cause, as the public list names it), Bridge AI's version and update channel,

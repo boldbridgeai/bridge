@@ -18,11 +18,14 @@
 // The same Worker, at crashes.boldbridge.ai, takes crash reports from Bridge AIs with Send crash
 // reports on (or a person clicking Send to Bold Bridge): the text Report on GitHub shows, already
 // stripped of names, folders, emails and keys on the computer, and stripped again here with the
-// same code (shared/crashreport.js). Each is kept for 90 days, grouped by what crashed and where,
-// with nothing about who sent it. CRASHES_OFF stops it as COUNTS_OFF stops the counts.
+// same code (shared/crashreport.js), and its Context lines (what the desktop app knew as it went)
+// kept only as the list has them (shared/crashcontext.js). Each is kept for 90 days, grouped by what
+// crashed and where, with nothing about who sent it. CRASHES_OFF stops it as COUNTS_OFF stops the
+// counts.
 import SCHEMA from '../shared/telemetry-schema.json' with { type: 'json' }
 import { scrub } from '../shared/crashreport.js'
 import { checkDetails } from '../shared/problemreport.js'
+import { checkContext } from '../shared/crashcontext.js'
 
 const NAMES = new Set(Object.keys(SCHEMA.counters))
 const BUCKETS = new Set(SCHEMA.buckets.filter((b) => b !== '0'))
@@ -326,7 +329,9 @@ export function checkCrash(r) {
     const words = String(SCHEMA.counters[r.cause]).slice(0, 200)
     return { ...checked, cause: r.cause, title: words, what: '', details: checkDetails(r.details, words, { cause: r.cause, app: checked.app, install: checked.install, channel: checked.channel.channel, tester: checked.channel.tester, arch: checked.arch }).slice(0, 4000) }
   }
-  return { ...checked, title: clean(r.title, 200), what: clean(r.what, 2000), details: clean(r.details, 12000) }
+  // What the desktop app knew as it went (its Context lines: shared/crashcontext.js), only as the
+  // list has each; a report without them, from an older app, is taken as it is.
+  return { ...checked, title: clean(r.title, 200), what: clean(r.what, 2000), details: checkContext(clean(r.details, 12000)) }
 }
 async function takeCrash(req, env) {
   const stop = await offCrashes(env)

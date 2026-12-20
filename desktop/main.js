@@ -378,6 +378,10 @@ app.setName(DEV ? 'Bridge AI Dev' : 'Bridge AI')
 if (process.env.BRIDGE_HOME) app.setPath('userData', path.join(DATA, 'desktop'))
 if (!app.requestSingleInstanceLock()) { app.quit(); return }
 const STATE = path.join(app.getPath('userData'), 'window.json')
+// This start, counted (crashes.js starting): for a crash report, how long the app has been up, how
+// often it started in the last ten minutes and how the run before ended.
+const STARTED_AT = Date.now()
+const startedAs = crashes.starting(DATA, STARTED_AT)
 
 let win = null
 let startedServer = false
@@ -478,6 +482,8 @@ async function startServer() {
     tryLater('wasn\'t started: its own files didn\'t check out')
     return false
   }
+  // (Once a crash left settling from the last run is kept or let go: whenReady.)
+  await leftOverDone
   // (Built app: only what the server and what it starts need of the environment: serverflags.js.)
   const env = BUNDLED ? serverFlags.serverEnv({ ...process.env, PATH: USER_PATH }, { smoke: SMOKE_BUILD }) : { ...process.env, PATH: PATH_READY ? await PATH_READY : process.env.PATH }
   // Built app: run the bundled server on Electron's Node. It keeps running when the window
@@ -548,7 +554,8 @@ async function startServer() {
   child.on('exit', (code, signal) => {
     if (serverChild === child) serverChild = null
     if (stoppingServer) return
-    crashes.note(crashes.fromServerExit(code, signal), { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {})
+    const gone = crashes.fromServerExit(code, signal)
+    crashes.note(gone && { ...gone, context: crashContext() }, { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {})
     if (BUNDLED && !quitting && !relaunching && (signal ? !STOPS.includes(signal) : code !== 0)) restartServer().catch(() => {})
   })
   child.unref()
@@ -714,9 +721,9 @@ async function createWindow() {
   // to report it. Ended from outside, it's opened again without a report. At most once a minute,
   // so a page that can't stay up doesn't go round and round.
   win.webContents.on('render-process-gone', (_e, d) => {
-    if (quitting || d?.reason === 'clean-exit') return
+    if (appEnding() || d?.reason === 'clean-exit') return
     const c = crashes.fromWindowGone(d)
-    if (c) crashes.note(c, { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {})
+    if (c) noteSettled(c, d, self.webContents)
     if (Date.now() - reopened > 60000) { reopened = Date.now(); setTimeout(() => { if (self && !self.isDestroyed()) self.webContents.reload() }, 1000) }
   })
 
@@ -826,7 +833,7 @@ const fromAny = (e) => !!pages.from(e)
 function comesBack(w) {
   let at = 0
   w.webContents.on('render-process-gone', (_e, d) => {
-    if (quitting || d?.reason === 'clean-exit' || Date.now() - at < 60000) return
+    if (appEnding() || d?.reason === 'clean-exit' || Date.now() - at < 60000) return
     at = Date.now()
     setTimeout(() => { if (!w.isDestroyed()) w.webContents.reload() }, 1000)
   })
@@ -956,7 +963,8 @@ ipc.handle('bridge:full-screen', (e, on) => {
 // doesn't keep your phone quiet.
 ipc.handle('bridge:idle', (e) => (fromApp(e) ? powerMonitor.getSystemIdleTime() : null))
 // Built app: relaunch with no arguments so macOS's -psn_ or any stale switch isn't carried over.
-const relaunchApp = () => { relaunching = true; app.relaunch(BUNDLED ? { args: [] } : undefined) }
+// by: who asked (crashes.js ending: permissions, device).
+const relaunchApp = (by) => { relaunching = true; endAs('relaunch', by); app.relaunch(BUNDLED ? { args: [] } : undefined) }
 // Restart Bridge AI, server too: what you allow in System Settings (Full Disk Access, say) only
 // reaches processes started after, and the screen tools' pipe (fd 4) only ever reaches a server the
 // app starts, so a relaunch of the app alone can't keep the server for Screen Recording either (macOS's
@@ -965,7 +973,8 @@ const relaunchApp = () => { relaunching = true; app.relaunch(BUNDLED ? { args: [
 // off (the buttons that ask for this say so first, as RestartChip does).
 ipc.handle('bridge:restart', (e) => {
   if (!fromApp(e)) return false
-  relaunchApp()
+  permsAt(permsFlow?.kind, 'restart')
+  relaunchApp('permissions')
   stopServer()
   app.quit()
   return true
@@ -1039,6 +1048,7 @@ async function tileIcon(file) {
 async function showTile(pane) {
   const step = TILE_STEPS[pane]
   if (!IS_MAC || !BUNDLE || !step) return false
+  permsAt(pane, 'tile')
   // Bridge AI's own app, by its name: the one entry macOS lists for each.
   const which = BUNDLE
   const name = APP_NAME
@@ -1135,6 +1145,7 @@ ipc.handle('bridge:perm', async (e, { op, kind } = {}) => {
       : op === 'reset' ? await perms.reset(kind)
         : op === 'open' ? await perms.open(kind)
           : op === 'can-reset' ? perms.canReset(kind) : null
+  if (['ask', 'open', 'reset'].includes(op)) permsAt(kind, op)
   // (What's done about the screen and the keys, said: asked of macOS as Bridge AI, or System Settings
   // opened at the pane; a reset of them is never done.)
   if (IS_MAC && ['ask', 'open', 'reset'].includes(op) && permissions.SCREEN_KINDS.has(kind)) desktopLog(`${kind === 'screen' ? 'Screen Recording' : kind === 'accessibility' ? 'Accessibility' : 'Input Monitoring'} for Bridge AI: ${op === 'ask' ? 'asked of macOS as Bridge AI' : op === 'open' ? 'System Settings opened at it' : 'Reset asked for, and not done (Bridge AI never resets this)'} from the app's own window (${r ?? 'no answer'}). Nothing was turned off.`)
@@ -1366,6 +1377,7 @@ ipc.handle('bridge:screen-handover-ask', async (e, kind) => {
   const PANE = { screen: 'screen', accessibility: 'accessibility', listen: 'input-monitoring' }
   const pane = typeof kind === 'string' && Object.hasOwn(PANE, kind) ? PANE[kind] : null
   if (!fromApp(e) || !IS_MAC || !pane) return null
+  permsAt(pane, 'ask')
   const r = await perms.ask(pane).catch(() => null)
   desktopLog(`${ownGrants.GROUPS[kind].name} for Bridge AI: asked from the app (${r || 'no answer'}). Nothing was turned off.`)
   setTimeout(() => lookAtGrants({ full: true }), 1500)
@@ -1383,6 +1395,7 @@ ipc.handle('bridge:remote-control-ask', async (e) => {
   if (!fromApp(e) || !remote) return null
   if (!IS_MAC) return 'ok'
   remote.setControl(true)
+  permsAt('accessibility', 'ask')
   const r = await perms.ask('accessibility')
   reportPerms()
   return r
@@ -1970,8 +1983,11 @@ function buildMenu() {
       { label: 'Show or Hide Bridge AI', accelerator: SHORTCUT, registerAccelerator: false, click: toggleWindow },
       { type: 'separator' },
       ...(IS_MAC ? [{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }] : []),
-      { role: 'quit' },
-      { label: 'Quit and Stop Agents', click: () => { stopAllAndQuit().catch(() => app.quit()) } },
+      // (The app's own Quit, not the role's, so a crash report can tell your quitting from the system
+      // asking: System Settings' Quit & Reopen, the Dock.)
+      // (As the role has it on each: no key on Windows, where Exit quits fully, not to the tray.)
+      { label: process.platform === 'win32' ? 'Exit' : IS_MAC ? `Quit ${app.getName()}` : 'Quit', ...(process.platform === 'win32' ? {} : { accelerator: 'CmdOrCtrl+Q' }), click: () => quitAs('you') },
+      { label: 'Quit and Stop Agents', click: () => { endAs('quit', 'you'); stopAllAndQuit().catch(() => app.quit()) } },
     ] },
     { role: 'editMenu' },
     { label: 'View', submenu: [
@@ -2115,7 +2131,7 @@ function startMenuBar() {
     showCard: (forShare) => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; showFloat() },
     showApp: () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
     look: () => floatLook?.(),
-    quit: () => app.quit(),
+    quit: () => quitAs('you'),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
     notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
   })
@@ -2324,6 +2340,7 @@ function noPicker(why) {
 // until it's opened here (server/remote.js appQuit). An update stops the app another way.
 let relaunching = false
 let systemGoing = false
+let systemGoingAt = 0
 let quitTold = false
 // An update started recently (server/updates.js tried.json): the installer sends SIGTERM to close
 // the app and server together, so before-quit shouldn't stall 800 ms or write remote-quit.json.
@@ -2337,8 +2354,47 @@ function updateInProgress() {
 // the app and Bridge AI Screen together, and the app hears it a moment after Bridge AI Screen goes:
 // screenhelper.js settleMs), or the computer shutting down. Never from a file a program could write.
 function appClosing() { return quitting || systemGoing }
+// A shutdown, restart or logout heard of (shuttingDown) that hasn't ended the app in a minute was
+// called off (another app said no to it): the app carries on as before, and its run isn't ending.
+const SYSTEM_MS = 60_000
+function systemNow() {
+  if (systemGoing && !quitting && Date.now() - systemGoingAt >= SYSTEM_MS) { systemGoing = false; if (endingAs?.by === 'system') notEnding() }
+  return systemGoing
+}
+// ...or relaunching: a renderer or the graphics process going away then is part of it, not a crash
+// (crashes.js settle). (An update's installer stops the app with a signal, which is a quit.)
+function appEnding() { return quitting || relaunching || systemNow() }
+// How this run ends, once it does (crashes.js ending), for a crash report from now and the next
+// start's: quit or relaunch, and who started it (you: the app's own Quit; permissions: Restart
+// Bridge AI, to finish or apply; device: another of your devices; update: its installer; system: the
+// computer shutting down, restarting or logging out; os: the system or another program asking it to
+// quit, as System Settings' Quit & Reopen, the Dock's Quit or a signal do).
+let endingAs = null
+function endAs(how, by) { if (endingAs) return; endingAs = { how, by }; crashes.ending(DATA, how, by) }
+function quitAs(by) { endAs('quit', by); app.quit() }
+// Not ending after all: written down so (ended: null), so the next start doesn't take a crash of
+// the app for a quit.
+function notEnding() { endingAs = null; crashes.ending(DATA, null) }
+// A quit that didn't happen: a window kept its page (Studio, Whiteboard or Files with unsaved
+// changes say no to leaving, and Electron then calls the whole quit off: will-prevent-unload), or
+// the app still running a while after (QUIT_MS) without having closed its windows (will-quit). The
+// app carries on as before: not quitting or relaunching, its next quit told to your devices again.
+const QUIT_MS = 15_000
+let quitWatch = null
+function quitCalledOff() {
+  clearTimeout(quitWatch)
+  if (!quitting) return
+  quitting = false
+  quitTold = false
+  relaunching = false
+  notEnding()
+}
 app.on('before-quit', (e) => {
   quitting = true
+  endAs('quit', updateInProgress() ? 'update' : systemNow() ? 'system' : 'os')
+  clearTimeout(quitWatch)
+  quitWatch = setTimeout(quitCalledOff, QUIT_MS)
+  quitWatch.unref?.()
   if (quitTold || relaunching || systemGoing || updateInProgress()) return
   quitTold = true
   e.preventDefault()
@@ -2349,8 +2405,70 @@ app.on('before-quit', (e) => {
     .catch(() => { try { fs.writeFileSync(path.join(DATA, 'remote-quit.json'), JSON.stringify({ at: new Date().toISOString() })) } catch { /* not this time */ } })
   Promise.all([said, toolProgressDesk.keepForms(BrowserWindow.getAllWindows())]).finally(() => app.quit())
 })
-// The graphics process went away (Chromium starts it again): written down, to offer a report.
-app.on('child-process-gone', (_e, d) => { if (!quitting) crashes.note(crashes.fromChildGone(d), { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {}) })
+// The graphics process went away (Chromium starts it again): written down, to offer a report, once
+// it's settled and wasn't part of the app ending (noteSettled).
+let gpuGone = 0 // times in this run
+app.on('child-process-gone', (_e, d) => {
+  if (d?.type === 'GPU' && d.reason !== 'clean-exit') gpuGone++
+  const c = crashes.fromChildGone(d)
+  if (c) noteSettled(c, d)
+})
+// What the app knew as it went, for a crash report, as codes (shared/crashcontext.js lists them).
+let gpuDevice = null // the graphics chip in use: { vendorId, deviceId } (app.getGPUInfo, as it starts)
+let permsFlow = null // what was last asked of macOS: { kind, step, at } (permsAt)
+const permsAt = (kind, step) => { if (kind) permsFlow = { kind, step, at: Date.now() } }
+const gpuFeatures = () => { try { return app.getGPUFeatureStatus() } catch { return null } }
+function crashContext() {
+  const now = Date.now()
+  const wins = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
+  return {
+    ending: endingAs,
+    started: startedAs.started,
+    up: (now - STARTED_AT) / 1000,
+    starts: startedAs.at.filter((t) => now - t < 10 * 60_000).length,
+    features: gpuFeatures(),
+    device: gpuDevice,
+    gone: gpuGone,
+    window: wins.length ? { visible: wins.some((w) => w.isVisible()), focused: !!BrowserWindow.getFocusedWindow() } : null,
+    permissions: permsFlow && now - permsFlow.at < 10 * 60_000 ? { kind: permsFlow.kind, step: permsFlow.step, ago: (now - permsFlow.at) / 1000 } : null,
+  }
+}
+// Whether the app's own window in front draws a frame within a few seconds (its compositor, which the
+// graphics process runs, is back): null with none in front, or the screen locked or asleep.
+function drewNow(ms = 4000) {
+  const w = BrowserWindow.getFocusedWindow()
+  if (!w || w.isDestroyed() || !w.isVisible() || screenAway.now || pages.of(w.webContents.getURL())?.kind !== 'own') return Promise.resolve(null)
+  const drew = w.webContents.executeJavaScript('new Promise((r) => requestAnimationFrame(() => r(true)))').then((v) => v === true, () => null)
+  return Promise.race([drew, new Promise((r) => setTimeout(() => r(false), ms))])
+}
+// A renderer or the graphics process went away: written down at once, as settling, so it isn't lost
+// if the app goes too (a graphics process that can't stay up takes the app with it); then, after a
+// few seconds, made sure of, with whether it came back, or taken back when the app was ending
+// (crashes.js settle, drop). Came back: for the graphics process, the window in front drew again;
+// for a window's renderer (wc), its own page loaded again. Its graphics features as they are by
+// then: after three in a few minutes Chromium carries on without the GPU (software), and they say so.
+let settlingN = 0
+let leftOverDone = Promise.resolve()
+async function noteSettled(c, d, wc = null) {
+  if (appEnding()) return
+  const at = Date.now()
+  const id = `${at.toString(36)}-${++settlingN}`
+  const opts = { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }
+  const context = { ...crashContext(), exit: crashes.exitOf(d?.exitCode) }
+  await crashes.note({ ...c, id, context, settling: true }, opts).catch(() => {})
+  const s = await crashes.settle({ closing: appEnding, loaded: wc ? () => loadedSince(wc, at) : undefined, drew: c.kind === 'gpu' ? () => drewNow() : undefined })
+  if (!s) return crashes.drop(id, opts).catch(() => {})
+  crashes.note({ ...c, id, context: { ...context, features: gpuFeatures() || context.features, recovered: s.recovered } }, opts).catch(() => {})
+}
+// Each page's last load since: finished (true), failed (false), or none (null).
+const loads = new WeakMap()
+const loadedSince = (wc, at) => { const l = loads.get(wc); return l && l.at > at ? l.ok : null }
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('did-finish-load', () => { loads.set(wc, { at: Date.now(), ok: true }) })
+  wc.on('did-fail-load', (_e2, code, _d, _u, main) => { if (main && code !== -3) loads.set(wc, { at: Date.now(), ok: false }) })
+  // (A page saying no to leaving while the app quits calls the quit off: quitCalledOff.)
+  wc.on('will-prevent-unload', () => { if (quitting) setImmediate(quitCalledOff) })
+})
 // Opened again while it's running (the Start menu, a shortcut, the taskbar, the app's own icon): its
 // window in front, or a new one if it was closed (Windows and Linux keep the app running in the
 // system tray then, and opening it again showed nothing at all).
@@ -2479,19 +2597,29 @@ function transcribeOpened() {
 // (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
 app.on('activate', () => { forward(); if (!mainMade) showOpening(); else if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
 app.on('window-all-closed', () => { win = null })
-app.on('will-quit', () => { globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
+app.on('will-quit', () => { clearTimeout(quitWatch); globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
 // The computer is shutting down or restarting: the server keeps the open agents, and which were in
 // the middle of something, to reopen afterwards, before their terminals end (Windows warns Bridge
 // AI's background processes of nothing; on a Mac this is earlier than they hear).
+// Its run is ending then (as macOS's quit that follows says; Windows sends none): written down at
+// once, and let go if the app is still running a minute later (systemNow).
 function shuttingDown() {
   systemGoing = true
+  systemGoingAt = Date.now()
+  endAs('quit', 'system')
+  setTimeout(systemNow, SYSTEM_MS + 1000).unref?.()
   fetch(`${URL_BASE}/api/system/stopping`, { method: 'POST', signal: AbortSignal.timeout(2000) }).catch(() => {})
 }
 
 app.whenReady().then(async () => {
   if (BUNDLED) { session.defaultSession.clearCache().catch(() => {}); session.defaultSession.clearCodeCaches({}).catch(() => {}) }
   powerMonitor.on('shutdown', shuttingDown) // macOS, Linux
+  // The graphics chip in use, for a crash report: its vendor and device ids only.
+  Promise.resolve().then(() => app.getGPUInfo('basic')).then((i) => {
+    const g = Array.isArray(i?.gpuDevice) ? i.gpuDevice.find((x) => x?.active) || i.gpuDevice[0] : null
+    if (g) gpuDevice = { vendorId: g.vendorId, deviceId: g.deviceId }
+  }).catch(() => {})
   // Voice notes need the mic; allow it for the app's own page only, asked by the page itself and not
   // by a frame in it (a project's app in Preview, another device's agent) nor a window showing another
   // device (senders.js permits). Copying works in those too. Reading the clipboard too, for Paste and
@@ -2540,6 +2668,9 @@ app.whenReady().then(async () => {
   // The app's own copy checked before any window opens (checkRoot): its keys and a server only after.
   // (Checked later, once the window is loading, a service worker in it never started.) Only the
   // window saying it's starting may show meanwhile, if this takes a while: showOpening.
+  // A crash still settling from the last run, kept or let go (crashes.js leftOver): kept when that run
+  // ended without a word. Before the app starts a server, which waits for it (startServer).
+  leftOverDone = crashes.leftOver(typeof startedAs.started !== 'object', { base: URL_BASE, data: DATA, fetch }).catch(() => null)
   await checkRoot()
   windowsSendSecret()
   createWindow().catch(openFailed)
@@ -2560,7 +2691,7 @@ app.whenReady().then(async () => {
     // (Watch a screen on macOS 14, which has no picker of macOS's own: the main screen, from the
     // window recording a meeting, while it records.)
     mayStream: (wc, o) => IS_MAC && wc === recorder && recordingConfirmed() && /^screen:\d+$/.test(String(o.id)) && Number(o.fps || 0) <= 15,
-    restart: () => { relaunchApp(); app.quit() },
+    restart: () => { relaunchApp('device'); app.quit() },
     allowScreen: () => { perms.ask('screen').catch(() => {}) },
     power: powerSaveBlocker,
     wake: () => { if (IS_MAC) execFile('/usr/bin/caffeinate', ['-u', '-t', '2'], { timeout: 5000 }, () => {}) },
