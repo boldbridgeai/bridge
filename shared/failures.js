@@ -1,15 +1,16 @@
 // A failure people see, said in plain words, with its cause. One place, used by every way an error
 // reaches the window: the server's answers (server/failures.js, each failed answer as it goes), the
-// page's own requests (src/api.js) and what the page says itself (src/components/Failure.jsx). Raw
+// page's own requests (src/api.js) and what the page says itself (src/components/ReportThis.jsx). Raw
 // technical text (an exception's own words, a stack, what a process wrote, Node's or Electron's
 // version line, an HTTP status or body, an errno code) never reaches people: what it means does,
 // and what to do. The text itself stays in the log, once.
 // A cause is fail.<area>.<reason>, from a closed list: the counters named so in
 // shared/telemetry-schema.json, counted in the usage stats (only while those are on) and sent with
 // Report this (only when someone clicks Send).
+import { placeEn } from './places.js'
 
 // What raw text looks like, each with the kind of thing it says. Checked against every error shown
-// (test/suites/plain-errors.mjs), so a pattern added here is one the tests hold the app to.
+// (test/suites/field-failures.mjs), so a pattern added here is one the tests hold the app to.
 export const RAW = [
   ['stack', /(?:^|\n)\s*at\s+(?:async\s+)?(?:[\w$.<>[\]]+\s+)?\(?(?:file:|node:|https?:|\/|[A-Za-z]:\\|<anonymous>)[^\n]*?:\d+(?::\d+)?\)?/],
   ['stack', /Traceback \(most recent call last\)|\bat line \d+, column \d+/],
@@ -54,10 +55,9 @@ const MEDIA = /^(?:NotAllowedError|NotFoundError|NotReadableError|Overconstraine
 function meaningOf(t, { where = null, status = null, name = null } = {}) {
   const s = TEXT(t)
   if (MEDIA.test(String(name)) && name !== 'AbortError' && /microphone|camera|audio|video|device|permission|not allowed|user agent|source|constraint/i.test(s)) return mediaMeaning(`${name} ${s}`)
-  const errno = /\bE([A-Z0-9_]+)\b/.exec(s)?.[0] || ''
   const program = /\bspawn\s+(\S+)\s+ENOENT\b/.exec(s)?.[1]?.split(/[\\/]/).pop()?.replace(/["'`]/g, '').slice(0, 40)
   const http = Number(/\b(?:HTTP(?:\/[\d.]+)?|status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said)\s*:?\s*([1-5]\d\d)\b/i.exec(s)?.[1] || /\b([1-5]\d\d)\)?\s+(?:Bad|Unauthorized|Forbidden|Not Found|Too Many|Internal|Bad Gateway|Service Unavailable|Gateway)/i.exec(s)?.[1] || status || 0)
-  if (program) return [`${program} isn't installed here, or Bridge AI can't find it`, 'Install it, or check Settings › Agents, and try again.']
+  if (program) return [`${program} isn't installed here, or Bridge AI can't find it`, `Install it, or check ${placeEn('agents')}, and try again.`]
   if (has(s, 'network') || /ECONNREFUSED|ECONNRESET|ECONNABORTED|EHOSTUNREACH|ENETUNREACH|ENETDOWN|ENOTFOUND|EAI_AGAIN|EAI_NONAME|ENOTCONN|EPIPE|connection refused|connection reset|broken pipe/i.test(s)) {
     if (/\b(?:aborted|timed out)\b/i.test(s) && !/Failed to fetch|Load failed|NetworkError|fetch failed/i.test(s)) return ['it took too long to answer', 'Try again.']
     if (where === 'server') return ['Bridge AI isn\'t answering on this computer', 'If it\'s starting, wait a moment; if not, quit Bridge AI and open it again.']
@@ -131,6 +131,3 @@ export function plainError(e, o = {}) {
 // fail.<area>.<reason>: a cause's shape (whether it's on the list is the schema's to say).
 export const CAUSE = /^fail\.[a-z][a-zA-Z]{1,30}\.[a-z][a-zA-Z]{1,30}$/
 export const isCause = (c) => typeof c === 'string' && CAUSE.test(c)
-// A cause's area, or the cause for "anything else" there.
-export const areaOf = (c) => (isCause(c) ? c.split('.')[1] : null)
-export const otherOf = (c) => (areaOf(c) ? `fail.${areaOf(c)}.other` : null)
