@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { DATA, NODE, IS_WIN, OWN_NODE_FLAGS, keepRootList } from '../paths.js'
 import { PROTOCOL } from './screen.js'
+import { TITLE, processOf } from './hostid.js'
 
 const HOST_JS = fileURLToPath(new URL('./ptyhost.js', import.meta.url))
 // host.json (the host's pid, socket and token), its log, and the socket itself when the path is
@@ -126,9 +127,21 @@ class Link {
   quit() { this.leaving = true; this.send({ t: 'quit' }); this.sock.end() }
 }
 
+// A socket only you could have put there. In the temporary folder (socketPath): in a folder of yours
+// that isn't a link (lstat: one put in its place is never followed), and itself yours. (In the data
+// folder, it's in DIR, privateDir's.) The host's token is only ever sent to one.
+function ours(sock) {
+  if (IS_WIN || path.dirname(sock) === DIR) return true
+  try {
+    const dir = fs.lstatSync(path.dirname(sock))
+    const st = fs.lstatSync(sock)
+    return dir.isDirectory() && dir.uid === process.getuid() && st.isSocket() && st.uid === process.getuid()
+  } catch { return false }
+}
+
 // Connect and say hello. Resolves the link, or null when nothing answers there.
 async function connect(info, { control, keep }) {
-  if (!info) return null
+  if (!info || !ours(info.sock)) return null
   const sock = net.connect(info.sock)
   const ok = await new Promise((resolve) => {
     const t = setTimeout(() => { sock.destroy(); resolve(false) }, 2000)
@@ -148,6 +161,61 @@ async function connect(info, { control, keep }) {
   }
   link.leaving = false
   return link
+}
+
+// Whether host.json's pid is still the host that wrote it, not a program given that pid since: one of
+// yours, called what the host calls itself, and started when host.json says, as the system records
+// it (hostid.js: exactly, for a host that wrote down its start; for one from before that did, no later
+// than the time it noted as it started, give or take the second the system gives it to).
+function isHost(info) {
+  if (IS_WIN || !Number.isInteger(info?.pid) || info.pid <= 1) return false
+  try { process.kill(info.pid, 0) } catch { return false } // gone, or not yours
+  const p = processOf(info.pid)
+  if (!p || p.title !== TITLE) return false
+  if (typeof info.started === 'string') return p.start === info.started
+  return Number.isFinite(info.startedAt) && p.at <= info.startedAt + 1000
+}
+
+// Whether anything listens at sock, whatever it says (one slow to answer counts).
+function listening(sock) {
+  return new Promise((resolve) => {
+    const s = net.connect(sock)
+    const t = setTimeout(() => { s.destroy(); resolve(true) }, 2000)
+    s.once('connect', () => { clearTimeout(t); s.destroy(); resolve(true) })
+    s.once('error', () => { clearTimeout(t); resolve(false) })
+  })
+}
+
+// Nothing of yours listens where host.json says, yet its host is still running its agents: a cleaner
+// of temporary files (or someone) took its socket.
+const unreachable = async (info) => !!info && isHost(info) && !(ours(info.sock) && await listening(info.sock))
+
+// That host asked to listen there again (SIGUSR2, ptyhost.js keepSocket). One that can't be asked
+// (from before it could) or still doesn't answer is stopped, its terminals with it, so they start
+// again in a new host, picking up their conversations, rather than run on where nothing can reach
+// them. The link, or null.
+async function reach(info, opts) {
+  if (!(await unreachable(info))) return null
+  if (typeof info.started === 'string') {
+    try { process.kill(info.pid, 'SIGUSR2') } catch { return null }
+    for (const until = Date.now() + 3000; Date.now() < until;) {
+      await sleep(100)
+      const link = await connect(info, opts)
+      if (link) { console.log(`Terminal host ${info.pid}: its socket was gone, so it was asked to listen again, and it's back`); return link }
+    }
+  }
+  console.log(`Terminal host ${info.pid} is running, but its socket is gone and it can't be reached; stopping it, so its agents start again here, picking up their conversations`)
+  await stop(info)
+  return null
+}
+
+// Stop a host: SIGTERM (every version ends its terminals and exits), then SIGKILL if it's still there
+// (and still it). Gone before this returns, so it can't remove the next host's socket as it exits.
+async function stop(info) {
+  try { process.kill(info.pid, 'SIGTERM') } catch { return }
+  for (let i = 0; i < 50 && running(info.pid); i++) await sleep(100)
+  if (running(info.pid) && isHost(info)) try { process.kill(info.pid, 'SIGKILL') } catch { /* gone */ }
+  for (let i = 0; i < 20 && running(info.pid); i++) await sleep(100)
 }
 
 // A host from another version of Bridge AI that speaks another protocol: ask it to end its
@@ -181,7 +249,8 @@ function launch() {
 // The host for this data folder, as this server's: the one running, or a new one. Null when it
 // can't be had (the caller then runs terminals itself); { busy } when another server has it.
 export async function open({ keep = true } = {}) {
-  let link = await connect(readInfo(), { control: true, keep })
+  const info = readInfo()
+  let link = await connect(info, { control: true, keep }) || await reach(info, { control: true, keep })
   if (link && !link.busy && link.info.protocol !== PROTOCOL) { await retire(link); link = null }
   // Another server has it: likely one that's still on its way out. Give it a moment.
   for (let i = 0; i < 30 && link?.busy; i++) { await sleep(100); link = await connect(readInfo(), { control: true, keep }) }
@@ -198,7 +267,9 @@ export async function open({ keep = true } = {}) {
 // Stop the host from outside a server (npm run stop -- agents, or the herdr runtime taking over):
 // its terminals end. True if there was one.
 export async function stopHost() {
-  const link = await connect(readInfo(), { control: false })
+  const info = readInfo()
+  const link = await connect(info, { control: false })
+  if (!link && await unreachable(info)) { await stop(info); return true }
   if (!link || link.busy) return false
   const pid = link.pid
   link.quit()

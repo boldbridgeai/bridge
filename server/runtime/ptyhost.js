@@ -21,7 +21,8 @@
 //   keep { on }     whether terminals outlive the server (Settings › Keep agents running)
 // Events: { ev: 'data', id, d } · { ev: 'exit', id, code, signal } · { ev: 'ending', why } (stopped from outside)
 // It exits by itself once it has no terminals and no server, and ends its terminals when the
-// server goes away with keep off.
+// server goes away with keep off. It keeps its socket where host.json says (keepSocket), and SIGUSR2
+// asks it to look now: a server found nothing listening there (hostlink.js reach).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -30,6 +31,7 @@ import { fileURLToPath } from 'node:url'
 import pty from 'node-pty'
 import headless from '@xterm/headless'
 import { PROTOCOL, SCROLLBACK, snapshot, watchModes } from './screen.js'
+import { TITLE, processOf } from './hostid.js'
 
 const { Terminal } = headless
 const IS_WIN = process.platform === 'win32'
@@ -37,7 +39,7 @@ const [DIR, SOCK] = process.argv.slice(2)
 if (!DIR || !SOCK) { console.error('usage: ptyhost.js <folder> <socket>'); process.exit(2) }
 // How it shows in ps and Activity Monitor, instead of the app's own path: so it's clear what it
 // is, and so updating the app (which stops whatever runs from inside it) leaves it running.
-process.title = 'Bridge AI terminal host'
+process.title = TITLE
 
 const INFO = path.join(DIR, 'host.json')
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')).version } catch { return null } })()
@@ -48,11 +50,15 @@ let ctl = null // the server's connection
 let keep = true
 let idleTimer = null
 let ending = false
+let server = null // listening for servers
+let sockId = null // the socket it listens on, as lstat has it (device and inode)
+let again = false // listening again, under way
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 process.on('uncaughtException', (e) => log('error:', e?.stack || e)) // one bad terminal mustn't end the others
 process.on('SIGHUP', () => {})
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => end(sig))
+if (!IS_WIN) process.on('SIGUSR2', () => keepSocket())
 
 const send = (c, m) => {
   if (c.sock.destroyed) return
@@ -77,10 +83,13 @@ async function end(why) {
   ending = true
   log(`ending (${why}): ${alive().length} terminal(s)`)
   // No newcomers: a server starting now gets a host of its own, not this one that's ending its
-  // terminals (it would end the new ones too).
-  server.close()
+  // terminals (it would end the new ones too). (Only its own socket: closing removes whatever is at
+  // its path, by now perhaps another host's.)
+  if (ownSocket()) {
+    server?.close()
+    if (!IS_WIN) try { fs.rmSync(SOCK) } catch { /* gone */ }
+  }
   try { if (JSON.parse(fs.readFileSync(INFO, 'utf8')).pid === process.pid) fs.rmSync(INFO) } catch { /* not ours */ }
-  if (!IS_WIN) try { fs.rmSync(SOCK) } catch { /* gone */ }
   // Stopped from outside (the computer shutting down, say): the server hears it first, so it keeps
   // these on its list to reopen afterwards instead of taking each off as it ends.
   if (ctl && (why === 'SIGTERM' || why === 'SIGINT')) { send(ctl, { ev: 'ending', why }); await new Promise((r) => setTimeout(r, 250)) }
@@ -237,14 +246,68 @@ if (!IS_WIN && fs.existsSync(SOCK)) {
   if (answered) { log('another host is already running here'); process.exit(0) }
   fs.rmSync(SOCK, { force: true })
 }
-const server = net.createServer(onConnection)
+// The socket servers reach it on, kept there. In the temporary folder (the data folder's path too
+// long for a socket, hostlink.js socketPath), it and its folder are touched each hour so a cleaner of
+// temporary files leaves them: macOS's own takes only plain files, but others take anything unused
+// for days (tmpwatch, cleaning apps, someone emptying the folder). Gone anyway, or its folder with
+// it, it's listened on again at the same path, as nobody could reach this host otherwise. Each hour,
+// and when a server asks (SIGUSR2).
+const idOf = (st) => `${st.dev}:${st.ino}`
+const ownSocket = () => IS_WIN || (!!sockId && (() => { try { return idOf(fs.lstatSync(SOCK)) === sockId } catch { return false } })())
+function keepSocket() {
+  if (IS_WIN || !sockId || ending || again) return
+  let st = null
+  try { st = fs.lstatSync(SOCK) } catch { /* gone */ }
+  if (st && idOf(st) === sockId) {
+    if (path.dirname(SOCK) !== DIR) {
+      const now = new Date()
+      // (As themselves: lutimes never follows a link.)
+      for (const p of [SOCK, path.dirname(SOCK)]) try { fs.lutimesSync(p, now, now) } catch { /* a cleaner may take it sooner */ }
+    }
+    return
+  }
+  // Something else there now: not this host's to remove.
+  if (st) return log('its socket was replaced by something else; leaving it')
+  listenAgain()
+}
+// Listened on at SOCK again, its folder made again if that's gone too. Only in a folder that's yours
+// alone, as hostlink.js privateDir makes it: a link put there (lstat: never followed) or a folder
+// someone else owns is refused.
+function listenAgain() {
+  const dir = path.dirname(SOCK)
+  const cant = (why) => log(`its socket is gone, and it can't listen there again: ${why}`)
+  try {
+    try { fs.mkdirSync(dir, { mode: 0o700 }) } catch (e) { if (e.code !== 'EEXIST') throw e }
+    const st = fs.lstatSync(dir)
+    if (!st.isDirectory() || st.uid !== process.getuid()) return cant('its folder isn\'t a folder of yours')
+    if (st.mode & 0o077) fs.chmodSync(dir, 0o700)
+  } catch (e) { return cant(e.message) }
+  again = true
+  const s = net.createServer(onConnection)
+  s.on('error', (e) => { again = false; cant(e.message) })
+  s.listen(SOCK, () => {
+    fs.chmodSync(SOCK, 0o600)
+    sockId = idOf(fs.lstatSync(SOCK))
+    // (The one before is left open: closing it would remove whatever is at its path, now this one.)
+    server = s
+    again = false
+    log('its socket was gone; listening again')
+  })
+}
+server = net.createServer(onConnection)
 server.on('error', (e) => { log(`can't listen on ${SOCK}: ${e.message}`); process.exit(1) })
 server.listen(SOCK, () => {
-  if (!IS_WIN) fs.chmodSync(SOCK, 0o600)
+  if (!IS_WIN) {
+    fs.chmodSync(SOCK, 0o600)
+    sockId = idOf(fs.lstatSync(SOCK))
+    setInterval(keepSocket, Number(process.env.BRIDGE_HOST_KEEP_MS) || 60 * 60 * 1000).unref()
+  }
   // (execArgv: what Node was started with, which its title hides from ps: in the built app, the
-  // server's own flags, lockdown.js among them; scripts/smokewindows.js checks it.)
+  // server's own flags, lockdown.js among them; scripts/smokewindows.js checks it. started: when it
+  // started as the system has it, so a server can tell it from a program given its pid later,
+  // hostid.js.)
   const tmp = `${INFO}.${process.pid}`
-  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, token: TOKEN, startedAt, execArgv: process.execArgv }), { mode: 0o600 })
+  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, token: TOKEN, startedAt, started: IS_WIN ? null : processOf(process.pid)?.start ?? null, execArgv: process.execArgv }), { mode: 0o600 })
   fs.renameSync(tmp, INFO)
   log(`listening (protocol ${PROTOCOL}, Bridge AI ${VERSION}, pid ${process.pid}, ${process.versions.electron ? `Electron ${process.versions.electron}` : `Node ${process.version}`})`)
   // Started for a server that never came: don't linger.
