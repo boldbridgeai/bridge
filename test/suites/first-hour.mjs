@@ -86,10 +86,74 @@ else {
   const run = () => { const x = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', logs], { env: { PATH: '/usr/bin:/bin', HOME: home }, encoding: 'utf8' }); return { status: x.status, out: `${x.stdout}${x.stderr}` } }
   const fine = run()
   ok(logs && fine.status === 0, 'its look at the logs: 3.28.0\'s own lines at every start (its helper started, its permissions read, the Computer Use Key on), and after a quit (its server started again with the pipe to its screen tools, the key let go of as it quits) count for nothing', fine)
-  fs.appendFileSync(path.join(home, '.bridge-ai', 'logs', 'desktop.log'), `${at} Bridge AI doesn't start with ELECTRON_ENABLE_LOGGING: started that way, another program could see or change what it does. Open it without it.\n`)
-  const bad = run()
-  ok(bad.status === 1 && /Counts: Bridge AI doesn't start with ELECTRON_ENABLE_LOGGING/.test(bad.out) && !/Counts: Bridge AI's helper started/.test(bad.out), 'any other line does, and is said as the one that counts', bad)
+  // Lines the app writes when something went wrong (desktop/main.js, startgate.js, macmode.js), each
+  // alone after those: each counts, and is said as the one that does.
+  const desktop = fs.readFileSync(path.join(home, '.bridge-ai', 'logs', 'desktop.log'), 'utf8')
+  const wrong = [
+    'Bridge AI doesn\'t start with ELECTRON_ENABLE_LOGGING: started that way, another program could see or change what it does. Open it without it.',
+    'Bridge AI\'s own files aren\'t as they were built (server/index.js): it won\'t start its server or open its keys.',
+    'Bridge AI\'s server wasn\'t answering (no answer in 10 s); starting it again.',
+    'Bridge AI\'s server stopped (1); trying again in 5 minutes.',
+    'Bridge AI\'s window didn\'t open: ERR_FAILED',
+    'Where to open a window couldn\'t be worked out (no screens): in the middle of the main screen instead.',
+    'Bridge AI\'s helper was out of reach for two minutes, so the app\'s own state is taken as changed.',
+    'Computer Use Key: ⌥⇧Space stopped being heard (its listener ended, 9): it stopped three times in ten minutes, so it waits until Bridge AI is opened again or the key is picked again.',
+  ]
+  const counted = wrong.filter((line) => {
+    fs.writeFileSync(path.join(home, '.bridge-ai', 'logs', 'desktop.log'), `${desktop}${at} ${line}\n`)
+    const r = run()
+    return r.status === 1 && r.out.includes(`Counts: ${at} ${line}`) && !/Counts: .*(helper started|Permissions for|is on: held|heard again in a moment)/.test(r.out)
+  })
+  ok(counted.length === wrong.length, 'a line saying something went wrong counts (it doesn\'t start, its files aren\'t as built, its server wasn\'t answering or stopped, its window didn\'t open, its helper out of reach, the key stopping for good), and is said as the one that does', wrong.filter((l) => !counted.includes(l)))
+  fs.writeFileSync(path.join(home, '.bridge-ai', 'logs', 'desktop.log'), desktop)
+  fs.writeFileSync(path.join(home, '.bridge-ai', 'logs', 'server.log'), `---- ${at} Bridge AI's server started\n(node:7621) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 exit listeners added to [process]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\nBridge AI on http://127.0.0.1:7420\n`)
+  ok(run().status === 0, 'Node\'s warning about 11 exit listeners at each server start (a fixed count, BR-272) doesn\'t count')
   fs.rmSync(home, { recursive: true, force: true })
+}
+
+// ---------- What failed, at the top of the run ----------
+// The run's last job names each machine that failed, its failed steps and what it found wrong (its
+// error annotations, not GitHub's line about an exit code), on the run's summary, and is red itself;
+// with every machine through, it says so and is green. GitHub's API stood in for by a gh that answers
+// from files (the run's jobs as 3.28.1's macOS and Windows runs had them, 20 Dec).
+if (IS_WIN || spawnSync('jq', ['--version']).status !== 0) skip('what failed, at the top of the run', 'needs bash and jq')
+else {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'fresh-install.yml'), 'utf8').replace(/\r\n/g, '\n')
+  const summary = stepScript(yml, 'Every machine\'s result, with what failed named')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-first-hour-gh-'))
+  fs.mkdirSync(path.join(dir, 'bin'))
+  fs.writeFileSync(path.join(dir, 'bin', 'gh'), `#!/bin/sh\ncase "$2" in *annotations) f="${dir}/ann-$(echo "$2" | sed 's|.*/check-runs/\\([0-9]*\\)/annotations|\\1|').json";; *) f="${dir}/jobs.json";; esac\nif [ "$3" = --jq ]; then jq -r "$4" "$f"; else cat "$f"; fi\n`, { mode: 0o755 })
+  const step = (name, conclusion) => ({ name, conclusion })
+  const jobs = (failing) => ({ jobs: [
+    { id: 1, name: 'Which release', conclusion: 'success', steps: [] },
+    { id: 2, name: 'macOS 15 (Apple Silicon)', conclusion: failing ? 'failure' : 'success', steps: [step('It opens and its server answers', 'success'), step('No errors in its logs', failing ? 'failure' : 'success'), step('Every window whole on the screen, and its first hour as it should be', failing ? 'failure' : 'success')] },
+    { id: 3, name: 'macOS 14 (Apple Silicon)', conclusion: failing ? 'cancelled' : 'success', steps: [] },
+    { id: 4, name: 'Windows installer (1024×768, then 800×600)', conclusion: 'success', steps: [] },
+    { id: 5, name: 'Build (win)', conclusion: 'skipped', steps: [] },
+    { id: 6, name: 'What failed', conclusion: null, steps: [] },
+  ] })
+  fs.writeFileSync(path.join(dir, 'ann-2.json'), JSON.stringify([
+    { annotation_level: 'failure', message: '10-cleaned-while-open: a dictation didn\'t come back as text (502): The speech engine stopped (1): Node.js v24.22.3' },
+    { annotation_level: 'failure', message: 'Process completed with exit code 1.' },
+    { annotation_level: 'warning', message: 'Node.js 20 is deprecated.' },
+  ]))
+  fs.writeFileSync(path.join(dir, 'ann-3.json'), JSON.stringify([{ annotation_level: 'failure', message: 'The configuration \'macos-14-arm64-us-default\' is not supported' }]))
+  const run = (failing) => {
+    fs.writeFileSync(path.join(dir, 'jobs.json'), JSON.stringify(jobs(failing)))
+    fs.writeFileSync(path.join(dir, 'summary.md'), '')
+    fs.rmSync(path.join(dir, 'tmp'), { recursive: true, force: true })
+    fs.mkdirSync(path.join(dir, 'tmp'))
+    const x = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', summary], { env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, TAG: 'v3.28.1', GITHUB_REPOSITORY: 'boldbridgeai/bridge', GITHUB_RUN_ID: '9', RUNNER_TEMP: path.join(dir, 'tmp'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md') }, encoding: 'utf8' })
+    return { status: x.status, said: fs.readFileSync(path.join(dir, 'summary.md'), 'utf8'), err: x.stderr }
+  }
+  const red = run(true)
+  ok(summary && red.status === 1 && red.said.startsWith('## Fresh install of v3.28.1: 2 of 4 machines failed') && red.said.includes('### macOS 15 (Apple Silicon): No errors in its logs; Every window whole on the screen, and its first hour as it should be\n- 10-cleaned-while-open: a dictation didn\'t come back as text (502)') && red.said.includes('### macOS 14 (Apple Silicon): cancelled\n- The configuration \'macos-14-arm64-us-default\' is not supported') && !/exit code|deprecated/.test(red.said), 'a red run says at its top which machines failed, which steps, and what each found wrong, and is red itself', red)
+  const green = run(false)
+  ok(green.status === 0 && green.said.trim() === '## Fresh install of v3.28.1: all 4 machines passed', 'with every machine through, it says so', green)
+  fs.writeFileSync(path.join(dir, 'bin', 'gh'), '#!/bin/sh\necho "HTTP 502" >&2\n', { mode: 0o755 })
+  const blind = run(false)
+  ok(blind.status === 1 && !/passed/.test(blind.said), 'and never that all passed when the run\'s jobs couldn\'t be read', blind)
+  fs.rmSync(dir, { recursive: true, force: true })
 }
 
 // ---------- The oldest macOS it runs on ----------

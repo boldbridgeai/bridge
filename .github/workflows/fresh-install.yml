@@ -272,15 +272,15 @@ jobs:
           bad=0
           # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
           # counts, not its line saying whether usage stats and crash reports are on. logs/desktop.log is
-          # what the app did and what went wrong: its lines saying its helper started, what it read of its
-          # own permissions, that the Computer Use Key is on (or, as it quits, was let go of, to be heard
-          # again), that a server still running from before was started again with what the app hands
-          # it, and what was answered about control from your devices count for nothing (since 3.28.0,
-          # each start writes the first three, and each start after a quit the fourth); any other line
-          # does. Any other log with something in it does.
+          # the app's own record of what it did, mostly lines saying how it is (since 3.28.0-rc.4, three at
+          # every start on a Mac: its helper started, what it read of its own permissions, the Computer
+          # Use Key on): a line in it counts when it says something went wrong, as its own words for that
+          # do (couldn't, didn't, wasn't, failed, refused, stopped, crashed, trying again, ...), but not the
+          # Computer Use Key let go of as the app quits and heard again in a moment. Any other log with
+          # something in it counts.
           for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
             */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
-            */desktop.log) awk '{ sub(/^[0-9T:.Z-]+ /, "") } !/^(Bridge AI.s helper started \(|Permissions for Bridge AI itself \(|Computer Use Key: .* (is on|stopped being heard \(its listener ended\): heard again in a moment)|Bridge AI.s server was running from before this start, without the pipe to its screen tools: started again with it|Control from your devices: )/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ l = tolower($0) } l ~ /error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed/ && l !~ /stopped being heard \(its listener ended[^)]*\): heard again in a moment/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
             *) bad=1;;
           esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
@@ -638,10 +638,12 @@ jobs:
         run: &linux-logs |
           ls -la ~/.bridge-ai ~/.bridge-ai/logs 2>/dev/null || true
           bad=0
-          # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
-          # something in it does.
-          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
+          # (As on a Mac, above.)
+          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
+            */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ l = tolower($0) } l ~ /error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed/ && l !~ /stopped being heard \(its listener ended[^)]*\): heard again in a moment/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            *) bad=1;;
+          esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
           exit $bad
 
@@ -822,10 +824,12 @@ jobs:
         run: |
           ls -la "$HOMEDIR/.bridge-ai" "$HOMEDIR/.bridge-ai/logs" 2>/dev/null || true
           bad=0
-          # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
-          # something in it does.
-          for f in "$HOMEDIR"/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
+          # (As on a Mac, above.)
+          for f in "$HOMEDIR"/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
+            */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ l = tolower($0) } l ~ /error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed/ && l !~ /stopped being heard \(its listener ended[^)]*\): heard again in a moment/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            *) bad=1;;
+          esac; done
           if grep -i -E 'error|fatal|exception' "$HOMEDIR/.bridge-ai/host/host.log" 2>/dev/null; then bad=1; fi
           exit $bad
 
@@ -1001,8 +1005,17 @@ jobs:
           $data = Join-Path $HOME '.bridge-ai'
           Get-ChildItem $data -Force -ErrorAction SilentlyContinue | Format-Table Mode, Length, Name
           $bad = $false
-          # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts, not its line saying whether usage stats and crash reports are on.
-          Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0 | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName; if ($_.Name -ne 'server.log' -or (Get-Content $_.FullName | Where-Object { $_ -notmatch 'crash reports are' } | Select-String -Pattern 'error|fatal|exception|crash' -Quiet)) { $bad = $true } }
+          # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts, not its line saying whether usage stats and crash reports are on. logs\desktop.log: a line saying something went wrong, as on a Mac (above). Any other log with something in it.
+          $desk = '(?i)error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed'
+          Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0 | ForEach-Object {
+            Write-Host "== $($_.FullName)"; Get-Content $_.FullName
+            $hit = switch ($_.Name) {
+              'server.log' { Get-Content $_.FullName | Where-Object { $_ -notmatch 'crash reports are' } | Select-String -Pattern 'error|fatal|exception|crash' -Quiet }
+              'desktop.log' { Get-Content $_.FullName | Where-Object { $_ -match $desk -and $_ -notmatch '(?i)stopped being heard \(its listener ended[^)]*\): heard again in a moment' } | ForEach-Object { Write-Host "Counts: $_"; $true } | Select-Object -First 1 }
+              default { $true }
+            }
+            if ($hit) { $bad = $true }
+          }
           $host_log = Join-Path $data 'host\host.log'
           if ((Test-Path $host_log) -and (Select-String -Path $host_log -Pattern 'error|fatal|exception')) { Get-Content $host_log; $bad = $true }
           if ($bad) { exit 1 }
@@ -1368,3 +1381,38 @@ jobs:
           $f = "$env:OUT\findings.txt"
           if (Test-Path $f) { Get-Content -Encoding UTF8 $f; exit 1 }
           Write-Host 'All well'
+
+  # What failed, in words, at the top of the run's page (its summary), and red itself when anything
+  # did: each machine whose job failed (or was refused, as GitHub's retired macOS machines are), the
+  # steps that failed and what it found wrong (its errors, as findings.txt says them). After a
+  # release, a red Fresh install is then said once where the run opens, not left in a job no one opens.
+  summary:
+    name: What failed
+    needs: [release, mac, mac-dmg, linux, linux-other, build-win, windows, windows-exe]
+    if: ${{ always() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Every machine's result, with what failed named
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/${GITHUB_RUN_ATTEMPT:-1}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          ran="$(jq '[.jobs[] | select(.name != "What failed" and .conclusion != "skipped" and .conclusion != null)] | length' "$RUNNER_TEMP/jobs.json")"
+          # (Never "all passed" for a run whose jobs couldn't be read.)
+          [ -n "$ran" ] || { echo "::error::This run's jobs couldn't be read from GitHub, so what failed isn't known"; exit 1; }
+          jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | [.id, .name, .conclusion, ([.steps[]? | select(.conclusion == "failure") | .name] | join("; "))] | @tsv' "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/failed.tsv"
+          n="$(wc -l < "$RUNNER_TEMP/failed.tsv" | tr -d ' ')"
+          {
+            if [ "$n" = 0 ]; then echo "## Fresh install of $TAG: all $ran machines passed"
+            else
+              echo "## Fresh install of $TAG: $n of $ran machines failed"
+              while IFS=$'\t' read -r id name how steps; do
+                echo
+                echo "### $name: ${steps:-$how}"
+                # (Not GitHub's own line that a step ended with an exit code: what it said before that.)
+                gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[] | select(.annotation_level == "failure" and (.message | test("^Process completed with exit code") | not)) | "- " + (.message | split("\n")[0])' | head -20
+              done < "$RUNNER_TEMP/failed.tsv"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$n" = 0 ]
