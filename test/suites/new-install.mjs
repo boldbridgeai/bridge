@@ -10,7 +10,8 @@
 // waits for it, and in the top bar once setup is closed, until it's in), closing setup, Home with
 // nothing to talk to, New agent, a chat with any model once a key is in, and a key the provider
 // turns down. Home as Bridge AI starts (on): a new install's first window, setup done, opens at Home
-// on a desktop and a phone, as there's nowhere to go back to.
+// on a desktop and a phone, as there's nowhere to go back to. Where setup ends: Home, or New when an
+// agent was set up in it; and New (and Home's tile) with an agent signed out: sign in first, with Sign in.
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -325,6 +326,106 @@ try {
     } finally { await ctx.close(); k.stop() }
   }
 
+  // ---------- Where setup ends: Home, whatever you came for; New only when you set up an agent in it ----------
+  // (3.28.1 opened New, "What should we work on?", for everyone: someone who came for meeting notes or
+  // dictation was put in front of a coding prompt.) With Home on, as Bridge AI starts. And New with an
+  // agent that isn't signed in: it says to sign in first, with the sign-in right there, as setup's card
+  // does, rather than a chat that starts at the agent's own sign-in (3.28.1 offered it like any other).
+  {
+    const claudeStandIn = fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8')
+    // What's in front of the window: Home, or New.
+    const front = (p) => p.evaluate(() => {
+      const seen = (sel) => [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0)
+      return { home: seen('.hm'), new: seen('section.pane.home[data-area="home"]') }
+    })
+    // Claude Code's sign-in, as a person finishing it in the browser: the stand-in browser comes back
+    // to it on localhost (stand-ins/claude.cjs), signed in.
+    const finishSignIn = async (k) => {
+      const port = await until(() => { try { return fs.readFileSync(path.join(k.home, 'claude-login-port.txt'), 'utf8').trim() || null } catch { return null } }, 20000)
+      if (port) await fetch(`http://127.0.0.1:${port}/callback?code=stand-in&state=stand-in-state`).catch(() => {})
+    }
+    const toTheEnd = async (p) => {
+      await p.click('.wiz-foot button:has-text("Continue")')
+      await p.waitForSelector('.wiz-foot .btn.primary:not([disabled])', { timeout: 15000 })
+      await p.click('.wiz-foot .btn.primary')
+    }
+    // Nothing set up (Later, no agent, no key): Start ends on Home.
+    {
+      const k = await startKit('new-install-lands-home', { config: { home: undefined } })
+      const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
+      try {
+        await later(p)
+        await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
+        await toTheEnd(p)
+        const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.home && !f.new && f }, 10000)
+        await p.waitForTimeout(1500)
+        const still = await front(p)
+        ok(!!at && still.home && !still.new, 'nothing set up: setup ends on Home, not on New\'s coding prompt', still)
+        await shot(p, `${tag}new-lands-home`)
+        ok(errors.length === 0, 'setup ending on Home: no page errors', errors)
+      } finally { await ctx.close(); k.stop() }
+    }
+    // Claude Code installed from setup, and signed in there: Start ends on New, to start work with it.
+    {
+      const k = await startKit('new-install-lands-new', { config: { home: undefined } })
+      fs.writeFileSync(path.join(k.bin, 'claude.standin.cjs'), claudeStandIn)
+      standInSignIns(k)
+      const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], before: noSignInPages })
+      try {
+        await later(p)
+        await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
+        const card = p.locator('.wiz-agents li').first()
+        await card.locator('button', { hasText: 'Install' }).click()
+        await finishSignIn(k)
+        ok(!!(await until(async () => /Ready to work/.test(await card.innerText()), 30000)), 'an agent set up in setup: Claude Code installed and signed in there', await card.innerText())
+        await toTheEnd(p)
+        const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.new && !f.home && f }, 10000)
+        ok(!!at && /What should we work on\?/.test(await p.innerText('section.pane.home .home-title').catch(() => '')), 'and setup ends on New, ready for its first message', await front(p))
+        await shot(p, `${tag}new-lands-new`)
+        ok(errors.length === 0, 'setup ending on New: no page errors', errors)
+      } finally { await ctx.close(); k.stop() }
+    }
+    // Claude Code already here, signed out, and not signed in during setup: Home, as nothing was set
+    // up there. Then New, picking it: sign in first, with Sign in, and once signed in that goes.
+    {
+      const k = await startKit('new-install-signed-out', { config: { home: undefined } })
+      k.program('claude', claudeStandIn)
+      standInSignIns(k)
+      await k.api('/agents/catalog')
+      const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], before: noSignInPages })
+      try {
+        await later(p)
+        const card = p.locator('.wiz-agents li', { hasText: 'Claude Code' })
+        ok(!!(await until(async () => /Installed\. Sign in once/.test(await card.innerText().catch(() => '')), 15000)), 'Claude Code here, signed out: setup says to sign in once', await card.innerText().catch(() => ''))
+        await toTheEnd(p)
+        const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.home && !f.new && f }, 10000)
+        ok(!!at, 'an agent that was here already, and not signed in during setup: setup ends on Home', await front(p))
+        // Home's Start an Agent tile: the same, in one line that fits it.
+        const tileBtn = p.locator('.home.in-tile .home-signin button')
+        const fits = await until(async () => {
+          const bb = await tileBtn.boundingBox().catch(() => null)
+          const box = await p.locator('[data-tile]', { has: p.locator('.home.in-tile') }).boundingBox().catch(() => null)
+          return bb && box && /Sign in to Claude Code first/.test(await tileBtn.innerText()) && bb.y + bb.height <= box.y + box.height && bb
+        }, 10000)
+        ok(!!fits, 'Home\'s Start an Agent tile says to sign in first too, in one line that fits it', await p.locator('.home.in-tile').innerText().catch(() => ''))
+        await shot(p, `${tag}new-lands-home-signed-out`)
+        await p.locator('[data-tour="new-agent"]:visible').first().click()
+        const line = p.locator('section.pane.home .home-signin')
+        const said = await until(async () => { const x = await line.innerText().catch(() => ''); return /Sign in first: Claude Code isn't signed in on this computer yet\./.test(x) && x }, 10000)
+        ok(!!said && await line.locator('button', { hasText: /^\s*Sign in\s*$/ }).count() === 1, 'New with Claude Code signed out: sign in first, with Sign in, before a chat starts', said || (await p.innerText('section.pane.home').catch(() => '')))
+        await p.click('section.pane.home .home-chip-wrap:first-child .home-chip')
+        const pick = p.locator('.home-pop button', { hasText: 'Claude Code' })
+        ok(/Sign in first/.test(await pick.innerText().catch(() => '')), 'its picker says so too', await pick.innerText().catch(() => ''))
+        await p.keyboard.press('Escape')
+        await shot(p, `${tag}new-signed-out`)
+        await line.locator('button', { hasText: 'Sign in' }).click()
+        await finishSignIn(k)
+        ok(!!(await until(async () => (await line.count()) === 0 && !/Sign in first/.test(await p.innerText('section.pane.home')), 30000)), 'signed in from there: the line goes by itself', await line.innerText().catch(() => ''))
+        ok(errors.length === 0, 'New with an agent signed out: no page errors', errors)
+      } finally { await ctx.close(); k.stop() }
+    }
+  }
+
   // ---------- Setup closed with its X: the guesses are kept, Home, nothing in the way ----------
   {
     let saved = null
@@ -343,7 +444,7 @@ try {
     await p.waitForSelector('.wiz-x')
     await p.click('.wiz-x')
     ok(!!(await until(() => saved, 8000)) && 'name' in saved && 'location' in saved, 'closing setup, even before its first look is back, saves the guessed defaults', saved)
-    ok(!!(await until(async () => !(await p.$('.wiz')) && (await p.$('.home-title')), 8000)), 'the setup goes, and Home is there')
+    ok(!!(await until(async () => !(await p.$('.wiz')) && /Home/.test(await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText().catch(() => '')) && await p.locator('.hm').first().isVisible().catch(() => false), 8000)), 'the setup goes, and Home is there')
     ok(!(await p.$('.tour-card')) && !(await kit.api('/fleet')).agents.some((a) => a.chief), 'no tour, no chief started')
     await shot(p, `${tag}new-phone-3-closed`)
     await ctx.close()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { api, settingsChanged, refetch, viaRelay } from '../api.js'
@@ -26,7 +26,8 @@ import { desktopApp } from '../permissions.js'
 // Continue (each is asked the first time a feature needs it anyway). The step you're on is kept a
 // while, so a restart macOS asks for comes back to it. Nothing has to be
 // done to go on, and it can be closed at any step: name, weather and your phone keep their guessed
-// defaults and live in Settings. It ends on Home, in your first project.
+// defaults and live in Settings. It ends on Home, whatever you came for (meeting notes, dictation, a
+// chat), or on New when you set up an agent here, ready to start work with it (onDone's agent).
 const STARTERS = [
   ['claude', tx('With a Claude Pro, Max or Team plan.')],
   ['codex', tx('With a ChatGPT Plus, Pro or Business plan.')],
@@ -162,6 +163,11 @@ export default function Onboarding({ onDone }) {
   }, [])
 
   const usable = d?.usable || []
+  // The agents ready to work when setup first looked: one ready by the end that wasn't then was set
+  // up here (installed, signed in, or both), and setup ends on New, to start work with it.
+  const readyIn = (x) => (x?.usable || []).filter((a) => a.signedIn !== false).map((a) => a.kind)
+  const readyAtFirst = useRef(null)
+  useEffect(() => { if (d && !readyAtFirst.current) readyAtFirst.current = new Set(readyIn(d)) }, [d])
   // The chief of staff's agent: the one you picked, else the suggested one, else one that can chat.
   const chiefFor = (x) => {
     if (chief !== undefined) return chief
@@ -196,7 +202,8 @@ export default function Onboarding({ onDone }) {
       // done. Otherwise it carries on in the background, and the top bar says how far it is.
       try { localStorage.removeItem(STEP_KEY) } catch { /* none */ }
       const waiting = ['password', 'terminal'].includes(setup.plan?.needsYou)
-      onDone(waiting ? setup.plan.openId : undefined)
+      const agent = !!readyAtFirst.current && readyIn(d).some((k) => !readyAtFirst.current.has(k))
+      onDone(waiting ? setup.plan.openId : undefined, { agent })
     } catch (e) { setErr(e.message); setBusy(false) }
   }
 

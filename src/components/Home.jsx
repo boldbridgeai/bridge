@@ -4,7 +4,7 @@ import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
-import { openSettings } from './SignIn.jsx'
+import SignInButton, { openSettings } from './SignIn.jsx'
 import { EffortChip, launchEffort } from './Recommended.jsx'
 import { modelLabel, modelOption } from './ModelChip.jsx'
 import ModelFlyout, { groupChatModels, groupCliModels, AutoItem } from './ModelFlyout.jsx'
@@ -133,6 +133,12 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const pickFolder = window.bridgeApp?.pickFolder
 
   useEffect(() => { api('/agent-kinds').then(setKinds).catch(() => setKinds([])) }, [])
+  // Which agents are signed out (/subscriptions): picked, one says to sign in first, with the sign-in
+  // right there, as setup's card does, rather than a chat that starts at the agent's own sign-in.
+  const [subs, setSubs] = useState(null)
+  const recheck = (fresh = true) => api(`/subscriptions${fresh ? '?refresh=1' : ''}`).then(setSubs).catch(() => {})
+  useEffect(() => { recheck(false) }, [])
+  const signedOut = (k) => !!subs?.some((x) => x.kind === k && x.signedIn === false)
   const project = noProject ? null : projects.find((p) => p.path === pref.project) || projects[0] || null
   const choices = [...(kinds || []), ANY]
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
@@ -246,7 +252,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               <Pop open={open === 'agent'} onClose={() => setOpen(null)} portal={tile}>
                 {(kinds || []).map((k) => (
                   <button type="button" key={k.kind} role="menuitemradio" aria-checked={kind === k.kind} className={kind === k.kind ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, kind: k.kind })); setOpen(null) }}>
-                    <AgentMark kind={k.kind} label={k.label} size={16} /><span className="home-pop-main"><b>{k.label}</b></span>
+                    <AgentMark kind={k.kind} label={k.label} size={16} /><span className="home-pop-main"><b>{k.label}</b>{signedOut(k.kind) && <small>{t('Sign in first')}</small>}</span>
                   </button>
                 ))}
                 {kinds && !kinds.length && <p className="muted small home-pop-note">{t('No agents installed yet.')} {tn('{install}, or use any model below.', { install: <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{t('Install one')}</button> })}</p>}
@@ -350,6 +356,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           <span className="home-grow" />
           <button type="button" className="link-btn home-more" onClick={() => onMore?.(project ? { mode: 'project', cwd: project.short, kind: kind === 'chat' ? undefined : kind } : { mode: 'chat' })}>{t('More options')}</button>
         </div>
+        {/* (In Home's tile, one line: the sign-in, saying it.) */}
+        {kind !== 'chat' && signedOut(kind) && (
+          <div className="small muted home-signin" role="note">
+            {!tile && <span>{t('Sign in first: {agent} isn\'t signed in on this computer yet.', { agent: agent.label })}</span>}
+            <SignInButton kind={kind} onCheck={recheck} terminalLink={false} className={tile ? 'link-btn small' : 'btn small'} label={tile ? t('Sign in to {agent} first', { agent: agent.label }) : undefined} />
+          </div>
+        )}
         {/* Its own branch in a repository with Conductor scripts nobody has OK'd: nothing of them runs until they are. */}
         {project && repo?.conductor?.scripts && own && !repo.conductor.ok && (
           <p className="small muted home-cd">{tn("{project} has Conductor scripts, which run in a new worktree once you've OK'd them. {review}", { project: name, review: <button type="button" className="link-btn" onClick={() => setCdOpen(true)}>{t('Review…')}</button> })}</p>
