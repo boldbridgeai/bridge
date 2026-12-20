@@ -194,7 +194,9 @@ function AgendaCard() {
             <div className="ag-tomorrow">
               <button onClick={() => setShowTomorrow(!showTomorrow)} aria-expanded={showTomorrow}>
                 <Icon name="chevron" size={10} className={showTomorrow ? 'rot90' : ''} />
-                {timedTomorrow[0] ? t('Tomorrow · {n} meetings, first at {time}', { n: timedTomorrow.length, time: fmt(timedTomorrow[0].start) }) : t('Tomorrow · {n} meetings', { n: timedTomorrow.length })}
+                {timedTomorrow.length === 1 ? t('Tomorrow · 1 meeting, at {time}', { time: fmt(timedTomorrow[0].start) })
+                  : timedTomorrow[0] ? t('Tomorrow · {n} meetings, first at {time}', { n: timedTomorrow.length, time: fmt(timedTomorrow[0].start) })
+                    : data.tomorrow.length === 1 ? t('Tomorrow · 1 all-day event') : t('Tomorrow · {n} all-day events', { n: data.tomorrow.length })}
               </button>
               {showTomorrow && <ul className="ev-list">{data.tomorrow.map((e) => <EventRow key={e.id} e={e} now={now} />)}</ul>}
             </div>
