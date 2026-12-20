@@ -315,6 +315,7 @@ function connect() {
   const relayToken = conf.hosted ? acct?.relayTokenNow() : null
   if (conf.hosted && !relayToken) {
     const st = acct?.relayState() || {}
+    lastCause = null // (said in place, with what to do: not a failure to report)
     lastError = !st.signedIn ? `Bridge AI's relay needs this computer signed in to your Bold Bridge account (${placeEn('account', { accounts: true })}).` : st.status === 'suspended' ? 'Your Bold Bridge account is suspended, so Bridge AI\'s relay doesn\'t carry this computer for now.' : st.relay !== 'approved' ? `Your Bold Bridge account doesn't have Bridge AI's relay any more. Use your own Cloudflare or Tailscale, in ${placeEn('phone')}.` : 'Getting a pass for Bridge AI\'s relay from your Bold Bridge account…'
     limit = { why: !st.signedIn ? 'token' : st.status === 'suspended' ? 'suspended' : st.relay !== 'approved' ? 'relay' : 'token', text: lastError, until: Date.now() + 5 * 60000 }
     if (st.signedIn && st.relay === 'approved') acct?.relayToken().then((t) => { if (t) connect() }).catch(() => {})
@@ -335,6 +336,7 @@ function connect() {
     opened = true
     relayDown = false
     lastError = null
+    lastCause = null
     limit = null
     backoff = FIRST_TRY
     clearInterval(pinger)
