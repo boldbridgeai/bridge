@@ -101,7 +101,11 @@ For the project's owner, or a fork's: what `npm run release` puts out, and who i
   runs every test again while it's built, and is published only once they pass. Windows, and
   Linux's tests in no browser, run after each release to everyone (at its tag) and in the run each
   week, where a failure is said but doesn't stop anything: the computers Bridge AI runs on are Macs,
-  so macOS comes first and nightlies are built for macOS only. A test that fails now and then for a reason not yet fixed goes in
+  so macOS comes first and nightlies are built for macOS only. With the repository's `MAC_RUNNER`
+  variable set to `self`, the macOS tests of this repository's own pull requests and nightlies run
+  on the owner's own Macs (self-hosted runners labelled `bridge-mac`, in a test account of their
+  own) rather than waiting for one of GitHub's; a fork's pull request and every-test runs stay on
+  GitHub's. Deleting the variable sends them all back. A test that fails now and then for a reason not yet fixed goes in
   `test/quarantine.json` with the board item fixing it: its failure is said, as a warning on
   GitHub, and stops nothing, so a flaky test never holds a nightly or a release. A fix that can't
   wait is a patch release at any time.
