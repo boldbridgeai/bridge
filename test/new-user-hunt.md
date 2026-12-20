@@ -11,8 +11,8 @@ app can find it, understand it and finish with it, using only what the website a
 
 - They just found [boldbridge.ai](https://boldbridge.ai). They know only what its first pages say
   (the home page, then the page for the job they came for: meeting notes, dictation, agents on your
-  phone, Tools) and what the app itself says. Read those pages first (bridge-utils `site/src`):
-  nothing else.
+  phone, Tools) and what the app itself says. Read those pages first, on the site or in
+  bridge-utils' `site/src`, and nothing else.
 - They aren't technical. They don't read the README, logs or code, and don't know words like
   Node.js, API key, CLI, model provider or effort unless the app explains them.
 - They have a Mac. Maybe Claude Code on a Pro or Max plan, maybe nothing at all.

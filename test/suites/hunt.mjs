@@ -8,10 +8,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { checks, until, browser, ROOT, rawFetch } from '../lib/harness.mjs'
+import { checks, until, browser, ROOT, rawFetch, IS_WIN } from '../lib/harness.mjs'
 import { openAsNewUser } from '../../scripts/hunt.mjs'
 
-const { ok, done } = checks('hunt')
+const { ok, skip, done } = checks('hunt')
+// The hunt is a Mac's (its stand-ins are shell scripts).
+if (IS_WIN) { skip('the new-user hunt\'s setup', 'it runs on a Mac, as the persona has one'); process.exit(done().fail ? 1 : 0) }
 // (A kit file of its own, as this suite can run in both browsers at once.)
 const KIT_FILE = path.join(ROOT, 'test', '.out', 'hunt', `kit-${process.env.BRIDGE_TEST_BROWSER || 'chromium'}.json`)
 const env = { ...process.env, BRIDGE_HUNT_KIT: KIT_FILE }
