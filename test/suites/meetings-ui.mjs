@@ -18,7 +18,8 @@
 // beta feature): the meeting's Board filling in, kept and discarded there and on the board itself,
 // the floating card's line, the summary's link, its action items onto the task list and Settings.
 // Answers in AI Assist (off until turned on): each answer's card in Suggestions and on the floating card,
-// and what Settings › Meetings & Voice says goes where.
+// and what Settings › Meetings & Voice says goes where. A meeting with no model at all: no questions
+// or AI Assist that can't work, one line saying what they need, Transcribed (not Notes later) in its header.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -1287,6 +1288,54 @@ process.exit(1)`)
 
   ok(withoutCutOff(cb.errors).length === 0, 'resume, combine and merge: no page errors', cb.errors)
   await cb.ctx.close()
+  }
+
+  // ---------- A meeting with no model at all: no agent signed in, no key, none on this computer ----------
+  // Someone who came only for meeting notes. What needs a model isn't offered (3.28.1 offered Draft a
+  // follow-up email, What did I agree to do?, What's still open?, Ask about this meeting and all of
+  // AI Assist's list, none of which could work): one line says what they need and the way to get it,
+  // and the header doesn't say "Notes later" for notes nothing will write. AI File Map works on this
+  // computer alone, so it stays. A key added, and they're offered again.
+  {
+    const k = await startKit('meetings-ui-no-model')
+    let nm = null
+    try {
+      await k.api('/setup', { name: 'Tester' })
+      const M = await k.api('/meetings', { title: 'Onboarding notes', call: false })
+      await k.api(`/meetings/${M.id}/stop`, {})
+      await until(async () => (await k.api(`/meetings/${M.id}`)).status === 'done', 10000)
+      fs.appendFileSync(path.join(k.data, 'meetings', M.id, 'transcript.jsonl'), [['you', 1, 'Remind me to send Priya the onboarding notes on Friday.'], ['you', 4, 'And book the room for next week.']].map(([src, t0, text]) => JSON.stringify({ src, t0, t1: t0 + 3, text, engine: 'test' })).join('\n') + '\n')
+      await k.api(`/meetings/${M.id}/summary`, {})
+      const tried = await until(async () => { const x = await k.api(`/meetings/${M.id}`); return x.summaryError && !x.summarizing && x }, 10000)
+      ok(!!tried, 'no model: the summary isn\'t written', tried && tried.summaryError)
+      nm = await page(b, `${k.url}/?agent=view:meeting:${M.id}`, { store: { 'cc-rail-meetings': true } })
+      const v = nm.p.locator('.mt-view')
+      const line = v.locator('.mt-ask-none')
+      const said = await until(async () => { const x = await line.innerText().catch(() => ''); return /Questions about this meeting, and its follow-up email, need a model\. Install an agent to use the plan you already pay for \(Claude Code with Claude, Codex with ChatGPT\), or add an API key\./.test(x) && x }, 15000)
+      ok(!!said && await v.locator('.mt-askbox, .mt-suggest').count() === 0, 'a finished meeting with no model: no question box or suggestions, one line saying what they need and the way to get it', said || (await v.innerText().catch(() => '')).slice(-600))
+      const state = (await v.locator('.mt-state').innerText().catch(() => '')).trim()
+      ok(state === 'Transcribed', 'its header says Transcribed, not Notes later', state)
+      ok(await v.locator('[data-fm-meeting-setup]').isVisible().catch(() => false), 'AI File Map, which works on this computer alone, is still offered')
+      await line.locator('button', { hasText: 'Install an agent' }).click()
+      ok(!!(await nm.p.waitForSelector('.modal.settings', { timeout: 5000 }).catch(() => null)), 'Install an agent opens Settings')
+      await nm.p.keyboard.press('Escape')
+      await nm.p.waitForSelector('.modal.settings', { state: 'detached', timeout: 5000 }).catch(() => {})
+      await v.locator('.pane-head button[aria-label="AI Assist"]').click()
+      const menu = (await nm.p.locator('.ai-menu').innerText().catch(() => '')).replace(/\s+/g, ' ')
+      ok(/AI Assist needs a model to write with\./.test(menu) && /Install an agent/.test(menu) && /Add an API key/.test(menu) && !/Write the summary|Draft the follow-up email|Ask about this meeting|Clean up the transcript|Smart Summary|Make a deck/.test(menu), 'its AI Assist says it needs a model, with the way to get one, and offers nothing that can\'t work', menu)
+      await shot(nm.p, `${tag}meeting-no-model`)
+      await nm.p.keyboard.press('Escape')
+      await nm.p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
+      const all = nm.p.locator('.mt-askall')
+      ok(!!(await until(async () => /Questions about your meetings need a model\./.test(await all.innerText().catch(() => '')) && await all.locator('.mt-askbox').count() === 0, 10000)), 'the Meetings page: no question box about your meetings either, the same line', await all.innerText().catch(() => ''))
+      // A key (to the stand-in provider): back as you come back to the window.
+      await k.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
+      await nm.p.evaluate(() => window.dispatchEvent(new Event('focus')))
+      ok(!!(await until(async () => await all.locator('.mt-askbox').isVisible().catch(() => false) && await nm.p.locator('.mt-ask-none').count() === 0, 10000)), 'a key added: asking about your meetings is offered again')
+      await nm.p.locator('.rail-meetings .rm-row', { hasText: 'Onboarding notes' }).first().click()
+      ok(!!(await until(async () => await v.locator('.mt-askbox').isVisible().catch(() => false) && await v.locator('.mt-suggest .chip', { hasText: 'Draft a follow-up email' }).count() === 1, 10000)), 'and on the meeting, its question box and suggestions')
+      ok(withoutCutOff(nm.errors).length === 0, 'no model: no page errors', nm.errors)
+    } finally { await nm?.ctx.close(); k.stop() }
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
