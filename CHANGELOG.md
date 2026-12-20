@@ -2,6 +2,25 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.28.2
+
+The Windows installer ends cleanly, errors say what happened in plain words with Report this beside them, a new person lands where they expect after setup, and agents stay reachable after a restart wherever the data folder is.
+
+### Changes
+
+- **The Windows installer ends cleanly**: about 1 install in 25 used to crash just as the installer closed ("Bridge-AI-win-x64.exe has stopped working"), after Bridge AI had opened, and left a 575 MB copy of the app in the temporary folder. The installer now waits for its "Installing, please wait" banner to finish before it closes, and removes its unpacked copy first.
+- **Errors in plain words, with Report this**: an error in dictation, meetings, agents, models, updates, the phone link, Computer Use, permissions, the calendar or setting up says what happened and what to do, never a raw system line such as "LSOpenURLsWithRole() failed" or "HTTP 502". Where something can be looked into, **Report this** shows exactly what it would send to Bold Bridge (what failed, the version, the system and chip, and error codes from the last 10 minutes; never what you said, typed or opened) and sends it only when you click Send.
+- **Usage stats count failures by cause**: with usage stats on, they now say which kind of failure happened (for example, the speech engine couldn't start), never its words or anything of yours. Settings › About & Updates turns them off.
+- **After setup**: setup ends on Home, and on a new chat only when you set up an agent in it. Setup says you can carry on with neither a plan nor a key, since dictation and meeting notes work without one, and checks agents again once Node.js is installed.
+- **Without a model**: a meeting with no model to ask says once what its questions and follow-up email need (install an agent for the plan you already pay for, or add an API key) instead of offering them, and its header says Transcribed. A summary that can't be written says why. New offers **Install an agent** before an API key.
+- **Sign in first**: with Claude Code installed but not signed in, New and Home say so with a Sign in button before a chat starts.
+- **⌥Space on the Dictations page** keeps what you say right there, at the top of the list.
+- **Agents after a restart**: agents keep running and stay reachable after Bridge AI restarts, also when the data folder is at a long path (for example on a cloud drive) and the terminal's connection in the temporary folder was removed. Bridge AI now checks that it's talking to its own terminal host before telling it anything.
+- **Computer Use**: with the disk full, it says so instead of refusing every later task with "An agent is using this screen now"; a model it can't reach is said in words.
+- **Check for Updates** says when GitHub can't be reached (no internet, or a network that wants you to sign in first).
+- **Meetings**: Stop says "Stopping…" while a recording ends, the Schedule says "1 meeting", and a meeting's call sound on macOS 14.0 and 14.1 says why it can't be recorded there instead of stopping without a word.
+- **Calendar**: when macOS Calendar can't be read, it says so in words, without your calendars' names.
+
 ## 3.28.1
 
 Dictation keeps working however long Bridge AI has been open, Capture on a Teams call takes the meeting's own window, and Awake now sits at its own size.

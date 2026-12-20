@@ -15,7 +15,7 @@ import ShareMeeting from './share.jsx'
 import ExportDialog from './exportall.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
-import { AskPanel, md } from './ask.jsx'
+import { AskPanel, NeedsModel, useAgentsHere, agentsWay, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
 import { FilesPane, linkFiles } from './context.jsx'
@@ -332,6 +332,7 @@ const ASK_FILE = [tx('Sum it up in a few lines'), tx('What are the main points?'
 export function MeetingsHome({ onOpen }) {
   const m = useMeetings()
   const { data, error } = usePoll('/meetings', 5000)
+  const models = useChatModels() // none: asking about your meetings isn't offered (NeedsModel)
   const [q, setQ] = useState('')
   const [err, setErr] = useState(null)
   const next = useNextEvent()
@@ -485,10 +486,10 @@ export function MeetingsHome({ onOpen }) {
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
         </NextStep>
       )}
-      {n > 0 && (
+      {n > 0 && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
         <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall"
           placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
-      )}
+      ))}
       {(folders.length > 0 || archivedN > 0) && (
         <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
           <button type="button" role="tab" aria-selected={!place} className={!place ? 'on' : ''} onClick={() => setPlace('')}>{t('All')}</button>
@@ -858,6 +859,10 @@ export function MeetingPage({ id, onBack }) {
   useCropping(id, data, refresh)
   const { data: list } = usePoll('/meetings', 60_000)
   const models = useChatModels()
+  // No model at all (no agent signed in, no key, none on this computer): what needs one isn't offered,
+  // and one line says what it takes.
+  const noModel = models?.length === 0
+  const agentsHere = useAgentsHere(noModel)
   // The phone layout (App.jsx): the header keeps to the name and the views, and when it was, who
   // was there and where it's saved go at the top of the page, scrolling with it. One column, even
   // on a phone on its side, which has the width for two but not the height.
@@ -1338,7 +1343,7 @@ export function MeetingPage({ id, onBack }) {
   ])
   const state = data.status === 'recording' ? ['rec', t('Recording')] : data.status === 'paused' ? ['paused', t('Paused')]
     : again ? ['working', data.progress != null ? t('Transcribing {n}%', { n: data.progress }) : t('Transcribing')] : data.status === 'transcribing' || data.waiting ? ['working', t('Finishing')] : data.cleaning ? ['working', t('Cleaning up')] : data.summarizing ? ['working', t('Writing notes')]
-      : data.summaryError ? ['blocked', t('Notes later')] : ['done', t('Done')]
+      : data.summaryError ? (noModel ? ['done', t('Transcribed')] : ['blocked', t('Notes later')]) : ['done', t('Done')]
   const who = data.event?.attendees || []
   const savedDir = data.saved ? tilde(data.saved.replace(/\/[^/]+$/, '')) : null
   const held = !data.saveError && data.savedHeld?.length > 0
@@ -1347,7 +1352,13 @@ export function MeetingPage({ id, onBack }) {
   const asking = () => { const box = pageRef.current?.querySelector('.mt-askbox input'); box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); box?.focus({ preventScroll: true }) }
   const suggesting = () => act('assist', async () => { const on = !data.assist; await setAssist(id, on); if (on) setView('assist') })
   const boarding = () => act('board', async () => { const on = !lb?.on; await setBoard(id, on); if (on) setView('board') })
-  const assists = () => [
+  // With no model, what it would take instead (the board kept from before still opens).
+  const assists = () => (noModel ? [
+    !recording && lb?.id && { label: t('Open the board'), hint: t('The whiteboard AI Assist kept of this meeting'), run: () => openBoard(lb.id) },
+    { note: t('AI Assist needs a model to write with.') },
+    { label: agentsWay(agentsHere), hint: t('To use the plan you already pay for (Claude Code with Claude, Codex with ChatGPT)'), run: () => openSettings('agents') },
+    { label: t('Add an API key'), hint: where('providers'), run: () => openSettings('providers') },
+  ] : [
     recording && { label: t('Suggest what to ask'), hint: t('While it records: what to ask, raise or check next, from what\'s said, the invite and the files'), on: !!data.assist, run: suggesting },
     recording && lb && { label: t('Keep a live board'), hint: t('While it records: what\'s decided, a timeline, who does what and open questions, on a whiteboard of its own'), on: !!lb.on, run: boarding },
     !recording && lb?.id && { label: t('Open the board'), hint: t('The whiteboard AI Assist kept of this meeting'), run: () => openBoard(lb.id) },
@@ -1363,7 +1374,7 @@ export function MeetingPage({ id, onBack }) {
       : { label: t('Ask about this meeting'), hint: t("What was decided, who's doing what, a follow-up email"), run: asking }),
     // Into Studio, where there's one (not the demo or the phone apps' Cloud agents).
     studioHere && done && (data.summary || lines.length > 0) && { label: t('Make a deck'), hint: t('Written by the model that writes your notes, opened in Studio'), disabled: busy === 'deck', run: makeDeck },
-  ]
+  ])
 
   // Its tags (tags.jsx): at the top of the page, or with the rest at the top of a phone's, a row of
   // their own under who was there.
@@ -1693,7 +1704,9 @@ export function MeetingPage({ id, onBack }) {
           {transcriptPane}
         </div>
         {!combined && !recording && <FileMapRelated meetingId={id} links={data.links} onLinked={refresh} onMsg={setMsg} />}
-        {(lines.length > 0 || data.summary || combined) && <AskPanel key={id} path={`/meetings/${encodeURIComponent(id)}/ask`} placeholder={combined ? t('Ask about these meetings') : fromFile ? t('Ask about this recording') : t('Ask about this meeting')} suggestions={done ? (fromFile ? ASK_FILE : ASK_ONE) : []} />}
+        {(lines.length > 0 || data.summary || combined) && (noModel
+          ? <NeedsModel what={combined ? t('Questions about these meetings need a model.') : fromFile ? t('Questions about this recording need a model.') : t('Questions about this meeting, and its follow-up email, need a model.')} />
+          : <AskPanel key={id} path={`/meetings/${encodeURIComponent(id)}/ask`} placeholder={combined ? t('Ask about these meetings') : fromFile ? t('Ask about this recording') : t('Ask about this meeting')} suggestions={done ? (fromFile ? ASK_FILE : ASK_ONE) : []} />)}
         {fix && <FixWord id={id} from={fix.from} onClose={() => setFix(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {history && <HistoryDialog id={id} onClose={() => setHistory(false)} onRestored={(what) => { known.current = null; setNotes(null); refresh(); setView(what === 'summary' ? 'summary' : 'mine'); if (what === 'notes') setEditMine(true); setMsg({ text: what === 'summary' ? t('The summary is back as it was. What was there is in History.') : t('Your notes are back as they were. What was there is in History.') }) }} />}
         {dialog === 'again' && <TranscribeAgain ids={[id]} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}

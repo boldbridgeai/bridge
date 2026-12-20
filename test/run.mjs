@@ -314,7 +314,11 @@ const SUITES = [
   // overnight, the network down and behind a proxy, the disk full, a model's files damaged, the cleaner
   // of temporary files, the clock moved), with dictation, a meeting, an agent, Computer Use and the
   // update check used after each. A nightly's and a beta's tests have it whatever changed (test.yml).
-  { name: 'week-of-use', build: null, minutes: 6, covers: [/^server\/(lockdown|paths|asr|asr-worker|stderr|speech|voice|meetings|meetsound|diskroom|updates|remote|screenpilot|modellist|appkeys|windowkey)\.js$/, /^server\/runtime\/(builtin|hostlink|ptyhost|spawn)\.js$/, /^desktop\/(serverflags|rootlist|stage)\.js$/, /^test\/stand-ins\/(clock|clock-files|disk|electron-node|no-github)\.mjs$/, /^test\/stand-ins\/(sherpa|claude|calltap|installer)\.cjs$/] },
+  { name: 'week-of-use', build: null, minutes: 6, covers: [/^server\/(lockdown|paths|asr|asr-worker|stderr|speech|voice|meetings|meetsound|diskroom|updates|remote|screenpilot|modellist|appkeys|windowkey)\.js$/, /^server\/runtime\/(builtin|hostlink|ptyhost|hostid|spawn)\.js$/, /^desktop\/(serverflags|rootlist|stage)\.js$/, /^test\/stand-ins\/(clock|clock-files|disk|electron-node|no-github)\.mjs$/, /^test\/stand-ins\/(sherpa|claude|calltap|installer)\.cjs$/] },
+  // The terminal host's socket in the temporary folder (a data folder at a long path): kept, listened on
+  // again when a cleaner takes it, the same host reached by the next server; host.json's pid checked by
+  // its start time, a host that can't be reached stopped with its agents, never a link followed.
+  { name: 'host-socket', build: null, covers: [/^server\/runtime\/(hostlink|ptyhost|hostid)\.js$/] },
   // Bridge AI's tools (server/tools/, src/tools.js): each one's function on real files, every way in,
   // the launcher (⌘K and the Tools page), and the failures that say why. tools-mac: the Mac's own
   // helper (native/bridgetools), built and run on real files.

@@ -82,6 +82,14 @@ jobs:
           BEFORE: ${{ github.event.before }}
           OPTIONAL: ${{ inputs.optional }}
           OTHERS: ${{ inputs.others }}
+          # The owner's own Macs (self-hosted runners labelled bridge-mac, in a test account of their
+          # own) take the macOS tests when the repo's MAC_RUNNER variable is "self": only for this
+          # repo's own branches and tags (never a fork's pull request) and only for some of the tests
+          # (every test goes to GitHub's machines, which run more at once). GitHub's macOS machines
+          # are five at a time, and a pull request's two minutes of macOS tests waited 36 for one
+          # (19 Dec). Unset, or the runners off: GitHub's.
+          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           if [ -n "$ASKED" ]; then base="$ASKED"
           elif [[ "$GITHUB_REF" == refs/tags/* ]]; then base=
@@ -119,9 +127,10 @@ jobs:
             const shares = (k, most, per = 25) => (k ? Array.from({ length: Math.min(most, Math.max(1, Math.ceil(k / per))) }, (_, i) => i + 1) : [])
             const of = (i, all) => (all.length > 1 ? ` ${i} of ${all.length}` : "")
             const m = []
-            if (none) m.push({ os: "macos-15", name: "macOS", browser: "chromium", share: "--no-browser", optional: false })
+            const mac = process.env.MAC_RUNNER === "self" && process.env.OWN === "true" && !process.env.ALL ? ["self-hosted", "bridge-mac"] : "macos-15"
+            if (none) m.push({ os: mac, name: "macOS", browser: "chromium", share: "--no-browser", optional: false })
             const wk = shares(b, 4, 40)
-            for (const i of wk) m.push({ os: "macos-15", name: `macOS WebKit${of(i, wk)}`, browser: "webkit", share: `--browser-only${wk.length > 1 ? ` --shard ${i}/${wk.length}` : ""}`, optional: false })
+            for (const i of wk) m.push({ os: mac, name: `macOS WebKit${of(i, wk)}`, browser: "webkit", share: `--browser-only${wk.length > 1 ? ` --shard ${i}/${wk.length}` : ""}`, optional: false })
             const lx = shares(b, 4)
             for (const i of lx) m.push({ os: "ubuntu-22.04", name: `Linux${of(i, lx)}`, browser: "chromium", share: `--browser-only${lx.length > 1 ? ` --shard ${i}/${lx.length}` : ""}`, optional: false })
             if (process.env.OTHERS === "true") m.length = 0

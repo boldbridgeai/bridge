@@ -3,8 +3,9 @@ import { markdownHtml } from '../../markdown.js'
 import Icon from '../Icon.jsx'
 import { copyText } from '../../copy.js'
 import { api } from '../../api.js'
+import { openSettings } from '../SignIn.jsx'
 import { day } from './bulk.jsx'
-import { t } from '../../i18n/index.js'
+import { t, tn } from '../../i18n/index.js'
 
 // Asking about meetings: one meeting (its page), or several (the Meetings page: the picked ones, or
 // the ones the question is likely about). The answer cites the meetings it came from as [1], [2]:
@@ -60,6 +61,30 @@ function Answer({ a, onOpen }) {
         </>
       )}
     </div>
+  )
+}
+
+// The agents installed here (null until that's known): with one, the way to a model is signing in
+// to it; with none, installing one.
+export function useAgentsHere(on = true) {
+  const [kinds, setKinds] = useState(null)
+  useEffect(() => { if (on) api('/agent-kinds').then(setKinds, () => setKinds([])) }, [on])
+  return kinds
+}
+export const agentsWay = (kinds) => (kinds?.length ? t('Sign in to an agent') : t('Install an agent'))
+
+// In place of the questions (and their box) when there's no model to answer them: what they need,
+// and the way to get one, as New says it (Home.jsx): an agent first, for the plan you may already pay
+// for (signed in, when one's installed), or an API key.
+export function NeedsModel({ what, className = '' }) {
+  const kinds = useAgentsHere()
+  const agents = <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{agentsWay(kinds)}</button>
+  const add = <button type="button" className="link-btn" onClick={() => openSettings('providers')}>{t('add an API key')}</button>
+  return (
+    <p className={`mt-ask mt-ask-none muted small ${className}`} role="note">
+      <Icon name="wand" size={13} className="mt-ask-wand" />
+      <span>{what} {tn('{agents} to use the plan you already pay for (Claude Code with Claude, Codex with ChatGPT), or {add}.', { agents, add })}</span>
+    </p>
   )
 }
 
