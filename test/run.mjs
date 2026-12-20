@@ -147,8 +147,9 @@ const SUITES = [
   { name: 'test-scope', build: null, covers: [/^\.github\/workflows\/(test|release|nightly)\.yml$/, /^scripts\/nightly\.js$/, /^test\/run\.mjs$/] },
   // Releases started and moved on from GitHub itself (the admin view's buttons only start these).
   // Fresh install's first hour (scripts/firsthour.mjs) against this checkout's server, as the
-  // workflow runs it against the app installed on a clean machine.
-  { name: 'first-hour', build: null, minutes: 2, covers: [/^scripts\/firsthour\.mjs$/, /^\.github\/workflows\/fresh-install\.yml$/, /^server\/(index|voice|speech|asr|asr-worker|agents|letgo)\.js$/, /^test\/stand-ins\/(claude|sherpa|open)\.cjs$/] },
+  // workflow runs it against the app installed on a clean machine; the Mac helpers built for the
+  // oldest macOS the app runs on.
+  { name: 'first-hour', build: null, minutes: 3, covers: [/^scripts\/(firsthour|calltap)\.m?js$/, /^native\/calltap\.swift$/, /^desktop\/package\.json$/, /^\.github\/workflows\/fresh-install\.yml$/, /^server\/(index|voice|speech|asr|asr-worker|agents|letgo)\.js$/, /^test\/stand-ins\/(claude|sherpa|open)\.cjs$/] },
   { name: 'release-controls', build: null, covers: [/^\.github\/workflows\/(rollout|release-start|release|docker|fresh-install|test|models-catalog)\.yml$/, /^scripts\/(release|rollout|check-private)\.js$/, /^shared\/(rollout|private)\.js$/, /^\.githooks\/pre-push$/] },
   { name: 'nightly', build: 'dist', browser: true, covers: [/^scripts\/nightly\.js$/, /^shared\/(version|autoupdate)\.js$/, /^server\/updates\.js$/, /^src\/components\/settings\/About\.jsx$/, /^counts\/worker\.js$/, /^\.github\/workflows\/(nightly|release)\.yml$/, /^test\/fixtures\/nightly-(commits|pulls)\.json$/] },
   // With the update card in the top bar (UpdateChip.jsx), made from each channel's notes.

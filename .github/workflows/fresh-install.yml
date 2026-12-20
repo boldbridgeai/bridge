@@ -206,23 +206,24 @@ jobs:
       # macOS 14 (Sonoma) is the oldest it runs on, and GitHub has no Mac on it any more (its
       # macos-14 machines are refused: "The configuration 'macos-14-arm64-us-default' is not
       # supported"). macOS doesn't load a program or library built for a later one, so each in the app
-      # must say it runs on 14, for each kind of Mac it carries code for.
+      # must say it runs on 14, for each kind of Mac it carries code for. What doesn't is a finding,
+      # and the rest goes on.
       - name: Everything in it loads on macOS 14, the oldest it runs on
         run: |
           min="$(defaults read "$APP/Contents/Info.plist" LSMinimumSystemVersion)"
           echo "It says it needs macOS $min"
-          [ "$min" = 14.0 ] || { echo "Expected 14.0"; exit 1; }
+          found() { echo "::error::$1"; echo "$1" >> "$OUT/findings.txt"; }
+          [ "$min" = 14.0 ] || found "Its Info.plist says it needs macOS $min, not 14.0"
           later() { awk -v v="$1" 'BEGIN { split(v, a, "."); exit !(a[1] > 14 || (a[1] == 14 && a[2] > 0)) }'; }
-          n=0; bad=0
+          n=0
           while IFS= read -r f; do
             n=$((n + 1))
             # Each architecture's minos (LC_BUILD_VERSION), or version (LC_VERSION_MIN_MACOSX, older builds).
-            for v in $(otool -l "$f" | awk '/cmd LC_BUILD_VERSION/ { b = 1 } /cmd LC_VERSION_MIN_MACOSX/ { m = 1 } b && $1 == "minos" { print $2; b = 0 } m && $1 == "version" { print $2; m = 0 }'); do
-              if later "$v"; then echo "${f#"$APP/"} needs macOS $v"; bad=1; fi
+            for v in $(otool -l "$f" | awk '/cmd LC_BUILD_VERSION/ { b = 1 } /cmd LC_VERSION_MIN_MACOSX/ { m = 1 } b && $1 == "minos" { print $2; b = 0 } m && $1 == "version" { print $2; m = 0 }' | sort -u); do
+              if later "$v"; then found "${f#"$APP/"} is built for macOS $v, so macOS 14 won't load it"; fi
             done
           done < <(find "$APP" -type f \( -perm +111 -o -name '*.node' -o -name '*.dylib' \) -exec file {} + | grep 'Mach-O' | cut -d: -f1 | sort -u)
           echo "$n programs and libraries looked at"
-          exit $bad
 
       - name: It opens and its server answers
         id: opens

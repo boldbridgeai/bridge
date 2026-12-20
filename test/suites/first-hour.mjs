@@ -92,6 +92,27 @@ else {
   fs.rmSync(home, { recursive: true, force: true })
 }
 
+// ---------- The oldest macOS it runs on ----------
+// GitHub has no macOS 14 machine, so the workflow reads what each program and library in the Mac app
+// needs. The helpers built here (scripts/calltap.js) are built for the oldest macOS the app runs on
+// (desktop/package.json), so macOS loads each there: calltap was built for 14.2, so on 14.0 and 14.1
+// macOS refused to load it and a meeting's call sound stopped without a word. Built here, on a Mac,
+// for both kinds: it says it runs on that macOS.
+{
+  const oldest = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8')).build.mac.minimumSystemVersion
+  const tools = [...fs.readFileSync(path.join(ROOT, 'scripts', 'calltap.js'), 'utf8').matchAll(/\['(\w+)', '([\d.]+)'/g)].map((m) => [m[1], m[2]])
+  const later = tools.filter(([, v]) => v !== oldest)
+  ok(tools.length >= 10 && !later.length, `every Mac helper scripts/calltap.js builds is built for macOS ${oldest}, the oldest the app runs on`, later)
+  if (process.platform !== 'darwin' || spawnSync('xcrun', ['--find', 'swiftc']).status !== 0) skip('calltap built for the oldest macOS', 'needs a Mac with Swift')
+  else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-calltap-'))
+    const b = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'calltap.js'), dir, '--only', 'calltap', '--strict'], { encoding: 'utf8', timeout: 240000 })
+    const minos = spawnSync('otool', ['-arch', 'all', '-l', path.join(dir, 'calltap')], { encoding: 'utf8' }).stdout.split('\n').filter((l) => /^\s*minos /.test(l)).map((l) => l.trim().split(/\s+/)[1])
+    ok(b.status === 0 && minos.length === 2 && minos.every((v) => v === oldest), `calltap builds for macOS ${oldest} on both kinds of Mac, so macOS loads it there and it says itself that a call's sound needs 14.2`, { status: b.status, minos, out: `${b.stdout}${b.stderr}`.slice(-600) })
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 // ---------- Against this checkout's server ----------
 const served = await startSpeechModels('first-hour')
 const breakFile = path.join(OUT, 'kits', 'first-hour-break.txt')

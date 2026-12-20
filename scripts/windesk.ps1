@@ -295,12 +295,24 @@ function Start-AsPerson([string]$File, [string[]]$Arguments = @(), [switch]$Wait
   Start-Process @o
 }
 
+# Where a shortcut points, read as the person (a link into their own folders read by another account
+# points into that account's).
+function Get-LinkTarget([string]$Lnk) {
+  if (-not $env:PERSON) { return (New-Object -ComObject WScript.Shell).CreateShortcut($Lnk).TargetPath }
+  $out = Join-Path $env:PERSON_HOME 'link-target.txt'
+  $said = "[IO.File]::WriteAllText('$out', (New-Object -ComObject WScript.Shell).CreateShortcut('$Lnk').TargetPath)"
+  Start-AsPerson "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($said))) -Wait | Out-Null
+  $to = [IO.File]::ReadAllText($out)
+  Remove-Item $out
+  return $to
+}
+
 # Bridge AI opened from the person's Start menu, as they open it: its shortcut, opened by Windows'
 # shell (for the person, as them, through cmd's start). Where it points is said, and a finding if
 # that isn't there.
 function Open-FromStartMenu {
   $lnk = Join-Path $env:PROGRAMS 'Bridge AI.lnk'
-  $to = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+  $to = Get-LinkTarget $lnk
   Write-Host "The Start menu's Bridge AI opens $to"
   if (-not (Test-Path -LiteralPath $to)) { Add-Finding "The Start menu's Bridge AI ($lnk) opens $to, which isn't there" }
   if (-not $env:PERSON) { return Start-Process $lnk -PassThru }
