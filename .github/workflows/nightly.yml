@@ -1,5 +1,5 @@
-# A nightly build of main, for the owner's own computers (scripts/nightly.js): each night when main
-# has changed since the last one, the release workflow runs the tests for what changed since the
+# A nightly build of main, for the owner's own computers (scripts/nightly.js): after each merge to
+# main, and each night when main has changed since the last one, the release workflow runs the tests for what changed since the
 # last nightly on macOS, Windows and Linux (every test runs each night on its own, test.yml),
 # builds it at a nightly version and publishes it as a pre-release that only computers on Nightly
 # are offered (server/updates.js). Stable and Early Access never get one, and GitHub's latest
@@ -8,9 +8,19 @@
 name: Nightly
 
 on:
+  # After each merge, so what was merged is on Nightly within the hour; merges close together build
+  # once (concurrency, below).
+  push:
+    branches: [main]
   schedule:
     - cron: '17 10 * * *' # about 3 AM in California
   workflow_dispatch:
+
+# One build at a time, never one stopped part way through publishing: a merge during a build waits,
+# and of several waiting only the newest is built.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -30,7 +40,9 @@ jobs:
       - id: v
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Nightlies are built from main only"; exit 1; }
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && ! node scripts/nightly.js changed; then exit 0; fi
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && ! node scripts/nightly.js changed; then exit 0; fi
+          # A merge that changes only the tests, CI or the docs has nothing to try on Nightly.
+          if [ "$GITHUB_EVENT_NAME" = push ] && ! git diff --name-only "$(node scripts/nightly.js since)" HEAD | grep -qvE '^(test/|\.github/|docs/|[^/]+\.md$)'; then echo "Only tests, CI or docs changed: no nightly"; exit 0; fi
           echo "version=$(node scripts/nightly.js version)" >> "$GITHUB_OUTPUT"
           echo "since=$(node scripts/nightly.js since)" >> "$GITHUB_OUTPUT"
 

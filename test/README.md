@@ -17,7 +17,8 @@ nowhere unless a test gives it a stand-in nodejs.org. GitHub's releases, which t
 are a stand-in with this version the newest, and any request a test's server makes to GitHub is
 turned away and fails its suite (`stand-ins/no-github.mjs`). Three run at once (`--lanes N`). The app is built first when its source is
 newer than the build. A test that fails is run once more on its own; if it passes then, it's
-reported as flaky, not failed. Logs and screenshots are in `test/.out`.
+reported as flaky, not failed. A test named in `test/quarantine.json` (with the board item fixing it)
+is reported when it fails and doesn't fail the run. Logs and screenshots are in `test/.out`.
 
 A kit starts with agents that stop with it (`keepAgents: false`) and with Home off (`home: { on:
 false }`, harness.mjs `startKit`), though Bridge AI has Home on for everyone. A page a test opens
