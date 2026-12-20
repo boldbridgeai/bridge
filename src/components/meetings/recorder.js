@@ -17,6 +17,7 @@
 // as a pause is.
 import { BASE } from '../../api.js'
 import { RATE, addWorklet, askMic } from '../../audio/pcm.js'
+import { plainError } from '../../../shared/failures.js'
 
 // streams: { you: MediaStream, them?: MediaStream }. onLevel({ you, them }) for the meters;
 // onTrouble(message | null) when pieces aren't getting through, and when they are again;
@@ -46,7 +47,7 @@ export async function record(meetingId, streams, { onLevel, onTrouble, reopen = 
       while (outbox.length) {
         const p = outbox[0]
         const res = await fetch(`${BASE}/api/meetings/${encodeURIComponent(meetingId)}/audio?src=${p.src}&seq=${p.seq}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: p.buf })
-        if (!res.ok && res.status !== 409) throw new Error(`HTTP ${res.status}`)
+        if (!res.ok && res.status !== 409) throw new Error(plainError('', { status: res.status }))
         outbox.shift()
         if (failing) { failing = 0; onTrouble?.(null) }
         if (res.ok && !ended && onEnded) {

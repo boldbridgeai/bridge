@@ -20,6 +20,7 @@ import { fmtSize as sizeOf } from './fsapi.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { where as placeIn } from '../settings/search.js'
 import './assist.css'
+import { plainError } from '../../../shared/failures.js'
 
 const enc = encodeURIComponent
 // The computer the folder is on: this one (or the one this window shows), or another through it.
@@ -32,7 +33,7 @@ async function call(machine, p, { method = 'GET', body, asked = [] } = {}) {
     await settleConsent(`${base}/api${p}`, data)
     return call(machine, p, { method, body, asked: [...asked, data.consent.provider.id] })
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, code: data.code || null, trial: data.trial || null })
+  if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status })), { status: res.status, code: data.code || null, trial: data.trial || null })
   return data
 }
 

@@ -8,6 +8,7 @@
 // as always.
 import { api, apiUrl } from '../api.js'
 import { currentLang, tx } from '../i18n/index.js'
+import { plainError } from '../../shared/failures.js'
 
 // { voice: the one picked on this device (its voiceURI, which in Chrome is its name; or 'natural'),
 // natural: which of the natural voice's ten (0 to 9), rate }
@@ -214,7 +215,7 @@ function fromComputer(text, { engine, voice, rate, fallback }) {
   const out = { stopped: false, error: null, note: null, voice: engine === 'natural' ? 'natural' : 'eSpeak NG', sub: null }
   const make = (words) => {
     const r = fetch(apiUrl('/voice/speak'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: words, lang, engine, voice, rate }), signal: stop.signal })
-      .then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`); return res.blob() })
+      .then(async (res) => { if (!res.ok) throw new Error(plainError((await res.json().catch(() => ({}))).error || '', { status: res.status })); return res.blob() })
     r.catch(() => {})
     return r
   }

@@ -4,6 +4,7 @@ import { api, viaRelay } from '../api.js'
 import { usePermission, useFix, useRecheck, KINDS, SHARED, appVersion, updateApp, desktopApp } from '../permissions.js'
 import { t, tx } from '../i18n/index.js'
 import { where as placeIn } from './settings/search.js'
+import { Failure } from './ReportThis.jsx'
 
 export { useFix, useRecheck }
 
@@ -11,7 +12,7 @@ export { useFix, useRecheck }
 // did nothing then).
 export function OpenSettings({ pane, className = 'btn small', children }) {
   const [err, setErr] = useState(null)
-  const go = () => { setErr(null); api('/fix/settings', { method: 'POST', body: { pane } }).catch((e) => setErr(e.message)) }
+  const go = () => { setErr(null); api('/fix/settings', { method: 'POST', body: { pane } }).catch((e) => setErr(e)) }
   return (
     <>
       <button type="button" className={className} onClick={go}>{children}</button>
@@ -120,7 +121,7 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
   const desktopTile = here && !!fix?.app?.desktop && !!window.bridgeApp?.fixTile
   // Notifications' own page, on Bridge AI (the app opens it; an older one through the server).
   const openNotes = () => { setErr(null); return (window.bridgeApp?.permission?.open ? window.bridgeApp.permission.open('notifications')
-    : api('/fix/settings', { method: 'POST', body: { pane: 'notifications' } }).then(() => window.bridgeApp?.fixTile?.('notifications'))).catch((e) => setErr(e.message)) }
+    : api('/fix/settings', { method: 'POST', body: { pane: 'notifications' } }).then(() => window.bridgeApp?.fixTile?.('notifications'))).catch((e) => setErr(e)) }
   const settled = state === 'ok' || state === 'restricted' || state === 'restart'
 
   // The one button, by what it is and where this is.
@@ -176,7 +177,7 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
           ? <p className="muted small">{pane === 'full-disk' ? t('Drag {name} from the tile at the bottom of your screen into the list, then turn it on.', { name: who }) : t('Turn on {name} in the list.', { name: who })} {on}{reset}</p>
           : (
             <ol className="perm-steps">
-              <li>{t('Turn on {name} in {place}.', { name: who, place })}{pane === 'full-disk' ? <> {t('Not in the list? Click + and pick it.')}{fix?.app?.desktop ? <> <button type="button" className="link-btn" onClick={() => { setErr(null); api('/fix/reveal', { method: 'POST' }).catch((e) => setErr(e.message)) }}>{t('Show it in Finder')}</button></> : null}</> : null}</li>
+              <li>{t('Turn on {name} in {place}.', { name: who, place })}{pane === 'full-disk' ? <> {t('Not in the list? Click + and pick it.')}{fix?.app?.desktop ? <> <button type="button" className="link-btn" onClick={() => { setErr(null); api('/fix/reveal', { method: 'POST' }).catch((e) => setErr(e)) }}>{t('Show it in Finder')}</button></> : null}</> : null}</li>
               {k.restart && <li>{fix?.app?.desktop ? t('Then restart Bridge AI so it takes effect.') : <>{t('Then restart Bridge AI so it takes effect:')} <code>npm run stop</code>, <code>npm start</code></>}</li>}
               <li>{on}{reset}</li>
             </ol>
@@ -215,7 +216,7 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
           {note && !done && <span className="sp-setup-wrong" role="note"><Icon name="info" size={12} /> <span>{note}</span></span>}
           {more}
           {act && <div className="sp-setup-act">{act}{step === 'settings' || step === 'asking' ? again : null}</div>}
-          {error && <p className="error-text small">{error}</p>}
+          {error && <p className="error-text small"><Failure error={error} /></p>}
         </div>
       </li>
     )
@@ -227,7 +228,7 @@ export default function PermissionFix({ pane, folder, onCheck, stale = false, ro
       {lead}
       {(primary || again) && <div className="perm-acts">{primary}{again}</div>}
       {doing}
-      {error && <p className="error-text small">{error}</p>}
+      {error && <p className="error-text small"><Failure error={error} /></p>}
     </div>
   )
 }

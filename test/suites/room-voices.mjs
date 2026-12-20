@@ -55,7 +55,7 @@ for (const [what, m, shown, live, why] of COMPUTERS) {
   ok(r.ok === shown && r.live === live && (shown ? r.why === null : why.test(r.why || '')), `${what}: ${shown ? `offered, ${live ? 'while it records' : 'once a meeting ends'}` : 'hidden, saying why'}`, r)
 }
 const broken = voices.fitVoices({ platform: 'darwin', arch: 'arm64', memGB: 16 }, { probe: { ok: false, error: 'Symbol not found' } })
-ok(broken.ok === false && /doesn't load on this computer: Symbol not found/.test(broken.why || ''), 'an addon that doesn\'t load hides it, saying why', broken)
+ok(broken.ok === false && /doesn't load on this computer \(its library didn't load\)/.test(broken.why || ''), 'an addon that doesn\'t load hides it, saying why in words (what the loader said is the log\'s: BR-268)', broken)
 
 // ---------- Grouping lines by voice ----------
 const vec = (i, noise = 0.15, seed = 1) => { const v = new Float32Array(16); v[i] = 1; for (let k = 0; k < 16; k++) v[k] += noise * Math.sin(seed * 7.3 + k * 1.7); const n = Math.hypot(...v); return v.map((x) => x / n) }

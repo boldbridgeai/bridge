@@ -17,6 +17,7 @@ import { Advanced, More } from './Advanced.jsx'
 import ConfigFile from './ConfigFile.jsx'
 import Uses from './Uses.jsx'
 import { SETTINGS, placeOf } from './search.js'
+import ReportThis, { Failure } from '../ReportThis.jsx'
 
 const REPO = 'https://github.com/boldbridgeai/bridge'
 
@@ -89,7 +90,7 @@ function Updates() {
   const check = async () => { setState('checking'); await load(true); setState(null) }
   const install = async () => {
     setState('installing')
-    try { await installUpdate(u) } catch (e) { setState({ error: e.message }) }
+    try { await installUpdate(u) } catch (e) { setState({ error: e.message, cause: e.failure || null }) }
   }
   const dismissRelaunch = async () => {
     try { await api('/updates/relaunch-dismiss', { method: 'POST' }) } catch { /* ignore */ }
@@ -121,7 +122,7 @@ function Updates() {
           {u.held && <p className="muted small">{t('Bridge AI {latest} needs macOS {macos} or later, and this Mac has macOS {have}, so Bridge AI stays on {current}, which keeps working. Update macOS in System Settings › General › Software Update to get newer versions.', { latest: u.held.latest, macos: u.held.macos, have: u.held.have, current: u.current })}</p>}
           {/* A pre-release, off Early Access and Nightly (left): it's never put back to an older version. */}
           {raw?.channel !== 'early' && raw?.channel !== 'nightly' && isPre(raw.current) && !u.available && <p className="muted small ab-pre-stays">{t('{version} is a pre-release. Bridge AI stays on it until a regular release is newer, then updates to that.', { version: raw.current })}</p>}
-          {u.failed && state !== 'installing' && <p className="st-note bad"><Icon name="alert" size={13} /> {t('The last update didn\'t go through: {why}', { why: u.failed.line || t('the installer stopped') })}{u.failed.auto && ` ${t('It was updating by itself while you were away, and tries again in a few hours.')}`}</p>}
+          {u.failed && state !== 'installing' && <p className="st-note bad"><Icon name="alert" size={13} /> {t('The last update didn\'t go through: {why}', { why: u.failed.line || t('the installer stopped') })}{u.failed.auto && ` ${t('It was updating by itself while you were away, and tries again in a few hours.')}`} <ReportThis cause={u.failed.cause} /></p>}
           {u.relaunchFailed && state !== 'installing' && (
             <p className="st-note bad ab-relaunch-failed">
               <Icon name="alert" size={13} />{' '}
@@ -130,7 +131,7 @@ function Updates() {
                   ? t("Bridge AI {version} was installed, but couldn't reopen by itself: {why}", { version: u.relaunchFailed.version, why: u.relaunchFailed.line })
                   : t("Bridge AI {version} was installed, but couldn't reopen by itself.", { version: u.relaunchFailed.version })}
               </span>{' '}
-              <button type="button" className="link-btn small" onClick={dismissRelaunch}>{t('Dismiss')}</button>
+              <button type="button" className="link-btn small" onClick={dismissRelaunch}>{t('Dismiss')}</button> <ReportThis cause={u.relaunchFailed.cause} />
             </p>
           )}
           {u.available && (
@@ -140,7 +141,7 @@ function Updates() {
                 ? <div className="st-row"><button type="button" className="btn small primary" onClick={install}><Icon name="download" size={13} /> {t('Update to {version}', { version: u.latest })}</button>{news}</div>
                 : <div className="ab-cmd"><p className="muted small">{u.how === 'source' ? t('You run Bridge AI from a clone; update it in a terminal, in that folder:') : u.how === 'docker' ? t('Bridge AI runs in Docker; update it on that device, in the folder with docker-compose.yml:') : t('Update from a terminal (it asks for your password to install the package):')}</p><code>{u.command}</code><div className="st-row"><CopyButton text={u.command} className="btn small" size={13} />{news}</div></div>
           )}
-          {state?.error && <p className="st-note bad"><Icon name="alert" size={13} /> {state.error}</p>}
+          {state?.error && <p className="st-note bad"><Icon name="alert" size={13} /> <Failure error={state.error} cause={state.cause} /></p>}
           <div className="st-row">
             {!u.disabled && <button type="button" className="btn small" disabled={state === 'checking'} onClick={check}><Icon name="refresh" size={13} /> {state === 'checking' ? t('Checking…') : t('Check now')}</button>}
           </div>

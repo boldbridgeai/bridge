@@ -8,6 +8,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { OWN_NODE, dataFile, ensureDir } from './paths.js'
+import * as failures from './failures.js'
+import { rawIn, plainError } from '../shared/failures.js'
 
 const DIST = process.env.BRIDGE_NODE_DIST || 'https://nodejs.org/dist' // the tests point it at a stand-in
 const OS = { darwin: 'darwin', linux: 'linux', win32: 'win' }[process.platform]
@@ -22,7 +24,7 @@ export function ours() {
   try { return JSON.parse(fs.readFileSync(path.join(OWN_NODE, 'bridge-ai.json'), 'utf8')).version || null } catch { return null }
 }
 
-export const progress = () => job && { step: job.step, percent: job.total ? Math.floor((job.got / job.total) * 100) : 0, error: job.error }
+export const progress = () => job && { step: job.step, percent: job.total ? Math.floor((job.got / job.total) * 100) : 0, error: job.error, ...(job.cause ? { cause: job.cause } : {}) }
 
 const run = (cmd, args) => new Promise((resolve, reject) => {
   execFile(cmd, args, { timeout: 120_000, windowsHide: true }, (err, out, errOut) => (err ? reject(new Error(String(errOut || err.message).trim().split('\n').pop())) : resolve(String(out).trim())))
@@ -79,7 +81,8 @@ export function install(onDone) {
       job = null
       onDone?.()
     } catch (e) {
-      job.error = e.name === 'TimeoutError' ? 'nodejs.org didn\'t answer in time. Try again.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach nodejs.org. Check your internet connection and try again.' : e.message || 'Couldn\'t install Node.js'
+      job.error = e.name === 'TimeoutError' ? 'nodejs.org didn\'t answer in time. Try again.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach nodejs.org. Check your internet connection and try again.' : `Couldn't install Node.js${e.message && !rawIn(e.message) ? `: ${e.message}` : `: ${plainError(e.message).replace(/^./, (c) => c.toLowerCase())}`}`
+      job.cause = failures.failed('fail.agent.node', e)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }

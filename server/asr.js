@@ -14,6 +14,7 @@ import { fork } from 'node:child_process'
 import { ROOT, NODE, keepRootList } from './paths.js'
 import * as letGo from './letgo.js'
 import { grow, meaning, forLog } from './stderr.js'
+import { rawIn, meaningOf } from '../shared/failures.js'
 
 const WORKER = path.join(ROOT, 'server', 'asr-worker.js')
 // How long it stays loaded after the last use (letgo.js; BRIDGE_ASR_IDLE_MS, tests), or null to keep it.
@@ -55,10 +56,13 @@ export function addonWhy(said) {
   if (/incompatible architecture|wrong ELF class|not a valid Win32|bad CPU type/i.test(t)) return 'it\'s built for another kind of processor'
   const glibc = /GLIBC_[\d.]+/.exec(t)?.[0]
   if (glibc) return `it needs ${glibc.replace('_', ' ')} or later`
+  const mac = /built for (?:macOS|Mac OS X) ([\d.]+)/i.exec(t)?.[1]
+  if (mac) return `it needs macOS ${mac} or later`
   if (/specified module could not be found|cannot open shared object|image not found/i.test(t)) return 'a library it needs isn\'t there'
   if (/Could not find|Cannot find module/i.test(t)) return 'its library isn\'t in this copy of Bridge AI'
-  // Else what it said, each path as its file's name.
-  return t.replace(/(?:[A-Za-z]:)?[\\/][^\s,;:'")]*[\\/]([^\s\\/,;:'")]+)/g, '$1').slice(0, 160) || 'it didn\'t load'
+  // Else what it said, each path as its file's name; when that's an error's own words, only that it didn't load (they're the log's).
+  const short = t.replace(/(?:[A-Za-z]:)?[\\/][^\s,;:'")]*[\\/]([^\s\\/,;:'")]+)/g, '$1').slice(0, 160)
+  return short && !rawIn(short) ? short : 'its library didn\'t load'
 }
 // A file of Bridge AI's own refused as it loaded (lockdown.js: changed since it was built, not on its
 // list, not signed as the app is, or from outside it), its path as lockdown.js said it.
@@ -77,11 +81,15 @@ export function stopped(stderr, { code = null, signal = null, at = 'working' } =
     : kind === 'addon' ? cantRunHere(line)
       : kind === 'model' ? 'The speech model\'s files are incomplete or damaged.'
         : kind === 'memory' ? 'The speech engine ran out of memory. Close some apps, or pick a smaller speech model in Settings › Voice & Meetings, and try again.'
-          : at === 'start' ? `The speech engine couldn't start${line ? `: ${line}` : '.'}`
-            : `The speech engine stopped unexpectedly${line ? `: ${line}` : '.'}`
+          // (What it wrote is the log's, once: logStop. Here, what happened and what to do.)
+          : at === 'start' ? 'The speech engine couldn\'t start. Try again; if it keeps happening, report it.'
+            : 'The speech engine stopped unexpectedly. Try again; if it keeps happening, report it.'
   return { kind, line, frames, message, code, signal, at }
 }
-const errorOf = (s, more = {}) => Object.assign(new Error(s.message), { stopped: true, engine: true, kind: s.kind, detail: s.line, ...more })
+// What failed, as a cause (failures.js), by why the engine stopped or couldn't do it.
+const CAUSE = { app: 'fail.speech.listGone', changed: 'fail.speech.changed', addon: 'fail.speech.libMissing', model: 'fail.speech.modelDamaged', load: 'fail.speech.modelLoad', memory: 'fail.speech.memory', slow: 'fail.speech.slow' }
+export const causeOf = (kind) => CAUSE[kind] || 'fail.speech.engine'
+const errorOf = (s, more = {}) => Object.assign(new Error(s.message), { stopped: true, engine: true, kind: s.kind, detail: s.line, failure: causeOf(s.kind), ...more })
 // Once for each stop, in the server's log: why, and what it wrote (stderr.js forLog).
 function logStop(s, err, pid, what = 'the speech engine') {
   const why = s.signal || s.code
@@ -103,7 +111,8 @@ function start() {
     if (me.loading && (m.loadMs != null || m.error || p.msg.type === 'load')) { me.loading = null; if (!m.error) me.ready = me.model; letGo.changed() }
     // Unused for a while from now: the model's memory goes back.
     if (!me.pending.size) idleLater(me)
-    if (m.error) p.reject(Object.assign(new Error(m.code === 'addon' ? cantRunHere(m.error) : m.error), { engine: true, kind: m.code === 'addon' && refused(m.error) ? 'changed' : m.code || null, detail: m.error }))
+    // (A model that didn't load says why in the engine's own words: those are the log's, engineFailed.)
+    if (m.error) { const kind = m.code === 'addon' && refused(m.error) ? 'changed' : m.code || null; p.reject(Object.assign(new Error(m.code === 'addon' ? cantRunHere(m.error) : rawIn(m.error) ? 'The speech engine couldn\'t do it. Try again; if it keeps happening, report it.' : m.error), { engine: true, kind, detail: m.error, failure: causeOf(kind) })) }
     else p.resolve(m)
   })
   proc.on('error', () => {})
@@ -131,7 +140,7 @@ function ended(me, code, signal) {
   for (const p of me.pending.values()) {
     clearTimeout(p.timer)
     if (me.up && p.tries < 2 && !me.killed) send(p.msg, p.tries + 1).then(p.resolve, p.reject)
-    else if (me.killed) p.reject(Object.assign(new Error(me.killed === 'timeout' ? 'The speech engine took too long, so it was stopped' : 'The speech engine was stopped'), { stopped: true, engine: true, kind: me.killed === 'timeout' ? 'slow' : 'stopped' }))
+    else if (me.killed) p.reject(Object.assign(new Error(me.killed === 'timeout' ? 'The speech engine took too long, so it was stopped' : 'The speech engine was stopped'), { stopped: true, engine: true, kind: me.killed === 'timeout' ? 'slow' : 'stopped', failure: causeOf(me.killed === 'timeout' ? 'slow' : 'stopped') }))
     else p.reject(errorOf(s, { loading: me.wasLoading }))
   }
   me.pending.clear()
@@ -220,7 +229,8 @@ export function probe() {
     proc.stderr.on('data', (b) => { err = grow(err, b) })
     const done = (r) => { if (answered) return; answered = true; clearTimeout(limit); try { proc.kill() } catch { /* gone */ } was.ok = r.ok; resolve(r) }
     const limit = setTimeout(() => done({ ok: false, error: 'It took too long to load' }), 30_000)
-    proc.on('message', (m) => { if (m?.type === 'probe') done({ ok: !!m.ok, error: m.error || null }) })
+    // (What loading it said is the log's, once each check: Settings says what it means, addonWhy.)
+    proc.on('message', (m) => { if (m?.type !== 'probe') return; if (!m.ok && m.error) console.error(`Speech to text: sherpa-onnx doesn't load here (${rawIn(m.error) || 'no code'}: ${meaningOf(m.error, { fixed: true })[0]})`); done({ ok: !!m.ok, error: m.error || null }) })
     proc.on('error', (e) => done({ ok: false, error: e.message }))
     // (Stopped before it answered: why, once what it wrote is read to its end.)
     let gone = null

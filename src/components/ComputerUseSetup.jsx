@@ -28,6 +28,7 @@ import { t, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { desktopApp, KINDS, SHARED, keepReturn } from '../permissions.js'
 import SignInButton from './SignIn.jsx'
+import { Failure } from './ReportThis.jsx'
 
 const PANES = { screen: tx('Screen & System Audio Recording'), access: tx('Accessibility') }
 
@@ -102,7 +103,7 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
   const doIt = async (id, fn) => {
     setErr(null)
     setBusy(id)
-    try { await fn() } catch (e) { setErr(e.message) } finally { setTimeout(() => setBusy((b) => (b === id ? null : b)), 1200); onChanged?.() }
+    try { await fn() } catch (e) { setErr(e) } finally { setTimeout(() => setBusy((b) => (b === id ? null : b)), 1200); onChanged?.() }
   }
   // System Settings at the exact pane, for Bridge AI: macOS asked as Bridge AI first (so it's in the
   // list by name), then that pane. (The tick comes by itself.)
@@ -175,7 +176,7 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
               {act && <span className="sp-setup-act">{act}</span>}
             </span>
             {x.restart && here && window.bridgeApp?.restart && <RestartNote />}
-            {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
+            {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span><Failure error={err} /></span></p>}
           </div>
         </li>
       )
@@ -194,7 +195,7 @@ export function CuItems({ items, here, name, mine, next, onChanged, onLeave, not
           {note && <span className="perm-shared muted small">{note}</span>}
           {x.restart && here && window.bridgeApp?.restart && <RestartNote />}
           {act && <div className="sp-setup-act">{act}</div>}
-          {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></p>}
+          {err && busy === null && x.id === next && <p className="sp-err" role="alert"><Icon name="alert" size={13} /><span><Failure error={err} /></span></p>}
         </div>
       </li>
     )

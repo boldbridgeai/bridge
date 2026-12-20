@@ -5,6 +5,7 @@ import LiveShell from './LiveShell.jsx'
 import { viaRelay } from '../api.js'
 import { useSetupPlan } from '../setupPlan.js'
 import { t, tx, locale } from '../i18n/index.js'
+import { Failure } from './ReportThis.jsx'
 
 export { useSetupPlan }
 
@@ -87,7 +88,7 @@ export function SetupList({ plan, onOpen, reload, only = null, onRetry = null })
           <li key={i.id} className={`sa-item s-${i.state}`} data-id={i.id}>
             <span className="sa-main"><b>{name(i.id)}</b><small>{about(i)}</small>
               {adds(i) && <small>{adds(i)}</small>}
-              {i.state === 'failed' && i.error && <small className="error-text">{i.error}</small>}
+              {i.state === 'failed' && i.error && <small className="error-text"><Failure error={i.error} cause={i.cause} /></small>}
             </span>
             {stateOf(i)}
             {i.state === 'allow' && <button type="button" className="btn small" aria-expanded={open === i.id} onClick={() => setOpen(open === i.id ? null : i.id)}>{t('Allow')}</button>}
@@ -113,7 +114,7 @@ export default function SetupAll({ onOpen }) {
   const { plan, load, run } = useSetupPlan()
   const [err, setErr] = useState(null)
   const left = (plan?.items || []).filter((i) => ['todo', 'failed'].includes(i.state) && i.canRun !== false)
-  const go = async () => { setErr(null); try { await run('full') } catch (e) { setErr(e.message) } }
+  const go = async () => { setErr(null); try { await run('full') } catch (e) { setErr(e) } }
   return (
     <section className="st-sec" id="st-setup">
       <h4>{t('Set up')}</h4>
@@ -127,7 +128,7 @@ export default function SetupAll({ onOpen }) {
         </span>
         <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'model-router' } }))}>{t('Configure')}</button>
       </div>
-      {err && <p className="error-text small">{err}</p>}
+      {err && <p className="error-text small"><Failure error={err} /></p>}
     </section>
   )
 }

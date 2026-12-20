@@ -9,6 +9,7 @@ import Icon from '../Icon.jsx'
 import { api, BASE, onThisComputer } from '../../api.js'
 import { t } from '../../i18n/index.js'
 import { analyze, steady, VERSION } from './crop.js'
+import { plainError } from '../../../shared/failures.js'
 
 const at = (id, cid, q = '') => `${BASE}/api/meetings/${encodeURIComponent(id)}/captures/${encodeURIComponent(cid)}${q}`
 const canvas = (w, h) => (typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }))
@@ -57,7 +58,7 @@ async function send(id, cid, r, bm, why, saw = null, sure = true) {
   if (r) for (const [k, v] of Object.entries({ ...r, w: bm.width, h: bm.height })) q.set(k, String(v))
   const body = r ? await cutOut(bm, r) : undefined
   const res = await fetch(at(id, cid, `/crop?${q}`), { method: 'POST', headers: { 'Content-Type': body ? body.type : 'application/octet-stream' }, body })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
+  if (!res.ok) throw new Error(plainError((await res.json().catch(() => ({}))).error || '', { status: res.status }))
 }
 
 // A picture of the screen: worked out, and cropped (or said to need none). Earlier ones of the same
@@ -115,7 +116,7 @@ export function useCropping(id, data, onChange) {
       busy.add(`${id}/${cid}`)
       later(async () => {
         const res = await fetch(at(id, cid))
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        if (!res.ok) throw new Error(plainError('', { status: res.status }))
         await look(id, c, await res.blob(), caps)
         changed.current?.()
       }).catch(() => {})

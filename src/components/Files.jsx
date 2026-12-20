@@ -40,6 +40,7 @@ import { useBusy } from '../busy.js'
 import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
 import { STUDIO_OPENS } from './files/fsapi.js'
+import { plainError } from '../../shared/failures.js'
 export { STUDIO_OPENS }
 
 Object.entries({ javascript, typescript, python, json, bash, css, xml, markdown, yaml, sql, go, rust, java, ini, diff: diffLang, dockerfile })
@@ -296,7 +297,7 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
       const res = await fetch(`${BASE}/api/agents/${enc(pane)}/file`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: filePath, text: draft, mtime: f.mtime, force }) })
       const data = await res.json().catch(() => ({}))
       if (res.status === 409) { setSaveMsg({ conflict: true, text: data.error }); return }
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      if (!res.ok) throw new Error(plainError(data.error || '', { status: res.status }))
       setState({ f: data }); setDraft(null); setSaveMsg({ ok: true, text: t('Saved') }); setFrameKey((k) => k + 1)
       setTimeout(() => setSaveMsg((m) => (m?.ok ? null : m)), 1500)
     } catch (e) { setSaveMsg({ text: e.message }) } finally { setSaving(false) }

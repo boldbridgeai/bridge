@@ -210,7 +210,7 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
 
   const askThere = async () => {
     setError(null)
-    try { await api('/fix/ask-here', { method: 'POST', body: { pane, ...(folder ? { folder } : {}) } }); watch('told') } catch (e) { setError(e.message) }
+    try { await api('/fix/ask-here', { method: 'POST', body: { pane, ...(folder ? { folder } : {}) } }); watch('told') } catch (e) { setError(e) }
   }
 
   const allow = async () => {
@@ -235,7 +235,7 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
       const r = await openSettings()
       if (r === 'ok' || r === 'restart') { await check(); return }
       watch('settings')
-    } catch (e) { setError(e.message); setStep(null) } finally { setBusy(false) }
+    } catch (e) { setError(e); setStep(null) } finally { setBusy(false) }
   }
 
   // "I've turned it on".
@@ -284,7 +284,7 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
       const r = await openSettings()
       if (r === 'ok' || r === 'restart') { await check(); return }
       watch('settings')
-    } catch (e) { setError(e.message); setStep('stuck') }
+    } catch (e) { setError(e); setStep('stuck') }
   }
 
   const restart = () => { rememberReturn(pane, section); askRestart() }

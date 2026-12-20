@@ -12,6 +12,8 @@ import fs from 'node:fs'
 import QRCode from 'qrcode'
 import { IS_MAC, IS_WIN } from './paths.js'
 import { loginPath } from './agents.js'
+import * as failures from './failures.js'
+import { rawIn } from '../shared/failures.js'
 
 const CANDIDATES = IS_MAC
   ? ['/Applications/Tailscale.app/Contents/MacOS/Tailscale']
@@ -87,7 +89,10 @@ export async function enable(localPort) {
   if (!r.ok) {
     // Tailscale asks you to switch HTTPS on for your tailnet the first time; pass its link along.
     const link = (r.err + r.out).match(/https:\/\/login\.tailscale\.com\/\S+/)?.[0]
-    throw new Error(link ? `Turn on HTTPS for your tailnet first: ${link}` : `Tailscale couldn't publish it: ${(r.err || r.out).trim().split('\n').pop()}`)
+    if (link) throw new Error(`Turn on HTTPS for your tailnet first: ${link}`)
+    // (What Tailscale said is the log's: failures.js.)
+    const said = (r.err || r.out).trim().split('\n').pop()
+    throw failures.fail(Object.assign(new Error(`Tailscale couldn't make Bridge AI reachable${said && !rawIn(said) ? `: ${said}` : '. Check Tailscale is connected, then try again.'}`), { detail: said }), 'fail.relay.tailscale')
   }
   return status(localPort)
 }

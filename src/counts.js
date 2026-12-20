@@ -14,3 +14,6 @@ export function add(name) {
 export const assistKept = (area, kept) => add(`assist.${kept ? 'accepted' : 'dismissed'}.${area}`)
 // A job from Tools (or ⌘K) handed to Chief of Staff, by which (src/tools.js ASKS).
 export const asked = (id) => add(`tools.ask.${id}`)
+// A failure the window saw itself (the microphone not allowed, none there), by its cause
+// (shared/failures.js: fail.<area>.<reason>, on the public list), never what it was about.
+export const failed = (cause) => add(cause)

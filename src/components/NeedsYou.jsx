@@ -15,6 +15,7 @@ import { plainOf, whole } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
 import { openTool } from './tools/toolsapi.js'
 import './needsyou.css'
+import { plainError } from '../../shared/failures.js'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
 // cloud agents started from them (server/needsyou.js), in one list. Agents asking for permission or
@@ -39,7 +40,7 @@ export async function onDevice(machine, path, body, asked = []) {
     await settleConsent(`${at(machine)}/api${path}`, data)
     return onDevice(machine, path, body, [...asked, data.consent.provider.id])
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status })
+  if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status })), { status: res.status })
   return data
 }
 

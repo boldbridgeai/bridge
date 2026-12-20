@@ -18,6 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { codes, codesLine } from './failures.js'
 
 const APPS = {
   mail: { name: 'Mail', app: 'Mail.app' },
@@ -58,14 +59,18 @@ export function eventLink({ local, start, allDay = false, repeats = false }) {
   return `ical://ekevent/${y}${pad(mo)}${pad(day)}T${pad(h)}${pad(mi)}${pad(s)}Z/${id}?method=show&options=more`
 }
 
-// The link opened in the app itself. Says which, or why it can't: the app isn't here, or what
-// macOS said when it didn't open.
+// The link opened in the app itself. Says which, or why it can't: the app isn't here, or that macOS
+// didn't open it (its codes go to the log: what macOS said names the link, so it doesn't).
 function open(id, link) {
   const { name } = APPS[id]
   const app = where(id)
   if (!app) throw fail(process.platform === 'darwin' ? `${name} isn't on this Mac` : `${name} is the Mac's own app: it isn't on this computer`, 404)
   return new Promise((resolve, reject) => {
-    execFile('open', ['-a', app, link], { timeout: 15000 }, (err, _out, stderr) => (err ? reject(new Error(`macOS said: ${String(stderr || err.message).trim().split('\n')[0]}`)) : resolve({ ok: true, app: name })))
+    execFile('open', ['-a', app, link], { timeout: 15000 }, (err, _out, stderr) => {
+      if (!err) return resolve({ ok: true, app: name })
+      console.log(`Open in ${name}: macOS didn't open it (${codesLine(codes([err, String(stderr || '')])) || 'no code'})`)
+      reject(new Error(`macOS didn't open ${name}. Open ${name} and look for it there.`))
+    })
   })
 }
 

@@ -61,11 +61,13 @@ import { bundle } from '../relay/build.js'
 import { computerWelcome, computerShareWelcome, newPairCode, splitCode, formatCode, plainFrame, readPlain, b64u, boxId, K, pack, unpack, json, utf8, CHUNK, moreOf } from '../relay/web/link.js'
 import * as inbox from './inbox.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
 import * as shares from './shares.js'
 import { LIMITS as SHARE_LIMITS } from '../shared/shares.js'
 import { authHeaders, localKey } from './apitoken.js'
 import { HEADER as PROOF, proofOf, ITSELF } from './relayproof.js'
 import { plainName } from '../shared/remote.js'
+import { plainError } from '../shared/failures.js'
 import { placeEn } from '../shared/places.js'
 import { awakeProcess, CAN_AWAKE } from './awake.js'
 
@@ -116,6 +118,7 @@ let base = 'http://127.0.0.1:7420' // this server, where phones' requests go
 let link = null // the WebSocket to the relay
 let online = false
 let lastError = null
+let lastCause = null // the cause of the last time it couldn't connect (failures.js)
 let lastNeeds = null // what the last sign-in needed first ('node'), for the app to offer it
 let busy = null // what's being done right now ('signing in', 'deploying', …)
 let loginUrl = null
@@ -215,6 +218,8 @@ export function status() {
     url: conf.url || null,
     online,
     error: lastError,
+    // What failed, for Report this (failures.js): the relay out of reach, or turning this computer away.
+    ...(lastError && lastCause ? { cause: lastCause } : {}),
     needs: lastError ? lastNeeds : null,
     busy,
     loginUrl: busy ? loginUrl : null,
@@ -293,7 +298,8 @@ export function wake() {
   return { relay: 'checked' }
 }
 
-// Usage stats: the relay down, counted once until it connects again (fail.relay).
+// Usage stats: the relay down, counted once until it connects again, by why (failures.js:
+// fail.relay.unreachable, or fail.relay.refused when it answered and turned this computer away).
 let relayDown = false
 function connect() {
   clearTimeout(retry)
@@ -309,6 +315,7 @@ function connect() {
   const relayToken = conf.hosted ? acct?.relayTokenNow() : null
   if (conf.hosted && !relayToken) {
     const st = acct?.relayState() || {}
+    lastCause = null // (said in place, with what to do: not a failure to report)
     lastError = !st.signedIn ? `Bridge AI's relay needs this computer signed in to your Bold Bridge account (${placeEn('account', { accounts: true })}).` : st.status === 'suspended' ? 'Your Bold Bridge account is suspended, so Bridge AI\'s relay doesn\'t carry this computer for now.' : st.relay !== 'approved' ? `Your Bold Bridge account doesn't have Bridge AI's relay any more. Use your own Cloudflare or Tailscale, in ${placeEn('phone')}.` : 'Getting a pass for Bridge AI\'s relay from your Bold Bridge account…'
     limit = { why: !st.signedIn ? 'token' : st.status === 'suspended' ? 'suspended' : st.relay !== 'approved' ? 'relay' : 'token', text: lastError, until: Date.now() + 5 * 60000 }
     if (st.signedIn && st.relay === 'approved') acct?.relayToken().then((t) => { if (t) connect() }).catch(() => {})
@@ -329,6 +336,7 @@ function connect() {
     opened = true
     relayDown = false
     lastError = null
+    lastCause = null
     limit = null
     backoff = FIRST_TRY
     clearInterval(pinger)
@@ -374,16 +382,20 @@ function connect() {
       // Removed there (forgotten, or unused for months): no use asking every minute.
       lastError = 'Bridge AI\'s relay doesn\'t know this computer any more (it removes computers it hasn\'t seen for 90 days). Set it up again here; phones then pair again.'
       limit = { why: 'gone', text: lastError, until: Date.now() + 3600000 }
-    } else lastError = res.statusCode === 403 ? 'The relay didn\'t accept this computer. Deploy it again from here.' : `The relay answered ${res.statusCode}`
+    } else lastError = res.statusCode === 403 ? 'The relay didn\'t accept this computer. Deploy it again from here.' : res.statusCode >= 500 ? 'The relay had a problem of its own. It\'s tried again in a minute.' : 'The relay turned this computer away. Set it up again here.'
     res.resume()
   })
+  // (Why it couldn't, in its own words, is the log's: failures.js, once each time it was down.)
   ws.on('error', (e) => {
     failed ||= { code: `${e.code || ''} ${e.message || ''}` }
-    if (!lastError || online) lastError = `Can't reach the relay: ${e.message}`
+    if (!lastError || online) lastError = 'Can\'t reach the relay. Check the internet connection; Bridge AI keeps trying by itself.'
   })
   ws.on('close', () => {
     if (link !== ws) return
-    if (!opened && failed && !relayDown) { relayDown = true; counts.add('fail.relay').catch(() => {}) }
+    if (!opened && failed && !relayDown) {
+      relayDown = true
+      lastCause = failures.failed(failed.status ? 'fail.relay.refused' : 'fail.relay.unreachable', `The relay ${failed.status ? `answered ${failed.status}` : `couldn't be reached: ${failed.code}`}`)
+    }
     online = false
     clearInterval(pinger)
     for (const c of conns.values()) c.end()
@@ -1820,7 +1832,7 @@ async function registerHosted() {
       throw Object.assign(new Error(hostedFull.text), { code: 'hostedFull' })
     }
     if (['suspended', 'relay', 'deleted'].includes(d.why)) { acct.refresh().catch(() => {}); throw Object.assign(new Error(d.error), { code: 'accountStopped' }) }
-    if (!res.ok || !d.id || !d.url || !d.token) throw new Error(d.error || `Bridge AI's relay answered ${res.status}. Try again in a minute.`)
+    if (!res.ok || !d.id || !d.url || !d.token) throw new Error(d.error || (res.status >= 500 ? 'Bridge AI\'s relay had a problem of its own. Try again in a minute.' : 'Bridge AI\'s relay didn\'t take this computer. Try again in a minute.'))
     hostedFull = null
     let ok = false
     try { const u = new URL(d.url); ok = u.protocol === new URL(where).protocol && u.host === `${d.id}.${new URL(where).host}` } catch { /* not a URL */ }
@@ -1830,8 +1842,9 @@ async function registerHosted() {
     await moveTo({ url: d.url.replace(/\/$/, ''), token: d.token, hosted: { id: d.id, at: new Date().toISOString() } })
   } catch (e) {
     if (['hostedFull', 'accountStopped'].includes(e.code) || /^account/.test(e.code || '')) throw e // said in place, not as an error
-    lastError = e.name === 'TimeoutError' ? 'Bridge AI\'s relay didn\'t answer. Try again in a minute.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach Bridge AI\'s relay. Check the internet connection and try again.' : e.message
-    throw new Error(lastError)
+    lastError = e.name === 'TimeoutError' ? 'Bridge AI\'s relay didn\'t answer. Try again in a minute.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach Bridge AI\'s relay. Check the internet connection and try again.' : plainError(e.message)
+    lastCause = failures.failed(/didn't answer|Can't reach/.test(lastError) ? 'fail.relay.unreachable' : 'fail.relay.refused', e)
+    throw Object.assign(new Error(lastError), { failure: lastCause })
   } finally {
     busy = null
   }

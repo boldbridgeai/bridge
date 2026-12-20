@@ -21,7 +21,8 @@ import { serverWhy, releaseWhy, RETRY_HOURS, INSTALL_MINUTES } from '../shared/a
 import { newer, compare, isPre, isNightly, RELEASE_VERSION } from '../shared/version.js'
 import { rolloutOf, inRollout, shown } from '../shared/rollout.js'
 import { readCode } from './earlyaccess.js'
-import * as counts from './counts.js'
+import * as failures from './failures.js'
+import { rawIn } from '../shared/failures.js'
 
 const REPO = 'boldbridgeai/bridge'
 // BRIDGE_RELEASES_API (tests): where the latest release is asked for. Early Access and Nightly ask
@@ -49,15 +50,17 @@ export const minMacOf = (notes) => String(notes || '').match(MIN_MAC)?.[1] || nu
 let last = { at: 0, latest: null, url: null, notes: null, minMac: null, error: null, channel: null }
 const ask = async (url) => {
   const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bridge-ai' }, signal: AbortSignal.timeout(8000) })
-  if (!r.ok) throw new Error(`GitHub answered ${r.status}`)
+  if (!r.ok) throw Object.assign(new Error(`GitHub answered ${r.status}`), { status: r.status })
   return r.json().catch(() => { throw new Error('GitHub\'s answer couldn\'t be read: a network that wants you to sign in first may have answered instead') })
 }
 // Why GitHub couldn't be asked, in words (About & Updates shows it in "Couldn't check for updates
 // (…)"): never fetch's own "fetch failed", which is all it says for no network, a dropped connection
-// or a proxy that wants a sign-in (407).
+// or a proxy that wants a sign-in (407), nor GitHub's status. What it was is the log's (failures.js).
 const checkWhy = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'GitHub didn\'t answer in time'
-  : /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'GitHub can\'t be reached from here: no internet, or a network that wants you to sign in first'
-    : String(e?.message || e))
+  : e?.status === 403 || e?.status === 429 ? 'GitHub is limiting how often it\'s asked; it checks again later'
+    : e?.status && e.status !== 407 ? 'GitHub didn\'t answer as it should; try again later'
+      : e?.status === 407 || /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'GitHub can\'t be reached from here: no internet, or a network that wants you to sign in first'
+        : e?.message && !rawIn(e.message) ? e.message : 'something went wrong asking GitHub; try again')
 const versionOf = (j) => String(j?.tag_name || '').replace(/^v/, '')
 // What the update check keeps of a release. The notes shown leave out the lines GitHub hides.
 const releaseOf = (j) => {
@@ -88,6 +91,8 @@ async function check(force = false) {
     }
   } catch (e) {
     last = { ...last, at: Date.now(), channel, error: checkWhy(e) }
+    // (Counted when someone asked: a check by itself while offline is no failure anyone saw.)
+    if (force) failures.failed('fail.update.check', e)
   }
   return last
 }
@@ -275,9 +280,9 @@ export async function install({ app = false, auto = false } = {}) {
   // which version not to try by itself again for a while if it didn't.
   const t = { version: latest, from: current, at: run.at, auto: !!auto, failed: null }
   setTried(t)
-  const failed = (f) => { run.failed = { ...f, ...(auto ? { auto: true } : {}) }; setTried({ ...t, failed: f }); counts.add('fail.update').catch(() => {}) }
-  child.on('exit', (code) => { const line = lastLine(log); if (didntGoThrough(code, line)) failed({ code, line: reasonOf(line) }) })
-  child.on('error', (e) => failed({ code: -1, line: e.message }))
+  const failed = (f, raw) => { run.failed = { ...f, ...(auto ? { auto: true } : {}) }; setTried({ ...t, failed: f }); failures.failed(f.cause, raw) }
+  child.on('exit', (code) => { const line = lastLine(log); if (didntGoThrough(code, line)) failed({ code, ...whyOf(line) }, `The installer stopped (${code}): ${line}`) })
+  child.on('error', (e) => failed({ code: -1, ...whyOf(e.message) }, e))
   child.unref()
   return { started: true, log }
 }
@@ -285,7 +290,23 @@ export async function install({ app = false, auto = false } = {}) {
 function lastLine(log) {
   try { return String(fs.readFileSync(log, 'utf8')).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() || '' } catch { return '' }
 }
-const reasonOf = (line) => line.replace(/^Bridge AI install:\s*/, '').slice(0, 300)
+// Said as the end of "The last update didn't go through: …", with its cause (failures.js): the
+// installers' own words ("couldn't download the .deb", lowercase, said as they are), or for a tool's
+// own (curl's, PowerShell's, a progress bar), what they mean; those stay in the log.
+export function whyOf(raw) {
+  const t = String(raw || '').replace(/^Bridge AI install:\s*/, '').trim()
+  const cause = /checksum|damaged|doesn't contain/i.test(t) ? 'fail.update.verify'
+    : /couldn't reopen/i.test(t) ? 'fail.update.relaunch'
+      : /download|curl|resolve host|timed? ?out|connection|remote server|ENOTFOUND|ECONN|SSL|TLS|certificate/i.test(t) ? 'fail.update.download'
+        : /can't write|couldn't (move|replace|create)|apt|permission|denied|EACCES|EPERM|in use|read-only/i.test(t) ? 'fail.update.install'
+          : 'fail.update.other'
+  if (t && !rawIn(t) && !/\d+:\d\d:\d\d|--:--:--|#{3,}|%/.test(t)) return { line: t.slice(0, 300), cause }
+  // A sentence of the installer's with a tool's words in brackets: the sentence.
+  const before = /^([^(]{12,}?)\s*\(/.exec(t)?.[1]
+  if (before && !rawIn(before) && !/:\s*$|\berror\b/i.test(before)) return { line: before.slice(0, 300), cause }
+  const line = { 'fail.update.download': 'it couldn\'t download (check the internet connection, then try again)', 'fail.update.verify': 'the download didn\'t match its checksum (try again)', 'fail.update.install': 'it couldn\'t be put in place (quit Bridge AI and try again, or download it from boldbridge.ai)', 'fail.update.relaunch': 'the new version couldn\'t reopen by itself (open Bridge AI again)' }[cause] || 'the installer stopped (try again, or download it from boldbridge.ai)'
+  return { line, cause }
+}
 // An install that didn't go through: the installer stopped with an error, or said why it couldn't
 // ("Bridge AI install: …", both installers' words for it, and only for it). install.ps1 says so and
 // returns without an error, so a PowerShell window it was pasted into stays open: on Windows that
@@ -329,8 +350,18 @@ function readMarker(name) {
   try {
     const raw = fs.readFileSync(path.join(cacheFile('update'), name), 'utf8').replace(/^\uFEFF/, '')
     const x = JSON.parse(raw)
-    return x && typeof x === 'object' ? { version: typeof x.version === 'string' ? x.version : '', at: Number(x.at) || 0, line: reasonOf(String(x.line || '')) } : null
+    return x && typeof x === 'object' ? { version: typeof x.version === 'string' ? x.version : '', at: Number(x.at) || 0, ...whyOf(String(x.line || '')), raw: String(x.line || '').slice(0, 500), counted: !!x.counted } : null
   } catch { return null }
+}
+// A failure the installer wrote down after this server had stopped: counted once (failures.js), with
+// its own words, and marked so in its file, which is read again with each look.
+function countMarker(name, m, cause) {
+  if (!m || m.counted) return
+  failures.failed(cause, `The installer wrote down (${name}): ${m.raw}`)
+  try {
+    const f = path.join(cacheFile('update'), name)
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')), counted: true }))
+  } catch { /* counted again next time, at worst */ }
 }
 function clearMarker(name) {
   try { fs.rmSync(path.join(cacheFile('update'), name), { force: true }) } catch { /* none */ }
@@ -343,7 +374,9 @@ export function relaunchFailed() {
     clearMarker(RELAUNCH_FAILED)
     return null
   }
-  return { version: m.version || current, at: m.at || Date.now(), line: m.line }
+  countMarker(RELAUNCH_FAILED, m, 'fail.update.relaunch')
+  // (Its line is what the new version or macOS said as it didn't open: said only when it's words.)
+  return { version: m.version || current, at: m.at || Date.now(), line: m.raw && !rawIn(m.raw) ? m.line : 'it didn\'t open (open Bridge AI again yourself)', cause: 'fail.update.relaunch' }
 }
 export function dismissRelaunchFailed() {
   clearMarker(RELAUNCH_FAILED)
@@ -357,7 +390,9 @@ function failedOnDisk(latest) {
   if (inst) {
     if (inst.version === current || (inst.at && Date.now() - inst.at >= RETRY_HOURS * 60 * 60 * 1000)) clearMarker(INSTALL_FAILED)
     else if (!inst.version || inst.version === latest) {
-      return { code: 1, line: inst.line || reasonOf(lastLine(path.join(cacheFile('update'), 'update.log'))), ...(x?.auto && x.version === latest ? { auto: true } : {}) }
+      const why = inst.raw ? inst : whyOf(lastLine(path.join(cacheFile('update'), 'update.log')))
+      countMarker(INSTALL_FAILED, inst, why.cause)
+      return { code: 1, line: why.line, cause: why.cause, ...(x?.auto && x.version === latest ? { auto: true } : {}) }
     }
   }
   if (!x || x.from !== current || x.version !== latest) return null
@@ -365,14 +400,14 @@ function failedOnDisk(latest) {
   if (ago >= RETRY_HOURS * 60 * 60 * 1000) return null
   if (x.auto) {
     if (!x.failed && ago < INSTALL_MINUTES * 60 * 1000) return null
-    return { ...(x.failed || { code: null, line: reasonOf(lastLine(path.join(cacheFile('update'), 'update.log'))) }), auto: true }
+    return { ...(x.failed || { code: null, ...whyOf(lastLine(path.join(cacheFile('update'), 'update.log'))) }), auto: true }
   }
   // Manual update: already recorded as failed, or the server restarted / timed out while still on the old version.
   if (x.failed) return x.failed
   if (lastRun && lastRun.at === x.at && !lastRun.failed && ago < INSTALL_MINUTES * 60 * 1000) return null
   const logLine = lastLine(path.join(cacheFile('update'), 'update.log'))
   if (!didntGoThrough(0, logLine) && ago < INSTALL_MINUTES * 60 * 1000) return null
-  return { code: null, line: reasonOf(logLine) }
+  return { code: null, ...whyOf(logLine) }
 }
 
 // { on, release: there's one to update to, why: what the server waits for, desktop: what the app

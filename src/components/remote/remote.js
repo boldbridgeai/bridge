@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { BASE, machineId, viaRelay, openSocketAt } from '../../api.js'
 import { P2P_WAIT_MS, INPUT_PER_SECOND, unpackFrame, pointAt } from '../../../shared/remote.js'
+import { plainError } from '../../../shared/failures.js'
 
 // Where a computer's pages are from this page: the one it shows (BASE), or another linked to the
 // computer it comes from (/m/<id>). A window showing one computer can't reach another through it
@@ -38,13 +39,13 @@ export const handFor = new Map() // machine ('' for this computer's own) -> hand
 export async function remoteStatus(base, { sources = false } = {}) {
   const res = await fetch(`${base}/api/remote${sources ? '?sources=1' : ''}`, { headers: { Accept: 'application/json' } })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(res.status === 404 ? 'update' : data.error || `HTTP ${res.status}`), { status: res.status, data })
+  if (!res.ok) throw Object.assign(new Error(res.status === 404 ? 'update' : plainError(data.error || '', { status: res.status })), { status: res.status, data })
   return data
 }
 export async function remoteDo(base, path, body) {
   const res = await fetch(`${base}/api/remote${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, code: data.code })
+  if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status })), { status: res.status, code: data.code })
   return data
 }
 // That status, looked at every ms while on.

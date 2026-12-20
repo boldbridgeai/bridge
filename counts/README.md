@@ -77,6 +77,15 @@ made-up weeks. That's the cost of having no IDs. A Cloudflare rate limiting rule
   computer's for staged rollouts (0-99, `-1` when not said). So a pre-release, or a release part
   way out, can be compared with the rest; a report from before channels says `unknown`.
 
+## Failures by cause
+
+A week's counts that are failures (each `fail.<area>.<reason>` cause, `crashes.*` and
+`errors.window`) are also kept in `failures` (week, name, version, OS, chip's kind, n): how many
+installs had each that week on each version and system, so the admin view's **Top failures this
+week** can rank causes by installs and see one that jumps with a release. Nothing more of a report
+is kept with them. The causes are on the public list, so a cause a new version counts is only kept
+once this Worker is deployed with that list: deploy it before a release that adds causes.
+
 ## Changed from the admin view
 
 The `settings` table, which the admin view (the planning repo's `admin/`) writes, is read each minute
@@ -88,17 +97,28 @@ over wrangler.toml's vars: `countsOff` and `crashesOff` (the kill switches: "1" 
 The same Worker answers at `https://crashes.boldbridge.ai` (`POST /v1/report`, JSON, as
 `crashReports` in [shared/telemetry-schema.json](../shared/telemetry-schema.json) describes it):
 
-- **Checked**: a kind of crash it knows (`ui`, `server`, `window`, `gpu`), a title and details, at
-  most 32 KB; the version and system as for counts (`other` when unknown).
+- **Checked**: a kind of crash it knows (`ui`, `server`, `window`, `gpu`, or `problem`: a failure
+  someone sent with **Report this**, whose `cause` must be one of the public list's
+  `fail.<area>.<reason>` counters), a title and details, at most 32 KB; the version and system as
+  for counts (`other` when unknown).
 - **Stripped again**: the computer already took out names, folders, emails and keys; the server runs
   the same code ([shared/crashreport.js](../shared/crashreport.js)) over the title, what the person
   wrote and the details, without the names only the computer knows.
+- **A problem is the list's**: its title is set here to its cause's words from the public list, it
+  has no `what`, and its details keep only the lines and codes Report this writes
+  ([shared/problemreport.js](../shared/problemreport.js) `checkDetails`, the same code the app
+  writes them with): the cause, the version as the report's checked fields say it, a known system
+  and chip, and each time's codes and places in Bridge AI's own code, token by token. A route, a
+  place in the code and an `ERR_` code are kept only when they're the app's own or Node's
+  ([shared/appmap.json](../shared/appmap.json): the routes' templates and source files of the
+  release, and the codes Node defines, from `node scripts/appmap.mjs`, which each release checks).
+  Anything else a sender wrote, an older or forked app included, is left out.
 - **Grouped**: a fingerprint of the kind, the error's first line and the first frames of the stack,
   with line numbers and other numbers taken out, so the same crash in another version or another
-  place in a file is one group.
+  place in a file is one group. A problem's is its cause: every report of the same failure is one.
 - **Kept 90 days** in `crash_reports` (id, day, version, system, kind, fingerprint, title, what,
-  details), with its channel and tester in `crash_channels` (id, channel, tester), then deleted by
-  the daily cron. No IP, no ID for the sender.
+  details), with its channel and tester in `crash_channels` (id, channel, tester) and a problem's
+  cause in `crash_causes` (id, cause), then deleted by the daily cron. No IP, no ID for the sender.
 - **At most `CRASHES_PER_DAY` a day** (1,000): past that, 429, and Bridge AI lets the report go.
 - **`CRASHES_OFF`** answers every report `{ stop: true, why }`, as `COUNTS_OFF` does for the counts:
   Bridge AI turns crash reports off and shows why.

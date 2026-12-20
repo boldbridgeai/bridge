@@ -9,6 +9,7 @@
 // (server/meetings.js hear), played into the video as it comes, a quarter of a second behind.
 import { BASE } from '../../api.js'
 import { SIZES, SCREEN_SIZES, sizeOf, filmSizeOf } from '../../../shared/screensizes.js'
+import { plainError } from '../../../shared/failures.js'
 
 const TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
 // The kind of video this browser makes, or null.
@@ -88,7 +89,7 @@ const at = (id, more = '') => `${BASE}/api/meetings/${encodeURIComponent(id)}/vi
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const d = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(d.error || `HTTP ${r.status}`), { code: d.code })
+  if (!r.ok) throw Object.assign(new Error(plainError(d.error || '', { status: r.status })), { code: d.code })
   return d
 }
 

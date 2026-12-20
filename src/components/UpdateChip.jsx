@@ -4,6 +4,7 @@ import CopyButton from './CopyButton.jsx'
 import { api } from '../api.js'
 import { appVersion, newer } from '../permissions.js'
 import { t, locale } from '../i18n/index.js'
+import ReportThis, { Failure } from './ReportThis.jsx'
 
 // What /api/updates says, with the desktop app this window is in counted too: it can be behind the
 // server it shows (one run from your clone is as new as the clone, and the app around it only
@@ -110,7 +111,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
       try {
         const res = await api('/updates')
         if (live && res?.failed) {
-          setState({ error: res.failed.line ? t("The last update didn't go through: {why}", { why: res.failed.line }) : t("The last update didn't go through: {why}", { why: t('the installer stopped') }) })
+          setState({ error: res.failed.line ? t("The last update didn't go through: {why}", { why: res.failed.line }) : t("The last update didn't go through: {why}", { why: t('the installer stopped') }), cause: res.failed.cause || null })
         }
       } catch { /* server closed for the update */ }
     }, 2000)
@@ -118,7 +119,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
   }, [state])
   const install = async () => {
     setState('installing')
-    try { await installUpdate(u) } catch (e) { setState({ error: e.message }) }
+    try { await installUpdate(u) } catch (e) { setState({ error: e.message, cause: e.failure || null }) }
   }
   const dismissRelaunch = async () => {
     setDismissed(true)
@@ -143,7 +144,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
             <p className="small update-why">
               {rf.line
                 ? t("Bridge AI {version} was installed, but couldn't reopen by itself: {why}", { version: ver, why: rf.line })
-                : t("Bridge AI {version} was installed, but couldn't reopen by itself.", { version: ver })}
+                : t("Bridge AI {version} was installed, but couldn't reopen by itself.", { version: ver })} <ReportThis cause={rf.cause} />
             </p>
             <div className="update-acts">
               <button type="button" className="btn small primary" onClick={dismissRelaunch}>{t('OK')}</button>
@@ -184,7 +185,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
         <div className="update-pop" role="dialog" aria-label={t('Update Bridge AI')}>
           <Head u={u} />
           {u.forApp && <p className="small update-why">{t('This is the desktop app\'s update: Bridge AI runs from your clone here, and the app around it is {version}.', { version: versionName(u.current) })}</p>}
-          {u.failed && !state && <p className="error-text small">{t('The last update didn\'t go through: {why}', { why: u.failed.line || t('the installer stopped') })}</p>}
+          {u.failed && !state && <p className="error-text small">{t('The last update didn\'t go through: {why}', { why: u.failed.line || t('the installer stopped') })} <ReportThis cause={u.failed.cause} /></p>}
           {items.length > 0
             ? <ul className="update-list">{items.map((it, i) => <li key={i} title={[it.label, it.text].filter(Boolean).join(': ')}><span className="update-clamp">{it.label && <b>{it.text ? `${it.label}:` : it.label}</b>}{it.label && it.text ? ' ' : ''}{it.text}</span></li>)}</ul>
             : summary && <p className="small update-summary">{summary}</p>}
@@ -193,7 +194,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
             : u.how === 'app' || u.forApp
               ? <div className="update-acts"><button type="button" className="btn small primary" onClick={install}><Icon name="download" size={12} /> {u.failed || state?.error ? t('Try again') : t('Update now')}</button><News u={u} /></div>
               : <div className="update-acts col"><p className="muted small">{u.how === 'source' ? t('Update your clone in a terminal:') : t('Update from a terminal:')}</p><code className="small">{u.command}</code><div className="update-acts"><CopyButton text={u.command} /><News u={u} /></div></div>}
-          {state?.error && <p className="error-text small">{state.error}</p>}
+          {state?.error && <p className="error-text small"><Failure error={state.error} cause={state.cause} /></p>}
           <div className="update-foot"><button type="button" className="link-btn small" onClick={() => { setOpen(false); onDetails() }}>{t('Update settings')}</button></div>
         </div>
       )}

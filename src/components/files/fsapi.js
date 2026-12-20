@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BASE, machineId } from '../../api.js'
 import { locale, t, tx } from '../../i18n/index.js'
+import { plainError } from '../../../shared/failures.js'
 
 export const enc = encodeURIComponent
 // The kinds of file Studio opens (server/studio.js).
@@ -18,7 +19,7 @@ export async function getJson(base, p, { signal } = {}) {
   const r = await fetch(`${base}/api${p}`, { signal, headers: { 'Content-Type': 'application/json' } })
   const data = await r.json().catch(() => null)
   if (!r.ok || !data) {
-    const said = data?.error || (r.status === 404 ? t('That computer\'s Bridge AI is too old to show its folders here. Update it there.') : `HTTP ${r.status}`)
+    const said = data?.error || (r.status === 404 ? t('That computer\'s Bridge AI is too old to show its folders here. Update it there.') : plainError('', { status: r.status }))
     throw Object.assign(new Error(said), { status: r.status, code: data?.code || (data?.trial ? 'trial' : null), data: data || {} })
   }
   return data
@@ -26,7 +27,7 @@ export async function getJson(base, p, { signal } = {}) {
 export async function postJson(base, p, body) {
   const r = await fetch(`${base}/api${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const data = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(data.error || `HTTP ${r.status}`), { status: r.status, code: data.code || null })
+  if (!r.ok) throw Object.assign(new Error(plainError(data.error || '', { status: r.status })), { status: r.status, code: data.code || null })
   return data
 }
 export const rawUrl = (base, root, p, q = '') => `${base}/api/agents/${enc(root)}/raw?path=${enc(p)}${q}`
