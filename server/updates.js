@@ -55,7 +55,7 @@ const ask = async (url) => {
 // Why GitHub couldn't be asked, in words (About & Updates shows it in "Couldn't check for updates
 // (…)"): never fetch's own "fetch failed", which is all it says for no network, a dropped connection
 // or a proxy that wants a sign-in (407).
-export const checkWhy = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'GitHub didn\'t answer in time'
+const checkWhy = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'GitHub didn\'t answer in time'
   : /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'GitHub can\'t be reached from here: no internet, or a network that wants you to sign in first'
     : String(e?.message || e))
 const versionOf = (j) => String(j?.tag_name || '').replace(/^v/, '')

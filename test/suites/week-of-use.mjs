@@ -16,11 +16,11 @@
 //     waking); the network dropping and coming back; a network whose proxy wants its sign-in first;
 //     the disk nearly full, then full (stand-ins/disk.mjs), then room again; Parakeet's files cut
 //     short, then damaged at their full size; a long weekend asleep, the cleaner taking what wasn't
-//     used for 3 days; the clock set back a little.
+//     opened for 3 days; Bridge AI opened again after an update; the clock set back a little.
 //   After each: a dictation (stand-in sound into the speech engine), a meeting's notes, a message to
 //     an agent (stand-in Claude Code), the Computer Use Key's task starting, and a check for an update.
 //     Each works, or says why in plain words (never Node's or a program's own lines), and the server
-//     is the one that started on Monday (no crash, no restart), its speech engine not started over and over.
+//     never stopped by itself, its speech engine not started over and over.
 // Not on Windows: its cleaner (Storage Sense) and sleep work otherwise, and a process there can't be
 // stopped where it stands.
 import fs from 'node:fs'
@@ -378,7 +378,7 @@ const FEATURES = { dictation, meeting, message, computerUse, update }
 const NAMES = { dictation: 'a dictation', meeting: 'a meeting\'s notes', message: 'a message to an agent', computerUse: 'the Computer Use Key\'s task', update: 'checking for an update' }
 
 // Every feature used, after what happened (when): each must work, or (for those in mayFail) say why
-// in plain words. And the server is still the one that started on Monday.
+// in plain words. And the server is still the one that started (nothing crashed or started it again).
 async function use(when, { mayFail = [] } = {}) {
   const said = {}
   // (The stand-ins read their clock and disk files at most every tenth of a second.)
@@ -393,7 +393,7 @@ async function use(when, { mayFail = [] } = {}) {
     ok(r.works || (may && plain(r.said)), `${at()}, ${when}: ${NAMES[id]} ${may ? 'works, or says why in plain words' : 'works'}`, { said: r.said, got: r.got })
   }
   const started = engines() - e0
-  ok(app.child.exitCode == null && alive(app.pid) && started <= 6, `${at()}, ${when}: the server is the one that started on Monday, and its speech engine started only for what was asked`, { exit: app.child.exitCode, signal: app.child.signalCode, started })
+  ok(app.child.exitCode == null && alive(app.pid) && started <= 6, `${at()}, ${when}: the server never stopped by itself, and its speech engine started only for what was asked`, { exit: app.child.exitCode, signal: app.child.signalCode, started })
   return said
 }
 
@@ -411,6 +411,16 @@ async function asleep(ms) {
   await sleep(500)
   return took
 }
+// Bridge AI quit and opened again, as an update does: its server asked to stop (SIGTERM: its agents
+// kept, in their terminal host), then started again on the same folders.
+async function reopen() {
+  const was = app.child
+  try { process.kill(app.pid, 'SIGTERM') } catch { /* gone */ }
+  await until(() => was.exitCode != null || was.signalCode != null, 15000, 100)
+  return startApp()
+}
+// The terminal host's pid (runtime/hostlink.js host.json): a process of the server's that outlives it.
+const hostPid = () => { try { return Number(JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).pid) || null } catch { return null } }
 
 try {
   const start = await startApp()
@@ -502,6 +512,11 @@ try {
   const kept = fs.readdirSync(TMP).filter((n) => n.startsWith('bridge-root-') && fs.existsSync(path.join(TMP, n, 'app-root.list')))
   ok(kept.length === 1 && !took.includes(path.join(kept[0], 'app-root.list')), `${at()}: the list kept again, in a folder of its own`, { kept, took })
 
+  // An update installed that Monday: Bridge AI quit and opened again, its agent kept and talked to.
+  pass(5 * MINUTE)
+  ok((await reopen()).up, `${at()}: opened again after an update, on the same folders`, app.log().slice(-800))
+  await use('opened again after an update')
+
   // The clock set back a little (the network's time put it right).
   pass(-2 * MINUTE)
   await use('the clock set back 2 minutes')
@@ -514,7 +529,8 @@ try {
   try { console.log(app?.log().slice(-3000)) } catch { /* none */ }
 } finally {
   if (app) {
-    const pids = treeOf(app.pid)
+    const host = hostPid()
+    const pids = [...new Set([...treeOf(app.pid), ...(host && alive(host) ? treeOf(host) : [])])]
     for (const p of pids) { try { process.kill(p, 'SIGCONT') } catch { /* gone */ } }
     try { process.kill(app.pid, 'SIGTERM') } catch { /* gone */ }
     await until(() => !alive(app.pid), 10000, 100)
