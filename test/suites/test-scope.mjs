@@ -144,7 +144,7 @@ ok(/node test\/run\.mjs --list \$args/.test(scope) && /echo "count=\$count"/.tes
 ok(/elif \[ "\$EVENT" = pull_request \]; then base="\$PR_BASE"/.test(scope) && /elif \[ "\$EVENT" = push \]; then base="\$BEFORE"/.test(scope), 'a pull request: since its base; a push to main: since the commit before')
 ok(/if \[ -n "\$ASKED" \]; then base="\$ASKED"/.test(scope) && /refs\/tags\/\*\ \]\]; then base=$/m.test(scope) && /args=--all; mobile=true/.test(scope), 'asked for a base (a nightly): since that; a tag: every test')
 ok(/isn't a commit here, so every test runs/.test(scope), 'a base that isn\'t a commit here: every test, never none')
-ok(/schedule:\s*\n\s*- cron: '30 8 \* \* \*'/.test(test), 'each night (8:30 UTC): every test on main')
+ok(/schedule:\s*\n\s*- cron: '30 8 \* \* 0'/.test(test), 'each week (Sunday, 8:30 UTC): every test on main, on every platform')
 ok(/test:\n\s*name: Tests \(\$\{\{ matrix\.name \}\}\)\n\s*needs: scope\n\s*if: needs\.scope\.outputs\.count != '0'/.test(test) && /node test\/run\.mjs \$ARGS --lanes 2/.test(test), 'the test machines only when a test applies, running just those')
 ok(/- name: Tests\n\s*if: steps\.share\.outputs\.count != '0'\n\s*shell: bash\n\s*env:\n\s*ARGS: \$\{\{ needs\.scope\.outputs\.args \}\} \$\{\{ matrix\.share \}\}\n\s*run: node test\/run\.mjs \$ARGS /.test(test), 'the tests in bash on Windows too, where PowerShell reads $ARGS as its own empty list (and ran none, 16 Nov)')
 const job = test.split('\n  test:\n')[1]?.split('\n  ios:\n')[0] || ''
@@ -180,6 +180,12 @@ const release = yml('release.yml')
 ok(/test:\n\s*needs: guard\n\s*uses: \.\/\.github\/workflows\/test\.yml\n\s*with:\n\s*base: \$\{\{ needs\.guard\.outputs\.base \}\}\n\s*optional: false\n/.test(release), 'release.yml: every test for a release, only what changed since for a nightly or a beta (the guard says from where), without the machines that stop nothing')
 ok(/name: Build \(\$\{\{ matrix\.platform \}\}\)\n\s*needs: guard\n/.test(release) && /name: Android\n\s*needs: guard\n/.test(release) && /needs\.test\.result == 'success' && needs\.build\.result == 'success'/.test(release) && /needs: \[test, build, android\]/.test(release), 'release.yml: the builds while the tests run, and nothing published unless both pass')
 ok(/OPTIONAL: \$\{\{ inputs\.optional \}\}/.test(scope) && /optional:\n\s*description:[^\n]*\n\s*type: boolean\n\s*default: true/.test(test), 'test.yml: optional machines unless the caller says not (a run by hand or each night has them)')
+// macOS first: a nightly is built for macOS only, and Windows and Linux's tests in no browser run
+// after a release to everyone, at its tag, not a beta's or a nightly's.
+ok(/include: \$\{\{ fromJSON\(inputs\.nightly && '\[\{"os":"macos-15","platform":"mac"\}\]' \|\| '\[[^']*"platform":"win"[^']*"platform":"linux"[^']*\]'\) \}\}/.test(release), 'release.yml: a nightly builds macOS only; a beta and a release every platform')
+const others = yml('other-platforms.yml')
+ok(/workflow_run:\n\s*workflows: \[Release\]\n\s*types: \[completed\]/.test(others) && /conclusion == 'success' && startsWith\(github\.event\.workflow_run\.head_branch, 'v'\) && !contains\(github\.event\.workflow_run\.head_branch, '-'\)/.test(others) && /others: true\n\s*ref: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/.test(others), 'other-platforms.yml: after a release to everyone, Windows and Linux in no browser at its commit')
+ok(/if \(process\.env\.OTHERS === "true"\) m\.length = 0\n\s*if \(process\.env\.ALL && process\.env\.OPTIONAL !== "false"\) m\.push/.test(test) && /\[ "\$OTHERS" = true \] && mobile=false/.test(test) && (test.match(/ref: \$\{\{ inputs\.ref \}\}/g) || []).length === 2, 'test.yml: others runs only the machines that stop nothing, at the ref given')
 ok(/since=\$\(node scripts\/nightly\.js since\)/.test(yml('nightly.yml')) && /since: \$\{\{ needs\.plan\.outputs\.since \}\}/.test(yml('nightly.yml')), 'nightly.yml hands on the last nightly (or release) to test from')
 
 process.exit(done().fail ? 1 : 0)
