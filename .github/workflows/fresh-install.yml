@@ -1387,9 +1387,11 @@ jobs:
 
   # The Windows installer run as a person runs it (opened, not silently) over and over on one machine,
   # for what happens too rarely for one install to show (it crashed as it ended about one time in ten):
-  # how each one ended (its exit code, and the module Windows recorded a crash in, with the stack from
-  # its dump when Windows' debugger is there), how long it took, whether Bridge AI's window showed
-  # after it, and whether it left its temporary folder behind. Every other time it's removed first (its
+  # how each one ended (its exit code, and the module Windows recorded a crash in, with every thread's
+  # stack from its dump, read by Windows' debugger), how long it took, whether Bridge AI's window showed
+  # after it, what the installer said it found and did with its banner as it ended
+  # (BRIDGE_INSTALLER_LOG, desktop/installer.nsh), and whether it left its temporary folder behind.
+  # Every other time it's removed first (its
   # uninstaller), so that one is a first install, else it goes over the copy already there, as running
   # it again does. Run workflow, Only: Windows installer, over and over.
   windows-again:
@@ -1430,8 +1432,6 @@ jobs:
         run: |
           . .\scripts\windesk.ps1
           $programs = Join-Path $env:LOCAL 'Programs'
-          $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
-          if (-not (Test-Path $cdb)) { Write-Host "(No Windows debugger here: a crash's dump is kept, but its stack isn't read)"; $cdb = $null }
           $rows = @()
           for ($i = 1; $i -le [int]$env:TIMES; $i++) {
             $app = Get-ChildItem -Path $programs -Filter 'Bridge AI.exe' -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
@@ -1452,8 +1452,11 @@ jobs:
             }
             $temps = @(Get-ChildItem $env:TEMP -Directory -Filter 'ns*.tmp' -ErrorAction SilentlyContinue | ForEach-Object FullName)
             $t0 = Get-Date
+            $said = Join-Path $env:OUT "installer-$i.log"
+            $env:BRIDGE_INSTALLER_LOG = $said
             $inst = Start-Process $env:EXE -PassThru
             $null = $inst.Handle # (else its exit code is lost)
+            $env:BRIDGE_INSTALLER_LOG = ''
             # Bridge AI's window, looked for while the installer runs (as a person sees it come).
             $first = $null
             while (-not $inst.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 300) {
@@ -1473,19 +1476,15 @@ jobs:
             }
             # (Its module, the offset in it and the exception's code: hex, written with or without 0x.)
             $crash = ($ev | ForEach-Object { '{0} at 0x{1} (0x{2})' -f $_.Properties[3].Value, ("$($_.Properties[7].Value)" -replace '^0x'), ("$($_.Properties[6].Value)" -replace '^0x') }) -join '; '
-            foreach ($d in @(Get-ChildItem (Join-Path $env:LOCAL 'CrashDumps') -Filter 'Bridge-AI-win-x64.exe.*.dmp' -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt $t0)) {
-              Copy-Item $d.FullName (Join-Path $env:OUT "install-$i-$($d.Name)")
-              # Every thread's stack (the installer is 32-bit), and which of its modules were unloaded:
-              # two minutes at most.
-              if ($cdb) {
-                $dbg = Start-Process $cdb -ArgumentList '-z', "`"$($d.FullName)`"", '-c', '".effmach x86; .ecxr; kn 30; ~* kn 12; lm; q"' -RedirectStandardOutput (Join-Path $env:OUT "install-$i-stacks.txt") -NoNewWindow -PassThru
-                if (-not $dbg.WaitForExit(120000)) { Stop-Process -Id $dbg.Id -Force }
-              }
-            }
+            foreach ($d in @(Get-ChildItem (Join-Path $env:LOCAL 'CrashDumps') -Filter 'Bridge-AI-win-x64.exe.*.dmp' -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt $t0)) { Copy-Item $d.FullName (Join-Path $env:OUT "install-$i-$($d.Name)") }
+            # What it said it found and did with its banner as it ended.
+            $lines = @(Get-Content $said -ErrorAction SilentlyContinue)
+            $lines | ForEach-Object { Write-Host "  The installer: $_" }
+            $banner = if ($lines -match 'pinned: no') { 'ended' } elseif ($lines -match 'pinned: 1') { 'still running, plugin pinned' } elseif ($lines -match 'pinned:') { "still running, plugin couldn't be pinned" } else { 'not said' }
             # Its temporary folder (a whole copy of the app as it unpacked it): gone when it ended well.
             $left = @(Get-ChildItem $env:TEMP -Directory -Filter 'ns*.tmp' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notin $temps })
             $mb = [int](($left | Get-ChildItem -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1MB)
-            $row = [pscustomobject]@{ n = $i; how = $how; code = $code; took = $took; crash = $crash; window = if ($first) { [int]($first - $t0).TotalSeconds } else { $null }; left = if ($left.Count) { "$($left.Count) folder(s), $mb MB" } else { '' } }
+            $row = [pscustomobject]@{ n = $i; how = $how; code = $code; took = $took; crash = $crash; window = if ($first) { [int]($first - $t0).TotalSeconds } else { $null }; banner = $banner; left = if ($left.Count) { "$($left.Count) folder(s), $mb MB" } else { '' } }
             $rows += $row
             Write-Host ("Install {0} ({1}): ended with {2} after {3} s; {4}; {5}{6}" -f $i, $how, $code, $took, $(if ($crash) { "crashed: $crash" } else { 'no crash' }), $(if ($first) { "Bridge AI's window after $($row.window) s" } else { "Bridge AI showed no window" }), $(if ($row.left) { "; left in %TEMP%: $($row.left)" }))
             if ("$code" -ne '0') { Add-Finding "Install ${i} ($how): the installer ended with $code after $took s$(if ($crash) { ", Windows recorded a crash in $crash" })" }
@@ -1496,11 +1495,38 @@ jobs:
           $bad = @($rows | Where-Object { "$($_.code)" -ne '0' -or $_.crash })
           $modules = ($rows | Where-Object crash | Group-Object { ($_.crash -split ' at ')[0] } | ForEach-Object { "$($_.Count) in $($_.Name)" }) -join ', '
           $codes = ($rows | Group-Object { "$($_.code)" } | ForEach-Object { "$($_.Count) with $($_.Name)" }) -join ', '
-          $sum = @("## Bridge AI $env:TAG's Windows installer, $($rows.Count) times on one machine", '', "Ended: $codes. Crashed: $(if ($bad.Count) { "$($bad.Count) ($modules)" } else { 'none' }). Bridge AI's window showed after $(@($rows | Where-Object window).Count) of them. Its temporary folder was left behind by $(@($rows | Where-Object left).Count).", '', '| # | How | Ended with | Took | Crash | Bridge AI''s window | Left in %TEMP% |', '|---|---|---|---|---|---|---|')
-          $sum += $rows | ForEach-Object { "| $($_.n) | $($_.how) | $($_.code) | $($_.took) s | $($_.crash) | $(if ($_.window) { "after $($_.window) s" } else { 'none' }) | $($_.left) |" }
+          $banners = ($rows | Group-Object banner | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', '
+          $sum = @("## Bridge AI $env:TAG's Windows installer, $($rows.Count) times on one machine", '', "Ended: $codes. Crashed: $(if ($bad.Count) { "$($bad.Count) ($modules)" } else { 'none' }). Bridge AI's window showed after $(@($rows | Where-Object window).Count) of them. The banner's thread, as the installer ended: $banners. Its temporary folder was left behind by $(@($rows | Where-Object left).Count).", '', '| # | How | Ended with | Took | Crash | Bridge AI''s window | Banner''s thread | Left in %TEMP% |', '|---|---|---|---|---|---|---|---|')
+          $sum += $rows | ForEach-Object { "| $($_.n) | $($_.how) | $($_.code) | $($_.took) s | $($_.crash) | $(if ($_.window) { "after $($_.window) s" } else { 'none' }) | $($_.banner) | $($_.left) |" }
           # (No BOM: Windows PowerShell's utf8 has one.)
           [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($sum -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
           $sum[2] | Write-Host
+
+      # Each crash's dump read by Windows' debugger (the Windows SDK's Debugging Tools alone, installed
+      # if they aren't here, its installer checked to be Microsoft's): every thread's stack (the
+      # installer is 32-bit), with Microsoft's symbols, and the modules it had unloaded.
+      - name: A crash's stacks, as Windows' debugger reads its dump
+        if: always()
+        run: |
+          $dumps = @(Get-ChildItem $env:OUT -Filter 'install-*.dmp' -ErrorAction SilentlyContinue)
+          if (-not $dumps.Count) { Write-Host 'No crash dumps'; exit 0 }
+          $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (-not (Test-Path $cdb)) {
+            $ProgressPreference = 'SilentlyContinue'
+            $setup = Join-Path $env:RUNNER_TEMP 'winsdksetup.exe'
+            # (Windows SDK 10.0.26100.9457's installer.)
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2382321' -OutFile $setup -UseBasicParsing
+            $sig = Get-AuthenticodeSignature $setup
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { Write-Host "The Windows SDK's installer isn't signed by Microsoft ($($sig.Status), $($sig.SignerCertificate.Subject))"; exit 1 }
+            Start-Process $setup -ArgumentList '/features OptionId.WindowsDesktopDebuggers /quiet /norestart /ceip off' -Wait
+            if (-not (Test-Path $cdb)) { Write-Host "Windows' debugger couldn't be installed"; exit 1 }
+          }
+          foreach ($d in $dumps) {
+            $o = Join-Path $env:OUT "$($d.BaseName)-stacks.txt"
+            $p = Start-Process $cdb -ArgumentList "-z `"$($d.FullName)`" -y srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols -c `".effmach x86; .ecxr; kv 30; ~* kv 30; lm; q`"" -RedirectStandardOutput $o -NoNewWindow -PassThru
+            if (-not $p.WaitForExit(600000)) { Stop-Process -Id $p.Id -Force }
+            Write-Host "== $($d.Name)"; Get-Content $o | Write-Host
+          }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
