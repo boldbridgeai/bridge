@@ -59,6 +59,10 @@ let server = null // listening for servers
 let sockId = null // the socket it listens on, as lstat has it (device and inode)
 let again = false // listening again, under way
 let started = null // when it started, as the system has it (hostid.js)
+// Whether the socket at SOCK is still the one it listens on.
+const ownSocket = () => IS_WIN || (!!sockId && (() => { try { return idAt(SOCK) === sockId } catch { return false } })())
+// A folder made for a move, or a new start where the name was taken: the name, then -XXXXXX.
+const MOVED = /^(bridge-ai-\d+-[0-9a-f]{12})-[A-Za-z0-9]{6}$/
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 process.on('uncaughtException', (e) => log('error:', e?.stack || e)) // one bad terminal mustn't end the others
@@ -91,7 +95,12 @@ async function end(why) {
   // No newcomers: a server starting now gets a host of its own, not this one that's ending its
   // terminals (it would end the new ones too). (Only its own socket: closing removes whatever is at
   // its path, by now perhaps another host's.)
-  if (ownSocket()) server?.close()
+  if (ownSocket()) {
+    server?.close()
+    // (Its folder too, one made for a move or a new start beside another's name, once it's empty.)
+    const dir = path.dirname(SOCK)
+    if (MOVED.test(path.basename(dir))) try { if (ownFolder(dir)) fs.rmdirSync(dir) } catch { /* not empty */ }
+  }
   try { if (infoPid() === process.pid) fs.rmSync(INFO) } catch { /* gone */ }
   // Stopped from outside (the computer shutting down, say): the server hears it first, so it keeps
   // these on its list to reopen afterwards instead of taking each off as it ends.
@@ -174,6 +183,7 @@ let refused = 0
 let refusedSaid = 0
 function refuse(c, reply) {
   reply({ error: 'token' })
+  c.refused = true
   c.sock.end()
   refused++
   if (Date.now() - refusedSaid < 60000) return
@@ -245,7 +255,7 @@ function onConnection(sock) {
         if (c.authed) onMessage(c, m)
         else try { onMessage(c, m) } catch { refuse(c, () => {}) }
       }
-      if (sock.destroyed) return
+      if (sock.destroyed || c.refused) return
     }
     if (buf.length > 64 * 1024 * 1024) sock.destroy()
   })
@@ -278,7 +288,6 @@ if (!IS_WIN && fs.existsSync(SOCK)) {
 // for days (tmpwatch, cleaning apps, someone emptying the folder). Gone anyway, or its folder with
 // it, it's listened on again, as nobody could reach this host otherwise. Each hour, and when a server
 // asks (SIGUSR2).
-const ownSocket = () => IS_WIN || (!!sockId && (() => { try { return idAt(SOCK) === sockId } catch { return false } })())
 // A listener that serves while it's the one host.json names; one left behind by listening again
 // takes nobody.
 function listener() {
@@ -289,7 +298,6 @@ function listener() {
 // nothing (closing removes whatever is there), and its folder with it, if it was one made for a move
 // and is empty.
 let olds = []
-const MOVED = /^(bridge-ai-\d+-[0-9a-f]{12})-[A-Za-z0-9]{6}$/
 function tidy() {
   olds = olds.filter((o) => {
     let there = null
@@ -312,6 +320,10 @@ function keepSocket() {
       // (As themselves: lutimes never follows a link.)
       for (const p of [SOCK, path.dirname(SOCK)]) try { fs.lutimesSync(p, now, now) } catch { /* a cleaner may take it sooner */ }
     }
+    // host.json still this host's, but not saying where it listens now (it couldn't be written last
+    // time, or an older copy came back with a cloud drive's sync): written again.
+    const i = (() => { try { return JSON.parse(fs.readFileSync(INFO, 'utf8')) } catch { return null } })()
+    if (i?.pid === process.pid && (i.sock !== SOCK || i.sockId !== sockId)) saveInfo()
     return
   }
   listenAgain()
@@ -361,10 +373,10 @@ function listenAgain() {
     try {
       sockId = idAt(at)
       SOCK = at
-      // (host.json says where and which, unless it names another host by now.)
-      if (infoPid() === process.pid) writeInfo()
       fs.chmodSync(at, 0o600)
       log('its socket was gone; listening again')
+      // (host.json says where and which, unless it names another host by now.)
+      if (infoPid() === process.pid) saveInfo()
     } catch (e) { cant(e.message) } finally { again = false }
   })
 }
@@ -373,6 +385,10 @@ function listenAgain() {
 // scripts/smokewindows.js checks it. started: when it started as the system has it, so a server can
 // tell it from a program given its pid later; proves: it proves it holds the token before a server
 // does, hostid.js; dir: the folder it's for; sockId: which socket at sock is its own.)
+// (Not saved, as on a full disk: said, and tried again at the next check, keepSocket.)
+function saveInfo() {
+  try { writeInfo() } catch (e) { log(`couldn't update host.json (${e.message}); trying again later`) }
+}
 function writeInfo() {
   const tmp = `${INFO}.${process.pid}`
   fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, sockId, token: TOKEN, startedAt, started, proves: 1, dir: DIR, execArgv: process.execArgv }), { mode: 0o600 })

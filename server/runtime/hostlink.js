@@ -42,12 +42,15 @@ const sockName = () => `bridge-ai-${process.getuid()}-${crypto.createHash('sha25
 // nobody else able to change it), else your temp folder (your own on a Mac; on Linux, /tmp, which
 // everyone shares). If that name's taken there (someone else's folder, or a link), or fresh (something
 // that isn't the host answers at the socket: open), in a folder beside it with a name nobody can
-// guess; host.json says where. On Windows, a named pipe with a random name, which only host.json (in
-// your data folder) gives away.
+// guess (in the data folder, a socket of such a name); host.json says where. On Windows, a named pipe
+// with a random name, which only host.json (in your data folder) gives away.
 function socketPath({ fresh = false } = {}) {
   if (IS_WIN) return `\\\\.\\pipe\\bridge-ai-host-${crypto.randomBytes(16).toString('hex')}`
   const p = path.join(DIR, 'sock')
-  if (!fresh && Buffer.byteLength(p) <= 100) return p
+  if (Buffer.byteLength(p) <= 100) {
+    if (!fresh) return p
+    if (Buffer.byteLength(p) + 13 <= SOCK_MAX) return `${p}-${crypto.randomBytes(6).toString('hex')}`
+  }
   const fits = (base, more = 0) => !!base && path.isAbsolute(base) && Buffer.byteLength(path.join(base, sockName(), 'sock')) + more <= SOCK_MAX
   const yours = (base, others) => { try { const st = fs.lstatSync(base); return st.isDirectory() && st.uid === process.getuid() && !(st.mode & others) } catch { return false } }
   const linux = () => {
@@ -92,21 +95,25 @@ class Term {
 
 class Link {
   constructor(sock) {
-    Object.assign(this, { sock, n: 0, waiting: new Map(), terms: new Map(), closed: false, leaving: false, onLost: null, onEnding: null, info: null })
-    let buf = ''
+    Object.assign(this, { sock, n: 0, waiting: new Map(), terms: new Map(), closed: false, leaving: false, onLost: null, onEnding: null, info: null, proved: false })
+    // A line comes in pieces (a terminal's screen and scrollback can be tens of MB): kept as they
+    // come and joined once it ends, each piece searched once. Before the host has shown it's the host,
+    // a line past 1 MB isn't the host's (its hello's answer is small), and the connection's dropped.
+    let parts = []
+    let held = 0
     sock.setEncoding('utf8')
     sock.on('data', (chunk) => {
-      let from = buf.length
-      buf += chunk
       let i
-      while ((i = buf.indexOf('\n', from)) >= 0) {
-        const line = buf.slice(0, i)
-        buf = buf.slice(i + 1)
-        from = 0
+      while ((i = chunk.indexOf('\n')) >= 0) {
+        parts.push(chunk.slice(0, i))
+        const line = parts.join('')
+        parts = []
+        held = 0
+        chunk = chunk.slice(i + 1)
         try { this.message(JSON.parse(line)) } catch { /* a bad line */ }
       }
-      // (A line that never ends isn't the host's: as the host caps a server's.)
-      if (buf.length > 64 * 1024 * 1024) sock.destroy()
+      if (chunk) { parts.push(chunk); held += chunk.length }
+      if (!this.proved && held > 1024 * 1024) sock.destroy()
     })
     sock.on('error', () => {})
     sock.on('close', () => {
@@ -161,10 +168,12 @@ class Link {
 }
 
 // host.json's socket, and only you could have put it there: where this data folder's host listens
-// (sockFolder); the very socket the host wrote down (sockId: not one put in its place, as something
-// passing on what's said both ways would); and outside the data folder (socketPath), in a folder of
-// yours that isn't a link (lstat: one put in its place is never followed), itself yours. (In the data
-// folder, it's in DIR, privateDir's.)
+// (sockFolder); the socket the host wrote down (sockId), so one put in its place to pass on what's
+// said both ways is refused (checked before connecting and after: a swap made in between, back and
+// forth, can still get past it, so it raises the bar rather than closes the door; sealing what's said
+// after the proofs closes it); and outside the data folder (socketPath), in a folder of yours that
+// isn't a link (lstat: one put in its place is never followed), itself yours. (In the data folder,
+// it's in DIR, privateDir's.)
 function ours(info) {
   if (IS_WIN) return true
   const sock = info.sock
@@ -201,7 +210,12 @@ async function connect(info, { control, keep }, seen = {}) {
   }
   // (Still the socket it wrote down, now it's connected: one swapped in meanwhile is refused.)
   if (!ours(info)) return refuse('it isn\'t the socket the host made')
-  if (!info.proves && !(IS_WIN ? onePid(info.pid) && running(info.pid) : await isHost(info))) return refuse('the host that made it has ended')
+  if (!info.proves) {
+    const who = IS_WIN ? (onePid(info.pid) && running(info.pid) ? 'host' : 'not') : await whoIs(info, { wide: true })
+    // (Can't be told: left be, sent nothing. open says so.)
+    if (who === 'unsure') { sock.destroy(); seen.unsure = true; return null }
+    if (who === 'not') return refuse('the host that made it isn\'t running any more')
+  }
   const link = new Link(sock)
   link.leaving = true // not lost until it's ours
   const its = (r) => r.pid === info.pid && onePid(r.pid) && (info.proves ? r.dir === DIR : r.dir == null || r.dir === DIR)
@@ -217,6 +231,7 @@ async function connect(info, { control, keep }, seen = {}) {
     } else r = await link.request({ t: 'hello', token: info.token, protocol: PROTOCOL, control, keep }, 5000)
     if (!its(r)) throw new Error('not the host')
     link.info = { ...info, version: r.version, protocol: r.protocol }
+    link.proved = true
   } catch (e) {
     sock.destroy()
     if (e.code === 'busy' && proved && its(e.reply || {})) return { busy: true, pid: info.pid }
@@ -227,19 +242,26 @@ async function connect(info, { control, keep }, seen = {}) {
   return link
 }
 
-// Whether host.json's pid is still the host that wrote it, not a program given that pid since: one of
-// yours, called what the host calls itself, and started when host.json says, as the system records
-// it (hostid.js: exactly, for a host that wrote down its start; for one from before that did, in the
-// minute before the time it noted as it started, give or take the second the system gives it to).
-async function isHost(info) {
-  if (IS_WIN || !onePid(info?.pid)) return false
-  try { process.kill(info.pid, 0) } catch { return false } // gone, or not yours
+// Whether host.json's pid is still the host that wrote it, not a program given that pid since: 'host',
+// 'not', or 'unsure'. One of yours, called what the host calls itself, and started when host.json
+// says, as the system records it (hostid.js): exactly, for a host that wrote down its start. One from
+// before that did noted only when it began: started in the minute before that, give or take the second
+// the system gives it to; or, for talking to it rather than signalling it (wide), up to 10 minutes
+// after (on Linux the start worked out moves when the clock is set, and a program given its pid later
+// started long after). Unsure when the system's record can't be read, or the host couldn't read its
+// own (started: null). (A host.json that leads to another data folder's socket, a copy's, is never
+// this folder's host: sockFolder.)
+async function whoIs(info, { wide = false } = {}) {
+  if (IS_WIN || !onePid(info?.pid) || !sockFolder(String(info.sock))) return 'not'
+  try { process.kill(info.pid, 0) } catch { return 'not' } // gone, or not yours
   const p = await processOf(info.pid)
-  if (!p || p.title !== TITLE) return false
-  if (typeof info.started === 'string') return p.start === info.started
-  // (started there but null: it couldn't read its own, so it can't be told apart.)
-  return !('started' in info) && Number.isFinite(info.startedAt) && p.at >= info.startedAt - 60000 && p.at <= info.startedAt + 1000
+  if (!p) return 'unsure'
+  if (p.title !== TITLE) return 'not'
+  if (typeof info.started === 'string') return p.start === info.started ? 'host' : 'not'
+  if ('started' in info || !Number.isFinite(info.startedAt)) return 'unsure'
+  return p.at >= info.startedAt - 60000 && p.at <= info.startedAt + (wide ? 600000 : 1000) ? 'host' : 'not'
 }
+const isHost = async (info) => (await whoIs(info)) === 'host'
 
 // Whether anything listens at sock, whatever it says (one slow to answer counts).
 function listening(sock) {
@@ -272,6 +294,11 @@ async function reach(info, opts) {
       const link = now?.pid === info.pid ? await connect(now, opts) : null
       if (link) { console.log(`Terminal host ${info.pid}: its socket was gone, so it was asked to listen again, and it's back`); return link }
     }
+    // A host that proves it's the host at host.json's socket is never stopped, though host.json's
+    // sockId is out of date (it couldn't write it after listening again: a full disk, say).
+    const now = readInfo()
+    const link = now?.pid === info.pid && now.proves ? await connect({ ...now, sockId: null }, opts) : null
+    if (link) { console.log(`Terminal host ${info.pid}: its socket was gone and it listens again, though it couldn't update host.json`); return link }
   }
   console.log(`Terminal host ${info.pid} is running, but its socket is gone and it can't be reached; stopping it, so its agents start again here, picking up their conversations`)
   await stop(info)
@@ -319,33 +346,59 @@ function launch(where) {
   } finally { fs.closeSync(out) }
 }
 
+// host.json's host asked again, more and more slowly (about 15 s in all), while host.json still names
+// it and it's still that host: the link (or { busy }), null once it isn't, or STILL when it never
+// answered.
+const STILL = Symbol('still not answering')
+async function again(info, opts, seen) {
+  for (const ms of [250, 500, 1000, 2000, 4000, 8000]) {
+    await sleep(ms)
+    const now = readInfo()
+    if (now?.pid !== info.pid || (await whoIs(now, { wide: true })) !== 'host') return null
+    const link = await connect(now, opts, seen) || await reach(now, opts)
+    if (link || seen.refused || seen.unsure) return link
+  }
+  return STILL
+}
+
 // The host for this data folder, as this server's: the one running, or a new one. Null when it
 // can't be had (the caller then runs terminals itself); { busy } when another server has it.
 export async function open({ keep = true } = {}) {
+  const opts = { control: true, keep }
   const info = readInfo()
   // (seen.refused: something answering where host.json says isn't the host. Not asked again: a new
   // host starts in a folder of its own, nobody can guess, rather than beside it.)
   const seen = {}
-  let link = await connect(info, { control: true, keep }, seen) || await reach(info, { control: true, keep })
+  let link = await connect(info, opts, seen) || await reach(info, opts)
+  // host.json's host, still running, didn't answer just now (slow, or moving to a new folder): asked
+  // again for a while, and never a host started beside it, whose agents would then run on unseen. Nor
+  // when it can't be told whether it's still the host: left be, and said.
+  const who = link || seen.refused ? null : await whoIs(info, { wide: true })
+  if (who === 'host') link = await again(info, opts, seen)
+  if (who === 'unsure' || seen.unsure || link === STILL) {
+    console.log(`Terminal host ${info.pid} may still be running its agents, but ${link === STILL ? 'it isn\'t answering' : 'it can\'t be told whether it\'s the host'}; not starting another beside it. Its agents run here meanwhile.`)
+    return null
+  }
   if (link && !link.busy && link.info.protocol !== PROTOCOL) { await retire(link); link = null }
   // Another server has it: likely one that's still on its way out. Give it a moment.
-  for (let i = 0; i < 30 && link?.busy; i++) { await sleep(100); link = await connect(readInfo(), { control: true, keep }) }
+  for (let i = 0; i < 30 && link?.busy; i++) { await sleep(100); link = await connect(readInfo(), opts) }
   if (link) return link
   let fresh = !!seen.refused
   let child = launch({ fresh })
   let gone = 0
   for (let i = 0; i < 100; i++) {
     await sleep(i < 20 ? 50 : 100)
-    // (Only once the new host has written host.json: the one before may name the same socket.)
+    // (Any host.json that proves its host; an older one only once the new host has written its own:
+    // the one before may name the very socket the new host listens on.)
     const now = readInfo()
-    if (now && !(now.pid === info?.pid && now.token === info?.token)) {
-      link = await connect(now, { control: true, keep }, seen)
+    if (now && (now.proves || now.token !== info?.token)) {
+      link = await connect(now, opts, seen)
       if (link?.busy || link?.info?.protocol === PROTOCOL) return link
     }
     // The new host gone, and none has written host.json a moment later: something else answers
     // where it would listen (it leaves that be, ptyhost.js). One in a folder of its own instead.
     if (child?.exitCode != null && !fresh && Date.now() - (gone ||= Date.now()) > 1500) {
-      console.log('Something that isn\'t the terminal host answers at its socket; starting one in a folder of its own')
+      console.log('Something that isn\'t the terminal host answers where a new one would listen; starting one in a folder of its own')
       fresh = true
       child = launch({ fresh })
     }
