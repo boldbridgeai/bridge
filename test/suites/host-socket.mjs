@@ -90,7 +90,7 @@ const alive = (pid) => { try { realKill(pid, 0); return true } catch { return fa
 const modeOf = (p) => fs.lstatSync(p).mode & 0o777
 const answers = (sock) => new Promise((resolve) => { const s = net.connect(sock); s.once('connect', () => { s.destroy(); resolve(true) }); s.once('error', () => resolve(false)) })
 const gone = () => spawnSync(process.execPath, ['-e', '']).pid // a pid nobody has now
-const quit = async (link) => { const pid = link?.pid; link?.quit(); if (pid) await until(() => !alive(pid), 5000, 100) }
+const quit = async (link) => { const pid = link?.pid; if (!link?.quit) return; link.quit(); if (pid) await until(() => !alive(pid), 5000, 100) }
 // One of this test's hosts ended (SIGTERM: its terminals with it), while it's still that process.
 const stillOurs = async (pid) => !!pids.get(pid) && (await processOf(pid))?.start === pids.get(pid)
 const stopIt = async (pid) => { if (await stillOurs(pid)) try { realKill(pid, 'SIGTERM') } catch { /* gone */ } await until(() => !alive(pid), 5000, 100) }
@@ -123,6 +123,7 @@ const anyCleaner = () => cleaner(() => true)
 // An agent: a shell that answers each line it's sent, in the host.
 const AGENT = { file: '/bin/sh', args: ['-c', 'while read line; do echo "took: $line"; done'], cwd: BASE, env: { PATH: '/usr/bin:/bin' }, cols: 80, rows: 24 }
 async function tell(link, id, text) {
+  if (!link?.attach) return false
   const { term } = await link.attach(id).catch(() => ({}))
   if (!term) return false
   let out = ''
@@ -162,6 +163,8 @@ async function fakeHost(at, hello, { spawned = null, once = false } = {}) {
       }
     })
   })
+  // (In place of whatever was there: a socket left behind, or one of this test's hosts'.)
+  fs.rmSync(at, { force: true })
   await new Promise((r) => srv.listen(at, r))
   return { heard, close: () => new Promise((r) => srv.close(r)) }
 }
@@ -179,7 +182,7 @@ try {
   ok(typeof first.started === 'string' && p0?.start === first.started && p0?.title === TITLE && first.proves === 1 && first.dir === path.join(DATA, 'host'), 'host.json has when the host started as the system records it, that it proves it holds its token, and its folder; it\'s called the terminal host', { started: first.started, system: p0, proves: first.proves, dir: first.dir })
   const a1 = await link.spawn('a1', AGENT)
   ok(await tell(link, 'a1', 'Monday'), 'an agent started in it takes a message')
-  link.detach(true)
+  link?.detach?.(true)
   await sleep(300)
 
   age(4)
@@ -199,7 +202,7 @@ try {
   ok(fs.existsSync(sock) && fs.lstatSync(sock).isSocket() && modeOf(sock) === 0o600 && modeOf(dir) === 0o700, 'its socket at the same path, 0600, in its folder (0700)')
 
   // Its folder taken too (as systemd-tmpfiles takes an empty folder, or someone emptying the folder).
-  link.detach(true)
+  link?.detach?.(true)
   await sleep(300)
   fs.rmSync(dir, { recursive: true })
   link = await host.open()
@@ -296,7 +299,7 @@ try {
   const old = info()
   await mark(old.pid)
   const a3 = await link.spawn('a3', AGENT)
-  link.detach(true)
+  link?.detach?.(true)
   await sleep(300)
   const { started: _s, proves: _p, dir: _d, ...before } = old
   putInfo(before)
@@ -311,7 +314,7 @@ try {
   // says where) and is reached there, its agent with it; nothing else made where the link leads.
   const moving = info()
   const a4 = await link.spawn('a4', AGENT)
-  link.detach(true)
+  link?.detach?.(true)
   await sleep(300)
   const dir4 = path.dirname(moving.sock)
   const lure = path.join(BASE, 'lure')
@@ -338,7 +341,7 @@ try {
   const stuck = info()
   await mark(stuck.pid)
   const a5 = await link.spawn('a5', AGENT)
-  link.detach(true)
+  link?.detach?.(true)
   await sleep(300)
   fs.rmSync(path.dirname(stuck.sock), { recursive: true })
   fs.chmodSync(TMP, 0o500)
@@ -365,43 +368,152 @@ try {
   // Put there by a process of yours (one macOS keeps out of the data folder can still reach the
   // temporary folder). For a new host (host.json's proves), what it hears is a hello with no token,
   // and when it can't prove it's the host, nothing more: no agent, no environment.
-  fs.mkdirSync(SOCK_DIR, { mode: 0o700 })
+  fs.mkdirSync(SOCK_DIR, { recursive: true, mode: 0o700 })
   const SOCK = path.join(SOCK_DIR, 'sock')
   const TOKEN = crypto.randomBytes(32).toString('hex')
-  let f = await fakeHost(SOCK, { nonce: 'b'.repeat(64), proof: 'c'.repeat(64) }, { once: true })
+  let f = await fakeHost(SOCK, { nonce: 'b'.repeat(64), proof: 'c'.repeat(64) })
   putInfo({ pid: gone(), protocol: 1, version: '3.29.0', sock: SOCK, token: TOKEN, startedAt: Date.now(), started: 'Sun Dec 20 00:00:00 2026', proves: 1, dir: path.join(DATA, 'host'), execArgv: [] })
+  let t0 = Date.now()
   link = await host.open().catch(() => null)
   await mark(link?.pid)
   const hello = (() => { try { return JSON.parse(f.heard[0]) } catch { return {} } })()
-  ok(f.heard.length === 1 && hello.t === 'hello' && !('token' in hello) && !f.heard.join('').includes(TOKEN), 'a new host\'s socket taken by something else: it hears a hello with no token, and nothing after it fails to prove it\'s the host', f.heard)
-  ok(!!link && said.some((l) => /isn't the host; not using it/.test(l)), 'the server says so, and starts a host of its own', { host: link?.pid })
+  ok(f.heard.length >= 1 && f.heard.every((l) => /"t":"hello"/.test(l) && !/token/.test(l)) && !f.heard.join('').includes(TOKEN) && hello.t === 'hello', 'a new host\'s socket taken by something else: it hears only hellos with no token, and nothing after each fails to prove it\'s the host', f.heard)
+  ok(!!link && Date.now() - t0 < 5000 && path.dirname(info()?.sock || '') !== SOCK_DIR && said.filter((l) => /isn't the host \(it couldn't show it is\); not using it/.test(l)).length === 1, 'the server says so, once, and at once starts a host of its own in a folder of its own (not beside what answered, which it would leave)', { host: link?.pid, ms: Date.now() - t0, sock: info()?.sock })
   await quit(link)
-  // An older host's (no proves): it's sent the token, as before. But a pid it gives is never
-  // signalled unless it's host.json's and that's still the host: one of another protocol naming a
-  // program of yours, or -1 (every process of yours), as one to stop; or 1 for an agent's.
-  for (const [what, pid, answer] of [['a program of yours', gone(), other.pid], ['-1, every process of yours', gone(), -1], ['host.json\'s own pid, a program of yours', other.pid, other.pid]]) {
-    fs.mkdirSync(SOCK_DIR, { recursive: true, mode: 0o700 })
-    f = await fakeHost(SOCK, { ok: true, protocol: 99, pid: answer, version: 'x' }, { once: true })
-    putInfo({ pid, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
+  await f.close()
+  // An older host's host.json (no proves) whose host has ended: whatever answers at its socket is
+  // sent nothing, not even a hello (it'd be the token), and a host of its own starts at once.
+  f = await fakeHost(SOCK, { ok: true, protocol: 1, pid: 0, version: 'x' })
+  const ended = gone()
+  putInfo({ pid: ended, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
+  t0 = Date.now()
+  link = await host.open().catch(() => null)
+  await mark(link?.pid)
+  ok(!f.heard.length && !!link && link.pid !== ended && Date.now() - t0 < 5000 && said.some((l) => /isn't the host \(the host that made it has ended\)/.test(l)), 'an older host\'s host.json whose host has ended: what answers at its socket is sent nothing (no token), and a host of its own starts at once', { heard: f.heard, host: link?.pid, ms: Date.now() - t0 })
+  await quit(link)
+  await f.close()
+  // An older host that's still running (here one titled as the host, noted as it started): it's sent
+  // the token, as before (the hello it knows). But a pid the answer gives is never signalled unless
+  // it's host.json's and that's still the host: another protocol's "host" naming a program of yours,
+  // or -1 (every process of yours), as one to stop; nor taken as an agent's: 1, or -1 in a list.
+  for (const [what, answer] of [['a program of yours', other.pid], ['-1, every process of yours', -1]]) {
+    f = await fakeHost(SOCK, { ok: true, protocol: 99, pid: answer, version: 'x' })
+    putInfo({ pid: namesake.pid, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
     const n = signals.length
     link = await host.open().catch(() => null)
     await mark(link?.pid)
-    const sent = signals.slice(n).filter((s) => s.pid !== link?.pid)
-    ok(!sent.length && alive(other.pid), `something answering as another version's host, naming ${what} as its pid: nothing signalled`, sent)
+    const sent = signals.slice(n).filter((x) => x.pid !== link?.pid)
+    ok(!sent.length && alive(other.pid) && alive(namesake.pid) && f.heard.some((l) => l.includes(TOKEN)), `an older host's socket answered by something naming ${what} as its pid: nothing signalled`, sent)
     await quit(link)
+    await f.close()
   }
-  fs.mkdirSync(SOCK_DIR, { recursive: true, mode: 0o700 })
-  const dead = gone()
-  f = await fakeHost(SOCK, { ok: true, protocol: 1, pid: dead, version: 'x' }, { spawned: { ok: true, pid: 1 } })
-  putInfo({ pid: dead, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
+  f = await fakeHost(SOCK, { ok: true, protocol: 1, pid: namesake.pid, version: 'x' }, { spawned: { ok: true, pid: 1 } })
+  putInfo({ pid: namesake.pid, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
   link = await host.open().catch(() => null)
   let spawnErr = null
   if (link) await link.spawn('a6', AGENT).catch((e) => { spawnErr = e.message })
-  const terms = link ? await link.list().catch(() => []) : []
-  ok(!!spawnErr && terms.every((t) => t.pid == null), 'and an agent it says it started as pid 1 (signalled later with what it starts) isn\'t taken; nor a pid of -1 in its list', { spawnErr, terms })
-  link?.detach(true)
+  const terms = link?.info?.version === 'x' ? await link.list().catch(() => []) : []
+  ok(link?.info?.version === 'x' && !!spawnErr && terms.length === 1 && terms.every((t) => t.pid == null), 'and an agent it says it started as pid 1 (signalled later with what it starts) isn\'t taken; nor a pid of -1 in its list', { spawnErr, terms })
+  link?.detach?.(true)
   await f.close()
+  // One whose answer is a line that never ends: dropped once it's past 64 MB, not kept growing.
+  f = await fakeHost(SOCK, null)
+  let closedIn = null
+  const huge = net.createServer((c) => { const at = Date.now(); c.on('close', () => { closedIn = Date.now() - at }); c.on('error', () => {}); c.once('data', () => { c.write('x'.repeat(65 * 1024 * 1024)) }) })
+  await f.close()
+  await new Promise((r) => huge.listen(SOCK, r))
+  link = await host.open().catch(() => null)
+  await until(() => closedIn != null, 8000, 50)
+  ok(closedIn != null && closedIn < 4000, 'an answer of a line that never ends: the connection dropped past 64 MB, at once (not after waiting for an answer)', { closedIn })
+  await quit(link)
+  await new Promise((r) => huge.close(r))
   fs.rmSync(path.join(DATA, 'host', 'host.json'), { force: true })
+
+  // ---------- Something passing on what's said both ways ----------
+  // A process of yours renames the host's socket aside (it still reaches the host) and listens in its
+  // place, passing bytes both ways. The server says nothing to it (not the socket the host wrote
+  // down); the host, asked, listens in a new folder of its own, and is reached there; what's passed on
+  // through the socket set aside reaches nobody.
+  link = await host.open()
+  const relayed = info()
+  await mark(relayed.pid)
+  const a8 = await link.spawn('a8', AGENT)
+  link?.detach?.(true)
+  await sleep(300)
+  const aside = `${relayed.sock}.aside`
+  fs.renameSync(relayed.sock, aside)
+  const through = []
+  const relay = net.createServer((d) => {
+    const u = net.connect(aside)
+    d.on('data', (x) => { through.push(String(x)); u.write(x) })
+    u.on('data', (x) => { if (!d.destroyed) d.write(x) })
+    d.on('error', () => {}); u.on('error', () => {})
+  })
+  await new Promise((r) => relay.listen(relayed.sock, r))
+  link = await host.open().catch(() => null)
+  const movedOnce = info()
+  ok(!through.length && link?.pid === relayed.pid && movedOnce?.sock !== relayed.sock && !!link && await tell(link, 'a8', 'Friday'), 'a socket put in the host\'s place, passing what\'s said both ways: sent nothing; the same host reached in a new folder of its own, its agent taking a message', { through: through.map((l) => l.slice(0, 80)), host: link?.pid, sock: movedOnce?.sock })
+  const dropped = await new Promise((resolve) => { const c = net.connect(aside); let got = ''; c.on('data', (x) => { got += x }); c.on('connect', () => c.write(`${JSON.stringify({ t: 'hello', n: 1, nonce: 'd'.repeat(64), protocol: 1 })}\n`)); c.on('close', () => resolve(!got)); c.on('error', () => resolve(true)); setTimeout(() => { c.destroy(); resolve(false) }, 3000) })
+  ok(dropped, 'and anything reaching the host through the socket set aside is dropped unanswered')
+  // Its new folder taken in turn (something put at its path): the next one's beside the first
+  // one's name too, never a name made from a new one's, and the same host reached; the folder it
+  // left is removed once nothing's in it.
+  link?.detach?.(true)
+  await sleep(300)
+  const firstMove = path.dirname(movedOnce.sock)
+  fs.rmSync(movedOnce.sock)
+  fs.writeFileSync(movedOnce.sock, 'not a socket')
+  link = await host.open().catch(() => null)
+  const movedTwice = info()
+  const name = path.basename(SOCK_DIR)
+  ok(link?.pid === relayed.pid && new RegExp(`^${name}-[A-Za-z0-9]{6}$`).test(path.basename(path.dirname(movedTwice?.sock || ''))) && path.dirname(movedTwice.sock) !== firstMove && !!link && await tell(link, 'a8', 'Saturday'), 'taken again: a new folder beside the first one\'s name (not a name made from the last one\'s), the same host reached', { first: firstMove, now: movedTwice?.sock })
+  fs.rmSync(movedOnce.sock)
+  realKill(relayed.pid, 'SIGUSR2')
+  ok(!!(await until(() => !fs.existsSync(firstMove), 3000, 100)), 'the folder it left removed once nothing\'s in it', fs.existsSync(firstMove) ? fs.readdirSync(firstMove) : 'gone')
+  await new Promise((r) => relay.close(r))
+  await quit(link)
+  fs.rmSync(path.dirname(movedTwice.sock), { recursive: true, force: true })
+
+  // ---------- Something that can't prove itself, again and again ----------
+  // (Anything that can connect could otherwise fill the host's log: a proof as long as one, longer in
+  // bytes, once made it write a whole error.) Counted, and said once.
+  link = await host.open()
+  const loud = info()
+  await mark(loud.pid)
+  const logWas = hostLog().length
+  for (let k = 0; k < 100; k++) {
+    await new Promise((resolve) => {
+      const c = net.connect(loud.sock)
+      let step = 0
+      c.setEncoding('utf8')
+      c.on('connect', () => c.write(`${JSON.stringify({ t: 'hello', n: 1, nonce: 'e'.repeat(64), protocol: 1 })}\n`))
+      c.on('data', () => { if (step++ === 0) c.write(`${JSON.stringify({ t: 'proof', n: 2, proof: 'é'.repeat(64) })}\n`) })
+      c.on('close', resolve)
+      c.on('error', resolve)
+      setTimeout(() => { c.destroy(); resolve() }, 1000) // (one the host neither answers nor ends)
+    })
+  }
+  const grew = hostLog().slice(logWas)
+  ok(grew.length < 400 && !/RangeError|Error:/.test(grew) && /refused \d+ connection\(s\) that didn't prove they're Bridge AI's server/.test(grew) && !!link && await link.list().then(() => true, () => false), '100 connections failing to prove themselves (a proof longer in bytes among them): refused, one line in the host\'s log, the host still the server\'s', grew)
+  await quit(link)
+
+  if (IS_LINUX) {
+    // Linux's runtime folder only as it's meant to be: one others can change isn't used (nor one
+    // that isn't there made).
+    const loose = path.join(BASE, 'loose-run')
+    fs.mkdirSync(loose, { mode: 0o755 })
+    fs.chmodSync(loose, 0o777)
+    process.env.XDG_RUNTIME_DIR = loose
+    link = await host.open().catch(() => null)
+    const where = info()?.sock || ''
+    ok(!!link && !where.startsWith(loose), 'a runtime folder others can change isn\'t used', where)
+    await quit(link)
+    process.env.XDG_RUNTIME_DIR = path.join(BASE, 'no-run')
+    link = await host.open().catch(() => null)
+    ok(!!link && !fs.existsSync(path.join(BASE, 'no-run')), 'nor one that isn\'t there made')
+    await quit(link)
+    process.env.XDG_RUNTIME_DIR = TMP
+  } else skip('Linux\'s runtime folder', 'only on Linux')
 
   // ---------- Another data folder's host.json (a copy of that folder) ----------
   // Data folder A's host running, its socket taken; this folder's host.json a copy of A's. This
@@ -424,7 +536,7 @@ try {
   const out = info()
   await mark(out.pid)
   const a7 = await link.spawn('a7', AGENT)
-  link.detach(true)
+  link?.detach?.(true)
   await sleep(300)
   fs.rmSync(out.sock)
   const stopped = await host.stopHost()

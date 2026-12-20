@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url'
 import pty from 'node-pty'
 import headless from '@xterm/headless'
 import { PROTOCOL, SCROLLBACK, snapshot, watchModes } from './screen.js'
-import { TITLE, SOCK_MAX, processOf, NONCE, nonce, proof, sameProof } from './hostid.js'
+import { TITLE, SOCK_MAX, processOf, idAt, NONCE, nonce, proof, sameProof } from './hostid.js'
 
 const { Terminal } = headless
 const IS_WIN = process.platform === 'win32'
@@ -168,6 +168,20 @@ function list(told) {
   return out
 }
 
+// Connections that didn't prove they're a server's: ended, and counted, said in the log at most once a
+// minute (anything that can connect could otherwise fill it).
+let refused = 0
+let refusedSaid = 0
+function refuse(c, reply) {
+  reply({ error: 'token' })
+  c.sock.end()
+  refused++
+  if (Date.now() - refusedSaid < 60000) return
+  log(`refused ${refused} connection(s) that didn't prove they're Bridge AI's server`)
+  refused = 0
+  refusedSaid = Date.now()
+}
+
 function onMessage(c, m) {
   const reply = (r) => { if (m.n) send(c, { re: m.n, ...r }) }
   if (!c.authed) {
@@ -181,10 +195,7 @@ function onMessage(c, m) {
     if (m.t === 'proof' && c.hello) { if (sameProof(m.proof, proof(TOKEN, 'server', c.nonce, c.hello.nonce))) hello = c.hello }
     // (An older server's hello, with the token itself.)
     else if (m.t === 'hello' && !c.hello) { const given = Buffer.from(str(m.token)); const want = Buffer.from(TOKEN); if (given.length === want.length && crypto.timingSafeEqual(given, want)) hello = m }
-    if (!hello) {
-      reply({ error: 'token' })
-      return c.sock.end()
-    }
+    if (!hello) return refuse(c, reply)
     c.authed = true
     c.same = hello.protocol === PROTOCOL
     const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt, dir: DIR }
@@ -229,7 +240,11 @@ function onConnection(sock) {
       from = 0
       let m
       try { m = JSON.parse(line) } catch { continue }
-      if (m && typeof m === 'object') onMessage(c, m)
+      if (m && typeof m === 'object') {
+        // (One that hasn't proved itself never makes it say more than refuse does.)
+        if (c.authed) onMessage(c, m)
+        else try { onMessage(c, m) } catch { refuse(c, () => {}) }
+      }
       if (sock.destroyed) return
     }
     if (buf.length > 64 * 1024 * 1024) sock.destroy()
@@ -263,13 +278,35 @@ if (!IS_WIN && fs.existsSync(SOCK)) {
 // for days (tmpwatch, cleaning apps, someone emptying the folder). Gone anyway, or its folder with
 // it, it's listened on again, as nobody could reach this host otherwise. Each hour, and when a server
 // asks (SIGUSR2).
-const idOf = (st) => `${st.dev}:${st.ino}`
-const ownSocket = () => IS_WIN || (!!sockId && (() => { try { return idOf(fs.lstatSync(SOCK)) === sockId } catch { return false } })())
+const ownSocket = () => IS_WIN || (!!sockId && (() => { try { return idAt(SOCK) === sockId } catch { return false } })())
+// A listener that serves while it's the one host.json names; one left behind by listening again
+// takes nobody.
+function listener() {
+  const s = net.createServer((sock) => (s === server ? onConnection(sock) : sock.destroy()))
+  return s
+}
+// Those left behind (olds): each closed once there's nothing at its path but its own socket, or
+// nothing (closing removes whatever is there), and its folder with it, if it was one made for a move
+// and is empty.
+let olds = []
+const MOVED = /^(bridge-ai-\d+-[0-9a-f]{12})-[A-Za-z0-9]{6}$/
+function tidy() {
+  olds = olds.filter((o) => {
+    let there = null
+    try { there = idAt(o.at) } catch { /* nothing there */ }
+    if (there && there !== o.id) return true
+    o.s.close()
+    const dir = path.dirname(o.at)
+    if (dir !== path.dirname(SOCK) && MOVED.test(path.basename(dir))) try { if (ownFolder(dir)) fs.rmdirSync(dir) } catch { /* not empty */ }
+    return false
+  })
+}
 function keepSocket() {
   if (IS_WIN || !sockId || ending || again) return
-  let st = null
-  try { st = fs.lstatSync(SOCK) } catch { /* gone */ }
-  if (st && idOf(st) === sockId) {
+  tidy()
+  let id = null
+  try { id = idAt(SOCK) } catch { /* gone */ }
+  if (id === sockId) {
     if (path.dirname(SOCK) !== DIR) {
       const now = new Date()
       // (As themselves: lutimes never follows a link.)
@@ -290,7 +327,8 @@ function ownFolder(dir) {
 // Listened on again: at the same path, its folder made again if that's gone too. Or, when its place is
 // taken (its folder isn't yours any more: on a /tmp everyone shares, someone else can take the name
 // once it's gone; or something else is at its path, never removed, not being this host's), in a new
-// folder beside it with a name nobody can guess, host.json then saying where.
+// folder with a name nobody can guess, beside the first one's name (never one made from a new one's:
+// hostlink.js sockFolder knows those two). host.json then says where, and which socket it is.
 function listenAgain() {
   const dir = path.dirname(SOCK)
   const cant = (why) => log(`its socket is gone, and it can't listen again: ${why}`)
@@ -301,13 +339,18 @@ function listenAgain() {
     if (!taken) try { fs.lstatSync(SOCK); taken = true } catch { /* free */ }
     if (taken) {
       if (dir === DIR) return cant('something else is at its path')
-      if (Buffer.byteLength(dir) + 12 > SOCK_MAX) return cant('its place is taken, and a new folder\'s path would be too long')
-      at = path.join(fs.mkdtempSync(`${dir}-`), 'sock')
+      const first = path.join(path.dirname(dir), path.basename(dir).replace(MOVED, '$1'))
+      if (Buffer.byteLength(first) + 12 > SOCK_MAX) return cant('its place is taken, and a new folder\'s path would be too long')
+      at = path.join(fs.mkdtempSync(`${first}-`), 'sock')
       log('its socket\'s place is taken; listening in a new folder')
     }
   } catch (e) { return cant(e.message) }
   again = true
-  const s = net.createServer(onConnection)
+  // (The one before left behind: at the same path, closed now, its socket being gone, before this one's made there.)
+  olds.push({ s: server, at: SOCK, id: sockId })
+  tidy()
+  const s = listener()
+  server = s
   s.on('error', (e) => {
     again = false
     cant(e.message)
@@ -316,11 +359,10 @@ function listenAgain() {
   s.listen(at, () => {
     // (Whatever fails here, it looks again next time.)
     try {
-      sockId = idOf(fs.lstatSync(at))
-      // (The one before is left open: closing it would remove whatever is at its path.)
-      server = s
-      // (host.json says where, unless it names another host by now.)
-      if (at !== SOCK) { SOCK = at; if (infoPid() === process.pid) writeInfo() }
+      sockId = idAt(at)
+      SOCK = at
+      // (host.json says where and which, unless it names another host by now.)
+      if (infoPid() === process.pid) writeInfo()
       fs.chmodSync(at, 0o600)
       log('its socket was gone; listening again')
     } catch (e) { cant(e.message) } finally { again = false }
@@ -330,18 +372,18 @@ function listenAgain() {
 // hides from ps: in the built app, the server's own flags, lockdown.js among them;
 // scripts/smokewindows.js checks it. started: when it started as the system has it, so a server can
 // tell it from a program given its pid later; proves: it proves it holds the token before a server
-// does, hostid.js; dir: the folder it's for.)
+// does, hostid.js; dir: the folder it's for; sockId: which socket at sock is its own.)
 function writeInfo() {
   const tmp = `${INFO}.${process.pid}`
-  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, token: TOKEN, startedAt, started, proves: 1, dir: DIR, execArgv: process.execArgv }), { mode: 0o600 })
+  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, sockId, token: TOKEN, startedAt, started, proves: 1, dir: DIR, execArgv: process.execArgv }), { mode: 0o600 })
   fs.renameSync(tmp, INFO)
 }
-server = net.createServer(onConnection)
+server = listener()
 server.on('error', (e) => { log(`can't listen on ${SOCK}: ${e.message}`); process.exit(1) })
 server.listen(SOCK, async () => {
   if (!IS_WIN) {
     fs.chmodSync(SOCK, 0o600)
-    sockId = idOf(fs.lstatSync(SOCK))
+    sockId = idAt(SOCK)
     setInterval(keepSocket, Number(process.env.BRIDGE_HOST_KEEP_MS) || 60 * 60 * 1000).unref()
     started = (await processOf(process.pid))?.start ?? null
   }

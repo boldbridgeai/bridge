@@ -39,4 +39,14 @@ export async function processOf(pid) {
 export const NONCE = /^[0-9a-f]{64}$/
 export const nonce = () => crypto.randomBytes(32).toString('hex')
 export const proof = (token, who, theirs, mine) => crypto.createHmac('sha256', String(token)).update(`${who}\n${theirs}\n${mine}`).digest('hex')
-export const sameProof = (got, want) => typeof got === 'string' && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))
+// (Compared as bytes, their lengths first: a string as long but longer in bytes is simply not it.)
+export const sameProof = (got, want) => {
+  if (typeof got !== 'string') return false
+  const a = Buffer.from(got)
+  const b = Buffer.from(want)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+// Which file is at p, as the system has it (its device and inode; a link as itself): the host writes
+// its socket's in host.json, and a server talks only to the socket that's there (hostlink.js ours).
+// Throws when there's none.
+export const idAt = (p) => { const st = fs.lstatSync(p, { bigint: true }); return `${st.dev}:${st.ino}` }
