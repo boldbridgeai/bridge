@@ -147,9 +147,9 @@ else {
     return { status: x.status, said: fs.readFileSync(path.join(dir, 'summary.md'), 'utf8'), err: x.stderr }
   }
   const red = run(true)
-  ok(summary && red.status === 1 && red.said.startsWith('## Fresh install of v3.28.1: 2 of 4 machines failed') && red.said.includes('### macOS 15 (Apple Silicon): No errors in its logs; Every window whole on the screen, and its first hour as it should be\n- 10-cleaned-while-open: a dictation didn\'t come back as text (502)') && red.said.includes('### macOS 14 (Apple Silicon): cancelled\n- The configuration \'macos-14-arm64-us-default\' is not supported') && !/exit code|deprecated/.test(red.said), 'a red run says at its top which machines failed, which steps, and what each found wrong, and is red itself', red)
+  ok(summary && red.status === 1 && red.said.startsWith('## Fresh install of v3.28.1: 2 of 3 machines failed') && red.said.includes('### macOS 15 (Apple Silicon): No errors in its logs; Every window whole on the screen, and its first hour as it should be\n- 10-cleaned-while-open: a dictation didn\'t come back as text (502)') && red.said.includes('### macOS 14 (Apple Silicon): cancelled\n- The configuration \'macos-14-arm64-us-default\' is not supported') && !/exit code|deprecated/.test(red.said), 'a red run says at its top which machines failed, which steps, and what each found wrong, and is red itself', red)
   const green = run(false)
-  ok(green.status === 0 && green.said.trim() === '## Fresh install of v3.28.1: all 4 machines passed', 'with every machine through, it says so', green)
+  ok(green.status === 0 && green.said.trim() === '## Fresh install of v3.28.1: all 3 machines passed', 'with every machine through, it says so', green)
   fs.writeFileSync(path.join(dir, 'bin', 'gh'), '#!/bin/sh\necho "HTTP 502" >&2\n', { mode: 0o755 })
   const blind = run(false)
   ok(blind.status === 1 && !/passed/.test(blind.said), 'and never that all passed when the run\'s jobs couldn\'t be read', blind)

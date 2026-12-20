@@ -1397,7 +1397,7 @@ jobs:
       - name: Every machine's result, with what failed named
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/${GITHUB_RUN_ATTEMPT:-1}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
-          ran="$(jq '[.jobs[] | select(.name != "What failed" and .conclusion != "skipped" and .conclusion != null)] | length' "$RUNNER_TEMP/jobs.json")"
+          ran="$(jq '[.jobs[] | select(.name != "What failed" and .name != "Which release" and .conclusion != "skipped" and .conclusion != null)] | length' "$RUNNER_TEMP/jobs.json")"
           # (Never "all passed" for a run whose jobs couldn't be read.)
           [ -n "$ran" ] || { echo "::error::This run's jobs couldn't be read from GitHub, so what failed isn't known"; exit 1; }
           jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | [.id, .name, .conclusion, ([.steps[]? | select(.conclusion == "failure") | .name] | join("; "))] | @tsv' "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/failed.tsv"
