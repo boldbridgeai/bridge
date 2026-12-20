@@ -479,7 +479,7 @@ const AREAS = [
   [/^\/api\/(relay|phone)\b/, 'relay'],
   [/^\/api\/(screen-pilot|screen-use)\b/, 'computerUse'],
   [/^\/api\/fix\b/, 'permission'],
-  [/^\/api\/setup\b(?!\/install)/, 'start'],
+  [/^\/api\/setup\b/, 'start'], // (setup/install is an agent's, above: the first that fits)
 ]
 const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()

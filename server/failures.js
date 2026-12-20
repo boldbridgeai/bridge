@@ -1,9 +1,9 @@
 // Failures people see, by cause (shared/failures.js: fail.<area>.<reason>, and plain words for them).
 // Each one is:
 // - counted in the usage stats (counts.js, only while those are on): its cause, never what it was about;
-// - written to the server's log once, with what's behind it (an error's own words, what a process
-//   wrote), the home folder as ~; the same cause with the same words again within ten minutes isn't
-//   written again;
+// - written to the server's log, with what's behind it (an error's own words, what a process wrote),
+//   the home folder as ~. The same cause with the same words again within ten minutes (a view asking
+//   again and again) is neither written nor counted again;
 // - kept here, its last few, for Report this (crashes.js problemReport, which takes out what's
 //   personal): nothing of it goes anywhere unless someone clicks Send.
 // And every failed answer the server gives says it in plain words (plainAnswers): the raw text it had
@@ -32,17 +32,17 @@ function linesOf(d) {
   return String(d).split(/\r?\n/)
 }
 
-// A failure: counted, in the log (once a while for the same cause and words), kept for Report this.
+// A failure: counted and in the log (once a while for the same cause and words), kept for Report this.
 // The cause as counted (one off the list: its area's other), or null when it isn't one.
 export function failed(cause, detail = null) {
   const c = counts.causeOf(cause)
   if (!c) return null
-  counts.failure(c).catch(() => {})
   const lines = linesOf(detail).map((l) => homeless(l).replace(/\s+$/, '').slice(0, 300)).filter((l) => l.trim()).slice(0, 12)
   const key = `${c}\n${lines[0] || ''}`
   const now = Date.now()
   const same = kept.findLast((x) => x.key === key)
   if (same && now - same.at < ONCE_MS) { same.times++; return c }
+  counts.failure(c).catch(() => {})
   kept.push({ key, at: now, cause: c, lines, times: 1 })
   if (kept.length > KEEP) kept.shift()
   console.log(`Failed (${c})${lines.length ? `: ${lines[0]}` : ''}${lines.slice(1).map((l) => `\n  ${l}`).join('')}`)
