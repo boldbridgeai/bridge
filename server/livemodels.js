@@ -201,9 +201,14 @@ const saveSoon = () => {
 const fpOf = (route, key, base) => crypto.createHash('sha256').update(`${route}\n${base || ''}\n${key}`).digest('hex').slice(0, 16)
 const asking = new Map()
 
-// Why a list couldn't be had, in words for its card: the provider's answer ("HTTP 401"), no answer
-// in time, or not reached.
-const whyNot = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? `no answer in ${ASK_MS / 1000} s` : e?.status ? e.message : /fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'not reached' : String(e?.message || e).slice(0, 200))
+// Why a list couldn't be had, in words for its card: what the provider's answer meant (the key turned
+// down, a limit, a problem of its own), no answer in time, or not reached.
+const whyNot = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? `no answer in ${ASK_MS / 1000} s`
+  : e?.status === 401 || e?.status === 403 ? 'the key was turned down'
+    : e?.status === 429 ? 'asked too often; it\'s asked again later'
+      : e?.status >= 500 ? 'it had a problem of its own'
+        : e?.status ? 'it didn\'t give one'
+          : /fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'not reached' : 'something went wrong asking for it')
 async function ask(route, src, { key, base, custom }) {
   const out = []
   let page = null
@@ -402,5 +407,6 @@ export function learnGone(route, model, said = '') {
   all[k] = { at: new Date().toISOString(), said: String(said || '').slice(0, 200) }
   try { ensureDir(path.dirname(GONE())); writeFileAtomic(GONE(), JSON.stringify(all, null, 1)) } catch { /* kept until Bridge AI stops */ }
 }
-// What a provider says when it doesn't know a model: a 404, or a 400 that says so.
-export const unknownModel = (e) => e?.status === 404 || (e?.status === 400 && /model[_ ]not[_ ]found|does not exist|no longer (available|supported)|not supported|has been (deprecated|retired|discontinued)|decommissioned|unknown model|invalid model/i.test(String(e?.message || '')))
+// What a provider says when it doesn't know a model: a 404, or a 400 that says so (in its own words,
+// kept as the error's detail: chatmodels.js failed).
+export const unknownModel = (e) => e?.failure === 'fail.model.unknown' || e?.status === 404 || (e?.status === 400 && /model[_ ]not[_ ]found|does not exist|no longer (available|supported)|not supported|has been (deprecated|retired|discontinued)|decommissioned|unknown model|invalid model/i.test(`${e?.message || ''} ${e?.detail || ''}`))

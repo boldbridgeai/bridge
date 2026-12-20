@@ -15,6 +15,8 @@ import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { where as placeIn } from '../settings/search.js'
 import './meetings.css'
 import { callEvent } from './callevent.js'
+import { plainError } from '../../../shared/failures.js'
+import { failed as countFailed } from '../../counts.js'
 
 // The top bar's pill says a long title in short, not cut off by the pill (the whole is in its tooltip).
 const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
@@ -321,12 +323,15 @@ export function MeetingsProvider({ children }) {
       ? t('Recording from your phone needs a secure connection: open your computer through your relay ({place} on the computer), not its plain Tailscale address.', { place: placeIn('phone') })
       : t('Recording needs the desktop app, or this page over HTTPS.'))
     room.current = inRoom()
+    // Counted by its cause (the mic not allowed, or none there, in use or not starting), and said in words.
     try { return await micWithin(() => microphone(undefined, { room: room.current })) } catch (e) {
-      if (!e.name) throw e // it never answered
+      const failure = e.name === 'NotAllowedError' ? 'fail.meeting.mic' : 'fail.meeting.noMic'
+      countFailed(failure)
+      if (!e.name) throw Object.assign(e, { failure }) // it never answered
       // In the desktop app on a Mac: the way to allow it (or reset it) there (Meetings.jsx shows it).
       const fix = await micRefused(e)
-      if (fix) throw Object.assign(new Error(t('macOS is blocking the microphone for Bridge AI.')), { code: 'mic', stale: fix.stale })
-      throw new Error(e.name === 'NotAllowedError' ? micBlocked() : e.message)
+      if (fix) throw Object.assign(new Error(t('macOS is blocking the microphone for Bridge AI.')), { code: 'mic', stale: fix.stale, failure })
+      throw Object.assign(new Error(e.name === 'NotAllowedError' ? micBlocked() : plainError(e)), { failure })
     }
   }
   // m: the meeting as the server made it (or took up again). from: how far in it is already, in

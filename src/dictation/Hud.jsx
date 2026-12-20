@@ -15,6 +15,7 @@ import { t } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { assistKept } from '../counts.js'
 import './dictation.css'
+import ReportThis from '../components/ReportThis.jsx'
 
 // The desktop app's dictation window (?dictate=1, desktop/dictation.js): it shows over whatever app
 // you're in when you press the dictation key there, without taking the keyboard from it, as a small
@@ -485,7 +486,7 @@ export default function Hud() {
               </div>
             ) : (
               <div className="hud-row">
-                <span className="hud-note">{s.note}</span>
+                <span className="hud-note">{s.note}{s.noteCause && <> <ReportThis cause={s.noteCause} /></>}</span>
                 {s.retry && <button type="button" className="btn small" onClick={() => retry()}>{t('Try again')}</button>}
                 {s.useService && <button type="button" className="btn small" onClick={() => retry(s.useService.id)}>{t('Use {service} for this', { service: s.useService.label })}</button>}
                 <button type="button" className="dp-x" onClick={hide} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>

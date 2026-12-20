@@ -9,6 +9,7 @@ import { usePhoneComputers, phoneSays } from '../Machines.jsx'
 import { canScan, scan } from '../../scan.js'
 import { t, tn, tx, locale } from '../../i18n/index.js'
 import { Advanced, More } from './Advanced.jsx'
+import { Failure } from '../ReportThis.jsx'
 
 // Settings › Account & Devices › Phone, "From anywhere": your own relay on your Cloudflare account
 // (server/relay.js). Optional: Bridge AI works the same without it.
@@ -50,7 +51,7 @@ export default function Relay({ way, setWay, onOffer }) {
   const [working, setWorking] = useState(false)
   const [changing, setChanging] = useState(false) // choosing another way, with a relay in use
   const timer = useRef(null)
-  const load = () => api('/relay').then(setSt).catch((e) => setErr(e.message))
+  const load = () => api('/relay').then(setSt).catch((e) => setErr(e))
   useEffect(() => { load(); return () => clearInterval(timer.current) }, [])
   const offer = !!st?.hostedAvailable && !viaRelay
   useEffect(() => { onOffer?.(offer) }, [offer]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -66,7 +67,7 @@ export default function Relay({ way, setWay, onOffer }) {
   const pairNext = useRef(false)
   const askRelay = async () => {
     setAsking(true); setErr(null); going.current = true
-    try { setAcct(await api('/account/request', { method: 'POST', body: { kind: 'relay' } })) } catch (e) { setErr(e.message) } finally { setAsking(false) }
+    try { setAcct(await api('/account/request', { method: 'POST', body: { kind: 'relay' } })) } catch (e) { setErr(e) } finally { setAsking(false) }
   }
   // Signed in, here: the relay is asked for at once, unless the account has an answer already.
   const signedIn = (s) => {
@@ -182,7 +183,7 @@ export default function Relay({ way, setWay, onOffer }) {
   // Signing in with the browser needs Node.js, and there's none: install it, then sign in.
   const problem = (err || st.error) && !busy && (st.needs === 'node'
     ? <div className="relay-box"><p className="small">{t('Signing in with the browser needs Node.js, which this computer doesn\'t have yet. Install it here and Bridge AI signs you in right after, or use an API token instead.')}</p><InstallNode onDone={() => deploy()} /></div>
-    : <p className="st-note bad"><Icon name="alert" size={13} /> {err || st.error}</p>)
+    : <p className="st-note bad"><Icon name="alert" size={13} /> {err ? <Failure error={err} /> : <Failure error={st.error} cause={st.cause} />}</p>)
 
   // Bridge AI's relay is full for now: the other ways, a click away.
   const full = st.hostedFull && <HostedFull onWay={(w) => { if (st.configured) setChanging(true); setWay?.(w) }} onRetry={useHosted} busy={busy} />
@@ -282,8 +283,8 @@ export default function Relay({ way, setWay, onOffer }) {
                   {d.moving && <span className="st-chip">{t('Not moved yet')} <More>{t('It follows this computer here the next time it opens Bridge AI.')}</More></span>}
                   <span className="muted small">{[d.through && t('paired through {name}', { name: d.through.name || t('another of your computers') }), d.connected ? t('connected now') : d.lastSeen ? t('last used {when}', { when: new Date(d.lastSeen).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : ''].filter(Boolean).join(' · ')}</span>
                   {/* Just paired: Keep it (yours), as the app's notice offers too. */}
-                  {d.fresh && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e.message) } }}>{t('Keep')}</button>}
-                  <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm((d.through ? t('Remove {name}? It won\'t be able to reach this computer until you pair it again here, and {computer} doesn\'t pair it here again.', { name: d.name, computer: d.through.name || t('the computer it came through') }) : t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name })))) { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e.message) } } }}>{t('Remove')}</button>
+                  {d.fresh && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e) } }}>{t('Keep')}</button>}
+                  <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm((d.through ? t('Remove {name}? It won\'t be able to reach this computer until you pair it again here, and {computer} doesn\'t pair it here again.', { name: d.name, computer: d.through.name || t('the computer it came through') }) : t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name })))) { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e) } } }}>{t('Remove')}</button>
                 </li>
               ))}
             </ul>

@@ -14,6 +14,7 @@ import { EffortChip, launchEffort } from './Recommended.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
+import { Failure } from './ReportThis.jsx'
 
 // Start any installed agent in a project folder (in an existing space or a new one), or as a
 // plain chat with no project, like talking to Claude or Codex directly. Optionally with a first message.
@@ -171,7 +172,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
       setRecent([clean, ...recent.filter((r) => r !== clean)].slice(0, 8))
       if (out.setupError) window.alert(t('The agent started, but the setup command failed:\n\n{error}', { error: out.setupError }))
       onLaunched(out)
-    } catch (x) { setError(x.message); setErrorCode(x.code || null) } finally { setBusy(false) }
+    } catch (x) { setError(x); setErrorCode(x.code || null) } finally { setBusy(false) }
   }
 
   return (
@@ -379,7 +380,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
 
         {error && errorCode === 'EPERM' && protectedFolder(cwd)
           ? <PermissionFix pane="files" folder={protectedFolder(cwd)} onCheck={() => { setError(null); setErrorCode(null) }}><p>{t("This folder is in your {folder} folder, and macOS hasn't let Bridge AI in yet.", { folder: protectedFolder(cwd) })}</p></PermissionFix>
-          : error && <p className="error-text">{error}</p>}
+          : error && <p className="error-text"><Failure error={error} /></p>}
         {error && errorCode?.startsWith('install:') && <InstallAgentButton kind={errorCode.slice(8)} onCheck={() => api('/agent-kinds').then((ks) => { setKinds(ks); if (ks.some((k) => k.kind === errorCode.slice(8))) { setError(null); setErrorCode(null) } }).catch(() => {})} />}
         <footer className="modal-foot">
           <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>

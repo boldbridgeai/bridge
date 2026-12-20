@@ -127,7 +127,7 @@ try {
     ok(/no Message-ID for Mail to find it by/.test(none.error || '') && opener.opened().length === 1, `${which}: a message with no Message-ID: refused, saying why`, none)
     opener.fail('LSOpenURLsWithRole() failed with error -10814 for the URL message://x.')
     const failed = await refused('/mail/1/open')
-    ok(/^macOS said: LSOpenURLsWithRole\(\) failed with error -10814/.test(failed.error || ''), `${which}: open failing says what macOS said`, failed)
+    ok(/^macOS didn't open Mail\. Open Mail and look for it there\.$/.test(failed.error || ''), `${which}: open failing says so in words (what macOS said is the log's: BR-268)`, failed)
     opener.fail(null)
     fs.rmSync(opener.apps.Mail, { recursive: true })
     const noMail = await refused('/mail/1/open')

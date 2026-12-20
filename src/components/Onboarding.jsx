@@ -11,6 +11,7 @@ import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import PermissionsPanel from './PermissionsPanel.jsx'
 import { desktopApp } from '../permissions.js'
+import { Failure } from './ReportThis.jsx'
 
 // First run, in three short steps: how much Bridge AI sets up by itself (just Node.js for the agents,
 // which asks for no password and nothing to allow; everything it uses, in the background while you
@@ -145,7 +146,7 @@ export default function Onboarding({ onDone }) {
   const setup = useSetupPlan()
   // Recommended Settings: once Claude Code is signed in, what suits its plan.
   const rec = useRecommended()
-  const load = () => api('/setup').then(setD).catch((e) => setErr(e.message))
+  const load = () => api('/setup').then(setD).catch((e) => setErr(e))
   const recheck = () => {
     rec.reload(true)
     return api('/subscriptions?refresh=1').then((list) => setD((x) => x && ({
@@ -204,7 +205,7 @@ export default function Onboarding({ onDone }) {
       const waiting = ['password', 'terminal'].includes(setup.plan?.needsYou)
       const agent = !!readyAtFirst.current && readyIn(d).some((k) => !readyAtFirst.current.has(k))
       onDone(waiting ? setup.plan.openId : undefined, { agent })
-    } catch (e) { setErr(e.message); setBusy(false) }
+    } catch (e) { setErr(e); setBusy(false) }
   }
 
   // The first step: set going what was picked (nothing for Later), shown going; then your AI.
@@ -223,7 +224,7 @@ export default function Onboarding({ onDone }) {
     if (awake?.can && !awake.on) api('/relay/awake', { method: 'POST', body: { on: false } }).catch(() => {})
     if (started || nothing || allHere) { setStarted((x) => x || 'later'); setStep(1); return }
     setErr(null)
-    try { await setup.run(level); setStarted(level) } catch (e) { setErr(e.message) }
+    try { await setup.run(level); setStarted(level) } catch (e) { setErr(e) }
   }
 
   const shown = found || []
@@ -263,7 +264,7 @@ export default function Onboarding({ onDone }) {
               </ul>
               {level === 'full' && setup.plan?.mac && <Expect plan={setup.plan} />}
               </>
-              : <SetupList plan={setup.plan} reload={setup.load} only={started === 'basic' ? 'basic' : null} onRetry={() => setup.run(started).catch((e) => setErr(e.message))} />}
+              : <SetupList plan={setup.plan} reload={setup.load} only={started === 'basic' ? 'basic' : null} onRetry={() => setup.run(started).catch((e) => setErr(e))} />}
             {phone.offer && !started && <PhonePick />}
             {awake?.can && !started && (
               <label className="wiz-awake">
@@ -279,7 +280,7 @@ export default function Onboarding({ onDone }) {
             <p className="muted">{t('Optional. Turn on what you\'ll use now, or skip: Bridge AI asks the first time a feature needs one. Nothing is asked until you click.')}</p>
             <PermissionsPanel at="onboarding" />
           </div>
-        ) : !d ? <div className="wiz-body"><p className="muted">{err || t('Looking at what\'s on this computer…')}</p></div>
+        ) : !d ? <div className="wiz-body"><p className="muted">{err ? <Failure error={err} /> : t('Looking at what\'s on this computer…')}</p></div>
           : id === 'ai' ? (
             <div className="wiz-body">
               <h2>{t('Connect your AI')}</h2>
@@ -350,7 +351,7 @@ export default function Onboarding({ onDone }) {
             </div>
           )}
 
-        {err && <p className="error-text wiz-err">{err}</p>}
+        {err && <p className="error-text wiz-err"><Failure error={err} /></p>}
         {step > 0 && started && started !== 'later' && progress.total > 0 && id !== 'perms' && (
           <p className="wiz-strip" aria-live="polite">
             {setup.plan.running ? <span className="aa-spin" /> : <Icon name="check" size={12} />}

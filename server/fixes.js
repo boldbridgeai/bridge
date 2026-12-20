@@ -11,6 +11,7 @@ import { execFile, spawn } from 'node:child_process'
 import { IS_MAC, IS_WIN, HOME, ROOT, brewInstall, cleanAppEnv } from './paths.js'
 import { loginPath, which } from './agents.js'
 import * as reminders from './reminders.js'
+import * as failures from './failures.js'
 
 const DRYRUN = process.env.BRIDGE_FIX_DRYRUN === '1'
 const SECURITY = 'x-apple.systempreferences:com.apple.preference.security'
@@ -110,7 +111,8 @@ export async function status() {
 const open = (args) => {
   if (DRYRUN) { console.log(`[fix dry-run] open ${args.join(' ')}`); return Promise.resolve({ ok: true, dryRun: true }) }
   return new Promise((resolve, reject) => {
-    execFile('open', args, { timeout: 15000 }, (err) => (err ? reject(new Error('Couldn\'t open System Settings')) : resolve({ ok: true })))
+    // (What open said is the log's: failures.js.)
+    execFile('open', args, { timeout: 15000 }, (err) => (err ? reject(failures.fail(Object.assign(new Error(args[0] === '-a' ? 'Couldn\'t open that app. Open it yourself, from Applications.' : 'Couldn\'t open System Settings. Open it yourself, then Privacy & Security.'), { detail: err.message }), 'fail.permission.settings')) : resolve({ ok: true })))
   })
 }
 
@@ -306,7 +308,7 @@ export function openBridge(go = true) {
   if (!a.desktop && !exe && !(DRYRUN && process.env.BRIDGE_TEST_APP === '1')) return null
   if (!go) return true
   if (DRYRUN) { console.log('[fix dry-run] open Bridge AI'); return Promise.resolve({ ok: true, dryRun: true }) }
-  if (a.desktop) return new Promise((resolve, reject) => execFile('/usr/bin/open', [a.bundle], { timeout: 15000, env: cleanAppEnv(process.env) }, (err) => (err ? reject(new Error(String(err.message).split('\n')[0])) : resolve({ ok: true }))))
+  if (a.desktop) return new Promise((resolve, reject) => execFile('/usr/bin/open', [a.bundle], { timeout: 15000, env: cleanAppEnv(process.env) }, (err) => (err ? reject(failures.fail(Object.assign(new Error('macOS didn\'t open Bridge AI. Open it from Applications.'), { detail: err.message }), 'fail.start.window')) : resolve({ ok: true }))))
   return new Promise((resolve, reject) => {
     const c = spawn(exe, [], { detached: true, stdio: 'ignore', env: cleanAppEnv(process.env) })
     c.once('error', (e) => reject(e))

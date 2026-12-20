@@ -61,7 +61,7 @@ for (const [what, m, shown, why] of COMPUTERS) {
   ok(r.ok === shown && (shown ? r.why === null : why.test(r.why || '')), `${what}: Parakeet ${shown ? 'is offered' : `isn't offered, and the diagnostics say why`}`, r)
 }
 ok(!fit({ platform: 'darwin', arch: 'arm64', os: '13.6' }, { probe: { ok: false, error: 'Symbol not found: _foo' } }).ok, 'an addon that doesn\'t load on this Mac (tried in a process of its own) hides Parakeet there')
-ok(/doesn't load on this computer: Symbol not found/.test(fit({ platform: 'darwin', arch: 'arm64', os: '13.6' }, { probe: { ok: false, error: 'Symbol not found: _foo' } }).why), 'and says why, for diagnostics')
+ok(/^sherpa-onnx doesn't load on this computer \(its library didn't load\)$/.test(fit({ platform: 'darwin', arch: 'arm64', os: '13.6' }, { probe: { ok: false, error: 'Symbol not found: _foo' } }).why), 'and says why, for diagnostics, in words (what the loader said is the log\'s: BR-268)', fit({ platform: 'darwin', arch: 'arm64', os: '13.6' }, { probe: { ok: false, error: 'Symbol not found: _foo' } }).why)
 ok(!fit({ platform: 'linux', arch: 'x64', glibc: '2.35', memGB: 2 }).ok && /needs 3 GB of memory; this computer has 2 GB/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.35', memGB: 2 }).why), 'a computer with 2 GB of memory isn\'t offered Parakeet (it takes about 2 GB loaded)')
 ok(fit({ platform: 'linux', arch: 'x64', glibc: '2.35', memGB: 2 }, {}, whisper).ok, 'but is offered a small Whisper')
 // Whisper runs in Bridge AI itself (sherpa-onnx, as Parakeet): wherever Parakeet does, the Docker
@@ -152,7 +152,7 @@ const nope = await startKit('speech-broken', { env: kitEnv({ BRIDGE_SHERPA: brok
 try {
   const sp = await nope.api('/speech')
   ok(sp.local.models.length === 0, 'sherpa-onnx that won\'t load on this computer: no Parakeet or Whisper in the list', sp.local.models.map((m) => m.id))
-  ok(sp.hidden.some((h) => h.id === 'parakeet-v3' && /doesn't load on this computer: dlopen\(sherpa-onnx\.node\): Symbol not found/.test(h.why)) && sp.machine.sherpa?.ok === false, 'and the diagnostics say what the loader said', sp.hidden)
+  ok(sp.hidden.some((h) => h.id === 'parakeet-v3' && /doesn't load on this computer \(it needs macOS 15\.0 or later\)$/.test(h.why)) && sp.machine.sherpa?.ok === false, 'and the diagnostics say what it means: built for a newer macOS (what the loader said is the log\'s: BR-268)', sp.hidden)
   ok(sp.local.engine === null && !sp.local.models.length, 'and with no whisper.cpp there either, no engine on this computer', sp.local.engine)
 } finally { nope.stop() }
 

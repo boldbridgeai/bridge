@@ -8,6 +8,7 @@
 // offer(files): the dialog that asks how to transcribe them (TranscribeFiles.jsx), wherever the
 // files came from: Meetings' button, ⌘K, a drop on the window.
 import { apiUrl, refetch } from '../../api.js'
+import { plainError } from '../../../shared/failures.js'
 
 // Audio and video, by what the browser says it is or by its name (a folder's files often come with
 // no type).
@@ -74,7 +75,7 @@ async function call(method, p, body, sha) {
   const raw = body instanceof ArrayBuffer
   const r = await fetch(apiUrl(p), { method, headers: raw ? { 'Content-Type': 'application/octet-stream', ...(sha ? { 'X-Sha256': sha } : {}) } : { 'Content-Type': 'application/json' }, body: raw ? body : body ? JSON.stringify(body) : undefined })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code })
+  if (!r.ok) throw Object.assign(new Error(plainError(j.error || '', { status: r.status })), { status: r.status, code: j.code })
   return j
 }
 // One file, from where the computer has got to: a dropped connection waits and carries on.

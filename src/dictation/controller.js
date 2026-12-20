@@ -28,6 +28,8 @@ import { wholeSnippet, expandSnippets } from '../../shared/dictation/snippets.js
 import { defaultKey, keyLabel } from '../../shared/dictation/keys.js'
 import { t } from '../i18n/index.js'
 import { where } from '../components/settings/search.js'
+import { plainError } from '../../shared/failures.js'
+import { failed as countFailed } from '../counts.js'
 
 export const HOLD_MS = 300
 // The most it waits for the mic's first sound before listening all the same.
@@ -44,12 +46,14 @@ const SOUND_MS = 3000
 // ({ code, error, local }). early: pressed again before those words were in, which is said till
 // they are (press, below). loadingModel: the speech model (or the one that tidies) let go of its
 // memory while idle and is loading again (warmModels, below): "Loading the model…" until it's in.
+// noteCause: what failed, when the note is a failure with a cause (shared/failures.js), for Report
+// this beside it; a note set without one has none.
 export const LEVELS = 18
 const QUIET = Array(LEVELS).fill(0)
 let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false, fellBack: null, useService: null }
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
-const set = (p) => { st = { ...st, ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
+const set = (p) => { st = { ...st, ...('note' in p && !('noteCause' in p) ? { noteCause: null } : {}), ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
 // The models a dictation needs, loaded while you talk: speech to text, and with Tidy what I say on
 // the model that tidies it. Each lets go of its memory after a while idle (server/letgo.js), so the
 // first dictation after that loads it again: answered once it's in (at once when it's loaded), and
@@ -417,8 +421,11 @@ export async function press(target, at = Date.now()) {
     // In the desktop app on a Mac: what macOS says, with the way to allow it (or reset it) there.
     const fix = await micRefused(e)
     if (seq !== id) return
+    // Counted by its cause (the mic not allowed, or none there or in use), never more of it.
+    const cause = e.name === 'NotAllowedError' ? 'fail.speech.mic' : 'fail.speech.noMic'
+    countFailed(cause)
     if (fix) { set({ phase: 'idle', setup: fix }); return }
-    set({ phase: 'idle', note: e.name === 'NotAllowedError' ? micBlocked() : e.message })
+    set({ phase: 'idle', note: e.name === 'NotAllowedError' ? micBlocked() : plainError(e), noteCause: cause })
   }
 }
 
@@ -490,6 +497,7 @@ async function transcribe(id, via = null) {
   const { blob, target } = lastAudio
   try {
     const res = await fetch(apiUrl(`/transcribe${via ? `?via=${encodeURIComponent(via)}` : ''}`), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob })
+      .catch((e) => { throw Object.assign(new Error(plainError(e, { where: viaRelay || machineId ? 'computer' : 'server' })), { said: null }) })
     const data = await res.json().catch(() => ({}))
     if (seq !== id) return
     // Not set up yet (the speech model to download): the setup panel, in
@@ -500,7 +508,7 @@ async function transcribe(id, via = null) {
       set({ phase: 'idle', mode: null, setup: { ...v, ask: data.error, audio: true } })
       return
     }
-    if (!res.ok) throw Object.assign(new Error(data.error || t('Transcription failed')), { said: data.error, offer: data.offer || null })
+    if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status, fallback: t('Transcription failed') })), { said: data.error ? plainError(data.error, { status: res.status }) : null, offer: data.offer || null, failure: data.cause || null })
     const w = await words()
     // The style for the app it goes into (A Style for Each App): word for word (exact) adds no
     // capital or full stop, and isn't tidied.
@@ -540,7 +548,7 @@ async function transcribe(id, via = null) {
     if (seq !== id) return
     // What the computer said, as it said it (a speech model to download first, say).
     // (Nothing on this computer could: the speech service picked for meetings is offered, for a click.)
-    set({ phase: 'idle', mode: null, setup: v && !v.ready ? v : null, retry: true, note: e.said || t("Couldn't transcribe: {error}", { error: e.message }), useService: e.offer || null })
+    set({ phase: 'idle', mode: null, setup: v && !v.ready ? v : null, retry: true, note: e.said || t("Couldn't transcribe: {error}", { error: plainError(e) }), noteCause: e.failure || null, useService: e.offer || null })
   }
 }
 
@@ -573,7 +581,7 @@ async function tidyWords(text, target) {
     if (r.ok && j.exact) return null
     if (r.ok && j.text) return { text: j.text, by: j.by || null }
     if (r.status === 404 && (j.off || j.trial)) return null
-    return { code: j.code || 'failed', error: j.error || `HTTP ${r.status}`, local: j.local || null }
+    return { code: j.code || 'failed', error: plainError(j.error || '', { status: r.status }), local: j.local || null }
   } catch (e) {
     return stop.signal.aborted ? { code: 'slow', error: null } : { code: 'failed', error: e.message }
   } finally { clearTimeout(timer) }

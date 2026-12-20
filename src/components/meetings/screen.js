@@ -11,6 +11,7 @@
 // the page, which a background page stops drawing.
 import { BASE } from '../../api.js'
 import { judge, blank, W, H } from './changes.js'
+import { plainError } from '../../../shared/failures.js'
 
 const TICK = 'let t = setInterval(() => postMessage(0), 2000); onmessage = () => clearInterval(t)'
 
@@ -112,7 +113,7 @@ export async function sendPicture(id, blob, { kind = 'paste', t, note, source } 
   if (source) q.set('source', source)
   const r = await fetch(`${BASE}/api/meetings/${encodeURIComponent(id)}/captures?${q}`, { method: 'POST', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })
   const d = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`)
+  if (!r.ok) throw new Error(plainError(d.error || '', { status: r.status }))
   return d
 }
 // A look at the screen while someone on the call talks: { kept, stop } (stop: no more are wanted).

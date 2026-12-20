@@ -14,6 +14,7 @@
 import { api, apiUrl, viaRelay, onThisComputer } from '../../api.js'
 import { iosApp, androidApp, download, toIphone, toPhone, canDownload } from '../../download.js'
 import { t } from '../../i18n/index.js'
+import { plainError } from '../../../shared/failures.js'
 
 const TYPES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf: 'application/pdf' }
 export const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
@@ -36,7 +37,7 @@ async function decode(blob) {
 }
 export async function picture(url, wide = false) {
   const r = await fetch(url, { credentials: 'same-origin' })
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  if (!r.ok) throw new Error(plainError('', { status: r.status }))
   const blob = await r.blob()
   const img = await decode(blob)
   try {
@@ -177,14 +178,14 @@ export async function keepExportMany(ids, format, data, { dialog = null } = {}) 
   const more = dialog ? `&dialog=1${dialog.folder ? `&folder=${encodeURIComponent(dialog.folder)}` : ''}` : ''
   const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&ids=${idsQuery(ids)}${more}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true })
+  if (!res.ok) throw Object.assign(new Error(plainError(out.error || '', { status: res.status })), { saving: true })
   return { file: out.file, url: apiUrl(`/meetings/many/kept/${format}`) }
 }
 // A Studio document of them, the Word file: { root, path } to open in Studio.
 export async function studioExportMany(ids, data) {
   const res = await fetch(apiUrl(`/meetings/many/studio?ids=${idsQuery(ids)}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
+  if (!res.ok) throw new Error(plainError(out.error || '', { status: res.status }))
   return out
 }
 
@@ -208,7 +209,7 @@ export async function keepExport(id, format, data, { rev, auto = false } = {}) {
   const q = new URLSearchParams({ format, ...(rev ? { rev } : {}), ...(auto ? { auto: '1' } : {}) })
   const res = await fetch(apiUrl(`/meetings/${e}/export?${q}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: data })
   const out = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { saving: true, held: out.code === 'held' })
+  if (!res.ok) throw Object.assign(new Error(plainError(out.error || '', { status: res.status })), { saving: true, held: out.code === 'held' })
   return { file: out.file, kept: out.kept || null, url: apiUrl(`/meetings/${e}/export/${format}`) }
 }
 // A Word file or PDF beside the notes that was made before the meeting last changed (a screenshot

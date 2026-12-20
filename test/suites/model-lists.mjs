@@ -312,13 +312,13 @@ try {
   ok(took < 9000, `and it waited only a little for them the first time (${took} ms)`, took)
   const cards = (await kit2.api('/providers')).providers
   const oc = await until(async () => (await kit2.api('/providers')).providers.find((x) => x.id === 'openai' && x.list?.error), 5000, 200)
-  ok(oc?.list.error === 'HTTP 500' && !oc.list.at && !oc.models, 'OpenAI\'s card says why its list couldn\'t be had', oc?.list || cards.find((x) => x.id === 'openai'))
+  ok(oc?.list.error === 'it had a problem of its own' && !oc.list.at && !oc.models, 'OpenAI\'s card says why its list couldn\'t be had, in words (its 500 isn\'t said)', oc?.list || cards.find((x) => x.id === 'openai'))
   const ac = await until(async () => (await kit2.api('/providers')).providers.find((x) => x.id === 'anthropic' && x.list?.error), 15000, 300)
   ok(ac?.list?.error === 'no answer in 8 s', 'and Anthropic\'s, once it gave up waiting: no answer in 8 s', ac?.list)
   const r2 = await kit2.api('/settings', { jobModels: { tidy: ['openai:gpt-6.2-sol'] } }, 'PATCH').then(() => kit2.api('/model-jobs'))
   ok(r2.jobs.find((x) => x.id === 'tidy')?.own?.[0]?.why === null, 'and a model from it can be picked and run', r2.jobs.find((x) => x.id === 'tidy')?.own)
   // The cards in Settings › Model Providers say so: OpenAI's list couldn't be had, here; had, on the other.
-  for (const [k, want] of [[kit2, /^Couldn't get OpenAI's list of models \(HTTP 500\), so its usual ones are shown where you pick a model\.$/], [kit, /^Models from OpenAI's own list, (just now|\d+ min ago)\. It's asked again every few hours\.$/]]) {
+  for (const [k, want] of [[kit2, /^Couldn't get OpenAI's list of models \(it had a problem of its own\), so its usual ones are shown where you pick a model\.$/], [kit, /^Models from OpenAI's own list, (just now|\d+ min ago)\. It's asked again every few hours\.$/]]) {
     const v = await page(b, k.url)
     await v.p.waitForSelector('.rail-nav-btn, body', { timeout: 30000 }).catch(() => {})
     await until(async () => {

@@ -40,7 +40,7 @@ ok(/isn't running on this computer$/.test(list.whyNot('lmstudio:gemma3', reached
 ok(botanswer.notReady(botanswer.entryOf('model:groq:llama-3.3-70b-versatile'), { models: reached }) === list.whyNot('groq:llama-3.3-70b-versatile', reached) && botanswer.labelOf(botanswer.entryOf('model:openai:gpt-5'), reached) === list.labelOf('openai:gpt-5', reached), 'a bot\'s What Answers says the same, from the same list (botanswer.js)')
 ok(JSON.stringify(list.after(['a:1', 'b:2', 'c:3'], 'b:2')) === '["c:3"]' && list.after(['a:1'], 'z:9') === null && list.after(null, 'a:1') === null, 'the rest of a list after one in it; none when it isn\'t in it')
 let r = await list.inTurn(['groq:x', 'openai:gpt-5', 'ollama:gemma3:4b'], async (id) => { if (id === 'openai:gpt-5') throw new Error('HTTP 503'); return { text: `from ${id}` } }, { ready: reached, provider: named })
-ok(r.model === 'ollama:gemma3:4b' && r.text === 'from ollama:gemma3:4b' && r.passed.length === 2 && /no Groq key/.test(r.passed[0].why) && r.passed[1].why === 'gpt-5 · OpenAI couldn\'t answer: HTTP 503', 'each in turn: one with no key passed over, one that fails passed on, the next answers, and why for each', r)
+ok(r.model === 'ollama:gemma3:4b' && r.text === 'from ollama:gemma3:4b' && r.passed.length === 2 && /no Groq key/.test(r.passed[0].why) && r.passed[1].why === 'gpt-5 · OpenAI couldn\'t answer: the service it asked had a problem. Try again in a minute.', 'each in turn: one with no key passed over, one that fails passed on, the next answers, and why for each', r)
 const tooLong = await list.inTurn(['openai:gpt-5', 'ollama:gemma3:4b'], async () => { throw Object.assign(new Error('too long'), { code: 'too_long' }) }, { ready: reached, stop: (e) => e.code === 'too_long' }).catch((e) => e)
 ok(tooLong.code === 'too_long', 'a prompt too long isn\'t passed on: it goes again in pieces')
 ok(JSON.stringify(jobs.listOf({ jobModels: { notes: ['together:meta-llama/x', 'together:meta-llama/x', 'no id', 7, 'openai:gpt-5', 'a:1', 'b:2', 'c:3', 'd:4', 'e:5'] } }, 'notes')) === '["together:meta-llama/x","openai:gpt-5","a:1","b:2","c:3","d:4"]' && jobs.listOf({ jobModels: { notes: [] } }, 'notes') === null && jobs.listOf({}, 'mail') === null, 'a job\'s own list: ids each once, at most six; empty or none is Automatic')
@@ -61,7 +61,9 @@ ok(x.code === 'unreachable' && /^Couldn't reach Ollama on this computer: start i
 x = list.explain('openai:gpt-5', new DOMException('The operation was aborted due to timeout', 'TimeoutError'), named2)
 ok(x.code === 'timeout' && /^OpenAI took too long to answer, so Bridge AI stopped waiting\. Try again, or pick a faster model in Settings › Agents & Models › Which Model Does What\.$/.test(x.message), 'too slow: its own words', x.message)
 x = list.explain('anthropic:claude-opus-5-5', Object.assign(new Error('Anthropic turned the key down (invalid x-api-key).'), { status: 401, body: { error: { message: 'invalid x-api-key' } } }), named2)
-ok(x.code === 'key_refused' && x.status === 401 && x.message === 'Anthropic refused the key ("invalid x-api-key"). Check it, or paste a new one, in Settings › Agents & Models › Model Providers.', 'the key turned down: "Anthropic refused the key", and where to fix it', x.message)
+ok(x.code === 'key_refused' && x.status === 401 && x.message === 'Anthropic refused the key. Check it, or paste a new one, in Settings › Agents & Models › Model Providers.', 'the key turned down: "Anthropic refused the key", and where to fix it (its own words, a header\'s name, are the log\'s)', x.message)
+x = list.explain('openai:gpt-5', Object.assign(new Error('OpenAI turned the key down.'), { status: 401, body: { error: { message: 'Your organization must be verified to use this model.' } } }), named2)
+ok(x.message === 'OpenAI refused the key ("Your organization must be verified to use this model."). Check it, or paste a new one, in Settings › Agents & Models › Model Providers.', 'with the provider\'s own words when they\'re words', x.message)
 const limit = Object.assign(new Error('OpenAI says you\'re over your limit for now'), { status: 429 })
 const aborted = Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' })
 ok(list.explain('openai:gpt-5', limit, named2) === limit && list.explain('openai:gpt-5', aborted, named2) === aborted && list.explain('cli:claude', unreached, named2) === unreached, 'anything else as it was: a rate limit, a stop asked for, a sign-in\'s own')
@@ -211,7 +213,7 @@ try {
   anth.down = false
   anth.reject = true
   said = await kit.api('/studio/deck/ai', { mode: 'deck', prompt: 'Shipping on Friday' }).then(() => null, (e) => e.message)
-  ok(said === 'Anthropic refused the key ("invalid x-api-key"). Check it, or paste a new one, in Settings › Agents & Models › Model Providers.', 'its key turned down: "Anthropic refused the key", and where to fix it', said)
+  ok(said === 'Anthropic refused the key. Check it, or paste a new one, in Settings › Agents & Models › Model Providers.', 'its key turned down: "Anthropic refused the key", and where to fix it (its own words, a header\'s name, are the log\'s)', said)
   anth.reject = false
 
   // Its only model has no key: it can't run, says why, and nothing else writes it.

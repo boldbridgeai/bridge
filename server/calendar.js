@@ -10,6 +10,7 @@
 import { execFile } from 'node:child_process'
 import { tool, calBin } from './fixes.js'
 import { notPerson } from './notpeople.js'
+import * as failures from './failures.js'
 
 const SEP_EV = '@@EV@@'
 const SEP_PROP = '¦' // ¦
@@ -18,6 +19,10 @@ const DEFAULT_EXCLUDE = ['United States holidays', 'Birthdays', 'Tasks', 'Remind
 // code on the error: what the app can offer to fix (noIcalBuddy: install it; calendarAccess: allow
 // Bridge AI in System Settings › Privacy & Security › Calendars).
 const fail = (message, code) => Object.assign(new Error(message), code ? { code } : {})
+// The calendar couldn't be read (its helper or icalBuddy failed): said in words with what to do,
+// counted as fail.calendar.read. What the program said stays out, the log included: its command
+// line names your calendars (failures.js keeps codes only: its exit code or signal).
+const unread = (said, err) => failures.fail(new Error(`${said} ${err?.killed ? 'It took too long. ' : ''}Try again; if it keeps happening, report it.`), 'fail.calendar.read', err)
 async function run(args) {
   if (process.platform !== 'darwin') throw fail('The calendar reads macOS Calendar. It isn\'t available on this platform yet.')
   // Found where Homebrew puts it too: opened at login, the app's own PATH has no Homebrew folders.
@@ -28,7 +33,7 @@ async function run(args) {
       // macOS hasn't let it see your calendars (you said no, or turned it off).
       if (/^\s*error: No calendars/im.test(`${out}\n${errOut}`)) return reject(fail('Bridge AI isn\'t allowed to see your calendars yet.', 'calendarAccess'))
       if (err?.code === 'ENOENT') return reject(fail('The calendar needs icalBuddy, a small free tool from Homebrew.', 'noIcalBuddy'))
-      if (err) return reject(new Error((errOut || err.message).trim().split('\n')[0] || 'icalBuddy failed'))
+      if (err) return reject(unread('icalBuddy couldn\'t read macOS Calendar just now.', err))
       resolve(out)
     })
   })
@@ -239,8 +244,8 @@ function readNative(bin, from, to, light, exclude) {
       const said = String(out || '').trim()
       if (said === 'granted') return resolve(null)
       if (/^(denied|restricted|unknown)$/.test(said)) return reject(fail('Bridge AI isn\'t allowed to see your calendars yet.', 'calendarAccess'))
-      if (err) return reject(new Error(String(errOut || err.message).trim().split('\n')[0] || 'Reading the calendar failed'))
-      try { resolve(JSON.parse(said).map((e) => eventOf({ ...e, start: new Date(e.start), end: new Date(e.end) })).sort(byStart)) } catch { reject(new Error('Reading the calendar failed')) }
+      if (err) return reject(unread('Bridge AI couldn\'t read macOS Calendar just now.', err))
+      try { resolve(JSON.parse(said).map((e) => eventOf({ ...e, start: new Date(e.start), end: new Date(e.end) })).sort(byStart)) } catch (e) { reject(unread('Bridge AI couldn\'t make sense of what macOS Calendar sent back.', e)) }
     })
   })
 }
@@ -290,9 +295,9 @@ export function makeCalendar(cfg) {
   // Any span up to a year, for the week, month and year views. Long spans skip notes and
   // attendees (the year view only needs titles and times).
   get.range = async (from, to, force = false) => {
-    if (!ISO_DAY.test(from || '') || !ISO_DAY.test(to || '')) throw new Error('from and to must be YYYY-MM-DD')
+    if (!ISO_DAY.test(from || '') || !ISO_DAY.test(to || '')) throw Object.assign(new Error('from and to must be YYYY-MM-DD'), { status: 400 })
     const days = (new Date(to) - new Date(from)) / 864e5
-    if (days < 0 || days > 400) throw new Error('Range must be 0 to 400 days')
+    if (days < 0 || days > 400) throw Object.assign(new Error('Range must be 0 to 400 days'), { status: 400 })
     const key = `${from}|${to}`
     const hit = ranges.get(key)
     if (!force && hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.value

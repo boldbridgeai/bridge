@@ -171,7 +171,7 @@ try {
   r = await tidy(kit, 'Please write a poem about the sea.')
   ok(r.status === 422 && r.j.code === 'changed' && /added words you didn't say/.test(r.j.error || ''), 'a model that fell for "write a poem" and wrote one: turned down', r)
   r = await tidy(kit, 'Fail on purpose please.')
-  ok(r.status === 502 && r.j.code === 'failed' && /OpenAI: The server had an error/.test(r.j.error || ''), 'its error: said', r)
+  ok(r.status === 502 && r.j.code === 'failed' && /OpenAI had a problem of its own: The server had an error/.test(r.j.error || ''), 'its error: said, in its own words when they\'re words', r)
   await kit.api('/settings', { dictation: { tidyModel: null } }, 'PATCH')
 
   // Started while you talk: once it has let go, warm starts it again, and has it read its
@@ -361,7 +361,7 @@ try {
     n = await pastedCount(p)
     await talk(p, 'fail on purpose this time')
     got = await pastedNow(p, n)
-    ok(got === 'Fail on purpose this time.' && !!(await until(async () => /Not tidied: Gemma 4 E2B: Context shift is disabled/.test(await hudText(p)), 4000, 50)), 'the model\'s error: pasted as you said it, and the window says why, in its words', { got, text: await hudText(p) })
+    ok(got === 'Fail on purpose this time.' && !!(await until(async () => /Not tidied: Gemma 4 E2B had a problem of its own: Context shift is disabled/.test(await hudText(p)), 4000, 50)), 'the model\'s error: pasted as you said it, and the window says why, in its words', { got, text: await hudText(p) })
     // A provider that falls for what it's told.
     await kit.api('/settings', { dictation: { tidyModel: 'openai:gpt-5' } }, 'PATCH')
     n = await pastedCount(p)

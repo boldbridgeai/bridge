@@ -373,7 +373,7 @@ try {
   fs.appendFileSync(path.join(kit.data, 'meetings', failing, 'transcript.jsonl'), `${JSON.stringify({ src: 'you', t0: 6, t1: 9, text: 'LOCAL FAILS on this one.', engine: 'test' })}\n`)
   await kit.api(`/meetings/${failing}/summary`, {})
   const fb = await until(async () => { const x = await kit.api(`/meetings/${failing}`); return !x.summarizing && (x.summary || x.summaryError) && x }, 30000)
-  ok(/^openai:/.test(fb?.summaryModel || '') && /^bridge:gemma-4-e2b couldn't write it here \(Gemma 4 E2B: failed to allocate buffer: out of memory \(stand-in\)\), so openai:\S+ wrote it\.$/.test(fb.summaryNote || ''), 'Auto, and the local model can\'t run it here: the key\'s model writes it, and the note says why', { model: fb?.summaryModel, note: fb?.summaryNote, error: fb?.summaryError })
+  ok(/^openai:/.test(fb?.summaryModel || '') && /^bridge:gemma-4-e2b couldn't write it here \(Gemma 4 E2B had a problem of its own: failed to allocate buffer: out of memory \(stand-in\)\), so openai:\S+ wrote it\.$/.test(fb.summaryNote || ''), 'Auto, and the local model can\'t run it here: the key\'s model writes it, and the note says why', { model: fb?.summaryModel, note: fb?.summaryNote, error: fb?.summaryError })
   await kit.api('/settings', { modelJobs: { notes: 'local' } }, 'PATCH')
   const toKey = cloud.asked(/LOCAL FAILS/).length
   await kit.api(`/meetings/${failing}/summary`, {})

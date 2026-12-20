@@ -29,6 +29,8 @@ import * as agentNote from '../agentnote.js'
 import * as screenTools from '../screentools.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
+import * as failures from '../failures.js'
+import { rawIn } from '../../shared/failures.js'
 
 const { Terminal } = headless
 
@@ -508,7 +510,7 @@ function statusOf(p) {
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
   if (key !== (p.setupKey ?? null)) { p.setupKey = key; p.seq++ }
   // Usage stats: an agent that started at its sign-in screen, once.
-  if (setup?.step === 'login' && !p.signInCounted) { p.signInCounted = true; counts.agentFailed('signIn').catch(() => {}) }
+  if (setup?.step === 'login' && !p.signInCounted) { p.signInCounted = true; failures.failed('fail.agent.signIn', `${adapter(p.kind).label} started at its sign-in screen`) }
   p.setup = setup // its keys follow the pointer, if you move it in the terminal
   let s = 'idle'
   // What it says itself (OSC 7501), past its first-run screens: working, waiting on you, or done.
@@ -783,7 +785,8 @@ export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpac
     tabs = tabs.filter((t) => t !== tab)
     prune()
     save()
-    throw new Error(`Couldn't start ${kind}: ${e.message}`)
+    // (Why, in the terminal's own words, is the log's: failures.js.)
+    throw failures.tag(Object.assign(new Error(`Couldn't start ${adapter(kind).label || kind}${e?.message && !rawIn(e.message) ? `: ${e.message}` : '. Try again; if it keeps happening, quit Bridge AI and open it again.'}`), { detail: e?.message }), 'fail.agent.start')
   }
   return { paneId }
 }

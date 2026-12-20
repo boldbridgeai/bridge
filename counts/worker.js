@@ -22,6 +22,7 @@
 // with nothing about who sent it. CRASHES_OFF stops it as COUNTS_OFF stops the counts.
 import SCHEMA from '../shared/telemetry-schema.json' with { type: 'json' }
 import { scrub } from '../shared/crashreport.js'
+import { checkDetails } from '../shared/problemreport.js'
 
 const NAMES = new Set(Object.keys(SCHEMA.counters))
 const BUCKETS = new Set(SCHEMA.buckets.filter((b) => b !== '0'))
@@ -89,7 +90,17 @@ export const TABLES = [
   `CREATE TABLE IF NOT EXISTS daily_channels (day TEXT NOT NULL, app TEXT NOT NULL, channel TEXT NOT NULL, tester TEXT NOT NULL,
     rollout INTEGER NOT NULL, crashed INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, app, channel, tester, rollout, crashed))`,
   'CREATE TABLE IF NOT EXISTS crash_channels (id TEXT PRIMARY KEY, channel TEXT NOT NULL, tester TEXT NOT NULL)',
+  // What failed, by version and system: each week, the reports that counted a failure's cause
+  // (fail.<area>.<reason>), a crash or a part of the window breaking at least once, by the version,
+  // the OS and the chip's kind (arm64, x64) they came from, so a cause that jumps with a release can
+  // be seen against the one before it. A report is one install's week, so n is installs.
+  `CREATE TABLE IF NOT EXISTS failures (week TEXT NOT NULL, name TEXT NOT NULL, app TEXT NOT NULL, os TEXT NOT NULL,
+    arch TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (week, name, app, os, arch))`,
+  // A problem sent with Report this: its cause, by its report's id.
+  'CREATE TABLE IF NOT EXISTS crash_causes (id TEXT PRIMARY KEY, cause TEXT NOT NULL)',
 ]
+// The counters that are failures, for the failures table: a cause, a crash, the window breaking.
+const FAILURE = /^(fail|crashes)\.|^errors\.window$/
 const ready = new WeakMap() // a database whose tables are made
 function tables(db) {
   if (!ready.has(db)) ready.set(db, db.batch(TABLES.map((s) => db.prepare(s))).catch((e) => { ready.delete(db); throw e }))
@@ -209,6 +220,8 @@ async function take(req, env) {
     ...Object.entries(r.totals).map(([name, v]) => db.prepare('INSERT INTO totals (week, name, total, reports) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET total = total + excluded.total, reports = reports + 1').bind(r.week, name, v)),
     db.prepare('INSERT INTO channels (week, app, channel, tester, rollout, n) VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1')
       .bind(r.week, a.app, r.channel.channel, r.channel.tester, r.channel.rollout),
+    ...Object.keys(r.counts).filter((name) => FAILURE.test(name)).map((name) => db.prepare('INSERT INTO failures (week, name, app, os, arch, n) VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1')
+      .bind(r.week, name, a.app, a.os, a.arch)),
   ])
   return json({ ok: true, ...(r.dropped ? { dropped: r.dropped } : {}) })
 }
@@ -280,13 +293,16 @@ async function takeFirst(req, env) {
 }
 
 // ---------- Crash reports ----------
-const KINDS = ['ui', 'server', 'window', 'gpu']
+// (problem: a failure someone sent with Report this, with its cause.)
+const KINDS = ['ui', 'server', 'window', 'gpu', 'problem']
 const offCrashes = async (env) => stopped((await settingsOf(env)).crashesOff ?? env.CRASHES_OFF, 'crash reports')
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 // What a crash is, whoever had it: its kind, the error's first line with numbers and names taken
 // out, and the first frames of its stack in Bridge AI's own code, without line numbers. Reports
 // with the same fingerprint are the same crash.
-export async function fingerprint(kind, title, details) {
+// A problem's is its cause: every report of the same failure is one group.
+export async function fingerprint(kind, title, details, cause = null) {
+  if (kind === 'problem') return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`problem\n${cause}`))).slice(0, 16)
   const plain = (s) => String(s || '').replace(/<[^>]+>/g, '<>').replace(/\b0x[0-9a-f]+\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim()
   const error = /^Error: (.*)$/m.exec(details)?.[1] || title
   const frames = String(details || '').split('\n').filter((l) => /^\s*at /.test(l)).slice(0, 4).map((l) => plain(l.replace(/:\d+:\d+\)?$/, '')))
@@ -296,17 +312,21 @@ export function checkCrash(r) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: 'Not a report' }
   if (!Number.isInteger(r.schema) || r.schema < 1) return { error: 'No schema number' }
   if (!KINDS.includes(r.kind)) return { error: 'Not a kind of crash' }
+  // A problem says what failed: one of the list's causes, and nothing else.
+  if (r.kind === 'problem' && !(typeof r.cause === 'string' && /^fail\.[a-z][a-zA-Z]*\.[a-z][a-zA-Z]*$/.test(r.cause) && NAMES.has(r.cause))) return { error: 'Not a cause on the list' }
   if (typeof r.title !== 'string' || !r.title.trim() || typeof r.details !== 'string' || !r.details.trim()) return { error: 'No title or details' }
   const one = (k, allowed) => (allowed.includes(r[k]) ? r[k] : r[k] == null ? 'unknown' : 'other')
   // Stripped again, with the same code the computer used (without its names, which only it knows).
   const clean = (s, n) => scrub(String(s || '')).slice(0, n)
-  return {
-    kind: r.kind,
-    app: versionOf(r.app),
-    os: one('os', ONE_OF.os), arch: one('arch', ONE_OF.arch), install: one('install', ONE_OF.install),
-    channel: channelOf(r),
-    title: clean(r.title, 200), what: clean(r.what, 2000), details: clean(r.details, 12000),
+  const checked = { kind: r.kind, app: versionOf(r.app), os: one('os', ONE_OF.os), arch: one('arch', ONE_OF.arch), install: one('install', ONE_OF.install), channel: channelOf(r) }
+  // A problem is the list's, not the sender's: its title the cause's words, as the list says them, and
+  // its details only the lines and codes Report this writes (shared/problemreport.js), whatever app
+  // or fork sent it; nothing it wrote itself.
+  if (r.kind === 'problem') {
+    const words = String(SCHEMA.counters[r.cause]).slice(0, 200)
+    return { ...checked, cause: r.cause, title: words, what: '', details: checkDetails(r.details, words, { cause: r.cause, app: checked.app, install: checked.install, channel: checked.channel.channel, tester: checked.channel.tester, arch: checked.arch }).slice(0, 4000) }
   }
+  return { ...checked, title: clean(r.title, 200), what: clean(r.what, 2000), details: clean(r.details, 12000) }
 }
 async function takeCrash(req, env) {
   const stop = await offCrashes(env)
@@ -326,11 +346,12 @@ async function takeCrash(req, env) {
   const today = (await db.prepare('SELECT COUNT(*) AS n FROM crash_reports WHERE day = ?').bind(day).first())?.n || 0
   if (today >= cap) return json({ ok: false, error: 'Enough reports for today' }, 429)
   const id = hex(crypto.getRandomValues(new Uint8Array(8)))
-  const fp = await fingerprint(r.kind, r.title, r.details)
+  const fp = await fingerprint(r.kind, r.title, r.details, r.cause)
   await db.batch([
     db.prepare('INSERT INTO crash_reports (id, day, app, os, arch, install, kind, fingerprint, title, what, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, day, r.app, r.os, r.arch, r.install, r.kind, fp, r.title, r.what, r.details),
     db.prepare('INSERT INTO crash_channels (id, channel, tester) VALUES (?, ?, ?)').bind(id, r.channel.channel, r.channel.tester),
+    ...(r.cause ? [db.prepare('INSERT INTO crash_causes (id, cause) VALUES (?, ?)').bind(id, r.cause)] : []),
   ])
   return json({ ok: true })
 }
@@ -370,5 +391,6 @@ export default {
     const days = Math.max(1, Number((await settingsOf(env)).crashDays ?? KEEP_CRASHES_DAYS) || KEEP_CRASHES_DAYS)
     await env.DB.prepare('DELETE FROM crash_reports WHERE day < ?').bind(new Date(Date.now() - days * DAY).toISOString().slice(0, 10)).run()
     await env.DB.prepare('DELETE FROM crash_channels WHERE id NOT IN (SELECT id FROM crash_reports)').run()
+    await env.DB.prepare('DELETE FROM crash_causes WHERE id NOT IN (SELECT id FROM crash_reports)').run()
   },
 }

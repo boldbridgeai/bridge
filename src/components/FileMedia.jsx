@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { t } from '../i18n/index.js'
 import { usePlace } from './mediaplace.js'
+import { plainError } from '../../shared/failures.js'
 
 const fmtSize = (n) => (n > 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n > 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`)
 const extOf = (name) => (/\.([^.]+)$/.exec(name)?.[1] || '').toUpperCase()
@@ -77,7 +78,7 @@ export function useSave(f, src) {
     setState({ got: 0, total: f.size })
     try {
       const r = await fetch(url, { signal: ctl.signal })
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`)
+      if (!r.ok) throw new Error(plainError((await r.json().catch(() => ({}))).error || '', { status: r.status }))
       const total = Number(r.headers.get('content-length')) || f.size
       const reader = r.body.getReader()
       let got = 0
@@ -112,7 +113,7 @@ function useShare(f, src) {
     setSt({ got: 0, total: f.size })
     try {
       const r = await fetch(src, { signal: ctl.current.signal })
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      if (!r.ok) throw new Error(plainError('', { status: r.status }))
       const reader = r.body.getReader()
       const parts = []
       let got = 0

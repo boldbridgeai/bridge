@@ -349,7 +349,7 @@ try {
       ok(!!(await until(() => opener.opened().at(-1) === `-a ${opener.apps.Calendar} ical://ekevent/EK-LATER?method=show&options=more`, 5000)) && !!(await until(async () => /^Opening it in Calendar\./.test(await p.locator('.cal-opened').innerText().catch(() => '')), 3000)), 'Open in Calendar opens that very event in Calendar, and says so', opener.opened().at(-1))
       opener.fail('LSOpenURLsWithRole() failed with error -10814 for the URL ical://x.')
       await inCal.click()
-      ok(!!(await until(async () => /Couldn't open it in Calendar: macOS said: LSOpenURLsWithRole\(\) failed with error -10814/.test(await p.locator('.cal-opened[role="alert"]').innerText().catch(() => '')), 3000)), "Calendar didn't open it: it says what macOS said", await p.locator('.cal-opened').innerText().catch(() => ''))
+      ok(!!(await until(async () => /Couldn't open it in Calendar: macOS didn't open Calendar\. Open Calendar and look for it there\./.test(await p.locator('.cal-opened[role="alert"]').innerText().catch(() => '')), 3000)), "Calendar didn't open it: it says so in words (what macOS said is the log's: BR-268)", await p.locator('.cal-opened').innerText().catch(() => ''))
       opener.fail(null)
       await openEvent(p, FOCUS)
       ok(!!(await until(async () => /Focus time/.test(await p.locator('.cal-detail h4').innerText().catch(() => '')), 8000)) && !(await inCal.count()), 'an event with no id here: no Open in Calendar')
@@ -860,6 +860,22 @@ try {
     await shot(p, `${tag}calendar-phone-menu-${mode}`)
     ok(real(errors).length === 0, `phone, ${mode}: no page errors`, errors)
     await p.context().close()
+  }
+
+  // ---------- A calendar that couldn't be read ----------
+  // The helper failed (3.28.1: the Schedule showed its command line in red, with the names of the
+  // calendars it leaves out): said in words, what to do, and its cause for Report this; the names and
+  // the command neither in the answer nor in the server's log (which a crash report's end carries).
+  if (IS_MAC) {
+    fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'broken', events: [] }))
+    const before = kit.log().length
+    const bad = await api('/calendar?refresh=1').then(() => null, (e) => e)
+    const said = bad?.j || {}
+    const logged = kit.log().slice(before)
+    ok(bad?.status === 502 && /^Bridge AI couldn't read macOS Calendar just now\. Try again; if it keeps happening, report it\.$/.test(said.error || '') && said.cause === 'fail.calendar.read', 'a calendar that couldn\'t be read: said in words, with what to do and its cause', said)
+    ok(/Failed \(fail\.calendar\.read\): GET \/api\/calendar, exit 3/.test(logged) && !/holidays|Birthdays|bridgecal events|Command failed/.test(`${said.error}\n${logged}`), 'and in the server\'s log as its codes: no calendar\'s name, no command line', logged.slice(-600))
+    fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: EVENTS }))
+    ok(!!(await api('/calendar?refresh=1')).today, 'and read again once it can be')
   }
 
   // ---------- Through icalBuddy ----------

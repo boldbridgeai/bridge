@@ -17,6 +17,7 @@ import { hasScreen, plainName } from '../../shared/remote.js'
 import { t, tx } from '../i18n/index.js'
 import { goMachine } from './Machines.jsx'
 import { handed } from '../screenHanded.js'
+import { plainError } from '../../shared/failures.js'
 
 // ---------- the @ menu's row ----------
 // What the computer the agent runs on says of it (show, ready, need, asks), asked as the menu opens
@@ -209,7 +210,7 @@ export function HandToAgent({ base, machine, name, phone, hand = null, onOpened 
   const post = async (p, body) => {
     const r = await fetch(`${base}/api${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     const d = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`)
+    if (!r.ok) throw new Error(plainError(d.error || '', { status: r.status }))
     return d
   }
   // The agent there, with @screen in its box: in this page when it's this page's computer, else that
