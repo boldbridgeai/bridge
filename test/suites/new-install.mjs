@@ -143,6 +143,7 @@ try {
     ok(rows.map((r) => r.name).join('|') === 'Claude Code|Codex|Gemini CLI|GitHub Copilot CLI|Cursor Agent' && /Pro, Max or Team/.test(rows[0].note) && /ChatGPT Plus/.test(rows[1].note), `${t}: setup offers the plans you might pay for, Claude Code and Codex first`, rows)
     ok(rows.every((r) => /^(Install|Get Node\.js)/.test(r.btn || '')), `${t}: each can be installed from here (Node.js first where it's needed)`, rows.map((r) => r.btn))
     ok(/An API key works too/.test(await p.innerText('.wiz-body')) && !!(await p.$('.wiz-key input[aria-label="API key"]')) && !(await p.$('select[aria-label="Chief of Staff"]')), `${t}: or an API key, and no chief to pick yet`)
+    ok(/Neither yet\? Continue: dictation and meeting transcripts work on this computer without one\./.test(await p.innerText('.wiz-without').catch(() => '')), `${t}: and that, with neither, dictation and meeting transcripts work all the same`)
     ok(!(await sideways(p)), `${t}: nothing wider than the screen`)
     await shot(p, `${tag}new-${phone ? 'phone' : 'desktop'}-${name}-1-setup`)
     await p.click('.wiz-foot button:has-text("Continue")')
@@ -305,6 +306,25 @@ try {
     } finally { await ctx.close(); k.stop(); dist.slow = false }
   }
 
+  // ---------- Node.js in on the first step: Your AI doesn't ask for it again ----------
+  // (3.28.1's Your AI kept its look from before Node.js was in: Gemini CLI said Install Node.js, It
+  // needs Node.js first, just after the first step said Node.js was ready.)
+  {
+    const k = await startKit('new-install-node-first', { env: { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } })
+    const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
+    try {
+      await p.waitForSelector('.wiz-levels', { timeout: 15000 })
+      await p.click('.wiz-foot button:has-text("Set up Node.js")')
+      ok(!!(await until(async () => { const s = await k.api('/tools/node'); return s.have && !s.job }, 60000)) && !!(await until(async () => /Ready/.test(await p.locator('.sa-item', { hasText: 'Node.js' }).innerText().catch(() => '')), 10000)), 'Node.js set up on the first step, and said to be ready')
+      await p.click('.wiz-foot button:has-text("Continue")')
+      await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
+      const gem = p.locator('.wiz-agents li', { hasText: 'Gemini CLI' })
+      const btn = await until(async () => { const x = (await gem.locator('.signin').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Install$/.test(x) && x }, 8000)
+      ok(!!btn, 'then Your AI offers Gemini CLI\'s Install, not Install Node.js again', await gem.innerText().catch(() => ''))
+      ok(errors.length === 0, 'Node.js in on the first step: no page errors', errors)
+    } finally { await ctx.close(); k.stop() }
+  }
+
   // ---------- Setup closed with its X: the guesses are kept, Home, nothing in the way ----------
   {
     let saved = null
@@ -347,7 +367,16 @@ try {
     await p.keyboard.press('Escape')
     await p.fill('.home-box textarea', 'hello')
     await p.keyboard.press('Enter')
-    ok(/Add an API key or start a local model first/.test(await p.innerText('.home-err').catch(() => '')), `${t}: Enter with nothing to talk to says what to add`)
+    // The plan you already pay for first, as Home's chip has it (3.28.1 said only an API key or a
+    // local model).
+    const nothing = await p.innerText('.home-err').catch(() => '')
+    ok(/^Nothing to talk to yet\. Install an agent to use the plan you already pay for \(Claude Code with Claude, Codex with ChatGPT\), or add an API key\.$/.test(nothing.trim()), `${t}: Enter with nothing to talk to says what to add: an agent, for the plan you pay for, or a key`, nothing)
+    if (!phone) {
+      await p.click('.home-err button:has-text("Install an agent")')
+      ok(!!(await p.waitForSelector('.modal.settings', { timeout: 5000 }).catch(() => null)), `${t}: and Install an agent opens Settings`)
+      await p.keyboard.press('Escape')
+      await p.waitForSelector('.modal.settings', { state: 'detached', timeout: 5000 }).catch(() => {})
+    }
     ok(!(await sideways(p)), `${t}: Home: nothing wider than the screen`)
     await shot(p, `${tag}new-${t}-3b-home`)
     await p.click('.home-more')

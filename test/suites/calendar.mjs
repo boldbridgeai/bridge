@@ -425,6 +425,21 @@ try {
     ok(real(errors).length === 0, 'the Schedule: no page errors', errors)
     await p.context().close()
   }
+  // Tomorrow, folded: how many meetings, said as one when there's one (3.28.1: "1 meetings"), and
+  // all-day events as that (3.28.1: "0 meetings").
+  for (const [tomorrow, want] of [[1, /^Tomorrow · 1 meeting, at \S+/], [3, /^Tomorrow · 3 meetings, first at \S+/], ['all-day', /^Tomorrow · 1 all-day event$/]]) {
+    // Tomorrow's from one of today's: at 9, 10 and 11, or all day.
+    const tomorrowAt = (h) => { const d = new Date(NOW + DAY); d.setHours(h, 0, 0, 0); return d.toISOString() }
+    const { p, errors } = await open({ store: { 'cc-today-tab': 'overview' }, before: (c) => changeAnswer(c, /\/api\/calendar$/, (real) => {
+      const like = [...real.today, ...real.tomorrow].find((e) => !e.allDay)
+      const one = (i) => ({ ...like, id: `tomorrow-${i}`, title: `Tomorrow ${i + 1}`, start: tomorrowAt(9 + i), end: tomorrowAt(10 + i), allDay: tomorrow === 'all-day' })
+      return { ...real, tomorrow: Array.from({ length: tomorrow === 'all-day' ? 1 : tomorrow }, (_, i) => one(i)) }
+    }) })
+    const said = await until(async () => (await p.locator('.ag-tomorrow button').innerText().catch(() => '')).trim(), 15000)
+    ok(want.test(said || ''), `the Schedule's Tomorrow with ${tomorrow === 'all-day' ? 'one all-day event' : tomorrow === 1 ? 'one meeting' : `${tomorrow} meetings`}: ${want}`, said)
+    ok(real(errors).length === 0, 'the Schedule\'s Tomorrow: no page errors', errors)
+    await p.context().close()
+  }
 
   // ---------- A model ----------
   await api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')

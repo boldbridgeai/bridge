@@ -211,8 +211,20 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
     const rec2 = await until(async () => (await api('/meetings')).meetings.find((x) => x.status === 'recording' && x.id !== rec1.id), 10000)
     ok(!!rec2 && (await api(`/meetings/${rec1.id}`)).status !== 'recording', 'it stops that one and records a new one')
     await p.waitForSelector('.mt-recbar', { timeout: 8000 }).catch(() => {})
+    // Stopped on its own page: "Stopping…" while its last words go in, never that it's recording in
+    // another window (3.28.1 said so for up to 4 s, with Pause and Stop again, the server having it
+    // recording till then).
+    await p.evaluate(() => {
+      window.__said = { elsewhere: 0, stopping: 0 }
+      const look = () => { for (const e of document.querySelectorAll('.mt-elsewhere')) { if (/recording in another window/.test(e.textContent)) window.__said.elsewhere++; if (/Stopping…/.test(e.textContent)) window.__said.stopping++ } }
+      window.__sayObs = new MutationObserver(look)
+      window.__sayObs.observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
     await p.locator('.mt-recbar button', { hasText: 'Stop' }).click()
     await until(async () => !(await api('/meetings')).meetings.some((x) => x.status === 'recording'), 8000)
+    await until(async () => (await p.locator('.mt-elsewhere').count()) === 0 && (await p.locator('.mt-view button', { hasText: 'Resume recording' }).count()) > 0, 8000)
+    const said = await p.evaluate(() => { window.__sayObs.disconnect(); return window.__said })
+    ok(said.elsewhere === 0, 'Stop on its page: never "This meeting is recording in another window" while it stops', said)
     if (rec2) await api(`/meetings/${rec2.id}`, { title: 'Follow-up chat' }, 'PATCH')
     await until(async () => (await row('Follow-up chat').count()) === 1 && (await p.locator('.rail-meetings .rm-row .rec-dot').count()) === 0, 12000)
   } else {

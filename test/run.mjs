@@ -303,6 +303,7 @@ const SUITES = [
   { name: 'speech', build: null, covers: [/^server\/(speech|voice|asr|asr-worker|machine|meetmemory|meetings)\.js$/, /^test\/stand-ins\/(sherpa|whisper-cli)\.cjs$/] },
   // The speech engine that can't start or can't run: each cause said in words, no loop, a damaged model
   // set aside and downloaded again, and the list of the app's files a cleaner took (lockdown.js).
+  { name: 'hunt', build: 'dist', browser: true, covers: [/^scripts\/hunt\.mjs$/] },
   { name: 'speech-start', build: null, covers: [/^server\/(speech|voice|asr|asr-worker|stderr|lockdown|paths|machine)\.js$/, /^test\/stand-ins\/(sherpa\.cjs|electron-node\.mjs|own-node\.mjs)$/] },
   // Bridge AI's tools (server/tools/, src/tools.js): each one's function on real files, every way in,
   // the launcher (⌘K and the Tools page), and the failures that say why. tools-mac: the Mac's own
