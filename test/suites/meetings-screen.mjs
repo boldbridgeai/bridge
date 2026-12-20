@@ -619,7 +619,9 @@ try {
     // The card's click that no window answers (the window recording gone): said there and logged.
     await q.close()
     await card.hover('.float-card .fc-head')
-    await chip.click()
+    // (WebKit: the card moves a little as it settles with the window gone; the click is what's tested.)
+    await until(() => chip.isVisible(), 5000)
+    await chip.evaluate((el) => el.click())
     ok(!!(await until(async () => /^The window recording this meeting didn't answer\. Open the meeting and click Capture there\.$/.test(await cardErr.innerText().catch(() => '')), 12000)), 'a Capture on the card that no window answers: said on the card, not nothing', await cardErr.innerText().catch(() => ''))
     ok(!!(await logged(/^Capture for meeting [\w-]+ from the floating card: no answer from the window recording the meeting after [\d.]+ s; said "The window recording this meeting didn't answer\./)), 'and in the log', lines().slice(-3))
     await api(`/meetings/${R.id}/stop`, {})
