@@ -127,8 +127,10 @@ try {
   const polls = [[`/meetings/${id}`, 40 + 15], ['/calls', 24 + 30 + 30], ['/meetings', 8]]
   const tap = async () => { const t0 = performance.now(); for (let i = 0; i < 100; i++) await post(id, 'them', Buffer.alloc(320)); return (performance.now() - t0) / 100 }
   // What the server holds, after a full collection: as the meeting starts and as it ends. (Only
-  // then: a collection forced while it records leaves V8's heap smaller for the rest of it, so it
-  // collects more often, and the CPU each minute measured here goes up by a third or more.)
+  // then: one forced while it records leaves V8's heap smaller for the rest of it, so V8 collects
+  // more often and the CPU measured each minute goes up by a third or more. The one at the start
+  // sizes V8's heap as it settles anyway: the first minutes cost what later ones do, about 190 ms
+  // each on a Mac, rather than the 100 or so of a heap fresh from the server's start.)
   const holds = async (m) => { const h = await kit.api('/perf?gc=1'); report.server.held[m] = { heapMB: h.heapMB, externalMB: h.externalMB, MB: round(h.heapMB + h.externalMB), memMB: h.memMB, collected: h.collected } }
   await holds(0)
   const t00 = Date.now()
