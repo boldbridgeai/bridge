@@ -4,9 +4,12 @@
 # the taskbar), and the app's buttons pressed through UI Automation, as a person clicks them.
 #   . scripts/windesk.ps1
 #   Set-Screen 1366 768 125      # the screen's size, and its scaling in percent (whether it could)
+#   Set-SmallestScreen 150       # the smallest size Windows offers that scaling at, made so
 #   Get-Desk | ConvertTo-Json -Depth 5
 #   Save-Shot out\step.png
 #   Press-Button 'Bridge AI' 'Continue'
+#   Start-AsPerson $exe          # started as the person it's installed for (PERSON), or this account
+#   Open-FromStartMenu           # Bridge AI opened from their Start menu
 # In pixels throughout, whatever the scaling (each call is made aware of every screen's own).
 # Windows PowerShell 5.1 (shell: powershell), for System.Drawing and UI Automation.
 $ErrorActionPreference = 'Stop'
@@ -175,6 +178,21 @@ function Set-Screen([int]$Width, [int]$Height, [int]$Scale) {
   return $true
 }
 
+# The smallest of the sizes the main screen offers (by area, from 800x600 up) at which Windows offers
+# this scaling, made that size and scaled so, as a small laptop's screen set to it. Whether it could.
+function Set-SmallestScreen([int]$Scale) {
+  $sizes = [WinDesk]::Modes().Split(' ') | ForEach-Object { $a = $_.Split('x') | ForEach-Object { [int]$_ }; [pscustomobject]@{ w = $a[0]; h = $a[1] } } | Where-Object { $_.w -ge 800 -and $_.h -ge 600 } | Sort-Object { $_.w * $_.h }
+  foreach ($s in $sizes) {
+    if ([WinDesk]::SetSize($s.w, $s.h) -ne 0) { continue }
+    Start-Sleep 2
+    $up = [regex]::Match([WinDesk]::Scale(0), 'up to (\d+)%').Groups[1].Value
+    Write-Host "$($s.w)x$($s.h): Windows offers up to $up%"
+    if ($up -and [int]$up -ge $Scale) { return (Set-Screen $s.w $s.h $Scale) }
+  }
+  Write-Host "No size this screen offers is scaled to $Scale%"
+  return $false
+}
+
 function Get-Desk {
   $rect = { param($s) $a = $s.Split(',') | ForEach-Object { [int]$_ }; [pscustomobject]@{ x = $a[0]; y = $a[1]; width = $a[2]; height = $a[3] } }
   $names = @{}; Get-Process | ForEach-Object { $names[$_.Id] = $_.ProcessName }
@@ -260,6 +278,45 @@ function Note-Desk([string]$Label, [string[]]$Processes = @('Bridge AI', 'Bridge
 function Add-Finding([string]$Line) {
   Write-Host "::error::$Line"
   Add-Content -Encoding utf8 -Path (Join-Path $env:OUT 'findings.txt') -Value $Line
+}
+
+# A program started as the person Bridge AI is installed for: the standard account made for the job
+# (PERSON, PERSON_PASSWORD), with their profile and their own environment, or else this account. Its
+# process.
+function Start-AsPerson([string]$File, [string[]]$Arguments = @(), [switch]$Wait) {
+  $o = @{ FilePath = $File; PassThru = $true }
+  if ($Arguments.Count) { $o.ArgumentList = $Arguments }
+  if ($Wait) { $o.Wait = $true }
+  if ($env:PERSON) {
+    $o.Credential = New-Object Management.Automation.PSCredential ("$env:COMPUTERNAME\$env:PERSON", (ConvertTo-SecureString $env:PERSON_PASSWORD -AsPlainText -Force))
+    $o.LoadUserProfile = $true
+    $o.WorkingDirectory = $env:PERSON_HOME
+  }
+  Start-Process @o
+}
+
+# Where a shortcut points, read as the person (a link into their own folders read by another account
+# points into that account's).
+function Get-LinkTarget([string]$Lnk) {
+  if (-not $env:PERSON) { return (New-Object -ComObject WScript.Shell).CreateShortcut($Lnk).TargetPath }
+  $out = Join-Path $env:PERSON_HOME 'link-target.txt'
+  $said = "[IO.File]::WriteAllText('$out', (New-Object -ComObject WScript.Shell).CreateShortcut('$Lnk').TargetPath)"
+  Start-AsPerson "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($said))) -Wait | Out-Null
+  $to = [IO.File]::ReadAllText($out)
+  Remove-Item $out
+  return $to
+}
+
+# Bridge AI opened from the person's Start menu, as they open it: its shortcut, opened by Windows'
+# shell (for the person, as them, through cmd's start). Where it points is said, and a finding if
+# that isn't there.
+function Open-FromStartMenu {
+  $lnk = Join-Path $env:PROGRAMS 'Bridge AI.lnk'
+  $to = Get-LinkTarget $lnk
+  Write-Host "The Start menu's Bridge AI opens $to"
+  if (-not (Test-Path -LiteralPath $to)) { Add-Finding "The Start menu's Bridge AI ($lnk) opens $to, which isn't there" }
+  if (-not $env:PERSON) { return Start-Process $lnk -PassThru }
+  return Start-AsPerson "$env:SystemRoot\System32\cmd.exe" @('/c', 'start', '""', "`"$lnk`"")
 }
 
 # The app's windows on the screen (not minimized nor cloaked, bigger than a sliver), waited for.

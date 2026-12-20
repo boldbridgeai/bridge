@@ -24,6 +24,8 @@
 //     an agent (stand-in Claude Code), the Computer Use Key's task starting, and a check for an update.
 //     Each works, or says why in plain words (never Node's or a program's own lines), and the server
 //     never stopped by itself, its speech engine not started over and over.
+//   However it ends, what it started ends with it: a copy of it stopped part way (SIGTERM, as the
+//   runner stops one whose time is up) leaves nothing running.
 // Not on Windows: its cleaner (Storage Sense) and sleep work otherwise, and a process there can't be
 // stopped where it stands.
 import fs from 'node:fs'
@@ -33,10 +35,13 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
+import { pathToFileURL, fileURLToPath } from 'node:url'
 import { checks, until, sleep, freePort, electronBin, startSpeechModels, startModel, windowHeader, rawFetch, ROOT, TEST, OUT, IS_WIN, IS_MAC } from '../lib/harness.mjs'
 
-const { ok, skip, done } = checks('week-of-use')
+// (BRIDGE_TEST_WEEK_STOPPED=1: the copy of this test that's stopped part way, below, to see that what
+// it started goes with it.)
+const STOPPED = process.env.BRIDGE_TEST_WEEK_STOPPED === '1'
+const { ok, skip, done } = checks(STOPPED ? 'week-of-use-stopped' : 'week-of-use')
 if (IS_WIN) {
   skip('a week of use', 'Windows\' cleaner of temporary files and sleep work otherwise, and a process there can\'t be stopped where it stands (SIGSTOP)')
   process.exit(done().fail ? 1 : 0)
@@ -48,7 +53,7 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-const DIR = path.join(OUT, 'week-of-use')
+const DIR = path.join(OUT, STOPPED ? 'week-of-use-stopped' : 'week-of-use')
 fs.rmSync(DIR, { recursive: true, force: true })
 fs.mkdirSync(DIR, { recursive: true })
 // Its home and temporary folder at paths as short as a computer's own (~/.bridge-ai, /var/folders/…/T),
@@ -122,10 +127,61 @@ const feed = http.createServer((req, res) => {
   res.end(JSON.stringify(p.endsWith('/releases/latest') ? release : p.endsWith('/releases') ? [release] : { message: 'Not Found' }))
 })
 await new Promise((r) => feed.listen(0, '127.0.0.1', r))
-const served = await startSpeechModels('week-of-use')
-const model = await startModel('week-of-use')
-const network = { mode: 'up' }
 const gates = []
+let app = null // { pid, child, port, url, log }
+let model = null
+const served = await startSpeechModels('week-of-use')
+
+// ---------- However the week ends ----------
+// What it started goes with it, however the week ends: passed or failed (the finally below), the
+// runner's time up (its stopTree ends this process too) or Ctrl-C (a signal: said, and ended the same
+// way), and anything else that ends this process (whatever's still there stopped as it goes). That's
+// the server and every process under it (found from its pid, as harness.mjs's stopTree finds them),
+// its terminal host (which outlives the server that started it: after an update it's under none), and
+// the stand-ins. Only processes this test started, by their pids.
+const kids = (p) => (spawnSync('pgrep', ['-P', String(p)], { encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).map(Number)
+const treeOf = (pid) => { const all = []; const walk = (p) => { all.push(p); for (const k of kids(p)) walk(k) }; walk(pid); return all }
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+// The terminal host's pid (runtime/hostlink.js host.json).
+const hostPid = () => { try { return Number(JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).pid) || null } catch { return null } }
+const hosts = new Set() // each terminal host seen besides host.json's now (the data folder moved, or a second one started)
+const ours = () => app ? [...new Set([...treeOf(app.pid), ...[...hosts, hostPid()].flatMap((h) => (h && alive(h) ? treeOf(h) : []))])] : []
+let ending = null
+let over = false
+const end = () => (ending ||= (async () => {
+  const pids = ours()
+  // (Woken first, should it be asleep: a stopped process can't end.)
+  for (const p of pids) { try { process.kill(p, 'SIGCONT') } catch { /* gone */ } }
+  if (app) {
+    try { process.kill(app.pid, 'SIGTERM') } catch { /* gone */ }
+    await until(() => !alive(app.pid), 10000, 100)
+    for (const p of pids.slice(1)) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
+    // (Any of them still there a moment later: ended.)
+    if (!(await until(() => pids.every((p) => !alive(p)), 5000, 100))) for (const p of pids.filter(alive)) { try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
+  }
+  model?.stop()
+  served.stop()
+  feed.close()
+  for (const g of gates) g.close()
+  // (Its server's log kept with the test's; its home and temporary folder gone.)
+  try { fs.cpSync(path.join(DATA, 'logs'), path.join(DIR, 'logs'), { recursive: true }) } catch { /* none */ }
+  fs.rmSync(BASE, { recursive: true, force: true })
+  over = true
+  return pids
+})())
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.once(sig, () => {
+    console.log(`FAIL a week of use was stopped (${sig}) at ${at()}: what it started is stopped with it`)
+    end().finally(() => process.exit(1))
+  })
+}
+process.once('exit', () => {
+  if (over) return
+  for (const p of ours()) { try { process.kill(p, 'SIGCONT'); process.kill(p, 'SIGTERM') } catch { /* gone */ } }
+  try { model?.stop() } catch { /* gone */ }
+})
+model = await startModel('week-of-use')
+const network = { mode: 'up' }
 async function behindNetwork(target) {
   const s = http.createServer((req, res) => {
     if (network.mode === 'down') { req.socket.destroy(); return }
@@ -223,7 +279,6 @@ const calltap = IS_MAC ? program('calltap', fs.readFileSync(path.join(TEST, 'sta
 const ELECTRON = electronBin()
 const NODE = ELECTRON || process.execPath
 const KEYS = { window: crypto.randomBytes(32).toString('base64url'), key: crypto.randomBytes(32).toString('base64'), launch: crypto.randomBytes(32).toString('base64url') }
-let app = null // { pid, child, port, url, log }
 async function startApp() {
   const port = await freePort()
   const t0 = Date.now()
@@ -268,10 +323,6 @@ async function startApp() {
   app = { pid: child.pid, child, port, url, log: () => fs.readFileSync(log, 'utf8') }
   return { up: !!up, listMs, lines: listText.split('\n').length - 1 }
 }
-// The server and every process under it (found from its pid, as harness.mjs's stopTree finds them).
-const kids = (p) => (spawnSync('pgrep', ['-P', String(p)], { encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).map(Number)
-const treeOf = (pid) => { const all = []; const walk = (p) => { all.push(p); for (const k of kids(p)) walk(k) }; walk(pid); return all }
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 // ---------- Asking it, as the app's page does ----------
 const key = () => fs.readFileSync(path.join(DATA, 'api-token'), 'utf8').trim()
@@ -424,14 +475,19 @@ async function reopen() {
   await until(() => was.exitCode != null || was.signalCode != null, 15000, 100)
   return startApp()
 }
-// The terminal host's pid (runtime/hostlink.js host.json): a process of the server's that outlives it.
-const hostPid = () => { try { return Number(JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).pid) || null } catch { return null } }
-const hosts = new Set() // each host seen, stopped at the end
 
 try {
   const start = await startApp()
   ok(start.up, `${at()}: the update's done, and Bridge AI's server starts over the data folder 3.27 left, on ${ELECTRON ? 'the desktop app\'s Electron as Node' : 'this Node with Electron\'s stood in for'}, held to the list of its ${start.lines} files (listed in ${start.listMs} ms)`, app?.log().slice(-1500))
   if (!start.up) throw new Error('the server didn\'t start')
+  // The copy stopped part way: its agent started (so its terminal host), Bridge AI opened again (so
+  // that host is under no server any more), then it waits to be stopped, saying its host's pid.
+  if (STOPPED) {
+    await message('Monday: what\'s on the notes?')
+    await reopen()
+    console.log(`READY ${hostPid()}`)
+    await new Promise(() => {})
+  }
   const locked = fs.readdirSync(TMP).filter((n) => n.startsWith('bridge-root-'))
   ok(locked.length === 1 && fs.existsSync(path.join(TMP, locked[0], 'app-root.list')), 'as the app\'s does, it keeps the list for its own processes in the temporary folder', fs.readdirSync(TMP))
   // What 3.27 left, taken up: its Beta Features switches as their own settings, its meeting without
@@ -523,6 +579,24 @@ try {
   ok((await reopen()).up, `${at()}: opened again after an update, on the same folders`, app.log().slice(-800))
   await use('opened again after an update')
 
+  // Stopped part way, as the runner stops a test whose time is up (SIGTERM): what that copy started
+  // (its server, the terminal host it left under no server after opening again, its agent, its
+  // stand-ins) all ended with it, and it said it was stopped.
+  {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, BRIDGE_TEST_WEEK_STOPPED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out = (out + d).slice(-20000) })
+    const host = await until(() => Number(/^READY (\d+)$/m.exec(out)?.[1]) || null, 120000, 200)
+    const pids = [...new Set([...treeOf(child.pid).slice(1), ...(host ? treeOf(host) : [])])]
+    try { process.kill(child.pid, 'SIGTERM') } catch { /* gone */ }
+    const exited = await until(() => child.exitCode != null || child.signalCode != null, 30000, 100)
+    const left = (await until(() => pids.every((x) => !alive(x)), 5000, 100)) ? [] : pids.filter(alive)
+    // (Whatever it left, ended here: they're this test's too.)
+    for (const x of left) { try { process.kill(x, 'SIGKILL') } catch { /* gone */ } }
+    if (!exited) child.kill('SIGKILL')
+    ok(!!host && pids.length >= 4 && !!exited && !left.length && /FAIL a week of use was stopped \(SIGTERM\)/.test(out), 'stopped part way (SIGTERM, as the runner stops one whose time is up): everything it started ended with it, its terminal host under no server too, and it said so', { host, pids: pids.length, exited: !!exited, left, out: out.slice(-800) })
+  }
+
   // The clock set back a little (the network's time put it right).
   pass(-2 * MINUTE)
   await use('the clock set back 2 minutes')
@@ -566,21 +640,9 @@ try {
   ok(false, `a week of use crashed: ${e.stack}`)
   try { console.log(app?.log().slice(-3000)) } catch { /* none */ }
 } finally {
-  if (app) {
-    const pids = [...new Set([...treeOf(app.pid), ...[...hosts, hostPid()].flatMap((h) => (h && alive(h) ? treeOf(h) : []))])]
-    for (const p of pids) { try { process.kill(p, 'SIGCONT') } catch { /* gone */ } }
-    try { process.kill(app.pid, 'SIGTERM') } catch { /* gone */ }
-    await until(() => !alive(app.pid), 10000, 100)
-    for (const p of pids.slice(1)) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
-    // (Any of them still there a moment later: ended.)
-    if (!(await until(() => pids.every((p) => !alive(p)), 5000, 100))) for (const p of pids) { try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
-  }
-  model.stop()
-  served.stop()
-  feed.close()
-  for (const g of gates) g.close()
-  // (Its server's log kept with the test's; its home and temporary folder gone.)
-  try { fs.cpSync(path.join(DATA, 'logs'), path.join(DIR, 'logs'), { recursive: true }) } catch { /* none */ }
-  fs.rmSync(BASE, { recursive: true, force: true })
+  const pids = await end()
+  // (Nothing it started left running: no process under this one, nor any it stopped.)
+  const left = await until(() => !kids(process.pid).length && pids.every((p) => !alive(p)), 10000, 200)
+  ok(!!left, 'and everything it started has ended with it (its server, terminal host, agent and stand-ins)', { under: kids(process.pid), still: pids.filter(alive) })
 }
 process.exit(done().fail ? 1 : 0)
