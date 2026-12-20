@@ -3,14 +3,17 @@
 // restarts or updates, the way a tmux or herdr server does. The server starts it (detached, on
 // the same Node or Electron binary it runs on) and drives it over a local socket in a folder only
 // you can open (a named pipe with a random name on Windows). Nothing listens on the network, and
-// every connection must first give the random token the host wrote next to the socket.
+// every connection must first prove it holds the random token the host wrote in host.json, in the
+// data folder (after the host has proved it does: the token itself is never sent).
 //
 //   node ptyhost.js <folder> <socket>
 //
 // The protocol: one JSON object per line, kept small so the host rarely changes. A server works
 // with a host only when their PROTOCOL (screen.js) matches. These two never change, so any
 // server can stop any host it finds:
-//   { t: 'hello', n, token, protocol, control, keep } -> { re: n, ok, protocol, pid, version }
+//   { t: 'hello', n, nonce, protocol, control, keep } -> { re: n, nonce, proof } (the host's proof, hostid.js)
+//     then { t: 'proof', n, proof } (the server's) -> { re: n, ok, protocol, pid, version, dir }
+//   (An older server's hello gives the token itself: { t: 'hello', n, token, protocol, control, keep }.)
 //   { t: 'quit' }   end every terminal, then exit
 // The rest, after a hello with the same protocol (control: true makes that connection the
 // server's; there's one at a time):
@@ -31,17 +34,19 @@ import { fileURLToPath } from 'node:url'
 import pty from 'node-pty'
 import headless from '@xterm/headless'
 import { PROTOCOL, SCROLLBACK, snapshot, watchModes } from './screen.js'
-import { TITLE, processOf } from './hostid.js'
+import { TITLE, SOCK_MAX, processOf, NONCE, nonce, proof, sameProof } from './hostid.js'
 
 const { Terminal } = headless
 const IS_WIN = process.platform === 'win32'
-const [DIR, SOCK] = process.argv.slice(2)
+const DIR = process.argv[2]
+let SOCK = process.argv[3] // (somewhere else if its folder is taken from it: listenAgain)
 if (!DIR || !SOCK) { console.error('usage: ptyhost.js <folder> <socket>'); process.exit(2) }
 // How it shows in ps and Activity Monitor, instead of the app's own path: so it's clear what it
 // is, and so updating the app (which stops whatever runs from inside it) leaves it running.
 process.title = TITLE
 
 const INFO = path.join(DIR, 'host.json')
+const infoPid = () => { try { return JSON.parse(fs.readFileSync(INFO, 'utf8')).pid } catch { return null } }
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')).version } catch { return null } })()
 const TOKEN = crypto.randomBytes(32).toString('hex')
 const startedAt = Date.now()
@@ -53,6 +58,7 @@ let ending = false
 let server = null // listening for servers
 let sockId = null // the socket it listens on, as lstat has it (device and inode)
 let again = false // listening again, under way
+let started = null // when it started, as the system has it (hostid.js)
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 process.on('uncaughtException', (e) => log('error:', e?.stack || e)) // one bad terminal mustn't end the others
@@ -85,11 +91,8 @@ async function end(why) {
   // No newcomers: a server starting now gets a host of its own, not this one that's ending its
   // terminals (it would end the new ones too). (Only its own socket: closing removes whatever is at
   // its path, by now perhaps another host's.)
-  if (ownSocket()) {
-    server?.close()
-    if (!IS_WIN) try { fs.rmSync(SOCK) } catch { /* gone */ }
-  }
-  try { if (JSON.parse(fs.readFileSync(INFO, 'utf8')).pid === process.pid) fs.rmSync(INFO) } catch { /* not ours */ }
+  if (ownSocket()) server?.close()
+  try { if (infoPid() === process.pid) fs.rmSync(INFO) } catch { /* gone */ }
   // Stopped from outside (the computer shutting down, say): the server hears it first, so it keeps
   // these on its list to reopen afterwards instead of taking each off as it ends.
   if (ctl && (why === 'SIGTERM' || why === 'SIGINT')) { send(ctl, { ev: 'ending', why }); await new Promise((r) => setTimeout(r, 250)) }
@@ -168,19 +171,27 @@ function list(told) {
 function onMessage(c, m) {
   const reply = (r) => { if (m.n) send(c, { re: m.n, ...r }) }
   if (!c.authed) {
-    const given = Buffer.from(str(m.token))
-    const want = Buffer.from(TOKEN)
-    if (m.t !== 'hello' || given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+    // A server's hello with a nonce: this host proves first, with one of its own; then the server.
+    if (m.t === 'hello' && m.token == null && NONCE.test(str(m.nonce)) && !c.hello) {
+      c.hello = m
+      c.nonce = nonce()
+      return reply({ nonce: c.nonce, proof: proof(TOKEN, 'host', m.nonce, c.nonce) })
+    }
+    let hello = null
+    if (m.t === 'proof' && c.hello) { if (sameProof(m.proof, proof(TOKEN, 'server', c.nonce, c.hello.nonce))) hello = c.hello }
+    // (An older server's hello, with the token itself.)
+    else if (m.t === 'hello' && !c.hello) { const given = Buffer.from(str(m.token)); const want = Buffer.from(TOKEN); if (given.length === want.length && crypto.timingSafeEqual(given, want)) hello = m }
+    if (!hello) {
       reply({ error: 'token' })
       return c.sock.end()
     }
     c.authed = true
-    c.same = m.protocol === PROTOCOL
-    const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt }
-    if (c.same && m.control) {
+    c.same = hello.protocol === PROTOCOL
+    const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt, dir: DIR }
+    if (c.same && hello.control) {
       if (ctl && !ctl.sock.destroyed) return reply({ error: 'busy', ...about })
       ctl = c
-      keep = m.keep !== false
+      keep = hello.keep !== false
       clearTimeout(idleTimer)
     }
     return reply({ ok: true, ...about })
@@ -250,8 +261,8 @@ if (!IS_WIN && fs.existsSync(SOCK)) {
 // long for a socket, hostlink.js socketPath), it and its folder are touched each hour so a cleaner of
 // temporary files leaves them: macOS's own takes only plain files, but others take anything unused
 // for days (tmpwatch, cleaning apps, someone emptying the folder). Gone anyway, or its folder with
-// it, it's listened on again at the same path, as nobody could reach this host otherwise. Each hour,
-// and when a server asks (SIGUSR2).
+// it, it's listened on again, as nobody could reach this host otherwise. Each hour, and when a server
+// asks (SIGUSR2).
 const idOf = (st) => `${st.dev}:${st.ino}`
 const ownSocket = () => IS_WIN || (!!sockId && (() => { try { return idOf(fs.lstatSync(SOCK)) === sockId } catch { return false } })())
 function keepSocket() {
@@ -266,49 +277,75 @@ function keepSocket() {
     }
     return
   }
-  // Something else there now: not this host's to remove.
-  if (st) return log('its socket was replaced by something else; leaving it')
   listenAgain()
 }
-// Listened on at SOCK again, its folder made again if that's gone too. Only in a folder that's yours
-// alone, as hostlink.js privateDir makes it: a link put there (lstat: never followed) or a folder
-// someone else owns is refused.
+// A folder that's yours alone: a folder, not a link put there (lstat: never followed), and yours,
+// only you able to open it (as hostlink.js privateDir makes it).
+function ownFolder(dir) {
+  const st = fs.lstatSync(dir)
+  if (!st.isDirectory() || st.uid !== process.getuid()) return false
+  if (st.mode & 0o077) fs.chmodSync(dir, 0o700)
+  return true
+}
+// Listened on again: at the same path, its folder made again if that's gone too. Or, when its place is
+// taken (its folder isn't yours any more: on a /tmp everyone shares, someone else can take the name
+// once it's gone; or something else is at its path, never removed, not being this host's), in a new
+// folder beside it with a name nobody can guess, host.json then saying where.
 function listenAgain() {
   const dir = path.dirname(SOCK)
-  const cant = (why) => log(`its socket is gone, and it can't listen there again: ${why}`)
+  const cant = (why) => log(`its socket is gone, and it can't listen again: ${why}`)
+  let at = SOCK
   try {
     try { fs.mkdirSync(dir, { mode: 0o700 }) } catch (e) { if (e.code !== 'EEXIST') throw e }
-    const st = fs.lstatSync(dir)
-    if (!st.isDirectory() || st.uid !== process.getuid()) return cant('its folder isn\'t a folder of yours')
-    if (st.mode & 0o077) fs.chmodSync(dir, 0o700)
+    let taken = !ownFolder(dir)
+    if (!taken) try { fs.lstatSync(SOCK); taken = true } catch { /* free */ }
+    if (taken) {
+      if (dir === DIR) return cant('something else is at its path')
+      if (Buffer.byteLength(dir) + 12 > SOCK_MAX) return cant('its place is taken, and a new folder\'s path would be too long')
+      at = path.join(fs.mkdtempSync(`${dir}-`), 'sock')
+      log('its socket\'s place is taken; listening in a new folder')
+    }
   } catch (e) { return cant(e.message) }
   again = true
   const s = net.createServer(onConnection)
-  s.on('error', (e) => { again = false; cant(e.message) })
-  s.listen(SOCK, () => {
-    fs.chmodSync(SOCK, 0o600)
-    sockId = idOf(fs.lstatSync(SOCK))
-    // (The one before is left open: closing it would remove whatever is at its path, now this one.)
-    server = s
+  s.on('error', (e) => {
     again = false
-    log('its socket was gone; listening again')
+    cant(e.message)
+    if (at !== SOCK) try { fs.rmdirSync(path.dirname(at)) } catch { /* not empty */ }
   })
+  s.listen(at, () => {
+    // (Whatever fails here, it looks again next time.)
+    try {
+      sockId = idOf(fs.lstatSync(at))
+      // (The one before is left open: closing it would remove whatever is at its path.)
+      server = s
+      // (host.json says where, unless it names another host by now.)
+      if (at !== SOCK) { SOCK = at; if (infoPid() === process.pid) writeInfo() }
+      fs.chmodSync(at, 0o600)
+      log('its socket was gone; listening again')
+    } catch (e) { cant(e.message) } finally { again = false }
+  })
+}
+// host.json: how a server finds and reaches it. (execArgv: what Node was started with, which its title
+// hides from ps: in the built app, the server's own flags, lockdown.js among them;
+// scripts/smokewindows.js checks it. started: when it started as the system has it, so a server can
+// tell it from a program given its pid later; proves: it proves it holds the token before a server
+// does, hostid.js; dir: the folder it's for.)
+function writeInfo() {
+  const tmp = `${INFO}.${process.pid}`
+  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, token: TOKEN, startedAt, started, proves: 1, dir: DIR, execArgv: process.execArgv }), { mode: 0o600 })
+  fs.renameSync(tmp, INFO)
 }
 server = net.createServer(onConnection)
 server.on('error', (e) => { log(`can't listen on ${SOCK}: ${e.message}`); process.exit(1) })
-server.listen(SOCK, () => {
+server.listen(SOCK, async () => {
   if (!IS_WIN) {
     fs.chmodSync(SOCK, 0o600)
     sockId = idOf(fs.lstatSync(SOCK))
     setInterval(keepSocket, Number(process.env.BRIDGE_HOST_KEEP_MS) || 60 * 60 * 1000).unref()
+    started = (await processOf(process.pid))?.start ?? null
   }
-  // (execArgv: what Node was started with, which its title hides from ps: in the built app, the
-  // server's own flags, lockdown.js among them; scripts/smokewindows.js checks it. started: when it
-  // started as the system has it, so a server can tell it from a program given its pid later,
-  // hostid.js.)
-  const tmp = `${INFO}.${process.pid}`
-  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, protocol: PROTOCOL, version: VERSION, sock: SOCK, token: TOKEN, startedAt, started: IS_WIN ? null : processOf(process.pid)?.start ?? null, execArgv: process.execArgv }), { mode: 0o600 })
-  fs.renameSync(tmp, INFO)
+  writeInfo()
   log(`listening (protocol ${PROTOCOL}, Bridge AI ${VERSION}, pid ${process.pid}, ${process.versions.electron ? `Electron ${process.versions.electron}` : `Node ${process.version}`})`)
   // Started for a server that never came: don't linger.
   idle(30000)

@@ -1,24 +1,35 @@
 // The terminal host's socket when the data folder's path is long (runtime/hostlink.js, ptyhost.js,
 // hostid.js). A Unix socket's path has room for about 100 bytes, so with the data folder in a cloud
-// drive or a deep folder, the host listens in the temporary folder instead. A cleaner of temporary
-// files can take a socket there (macOS's own takes only plain files, but tmpwatch, cleaning apps and
-// someone emptying the folder take anything unused for days), and the host ran on with its agents
-// where nothing could reach it: the next server started a second host, and the agents in the first
-// ran on unseen, their messages never taken. Here, on this Node, a data folder at such a path:
+// drive or a deep folder, the host listens in the temporary folder instead (Linux's runtime folder
+// for you first). A cleaner of temporary files can take a socket there (macOS's own takes only plain
+// files, but tmpwatch, cleaning apps and someone emptying the folder take anything unused for days),
+// and the host ran on with its agents where nothing could reach it: the next server started a second
+// host, and the agents in the first ran on unseen, their messages never taken. Here, on this Node, a
+// data folder at such a path:
 //   the socket taken, then its folder too: the next server asks the same host to listen again, and
 //     an agent started before takes a message;
 //   the host by itself (each hour, here each 0.3 s): its socket and folder touched so a cleaner
-//     leaves them, a socket taken listened on again, a link put where its folder was never followed;
+//     leaves them, a socket taken listened on again, a link put where its folder was never followed
+//     (it listens in a new folder of its own instead), one failed try not the last;
 //   host.json's pid given to another program since (one titled as the host among them), checked by
-//     its start time: never signalled or stopped; a host from before (no start time of its own in
+//     its start time: never signalled or stopped, nor when host.json has no start time to go on, nor
+//     when the program ends while it's asked; a host from before (no start time of its own in
 //     host.json), and one that can't listen again: stopped, its agents' terminals with it, rather than
-//     left running where nothing can reach them, and said so.
+//     left running where nothing can reach them, and said so;
+//   what the server tells a socket that isn't the host: nothing a new host's own doesn't prove it's
+//     the host first (no token, no agent's environment), no pid of its choosing signalled (another
+//     protocol's "host" naming one, or -1) nor taken for an agent's; another data folder's host.json
+//     (a copy) leading nowhere; the socket's folder's name taken before a host starts: one of its own.
+// Every signal the code under test sends goes through a guard here: delivered only to this test's
+// own processes, never to a pid of 1 or below, each recorded.
 // Not on Windows: the host listens on a named pipe there, which isn't a file in any folder.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { checks, until, sleep, ROOT, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('host-socket')
@@ -27,31 +38,62 @@ if (IS_WIN) {
   process.exit(done().fail ? 1 : 0)
 }
 const DAY = 24 * 60 * 60 * 1000
+const IS_LINUX = process.platform === 'linux'
 // A temporary folder at a path as short as a computer's own (/var/folders/…/T, /tmp), and a data
-// folder in a cloud drive's folder, too long for a socket.
+// folder in a cloud drive's folder, too long for a socket. (On Linux the socket goes in the runtime
+// folder Linux gives you first, here that same folder; /tmp, everyone's, is another one.)
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-hs-'))
-const TMP = path.join(BASE, 'T')
-fs.mkdirSync(TMP, { mode: 0o700 })
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'bhs-'))
 const DATA = path.join(BASE, 'home', 'Library', 'CloudStorage', 'GoogleDrive-sam@example.com', 'My Drive', 'Work', 'Bridge AI data')
 process.env.BRIDGE_HOME = DATA
-process.env.TMPDIR = TMP
+if (IS_LINUX) {
+  process.env.XDG_RUNTIME_DIR = TMP
+  process.env.TMPDIR = path.join(BASE, 'shared')
+  fs.mkdirSync(process.env.TMPDIR, { mode: 0o700 })
+  process.env.HOME = DATA // (too long for ~/.cache to be used)
+} else process.env.TMPDIR = TMP
 delete process.env.BRIDGE_HOST_KEEP_MS
 const host = await import('../../server/runtime/hostlink.js')
 const { TITLE, processOf } = await import('../../server/runtime/hostid.js')
 const HOST_JS = path.join(ROOT, 'server', 'runtime', 'ptyhost.js')
+const tagOf = (dir) => `bridge-ai-${process.getuid()}-${crypto.createHash('sha256').update(dir).digest('hex').slice(0, 12)}`
+const SOCK_DIR = path.join(TMP, tagOf(path.join(DATA, 'host')))
 // (node-pty's helper, executable as builtin.js makes it.)
 for (const d of fs.readdirSync(path.join(ROOT, 'node_modules', 'node-pty', 'prebuilds'))) { const h = path.join(ROOT, 'node_modules', 'node-pty', 'prebuilds', d, 'spawn-helper'); if (fs.existsSync(h)) fs.chmodSync(h, 0o755) }
+
+// ---------- Every signal, guarded and recorded ----------
+const realKill = process.kill.bind(process)
+const ppidOf = (pid) => Number(spawnSync('/bin/ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()) || 0
+const signals = [] // { pid, sig, delivered }
+process.kill = (pid, sig = 'SIGTERM') => {
+  if (sig === 0) return pid <= 0 ? true : realKill(pid, 0) // (a group or every process: never asked of the system)
+  const mine = pid > 1 && ppidOf(pid) === process.pid
+  signals.push({ pid, sig, delivered: mine })
+  if (!mine) throw Object.assign(new Error('not this test\'s'), { code: 'ESRCH' })
+  return realKill(pid, sig)
+}
+const signalled = (pid) => signals.filter((s) => s.pid === pid).map((s) => s.sig)
+// This test's processes, with when each started (as the system has it): at the end, each still that
+// process is ended; one whose pid another program has by then is left alone.
+const pids = new Map()
+const mark = async (pid) => { if (pid > 1 && !pids.has(pid)) pids.set(pid, (await processOf(pid))?.start ?? null) }
 
 // What hostlink.js said in the server's log.
 const said = []
 const log = console.log
 console.log = (...a) => { said.push(a.join(' ')); log(...a) }
-const info = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')) } catch { return null } }
+const infoAt = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'host.json'), 'utf8')) } catch { return null } }
+const info = () => infoAt(path.join(DATA, 'host'))
+const putInfo = (o) => { fs.mkdirSync(path.join(DATA, 'host'), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(DATA, 'host', 'host.json'), JSON.stringify(o), { mode: 0o600 }) }
 const hostLog = (dir = path.join(DATA, 'host')) => { try { return fs.readFileSync(path.join(dir, 'host.log'), 'utf8') } catch { return '' } }
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
-const pids = new Set() // every process this test started, ended at the end
+const alive = (pid) => { try { realKill(pid, 0); return true } catch { return false } }
 const modeOf = (p) => fs.lstatSync(p).mode & 0o777
 const answers = (sock) => new Promise((resolve) => { const s = net.connect(sock); s.once('connect', () => { s.destroy(); resolve(true) }); s.once('error', () => resolve(false)) })
+const gone = () => spawnSync(process.execPath, ['-e', '']).pid // a pid nobody has now
+const quit = async (link) => { const pid = link?.pid; link?.quit(); if (pid) await until(() => !alive(pid), 5000, 100) }
+// One of this test's hosts ended (SIGTERM: its terminals with it), while it's still that process.
+const stillOurs = async (pid) => !!pids.get(pid) && (await processOf(pid))?.start === pids.get(pid)
+const stopIt = async (pid) => { if (await stillOurs(pid)) try { realKill(pid, 'SIGTERM') } catch { /* gone */ } await until(() => !alive(pid), 5000, 100) }
 
 // Days passing: every file's and folder's times in the temporary folder moved back.
 const age = (days) => {
@@ -88,18 +130,53 @@ async function tell(link, id, text) {
   term.write(`${text}\n`)
   return !!(await until(() => out.includes(`took: ${text}`), 5000, 50))
 }
+// A host started as hostlink.js starts it, at a socket of the test's choosing (more: Node's flags before it).
+async function startHost(dir, sock, { env = {}, more = [] } = {}) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const out = fs.openSync(path.join(dir, 'host.log'), 'a', 0o600)
+  const h = spawn(process.execPath, [...more, HOST_JS, dir, sock], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, ...env } })
+  fs.closeSync(out)
+  await mark(h.pid)
+  return { h, info: await until(() => infoAt(dir)?.pid === h.pid && infoAt(dir), 10000, 100) }
+}
+// A socket that isn't the host, where it would be (a process of yours put it there): what it hears,
+// and what it answers a hello with, then any spawn with (spawned). once: gone after the hello, its
+// path free for a host.
+async function fakeHost(at, hello, { spawned = null, once = false } = {}) {
+  const heard = []
+  const srv = net.createServer((c) => {
+    let buf = ''
+    c.setEncoding('utf8')
+    c.on('error', () => {})
+    c.on('data', (d) => {
+      buf += d
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
+        const line = buf.slice(0, i)
+        buf = buf.slice(i + 1)
+        heard.push(line)
+        let m
+        try { m = JSON.parse(line) } catch { continue }
+        if (m.t === 'hello') { c.write(`${JSON.stringify({ re: m.n, ...hello })}\n`); if (once) srv.close() }
+        else if (m.t === 'spawn' && spawned) c.write(`${JSON.stringify({ re: m.n, ...spawned })}\n`)
+        else if (m.t === 'list') c.write(`${JSON.stringify({ re: m.n, ok: true, terms: [{ id: 'x', pid: -1 }] })}\n`)
+      }
+    })
+  })
+  await new Promise((r) => srv.listen(at, r))
+  return { heard, close: () => new Promise((r) => srv.close(r)) }
+}
 
 try {
   // ---------- The socket taken, then its folder: the same host reached again ----------
   let link = await host.open()
   const first = info()
-  pids.add(first?.pid)
+  await mark(first?.pid)
   const sock = first?.sock || ''
   const dir = path.dirname(sock)
-  ok(Buffer.byteLength(path.join(DATA, 'host', 'sock')) > 100 && /^bridge-ai-\d+-[0-9a-f]{12}$/.test(path.basename(dir)) && path.dirname(dir) === TMP, 'with the data folder\'s path too long for a socket, the host listens in the temporary folder', { sock, bytes: Buffer.byteLength(path.join(DATA, 'host', 'sock')) })
+  ok(Buffer.byteLength(path.join(DATA, 'host', 'sock')) > 100 && dir === SOCK_DIR, `with the data folder's path too long for a socket, the host listens in ${IS_LINUX ? 'Linux\'s runtime folder for you' : 'the temporary folder'}, in a folder named for the data folder`, { sock, bytes: Buffer.byteLength(path.join(DATA, 'host', 'sock')) })
   ok(modeOf(dir) === 0o700 && fs.lstatSync(dir).uid === process.getuid() && modeOf(sock) === 0o600, 'in a folder only you can open (0700), the socket 0600', { dir: modeOf(dir).toString(8), sock: modeOf(sock).toString(8) })
-  const p0 = processOf(first.pid)
-  ok(typeof first.started === 'string' && p0?.start === first.started && p0?.title === TITLE, 'host.json has when the host started as the system records it, and it\'s called the terminal host', { started: first.started, system: p0 })
+  const p0 = await processOf(first.pid)
+  ok(typeof first.started === 'string' && p0?.start === first.started && p0?.title === TITLE && first.proves === 1 && first.dir === path.join(DATA, 'host'), 'host.json has when the host started as the system records it, that it proves it holds its token, and its folder; it\'s called the terminal host', { started: first.started, system: p0, proves: first.proves, dir: first.dir })
   const a1 = await link.spawn('a1', AGENT)
   ok(await tell(link, 'a1', 'Monday'), 'an agent started in it takes a message')
   link.detach(true)
@@ -128,115 +205,236 @@ try {
   link = await host.open()
   ok(link?.pid === first.pid && !!link && await tell(link, 'a1', 'Wednesday'), 'its folder taken too: made again, and the same host and agent reached', { was: first.pid, now: link?.pid })
   ok(modeOf(dir) === 0o700 && fs.lstatSync(dir).uid === process.getuid(), 'the folder made again only you can open (0700)', modeOf(dir).toString(8))
-  link.quit()
-  await until(() => !alive(first.pid), 5000, 100)
+  await quit(link)
+  ok(!fs.existsSync(sock) && !info(), 'quit: the host gone, its socket and host.json with it')
 
   // ---------- The host by itself ----------
   // One started as hostlink.js starts it, checking each 0.3 s instead of each hour, at a socket path
   // of its own in the temporary folder.
   const DIR2 = path.join(BASE, 'home', 'Library', 'CloudStorage', 'Dropbox', 'Projects', 'Bridge AI data', 'host')
-  fs.mkdirSync(DIR2, { recursive: true, mode: 0o700 })
-  const dir2 = path.join(TMP, `bridge-ai-${process.getuid()}-keepkeepkeep`)
+  const dir2 = path.join(TMP, tagOf(DIR2))
   fs.mkdirSync(dir2, { mode: 0o700 })
   const sock2 = path.join(dir2, 'sock')
-  const out2 = fs.openSync(path.join(DIR2, 'host.log'), 'a', 0o600)
-  const h2 = spawn(process.execPath, [HOST_JS, DIR2, sock2], { detached: true, stdio: ['ignore', out2, out2], env: { ...process.env, BRIDGE_HOST_KEEP_MS: '300' } })
-  fs.closeSync(out2)
-  pids.add(h2.pid)
-  const info2 = await until(() => { try { return JSON.parse(fs.readFileSync(path.join(DIR2, 'host.json'), 'utf8')) } catch { return null } }, 10000, 100)
+  const { h: h2, info: info2 } = await startHost(DIR2, sock2, { env: { BRIDGE_HOST_KEEP_MS: '300' } })
   ok(info2?.pid === h2.pid && await answers(sock2), 'a host listening in the temporary folder', info2)
   age(4)
   const touched = await until(() => [sock2, dir2].every((p) => Date.now() - fs.lstatSync(p).atimeMs < 60000), 3000, 100)
   ok(!!touched && !anyCleaner().length, 'days on, it has touched its socket and folder itself, so no cleaner takes them', [sock2, dir2].map((p) => new Date(fs.lstatSync(p).atimeMs).toISOString()))
   fs.rmSync(sock2)
-  ok(!!(await until(() => answers(sock2), 3000, 100)) && JSON.parse(fs.readFileSync(path.join(DIR2, 'host.json'), 'utf8')).pid === h2.pid, 'its socket taken: it listens there again by itself, the same host')
-  // A link put where its folder was: never followed.
+  ok(!!(await until(() => answers(sock2), 3000, 100)) && infoAt(DIR2).pid === h2.pid, 'its socket taken: it listens there again by itself, the same host')
+  // A link put where its folder was (on a /tmp everyone shares, someone else can take the name).
   const elsewhere = path.join(BASE, 'elsewhere')
   fs.mkdirSync(elsewhere)
   fs.rmSync(dir2, { recursive: true })
   fs.symlinkSync(elsewhere, dir2)
-  ok(!!(await until(() => /can't listen there again: its folder isn't a folder of yours/.test(hostLog(DIR2)), 3000, 100)) && !fs.readdirSync(elsewhere).length && !(await answers(sock2)), 'its folder taken and a link put there: it doesn\'t listen through the link, and nothing is made where it leads', { log: hostLog(DIR2).split('\n').slice(-3), elsewhere: fs.readdirSync(elsewhere) })
-  process.kill(h2.pid, 'SIGTERM')
-  await until(() => !alive(h2.pid), 5000, 100)
+  const moved = await until(() => { const i = infoAt(DIR2); return i?.sock !== sock2 && i?.pid === h2.pid && i }, 3000, 100)
+  ok(!!moved && new RegExp(`^${path.basename(dir2)}-[A-Za-z0-9]{6}$`).test(path.basename(path.dirname(moved.sock))) && path.dirname(path.dirname(moved.sock)) === TMP && modeOf(path.dirname(moved.sock)) === 0o700 && await answers(moved.sock), 'its folder taken and a link put there: it listens in a new folder of its own beside it, with a name nobody can guess, and host.json says where', moved?.sock)
+  ok(!fs.readdirSync(elsewhere).length, 'nothing made where the link leads', fs.readdirSync(elsewhere))
+  await stopIt(h2.pid)
   fs.rmSync(dir2)
+
+  // One failed try isn't the last: its socket taken, and listening there again failing once (as when
+  // it's taken again between listening and its permissions being set).
+  const DIR3 = path.join(BASE, 'home', 'Library', 'CloudStorage', 'OneDrive', 'Bridge AI data', 'host')
+  const dir3 = path.join(TMP, tagOf(DIR3))
+  fs.mkdirSync(dir3, { mode: 0o700 })
+  const sock3 = path.join(dir3, 'sock')
+  const fault = path.join(BASE, 'fault.mjs')
+  fs.writeFileSync(fault, `import fs from 'node:fs'\nconst real = fs.chmodSync\nlet n = 0\nfs.chmodSync = (p, ...a) => { if (p === ${JSON.stringify(sock3)} && ++n === 2) throw Object.assign(new Error('ENOENT: chmod'), { code: 'ENOENT' }); return real(p, ...a) }\n`)
+  const { h: h3 } = await startHost(DIR3, sock3, { env: { BRIDGE_HOST_KEEP_MS: '300' }, more: ['--import', pathToFileURL(fault).href] })
+  fs.rmSync(sock3)
+  await until(() => /can't listen again: ENOENT: chmod/.test(hostLog(DIR3)), 3000, 100)
+  age(4)
+  const stillKept = await until(() => Date.now() - fs.lstatSync(sock3).atimeMs < 60000, 3000, 100)
+  fs.rmSync(sock3)
+  ok(/can't listen again: ENOENT: chmod/.test(hostLog(DIR3)) && !!stillKept && !!(await until(() => answers(sock3), 3000, 100)), 'listening again failing once: it still keeps its socket, and listens again when it\'s taken again', hostLog(DIR3).split('\n').slice(-4))
+  await stopIt(h3.pid)
 
   // ---------- host.json's pid given to another program since ----------
   // The host ended long ago; its pid is now another program's of yours (a plain one, which SIGUSR2
   // would end, and one called what the host calls itself), started after the host was. Neither is
-  // signalled or stopped; a new host starts.
+  // signalled or stopped; a new host starts. Nor is one when host.json has no start time to go on:
+  // none at all and a time it noted that's still to come (a clock wrong, or copied from elsewhere),
+  // or one it couldn't read (null).
   const other = spawn('/bin/sleep', ['120'], { stdio: 'ignore' })
   const namesake = spawn(process.execPath, ['-e', `process.title = ${JSON.stringify(TITLE)}; setInterval(() => {}, 1000)`], { stdio: 'ignore' })
-  pids.add(other.pid).add(namesake.pid)
+  await mark(other.pid)
+  await mark(namesake.pid)
   await sleep(1500)
-  const gone = path.join(TMP, `bridge-ai-${process.getuid()}-gonegonegone`, 'sock')
-  const left = { protocol: 1, version: '3.28.1', sock: gone, token: 'a'.repeat(64), startedAt: Date.now() - DAY, execArgv: [] }
-  for (const [what, pid, more] of [['a plain program', other.pid, { started: first.started }], ['a plain program (host.json from an older version)', other.pid, {}], ['one titled as the host', namesake.pid, { started: first.started }], ['one titled as the host (host.json from an older version)', namesake.pid, {}]]) {
-    fs.mkdirSync(path.join(DATA, 'host'), { recursive: true })
-    fs.writeFileSync(path.join(DATA, 'host', 'host.json'), JSON.stringify({ pid, ...left, ...more }), { mode: 0o600 })
+  const goneSock = path.join(TMP, `${tagOf(path.join(DATA, 'host'))}`, 'sock')
+  const left = { protocol: 1, version: '3.28.1', sock: goneSock, token: 'a'.repeat(64), startedAt: Date.now() - DAY, execArgv: [] }
+  for (const [what, pid, more] of [
+    ['a plain program', other.pid, { started: first.started }],
+    ['a plain program (host.json from an older version)', other.pid, {}],
+    ['one titled as the host', namesake.pid, { started: first.started }],
+    ['one titled as the host (host.json from an older version)', namesake.pid, {}],
+    ['one titled as the host, host.json noting a time still to come', namesake.pid, { startedAt: Date.now() + 365 * DAY }],
+    ['one titled as the host, host.json\'s start time unread (null)', namesake.pid, { started: null, startedAt: Date.now() + 365 * DAY }],
+  ]) {
+    putInfo({ pid, ...left, ...more })
     link = await host.open()
     const now = info()
-    pids.add(now?.pid)
-    ok(alive(pid) && !!link && link.pid !== pid && now?.pid === link.pid, `its pid now ${what}'s: left alone, and a new host started`, { pid, alive: alive(pid), host: link?.pid })
-    link?.quit()
-    await until(() => !alive(now?.pid), 5000, 100)
+    await mark(now?.pid)
+    ok(alive(pid) && !signalled(pid).length && !!link && link.pid !== pid && now?.pid === link.pid, `its pid now ${what}'s: left alone, and a new host started`, { pid, alive: alive(pid), signals: signalled(pid), host: link?.pid })
+    await quit(link)
   }
+  // One that passes as the host, then ends as it's asked to listen again (here, as it has no SIGUSR2
+  // of its own): its pid isn't signalled again, as another program may have it by then.
+  const brief = spawn(process.execPath, ['-e', `process.title = ${JSON.stringify(TITLE)}; setInterval(() => {}, 1000)`], { stdio: 'ignore' })
+  await mark(brief.pid)
+  await sleep(1200)
+  putInfo({ pid: brief.pid, ...left, started: (await processOf(brief.pid)).start, startedAt: Date.now() })
+  link = await host.open()
+  await mark(info()?.pid)
+  ok(JSON.stringify(signalled(brief.pid)) === '["SIGUSR2"]' && !!link && link.pid !== brief.pid, 'one that ends as it\'s asked to listen again: never sent anything after (no SIGTERM to its pid), and a new host started', { signals: signalled(brief.pid), host: link?.pid })
+  await quit(link)
 
   // ---------- A host from an older version, its socket gone ----------
   // It can't be asked to listen again (host.json has no start time of its own; SIGUSR2 would end it
   // without ending its agents' terminals): stopped, its agents' terminals with it.
   link = await host.open()
   const old = info()
-  pids.add(old.pid)
+  await mark(old.pid)
   const a3 = await link.spawn('a3', AGENT)
   link.detach(true)
   await sleep(300)
-  const { started: _s, ...before } = old
-  fs.writeFileSync(path.join(DATA, 'host', 'host.json'), JSON.stringify(before), { mode: 0o600 })
+  const { started: _s, proves: _p, dir: _d, ...before } = old
+  putInfo(before)
   fs.rmSync(old.sock)
   link = await host.open()
-  pids.add(link?.pid)
+  await mark(link?.pid)
   ok(!alive(old.pid) && !alive(a3.pid) && !!link && link.pid !== old.pid, 'a host from before with its socket gone: stopped, its agent\'s terminal with it, and a new host started (the agent starts again there)', { old: old.pid, oldAlive: alive(old.pid), agent: alive(a3.pid), now: link?.pid })
   ok(said.some((l) => l.includes(`Terminal host ${old.pid} is running, but its socket is gone and it can't be reached; stopping it, so its agents start again here, picking up their conversations`)), 'and the server\'s log says so in words', said.slice(-3))
 
-  // ---------- One that can't listen again ----------
-  // Its folder taken, and a link put there to a folder with a socket listening in it (as someone
-  // else could on a shared /tmp): the server never says hello there (it would send the host's
-  // token); the host, asked, can't listen there again and doesn't touch what's there; so it's
-  // stopped with its agent's terminal; and the server doesn't start a host through the link either.
-  const cant = info()
+  // ---------- Its folder taken, a link there to a socket listening (someone's) ----------
+  // The server never says hello there; the host, asked, listens in a new folder of its own (host.json
+  // says where) and is reached there, its agent with it; nothing else made where the link leads.
+  const moving = info()
   const a4 = await link.spawn('a4', AGENT)
   link.detach(true)
   await sleep(300)
-  const dir4 = path.dirname(cant.sock)
+  const dir4 = path.dirname(moving.sock)
   const lure = path.join(BASE, 'lure')
   fs.mkdirSync(lure)
-  let heard = ''
-  const fake = net.createServer((c) => c.on('data', (d) => { heard += d }))
-  await new Promise((r) => fake.listen(path.join(lure, 'sock'), r))
+  const fake = await fakeHost(path.join(lure, 'sock'), { ok: true, protocol: 99, pid: other.pid })
   fs.rmSync(dir4, { recursive: true })
   fs.symlinkSync(lure, dir4)
-  let err = null
-  link = await host.open().catch((e) => { err = e; return null })
-  ok(!heard, 'a link where its folder was, to a socket listening: never sent the host\'s token', heard.slice(0, 200))
-  ok(!alive(cant.pid) && !alive(a4.pid), 'the host, unable to listen again: stopped, its agent\'s terminal with it, not left running where nothing reaches it', { pid: cant.pid, alive: alive(cant.pid), agent: alive(a4.pid) })
-  ok(!link && /isn't a folder of yours/.test(err?.message || '') && JSON.stringify(fs.readdirSync(lure)) === '["sock"]', 'and no host is started through the link (the server runs its terminals itself), nothing else made where it leads', { err: err?.message, lure: fs.readdirSync(lure) })
-  fake.close()
+  link = await host.open().catch(() => null)
+  ok(!fake.heard.length, 'a link where its folder was, to a socket listening: nothing sent to it', fake.heard)
+  ok(link?.pid === moving.pid && info()?.sock !== moving.sock && !!link && await tell(link, 'a4', 'Thursday'), 'the host listens in a new folder of its own and is reached there, its agent taking a message', { was: moving.pid, now: link?.pid, sock: info()?.sock })
+  ok(JSON.stringify(fs.readdirSync(lure)) === '["sock"]' && alive(other.pid), 'nothing else made where the link leads, and no pid it named signalled', fs.readdirSync(lure))
+  const movedTo = path.dirname(info()?.sock || path.join(BASE, 'none', 'x'))
+  await fake.close()
+  await quit(link)
   fs.rmSync(dir4)
+  fs.rmSync(movedTo, { recursive: true, force: true })
+  await stopIt(moving.pid)
+
+  // ---------- One that can't listen again ----------
+  // Its folder taken, and nothing can be made in the temporary folder: stopped, its agent's terminal
+  // with it, not left running where nothing reaches it.
+  fs.rmSync(path.join(DATA, 'host', 'host.json'), { force: true })
+  link = await host.open()
+  const stuck = info()
+  await mark(stuck.pid)
+  const a5 = await link.spawn('a5', AGENT)
+  link.detach(true)
+  await sleep(300)
+  fs.rmSync(path.dirname(stuck.sock), { recursive: true })
+  fs.chmodSync(TMP, 0o500)
+  link = await host.open().catch(() => null)
+  fs.chmodSync(TMP, 0o700)
+  ok(!alive(stuck.pid) && !alive(a5.pid) && link?.pid !== stuck.pid, 'a host that can\'t listen again: stopped, its agent\'s terminal with it', { pid: stuck.pid, alive: alive(stuck.pid), agent: alive(a5.pid) })
+  await quit(link)
+
+  // ---------- The socket's folder's name taken before a host starts ----------
+  // (On a /tmp everyone shares, by someone else; here a link.) A host in a folder of its own instead.
+  fs.rmSync(SOCK_DIR, { recursive: true, force: true })
+  const squat = path.join(BASE, 'squat')
+  fs.mkdirSync(squat)
+  fs.symlinkSync(squat, SOCK_DIR)
+  link = await host.open().catch(() => null)
+  const fresh = info()
+  await mark(fresh?.pid)
+  ok(!!link && new RegExp(`^${path.basename(SOCK_DIR)}-[A-Za-z0-9]{6}$`).test(path.basename(path.dirname(fresh?.sock || ''))) && !fs.readdirSync(squat).length, 'its folder\'s name taken before it starts: a host in a folder of its own beside it, nothing made through the link', { sock: fresh?.sock, squat: fs.readdirSync(squat) })
+  await quit(link)
+  fs.rmSync(SOCK_DIR)
+  fs.rmSync(path.dirname(fresh?.sock || path.join(BASE, 'none', 'x')), { recursive: true, force: true })
+
+  // ---------- Something else at the socket ----------
+  // Put there by a process of yours (one macOS keeps out of the data folder can still reach the
+  // temporary folder). For a new host (host.json's proves), what it hears is a hello with no token,
+  // and when it can't prove it's the host, nothing more: no agent, no environment.
+  fs.mkdirSync(SOCK_DIR, { mode: 0o700 })
+  const SOCK = path.join(SOCK_DIR, 'sock')
+  const TOKEN = crypto.randomBytes(32).toString('hex')
+  let f = await fakeHost(SOCK, { nonce: 'b'.repeat(64), proof: 'c'.repeat(64) }, { once: true })
+  putInfo({ pid: gone(), protocol: 1, version: '3.29.0', sock: SOCK, token: TOKEN, startedAt: Date.now(), started: 'Sun Dec 20 00:00:00 2026', proves: 1, dir: path.join(DATA, 'host'), execArgv: [] })
+  link = await host.open().catch(() => null)
+  await mark(link?.pid)
+  const hello = (() => { try { return JSON.parse(f.heard[0]) } catch { return {} } })()
+  ok(f.heard.length === 1 && hello.t === 'hello' && !('token' in hello) && !f.heard.join('').includes(TOKEN), 'a new host\'s socket taken by something else: it hears a hello with no token, and nothing after it fails to prove it\'s the host', f.heard)
+  ok(!!link && said.some((l) => /isn't the host; not using it/.test(l)), 'the server says so, and starts a host of its own', { host: link?.pid })
+  await quit(link)
+  // An older host's (no proves): it's sent the token, as before. But a pid it gives is never
+  // signalled unless it's host.json's and that's still the host: one of another protocol naming a
+  // program of yours, or -1 (every process of yours), as one to stop; or 1 for an agent's.
+  for (const [what, pid, answer] of [['a program of yours', gone(), other.pid], ['-1, every process of yours', gone(), -1], ['host.json\'s own pid, a program of yours', other.pid, other.pid]]) {
+    fs.mkdirSync(SOCK_DIR, { recursive: true, mode: 0o700 })
+    f = await fakeHost(SOCK, { ok: true, protocol: 99, pid: answer, version: 'x' }, { once: true })
+    putInfo({ pid, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
+    const n = signals.length
+    link = await host.open().catch(() => null)
+    await mark(link?.pid)
+    const sent = signals.slice(n).filter((s) => s.pid !== link?.pid)
+    ok(!sent.length && alive(other.pid), `something answering as another version's host, naming ${what} as its pid: nothing signalled`, sent)
+    await quit(link)
+  }
+  fs.mkdirSync(SOCK_DIR, { recursive: true, mode: 0o700 })
+  const dead = gone()
+  f = await fakeHost(SOCK, { ok: true, protocol: 1, pid: dead, version: 'x' }, { spawned: { ok: true, pid: 1 } })
+  putInfo({ pid: dead, protocol: 1, version: '3.28.1', sock: SOCK, token: TOKEN, startedAt: Date.now(), execArgv: [] })
+  link = await host.open().catch(() => null)
+  let spawnErr = null
+  if (link) await link.spawn('a6', AGENT).catch((e) => { spawnErr = e.message })
+  const terms = link ? await link.list().catch(() => []) : []
+  ok(!!spawnErr && terms.every((t) => t.pid == null), 'and an agent it says it started as pid 1 (signalled later with what it starts) isn\'t taken; nor a pid of -1 in its list', { spawnErr, terms })
+  link?.detach(true)
+  await f.close()
+  fs.rmSync(path.join(DATA, 'host', 'host.json'), { force: true })
+
+  // ---------- Another data folder's host.json (a copy of that folder) ----------
+  // Data folder A's host running, its socket taken; this folder's host.json a copy of A's. This
+  // server neither asks A's host to listen again nor stops it, and starts its own.
+  const DIRA = path.join(BASE, 'home', 'Library', 'CloudStorage', 'Box', 'Old copy', 'Bridge AI data', 'host')
+  const dirA = path.join(TMP, tagOf(DIRA))
+  fs.mkdirSync(dirA, { mode: 0o700 })
+  const { h: hA, info: infoA } = await startHost(DIRA, path.join(dirA, 'sock'))
+  fs.rmSync(infoA.sock)
+  putInfo(infoA)
+  link = await host.open().catch(() => null)
+  await mark(link?.pid)
+  ok(alive(hA.pid) && !signalled(hA.pid).length && !fs.existsSync(infoA.sock) && !!link && link.pid !== hA.pid, 'a copy of another data folder\'s host.json: that folder\'s host left alone (not asked, not stopped), and a host of its own started', { other: hA.pid, signals: signalled(hA.pid), host: link?.pid })
+  await quit(link)
+  await stopIt(hA.pid)
 
   // ---------- Stopped from outside (npm run stop -- agents) ----------
+  fs.rmSync(path.join(DATA, 'host', 'host.json'), { force: true })
   link = await host.open()
   const out = info()
-  pids.add(out.pid)
-  const a5 = await link.spawn('a5', AGENT)
+  await mark(out.pid)
+  const a7 = await link.spawn('a7', AGENT)
   link.detach(true)
   await sleep(300)
   fs.rmSync(out.sock)
   const stopped = await host.stopHost()
-  ok(stopped === true && !alive(out.pid) && !alive(a5.pid), 'npm run stop -- agents stops a host whose socket is gone, and its agents', { stopped, host: alive(out.pid), agent: alive(a5.pid) })
+  ok(stopped === true && !alive(out.pid) && !alive(a7.pid), 'npm run stop -- agents stops a host whose socket is gone, and its agents', { stopped, host: alive(out.pid), agent: alive(a7.pid) })
+  ok(!signals.some((s) => s.pid <= 1), 'never a signal to a pid of 1 or below', signals.filter((s) => s.pid <= 1))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
 } finally {
-  for (const pid of pids) { try { if (pid) process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
-  fs.rmSync(BASE, { recursive: true, force: true })
+  for (const pid of pids.keys()) { if (await stillOurs(pid)) try { realKill(pid, 'SIGKILL') } catch { /* gone */ } }
+  try { fs.chmodSync(TMP, 0o700) } catch { /* gone */ }
+  for (const d of [BASE, TMP]) fs.rmSync(d, { recursive: true, force: true })
 }
 process.exit(done().fail ? 1 : 0)

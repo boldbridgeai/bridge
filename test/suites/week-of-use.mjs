@@ -144,8 +144,16 @@ const treeOf = (pid) => { const all = []; const walk = (p) => { all.push(p); for
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 // The terminal host's pid (runtime/hostlink.js host.json).
 const hostPid = () => { try { return Number(JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).pid) || null } catch { return null } }
-const hosts = new Set() // each terminal host seen besides host.json's now (the data folder moved, or a second one started)
-const ours = () => app ? [...new Set([...treeOf(app.pid), ...[...hosts, hostPid()].flatMap((h) => (h && alive(h) ? treeOf(h) : []))])] : []
+// When a process started, as the system has it (as server/runtime/hostid.js reads it): a host seen here
+// is ended only while it's still that process, never a program given its pid since.
+const startOf = (pid) => { try { if (process.platform === 'linux') { const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return st.slice(st.lastIndexOf(')') + 2).split(' ')[19] } return spawnSync('/bin/ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8', env: { TZ: 'UTC0', LC_ALL: 'C' } }).stdout.trim() || null } catch { return null } }
+const hosts = new Map() // each terminal host seen besides host.json's now (the data folder moved, or a second one started): its start
+const seen = (pid) => { if (pid) hosts.set(pid, startOf(pid)) }
+const hostsNow = () => {
+  const i = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')) } catch { return null } })()
+  return [...hosts, ...(i ? [[i.pid, i.started]] : [])].filter(([h, start]) => h > 1 && start && startOf(h) === start).map(([h]) => h)
+}
+const ours = () => app ? [...new Set([...treeOf(app.pid), ...hostsNow().flatMap((h) => treeOf(h))])] : []
 let ending = null
 let over = false
 const end = () => (ending ||= (async () => {
@@ -292,6 +300,8 @@ async function startApp() {
   const env = {
     ...flags.serverEnv({
       PATH, BRIDGE_PATH: PATH, HOME, USER: 'sam', LOGNAME: 'sam', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TMPDIR: TMP, ELECTRON_RUN_AS_NODE: '1',
+      // (On Linux the terminal host's socket goes in the runtime folder Linux gives you first: this one too.)
+      ...(process.platform === 'linux' ? { XDG_RUNTIME_DIR: TMP } : {}),
       BRIDGE_HOME: DATA, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0',
       // (What the tests' servers are given, as a build for the smoke test passes its BRIDGE_ settings on.)
       BRIDGE_FIX_DRYRUN: '1', BRIDGE_TEST_RETIRED_ON: process.env.BRIDGE_TEST_RETIRED_ON, BRIDGE_COMPUTER_NAME: 'Studio',
@@ -608,8 +618,7 @@ try {
   const was = app.child
   try { process.kill(app.pid, 'SIGTERM') } catch { /* gone */ }
   await until(() => was.exitCode != null || was.signalCode != null, 15000, 100)
-  const h0 = hostPid()
-  if (h0) { try { process.kill(h0, 'SIGTERM') } catch { /* gone */ } await until(() => !alive(h0), 10000, 100) }
+  for (const h0 of hostsNow()) { try { process.kill(h0, 'SIGTERM') } catch { /* gone */ } await until(() => !alive(h0), 10000, 100) }
   const LONG = path.join(HOME, 'Library', 'CloudStorage', 'GoogleDrive-sam@example.com', 'My Drive', 'Work', 'Bridge AI data')
   fs.mkdirSync(path.dirname(LONG), { recursive: true })
   fs.renameSync(DATA, LONG)
@@ -618,7 +627,7 @@ try {
   ok((await startApp()).up, `${at()}: opened on its data folder in a cloud drive`, app.log().slice(-800))
   r = await message(`${at()}, its data folder in a cloud drive: what's left on the notes?`)
   const h1 = hostPid()
-  hosts.add(h1)
+  seen(h1)
   const sock = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).sock } catch { return '' } })()
   ok(r.works && Buffer.byteLength(path.join(DATA, 'host', 'sock')) > 100 && path.dirname(path.dirname(sock)) === TMP, `${at()}: an agent started there takes a message, its terminal host's socket in the temporary folder`, { said: r.said, got: r.got, sock })
   // Four days away, asleep; as it wakes, a cleaner that takes sockets too (macOS's own leaves them).
@@ -628,7 +637,7 @@ try {
   // An update installed: Bridge AI quit and opened again.
   pass(5 * MINUTE)
   ok((await reopen()).up, `${at()}: opened again after an update`, app.log().slice(-800))
-  hosts.add(hostPid())
+  seen(hostPid())
   r = await message(`${at()}, after the cleaner took the socket: what's left on the notes?`)
   ok(r.works && hostPid() === h1 && alive(h1), `${at()}: the agent started before takes a message, in the same terminal host (not a second one started beside it)`, { said: r.said, got: r.got, was: h1, now: hostPid() })
   ok(/it was asked to listen again, and it's back/.test(app.log()) && /its socket was gone; listening again/.test(fs.readFileSync(path.join(DATA, 'host', 'host.log'), 'utf8')), `${at()}: the server asked it to listen again, at the same path`, app.log().split('\n').filter((l) => /Terminal host/.test(l)).slice(-3))

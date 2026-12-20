@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { DATA, NODE, IS_WIN, OWN_NODE_FLAGS, keepRootList } from '../paths.js'
 import { PROTOCOL } from './screen.js'
-import { TITLE, processOf } from './hostid.js'
+import { TITLE, SOCK_MAX, processOf, NONCE, nonce, proof, sameProof } from './hostid.js'
 
 const HOST_JS = fileURLToPath(new URL('./ptyhost.js', import.meta.url))
 // host.json (the host's pid, socket and token), its log, and the socket itself when the path is
@@ -20,6 +20,8 @@ const INFO = path.join(DIR, 'host.json')
 const LOG = path.join(DIR, 'host.log')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const running = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+// A pid that's one process's: never 0, 1 or below (a group, every process), whatever a host says.
+const onePid = (pid) => Number.isInteger(pid) && pid > 1
 
 // A folder that's yours alone: made 0700, and refused if someone else owns it or it's a link.
 function privateDir(dir) {
@@ -31,16 +33,29 @@ function privateDir(dir) {
   return dir
 }
 
-// In the data folder, unless that path is too long for a Unix socket (about 100 bytes): then in a
-// private folder in your temp folder. On Windows, a named pipe with a random name, which only
-// host.json (in your data folder) gives away.
+// The name of the socket's folder outside the data folder: this data folder's, so its host.json
+// can't lead a copy of the data folder elsewhere to another folder's host (sockFolder).
+const sockName = () => `bridge-ai-${process.getuid()}-${crypto.createHash('sha256').update(DIR).digest('hex').slice(0, 12)}`
+// In the data folder, unless that path is too long for a Unix socket (about 100 bytes). Then in a
+// folder of that name only you can open: in Linux's runtime folder for you ($XDG_RUNTIME_DIR) or
+// ~/.cache, else your temp folder (your own on a Mac; on Linux, /tmp, which everyone shares). If that
+// name's taken there (someone else's folder, or a link), in a folder beside it with a name nobody can
+// guess; host.json says where. On Windows, a named pipe with a random name, which only host.json (in
+// your data folder) gives away.
 function socketPath() {
   if (IS_WIN) return `\\\\.\\pipe\\bridge-ai-host-${crypto.randomBytes(16).toString('hex')}`
   const p = path.join(DIR, 'sock')
   if (Buffer.byteLength(p) <= 100) return p
-  const tag = crypto.createHash('sha256').update(DIR).digest('hex').slice(0, 12)
-  return path.join(privateDir(path.join(os.tmpdir(), `bridge-ai-${process.getuid()}-${tag}`)), 'sock')
+  const fits = (base, more = 0) => !!base && path.isAbsolute(base) && Buffer.byteLength(path.join(base, sockName(), 'sock')) + more <= SOCK_MAX
+  const places = [...(process.platform === 'linux' ? [process.env.XDG_RUNTIME_DIR, path.join(os.homedir(), '.cache')] : []), os.tmpdir()]
+  for (const base of places.filter((b) => fits(b))) {
+    try { return path.join(privateDir(path.join(base, sockName())), 'sock') } catch { /* taken: the next place */ }
+  }
+  if (!fits(os.tmpdir(), 7)) throw new Error('The temporary folder\'s path is too long for the terminal host\'s socket')
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), `${sockName()}-`)), 'sock')
 }
+// Whether sock is where this data folder's host would listen: in its folder, or in one named for it.
+const sockFolder = (sock) => path.dirname(sock) === DIR || new RegExp(`^${sockName()}(-[A-Za-z0-9]{6})?$`).test(path.basename(path.dirname(sock)))
 
 function readInfo() {
   try {
@@ -107,7 +122,11 @@ class Link {
   async spawn(id, opts) {
     const t = new Term(this, id)
     this.terms.set(id, t)
-    try { t.pid = (await this.request({ t: 'spawn', id, ...opts })).pid } catch (e) { this.terms.delete(id); throw e }
+    try {
+      t.pid = (await this.request({ t: 'spawn', id, ...opts })).pid
+      // (Its pid is signalled later, with what it started: botsessions.js stopShells.)
+      if (!onePid(t.pid)) throw new Error('The terminal host gave no pid for it')
+    } catch (e) { this.terms.delete(id); throw e }
     return t
   }
   // A terminal that's already running there: its screen and scrollback now, then its output.
@@ -119,7 +138,7 @@ class Link {
       return { term: t, screen: r.screen, cols: r.cols, rows: r.rows }
     } catch (e) { this.terms.delete(id); throw e }
   }
-  async list() { return (await this.request({ t: 'list' })).terms || [] }
+  async list() { return ((await this.request({ t: 'list' })).terms || []).map((t) => ({ ...t, pid: onePid(t.pid) ? t.pid : null })) }
   setKeep(on) { this.send({ t: 'keep', on: !!on }) }
   // Let go: the host keeps its terminals if keep is on, and ends them if not.
   detach(keep) { this.leaving = true; this.setKeep(keep); this.sock.end() }
@@ -127,11 +146,13 @@ class Link {
   quit() { this.leaving = true; this.send({ t: 'quit' }); this.sock.end() }
 }
 
-// A socket only you could have put there. In the temporary folder (socketPath): in a folder of yours
-// that isn't a link (lstat: one put in its place is never followed), and itself yours. (In the data
-// folder, it's in DIR, privateDir's.) The host's token is only ever sent to one.
+// A socket only you could have put there, where this data folder's host listens (sockFolder). Outside
+// the data folder (socketPath): in a folder of yours that isn't a link (lstat: one put in its place is
+// never followed), and itself yours. (In the data folder, it's in DIR, privateDir's.)
 function ours(sock) {
-  if (IS_WIN || path.dirname(sock) === DIR) return true
+  if (IS_WIN) return true
+  if (!sockFolder(sock)) return false
+  if (path.dirname(sock) === DIR) return true
   try {
     const dir = fs.lstatSync(path.dirname(sock))
     const st = fs.lstatSync(sock)
@@ -139,7 +160,10 @@ function ours(sock) {
   } catch { return false }
 }
 
-// Connect and say hello. Resolves the link, or null when nothing answers there.
+// Connect and say hello. Resolves the link, or null when nothing answers there, or what answers
+// isn't the host: one that wrote proves in host.json proves it holds the token before this server says
+// anything that would let another use it (hostid.js; only an older host is sent the token itself), and
+// it must answer with host.json's pid (later signalled: retire, stop) and, if it says, this folder.
 async function connect(info, { control, keep }) {
   if (!info || !ours(info.sock)) return null
   const sock = net.connect(info.sock)
@@ -151,12 +175,23 @@ async function connect(info, { control, keep }) {
   if (!ok) return null
   const link = new Link(sock)
   link.leaving = true // not lost until it's ours
+  const its = (r) => r.pid === info.pid && onePid(r.pid) && (info.proves ? r.dir === DIR : r.dir == null || r.dir === DIR)
+  let proved = !info.proves
   try {
-    const r = await link.request({ t: 'hello', token: info.token, protocol: PROTOCOL, control, keep }, 5000)
-    link.info = { ...info, pid: r.pid, version: r.version, protocol: r.protocol }
+    let r
+    if (info.proves) {
+      const mine = nonce()
+      const host = await link.request({ t: 'hello', nonce: mine, protocol: PROTOCOL, control, keep }, 5000)
+      if (!NONCE.test(String(host.nonce)) || !sameProof(host.proof, proof(info.token, 'host', mine, host.nonce))) throw new Error('not the host')
+      proved = true
+      r = await link.request({ t: 'proof', proof: proof(info.token, 'server', host.nonce, mine) }, 5000)
+    } else r = await link.request({ t: 'hello', token: info.token, protocol: PROTOCOL, control, keep }, 5000)
+    if (!its(r)) throw new Error('not the host')
+    link.info = { ...info, version: r.version, protocol: r.protocol }
   } catch (e) {
-    if (e.code === 'busy') { sock.destroy(); return { busy: true, pid: e.reply?.pid } }
     sock.destroy()
+    if (e.code === 'busy' && proved && its(e.reply || {})) return { busy: true, pid: info.pid }
+    if (e.message === 'not the host') console.log('Something at the terminal host\'s socket isn\'t the host; not using it')
     return null
   }
   link.leaving = false
@@ -165,15 +200,16 @@ async function connect(info, { control, keep }) {
 
 // Whether host.json's pid is still the host that wrote it, not a program given that pid since: one of
 // yours, called what the host calls itself, and started when host.json says, as the system records
-// it (hostid.js: exactly, for a host that wrote down its start; for one from before that did, no later
-// than the time it noted as it started, give or take the second the system gives it to).
-function isHost(info) {
-  if (IS_WIN || !Number.isInteger(info?.pid) || info.pid <= 1) return false
+// it (hostid.js: exactly, for a host that wrote down its start; for one from before that did, in the
+// minute before the time it noted as it started, give or take the second the system gives it to).
+async function isHost(info) {
+  if (IS_WIN || !onePid(info?.pid)) return false
   try { process.kill(info.pid, 0) } catch { return false } // gone, or not yours
-  const p = processOf(info.pid)
+  const p = await processOf(info.pid)
   if (!p || p.title !== TITLE) return false
   if (typeof info.started === 'string') return p.start === info.started
-  return Number.isFinite(info.startedAt) && p.at <= info.startedAt + 1000
+  // (started there but null: it couldn't read its own, so it can't be told apart.)
+  return !('started' in info) && Number.isFinite(info.startedAt) && p.at >= info.startedAt - 60000 && p.at <= info.startedAt + 1000
 }
 
 // Whether anything listens at sock, whatever it says (one slow to answer counts).
@@ -188,7 +224,7 @@ function listening(sock) {
 
 // Nothing of yours listens where host.json says, yet its host is still running its agents: a cleaner
 // of temporary files (or someone) took its socket.
-const unreachable = async (info) => !!info && isHost(info) && !(ours(info.sock) && await listening(info.sock))
+const unreachable = async (info) => !!info && sockFolder(info.sock) && await isHost(info) && !(ours(info.sock) && await listening(info.sock))
 
 // That host asked to listen there again (SIGUSR2, ptyhost.js keepSocket). One that can't be asked
 // (from before it could) or still doesn't answer is stopped, its terminals with it, so they start
@@ -197,10 +233,14 @@ const unreachable = async (info) => !!info && isHost(info) && !(ours(info.sock) 
 async function reach(info, opts) {
   if (!(await unreachable(info))) return null
   if (typeof info.started === 'string') {
+    // (Still it: listening took a moment.)
+    if (!(await isHost(info))) return null
     try { process.kill(info.pid, 'SIGUSR2') } catch { return null }
     for (const until = Date.now() + 3000; Date.now() < until;) {
       await sleep(100)
-      const link = await connect(info, opts)
+      // (Where host.json says now: a host whose folder was taken listens in a new one.)
+      const now = readInfo()
+      const link = now?.pid === info.pid ? await connect(now, opts) : null
       if (link) { console.log(`Terminal host ${info.pid}: its socket was gone, so it was asked to listen again, and it's back`); return link }
     }
   }
@@ -209,12 +249,15 @@ async function reach(info, opts) {
   return null
 }
 
-// Stop a host: SIGTERM (every version ends its terminals and exits), then SIGKILL if it's still there
-// (and still it). Gone before this returns, so it can't remove the next host's socket as it exits.
+// Stop a host: SIGTERM (every version ends its terminals and exits), then SIGKILL if it's still there,
+// each only while it's still that host (on Windows, where that can't be told, host.json's pid as it
+// was). Gone before this returns, so it can't remove the next host's socket as it exits.
 async function stop(info) {
+  const still = async () => (IS_WIN ? onePid(info.pid) && running(info.pid) : isHost(info))
+  if (!(await still())) return
   try { process.kill(info.pid, 'SIGTERM') } catch { return }
   for (let i = 0; i < 50 && running(info.pid); i++) await sleep(100)
-  if (running(info.pid) && isHost(info)) try { process.kill(info.pid, 'SIGKILL') } catch { /* gone */ }
+  if (running(info.pid) && await still()) try { process.kill(info.pid, 'SIGKILL') } catch { /* gone */ }
   for (let i = 0; i < 20 && running(info.pid); i++) await sleep(100)
 }
 
@@ -226,8 +269,8 @@ async function retire(link) {
   console.log(`Terminal host ${pid} (Bridge AI ${link.info.version || '?'}, protocol ${link.info.protocol}) doesn't match this version (protocol ${PROTOCOL}); stopping it`)
   link.quit()
   for (let i = 0; i < 50 && running(pid); i++) await sleep(100)
-  if (running(pid)) { try { process.kill(pid, 'SIGTERM') } catch { /* gone */ } await sleep(1500) }
-  if (running(pid)) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+  // (Signalled as stop does: host.json's pid, which it answered with, while it's still that host.)
+  if (running(pid)) await stop(link.info)
 }
 
 function launch() {
