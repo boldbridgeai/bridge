@@ -1523,7 +1523,7 @@ jobs:
           }
           foreach ($d in $dumps) {
             $o = Join-Path $env:OUT "$($d.BaseName)-stacks.txt"
-            $p = Start-Process $cdb -ArgumentList "-z `"$($d.FullName)`" -y srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols -c `".effmach x86; .ecxr; kv 30; ~* kv 30; lm; q`"" -RedirectStandardOutput $o -NoNewWindow -PassThru
+            $p = Start-Process $cdb -ArgumentList "-z `"$($d.FullName)`" -y srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols -c `"!analyze -v; .ecxr; kv 30; ~* kv 30; lm; q`"" -RedirectStandardOutput $o -NoNewWindow -PassThru
             if (-not $p.WaitForExit(600000)) { Stop-Process -Id $p.Id -Force }
             Write-Host "== $($d.Name)"; Get-Content $o | Write-Host
           }
