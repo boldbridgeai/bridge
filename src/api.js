@@ -240,10 +240,10 @@ export function usePoll(path, intervalMs, { enabled = true, quiet = 0 } = {}) {
     const newest = () => { if (look < shownLook.current) return false; shownLook.current = look; return true }
     try {
       const data = suffix ? await api(asked + suffix) : await sharedGet(asked, !shared)
-      if (asked === pathRef.current && newest()) setState({ data, of: asked, error: null, errorCode: null, loading: false })
+      if (asked === pathRef.current && newest()) setState({ data, of: asked, error: null, errorCode: null, errorCause: null, loading: false })
       return data
     } catch (error) {
-      if (asked === pathRef.current && newest()) setState((s) => ({ ...s, error: error.message, errorCode: error.code || null, loading: false }))
+      if (asked === pathRef.current && newest()) setState((s) => ({ ...s, error: error.message, errorCode: error.code || null, errorCause: error.failure || null, loading: false }))
     }
   }, [])
   const refresh = useCallback((suffix = '') => load(suffix, false), [load])

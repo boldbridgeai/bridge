@@ -171,7 +171,8 @@ function read(kind, line, r) {
 
 // Why it didn't run, in one line with its fix, from what it said: { code, message, fix, cause }. fix:
 // 'signin' (Sign in to it), 'update', 'model' (another model: Settings), or null. cause: what failed
-// (failures.js). What it said itself is quoted only when it's words (a stack or JSON stays in the log).
+// (failures.js). What it said itself is quoted only when it's words (a stack or JSON isn't said), and
+// only here, on this computer: a failure's log line and Report this carry its codes, never these words.
 export function whyNot(kind, said, { mcp = null } = {}) {
   const label = adapter(kind).label
   const t = String(said || '').trim()

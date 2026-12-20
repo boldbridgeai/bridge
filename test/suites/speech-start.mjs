@@ -49,7 +49,7 @@ const read = [
 ]
 for (const [what, stderr, kind, says] of read) {
   const s = asr.stopped(stderr, { code: 1, at: 'start' })
-  ok(s.kind === kind && says.test(s.message) && !/Node\.js v/.test(s.message) && !rawIn(s.message), `${what}: said in words (${kind}), never Node's last line or an error's own words (BR-268: those are the log's)`, s)
+  ok(s.kind === kind && says.test(s.message) && !/Node\.js v/.test(s.message) && !rawIn(s.message), `${what}: said in words (${kind}), never Node's last line or an error's own words (BR-268)`, s)
 }
 ok(asr.stopped('', { signal: 'SIGKILL' }).message === 'The speech engine stopped unexpectedly. Try again; if it keeps happening, report it.', 'a stop that wrote nothing: said as that')
 {
@@ -218,7 +218,7 @@ try {
   ok(v.model.usable === false && /^This computer can't run the on-device speech engine \(a library it needs isn't there: libonnxruntime\.1\.17\.1\.dylib\)\.$/.test(v.model.why || ''), 'sherpa-onnx\'s library doesn\'t load here: the mic\'s setup is told so in words, with what was missing', v.model)
   ok(r.status === 409 && /^This computer can't run the on-device speech engine \(a library it needs isn't there/.test(r.error || '') && r.code !== 'needs-model' && NO_NODE(r), 'a dictation says the same, and offers no download that couldn\'t run', r)
   const sp = await nolib.api('/speech')
-  ok(/^sherpa-onnx doesn't load on this computer \(a library it needs isn't there: libonnxruntime\.1\.17\.1\.dylib\)$/.test(sp.hidden.find((h) => h.id === 'parakeet-v3')?.why || '') && /sherpa-onnx doesn't load here:\n.*dlopen\(.*Library not loaded/.test(nolib.log()), 'and Settings\' diagnostics say what\'s missing, in words, with what the loader said in the log (BR-268)', { hidden: sp.hidden[0], log: nolib.log().slice(-800) })
+  ok(/^sherpa-onnx doesn't load on this computer \(a library it needs isn't there: libonnxruntime\.1\.17\.1\.dylib\)$/.test(sp.hidden.find((h) => h.id === 'parakeet-v3')?.why || '') && /^Speech to text: sherpa-onnx doesn't load here \(native: a part of Bridge AI couldn't run on this computer\)$/m.test(nolib.log()) && !/^Speech to text: sherpa-onnx doesn't load here.*(?:dlopen|Library not loaded|\/)/m.test(nolib.log()), 'and Settings\' diagnostics say what\'s missing, in words, with its codes in the log and not what the loader said (BR-268: its paths)', { hidden: sp.hidden[0], log: nolib.log().slice(-800) })
 } finally { nolib.stop() }
 
 // Spaces and letters beyond English in the data folder's path (where models go), as a Windows

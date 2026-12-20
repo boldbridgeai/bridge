@@ -20,8 +20,8 @@ const canReport = () => (can ||= api('/crashes/sending').then((x) => !!x?.availa
 
 // Report this, beside an error: a small link. Clicked, what would go to Bold Bridge shows right there,
 // all of it, as the server builds it (server/crashes.js problemReport: the cause, the version, the
-// system and chip, and the log's last lines for it, with what's personal taken out), with Send and
-// Cancel. Nothing goes until Send, which sends exactly what's shown. It's the person's click, so it
+// system and chip, and codes for each time it happened in the last ten minutes; never an error's own
+// words, which can hold names, titles and what was said), with Send and Cancel. Nothing goes until Send, which sends exactly what's shown. It's the person's click, so it
 // goes with usage stats off too (as Send to Bold Bridge on a crash); with nowhere to send it, or
 // DO_NOT_TRACK, it isn't offered. Spans only, so it can sit inside the line of an error.
 export default function ReportThis({ cause }) {
@@ -56,7 +56,7 @@ export default function ReportThis({ cause }) {
     <span className="rt" role="group" aria-label={t('Report this')} ref={box}>
       {sent === 'sent'
         ? <span className="rt-head rt-sent" role="status"><Icon name="check" size={12} /> {t('Sent to Bold Bridge. Thank you.')}</span>
-        : <span className="rt-head">{p?.to ? t('This is everything that goes to Bold Bridge ({host}), and only when you click Send.', { host: p.to }) : t('Report this')}</span>}
+        : <span className="rt-head">{p?.to ? t('This is everything that goes to Bold Bridge ({host}), and only when you click Send. The error\'s own words stay on this computer.', { host: p.to }) : t('Report this')}</span>}
       {!p ? <span className="rt-text rt-wait">{t('Getting it ready…')}</span>
         : p.error ? <span className="rt-text rt-bad" role="alert">{p.error}</span>
           : sent !== 'sent' && <span className="rt-text">{p.report.details}</span>}

@@ -3,7 +3,7 @@
 // page's own requests (src/api.js) and what the page says itself (src/components/ReportThis.jsx). Raw
 // technical text (an exception's own words, a stack, what a process wrote, Node's or Electron's
 // version line, an HTTP status or body, an errno code) never reaches people: what it means does,
-// and what to do. The text itself stays in the log, once.
+// and what to do. The text itself never goes anywhere: the log has its codes (server/failures.js).
 // A cause is fail.<area>.<reason>, from a closed list: the counters named so in
 // shared/telemetry-schema.json, counted in the usage stats (only while those are on) and sent with
 // Report this (only when someone clicks Send).
@@ -50,12 +50,13 @@ const at = (t) => {
 // What raw text means, said as the end of a sentence ("Couldn't save the notes: <this>") and on its
 // own, with what to do. where: 'server' (the page couldn't reach Bridge AI on this computer),
 // 'computer' (through a phone or another of your devices: your computer), or null (anything else).
+// fixed: only Bridge AI's own words, nothing from t in them (no program's name), for Report this.
 const TEXT = (t) => String(t ?? '')
 const MEDIA = /^(?:NotAllowedError|NotFoundError|NotReadableError|OverconstrainedError|SecurityError|AbortError)$/
-function meaningOf(t, { where = null, status = null, name = null } = {}) {
+export function meaningOf(t, { where = null, status = null, name = null, fixed = false } = {}) {
   const s = TEXT(t)
   if (MEDIA.test(String(name)) && name !== 'AbortError' && /microphone|camera|audio|video|device|permission|not allowed|user agent|source|constraint/i.test(s)) return mediaMeaning(`${name} ${s}`)
-  const program = /\bspawn\s+(\S+)\s+ENOENT\b/.exec(s)?.[1]?.split(/[\\/]/).pop()?.replace(/["'`]/g, '').slice(0, 40)
+  const program = fixed ? null : /\bspawn\s+(\S+)\s+ENOENT\b/.exec(s)?.[1]?.split(/[\\/]/).pop()?.replace(/["'`]/g, '').slice(0, 40)
   const http = Number(/\b(?:HTTP(?:\/[\d.]+)?|status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said)\s*:?\s*([1-5]\d\d)\b/i.exec(s)?.[1] || /\b([1-5]\d\d)\)?\s+(?:Bad|Unauthorized|Forbidden|Not Found|Too Many|Internal|Bad Gateway|Service Unavailable|Gateway)/i.exec(s)?.[1] || status || 0)
   if (program) return [`${program} isn't installed here, or Bridge AI can't find it`, `Install it, or check ${placeEn('agents')}, and try again.`]
   if (has(s, 'network') || /ECONNREFUSED|ECONNRESET|ECONNABORTED|EHOSTUNREACH|ENETUNREACH|ENETDOWN|ENOTFOUND|EAI_AGAIN|EAI_NONAME|ENOTCONN|EPIPE|connection refused|connection reset|broken pipe/i.test(s)) {
@@ -94,6 +95,19 @@ function mediaMeaning(s) {
   if (/in use|NotReadableError|Could not start|Starting .* failed/i.test(s)) return ['the microphone or camera is in use by another app', 'Close that app and try again.']
   return ['the microphone or camera isn\'t allowed', 'Allow it for Bridge AI (on a Mac: System Settings › Privacy & Security) and try again.']
 }
+// What each of those says, as said (its first part): the fixed words Report this may carry with a
+// failure's codes, and the only ones the crash server keeps (shared/problemreport.js). Every one
+// above is here (test/suites/field-failures.mjs reads them from this file).
+export const MEANINGS = new Set([
+  'it took too long to answer', 'Bridge AI isn\'t answering on this computer', 'your computer isn\'t answering', 'it couldn\'t connect',
+  'the disk is full', 'this computer ran out of memory', 'another app is using the port Bridge AI needs', 'too many files are open at once',
+  'Bridge AI isn\'t allowed to open a file or folder it needs', 'a file or folder it needs isn\'t there', 'something with that name is already there',
+  'a file it needs is in use by another app', 'a sign-in or key it needs wasn\'t accepted', 'it\'s at a usage limit for now',
+  'the service is too busy right now', 'what it asked for isn\'t there any more', 'that\'s too big to send', 'Bridge AI had a problem doing that',
+  'the service it asked had a problem', 'the request was turned down', 'a program it needs is built for another kind of computer',
+  'a part of Bridge AI couldn\'t run on this computer', 'a program it started stopped unexpectedly', 'Bridge AI hit a problem of its own',
+  'no microphone or camera was found', 'the microphone or camera is in use by another app', 'the microphone or camera isn\'t allowed',
+])
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 
 // An error, said for people: e (an Error, an answer's error, or text) as it is when it's words;

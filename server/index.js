@@ -478,6 +478,7 @@ const AREAS = [
   [/^\/api\/updates\b/, 'update'],
   [/^\/api\/(relay|phone)\b/, 'relay'],
   [/^\/api\/(screen-pilot|screen-use)\b/, 'computerUse'],
+  [/^\/api\/calendar\b/, 'calendar'],
   [/^\/api\/fix\b/, 'permission'],
   [/^\/api\/setup\b/, 'start'], // (setup/install is an agent's, above: the first that fits)
 ]

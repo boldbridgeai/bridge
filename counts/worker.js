@@ -22,6 +22,7 @@
 // with nothing about who sent it. CRASHES_OFF stops it as COUNTS_OFF stops the counts.
 import SCHEMA from '../shared/telemetry-schema.json' with { type: 'json' }
 import { scrub } from '../shared/crashreport.js'
+import { checkDetails } from '../shared/problemreport.js'
 
 const NAMES = new Set(Object.keys(SCHEMA.counters))
 const BUCKETS = new Set(SCHEMA.buckets.filter((b) => b !== '0'))
@@ -317,14 +318,15 @@ export function checkCrash(r) {
   const one = (k, allowed) => (allowed.includes(r[k]) ? r[k] : r[k] == null ? 'unknown' : 'other')
   // Stripped again, with the same code the computer used (without its names, which only it knows).
   const clean = (s, n) => scrub(String(s || '')).slice(0, n)
-  return {
-    kind: r.kind,
-    app: versionOf(r.app),
-    os: one('os', ONE_OF.os), arch: one('arch', ONE_OF.arch), install: one('install', ONE_OF.install),
-    channel: channelOf(r),
-    ...(r.kind === 'problem' ? { cause: r.cause } : {}),
-    title: clean(r.title, 200), what: clean(r.what, 2000), details: clean(r.details, 12000),
+  const checked = { kind: r.kind, app: versionOf(r.app), os: one('os', ONE_OF.os), arch: one('arch', ONE_OF.arch), install: one('install', ONE_OF.install), channel: channelOf(r) }
+  // A problem is the list's, not the sender's: its title the cause's words, as the list says them, and
+  // its details only the lines and codes Report this writes (shared/problemreport.js), whatever app
+  // or fork sent it; nothing it wrote itself.
+  if (r.kind === 'problem') {
+    const words = String(SCHEMA.counters[r.cause]).slice(0, 200)
+    return { ...checked, cause: r.cause, title: words, what: '', details: checkDetails(r.details, words, { cause: r.cause, app: checked.app, install: checked.install, channel: checked.channel.channel, tester: checked.channel.tester, arch: checked.arch }).slice(0, 4000) }
   }
+  return { ...checked, title: clean(r.title, 200), what: clean(r.what, 2000), details: clean(r.details, 12000) }
 }
 async function takeCrash(req, env) {
   const stop = await offCrashes(env)

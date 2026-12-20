@@ -8,13 +8,14 @@
 //   admin view to show; one off the list counts as its area's other; the counters older versions
 //   sent (fail.speech, fail.relay, fail.update) are still on it.
 // - Every failed answer the server gives (server/failures.js plainAnswers): a raw one said in words,
-//   its text in the log once; a 5xx in an area people stay or go by counted as that area's other,
+//   its codes in the log once; a 409 (not now) not a failure; a 5xx in an area people stay or go by counted as that area's other,
 //   with its cause in the answer. And the desktop app's failures before the server was up, counted
 //   once as it starts.
 // - Report this (server/crashes.js problemReport): exactly the fields the public list names, the
-//   cause in words, the version, system and chip, and the log's last lines for it with the home
-//   folder as ~ and nothing of the person's (folders, names, emails, keys, anything in quotes, a
-//   file's name) left; shown before it goes, sent only on Send, and with usage stats off too.
+//   cause in words, the version, system and chip, and for each time in the last ten minutes only its
+//   codes (route, status, errno, exit code, the kind of failure in Bridge AI's own words, places in
+//   Bridge AI's own code), none of its words; shown before it goes, sent only on Send, and with usage
+//   stats off too. The server's log has those codes, never the words (a crash report sends its end).
 // - In the app, Chromium and WebKit, a computer's width and a phone's: a failed request (a raw error
 //   from an older server or a proxy, a page of HTML, no answer at all) shows words; Report this shows
 //   the report, Cancel sends nothing, Send sends it to the crash server (stood in for).
@@ -119,22 +120,32 @@ await part('every failed answer', async () => {
   ok(counts.causeOf('fail.speech.listGone') === 'fail.speech.listGone' && counts.causeOf('fail.speech.notAThing') === 'fail.speech.other' && counts.causeOf('fail.nowhere.x') === null && counts.causeOf('crashes.server') === null, 'a cause off the list counts as its area\'s other; anything else, nothing')
   const logged = []
   const log = console.log
-  console.log = (...a) => { const l = a.join(' '); if (/^(Failed|Said in plain words) \(/.test(l)) logged.push(l); else log(...a) }
+  const LOGGED = /^(?:Failed \(|Said in plain words:)/
+  console.log = (...a) => { const l = a.join(' '); if (LOGGED.test(l)) logged.push(l); else log(...a) }
   try {
     const e = failures.fail(Object.assign(new Error('The speech engine couldn\'t start.'), { detail: `ENOENT: open '${os.homedir()}/x/app-root.list'` }), 'fail.speech.listGone')
     failures.fail(e, 'fail.speech.other')
     failures.failed('fail.speech.listGone', [new Error('The speech engine couldn\'t start.'), `ENOENT: open '${os.homedir()}/x/app-root.list'`])
     ok(e.failure === 'fail.speech.listGone' && logged.filter((l) => /^Failed \(fail\.speech\.listGone\)/.test(l)).length === 1, 'a failure is counted by its cause and written to the log once (the same again soon after: not again)', logged)
-    ok(logged.some((l) => l.includes("open '~/x/app-root.list'")) && !logged.some((l) => l.includes(os.homedir())), 'with what was behind it, the home folder as ~', logged)
+    ok(logged.some((l) => /^Failed \(fail\.speech\.listGone\): ENOENT, errno: a file or folder it needs isn't there$/.test(l)) && !logged.some((l) => /app-root|couldn't start|~|open '/.test(l) || l.includes(os.homedir())), 'as its codes (ENOENT) and what kind of failure it was, in Bridge AI\'s own words: never what it said, or a path', logged)
     const r = failures.recent('fail.speech.listGone')
-    ok(r.length === 1 && r[0].times === 2 && r[0].lines[0] === 'The speech engine couldn\'t start.', 'kept for Report this, once, with how many times', r)
+    ok(r.length === 1 && r[0].times === 2 && r[0].codes.codes.join() === 'ENOENT' && !('lines' in r[0]) && !JSON.stringify(r).includes('app-root'), 'kept for Report this, once, with how many times: its codes only', r)
     ok(failures.tag(new Error('x'), 'fail.model.key').failure === 'fail.model.key' && failures.recent('fail.model.key').length === 0, 'a cause tagged where it\'s known is counted only where it\'s said to people')
+    ok(!failures.fail(Object.assign(new Error('"Weekly sync" is still recording. Stop it first.'), { status: 409 }), 'fail.meeting.other').failure && failures.recent('fail.meeting.other').length === 0, 'not now (409: a meeting still recording) is the person\'s own timing: not counted or kept')
     // The desktop app's failures before the server was up (desktop/crashes.js), counted once as it starts.
     const d = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'crashes.js'))
     ok(d.failed(process.env.BRIDGE_HOME, 'fail.start.port', 'The server didn\'t start on port 7420') && !d.failed(process.env.BRIDGE_HOME, 'fail.start.port', 'again') && !d.failed(process.env.BRIDGE_HOME, 'fail.speech.memory', 'not the app\'s'), 'the desktop app writes down what kept it from starting, once a run for each, and only start-up causes')
     const counted = await failures.fromDesktop()
-    ok(counted.join() === 'fail.start.port' && !fs.existsSync(path.join(process.env.BRIDGE_HOME, 'cache', 'failures.json')) && failures.recent('fail.start.port')[0]?.lines[0] === 'The server didn\'t start on port 7420', 'the server counts them as it starts, keeps the line for Report this, and they\'re gone', counted)
+    ok(counted.join() === 'fail.start.port' && !fs.existsSync(path.join(process.env.BRIDGE_HOME, 'cache', 'failures.json')) && failures.recent('fail.start.port').length === 1, 'the server counts them as it starts, keeps them for Report this, and they\'re gone', counted)
   } finally { console.log = log }
+  // What a raw failure means, in Bridge AI's own fixed words: each one shared/failures.js can say is
+  // one a report may carry (MEANINGS; the crash server keeps no other).
+  const { MEANINGS } = await import('../../shared/failures.js')
+  const fixed = [...fs.readFileSync(path.join(ROOT, 'shared', 'failures.js'), 'utf8').matchAll(/(?:return|\?|:) \['((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'"))
+  ok(fixed.length >= 25 && fixed.every((x) => MEANINGS.has(x)) && MEANINGS.size === new Set(fixed).size, 'every fixed meaning it says is on the list a report may carry, and nothing else is', fixed.filter((x) => !MEANINGS.has(x)))
+  // What's a code: only what's known to say nothing of anyone.
+  const x = failures.codes([Object.assign(new Error(`Couldn't open "Priya's notes": EPERM`), { status: 403, code: 'EPERM', signal: 'SIGKILL', name: 'Priya Error' }), 'exited with code 134; Node.js v24.22.3; OSStatus -10851; HTTP 502; EMILY ERR_SOCKET_TIMEOUT'])
+  ok(x.status === 403 && x.codes.join() === 'EPERM,SIGKILL,ERR_SOCKET_TIMEOUT,OSStatus -10851' && x.exit === 134 && x.runtime === 'Node.js v24.22.3' && !!x.kind && !JSON.stringify(x).includes('Priya'), 'codes: its own status, errno and ERR_ codes, a signal, OSStatus, an exit code, Node\'s version; no word that only looks like one', x)
   // plainAnswers on an app of its own: what each failed answer becomes.
   const express = (await import('express')).default
   const app = express()
@@ -142,53 +153,187 @@ await part('every failed answer', async () => {
   app.get('/api/voice/raw', (req, res) => res.status(502).json({ error: 'The speech engine couldn\'t start: TypeError: x is not a function', code: 'engine' }))
   app.get('/api/voice/caused', (req, res) => res.status(502).json({ error: 'Groq turned the key down. Check it in Settings.', cause: 'fail.speech.serviceKey' }))
   app.get('/api/voice/asked', (req, res) => res.status(404).json({ error: 'No such dictation' }))
+  app.get('/api/voice/:id/busy', (req, res) => res.status(409).json({ error: '"Priya\'s 1:1" is still recording. Stop it first.' }))
   app.get('/api/files/raw', (req, res) => res.status(500).json({ error: `EACCES: permission denied, open '${os.homedir()}/a.txt'` }))
   app.get('/api/files/fine', (req, res) => res.json({ ok: true, error: null }))
   const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
   const at = (p) => fetch(`http://127.0.0.1:${srv.address().port}${p}`).then(async (r) => ({ status: r.status, body: await r.json() }))
   logged.length = 0
-  console.log = (...a) => { const l = a.join(' '); if (/^(Failed|Said in plain words) \(/.test(l)) logged.push(l); else log(...a) }
+  console.log = (...a) => { const l = a.join(' '); if (LOGGED.test(l)) logged.push(l); else log(...a) }
   try {
     const a = await at('/api/voice/raw')
     ok(a.status === 502 && !rawIn(a.body.error) && /^The speech engine couldn't start: /.test(a.body.error) && a.body.code === 'engine' && a.body.cause === 'fail.speech.other', 'a raw failed answer: in words, its code kept, and in an area people stay or go by, its area\'s other as its cause', a.body)
-    ok(logged.some((l) => /^Failed \(fail\.speech\.other\): GET \/api\/voice\/raw: .*TypeError: x is not a function/.test(l)), 'with what it said in the log', logged)
+    ok(logged.some((l) => /^Failed \(fail\.speech\.other\): GET \/api\/voice\/raw, status 502, TypeError, code: /.test(l)) && !logged.some((l) => /is not a function|couldn't start/.test(l)), 'with its codes in the log: where (the route), the status, the error\'s kind; not what it said', logged)
     const b = await at('/api/voice/caused')
     ok(b.body.cause === 'fail.speech.serviceKey' && b.body.error === 'Groq turned the key down. Check it in Settings.', 'one with a cause keeps it, and its words', b.body)
     const c = await at('/api/voice/asked')
     ok(c.status === 404 && c.body.error === 'No such dictation' && !c.body.cause, 'a request turned down (4xx) isn\'t a failure counted', c.body)
+    const busy = await at('/api/voice/m-1/busy')
+    ok(busy.status === 409 && !busy.body.cause && /is still recording/.test(busy.body.error) && !logged.some((l) => /busy|Priya/.test(l)), 'not now (409) isn\'t a failure: not counted, nothing in the log', { busy: busy.body, logged })
     const d1 = await at('/api/files/raw')
     await at('/api/files/raw')
-    ok(!rawIn(d1.body.error) && !d1.body.cause && logged.filter((l) => /^Said in plain words \(GET \/api\/files\/raw\): EACCES: permission denied, open '~\/a\.txt'/.test(l)).length === 1, 'elsewhere: in words, its text in the log once, the home folder as ~', { body: d1.body, logged })
+    ok(!rawIn(d1.body.error) && !d1.body.cause && logged.filter((l) => /^Said in plain words: GET \/api\/files\/raw, status 500, EACCES, errno: /.test(l)).length === 1 && !logged.some((l) => /a\.txt|~/.test(l)), 'elsewhere: in words, its codes in the log once, never the file', { body: d1.body, logged })
     ok((await at('/api/files/fine')).body.ok === true, 'an answer that worked is as it was')
   } finally { console.log = log; srv.close() }
 })
 
 // ---------- Report this: what's sent, built in one place ----------
 await part('Report this', async () => {
-  const { problemReport, redact } = await import('../../server/crashes.js')
-  const app = '/Applications/Bridge AI.app/Contents/Resources/app-root'
-  const names = [['Priya Raman', '<name>'], ['acme-billing', '<project>'], ['Priyas-MacBook-Pro', '<computer>']]
+  const { problemReport } = await import('../../server/crashes.js')
+  const failures = await import('../../server/failures.js')
   const about = { version: '3.29.0', channel: 'stable', arch: 'arm64', install: 'desktop', system: 'macOS 26.2', chip: 'Apple M3' }
-  const entries = [{ lines: [
-    `The speech engine couldn't start: ENOENT: no such file or directory, open '${HOME}/Library/Caches/acme-billing/app-root.list'`,
-    `  at load (${app}/server/lockdown.js:41:9)`,
-    'Library not loaded: @rpath/libonnxruntime.1.17.1.dylib',
-    `Priya Raman said "remind me to call the bank" while dictating into ${HOME}/Desktop/Q3 plan.docx (${email}, ${key})`,
-    'Couldn\'t open budget-2027.xlsx on Priyas-MacBook-Pro at 10.0.4.12',
-  ] }]
-  const r = problemReport('fail.speech.listGone', { about, entries, scrubbing: { home: HOME, app, names } })
+  // A failure with everything an error can carry: its words (a name, what was said, a file, an email,
+  // a key, an address), a code, a status, a stack in Bridge AI's code and in someone else's.
+  const e = Object.assign(new Error(`The speech engine couldn't start: ENOENT: no such file or directory, open '${HOME}/Library/Caches/acme-billing/app-root.list'`), {
+    code: 'ENOENT',
+    detail: `Library not loaded: @rpath/libonnxruntime.1.17.1.dylib\nPriya Raman said "remind me to call the bank" while dictating into ${HOME}/Desktop/Q3 plan.docx (${email}, ${key})\nCouldn't open budget-2027.xlsx on Priyas-MacBook-Pro at 10.0.4.12`,
+    stack: `Error: x\n    at load (${path.join(ROOT, 'server', 'lockdown.js')}:41:9)\n    at async start (file://${path.join(ROOT, 'server', 'asr.js').split(path.sep).map(encodeURIComponent).join('/')}:220:3)\n    at ${HOME}/code/acme-billing/index.js:3:1`,
+  })
+  const entries = [{ at: new Date().toISOString(), times: 2, codes: failures.codes(e, { where: 'POST /api/voice/transcribe', status: 502 }) }]
+  const r = problemReport('fail.speech.listGone', { about, entries })
   ok(Object.keys(r).join() === 'schema,kind,cause,app,channel,tester,os,arch,install,title,details' && Object.keys(r).every((k) => SCHEMA.crashReports.report[k]), 'Report this sends exactly the fields the public list names', Object.keys(r))
   ok(r.kind === 'problem' && r.cause === 'fail.speech.listGone' && r.title === SCHEMA.counters['fail.speech.listGone'] && r.app === '3.29.0' && r.channel === 'stable' && r.tester === null && r.arch === 'arm64', 'the cause, in the list\'s words, the version and channel', r)
   const lines = r.details.split('\n')
-  ok(lines[0] === 'Cause: fail.speech.listGone' && lines.includes('Bridge AI: 3.29.0 (desktop, Stable)') && lines.includes('System: macOS 26.2, Apple M3 (arm64)') && lines.includes('Last lines of the log for it:'), 'its details: the cause, the version, the system and chip, the log\'s last lines', lines)
-  ok(lines.includes(`    at load (<app>/server/lockdown.js:41:9)`) && lines.includes('  Library not loaded: @rpath/libonnxruntime.1.17.1.dylib'), 'Bridge AI\'s own files stay, to say where it broke', lines)
-  ok(![HOME, 'priya', 'Priya', 'acme-billing', 'Desktop/', 'plan.docx', 'budget-2027', 'remind me', 'bank', email, key, '10.0.4.12', 'Priyas-MacBook'].some((x) => r.details.toLowerCase().includes(x.toLowerCase())), 'nothing of the person\'s: no home folder or other folder, name, project, computer, email, key, address, what was said, or a file\'s name', r.details)
-  ok(/<name> said "…" while dictating into ~\/<path>/.test(r.details) && /Couldn't open <file> on <computer> at <ip address>/.test(r.details), 'each said as what it was (<name>, "…", ~/<path>, <file>)', r.details)
-  ok(redact('open \'<app>/server/x.js\' and "~/.bridge-ai/logs/server.log"') === 'open \'<app>/server/x.js\' and "~/.bridge-ai/logs/server.log"' && redact('it\'s Node.js v24.22.3 on api.anthropic.com') === 'it\'s Node.js v24.22.3 on api.anthropic.com', 'Bridge AI\'s own folders in quotes, its versions and a public service\'s name stay; an apostrophe isn\'t a quote')
-  ok(problemReport('fail.speech.notAThing', { about, entries: [] }).cause === 'fail.speech.other' && /^Nothing in the log/m.test(problemReport('fail.meeting.save', { about }).details), 'a cause off the list goes as its area\'s other; with no log lines, it says so')
+  ok(lines[0] === 'Cause: fail.speech.listGone' && lines.includes('Bridge AI: 3.29.0 (desktop, Stable)') && lines.includes('System: macOS 26.2, Apple M3 (arm64)') && lines.includes('Each time in the last ten minutes, as codes:'), 'its details: the cause, the version, the system and chip, and each time it happened', lines)
+  ok(lines.includes('  POST /api/voice/transcribe, status 502, ENOENT, errno: a file or folder it needs isn\'t there (2 times)') && lines.includes('    at <app>/server/lockdown.js:41:9 (load)') && lines.includes('    at <app>/server/asr.js:220:3 (start)'), 'its codes: where, the status, errno, the kind in Bridge AI\'s own words, how many times, and where in Bridge AI\'s own code', lines)
+  ok(lines.length === 9 && ![HOME, 'priya', 'acme-billing', 'Desktop/', 'plan.docx', 'budget-2027', 'remind me', 'bank', email, key, '10.0.4.12', 'MacBook', 'libonnxruntime', 'Library not loaded', 'app-root.list', 'index.js'].some((x) => r.details.toLowerCase().includes(x.toLowerCase())), 'and nothing else: none of its words (no folder, name, project, computer, email, key, address, what was said, a file\'s name), no one else\'s code', r.details)
+  // What a caller hands it is kept only as what it's known to be.
+  const forged = problemReport('fail.speech.listGone', { about, entries: [
+    { times: 1, codes: { where: 'GET /api/x "Priya"', status: 'Priya', codes: ['Priya Raman', 'ENOENT', 'EMILY'], exit: 'Priya', runtime: 'Priya v1', frames: [`${HOME}/x.js:1:1`, '<app>/server/x.js:1:2 (f)', '<app>/../Priya.js:1:1'], kind: 'errno', said: 'Priya said "hi"' } },
+    { lines: ['Priya Raman said hi'] },
+  ] })
+  ok(!/priya|EMILY/i.test(forged.details) && forged.details.includes('  ENOENT, errno') && forged.details.includes('    at <app>/server/x.js:1:2 (f)') && forged.details.includes('  no codes'), 'anything else handed to it is left out, whatever it is', forged.details)
+  ok(problemReport('fail.speech.notAThing', { about, entries: [] }).cause === 'fail.speech.other' && /^Nothing else was kept for it/m.test(problemReport('fail.meeting.save', { about }).details), 'a cause off the list goes as its area\'s other; with nothing kept, it says so')
   let refused = null
-  try { problemReport('rm -rf ~', { about }) } catch (e) { refused = e }
+  try { problemReport('rm -rf ~', { about }) } catch (err) { refused = err }
   ok(refused?.status === 400, 'anything that isn\'t a cause is refused')
+})
+
+// ---------- The security review's proofs (sec581), each a check ----------
+// H1: what failures write to the server's log, and so what a crash report sent by itself carries.
+// M1: what Report this sends, kept to an allow-list (codes, and frames in Bridge AI's own files).
+// L3, L4: only this failure's lines, and a limit on reports waiting to be sent.
+await part('the security review', async () => {
+  const failures = await import('../../server/failures.js')
+  const crashes = await import('../../server/crashes.js')
+  const express = (await import('express')).default
+  const HOME_ = os.homedir()
+  const APP = ROOT
+  const got = []
+  const intake = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c }); req.on('end', () => { got.push(b); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') }) })
+  await new Promise((r) => intake.listen(0, '127.0.0.1', r))
+  process.env.BRIDGE_CRASHES_URL = `http://127.0.0.1:${intake.address().port}/v1/report`
+  crashes.configure({ crashReports: { send: true } }, { about: async () => ({ version: '3.29.0', channel: 'stable', settings: {}, names: [['Priya Raman', '<name>'], ['praman', '<user>']] }) })
+  const DATA = process.env.BRIDGE_HOME
+  fs.mkdirSync(path.join(DATA, 'logs'), { recursive: true })
+  const LOG = path.join(DATA, 'logs', 'server.log')
+  fs.writeFileSync(LOG, '')
+  // Personal words that must never leave: names, a meeting's title, a file's name, what an agent said.
+  const PERSONAL = /\b(?:Priya|praman|Dana|Marcus|Chen|Divorce|settlement|custody|Lisbon|layoffs?|Termination|Webb|AirPods|Raman|Whitfield|Chase|wire|spreadsheet|Acme|Q3|still recording)\b|hf_|0123456789abcdef|MTk4N|AAHdq|0f1e2d3c|raman-family|priya-mbp|anthropic\.com|2a02:8070|fe80::|hooks\.acme/i
+  // (Keys, tokens and addresses put together here, so this file holds none itself.)
+  const j = (...a) => a.join('')
+  const log = console.log
+  try {
+    // H1 (autocrash-poc): two ordinary failures, the server's log as the desktop app keeps it.
+    console.log = (...a) => fs.appendFileSync(LOG, `${a.join(' ')}\n`)
+    const app = express()
+    failures.plainAnswers(app, { areaOf: (p) => (/^\/api\/meetings\b/.test(p) ? 'meeting' : null) })
+    app.get('/api/agents/p1/file', (req, res) => res.status(403).json({ error: `EACCES: permission denied, open '${HOME_}/Documents/Legal/Divorce - settlement offer v3.docx'` }))
+    app.post('/api/meetings/:id/merge', (req, res) => res.status(502).json({ error: '"Priya\'s 1:1 with Dana about Marcus\'s exit package" is still recording. Stop it first.' }))
+    const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
+    const base = `http://127.0.0.1:${srv.address().port}`
+    await fetch(`${base}/api/agents/p1/file`).then((r) => r.json())
+    const merged = await fetch(`${base}/api/meetings/m1/merge`, { method: 'POST' }).then((r) => r.json())
+    srv.close()
+    console.log = log
+    const written = fs.readFileSync(LOG, 'utf8')
+    ok(!PERSONAL.test(written) && /Failed \(fail\.meeting\.other\): POST \/api\/meetings\/:id\/merge, status 502/.test(written) && /Said in plain words: GET \/api\/agents\/p1\/file, status 403, EACCES/.test(written), 'sec581 H1: what a failure writes to the server\'s log is its codes and where (cause, route, status, errno), never its words: no title, name or file', written)
+    fs.mkdirSync(path.join(DATA, 'cache'), { recursive: true })
+    fs.writeFileSync(path.join(DATA, 'cache', 'crash.json'), JSON.stringify({ kind: 'server', at: new Date().toISOString(), version: '3.29.0', message: 'boom', stack: 'Error: boom\n    at x (file:///app/server/index.js:1:1)' }))
+    await crashes.auto({ kind: 'last' })
+    const auto = JSON.parse(got.at(-1) || '{}')
+    ok(!!auto.details && !PERSONAL.test(auto.details), 'sec581 H1: and a crash report sent by itself, with the log\'s last lines, carries none of it', auto.details)
+    fs.rmSync(path.join(DATA, 'cache', 'crash.json'), { force: true })
+
+    // M1 (e2e-poc): Report this on that meeting's failure sends nothing of its words.
+    console.log = () => {}
+    const p = await crashes.previewProblem(merged.cause || 'fail.meeting.other')
+    const before = got.length
+    await crashes.sendProblem(p.id)
+    console.log = log
+    const sent = got[before] || ''
+    ok(!!sent && !PERSONAL.test(sent) && /POST \/api\/meetings\/:id\/merge, status 502/.test(JSON.parse(sent).details), 'sec581 M1: Report this on a meeting\'s failure sends its codes, never the meeting\'s title', sent)
+
+    // M1 (redact-poc): 26 lines that held something someone said, typed, opened or is called.
+    const longQuote = 'Dana said we will cut forty people from the Lisbon office before the board call and nobody outside the leadership group can know until the twelfth of January when HR sends the letters, so keep it out of the shared notes and the Slack channel'
+    const hostile = [
+      `Couldn't summarise "Priya's call with Dr Chen about the divorce settlement": HTTP 500`,
+      `The model's answer wasn't JSON: "I don't think we should tell Dana about the Lisbon layoffs yet"`,
+      `Couldn't parse the model's answer: "${longQuote} and the rest of it"`,
+      'Transcript part failed near "we agreed to fire\nMarcus on Friday before the audit"',
+      'Couldn\'t write the notes for Q3 layoffs planning with Dana Whitfield: the service it asked had a problem',
+      `${HOME_}/Desktop/Interview with Dr Chen about custody.m4a: Invalid data found when processing input`,
+      'Couldn\'t read Termination letter Marcus Webb.markdown',
+      'connect EHOSTUNREACH 2a02:8070:a1b2:c3d4:1c2b:3a4d:5e6f:7a8b port 11434',
+      'listen EADDRNOTAVAIL fe80::1c2b:3a4d:5e6f:7a8b%en0',
+      'Couldn\'t open the input device Priya’s AirPods Pro (OSStatus -10851)',
+      j('Claude Code signed in as priya.raman', '@', 'anthropic.com, but its plan has run out'),
+      j('Hugging Face turned the key down: hf', '_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567'),
+      j('AssemblyAI (401): authorization ', '0123456789abcdef'.repeat(2), ' was not accepted'),
+      j('Discord said 401 for MTk4NjIyNDgzNDcxOTI1MjQ4', '.Cl2FMQ.', 'ZnCjm1XVW7vRze4b7Cq4se7kKWs'),
+      j('Telegram: 401 Unauthorized for 123456789:', 'AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw'),
+      'Could not resolve host: nas.raman-family.home',
+      'ssh: connect to host priya-mbp port 22: Connection refused',
+      'The relay dropped on Wi-Fi Raman Family 5G; trying again',
+      'GET https://hooks.acme-corp.com/notify?meeting=Q3%20layoffs&user=dana 502',
+      j('EPERM: operation not permitted, open C:', '\\Users\\Priya Raman\\OneDrive - Acme Corp\\Board\\Layoffs plan final.docx'),
+      'Couldn\'t transcribe “Dana’s 1:1 with Marcus about his performance plan”',
+      `Couldn't parse the model's answer: "${longQuote}, and Marcus Webb is the first name on the list for the twelfth"`,
+      j('Claude Code signed in as priya', '@', 'anthropic.com; its plan has run out'),
+      j('POST /api/relay/deploy: A request to the Cloudflare API (/accounts/', '0f1e2d3c4b5a6978', '8796a5b4c3d2e1f0', '/workers/scripts/bridge-relay) failed. Authentication error [code: 10000]'),
+      (() => { try { JSON.parse("I don't have enough of Dana's transcript to write notes") } catch (e) { return `The model's answer wasn't JSON: ${e.message}` } })(),
+      'claude-sonnet-4-5 is at its usage limit: Usage limit for the Lisbon restructuring summary hit, retry after 5pm',
+    ]
+    const about = { version: '3.29.0', channel: 'stable', arch: 'arm64', install: 'desktop', system: 'macOS 26.2', chip: 'Apple M3' }
+    console.log = () => {}
+    const leaked = []
+    const all = []
+    for (const line of hostile) {
+      const cause = 'fail.meeting.summary'
+      const e = Object.assign(new Error(line), { stack: `Error: ${line}\n    at summarize (${path.join(APP, 'server', 'meetings.js')}:3547:12)\n    at ${HOME_}/code/acme-billing/x.js:1:1` })
+      failures.failed(cause, e)
+      const r = crashes.problemReport(cause, { about, entries: failures.recent(cause) })
+      all.push(r.details)
+      if (PERSONAL.test(r.details) || PERSONAL.test(r.title)) leaked.push(r.details.split('\n').slice(6).join(' | '))
+    }
+    console.log = log
+    ok(hostile.length === 26 && !leaked.length, 'sec581 M1: none of 26 lines holding what someone said, typed, opened or is called goes in Report this (an allow-list: codes and Bridge AI\'s own frames only)', leaked)
+    const sent26 = all.join('\n')
+    ok(/at <app>\/server\/meetings\.js:3547:12 \(summarize\)/.test(sent26) && /\bEPERM\b/.test(sent26) && /\bEHOSTUNREACH\b/.test(sent26) && /status 401\b/.test(sent26) && !/acme-billing/.test(sent26), 'and what it keeps is what fixing it needs: errno codes, statuses, and where in Bridge AI\'s own code (no other code\'s place)', all.at(-1))
+
+    // M1 (cu-poc): Computer Use's agent's last words never go.
+    const { whyNot } = await import('../../server/cuagent.js')
+    const words = 'I opened your Chase statement for November in Preview but could not find a wire to Dana Whitfield for the divorce settlement, so I stopped before editing the spreadsheet.'
+    const w = whyNot('claude', words)
+    console.log = () => {}
+    const c = failures.failed(w.cause, String(w.message))
+    console.log = log
+    const cu = crashes.problemReport(c, { about, entries: failures.recent(c) })
+    ok(c === 'fail.computerUse.agent' && !PERSONAL.test(cu.details), 'sec581 M1: an agent\'s last words in Computer Use (shown on this computer, as its reason) are never sent', cu.details)
+
+    // L3: only lines from the last few minutes.
+    const old = failures.recent('fail.meeting.summary', 3, Date.now() + 11 * 60e3)
+    ok(old.length === 0 && failures.recent('fail.meeting.summary').length > 0, 'sec581 L3: Report this sends only lines from the last ten minutes, not an earlier failure\'s', old)
+
+    // L4: reports waiting to be sent are kept to 20, the oldest let go.
+    console.log = () => {}
+    const ids = []
+    for (let i = 0; i < 25; i++) ids.push((await crashes.previewProblem('fail.meeting.summary')).id)
+    const oldest = await crashes.sendProblem(ids[0]).then(() => 'sent', (e) => e.status)
+    const newest = await crashes.sendProblem(ids[24]).then(() => 'sent', (e) => e.status)
+    console.log = log
+    ok(oldest === 404 && newest === 'sent', 'sec581 L4: at most 20 reports wait to be sent; the oldest goes first', { oldest, newest })
+  } finally { console.log = log; intake.close(); delete process.env.BRIDGE_CRASHES_URL }
 })
 
 // ---------- The server, and the app ----------
@@ -239,7 +384,7 @@ try {
   ok(inst && !rawIn(said.error) && said.cause === 'fail.agent.install', 'a failure in a real route: in words, with its cause', said)
   ok(await until(() => (kit.log().match(/Failed \(fail\.agent\.install\)/g) || []).length === 1, 5000), 'and in the server\'s log once', kit.log().slice(-600))
   const pv = await kit.api('/problems/preview', { cause: 'fail.agent.install' }).catch((e) => ({ error: e.message }))
-  ok(pv.available && pv.to === `127.0.0.1:${port}` && pv.report?.kind === 'problem' && pv.report.cause === 'fail.agent.install' && /can't install/.test(pv.report?.details) && !pv.report?.details.includes(kit.home), 'its report, to show first: the cause and its log line, nothing of the home folder', pv)
+  ok(pv.available && pv.to === `127.0.0.1:${port}` && pv.report?.kind === 'problem' && pv.report.cause === 'fail.agent.install' && /^  POST \/api\/setup\/install\/:kind\b/m.test(pv.report?.details) && !/can't install|not-an-agent/.test(pv.report?.details) && !pv.report?.details.includes(kit.home), 'its report, to show first: the cause and its codes (where it was asked: the route, not the address), none of its words', pv)
   ok(got.length === 0, 'nothing has gone yet')
   ok(await kit.api('/problems/send', { id: 'not-one' }).then(() => false, (e) => e.status === 404), 'Send needs the report that was shown')
 
@@ -308,6 +453,34 @@ try {
   kits.push(dnt)
   const d0 = await dnt.api('/problems/preview', { cause: 'fail.agent.start' }).catch((e) => ({ error: e.message }))
   ok(d0.available === false && d0.refused === 'DO_NOT_TRACK' && !d0.report, 'DO_NOT_TRACK: Report this isn\'t offered, and nothing is built to send', d0)
+
+  // A meeting's summary with no model on this computer at all (3.28.1: "Try again, or pick another
+  // model above", with nothing to pick and nothing to try it with): what to set up, an agent first
+  // for the plan you may already pay for, as New says, then write it from here. Counted as no model.
+  await dnt.api('/setup', { name: 'Tester' })
+  const M = await dnt.api('/meetings', { title: 'Quarterly plan', call: false })
+  fs.appendFileSync(path.join(dnt.data, 'meetings', M.id, 'transcript.jsonl'), `${JSON.stringify({ src: 'you', t0: 1, t1: 4, text: 'Let us settle the launch date.', engine: 'test' })}\n`)
+  await dnt.api(`/meetings/${M.id}/stop`, {})
+  await until(async () => !(await dnt.api(`/meetings/${M.id}`)).summarizing, 15000)
+  await dnt.api(`/meetings/${M.id}/summary`, {})
+  const nm = await until(async () => { const x = await dnt.api(`/meetings/${M.id}`); return !x.summarizing && x.summaryError && x }, 15000)
+  ok(nm?.summaryCode === 'no_model' && nm.summaryCause === 'fail.model.noModel', 'a summary with no model: kept as that, its cause no model (not the summary failing)', { code: nm?.summaryCode, cause: nm?.summaryCause, error: nm?.summaryError })
+  {
+    const { ctx, p, errors } = await page(b, dnt.url, { before: noServiceWorker })
+    await p.locator('.topbar .search-btn').first().waitFor({ timeout: 15000 }).catch(() => {})
+    await p.evaluate(() => { window.__opened = []; window.addEventListener('bridge-open-settings', (e) => window.__opened.push(e.detail?.section)) })
+    const box = p.locator('.mt-nomodel')
+    await until(async () => { if (!(await box.count())) await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), M.id); return box.isVisible() }, 15000)
+    const words = await box.innerText().catch(() => '')
+    await shot(p, `${tag}field-failures-no-model`)
+    ok(/^The summary wasn't written: there's no model on this computer to write it with yet\./.test(words) && /Install an agent to use the plan you already pay for \(Claude Code with Claude, Codex with ChatGPT\), or add an API key, then write it\./.test(words) && !/pick another model|Try again/.test(words) && !(await box.locator('.rt-open').count()), 'the page says there\'s no model here and what to set up (an agent first), not Try again or another model', words)
+    // (Each clicked where it is: the first opens Settings over the page.)
+    await box.locator('button', { hasText: 'Install an agent' }).click()
+    await box.locator('button', { hasText: 'add an API key' }).evaluate((el) => el.click())
+    ok((await p.evaluate(() => window.__opened)).join() === 'agents,providers', 'Install an agent opens Settings › Agents; add an API key, Model Providers', await p.evaluate(() => window.__opened))
+    ok(errors.filter((e) => !/due to access control checks|Failed to load resource/.test(e)).length === 0, 'no model: no page errors', errors)
+    await ctx.close()
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
 } finally {

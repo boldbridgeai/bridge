@@ -19,6 +19,7 @@ import { DATA, ROOT, cacheFile, ensureDir } from './paths.js'
 import { machine } from './machine.js'
 import { osVersion, chipOf } from './system.js'
 import { reportText, scrub } from '../shared/crashreport.js'
+import { details as problemDetails } from '../shared/problemreport.js'
 import * as counts from './counts.js'
 import * as failures from './failures.js'
 
@@ -191,32 +192,25 @@ async function post(report, { byItself = false } = {}) {
 // A failure people saw, reported by them: under its words in the window, Report this shows what
 // would go, all of it, and Send sends it to the crash server (only on that click, never by itself;
 // as Send to Bold Bridge on a crash, it needs nothing turned on, but not with DO_NOT_TRACK or
-// nowhere to send it). This builds it, all of it, and nothing else adds to it:
+// nowhere to send it). This builds it, all of it, from a list of what's known to say nothing of
+// anyone; everything else is left out, not cleaned (an error's words can hold a meeting's title, a
+// file's name, what an agent or a model said, and what could be personal can't be listed):
 //   cause: fail.<area>.<reason>, as the public list has it (one off the list: its area's other);
 //   app, channel, tester, os, arch, install: as a crash report's;
 //   title: what the cause is, in the list's words;
-//   details: the cause, the version, how it's installed and its channel, the system and chip, and the last lines
-//     the server wrote for this cause (failures.js recent), with what's personal taken out (scrub:
-//     the home folder as ~, any other folder of yours, names, keys, emails, hosts and addresses), and
-//     then what could be something said, typed or opened (redact: anything in quotes, and a file's
-//     name that isn't one of Bridge AI's own).
-// about: { version, channel, tester, system, chip, arch, install }; entries: recent(cause);
-// scrubbing: { home, app, names }.
-export function problemReport(cause, { about = {}, entries = [], scrubbing = {} } = {}) {
+//   details: the cause and its words, the version, how it's installed and its channel, the system
+//     and chip, and for each time it happened in the last ten minutes (failures.js recent) only its
+//     codes (shared/problemreport.js: the route, the HTTP status, errno and ERR_ codes, an exit code
+//     or signal, Node's or Electron's version, what kind of failure it was in Bridge AI's own fixed
+//     words, and up to three places in Bridge AI's own code, as paths from the app's folder).
+// about: { version, channel, tester, system, chip, arch, install }; entries: recent(cause).
+export function problemReport(cause, { about = {}, entries = [] } = {}) {
   const c = counts.causeOf(cause)
   if (!c) throw Object.assign(new Error('That isn\'t a failure Bridge AI knows'), { status: 400 })
   const what = String(counts.SCHEMA.counters[c] || c)
-  const clean = (l) => redact(scrub(l, { ...scrubbing, hosts: true })).slice(0, 240)
-  const lines = entries.slice(-3).flatMap((x) => x.lines.slice(0, 8).map(clean).filter((l) => l.trim()))
-  const details = [
-    `Cause: ${c}`,
-    `What it is: ${what}`,
-    `Bridge AI: ${about.version || 'unknown'} (${about.install || INSTALL()}, ${{ early: 'Early Access', nightly: 'Nightly' }[channelOf(about).channel] || 'Stable'}${channelOf(about).tester ? `, tester ${channelOf(about).tester}` : ''})`,
-    `System: ${[about.system, about.chip].filter(Boolean).join(', ') || 'unknown'} (${about.arch || process.arch})`,
-    '',
-    lines.length ? 'Last lines of the log for it:' : 'Nothing in the log for it on this computer.',
-    ...lines.map((l) => `  ${l}`),
-  ].join('\n')
+  const install = about.install || INSTALL()
+  const { channel, tester } = channelOf(about)
+  const text = problemDetails(c, what, { ...about, install, channel, tester, arch: about.arch || process.arch }, entries)
   return {
     schema: counts.SCHEMA.schema,
     kind: 'problem',
@@ -227,23 +221,14 @@ export function problemReport(cause, { about = {}, entries = [], scrubbing = {} 
     arch: about.arch || process.arch,
     install: about.install || INSTALL(),
     title: clip(what, 200),
-    details: clip(details, 4000),
+    details: clip(text, 4000),
   }
 }
-// What's left of a log line that could be something someone said, typed or opened: text in quotes
-// becomes "…" (not Bridge AI's own folders, <app> and ~/.bridge-ai), and a file's name that isn't
-// one of Bridge AI's own kinds (code, libraries, models, its lists and logs) becomes <file>.
-const OWN_FILE = /^(?:m?js|cjs|node|dylib|so|dll|onnx|wasm|bin|list|log|exe|app|plist|gguf)$/i
-const HOSTS = /(?:^|\.)(?:github\.com|githubusercontent\.com|anthropic\.com|openai\.com|googleapis\.com|google\.com|x\.ai|nodejs\.org|npmjs\.org|boldbridge\.ai|cloudflare\.com|tailscale\.com|huggingface\.co|apple\.com|microsoft\.com|assemblyai\.com|deepgram\.com|groq\.com|localhost)$/i
-export function redact(line) {
-  return String(line ?? '')
-    .replace(/(?<!\w)(["'`“‘])([^"'`”’\n]*)(["'`”’])(?!\w)/g, (m, a, inner, b) => (/^(?:<app>|~\/\.bridge-ai)(?:[\\/]|$)/.test(inner) || !inner ? m : `${a}…${b}`))
-    .replace(/(?<![\w<>/~.\\-])([\w-]+(?:\.[\w-]+)*)\.([A-Za-z][A-Za-z0-9]{0,7})\b(?![\w/\\-])/g, (m, base, ext) => (OWN_FILE.test(ext) || HOSTS.test(m) || /^v?\d/.test(base) ? m : '<file>'))
-}
 // Shown, then sent: what Report this shows is kept by its id for a while, and Send sends exactly
-// that. { available, to, id, report }.
-const previews = new Map() // id -> { report, at }
+// that. At most PREVIEWS wait, the oldest let go first. { available, to, id, report }.
+const previews = new Map() // id -> { report, at }, oldest first
 const PREVIEW_MS = 30 * 60e3
+const PREVIEWS = 20
 export async function previewProblem(cause) {
   if (!endpoint() || refused()) return { available: false, refused: refused() }
   const ctx = await context()
@@ -254,9 +239,10 @@ export async function previewProblem(cause) {
     chip: chipOf(os.cpus()[0]?.model, process.arch),
   }
   const c = counts.causeOf(cause)
-  const report = problemReport(cause, { about, entries: c ? failures.recent(c) : [], scrubbing: { home: os.homedir(), app: ROOT, names: ctx.names || [] } })
+  const report = problemReport(cause, { about, entries: c ? failures.recent(c) : [] })
   const now = Date.now()
   for (const [k, v] of previews) if (now - v.at > PREVIEW_MS) previews.delete(k)
+  while (previews.size >= PREVIEWS) previews.delete(previews.keys().next().value)
   const id = crypto.randomBytes(9).toString('base64url')
   previews.set(id, { report, at: now })
   return { available: true, to: hostOf(endpoint()), id, report }

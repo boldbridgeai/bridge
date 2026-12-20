@@ -316,6 +316,8 @@
     "fail.start.changed": "Times Bridge AI wouldn't start because its own files had changed",
     "fail.start.window": "Times the desktop app's window couldn't open",
     "fail.start.other": "Times Bridge AI couldn't start, for another reason",
+    "fail.calendar.read": "Times macOS Calendar couldn't be read (Bridge AI's calendar helper or icalBuddy failed, or sent back something it couldn't read)",
+    "fail.calendar.other": "Times the calendar failed for another reason",
     "limits.claude": "Times Claude Code stopped at its plan's usage limit",
     "limits.codex": "Times Codex stopped at its plan's usage limit",
     "limits.gemini": "Times Gemini CLI stopped at its plan's usage limit",
@@ -873,7 +875,7 @@
     ]
   },
   "crashReports": {
-    "about": "Unless you turn off Send crash reports by themselves (at most five a day, the same crash once, and never before the card that says so has been on screen), and when you click Send to Bold Bridge on a crash's report, Bridge AI sends that report: the same text Report on GitHub shows, with names, folders, emails and keys taken out on your computer, and taken out again on the server. And when you click Send under Report this, on an error Bridge AI showed you, it sends that report, as Report this showed it: what kind of failure it was (its cause, on this list), Bridge AI's version, the system and chip, and the last lines Bridge AI's log has for it, with names, folders, emails, keys and anything in quotes or naming a file taken out. Never by itself.",
+    "about": "Unless you turn off Send crash reports by themselves (at most five a day, the same crash once, and never before the card that says so has been on screen), and when you click Send to Bold Bridge on a crash's report, Bridge AI sends that report: the same text Report on GitHub shows, with names, folders, emails and keys taken out on your computer, and taken out again on the server. And when you click Send under Report this, on an error Bridge AI showed you, it sends that report, as Report this showed it, made only from what's known to say nothing about you: what kind of failure it was (its cause, on this list), Bridge AI's version and channel, the system and chip, and for each time in the last ten minutes its codes (the route as the code names it, the HTTP status, errno and ERR_ codes, an exit code or signal, Node's or Electron's version, the kind of failure in Bridge AI's own fixed words, and up to three places in Bridge AI's own code). Never the error's own words, what a program wrote, a file's name or anything said. Never by itself.",
     "endpoint": "https://crashes.boldbridge.ai/v1/report",
     "report": {
       "schema": "this file's schema number",
@@ -885,9 +887,9 @@
       "os": "mac, windows or linux",
       "arch": "arm64 or x64",
       "install": "desktop, source or docker",
-      "title": "the report's title, as Report on GitHub shows it; for a problem, its cause in words, as this list says it",
+      "title": "the report's title, as Report on GitHub shows it; for a problem, its cause in words, as this list says it (set by the server, whatever was sent)",
       "what": "what happened, and what you wrote about what you were doing, when you send one yourself (a problem has none)",
-      "details": "its details: what crashed, the error and where in Bridge AI's code, the settings that change how it runs, and the last lines of its log, as Report on GitHub shows them; for a problem, its cause, the version, the system and chip, and the log's last lines for it"
+      "details": "its details: what crashed, the error and where in Bridge AI's code, the settings that change how it runs, and the last lines of its log, as Report on GitHub shows them; for a problem, its cause and its words, the version, the system and chip, and for each time in the last ten minutes only its codes (kept by the server only in the shapes Report this writes them)"
     }
   },
   "values": {

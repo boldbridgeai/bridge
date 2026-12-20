@@ -847,6 +847,22 @@ try {
     await p.context().close()
   }
 
+  // ---------- A calendar that couldn't be read ----------
+  // The helper failed (3.28.1: the Schedule showed its command line in red, with the names of the
+  // calendars it leaves out): said in words, what to do, and its cause for Report this; the names and
+  // the command neither in the answer nor in the server's log (which a crash report's end carries).
+  if (IS_MAC) {
+    fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'broken', events: [] }))
+    const before = kit.log().length
+    const bad = await api('/calendar?refresh=1').then(() => null, (e) => e)
+    const said = bad?.j || {}
+    const logged = kit.log().slice(before)
+    ok(bad?.status === 502 && /^Bridge AI couldn't read macOS Calendar just now\. Try again; if it keeps happening, report it\.$/.test(said.error || '') && said.cause === 'fail.calendar.read', 'a calendar that couldn\'t be read: said in words, with what to do and its cause', said)
+    ok(/Failed \(fail\.calendar\.read\): GET \/api\/calendar, exit 3/.test(logged) && !/holidays|Birthdays|bridgecal events|Command failed/.test(`${said.error}\n${logged}`), 'and in the server\'s log as its codes: no calendar\'s name, no command line', logged.slice(-600))
+    fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: EVENTS }))
+    ok(!!(await api('/calendar?refresh=1')).today, 'and read again once it can be')
+  }
+
   // ---------- Through icalBuddy ----------
   // On a Mac whose calendar helper only says it may read (one from before it could), icalBuddy reads
   // instead: who's invited by name (an address when that's all there is), with no address, reply or

@@ -14,7 +14,7 @@ import { fork } from 'node:child_process'
 import { ROOT, NODE, keepRootList } from './paths.js'
 import * as letGo from './letgo.js'
 import { grow, meaning, forLog } from './stderr.js'
-import { rawIn } from '../shared/failures.js'
+import { rawIn, meaningOf } from '../shared/failures.js'
 
 const WORKER = path.join(ROOT, 'server', 'asr-worker.js')
 // How long it stays loaded after the last use (letgo.js; BRIDGE_ASR_IDLE_MS, tests), or null to keep it.
@@ -230,7 +230,7 @@ export function probe() {
     const done = (r) => { if (answered) return; answered = true; clearTimeout(limit); try { proc.kill() } catch { /* gone */ } was.ok = r.ok; resolve(r) }
     const limit = setTimeout(() => done({ ok: false, error: 'It took too long to load' }), 30_000)
     // (What loading it said is the log's, once each check: Settings says what it means, addonWhy.)
-    proc.on('message', (m) => { if (m?.type !== 'probe') return; if (!m.ok && m.error) console.error(`Speech to text: sherpa-onnx doesn't load here:\n${forLog(m.error)}`); done({ ok: !!m.ok, error: m.error || null }) })
+    proc.on('message', (m) => { if (m?.type !== 'probe') return; if (!m.ok && m.error) console.error(`Speech to text: sherpa-onnx doesn't load here (${rawIn(m.error) || 'no code'}: ${meaningOf(m.error, { fixed: true })[0]})`); done({ ok: !!m.ok, error: m.error || null }) })
     proc.on('error', (e) => done({ ok: false, error: e.message }))
     // (Stopped before it answered: why, once what it wrote is read to its end.)
     let gone = null

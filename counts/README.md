@@ -104,6 +104,12 @@ The same Worker answers at `https://crashes.boldbridge.ai` (`POST /v1/report`, J
 - **Stripped again**: the computer already took out names, folders, emails and keys; the server runs
   the same code ([shared/crashreport.js](../shared/crashreport.js)) over the title, what the person
   wrote and the details, without the names only the computer knows.
+- **A problem is the list's**: its title is set here to its cause's words from the public list, it
+  has no `what`, and its details keep only the lines and codes Report this writes
+  ([shared/problemreport.js](../shared/problemreport.js) `checkDetails`, the same code the app
+  writes them with): the cause, the version as the report's checked fields say it, a known system
+  and chip, and each time's codes and places in Bridge AI's own code, token by token. Anything else
+  a sender wrote, an older or forked app included, is left out.
 - **Grouped**: a fingerprint of the kind, the error's first line and the first frames of the stack,
   with line numbers and other numbers taken out, so the same crash in another version or another
   place in a file is one group. A problem's is its cause: every report of the same failure is one.

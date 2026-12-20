@@ -572,7 +572,7 @@ async function appleStatus(language) {
   if (hit && Date.now() - hit.at < 60_000) return hit.st
   const bin = appleBin()
   let st = { available: false, why: IS_MAC ? 'Needs macOS 26 or later' : 'Only on a Mac' }
-  if (bin) try { st = JSON.parse(await run(bin, ['status', lang], 20000)) } catch (e) { console.error(`Speech to text: the Mac's own speech didn't say whether it's here: ${e.message}`); st = { available: false, why: 'The Mac\'s own speech didn\'t answer' } }
+  if (bin) try { st = JSON.parse(await run(bin, ['status', lang], 20000)) } catch (e) { console.error(`Speech to text: the Mac's own speech didn't say whether it's here (${failures.codesLine(failures.codes(e)) || 'no code'})`); st = { available: false, why: 'The Mac\'s own speech didn\'t answer' } }
   appleKept.set(lang, { at: Date.now(), st })
   return st
 }
@@ -604,7 +604,8 @@ export const SERVICES = {
   custom: { label: 'Another OpenAI-style service', key: 'SPEECH_API_KEY', base: (e) => String(e.SPEECH_BASE_URL || '').replace(/\/$/, ''), models: [], style: 'openai', custom: true },
 }
 
-// A service's answer, or why it didn't do it, in words (what it said itself goes to the log).
+// A service's answer, or why it didn't do it, in words (what it said itself is the error's detail:
+// its codes go to the log, failures.js, never its words).
 async function answer(r, label) {
   const j = await r.json().catch(() => ({}))
   const theirs = String(j.error?.message || j.error || j.message || j.detail?.message || j.err_msg || '').slice(0, 300)

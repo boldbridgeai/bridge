@@ -48,6 +48,9 @@ const RATE = 16000
 const SOURCES = ['you', 'them']
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
+// Not now, because of what the meeting is doing (recording, being transcribed, written up): a 409,
+// the person's own timing and not a failure, so it isn't counted or kept as one.
+const notNow = (said) => Object.assign(new Error(said), { status: 409 })
 
 const dirOf = (id) => {
   if (!/^[\w-]+$/.test(String(id || ''))) throw new Error('No such meeting')
@@ -906,11 +909,11 @@ export async function stop(id) {
 export function reopen(id, { call = true, callApps = [] } = {}) {
   const m = meta(id)
   if (m.parts) throw new Error('A combined meeting has no recording of its own. Resume one of its meetings.')
-  if (m.status === 'recording' || m.status === 'paused') throw new Error('It\'s recording already')
-  if (decoding.has(id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw new Error('It\'s being transcribed again. Resume recording once that\'s done.')
-  if (m.status === 'transcribing' || waiting(id)) throw new Error('Its last words are still being transcribed. Resume recording in a moment.')
+  if (m.status === 'recording' || m.status === 'paused') throw notNow('It\'s recording already')
+  if (decoding.has(id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw notNow('It\'s being transcribed again. Resume recording once that\'s done.')
+  if (m.status === 'transcribing' || waiting(id)) throw notNow('Its last words are still being transcribed. Resume recording in a moment.')
   const other = recordingNow().find((x) => x.id !== id)
-  if (other) throw new Error(`"${other.title}" is recording. Stop it first.`)
+  if (other) throw notNow(`"${other.title}" is recording. Stop it first.`)
   const room = roomToRecord()
   clearTimeout(later.get(id)); later.delete(id)
   // Past its last line too: the length kept is to the second.
@@ -1149,10 +1152,10 @@ function carryOnHere(id) {
 export async function recoverCut(id) {
   const m = meta(id)
   if (!m.interrupted) throw new Error('This meeting wasn\'t cut short')
-  if (isLive(m)) throw new Error('It\'s recording again')
-  if (m.interrupted.recovered) throw new Error('It was recovered already')
-  if (m.interrupted.recovering) throw new Error('It\'s being recovered')
-  if (decoding.has(id) || waiting(id) || m.status === 'transcribing') throw new Error('It\'s being transcribed. Recover it once that\'s done.')
+  if (isLive(m)) throw notNow('It\'s recording again')
+  if (m.interrupted.recovered) throw notNow('It was recovered already')
+  if (m.interrupted.recovering) throw notNow('It\'s being recovered')
+  if (decoding.has(id) || waiting(id) || m.status === 'transcribing') throw notNow('It\'s being transcribed. Recover it once that\'s done.')
   pcmToWav(id)
   wavsOf(id).forEach(fixWav)
   const d = dirOf(id)
@@ -1326,8 +1329,8 @@ const decoding = new Map() // id -> { done, total } in seconds of audio
 const partOf = (f) => Number(/-(\d+)\.\w+$/.exec(f)?.[1] || 1)
 export async function retranscribe(id, { engine, localModel, language } = {}) {
   const m = meta(id)
-  if (m.status === 'recording' || m.status === 'paused') throw new Error('Still recording')
-  if (decoding.has(id) || waiting(id)) throw new Error('It\'s being transcribed already')
+  if (m.status === 'recording' || m.status === 'paused') throw notNow('Still recording')
+  if (decoding.has(id) || waiting(id)) throw notNow('It\'s being transcribed already')
   const d = dirOf(id)
   const files = fs.readdirSync(d).filter((f) => /^audio-(you|them)(-\d+)?\.(ogg|wav)$/.test(f)).sort((a, b) => partOf(a) - partOf(b))
   if (!files.length) throw new Error('This meeting has no audio to transcribe again')
@@ -1850,7 +1853,7 @@ export function renameFolder(from, to) {
 }
 export function archive(id, on = true) {
   const m = meta(id)
-  if (on && (m.status === 'recording' || m.status === 'paused')) throw new Error('Still recording')
+  if (on && (m.status === 'recording' || m.status === 'paused')) throw notNow('Still recording')
   return patchMeta(id, { archived: !!on, archivedAt: on ? new Date().toISOString() : null })
 }
 
@@ -1881,8 +1884,8 @@ function recount(cid, { stale = false } = {}) {
 function canJoin(p) {
   if (p.parts) throw new Error(`"${p.title}" is a combined meeting already. A combined meeting can't be part of another: add meetings to it on its page.`)
   const c = combinedOf(p)
-  if (c) throw new Error(`"${p.title}" is part of "${c.title}" already. A meeting can be in one combined meeting: take it out of that one first.`)
-  if (p.status === 'recording' || p.status === 'paused') throw new Error(`"${p.title}" is still recording`)
+  if (c) throw notNow(`"${p.title}" is part of "${c.title}" already. A meeting can be in one combined meeting: take it out of that one first.`)
+  if (p.status === 'recording' || p.status === 'paused') throw notNow(`"${p.title}" is still recording`)
 }
 // title: its name; else the one they share, or the first one's.
 export function combine(ids, { title } = {}) {
@@ -1945,13 +1948,13 @@ const moveKeys = (o, s) => Object.fromEntries(Object.entries(o || {}).map(([k, v
 const restamp = (text, s) => String(text || '').split('\n').map((x) => x.replace(/^(\s*[-*]\s*\[)((?:\d+:)?\d{1,2}:\d{2})(\])/, (all, a, c, b) => `${a}${clock(c.split(':').map(Number).reduce((p, n) => p * 60 + n, 0) + s)}${b}`)).join('\n')
 // Why a meeting can't be merged (or separated) now, said with its name.
 function canMerge(m) {
-  if (helpers.reducing?.(m.id)) throw new Error(`A video of "${m.title}" is being made smaller. Try once that's done, or cancel it.`)
+  if (helpers.reducing?.(m.id)) throw notNow(`A video of "${m.title}" is being made smaller. Try once that's done, or cancel it.`)
   if (m.parts) throw new Error(`"${m.title}" is a combined meeting, which has no recording of its own. Merge one of its meetings.`)
-  if (m.status === 'recording' || m.status === 'paused') throw new Error(`"${m.title}" is still recording. Stop it first.`)
-  if (decoding.has(m.id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw new Error(`"${m.title}" is being transcribed again. Try once that's done.`)
-  if (m.status === 'transcribing' || waiting(m.id)) throw new Error(`"${m.title}" is still being transcribed. Try in a moment.`)
-  if (summarizing.has(m.id)) throw new Error(`The summary of "${m.title}" is being written. Try once it's done.`)
-  if (cleaning.has(m.id)) throw new Error(`The transcript of "${m.title}" is being cleaned up. Try once that's done.`)
+  if (m.status === 'recording' || m.status === 'paused') throw notNow(`"${m.title}" is still recording. Stop it first.`)
+  if (decoding.has(m.id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw notNow(`"${m.title}" is being transcribed again. Try once that's done.`)
+  if (m.status === 'transcribing' || waiting(m.id)) throw notNow(`"${m.title}" is still being transcribed. Try in a moment.`)
+  if (summarizing.has(m.id)) throw notNow(`The summary of "${m.title}" is being written. Try once it's done.`)
+  if (cleaning.has(m.id)) throw notNow(`The transcript of "${m.title}" is being cleaned up. Try once that's done.`)
 }
 // Which of two meetings goes first: the one that started first.
 const inOrder = (x, y) => (String(x.startedAt) <= String(y.startedAt) ? [x, y] : [y, x])
@@ -2088,9 +2091,9 @@ export async function separate(id, bid) {
   const info = readJSON(path.join(keep, 'merge.json'), null)
   if (!info) throw new Error(`"${rec.title}" was merged ${MERGE_KEEP_DAYS} days ago or more, and what it was isn't kept any more, so they can't be separated.`)
   const last = a.merged[a.merged.length - 1]
-  if (last.id !== rec.id) throw new Error(`"${last.title}" was merged in after it. Separate that one first.`)
+  if (last.id !== rec.id) throw notNow(`"${last.title}" was merged in after it. Separate that one first.`)
   canMerge(a)
-  if (a.resumedAt && a.resumedAt > rec.mergedAt) throw new Error('It was recorded again after they were merged, so they can\'t be separated: the new part would be lost.')
+  if (a.resumedAt && a.resumedAt > rec.mergedAt) throw notNow('It was recorded again after they were merged, so they can\'t be separated: the new part would be lost.')
   if (fs.existsSync(dirOf(rec.id))) throw new Error(`There's a meeting called ${rec.id} already`)
   const da = dirOf(a.id)
   const was = path.join(keep, 'meeting')
@@ -2407,7 +2410,7 @@ export function cleanup(id, { model } = {}) {
   if (cleaning.has(id)) return cleaning.get(id)
   const p = (async () => {
     const m = meta(id)
-    if (m.status === 'recording' || m.status === 'paused') throw new Error('Still recording')
+    if (m.status === 'recording' || m.status === 'paused') throw notNow('Still recording')
     // A tidy-up, which Auto keeps on your cloud model: small models here send back fragments, not
     // whole lines (research/local-models.md).
     const pick = await choose(m, model, 'tidy', transcriptText(id), { cloudBetter: true })
@@ -3277,7 +3280,7 @@ export async function replyAny(use, msgs, { anywhere = false, own = null, fromRo
     }
   }
 }
-const noModel = () => Object.assign(new Error(`No model to write with. Sign in to an agent, or add an API key or a local model in ${placeEn('providers')}.`), { code: 'no_model' })
+const noModel = () => Object.assign(new Error(`No model to write with. Sign in to an agent, or add an API key or a local model in ${placeEn('providers')}.`), { code: 'no_model', failure: 'fail.model.noModel' })
 
 // What to make of a meeting. General fits most; the others change what to look for.
 export const KINDS = {
@@ -3426,7 +3429,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const own = whole ? null : helpers.templateOf?.(m) || null
     const k = whole ? { ask: 'Summarize these meetings as one.' } : own?.ask && !kind ? { ask: own.ask } : KINDS[kind || m.kind || 'general'] || KINDS.general
     const lang = SUMMARY_LANGS[language ?? m.summaryLanguage ?? 'auto'] || null
-    patchMeta(id, { summarizing: true, summaryError: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0 }) })
+    patchMeta(id, { summarizing: true, summaryError: null, summaryCode: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0 }) })
     // Who said what on the call, worked out once before the first summary (Settings › Voice & Meetings can
     // turn it off): from who was invited, names said ("Hi, Priya"), the meeting's name and the screen.
     // The summary can then say who's doing what. With one other person invited, it's them.
@@ -3551,7 +3554,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     // Its action items handed on by themselves, when that's on (meetitems.js): not waited for.
     try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: ${e.message}`) }
     return { summary: out, model: r.model, parts }
-  })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: plainError(e), summaryCause: e.failure || null, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
+  })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: plainError(e), summaryCode: e.code === 'no_model' ? 'no_model' : null, summaryCause: e.failure || null, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
   summarizing.set(id, p)
   return p
 }

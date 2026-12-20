@@ -754,7 +754,7 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   see totals: the server only adds each to that week's total for its name and keeps nothing else of
   it. Among the counts are also: what didn't work, by its cause, a fixed name on the public list
   such as `fail.speech.memory` or `fail.update.download` (dictation, meetings, agents, models,
-  updates, the phone link and relay, Computer Use, permissions and Bridge AI starting: an agent
+  updates, the phone link and relay, Computer Use, the calendar, permissions and Bridge AI starting: an agent
   that couldn't start because it wasn't installed or needed signing in, an answer refused for its
   key, at a limit or too slow, the speech engine out of memory, an update that couldn't download),
   never its error's words or what it was about, an agent stopping at its plan's
@@ -827,13 +827,21 @@ is kept in `~/.bridge-ai/telemetry/crashes`, and Settings lists them. If the pro
 collecting, Bridge AI turns crash reports off and says so.
 
 **Report this.** Beside an error Bridge AI shows you, **Report this** shows, right there, all of a
-report that would go: what kind of failure it was (its cause, as the public list names it), Bridge
-AI's version and update channel, your system and chip, and the last lines Bridge AI's log has for
-that failure, with your home folder as `~` and your name, projects, computers, other folders, emails,
-keys, network addresses, anything in quotes and any file's name taken out. Nothing goes until you
-click **Send**, which sends exactly that to the same server as crash reports, kept and stripped the
-same way. It's your click, so it goes with usage stats and crash reports off too; with
-`DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0`, or nowhere to send it, it isn't offered.
+report that would go. It's made only from what's known to say nothing about you: what kind of
+failure it was (its cause, as the public list names it), Bridge AI's version and update channel,
+your system and chip, and, for each time it happened in the last ten minutes, its codes: where in
+Bridge AI it was asked (the route as the code names it, such as `POST /api/meetings/:id/merge`, never
+the address), the HTTP status, error codes such as `ENOENT` or `SIGSEGV`, an exit code, Node's or
+Electron's version, what kind of failure it was in Bridge AI's own fixed words ("the disk is full"),
+and up to three places in Bridge AI's own code. The error's own words never go, nor what a program
+wrote, a file's or folder's name, a meeting's title or anything you or an agent said: those can't be
+told apart from what's personal, so they're left out, not cleaned. Nothing goes until you click
+**Send**, which sends exactly that to the same server as crash reports; the server keeps only those
+lines and codes, with the cause's words from the public list as its title, whatever was sent. It's
+your click, so it goes with usage stats and crash reports off too; with `DO_NOT_TRACK=1` or
+`BRIDGE_TELEMETRY=0`, or nowhere to send it, it isn't offered. Bridge AI's own log on your computer
+has the same codes for each failure and not its words, since a crash report carries the log's last
+lines.
 
 ## Your Bold Bridge account (optional)
 

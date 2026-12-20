@@ -1122,7 +1122,12 @@ process.exit(1)`)
   const hint = listed.find((m) => m.id === Y.id)?.mergeHint
   ok(hint?.id === X.id && hint.why === 'event' && hint.title === 'Weekly sync' && !listed.find((m) => m.id === X.id).mergeHint && (await kit.api(`/meetings/${Y.id}`)).mergeHint?.id === X.id && !(await kit.api(`/meetings/${X.id}`)).mergeHint, 'two recordings of one calendar event: the later one is suggested to merge into the earlier, in the list and on its page (and not the other way)', hint)
   const Z = await kit.api('/meetings', { title: 'Weekly sync', event: ev, call: false })
-  ok(/"Weekly sync" is still recording\. Stop it first\./.test(await err(`/meetings/${Y.id}/merge`, { id: Z.id }) || ''), 'one still recording isn\'t merged, and it says why')
+  const busy = await kit.api(`/meetings/${Y.id}/merge`, { id: Z.id }).then(() => null, (e) => e)
+  ok(/"Weekly sync" is still recording\. Stop it first\./.test(busy?.message || ''), 'one still recording isn\'t merged, and it says why')
+  // (sec581 L1) Not now, which is the person's timing, not a failure: a 409, not counted or kept as
+  // one, and nothing of the meeting's title in the server's log.
+  const said = kit.log().split('\n').filter((l) => /^(?:Failed \(|Said in plain words)/.test(l))
+  ok(busy?.status === 409 && !busy.j?.cause && !said.some((l) => /\/merge|Weekly sync/.test(l)), 'not now: a 409, not counted as a failure, and the title not in the log', { status: busy?.status, cause: busy?.j?.cause, said })
   await kit.api(`/meetings/${Z.id}/stop`, {})
   await until(async () => (await kit.api(`/meetings/${Z.id}`)).status === 'done', 10000)
   ok((await kit.api(`/meetings/${Z.id}/merge-hint`, { not: Y.id })).mergeDismissed?.includes(Y.id) && !(await kit.api(`/meetings/${Z.id}`)).mergeHint && !(await kit.api('/meetings')).meetings.find((m) => m.id === Z.id).mergeHint, 'Not the same meeting: it isn\'t suggested again')

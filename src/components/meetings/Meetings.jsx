@@ -4,6 +4,7 @@ import { copyText } from '../../copy.js'
 import Lightbox from '../Lightbox.jsx'
 import { Menu } from '../Rail.jsx'
 import { api, usePoll, onThisComputer, refetch } from '../../api.js'
+import { openSettings } from '../SignIn.jsx'
 import { t, tx, locale, tn } from '../../i18n/index.js'
 import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../layout.jsx'
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
@@ -818,6 +819,23 @@ function SummaryHalves({ on, onPick }) {
   )
 }
 
+// The summary wasn't written because there's no model here at all: what to set up, not Try again
+// (nothing to try it with) or another model (there isn't one). An agent first, for the plan you may
+// already pay for, as New says (Home.jsx); then write it from here.
+function NoModelYet({ saved, onAgain }) {
+  const [kinds, setKinds] = useState(null)
+  useEffect(() => { api('/agent-kinds').then(setKinds, () => setKinds([])) }, [])
+  const agents = <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{kinds?.length ? t('Sign in to an agent') : t('Install an agent')}</button>
+  const addKey = <button type="button" className="link-btn" onClick={() => openSettings('providers')}>{t('add an API key')}</button>
+  const again = <button type="button" className="link-btn" onClick={onAgain}>{t('write it')}</button>
+  return (
+    <div className="mt-sumerr mt-nomodel" role="status">
+      <p className="small"><b>{t('The summary wasn\'t written: there\'s no model on this computer to write it with yet.')}</b></p>
+      <p className="muted small">{saved ? t('Your notes and the transcript are kept and saved.') : t('Your notes and the transcript are kept.')} {tn('{agents} to use the plan you already pay for (Claude Code with Claude, Codex with ChatGPT), or {add}, then {again}.', { agents, add: addKey, again })}</p>
+    </div>
+  )
+}
+
 export function MeetingPage({ id, onBack }) {
   const m = useMeetings()
   const live = m?.rec?.id === id
@@ -1606,7 +1624,8 @@ export function MeetingPage({ id, onBack }) {
         </div>
       )}
       {data.summarizing && <p className="mt-working muted small"><span className="aa-spin" /> {writingText(data.summaryProgress)}</p>}
-      {data.summaryError && !data.summarizing && (
+      {data.summaryError && !data.summarizing && data.summaryCode === 'no_model' && <NoModelYet saved={!!data.saved} onAgain={summarize} />}
+      {data.summaryError && !data.summarizing && data.summaryCode !== 'no_model' && (
         <div className="mt-sumerr" role="status">
           <p className="small"><b>{!data.summaryTried?.length ? t("The summary couldn't be written:") : data.summaryTried.length === 1 ? t("The summary couldn't be written with {model}:", { model: modelName(models, data.summaryTried[0]) }) : data.summaryTried.length === 2 ? t("The summary couldn't be written with {model} or the {n} other model you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 }) : t("The summary couldn't be written with {model} or the {n} other models you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 })}</b> {data.summaryError}</p>
           <p className="muted small">{data.saved ? t('Your notes and the transcript are kept and saved.') : t('Your notes and the transcript are kept.')} {data.summaryRetryAt

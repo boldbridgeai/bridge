@@ -616,7 +616,7 @@ export default function CalendarView({ onOpenAgent, focus }) {
   // The days are read once how it's shown is known: before, the week was drawn as the browser's
   // language starts it, then the day you set it to start on, its events gone in between, and
   // hidden calendars showed for a moment.
-  const { data, error, errorCode, loading, refresh } = usePoll(known ? `/calendar/range?from=${from}&to=${to}` : null, 5 * 60 * 1000)
+  const { data, error, errorCode, errorCause, loading, refresh } = usePoll(known ? `/calendar/range?from=${from}&to=${to}` : null, 5 * 60 * 1000)
   const { data: taskData } = usePoll(known && view.tasks && mode !== 'year' ? `/calendar/tasks?from=${from}&to=${to}` : null, 2 * 60 * 1000)
   const all = useMemo(() => (data?.from === from ? data.events : []), [data, from])
   const tasks = useMemo(() => (view.tasks && mode !== 'year' ? (taskData?.tasks || []).map((x) => ({ ...x, kind: 'task', id: `task:${x.id}` })) : []), [taskData, view.tasks, mode])
@@ -703,7 +703,7 @@ export default function CalendarView({ onOpenAgent, focus }) {
             </div>
         {menu && <ViewMenu view={view} save={save} error={viewError} onClose={() => setMenu(false)} />}
       </div>
-      {error && <div className="pad"><CalendarSetup error={error} code={errorCode} onCheck={() => refresh('&refresh=1')} /></div>}
+      {error && <div className="pad"><CalendarSetup error={error} code={errorCode} cause={errorCause} onCheck={() => refresh('&refresh=1')} /></div>}
       <div className={`calv-body ${sel && !narrow ? 'with-detail' : ''}`}>
         <div className="calv-main">
           {mode === 'day' && <TimeGrid days={days} {...grid} view={view} selected={sel} compactCols />}

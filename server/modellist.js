@@ -53,7 +53,7 @@ export function explain(id, e, provider = (r) => r) {
   const why = (message, code) => Object.assign(new Error(message), { code, ...(e.status ? { status: e.status } : {}), cause: e })
   if (e.status === 401 || e.status === 403) {
     // Its own words, from its answer, or as chatmodels.js put them in brackets ("… (invalid x-api-key). Check it…").
-    // (Only when they're words: "invalid x-api-key" is a header's name, and goes to the log.)
+    // (Only when they're words: "invalid x-api-key" is a header's name, and isn't said.)
     const theirs = [e.body?.error?.message, e.body?.message, typeof e.body?.error === 'string' ? e.body.error : '', /\(([^()]{1,200})\)\. Check it/.exec(String(e.message || ''))?.[1]].find((w) => w && !rawIn(w)) || ''
     return why(`${who} refused the key${theirs ? ` ("${String(theirs).slice(0, 160)}")` : ''}. Check it, or paste a new one, in ${placeEn('providers')}.`, 'key_refused')
   }
