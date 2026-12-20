@@ -32,7 +32,7 @@ export const RAW = [
   ['media', /\bnot allowed by the user agent or the platform\b|\bPermission (?:denied|dismissed) by (?:system|user)\b|\bRequested device not found\b|\bCould not start (?:audio|video) source\b|\bDevice in use\b|\bStarting (?:audio|video)(?:input)? failed\b/i],
   ['exit', /\b(?:exited|exit(?:ed)? with|ended with)\s+(?:code|status)\s+-?\d+|\bexit (?:code|status) -?\d+|\bkilled by signal\b|\bSIG(?:SEGV|ABRT|BUS|ILL|TRAP|KILL|TERM|INT|HUP|PIPE|FPE)\b|\bcore dumped\b/i],
   ['exit', /\bCommand failed:|\bspawn\s+\S+\s+E[A-Z]+\b|\bspawnSync\b|\bchild process\b/],
-  ['native', /\bdyld\b|Library not loaded|image not found|libc\+\+abi|terminate called|\bbad_alloc\b|Segmentation fault|\bGLIBC_\d|\.(?:dylib|so|dll)\b.*\b(?:not found|cannot open|could not be found)|\bProtobuf\b|\bonnxruntime\b/i],
+  ['native', /\bdyld\b|\bdlopen\(|Symbol not found|Library not loaded|image not found|libc\+\+abi|terminate called|\bbad_alloc\b|Segmentation fault|\bGLIBC_\d|\.(?:dylib|so|dll)\b.*\b(?:not found|cannot open|could not be found)|\bProtobuf\b|\bonnxruntime\b/i],
 ]
 // The first kind of raw text in s ('stack', 'http'…), or null: what's there reads as words.
 export function rawIn(s) {

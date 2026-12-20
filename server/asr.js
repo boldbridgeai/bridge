@@ -56,6 +56,8 @@ export function addonWhy(said) {
   if (/incompatible architecture|wrong ELF class|not a valid Win32|bad CPU type/i.test(t)) return 'it\'s built for another kind of processor'
   const glibc = /GLIBC_[\d.]+/.exec(t)?.[0]
   if (glibc) return `it needs ${glibc.replace('_', ' ')} or later`
+  const mac = /built for (?:macOS|Mac OS X) ([\d.]+)/i.exec(t)?.[1]
+  if (mac) return `it needs macOS ${mac} or later`
   if (/specified module could not be found|cannot open shared object|image not found/i.test(t)) return 'a library it needs isn\'t there'
   if (/Could not find|Cannot find module/i.test(t)) return 'its library isn\'t in this copy of Bridge AI'
   // Else what it said, each path as its file's name; when that's an error's own words, only that it didn't load (they're the log's).

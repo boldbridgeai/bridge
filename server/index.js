@@ -501,7 +501,7 @@ app.use(['/api/meetings', '/api/calls'], (req, res, next) => { if (req.method !=
 // Your other devices' Bridge AI, through this one (machines.js), before anything reads the body.
 app.use('/m', (req, res) => machines.proxy(req, res, { frames: pages.frames, ui: UI_DIR }))
 // A project's app on this computer, for another of your devices (devpreview.js), before anything reads the body.
-app.use('/_preview', (req, res) => { servePreview.http(req, res).catch((e) => { if (!res.headersSent) res.status(502).json({ error: e.message }) }) })
+app.use('/_preview', (req, res) => { servePreview.http(req, res).catch((e) => { if (!res.headersSent) res.status(502).json({ ...failures.causeIn(e), error: e.message }) }) })
 // A request from one of the app's windows has its body in the window's MAC (windowkey.js): its
 // SHA-256, as it came, kept to check it with.
 function bodyHash(req, _res, buf) { if (req.headers['x-bridge-window']) req.bodySha256 = createHash('sha256').update(buf).digest('hex') }
@@ -575,7 +575,7 @@ const wrap = (fn) => async (req, res) => {
     // code: what the app can offer a fix for (EPERM, noBrew, calendarAccess...).
     // data: what else the app needs to help (the account's devices when it has as many as it takes...).
     // cause: what failed, when it's one people saw (failures.js), for Report this.
-    res.status(Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}), ...failures.causeIn(err) })
+    res.status(Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 502).json({ ...failures.causeIn(err), error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}) })
   }
 }
 // Your folders are only ever checked without blocking: macOS can hold the first look into Desktop
@@ -1148,7 +1148,7 @@ app.use('/api/agents/:pane', async (req, res, next) => {
     // Your devices' requests come through their link, which no web page can use.
     if (site && !req.headers['x-bridge-relay'] && req.headers['sec-fetch-site'] === 'cross-site' && !sameServer(req)) return res.status(403).json({ error: 'Not from another site' })
     next()
-  } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(e.code ? { code: e.code } : {}) }) }
 })
 // A bot's files (botfiles: roots): opened, shown in Finder and sent on (Send to…), never changed
 // through these routes; and only while Bots is on.
@@ -1167,7 +1167,7 @@ app.use('/api/agents/:pane', (req, res, next) => {
 const sameServer = (req) => { try { return new URL(req.headers.referer || '').host === req.headers.host } catch { return false } }
 const fsq = (req) => ({ root: String(req.query.root || ''), path: String(req.query.path || '') })
 const fsWrap = (fn) => async (req, res) => {
-  try { res.json(await fn(req, res)) } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.guard ? { guard: e.guard } : {}) }) }
+  try { res.json(await fn(req, res)) } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.guard ? { guard: e.guard } : {}) }) }
 }
 // What a request is on: a root it may read, the folder it's in, and refused if it's a folder macOS
 // hasn't asked about and you're on another device.
@@ -1245,7 +1245,7 @@ app.get('/api/studio/open', wrap(async (req) => { const q = sq(req); return stud
 // A save over a change made meanwhile is a 409, so the page offers theirs or yours.
 // parts=1: the page opened it in parts, so the parts it never had are put back from the file.
 app.put('/api/studio/file', express.raw({ type: () => true, limit: studio.SAVE_MAX }), async (req, res) => {
-  try { const q = sq(req); res.json(await studio.save(await rootOf(q.root), q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' })) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
+  try { const q = sq(req); res.json(await studio.save(await rootOf(q.root), q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' })) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 // A big Word, Excel or PowerPoint file, opened in parts (studioparts.js): the file with its XML and
 // a marker for each picture or other big part, then each of those as it's shown (a picture at the
@@ -1257,7 +1257,7 @@ app.get('/api/studio/slim', async (req, res) => {
     const { bytes } = await studio.slimFile(await rootOf(q.root), q.path, req.query.mtime, { version: req.query.version ? String(req.query.version) : null })
     res.set({ 'Content-Type': 'application/zip', 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
     res.end(bytes)
-  } catch (e) { res.status(e.status === 409 ? 409 : e.status === 413 ? 413 : 404).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
+  } catch (e) { res.status(e.status === 409 ? 409 : e.status === 413 ? 413 : 404).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 app.get('/api/studio/part', async (req, res) => {
   try {
@@ -1270,7 +1270,7 @@ app.get('/api/studio/part', async (req, res) => {
     p.stream.on('error', () => res.destroy())
     res.on('close', () => p.stream.destroy())
     p.stream.pipe(res)
-  } catch (e) { if (res.headersSent) return res.destroy(); res.status(e.status === 404 ? 404 : e.status === 413 ? 413 : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
+  } catch (e) { if (res.headersSent) return res.destroy(); res.status(e.status === 404 ? 404 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 app.get('/api/studio/changed', wrap(async (req) => { const q = sq(req); return studio.changed(await rootOf(q.root), q.path, req.query.since) }))
 app.get('/api/studio/versions', wrap(async (req) => { const q = sq(req); return studio.versions(await rootOf(q.root), q.path) }))
@@ -1285,7 +1285,7 @@ app.get('/api/studio/version', async (req, res) => {
     res.set({ 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(name)}`, 'X-Content-Type-Options': 'nosniff' })
     if (SCRIPTED.test(path.extname(file))) res.set('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox")
     res.sendFile(file, { dotfiles: 'allow' })
-  } catch (e) { res.status(e.status || 404).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/studio/restore', wrap(async (req) => { const q = sq(req); return studio.restore(await rootOf(q.root), q.path, String(req.body?.id || '')) }))
 // A file moved or deleted while it was open (studio.js): where it went, if it was moved (id: its
@@ -1301,7 +1301,7 @@ app.put('/api/studio/whole', studioRaw, async (req, res) => {
     const bytes = await studio.wholeFile(await rootOf(q.root), q.path, req.body, req.query.parts === '1')
     res.set({ 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length), 'Cache-Control': 'no-store' })
     res.end(bytes)
-  } catch (e) { res.status(502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+  } catch (e) { res.status(502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 })
 app.put('/api/studio/draft', studioRaw, wrap(async (req) => { const q = sq(req); return studio.keepDraft(await rootOf(q.root), q.root, q.path, req.body, { kind: String(req.query.kind || '') || null, inParts: req.query.parts === '1' }) }))
 app.get('/api/studio/draft', wrap((req) => { const q = sq(req); return studio.draftOf(q.root, q.path) }))
@@ -1379,7 +1379,7 @@ signing.routes(app, { wrap, rootOf, sq, window: signWindow, phone: signPhoneOf, 
 // started (proof, to the app's nonce), and that it has the app's window secret (hello: a nonce, then
 // the app's MAC of it; from source, with none yet, the secret itself once). Only at this computer.
 const windowHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new Error('Only the app on this computer'), { status: 403 }) }
-const windowAnswer = (fn) => async (req, res) => { try { windowHere(req); res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...failures.causeIn(e) }) } }
+const windowAnswer = (fn) => async (req, res) => { try { windowHere(req); res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(e.code ? { code: e.code } : {}) }) } }
 // (The proof is of this connection too: this server's own address and port, and the port the app's
 // end of it has, which a program passing requests on from elsewhere can't give.)
 app.get('/api/window/proof', windowAnswer((req) => { const mac = windowkey.proof(String(req.query.n || ''), req.socket); if (!mac) throw Object.assign(new Error('Not started by the app'), { status: 404, code: 'not-started' }); return { mac } }))
@@ -1410,7 +1410,7 @@ app.get('/api/studio/found', async (req, res) => {
       ...places.pickedPlaces().map((p) => ({ root: `place:${p.id}`, dir: places.placeOf(p.id)?.path, label: p.name })),
     ].filter((r) => r.dir)
     res.json(await studioFound.found({ roots, own: path.join(DATA, 'studio', 'files'), signal: ctl.signal, fresh: req.query.fresh === '1' }))
-  } catch (e) { if (!res.headersSent) res.status(502).json({ error: e.message }) }
+  } catch (e) { if (!res.headersSent) res.status(502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Open in Word (Excel, PowerPoint, else Pages, Numbers, Keynote or LibreOffice), for Studio's
 // header: which app opens each kind here (studioapps.js, looked for once), and opening a file in
@@ -1448,7 +1448,7 @@ app.post('/api/studio/rewrite', async (req, res) => {
     const reply = replyFor('assist')
     const out = await studioFound.rewrite({ ...req.body, model, reply })
     res.json({ ...out, model: reply.used || model, by: await byName(reply.used || model) })
-  } catch (e) { res.status(e.status || 502).json({ error: e.message, code: e.code || 'failed' }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
 // @bridge in a document's comment (Comments and @bridge): AI Assist's reply for the thread and,
 // when asked for, the words rewritten, by the model AI Assist uses for documents.
@@ -1458,7 +1458,7 @@ app.post('/api/studio/comment-assist', async (req, res) => {
     const reply = replyFor('assist')
     const out = await commentAssist.assist({ ...req.body, model, reply })
     res.json({ ...out, model: reply.used || model, by: await byName(reply.used || model) })
-  } catch (e) { res.status(e.status || 502).json({ error: e.message, code: e.code || 'failed' }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
 // @bridge in a comment on a PowerPoint's slide, or a shape on it (Comments and @bridge): a reply,
 // and the shape's words or the slide rewritten, or a new slide after it, to keep or discard.
@@ -1468,7 +1468,7 @@ app.post('/api/studio/deck/comment', async (req, res) => {
     const reply = replyFor('assist')
     const out = await commentAssist.deckAssist({ ...req.body, model, reply })
     res.json({ ...out, model: reply.used || model, by: await byName(reply.used || model) })
-  } catch (e) { res.status(e.status || 502).json({ error: e.message, code: e.code || 'failed' }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
 // The change an agent asked in place wrote beside the file, taken once (studio.takeProposal).
 app.get('/api/studio/proposal', wrap(async (req) => { const q = sq(req); return studio.takeProposal(await rootOf(q.root), q.path) }))
@@ -1513,7 +1513,7 @@ app.put('/api/agents/:pane/file', async (req, res) => {
     const { path: rel, text, mtime, force } = req.body || {}
     res.json(await files.writeFile(await rootOf(req.params.pane), String(rel || ''), text, { mtime, force: !!force }))
   } catch (err) {
-    res.status(err.conflict ? 409 : 502).json({ error: err.message, conflict: !!err.conflict })
+    res.status(err.conflict ? 409 : 502).json({ ...failures.causeIn(err), error: err.message, conflict: !!err.conflict })
   }
 })
 app.get('/api/agents/:pane/find', wrap(async (req) => ({ files: await files.findFiles(await rootOf(req.params.pane), String(req.query.q || '').slice(0, 100)) })))
@@ -1569,7 +1569,7 @@ app.get('/api/agents/:pane/office/pdf', async (req, res) => {
     res.set({ 'Content-Type': 'application/pdf', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.sendFile(out, { dotfiles: 'allow' }) // made in the data folder's cache (~/.bridge-ai)
   } catch (err) {
-    res.status(err.needs ? 501 : 502).json({ error: err.message, needs: err.needs || null })
+    res.status(err.needs ? 501 : 502).json({ ...failures.causeIn(err), error: err.message, needs: err.needs || null })
   }
 })
 app.get('/api/office', wrap(async () => ({ libreoffice: !!office.soffice() })))
@@ -1599,7 +1599,7 @@ app.get('/api/agents/:pane/site/*rest', async (req, res) => {
     await files.serveFile(req, res, file)
   } catch (err) {
     if (res.headersSent) return res.destroy()
-    res.status(404).json({ error: err.message })
+    res.status(404).json({ ...failures.causeIn(err), error: err.message })
   }
 })
 
@@ -1607,7 +1607,7 @@ app.get('/api/agents/:pane/site/*rest', async (req, res) => {
 // own: handed over by the page (POST, which the guard lets in as any of the app's), read by the frame
 // with the frames' key in its address (its sandbox carries no cookie), answered in a sandbox of its own.
 app.post('/api/frames', (req, res) => {
-  try { res.json({ url: `/api/frames/~${auth.frameKey()}/${frames.put(req.body?.html)}` }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+  try { res.json({ url: `/api/frames/~${auth.frameKey()}/${frames.put(req.body?.html)}` }) } catch (e) { res.status(e.status || 400).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.get('/api/frames/:id', (req, res) => {
   const html = frames.get(req.params.id)
@@ -1620,7 +1620,7 @@ app.get('/api/frames/:id', (req, res) => {
 // Each answers with its status and, when it can, what the app can do about it (code: ask, space,
 // hash, update...).
 const tx = (fn) => async (req, res) => {
-  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.missing ? { missing: true } : {}) }) }
+  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.missing ? { missing: true } : {}) }) }
 }
 // Who's sending: another of your devices, a paired phone (through the relay), or this computer. One
 // this computer doesn't have (removed meanwhile) is unknown, and turned away (transfers.js begin). A
@@ -1789,7 +1789,7 @@ app.get('/api/passit/:id/file', (req, res) => {
     res.set({ 'Content-Type': picture ? f.type : 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': `${picture ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}` })
     // (The data folder is a dot folder: allowed for this one file.)
     res.sendFile(f.path, { dotfiles: 'allow' }, (e) => { if (!e) f.done(); else if (!res.headersSent) res.status(404).json({ error: 'It isn\'t kept here any more.' }) })
-  } catch (e) { res.status(e.status || 500).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 500).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // What came in, on this computer's clipboard again; and what's kept, removed.
 app.post('/api/passit/:id/clipboard', wrap((req) => { if (passAsker(req).kind !== 'here') throw Object.assign(new Error(`Put it on the clipboard in Bridge AI on ${relay.thisName()} itself.`), { status: 403 }); return passit.again(req.params.id) }))
@@ -1827,7 +1827,7 @@ app.post('/api/agents/:pane/servers/:port/stop', wrap(async (req) => servers.sto
 // ---------- Conductor's setup, as it is (conductor.js) ----------
 // A refusal answers 4xx with why (403 needsOk: OK the repository's scripts first).
 const cdWrap = (fn) => async (req, res) => {
-  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 }
 // The folder of an agent (or terminal) by its pane, never a path from the request.
 const paneFolder = async (pane) => {
@@ -3169,7 +3169,7 @@ app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), as
     // to download, whisper, ffmpeg.
     if (!/^needs-/.test(String(e.code || ''))) failures.fail(e, speech.causeOf(e))
     // offer: nothing on this computer could, and the speech service picked for meetings can, if asked (?via=).
-    res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.model ? { model: e.model } : {}), ...(e.offer ? { offer: e.offer } : {}), ...failures.causeIn(e) })
+    res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.model ? { model: e.model } : {}), ...(e.offer ? { offer: e.offer } : {}) })
   } finally { hearing-- }
 })
 // Dictation: the names it spells the way they're written (dictation.js; the page tidies the text),
@@ -3184,7 +3184,7 @@ app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: re
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
-  try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.delete('/api/dictation/live/:sid', wrap((req) => livewords.end(req.params.sid)))
 // Answers read aloud by this computer (voicespeak.js): the natural voice once it's downloaded, or
@@ -3192,7 +3192,7 @@ app.delete('/api/dictation/live/:sid', wrap((req) => livewords.end(req.params.si
 app.get('/api/voice/speak', wrap(() => voicespeak.status()))
 app.post('/api/voice/speak', async (req, res) => {
   const b = req.body || {}
-  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: Number(b.voice) || 0, rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: Number(b.voice) || 0, rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/voice/natural', wrap(() => voicespeak.download()))
 app.delete('/api/voice/natural', wrap(() => voicespeak.remove()))
@@ -3256,7 +3256,7 @@ app.post('/api/dictation/tidy', async (req, res) => {
     // With About you on (Memory), the names in it, so they come out spelled right.
     const out = await dictation.tidy({ text: req.body?.text, app: into, style, model, reply: (id, msgs, o) => chatModels.reply(id, msgs, { ...o, feature: 'dictation' }), more, names: meetMemory.personaNames() })
     res.json({ ...out, model, by: tidyLabel(model), ...(style ? { style } : {}) })
-  } catch (e) { res.status(e.status || 502).json({ error: e.message, code: e.code || 'failed' }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
 // A Style for Each App, in Settings: whether this computer can tell which app you're dictating into
 // (a Mac: the desktop app has its bundle ID from Bridge AI Screen's helper, with no question asked;
@@ -3275,7 +3275,7 @@ app.get('/api/dictation/fixes', wrap(() => ({ words: dictation.fixes() })))
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.
 dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
-const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message, ...failures.causeIn(e) }) } }
+const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) } }
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
 const toMemory = (r) => { if (r?.kept && r.id) dictations.get(r.id).then((d) => memoryView.said(d)).catch(() => {}); return r }
@@ -3295,7 +3295,7 @@ app.patch('/api/dictations/:id', said((req) => dictations.update(req.params.id, 
 app.delete('/api/dictations/:id', said(async (req) => { const r = await dictations.remove(req.params.id); meetMemory.forgetDictations([r.deleted?.id]); return r }))
 app.post('/api/dictations/:id/audio', express.raw({ type: () => true, limit: '60mb' }), said((req) => dictations.saveAudio(req.params.id, req.body)))
 app.get('/api/dictations/:id/audio', async (req, res) => {
-  try { res.type('audio/wav').sendFile(await dictations.audioFile(req.params.id), { dotfiles: 'allow' }) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.type('audio/wav').sendFile(await dictations.audioFile(req.params.id), { dotfiles: 'allow' }) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Older than you keep them for: taken out a few minutes after the start, and every six hours.
 // The usage log's old months too (it also does so itself as a new month starts).
@@ -3873,7 +3873,7 @@ app.get('/api/meetings/many/kept/:format', (req, res) => {
     const file = meetings.exportedMany(req.params.format)
     res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.download(file, path.basename(file), { dotfiles: 'allow' })
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/meetings/many/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealMany(String(req.body?.format || '')) }))
 app.post('/api/meetings/many/studio', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.studioMany(manyIds(req), req.body)))
@@ -3914,7 +3914,7 @@ app.get('/api/meetings/export/:job/file', (req, res) => {
     res.set({ 'Content-Type': 'application/zip', 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.attachment(path.basename(file))
     res.sendFile(file, { dotfiles: 'allow' })
-  } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
+  } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ ...failures.causeIn(e), error: e.message, ...(e.code ? { code: e.code } : {}) }) }
 })
 // (Its combined summary goes with it: meetsmart.js keeps a folder's by the folder's name.)
 app.post('/api/meetings/folders/rename', wrap((req) => { const r = meetings.renameFolder(req.body?.from, req.body?.to); try { meetSmart.renameFolder?.(String(req.body?.from || '').trim(), r.folder) } catch { /* none kept */ } return r }))
@@ -3931,7 +3931,7 @@ app.post('/api/meetings/voices/download', wrap(async () => { if (!(await voices.
 // with how to transcribe them, each one's pieces as they come and that it's all there, its sound
 // sent again when this computer can't read its kind (read-here), and a line stopped or put away.
 const wrapFiles = (fn) => async (req, res) => {
-  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.have != null ? { have: e.have } : {}) }) }
+  try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.have != null ? { have: e.have } : {}) }) }
 }
 app.get('/api/meetings/files', wrapFiles(() => meetFiles.list()))
 app.post('/api/meetings/files', wrapFiles((req) => meetFiles.add({ files: req.body?.files, with: req.body?.with || {}, by: req.body?.by === 'app' && fromHere(req) ? 'app' : 'page' })))
@@ -4053,7 +4053,7 @@ app.get('/api/meetings/saving', wrap(() => {
 // What the plugin reads, with its own key (or Bridge AI's), and what it says after each sync. A
 // meeting that isn't here is 404, dictations not shared with it 403, so the plugin can say which.
 const syncWrap = (fn) => async (req, res) => {
-  try { res.json(await fn(req, res)) } catch (e) { res.status(e.code === 'no_meeting' ? 404 : e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message }) }
+  try { res.json(await fn(req, res)) } catch (e) { res.status(e.code === 'no_meeting' ? 404 : e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message }) }
 }
 app.get('/api/sync/meetings', syncWrap(async () => ({ version: 1, ...meetings.syncList(), dictations: obsidian.withDictations() ? await dictNotes.syncDays() : null, saving: { folder: meetings.folder(), auto: cfg.meetings?.autoSave !== false } })))
 app.get('/api/sync/meetings/:id', syncWrap((req) => meetings.markdown(req.params.id)))
@@ -4061,7 +4061,7 @@ app.get('/api/sync/meetings/:id/pictures/:file', (req, res) => {
   try {
     const file = meetings.picture(req.params.id, req.params.file)
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'no-store' }).sendFile(file, { dotfiles: 'allow' }, (e) => { if (e && !res.headersSent) res.status(404).json({ error: 'That picture isn\'t there any more' }) })
-  } catch (e) { res.status(e.status || 404).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.get('/api/sync/dictations/:date', syncWrap((req) => {
   if (!obsidian.withDictations()) throw Object.assign(new Error(`Bridge AI Sync doesn't include your dictations. Turn that on in ${placeEn('obsidian-sync')}.`), { status: 403 })
@@ -4460,7 +4460,7 @@ app.get('/api/meetings/:id/docx/:what', async (req, res) => {
     if (!r) return res.status(404).json({ error: 'A meeting\'s Word file is its summary or its transcript' })
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="${r.name}"`, 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'X-Bridge-Smart': r.smart ? '1' : '0', 'X-Bridge-Lost': String(r.lost || 0) })
     res.send(r.data)
-  } catch (e) { res.status(e.status || (/No such meeting|no_meeting/i.test(`${e.code} ${e.message}`) ? 404 : 502)).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || (/No such meeting|no_meeting/i.test(`${e.code} ${e.message}`) ? 404 : 502)).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/meetings/:id/ask', wrap((req) => meetings.ask(req.params.id, req.body?.question, { model: req.body?.model })))
 app.post('/api/meetings/:id/save', wrap((req) => meetings.save(req.params.id)))
@@ -4475,7 +4475,7 @@ app.get('/api/meetings/:id/export/:format', (req, res) => {
     const file = meetings.exported(req.params.id, req.params.format)
     res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.download(file, path.basename(file), { dotfiles: 'allow' })
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // The transcript as text, Markdown or subtitles (txt, md, srt, vtt): to this device (a phone, a
 // browser elsewhere), or saved on this computer beside the meeting's note.
@@ -4484,7 +4484,7 @@ app.get('/api/meetings/:id/transcript/:format', (req, res) => {
     const r = meetings.transcriptFile(req.params.id, req.params.format)
     res.set({ 'Content-Type': r.type, 'Content-Disposition': `attachment; filename="${r.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(r.name)}`, 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.send(r.text)
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/meetings/:id/transcript/:format', wrap((req) => meetings.saveTranscriptFile(req.params.id, req.params.format)))
 app.post('/api/meetings/:id/retry', wrap((req) => meetings.retry(req.params.id)))
@@ -4497,7 +4497,7 @@ app.get('/api/meetings/:id/captures/:cid', (req, res) => {
     const file = meetings.captureFile(req.params.id, req.params.cid, { whole: req.query.whole === '1' })
     res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' })
     res.sendFile(file, { dotfiles: 'allow' }) // in the data folder, ~/.bridge-ai
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // A picture of a call's window cropped to what's shared (the page works it out: crop.js), or, with
 // no picture, looked at and nothing to crop. look: what it saw, to keep the next crops steady.
@@ -4520,7 +4520,7 @@ app.get('/api/meetings/:id/videos/:vid', (req, res) => {
     const file = meetVideo.file(req.params.id, req.params.vid)
     res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-cache' })
     res.sendFile(file, { dotfiles: 'allow' }) // in the data folder, ~/.bridge-ai
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Delete video, to make room (the rest of the meeting stays): a person's press only (deletePerson).
 app.delete('/api/meetings/:id/videos/:vid', wrap((req) => { deletePerson(req, "a meeting's video"); meetShrink.cancel({ id: req.params.id, vid: req.params.vid }); return meetVideo.remove(req.params.id, req.params.vid) }))
@@ -4545,7 +4545,7 @@ meetings.setHelpers({ reducing: (id) => meetShrink.busy(id) })
 // mono 16-bit samples, until the page lets go.
 app.get('/api/meetings/:id/sound', (req, res) => {
   let off
-  try { off = meetings.hear(req.params.id, (b) => res.write(b)) } catch (e) { res.status(404).json({ error: e.message }); return }
+  try { off = meetings.hear(req.params.id, (b) => res.write(b)) } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }); return }
   res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
   res.flushHeaders()
   req.on('close', off)
@@ -4609,7 +4609,7 @@ app.get('/api/meetings/:id/sound/file', async (req, res) => {
     res.set({ 'Content-Type': r.type, 'Content-Security-Policy': "default-src 'none'; media-src 'self'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.attachment(name)
     res.sendFile(r.file, { dotfiles: 'allow' }) // in the data folder's cache, ~/.bridge-ai
-  } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
+  } catch (e) { if (!res.headersSent) res.status(e.status >= 400 && e.status < 600 ? e.status : 404).json({ ...failures.causeIn(e), error: e.message, ...(e.code ? { code: e.code } : {}) }) }
 })
 // Files, links and emails that go with a meeting: linked where they are, read when notes are written.
 // A file by its path only from this computer, or one of Mail's attachments that Bridge AI found:
@@ -4628,7 +4628,7 @@ app.get('/api/meetings/:id/links/:lid/file', (req, res) => {
     if (l.kind !== 'file' || !fs.existsSync(l.path)) return res.status(404).json({ error: 'The file isn\'t where it was' })
     res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
     res.download(l.path, l.name, { dotfiles: 'allow' })
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Its action items and what became of each (meetwork.js): start an agent on one (what it would be
 // told and the projects it's likely about first), tick one done, and since the last meeting it
@@ -4716,7 +4716,7 @@ app.get('/api/agents/:pane/image', async (req, res) => {
     if (!img) return res.status(404).json({ error: 'Not found' })
     res.set({ 'Content-Type': img.type, 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' })
     res.send(img.data)
-  } catch (e) { res.status(404).json({ error: e.message }) }
+  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.get('/api/upload/raw', (req, res) => {
   const p = path.resolve(String(req.query.path || ''))
@@ -4819,7 +4819,7 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
     // (The door is what the asker says it is: only this computer's own window or a phone of yours is
     // a person; anyone else, whatever door it names, runs only the tools AI apps and Terminal may.)
     res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out, person, apps: !['window', 'phone'].includes(who) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
-  } catch (e) { res.status(e.code === 'toolOff' || e.code === 'person' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' || e.code === 'person' ? { code: e.code } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
+  } catch (e) { res.status(e.code === 'toolOff' || e.code === 'person' ? 403 : e.said ? 400 : 502).json({ ...failures.causeIn(e), error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' || e.code === 'person' ? { code: e.code } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
 // The jobs running here and the ones that ended lately, wherever they were started, and whether the
 // computer is kept awake for them (Home, the Tools page, the phone).
@@ -4831,7 +4831,7 @@ app.get('/api/tools/jobs', toolsOff, (req, res) => res.json(tools.active()))
 keptWork.configure({ file: () => path.join(DATA, 'tools-work.json'), on: () => cfg.tools?.keepWork !== false, rootOf, safePath: files.safePath, notFromAfar: explorer.notFromAfar, keptOut: toolsKeptOut })
 app.get('/api/tools/work', toolsOff, wrap(async (req) => ({ on: cfg.tools?.keepWork !== false, days: KEPT_DAYS, items: await keptWork.list({ here: atComputer(req) }) })))
 app.put('/api/tools/work/:id', toolsOff, (req, res) => {
-  try { res.json({ item: keptWork.put(String(req.params.id), req.body || {}) }) } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+  try { res.json({ item: keptWork.put(String(req.params.id), req.body || {}) }) } catch (e) { res.status(e.status || 400).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.delete('/api/tools/work', toolsOff, (req, res) => { keptWork.clear(); res.json({ ok: true }) })
 app.delete('/api/tools/work/:id', toolsOff, (req, res) => { keptWork.clear(String(req.params.id)); res.json({ ok: true }) })
@@ -4870,7 +4870,7 @@ app.post('/api/tools/password/copy', async (req, res) => {
   if (spacePerson(req)?.as !== 'window') return res.status(403).json({ error: 'Only this computer\'s own Bridge AI window copies a password here.', code: 'person' })
   const text = typeof req.body?.text === 'string' ? req.body.text : ''
   if (!text || text.length > 300) return res.status(400).json({ error: 'There\'s no password to copy.' })
-  try { res.json(await copyPassword(text)) } catch (e) { res.status(e.code === 'unavailable' ? 409 : 502).json({ error: e.message, code: e.code || null }) }
+  try { res.json(await copyPassword(text)) } catch (e) { res.status(e.code === 'unavailable' ? 409 : 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || null }) }
 })
 // Calculate and Convert's currency rates (rates.js): fetched only when asked (?fresh=1 asks again);
 // ?kept=1 says what's kept without fetching. (Not Tools': the calculator works with Tools off.)
@@ -4879,7 +4879,7 @@ app.get('/api/calc/rates', wrap((req) => (req.query.kept === '1' ? { rates: calc
 // what it found last, kept here, and how the run now is going, for this computer's window and a
 // phone alike. ?folder: the one picked (What's Using Space, Disk Speed), for its disk.
 app.get('/api/tools/screen/:id', toolsOff, async (req, res) => {
-  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: ['space-recs', 'pq-check'].includes(req.params.id) ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  try { res.json(await tools.screen(req.params.id, { folder: String(req.query.folder || ''), here: atComputer(req), person: ['space-recs', 'pq-check'].includes(req.params.id) ? spacePerson(req)?.as || null : null })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Post-Quantum Check's This Computer (tools/pqlocal.js): the last check and the fixes made, for this
 // computer's window and a phone alike. A check (it reads this computer's settings) from a person:
@@ -4894,7 +4894,7 @@ loginPath().then((x) => { pqPath = x }, () => {})
 pqLocal.configure({ data: () => DATA, path: async () => pqPath })
 pqLocal.watch()
 const pqView = (req, v) => ({ ...v, computer: relay.thisName(), person: spacePerson(req)?.as || null })
-const pqSaid = (res, e) => res.status(e.code === 'person' ? 403 : e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null, ...(e.code ? { code: e.code } : {}) })
+const pqSaid = (res, e) => res.status(e.code === 'person' ? 403 : e.said ? 400 : 502).json({ ...failures.causeIn(e), error: e.message, fix: e.fix || null, ...(e.code ? { code: e.code } : {}) })
 const pqAtWindow = (req) => { if (spacePerson(req)?.as !== 'window') throw Object.assign(new Error(`Fixes are made in Bridge AI's own window on ${relay.thisName()}.`), { code: 'person' }) }
 app.get('/api/tools/pq-local', toolsOff, (req, res) => res.json(pqView(req, pqLocal.view())))
 app.post('/api/tools/pq-local/check', toolsOff, async (req, res) => {
@@ -4937,7 +4937,7 @@ app.post('/api/tools/space/trash', toolsOff, async (req, res) => {
     if (r.moved.length) counts.add('tools.space.trashed')
     if (r.moved.length && who.as === 'phone') spaceMoved()
     res.json(r)
-  } catch (e) { res.status(e.said ? 400 : 502).json({ error: e.message, fix: e.fix || null }) }
+  } catch (e) { res.status(e.said ? 400 : 502).json({ ...failures.causeIn(e), error: e.message, fix: e.fix || null }) }
 })
 // A file a job made, to the device that asked (the phone's Save, a browser's Download).
 app.get('/api/tools/jobs/:id/out/:n', toolsOff, (req, res) => {
@@ -5652,7 +5652,7 @@ app.post('/api/machines/:id/preview', async (req, res) => {
       return res.status(e.code === 'offline' ? 503 : 409).json({ error: old ? `Update Bridge AI on ${m.name} to see its apps here.` : e.message, code: e.code === 'offline' ? 'offline' : old ? 'update' : e.said === 'gate' ? 'gate' : 'refused' })
     }
     res.json(await previewPorts.address(m.id, port))
-  } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 
 // ---------- Remote Screen and Preview: this computer (remote.js) ----------
@@ -5894,7 +5894,7 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // First off, a device let in, a lockout lifted): in the Bridge AI app's own window here (windowkey.js),
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
-const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...failures.causeIn(e) })
+const sayErr = (res, e) => res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
 // window: asked from this computer's own app window, where what was seen can be marked so (/seen).
 app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), window: !!signWindow(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
 // Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
@@ -7169,7 +7169,7 @@ app.patch('/api/settings', async (req, res) => {
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
-  } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+  } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 })
 app.put('/api/settings/raw', async (req, res) => {
   try {
@@ -7177,7 +7177,7 @@ app.put('/api/settings/raw', async (req, res) => {
     try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
-  } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 })
 // As Bridge AI starts: one saved before 3.22.0, moved once (the models it fell back on known by then).
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
@@ -7814,7 +7814,7 @@ app.post('/api/mcp-server/read', mcpHere, async (req, res) => {
     const r = await mcpTools.read(String(req.body?.uri || ''), mcpClient(req.body?.client, 'stdio'))
     if (!r) return res.status(404).json({ error: 'Resource not found' })
     res.json(r)
-  } catch (e) { res.status(502).json({ error: e.message }) }
+  } catch (e) { res.status(502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // For Settings › MCP Servers: on or off, sending to agents, the apps it can be added to (and
 // whether it is), how to add it by hand, and the latest calls.
@@ -7828,7 +7828,7 @@ app.post('/api/mcp-server/add', wrap((req) => { onComputer(req); return bridgeMc
 app.post('/api/mcp-server/remove', wrap((req) => { onComputer(req); return bridgeMcp.remove(String(req.body?.app || ''), installed) }))
 // What other apps asked of you, answered from Needs You: keep or send (yes), discard or don't (no).
 app.post('/api/outside/:id', async (req, res) => {
-  try { res.json(await outside.decide(req.params.id, req.body?.yes === true)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message }) }
+  try { res.json(await outside.decide(req.params.id, req.body?.yes === true)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // /mcp: the same over HTTP, for an app that takes an address (Streamable HTTP, a JSON answer per
 // request). Only with Bridge AI's key as a bearer token, only at this computer's own address, never
@@ -8055,7 +8055,7 @@ const botOr404 = (id, { draft = false } = {}) => {
 // A bot, or a deleted one whose record is kept: what Activity and its export look at.
 const recordOr404 = (id) => { const b = botsStore.get(id) || botsStore.deletedOf(id); if (!b || !desk.has(b.id)) throw Object.assign(new Error('No such bot'), { status: 404 }); return b }
 // (With the error's code where it has one of ours: person, token, so a caller can tell what to do.)
-const wrapBot = (fn) => async (req, res) => { try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' && /^[a-z][a-zA-Z]*$/.test(e.code) ? { code: e.code } : {}) }) } }
+const wrapBot = (fn) => async (req, res) => { try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' && /^[a-z][a-zA-Z]*$/.test(e.code) ? { code: e.code } : {}) }) } }
 // How the agent that answers is signed in, for the note on its terms: a personal subscription
 // (Claude's or ChatGPT's own sign-in), an API key, a cloud's (Bedrock, Vertex), or not known.
 async function signInKind(kind) {
@@ -8809,7 +8809,7 @@ app.get('/api/bots/:id/teams/app.zip', botsGuard, (req, res) => {
     res.setHeader('content-type', 'application/zip')
     res.setHeader('content-disposition', `attachment; filename="${out.file}"`)
     res.send(out.zip)
-  } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 400).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.delete('/api/bots/:id/teams', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
@@ -9040,7 +9040,7 @@ app.get('/api/connections/:cid/teams/app.zip', botsGuard, (req, res) => {
     res.setHeader('content-type', 'application/zip')
     res.setHeader('content-disposition', `attachment; filename="${out.file}"`)
     res.send(out.zip)
-  } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 400).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/connections/:cid/connect', botsGuard, wrapBot(async (req) => { const c = connOr404(req.params.cid); hubs.restart(c.id); desk.sync(); return connView(c) }))
 // Who's there and the channels it's in, to pick you, and the channels' bots, from (Discord's and
@@ -9316,7 +9316,7 @@ app.get('/api/bots/:id/export', botsGuard, (req, res) => {
     res.setHeader('content-type', `${out.type}; charset=utf-8`)
     res.setHeader('content-disposition', `attachment; filename="${name}"`)
     res.send(out.body)
-  } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Your answer to one, from Needs You: send (as edited) or discard; for a change waiting on you,
 // Send approves it and opens its pull request first.
@@ -9425,7 +9425,7 @@ app.get('/api/bots/:id/bundle', botsGuard, (req, res) => {
     res.setHeader('content-type', 'application/json; charset=utf-8')
     res.setHeader('content-disposition', `attachment; filename="${b.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || b.id}.bridge-bot.json"`)
     res.send(JSON.stringify(out, null, 2))
-  } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // What it remembers: every item, and yours to add, keep, edit and delete.
 app.get('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return { mode: b.memory, items: desk.memory.list(b.id) } }))
@@ -9470,7 +9470,7 @@ boards.setHelpers({
 })
 // @bridge in a comment on a board (Comments and @bridge): Change it on what the comment is on.
 app.post('/api/boards/comment', async (req, res) => {
-  try { res.json(await boards.comment(req.body || {})) } catch (e) { res.status(e.status || 502).json({ error: e.message, code: e.code || 'failed' }) }
+  try { res.json(await boards.comment(req.body || {})) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
 boards.routes(app, { wrap, onComputer, counted: (name) => counts.add(name) })
 // A meeting's live board (meetboard.js), from meetings.js: what's on it, new notes for it, and the
