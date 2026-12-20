@@ -104,6 +104,9 @@ if (!own) {
   },
   // Watch a screen takes the main screen from Bridge AI's own tool (macOS 14: no picker of macOS's own).
   screenByHelper: MAC14,
+  // Capture on a call with no screen watched: one picture of the call's own window (desktop/callshot.js),
+  // for the window recording the meeting. A Mac only.
+  ...(MAC ? { callShot: (o) => ipcRenderer.invoke('bridge:call-shot', { app: typeof o?.app === 'string' ? o.app : null, window: Number.isInteger(o?.window) ? o.window : null }) } : {}),
   // Screenshot Studio (desktop/screenshot.js): whether this computer can capture (asking nothing), its
   // screens and windows, a picture (an area dragged out, a screen, a window), a scrolling page taken a
   // picture at a time ({ op: begin | frame | move | progress | end }), System Settings for what macOS

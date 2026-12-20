@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Icon, { StatusDot } from '../Icon.jsx'
 import { api, usePoll, useFleet } from '../../api.js'
+import { pictureUrl } from './screen.js'
 import { MEETINGS_CHANNEL, clock, QuickNote, endedWords, barsOf, strainWords } from './recording.jsx'
 import { diskLowWords, sleptWords } from './safe.js'
 import { size as sizeWords } from './video.jsx'
@@ -199,6 +200,11 @@ export default function FloatCard() {
       if (d.type === 'state') { setLive(d); if (d.you != null) heardMic(d.you) }
       if (d.type === 'level') heardMic(d.you)
       if (d.type === 'error') setErr(d.text)
+      // Capture under way (the window recording says so at once), then kept: the picture for a few
+      // seconds, with Undo.
+      if (d.type === 'capturing' && capAskedNow.current) { setCapAsked(0); setCapBusy(Date.now()) }
+      if (d.type === 'captured') { setCapAsked(0); setCapBusy(0); setKept(Date.now()); setShot(d.meeting && d.cid ? { meeting: d.meeting, cid: d.cid, at: Date.now() } : null) }
+      if (d.type === 'error') setCapBusy(0)
       // Said, then over (a picker's wait, once a screen came after all).
       if (d.type === 'unsaid') setErr((x) => (x === d.text ? null : x))
     }
@@ -214,6 +220,52 @@ export default function FloatCard() {
     const late = setTimeout(() => { setAsked(0); setErr(t("The window recording this meeting didn't answer. Open the meeting and click Watch a screen there.")) }, Math.max(0, asked + 5000 - Date.now()))
     return () => clearTimeout(late)
   }, [asked, live?.picking, live?.screen, err])
+  // Capture clicked here (capAsked: when): the window recording says it's taking it (capturing) at
+  // once, then kept (captured) or why not (error). No answer in a few seconds is said, and written in
+  // the server's log, not nothing; taking it longer than the app's own limits (a list of windows and
+  // a picture: 8 and 15 s) is said too (capBusy: since when).
+  const [capAsked, setCapAsked] = useState(0)
+  const capAskedNow = useRef(0)
+  capAskedNow.current = capAsked
+  const [capBusy, setCapBusy] = useState(0)
+  const [kept, setKept] = useState(0) // when the last Capture was kept
+  const [shot, setShot] = useState(null) // the picture just kept, shown with Undo: { meeting, cid, at }
+  const capLine = (end, ms, said) => api('/meetings/capture-log', { method: 'POST', body: { n: 0, from: 'card', meeting: live?.rec?.id || null, end, ms, said } }).catch(() => {})
+  useEffect(() => {
+    if (!capAsked) return
+    if (err) { setCapAsked(0); return }
+    const late = setTimeout(() => {
+      setCapAsked(0)
+      const said = t("The window recording this meeting didn't answer. Open the meeting and click Capture there.")
+      setErr(said)
+      capLine('unanswered', Date.now() - capAsked, said)
+    }, Math.max(0, capAsked + 8000 - Date.now()))
+    return () => clearTimeout(late)
+  }, [capAsked, err]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!capBusy) return
+    const wait = Number(window.__bridgeCaptureWait) || 40_000
+    const late = setTimeout(() => {
+      setCapBusy(0)
+      const said = t("Capture hasn't finished after {n} seconds. Open the meeting to see whether the picture was kept.", { n: Math.round(wait / 1000) })
+      setErr(said)
+      capLine('slow', Date.now() - capBusy, said)
+    }, Math.max(0, capBusy + wait - Date.now()))
+    return () => clearTimeout(late)
+  }, [capBusy]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!kept) return; const t1 = setTimeout(() => setKept(0), 1500); return () => clearTimeout(t1) }, [kept])
+  useEffect(() => { if (!shot) return; const t1 = setTimeout(() => setShot((x) => (x === shot ? null : x)), 5000); return () => clearTimeout(t1) }, [shot])
+  const capture = () => { setErr(null); setKept(0); setShot(null); setCapAsked(Date.now()); chan.current?.postMessage({ type: 'op', op: 'capture' }) }
+  // Undo: the picture just kept taken back out of the meeting (a wrong window is one click to undo).
+  const undoShot = async () => {
+    const x = shot
+    if (!x) return
+    try {
+      await api(`/meetings/${encodeURIComponent(x.meeting)}/captures/${encodeURIComponent(x.cid)}`, { method: 'DELETE' })
+      setShot(null)
+      chan.current?.postMessage({ type: 'uncaptured', meeting: x.meeting, cid: x.cid })
+    } catch (e) { setErr(t("The picture wasn't taken out: {why}", { why: e.message })) }
+  }
   // (film: Record screen, the screen watched and recorded as a video.)
   const watch = (film = false) => { setErr(null); setAsked(Date.now()); Promise.resolve(film ? app().floatWatch({ video: true }) : app().floatWatch()).catch((e) => setErr(e.message)) }
   // The window fits the card (the desktop app makes it the card's size times its zoom). Open, what's
@@ -440,7 +492,7 @@ export default function FloatCard() {
               {here && (screen
                 ? <>
                   <button type="button" className="fc-chip on" aria-pressed="true" onClick={() => chan.current?.postMessage({ type: 'op', op: 'unwatch' })} title={t('Watching {name}. Click to stop.', { name: screen.label })}><Icon name="screen" size={12} /> {t('Watching')}</button>
-                  <button type="button" className="fc-chip" onClick={() => chan.current?.postMessage({ type: 'op', op: 'capture' })} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name="camera" size={12} /> {t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
+                  <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked || capBusy ? 'true' : undefined} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : capBusy ? t('Taking…') : t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
                   {/* The screen as a video, apart from the meeting's sound, which records on either way:
                       its size so far, and a click stops it (what was recorded is kept); or Record screen. */}
                   {screen.video
@@ -457,8 +509,18 @@ export default function FloatCard() {
                   : live.canWatch && app().floatWatch && <>
                     <button type="button" className="fc-chip" onClick={() => watch()} title={t('Pick the window or screen being shared. A picture is kept each time it changes.')}><Icon name="screen" size={12} /> {t('Watch screen')}</button>
                     {live.canFilm && <button type="button" className="fc-chip fc-film" onClick={() => watch(true)} title={t("Pick the window or screen to record as a video, with the meeting's sound, on this computer.")}><Icon name="record" size={12} /> {t('Record screen')}</button>}
+                    {/* On a call on a Mac: one picture of the call's own window (Teams' meeting window), with no picker. */}
+                    {live.callShot && <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked || capBusy ? 'true' : undefined} title={t("Keep a picture of {app}'s window now, cropped to what's shared in it", { app: live.callShot })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : capBusy ? t('Taking…') : t('Capture')}{live.shots ? ` · ${live.shots}` : ''}</button>}
                   </>)}
             </div>
+            {/* The picture Capture just kept, for a few seconds, with Undo: a wrong window is one click to take back out. */}
+            {here && shot && shot.meeting === r.id && (
+              <div className="fc-shot" role="status">
+                <img src={pictureUrl(shot.meeting, { id: shot.cid })} alt={t('The picture just kept')} />
+                <span className="fc-shot-said">{t('Kept in the meeting')}</span>
+                <button type="button" className="btn small" onClick={undoShot}>{t('Undo')}</button>
+              </div>
+            )}
             {/* AI Assist's live board (a beta feature): how much is on it, a click from opening it. */}
             {m?.liveBoard?.id && <button type="button" className="fc-board" onClick={() => app().floatOpen?.({ meeting: r.id, board: m.liveBoard.id })} title={t('Open "{name}", the whiteboard of this meeting', { name: m.liveBoard.id })}><Icon name="shapes" size={12} /><span>{boardWords(m.liveBoard) ? t('Board: {what}', { what: boardWords(m.liveBoard) }) : t('Board')}</span></button>}
             <div className="fc-acts">
