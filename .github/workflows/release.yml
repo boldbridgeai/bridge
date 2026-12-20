@@ -67,7 +67,9 @@ jobs:
             { echo "::error::$NIGHTLY isn't a nightly version"; exit 1; }
       # What the tests go from: a nightly, the last nightly (nightly.yml says which); a beta, the last
       # nightly or release before it, as each nightly tested what changed since the one before; a
-      # release to everyone, nothing: every test.
+      # patch release to everyone (3.28.2), the release before it, which passed every test, as
+      # main does each night (the owner's call, 20 Dec 2026); an x.y.0, nothing: every test. If the
+      # release before can't be found, nothing either.
       - name: What the tests go from
         id: base
         env:
@@ -76,9 +78,10 @@ jobs:
         run: |
           if [ -n "$NIGHTLY" ]; then echo "base=$SINCE" >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_REF" == refs/tags/v*-* ]]; then echo "base=$(node scripts/nightly.js since "$GITHUB_REF_NAME")" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[1-9][0-9]*$ ]]; then echo "base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$GITHUB_SHA^" 2>/dev/null)" >> "$GITHUB_OUTPUT"
           fi
 
-  # Every test for a release to everyone; a nightly or a beta, only those for what changed since.
+  # Every test for an x.y.0; a patch, a nightly or a beta, only those for what changed since.
   # Not Windows, nor Linux's tests in no browser: they stop nothing, and run after a release to
   # everyone (other-platforms.yml) and each week.
   # The builds go at the same time, and nothing is published unless the tests pass.
