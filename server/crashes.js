@@ -4,7 +4,10 @@
 // crashReports).
 // Each crash is counted too, in the usage counts, when those are on.
 //   The server's own: an error nothing caught, written down as the server stops (watch).
-//   The desktop app's window or graphics process going away: the app says so (POST /api/crashes).
+//   The desktop app's window or graphics process going away: the app says so (POST /api/crashes), at
+//   once as settling (not counted, sent or offered yet), then again a few seconds later, made sure
+//   of, or takes it back (drop) when the app was ending; one still settling as the app starts again
+//   is kept or let go (left: desktop/crashes.js leftOver).
 //   The server ending some other way while the desktop app ran it: the app writes that down itself
 //   (desktop/crashes.js), with what the server printed in logs/server.log.
 // The last one waits in cache/crash.json, so the window can offer to report it once the server is
@@ -19,7 +22,7 @@ import { DATA, ROOT, cacheFile, ensureDir } from './paths.js'
 import { machine } from './machine.js'
 import { osVersion, chipOf } from './system.js'
 import { reportText, scrub } from '../shared/crashreport.js'
-import { keep as keepContext } from '../shared/crashcontext.js'
+import { keep as keepContext, contextOf } from '../shared/crashcontext.js'
 import { details as problemDetails } from '../shared/problemreport.js'
 import * as counts from './counts.js'
 import * as failures from './failures.js'
@@ -46,22 +49,62 @@ async function read() {
   if (last === undefined) last = await fs.promises.readFile(FILE, 'utf8').then((t) => JSON.parse(t), () => null).catch(() => null)
   return last
 }
-// The crash waiting to be reported, if any: { kind, at, version, message?, reason?, sent }.
+// The crash waiting to be reported, if any (not one still settling): { kind, at, version, message?,
+// reason?, sent, card }. card: what the window's card says of it (cardOf), or null for none.
 export async function pending() {
   const c = await read()
-  return { crash: c && KINDS.has(c.kind) ? { kind: c.kind, at: c.at, version: c.version, message: c.message ? clip(c.message, 300) : null, reason: c.reason || null, sent: !!c.sent } : null }
+  return { crash: c && KINDS.has(c.kind) && !c.settling ? { kind: c.kind, at: c.at, version: c.version, message: c.message ? clip(c.message, 300) : null, reason: c.reason || null, sent: !!c.sent, card: cardOf(c) } : null }
+}
+// The card a crash gets in the window. The graphics process restarting itself after its GPU context
+// was lost (exit 34: Chromium's own way to carry on) with the window drawing again after, or nothing
+// in front to tell by, gets none: it's counted, sent if that's on, and kept for Report on GitHub, and
+// the person saw nothing or a flicker. One after which Chromium went on without the GPU (it kept
+// going: gpu_compositing no longer enabled once it settled), or the window didn't draw again, gets
+// one of its own; any other graphics crash, the window's and the server's, theirs as before.
+export function cardOf(c) {
+  if (c?.kind !== 'gpu') return c?.kind || null
+  const k = contextOf(c.context) || {}
+  if (/\bgpu_compositing (?:disabled|unavailable)_/.test(k.features || '')) return 'gpuSoftware'
+  if (k.recovered === 'no') return 'gpuBlank'
+  return k.exit === 'exited with 34' ? null : 'gpu'
 }
 // The desktop app's window or graphics process went away (a crash, or macOS or Windows ending it),
 // with what the app knew as it went (shared/crashcontext.js: only its fields, as codes in the report).
+// b.id: the app's own for it, so the same crash said again (made sure of) is the one kept, at the
+// time it went; b.settling: said as it went, kept only (not counted, sent or offered) until then.
 export async function record(b = {}, version) {
   if (!['window', 'gpu'].includes(b.kind)) throw Object.assign(new Error('Not a crash this records'), { status: 400 })
-  last = { kind: b.kind, at: new Date().toISOString(), version, reason: clip(b.reason, 40) || null, exitCode: Number.isFinite(b.exitCode) ? b.exitCode : null, context: keepContext(b.context), counted: true }
+  const id = typeof b.id === 'string' && /^[\w-]{1,40}$/.test(b.id) ? b.id : null
+  const was = await read()
+  const at = id && was?.id === id && was.settling ? was.at : new Date().toISOString()
+  last = { kind: b.kind, ...(id ? { id } : {}), at, version, reason: clip(b.reason, 40) || null, exitCode: Number.isFinite(b.exitCode) ? b.exitCode : null, context: keepContext(b.context), ...(b.settling ? { settling: true } : { counted: true }) }
   await fs.promises.mkdir(path.dirname(FILE), { recursive: true })
   await fs.promises.writeFile(FILE, JSON.stringify(last))
-  counts.add(`crashes.${b.kind}`)
+  if (b.settling) return pending()
+  return settled(b.kind)
+}
+async function settled(kind) {
+  counts.add(`crashes.${kind}`)
   counts.crashed().catch(() => {})
   await auto({ kind: 'last' })
   return pending()
+}
+// Taken back: the app was ending as it went (the one still settling with that id only).
+export async function drop(b = {}) {
+  const c = await read()
+  if (c?.settling && typeof b.id === 'string' && c.id === b.id) return dismiss()
+  return pending()
+}
+// As the app starts again, one still settling from its last run: kept (b.keep: that run ended
+// without a word), with no telling whether it came back; else let go.
+export async function left(b = {}) {
+  const c = await read()
+  if (!c?.settling) return pending()
+  if (!b.keep) return dismiss()
+  last = { ...c, context: keepContext({ ...(c.context || {}), recovered: null }), counted: true }
+  delete last.settling
+  await fs.promises.writeFile(FILE, JSON.stringify(last))
+  return settled(c.kind)
 }
 // Reported, or put away.
 export async function dismiss() {
@@ -288,13 +331,14 @@ async function autoNow(b) {
   } catch { return { sent: false } }
 }
 
-// As the server starts: a crash of its own from last time is counted once, and sent if that's on.
+// As the server starts: a crash from last time it didn't count (its own, or one the desktop app wrote
+// down while it wasn't answering) is counted once, and sent if that's on. Not one still settling.
 export async function started() {
   const c = await read()
-  if (!c || c.kind !== 'server' || c.counted) return
+  if (!c || !KINDS.has(c.kind) || c.counted || c.settling) return
   last = { ...c, counted: true }
   await fs.promises.writeFile(FILE, JSON.stringify(last)).catch(() => {})
-  counts.add('crashes.server')
+  counts.add(`crashes.${c.kind}`)
   counts.crashed().catch(() => {})
   if (!c.sent) await auto({ kind: 'last' })
 }

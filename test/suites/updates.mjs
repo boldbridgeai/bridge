@@ -114,6 +114,11 @@ for (const [what, m, release, want] of RULES) {
   ]
   const got = ENDS.map(([, code, line]) => up.didntGoThrough?.(code, line))
   ok(JSON.stringify(got) === JSON.stringify(ENDS.map((x) => x[3])), 'an install that didn\'t go through: an error, or the installer saying so without one (install.ps1); not one that finished or kept the version there', ENDS.map(([what], i) => `${what}: ${got[i]}`))
+  // ...nor one ended by a signal (killed, or stopped from outside), which has no code; and one still
+  // running long after hasn't either (so the desktop app doesn't take it for an update under way).
+  const signalled = [up.installerFailed?.(null, 'SIGTERM', ''), up.installerFailed?.(null, 'SIGKILL', 'Downloading…'), up.installerFailed?.(0, null, 'Bridge AI is installed. Opening it now; next time, find it in the Start menu.'), up.installerFailed?.(1, null, '')]
+  const src = fs.readFileSync(path.join(ROOT, 'server', 'updates.js'), 'utf8')
+  ok(JSON.stringify(signalled) === '[true,true,false,true]' && /const hung = setTimeout\(\(\) => \{ if \(!run\.failed\) failed\(/.test(src) && /INSTALL_MINUTES \* 60 \* 1000\)\s*hung\.unref/.test(src) && /child\.on\('exit', \(code, signal\) => \{ clearTimeout\(hung\); const line = lastLine\(log\); if \(installerFailed\(code, signal, line\)\)/.test(src), 'an installer ended by a signal didn\'t go through, and one still running after the minutes an install takes is said not to have', signalled)
 }
 
 // ---------- Updating by itself while you're away: the rules ----------

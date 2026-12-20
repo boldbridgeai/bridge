@@ -55,7 +55,7 @@ async function packed(res) {
 }
 
 // Started as the built app is: no switches, no BRIDGE_ setting but its data folder and port (startgate.js).
-async function start(platform, { extraEnv = {}, beforeStart = null, label = platform, events = null } = {}) {
+async function start(platform, { extraEnv = {}, beforeStart = null, label = platform, events = null, killAt = null, wait = 6500 } = {}) {
   const res = path.join(DIR, label, 'Resources')
   const data = path.join(DIR, label, 'data')
   const out = path.join(DIR, label, 'got.json')
@@ -75,11 +75,13 @@ async function start(platform, { extraEnv = {}, beforeStart = null, label = plat
   await until(() => {
     const g = read()
     if (!saidAt && /own files aren't as they were built/.test(said())) saidAt = Date.now()
-    if (events) return child.exitCode != null || g?.error && !g.loaded || g?.done
+    if (events) return child.exitCode != null || g?.error && !g.loaded || (killAt != null ? g?.ready : g?.done)
     return child.exitCode != null || g?.error && !g.loaded || g?.exit || (saidAt && page(g))
   }, 20000, 100)
-  // (Then long enough for a crash to be written down: crashes.js settle waits 5 seconds.)
-  if (events) await sleep(6500)
+  // (Then long enough for a crash to be written down: crashes.js settle waits 5 seconds. Or the app
+  // ending outright, killAt ms after its events began, as a graphics process that can't stay up
+  // takes it with it.)
+  if (events && killAt != null) { await sleep(killAt); child.kill('SIGKILL') } else if (events) await sleep(wait)
   await sleep(300)
   const got = read() || {}
   if (child.exitCode == null) { child.kill('SIGKILL'); await new Promise((r) => (child.exitCode != null || child.signalCode ? r() : child.once('exit', r))) }
@@ -124,7 +126,11 @@ for (const pl of platforms) {
 }
 
 // The graphics process going away, each way the app can end. (Started as a Mac, but on Windows as
-// itself, as above; there the exit code is the code itself, and 8704 says nothing.)
+// itself, as above; there the exit code is the code itself, and 8704 says nothing.) Also: a crash is
+// written down at once, as settling, so the app ending outright keeps it, and the next start keeps
+// it when that run ended without a word, or lets it go when it was quitting; a shutdown that didn't
+// happen, and a quit a page called off, don't hide the crashes after; an update under way doesn't
+// either, until its installer quits the app.
 {
   const PL = process.platform === 'win32' ? 'win32' : 'darwin'
   const GPU = { type: 'GPU', reason: 'abnormal-exit', exitCode: 8704 }
@@ -132,27 +138,55 @@ for (const pl of platforms) {
   const quit = (after = 300) => ({ from: 'app', event: 'before-quit', args: ['event'], after })
   const crashOf = (r) => { try { return JSON.parse(fs.readFileSync(path.join(r.data, 'cache', 'crash.json'), 'utf8')) } catch { return null } }
   const startsOf = (r) => { try { return JSON.parse(fs.readFileSync(path.join(r.data, 'cache', 'starts.json'), 'utf8')) } catch { return null } }
+  const wait = (ms) => ({ from: 'clock', advance: 0, after: ms })
+  const tried = (ago) => ({ data }) => { fs.mkdirSync(path.join(data, 'cache', 'update'), { recursive: true }); fs.writeFileSync(path.join(data, 'cache', 'update', 'tried.json'), JSON.stringify({ version: '9.9.9', from: '0.0.0', at: Date.now() - ago, auto: false, failed: null })) }
+  const [dies, updateRuns, shutOff, calledOff, hangs] = await Promise.all([
+    // Three in a moment, then the app gone 2 s in.
+    start(PL, { label: 'gpu-dies', events: [gone, { ...gone, after: 300 }, { ...gone, after: 300 }], killAt: 2000 }),
+    start(PL, { label: 'gpu-update-runs', events: [gone], beforeStart: tried(9 * 60_000) }),
+    start(PL, { label: 'gpu-shutdown-off', events: [{ from: 'powerMonitor', event: 'shutdown', args: ['event'], after: 300 }, { from: 'clock', advance: 61_000, after: 300 }, gone] }),
+    start(PL, { label: 'gpu-quit-called-off', events: [quit(), { from: 'webContents', event: 'will-prevent-unload', args: ['event'], after: 300 }, gone] }),
+    start(PL, { label: 'gpu-quit-hangs', events: [quit(), wait(16_000), gone] }),
+  ])
+  // (As each run left it, before the same folders open again.)
+  const diesLeft = crashOf(dies)
+  // A run that went as it quit, before its crash was made sure of: what it left.
+  const settlingLeft = { kind: 'gpu', id: 'x-1', at: new Date().toISOString(), reason: 'abnormal-exit', exitCode: 8704, settling: true, context: { gone: 1 } }
+  const quitLeft = ({ data }) => {
+    fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
+    fs.writeFileSync(path.join(data, 'cache', 'crash.json'), JSON.stringify(settlingLeft))
+    fs.writeFileSync(path.join(data, 'cache', 'starts.json'), JSON.stringify({ at: [Date.now() - 5000], ended: { how: 'quit', by: 'os', at: Date.now() - 2000 } }))
+  }
+  const [diesAgain, quitDiesAgain] = await Promise.all([
+    start(PL, { label: 'gpu-dies', events: [wait(300)], wait: 1500 }),
+    start(PL, { label: 'gpu-quit-dies', events: [wait(300)], wait: 1500, beforeStart: quitLeft }),
+  ])
+  ok(diesLeft?.settling === true && diesLeft.kind === 'gpu' && diesLeft.context?.gone === 3, 'the app gone 2 s after three graphics exits: the last is written down already, as settling, with its context', { crash: diesLeft, got: dies.got })
+  const kept = crashOf(diesAgain)
+  ok(kept?.kind === 'gpu' && !kept.settling && kept.context?.recovered === null, 'opened again after that run ended without a word: it\'s kept, as a crash, with no telling whether it came back', kept)
+  ok(!crashOf(quitDiesAgain), 'one still settling from a run that was quitting: let go as the app opens again', crashOf(quitDiesAgain))
+  ok(crashOf(updateRuns)?.kind === 'gpu' && !crashOf(updateRuns).settling, 'an update started 9 minutes ago and never marked done (its installer killed or hung): a crash now is a crash', crashOf(updateRuns))
+  ok(crashOf(shutOff)?.kind === 'gpu' && !crashOf(shutOff).settling && startsOf(shutOff)?.ended == null, 'a shutdown heard of that hasn\'t ended the app a minute later (called off): a crash after is a crash, and the run isn\'t ending', { crash: crashOf(shutOff), starts: startsOf(shutOff) })
+  ok(crashOf(calledOff)?.kind === 'gpu' && !crashOf(calledOff).settling && startsOf(calledOff)?.ended == null, 'a quit a page called off (unsaved changes: will-prevent-unload): a crash after is a crash, and the run isn\'t ending', { crash: crashOf(calledOff), starts: startsOf(calledOff) })
+  ok(crashOf(hangs)?.kind === 'gpu' && !crashOf(hangs).settling && startsOf(hangs)?.ended == null, 'a quit that hasn\'t closed the app 15 s on (called off some other way): the same', { crash: crashOf(hangs), starts: startsOf(hangs) })
   const [alone, quitting, shutting, updating, quitAfter] = await Promise.all([
     start(PL, { label: 'gpu-alone', events: [gone] }),
     start(PL, { label: 'gpu-quitting', events: [quit(), gone] }),
     // (The quit macOS sends then comes once the graphics process's going has been settled.)
     start(PL, { label: 'gpu-shutdown', events: [{ from: 'powerMonitor', event: 'shutdown', args: ['event'], after: 300 }, gone, quit(6000)] }),
-    start(PL, {
-      label: 'gpu-update',
-      events: [gone],
-      beforeStart: ({ data }) => { fs.mkdirSync(path.join(data, 'cache', 'update'), { recursive: true }); fs.writeFileSync(path.join(data, 'cache', 'update', 'tried.json'), JSON.stringify({ from: '0.0.0', to: '9.9.9', at: Date.now() })) },
-    }),
+    // (The installer's SIGTERM, a moment after: a quit.)
+    start(PL, { label: 'gpu-update', events: [gone, quit(1000)], beforeStart: tried(0) }),
     start(PL, { label: 'gpu-quit-after', events: [gone, quit(1500)] }),
   ])
   const c = crashOf(alone)
   const lines = c ? (await import('../../shared/crashcontext.js')).contextLines(c.context) : []
   ok(c?.kind === 'gpu' && c.reason === 'abnormal-exit' && c.exitCode === 8704, 'the graphics process went away with nothing ending: written down for a report (the server not answering: cache/crash.json)', { crash: c, stderr: alone.stderr.slice(-400) })
   ok(['  ending: none', '  started: first', '  starts in 10 minutes: 1', ...(PL === 'win32' ? [] : ['  exit: exited with 34']), '  gone this run: 1', '  window: none', '  recovered: unknown', '  permissions: none'].every((l) => lines.includes(l)) && lines.some((l) => /^ {2}up: \d+ s$/.test(l)), 'with what the app knew, as codes: not ending, its first start here and the only one in ten minutes, up some seconds, 8704 as exited with 34, the first time this run, no window, no telling whether it came back, nothing asked of macOS', lines)
-  for (const [r, what] of [[quitting, 'as the app quits (macOS asked: Quit & Reopen, the Dock, logging out)'], [shutting, 'with the computer shutting down, restarting or logging out'], [updating, 'with an update\'s installer on its way'], [quitAfter, 'when the quit comes a moment after it went (macOS can end it first)']]) {
-    ok(r.got.done && r.got.emitted >= (r === updating ? 1 : 2) && !crashOf(r), `the graphics process going away ${what}: not a crash`, { crash: crashOf(r), got: r.got, stderr: r.stderr.slice(-300) })
+  for (const [r, what] of [[quitting, 'as the app quits (macOS asked: Quit & Reopen, the Dock, logging out)'], [shutting, 'with the computer shutting down, restarting or logging out'], [updating, 'as an update\'s installer quits the app'], [quitAfter, 'when the quit comes a moment after it went (macOS can end it first)']]) {
+    ok(r.got.done && r.got.emitted >= 2 && !crashOf(r), `the graphics process going away ${what}: not a crash`, { crash: crashOf(r), got: r.got, stderr: r.stderr.slice(-300) })
   }
   const ended = startsOf(quitting)?.ended
-  ok(ended?.how === 'quit' && ended.by === 'os' && startsOf(shutting)?.ended?.by === 'system' && startsOf(updating)?.ended == null, 'how the run ended is written down as it quits, and who started it (macOS or a program asking; the computer shutting down)', { quitting: startsOf(quitting), shutting: startsOf(shutting) })
+  ok(ended?.how === 'quit' && ended.by === 'os' && startsOf(shutting)?.ended?.by === 'system' && startsOf(updating)?.ended?.by === 'update', 'how the run ended is written down as it quits, and who started it (macOS or a program asking; the computer shutting down; an update)', { quitting: startsOf(quitting), shutting: startsOf(shutting), updating: startsOf(updating) })
   // Started again in the same data folder: how the last one ended, and twice in ten minutes.
   const again = await start(PL, { label: 'gpu-quitting', events: [gone] })
   const lines2 = crashOf(again) ? (await import('../../shared/crashcontext.js')).contextLines(crashOf(again).context) : []

@@ -9,7 +9,10 @@
 // this run started and whether it was ending, how long it had been up and how often it started in
 // the last ten minutes (starts), the graphics chip and its features, how often the graphics process
 // went this run, whether a window was showing and in front, whether it came back (settle), and what
-// was last asked of macOS.
+// was last asked of the system. A renderer or graphics process going away is written down at once,
+// as settling, and made sure of a few seconds later, or taken back when the app was ending (drop);
+// one still settling when the app starts again is kept if the last run ended without a word (the app
+// itself went: a graphics process that can't stay up takes the app with it), else let go (leftOver).
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -66,12 +69,12 @@ function starting(data, now = Date.now()) {
   } catch { /* counted from what's there next time */ }
   return { starts: at.length, at, started }
 }
-// On its way out: how (quit or relaunch) and who started it, for the next start to say. Synchronous:
-// it can be the last thing the app does.
+// On its way out: how (quit or relaunch) and who started it, for the next start to say; how null,
+// not after all (a quit that was called off). Synchronous: it can be the last thing the app does.
 function ending(data, how, by, now = Date.now()) {
   try {
     const was = JSON.parse(fs.readFileSync(startsFile(data), 'utf8'))
-    fs.writeFileSync(startsFile(data), JSON.stringify({ at: Array.isArray(was?.at) ? was.at : [], ended: { how, by, at: now } }))
+    fs.writeFileSync(startsFile(data), JSON.stringify({ at: Array.isArray(was?.at) ? was.at : [], ended: how ? { how, by, at: now } : null }))
     return true
   } catch { return false }
 }
@@ -95,6 +98,43 @@ async function settle({ closing, loaded = () => null, drew = async () => null, m
   }
   const l = loaded()
   return { recovered: typeof drawn === 'boolean' ? drawn : typeof l === 'boolean' ? l : null }
+}
+
+// A crash written down as settling (note, with settling: true) taken back: the app was ending as it
+// went. By the server, which keeps it; when it isn't answering, from cache/crash.json here.
+async function drop(id, { base, data, fetch = globalThis.fetch }) {
+  try {
+    const r = await fetch(`${base}/api/crashes/drop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }), signal: AbortSignal.timeout(3000) })
+    if (r.ok) return true
+  } catch { /* the server isn't answering: here */ }
+  const file = path.join(data, 'cache', 'crash.json')
+  try {
+    const c = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (c?.settling && c.id === id) fs.rmSync(file, { force: true })
+    return true
+  } catch { return false }
+}
+// As the app starts: a crash still settling from the last run (it ended before the crash was made
+// sure of) kept, with no telling whether it came back, when that run ended without a word (keep);
+// let go when it said it was quitting or relaunching. Asked of the server when cache/crash.json has
+// one; when the server isn't answering, done to the file here, before the app starts a server.
+// 'kept', 'dropped' or null (none).
+async function leftOver(keep, { base, data, fetch = globalThis.fetch }) {
+  const file = path.join(data, 'cache', 'crash.json')
+  let c = null
+  try { c = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
+  if (!c?.settling) return null
+  try {
+    const r = await fetch(`${base}/api/crashes/left`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keep: !!keep }), signal: AbortSignal.timeout(1500) })
+    if (r.ok) return keep ? 'kept' : 'dropped'
+  } catch { /* the server isn't answering: here */ }
+  try {
+    if (!keep) { fs.rmSync(file, { force: true }); return 'dropped' }
+    const kept = { ...c, context: { ...(c.context || {}), recovered: null } }
+    delete kept.settling
+    fs.writeFileSync(file, JSON.stringify(kept))
+    return 'kept'
+  } catch { return null }
 }
 
 // Where the server's output goes: logs/server.log, its last 256 KB kept from before. An open file
@@ -150,4 +190,4 @@ function failed(data, cause, line = '') {
   } catch { return false }
 }
 
-module.exports = { fromWindowGone, fromChildGone, fromServerExit, exitOf, starting, ending, settle, serverLog, note, failed }
+module.exports = { fromWindowGone, fromChildGone, fromServerExit, exitOf, starting, ending, settle, drop, leftOver, serverLog, note, failed }

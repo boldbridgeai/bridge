@@ -26,7 +26,9 @@
 // go; nothing else the app said; 8704 read as the wait status it is (exited with 34); the app's own
 // count of its starts and how the last run ended; and a renderer or graphics process going away is
 // written down only once a few seconds have shown it wasn't part of the app ending, with whether it
-// came back.
+// came back: written down at once as settling, made sure of or taken back, and one left settling as
+// the app opens again kept or let go. A graphics exit of code 34 with the window back gets no card;
+// one Chromium went on without the GPU after, or with the window not back, gets one of its own.
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
@@ -39,7 +41,7 @@ const { ok, done } = checks('crash-report')
 // Each browser's run has folders of its own: the two can run at once.
 const LANE = process.env.BRIDGE_TEST_BROWSER || 'chromium'
 const { scrub, issueLink, reportText, MAX_URL } = await import('../../shared/crashreport.js')
-const { contextLines, checkContext, HEAD } = await import('../../shared/crashcontext.js')
+const { contextLines, checkContext, HEAD, keep, span } = await import('../../shared/crashcontext.js')
 const { SECRETS } = await import('../../shared/private.js')
 
 // Made up, and put together here so this file holds no key, address or home folder itself.
@@ -134,6 +136,12 @@ const WANT = [
   const kept = checkContext(sent)
   ok(kept === ['Bridge AI: 3.28.2 (desktop app, Electron 45.4.1)', 'What crashed: the graphics process went away', '', ...WANT, '', 'Settings:', '  layout: simple'].join('\n'), 'checked as the crash server checks it: in the Context part only the listed fields in their shapes, the first of each; any other line there left out; the rest as it came', kept)
   ok(checkContext(`x\n${HEAD}\n  name: Priya Raman\ny`) === 'x\ny' && checkContext('Bridge AI: 3.28.1\nSettings:\n  up: 3 s') === 'Bridge AI: 3.28.1\nSettings:\n  up: 3 s', 'a Context part with nothing on the list goes, heading too; a report with none (an older app) is as it came')
+  const spans = [0, 42, 59.4, 59.6, 3599, 3600, 7300, 86400, 200000, 1e9].map(span)
+  ok(spans.join('|') === '0 s|42 s|59 s|1 min|59 min|1 h|2 h|1 day|2 days|999 days', 'lengths of time as steps: to the second under a minute, then whole minutes, hours and days, so reports can\'t be lined up by them', spans)
+  ok(contextLines({ up: 7300, started: { how: 'quit', by: 'os', after: 90000 }, permissions: { kind: 'screen', step: 'ask', ago: 130 } }).join('|') === `${HEAD}|  started: after quit by os, 1 day later|  up: 2 h|  permissions: screen ask, 2 min before`, 'in the lines too: up, how long after the last run, how long since what was asked')
+  const held = keep({ ...CONTEXT, permissions: { kind: HOME, step: 'ask', ago: 1 }, up: `${HOME}/x` })
+  ok(!!held && Object.values(held).every((v) => typeof v === 'string') && !JSON.stringify(held).includes(HOME) && !('permissions' in held) && !('up' in held) && held.ending === 'none', 'what the server keeps of it: only the fields in their shapes, never what the app said as it said it', held)
+  ok(!contextLines({ permissions: { kind: 'camera', step: 'ask', ago: 1 } }).length, 'the camera isn\'t on the list: the app never asks for it')
   const r = reportText({ kind: 'gpu', reason: 'abnormal-exit', exitCode: 8704, at: '2026-12-20T07:41:00.000Z', context: CONTEXT }, { about: { version: '3.28.2', install: 'desktop app, Electron 45.4.1', system: 'darwin 26.7.3 arm64' }, settings: { layout: 'simple' }, log: { name: 'server.log', lines: ['last'] } })
   const d = r.details.split('\n')
   ok(d.indexOf('Why: abnormal-exit (exit code 8704)') + 2 === d.indexOf(HEAD) && WANT.every((l) => d.includes(l)) && d.indexOf(WANT.at(-1)) < d.indexOf('Settings:'), 'a graphics report: its Context lines after why, before the settings', r.details)
@@ -181,6 +189,25 @@ const WANT = [
   ok(log.length < 300 * 1024 && /Bridge AI's server started\nhello from the server\n$/.test(log), 'the server\'s log: what it prints, the last 256 KB kept from before', log.length)
   const nobody = `http://127.0.0.1:${await freePort()}`
   ok(await d.note({ kind: 'window', reason: 'oom', exitCode: 9 }, { base: nobody, data, version: '3.7.1' }) && JSON.parse(fs.readFileSync(path.join(data, 'cache', 'crash.json'), 'utf8')).reason === 'oom', 'with the server not answering, the window\'s crash is written where the server looks')
+  // Settling, with the server not answering: taken back here, and left over as the app opens again.
+  {
+    const file = path.join(data, 'cache', 'crash.json')
+    const crash = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
+    const opts = { base: nobody, data, version: '3.7.1' }
+    await d.note({ kind: 'gpu', id: 'z-1', reason: 'abnormal-exit', exitCode: 8704, context: { gone: 1 }, settling: true }, opts)
+    const first = crash()
+    await d.drop('z-2', opts)
+    const other = crash()
+    await d.drop('z-1', opts)
+    ok(first?.settling === true && other?.id === 'z-1' && !crash(), 'written down at once as settling; taken back by its own id only', { first, other })
+    await d.note({ kind: 'gpu', id: 'z-3', reason: 'abnormal-exit', exitCode: 8704, context: { gone: 1, recovered: true }, settling: true }, opts)
+    const letGo = await d.leftOver(false, opts)
+    const gone = crash()
+    await d.note({ kind: 'gpu', id: 'z-4', reason: 'abnormal-exit', exitCode: 8704, context: { gone: 2 }, settling: true }, opts)
+    const kept2 = await d.leftOver(true, opts)
+    const k2 = crash()
+    ok(letGo === 'dropped' && !gone && kept2 === 'kept' && k2?.id === 'z-4' && !('settling' in k2) && k2.context?.recovered === null && await d.leftOver(true, opts) === null, 'left settling as the app opens again: let go after a run that was quitting; kept after one that ended without a word, with no telling whether it came back; nothing to do with none', { letGo, kept2, k2 })
+  }
   fs.writeFileSync(path.join(data, 'cache', 'crash.json'), JSON.stringify({ kind: 'server', message: 'its own words' }))
   ok(await d.note(d.fromServerExit(1, null), { base: nobody, data, version: '3.7.1' }) === false && JSON.parse(fs.readFileSync(path.join(data, 'cache', 'crash.json'), 'utf8')).message === 'its own words', 'a server that just wrote down its own crash keeps its words')
 }
@@ -242,6 +269,37 @@ try {
   const gl = gr.details.split('\n')
   ok(/^The graphics process went away: abnormal-exit$/.test(gr.title) && gl.includes('Why: abnormal-exit (exit code 8704)') && WANT.every((l) => gl.includes(l)) && !/Priya|acme|driver/.test(gr.details), 'the graphics process going away: kept with its Context lines, as codes, and nothing else the app said', gr.details)
   kit.gpuReport = gr
+  // Settling: said as it went and kept only; made sure of, at the time it went; taken back by its
+  // own id; one left over as the app opens again, kept or let go.
+  {
+    const file = () => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'cache', 'crash.json'), 'utf8')) } catch { return null } }
+    const gpu = (over) => ({ kind: 'gpu', reason: 'abnormal-exit', exitCode: 8704, context: CONTEXT, ...over })
+    const p1 = await kit.api('/crashes', gpu({ id: 'a-1', settling: true }))
+    const f1 = file()
+    ok(p1.crash === null && (await kit.api('/crashes')).crash === null && f1?.settling === true && !f1.counted, 'said as it went (settling): kept, not offered, counted or sent yet', { p1, f1 })
+    await new Promise((r) => setTimeout(r, 20))
+    const p2 = await kit.api('/crashes', gpu({ id: 'a-1', context: { ...CONTEXT, recovered: false } }))
+    const f2 = file()
+    ok(p2.crash?.kind === 'gpu' && f2?.counted === true && !f2.settling && f2.at === f1.at, 'made sure of: offered and counted, at the time it went', { p2, f2 })
+    await kit.api('/crashes', gpu({ id: 'b-1', settling: true }))
+    await kit.api('/crashes/drop', { id: 'b-2' })
+    const kept1 = file()
+    await kit.api('/crashes/drop', { id: 'b-1' })
+    ok(kept1?.id === 'b-1' && kept1.settling && !file() && (await kit.api('/crashes')).crash === null, 'taken back (the app was ending): by its own id only, and then gone', kept1)
+    await kit.api('/crashes', gpu({ id: 'c-1', settling: true }))
+    await kit.api('/crashes/left', { keep: false })
+    const letGo = file()
+    await kit.api('/crashes', gpu({ id: 'c-2', settling: true, context: { ...CONTEXT, recovered: undefined, exit: { signal: 11 } } }))
+    const left = await kit.api('/crashes/left', { keep: true })
+    ok(!letGo && left.crash?.kind === 'gpu' && file()?.counted === true && !file()?.settling && file()?.context?.recovered === 'unknown', 'left over as the app opens again: let go after a run that was quitting; kept, counted and offered after one that ended without a word, with no telling whether it came back', { left, file: file() })
+    // The card each gets.
+    const cards = []
+    for (const context of [CONTEXT, { ...CONTEXT, recovered: null }, { ...CONTEXT, recovered: false }, { ...CONTEXT, features: { gpu_compositing: 'disabled_software', webgl: 'unavailable_software' } }, { ...CONTEXT, exit: { signal: 11 } }]) {
+      cards.push((await kit.api('/crashes', gpu({ context }))).crash?.card ?? null)
+    }
+    cards.push((await kit.api('/crashes', { kind: 'window', reason: 'crashed', exitCode: 11 })).crash?.card)
+    ok(JSON.stringify(cards) === JSON.stringify([null, null, 'gpuBlank', 'gpuSoftware', 'gpu', 'window']), 'the card: none for the graphics restarting itself (code 34) with the window back, or nothing to tell by; its own when the window didn\'t come back, or Chromium went on without the GPU; a graphics crash of another kind and the window\'s as before', cards)
+  }
   await kit.api('/crashes', { kind: 'server' }).catch(() => {})
   // Put back the server's crash for the window's checks.
   fs.writeFileSync(path.join(kit.data, 'cache', 'crash.json'), JSON.stringify(kept))
@@ -373,17 +431,37 @@ try {
     ok([...a.errors, ...c.errors].filter((e) => !/due to access control checks|Importing a module script failed|Load failed/.test(e)).length === 0, 'no other page errors', [...a.errors, ...c.errors])
     await c.ctx.close()
   }
-  // The graphics process's report, as Report on GitHub shows it: its Context lines, exactly.
+  // The graphics process restarting itself (code 34) with the window back: no card. With the window
+  // not back: a card of its own, and Report on GitHub shows its Context lines, exactly.
   {
     fs.writeFileSync(path.join(kit.data, 'cache', 'crash.json'), JSON.stringify({ kind: 'gpu', reason: 'abnormal-exit', exitCode: 8704, context: CONTEXT, at: new Date().toISOString(), version: '3.28.2' }))
     await kit.restart()
+    const q = await page(b, kit.url, { before: watchGithub })
+    await q.p.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
+    await q.p.waitForTimeout(1500)
+    const quiet = await q.p.locator('.crash-notice').count()
+    const pend = await kit.api('/crashes')
+    ok(quiet === 0 && pend.crash?.kind === 'gpu' && pend.crash.card === null, 'the graphics process restarting itself once, the window back: kept (and sent, with crash reports on), but no card', { quiet, pend })
+    await q.ctx.close()
+    const blank = { ...CONTEXT, recovered: false }
+    fs.writeFileSync(path.join(kit.data, 'cache', 'crash.json'), JSON.stringify({ kind: 'gpu', reason: 'abnormal-exit', exitCode: 8704, context: blank, at: new Date().toISOString(), version: '3.28.2' }))
+    await kit.restart()
     const { ctx, p } = await page(b, kit.url, { before: watchGithub })
     const card = p.locator('.crash-notice')
-    await until(async () => /graphics stopped unexpectedly/.test(await card.innerText().catch(() => '')), 15000)
+    const said = await until(async () => { const x = await card.innerText().catch(() => ''); return /graphics restarted, and its window may not have drawn again\. If it looks wrong, quit Bridge AI and open it again\./.test(x) && x }, 15000)
+    ok(!!said, 'the window not back after it: a card saying so in plain words, and what to do', await p.locator('body').innerText().catch(() => ''))
     await card.locator('button', { hasText: 'Report on GitHub' }).click({ timeout: 3000 }).catch(() => {})
     const shown = await until(async () => { const v = await p.locator('.crash-report textarea.cr-details').inputValue().catch(() => ''); return v.includes(HEAD) && v }, 8000)
-    ok(!!shown && shown.includes(WANT.join('\n')) && !/Priya|acme|driver/.test(shown), 'Report on GitHub on the graphics process\'s crash shows its Context lines, as they go', shown)
+    const want = WANT.map((l) => (l === '  recovered: yes' ? '  recovered: no' : l)).join('\n')
+    ok(!!shown && shown.includes(want) && !/Priya|acme|driver/.test(shown), 'Report on GitHub on the graphics process\'s crash shows its Context lines, as they go', shown)
+    await shot(p, `${tag}crash-report-gpu-card`)
     await ctx.close()
+    fs.writeFileSync(path.join(kit.data, 'cache', 'crash.json'), JSON.stringify({ kind: 'gpu', reason: 'abnormal-exit', exitCode: 8704, context: { ...CONTEXT, features: { gpu_compositing: 'disabled_software' } }, at: new Date().toISOString(), version: '3.28.2' }))
+    await kit.restart()
+    const s3 = await page(b, kit.url, { before: watchGithub })
+    const soft = await until(async () => /graphics kept restarting, so it's drawing without the graphics chip until it's opened again/.test(await s3.p.locator('.crash-notice').innerText().catch(() => '')), 15000)
+    ok(!!soft, 'Chromium went on without the GPU after it (it kept going): a card saying so', await s3.p.locator('body').innerText().catch(() => ''))
+    await s3.ctx.close()
   }
   // On a phone: the card fits.
   {

@@ -9,9 +9,11 @@
 //                    page), programs (each program asked for), exit (app.exit or quit), userData
 //   PACKED_RES       process.resourcesPath
 //   PACKED_PLATFORM  the platform it's started as (default: this one's)
-//   PACKED_EVENTS    what happens once it's ready (JSON): [{ after, from: 'app' | 'powerMonitor',
-//                    event, args }], each that many ms after the one before; then done is set, and
-//                    quitting (app.quit) is only noted, so what the app does after can be seen
+//   PACKED_EVENTS    what happens once it's ready (JSON): [{ after, from: 'app' | 'powerMonitor' |
+//                    'webContents' (a page's, made as it's ready) | 'clock' (Date.now moved on by
+//                    advance ms), event, args }], each that many ms after the one before; then done
+//                    is set, and quitting (app.quit) is only noted, so what the app does after can
+//                    be seen
 const fs = require('node:fs')
 const path = require('node:path')
 const Module = require('node:module')
@@ -117,11 +119,17 @@ if (got.loaded) {
     app.emit('ready')
     for (const r of readyFns.splice(0)) r()
     if (Array.isArray(EVENTS)) {
-      (async () => {
+      const page = Object.assign(new EventEmitter(), { id: 2, session: any('session'), getURL: () => '', isDestroyed: () => false })
+      app.emit('web-contents-created', { preventDefault: () => {} }, page)
+      const realNow = Date.now
+      let skew = 0
+      Date.now = () => realNow() + skew
+      ;(async () => {
         for (const e of EVENTS) {
           await new Promise((r) => setTimeout(r, Number(e.after) || 0))
           const args = (e.args || []).map((a) => (a === 'event' ? { preventDefault: () => {} } : a))
-          ;(e.from === 'powerMonitor' ? powerMonitor : app).emit(e.event, ...args)
+          if (e.from === 'clock') skew += Number(e.advance) || 0
+          else (e.from === 'powerMonitor' ? powerMonitor : e.from === 'webContents' ? page : app).emit(e.event, ...args)
           got.emitted = (got.emitted || 0) + 1
           say()
         }

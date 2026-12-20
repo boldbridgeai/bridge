@@ -86,14 +86,18 @@ const SAID = {
   server: () => t("Bridge AI's server stopped unexpectedly and started again"),
   window: () => t('This window stopped unexpectedly and was opened again'),
   gpu: () => t("The desktop app's graphics stopped unexpectedly"),
+  gpuSoftware: () => t("Bridge AI's graphics kept restarting, so it's drawing without the graphics chip until it's opened again"),
+  gpuBlank: () => t("Bridge AI's graphics restarted, and its window may not have drawn again. If it looks wrong, quit Bridge AI and open it again."),
 }
 // After a crash Bridge AI came back from (its server, or the desktop app's window or graphics):
-// once, a card offering to report it, until it's reported or put away.
+// once, a card offering to report it, until it's reported or put away. The card the server says
+// (server/crashes.js cardOf): none for the graphics restarting itself once with the window back.
 export function CrashNotice() {
   const [c, setC] = useState(null)
   const [open, setOpen] = useState(false)
   useEffect(() => { api('/crashes').then((x) => setC(x?.crash || null), () => {}) }, [])
-  if (!c || !SAID[c.kind]) return null
+  const card = c && (c.card === undefined ? c.kind : c.card)
+  if (!c || !SAID[card]) return null
   const dismiss = () => { setC(null); setOpen(false); api('/crashes/dismiss', { method: 'POST' }).catch(() => {}) }
   return (
     <>
@@ -101,7 +105,7 @@ export function CrashNotice() {
         <div className="crash-notice" role="status">
           <Icon name="alert" size={15} />
           <div className="crash-notice-text">
-            <b>{SAID[c.kind]()}</b>
+            <b>{SAID[card]()}</b>
             <span className="muted small">{c.sent ? t('Its report went to Bold Bridge by itself ({place}). Reporting it on GitHub too lets you follow the fix.', { place: placeIn('crash-reports') }) : t('Reporting it on GitHub helps get it fixed. You see the whole report first, and nothing is sent by itself.')}</span>
           </div>
           <div className="crash-notice-acts">

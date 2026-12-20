@@ -281,8 +281,12 @@ export async function install({ app = false, auto = false } = {}) {
   const t = { version: latest, from: current, at: run.at, auto: !!auto, failed: null }
   setTried(t)
   const failed = (f, raw) => { run.failed = { ...f, ...(auto ? { auto: true } : {}) }; setTried({ ...t, failed: f }); failures.failed(f.cause, raw) }
-  child.on('exit', (code) => { const line = lastLine(log); if (didntGoThrough(code, line)) failed({ code, ...whyOf(line) }, `The installer stopped (${code}): ${line}`) })
-  child.on('error', (e) => failed({ code: -1, ...whyOf(e.message) }, e))
+  // (Ended by a signal, or still running long after an update that works would have stopped this
+  // server: it didn't go through either, so the desktop app doesn't take one for an update under way.)
+  const hung = setTimeout(() => { if (!run.failed) failed({ code: null, ...whyOf(lastLine(log)) }, `The installer was still running after ${INSTALL_MINUTES} minutes: ${lastLine(log)}`) }, INSTALL_MINUTES * 60 * 1000)
+  hung.unref?.()
+  child.on('exit', (code, signal) => { clearTimeout(hung); const line = lastLine(log); if (installerFailed(code, signal, line)) failed({ code, ...whyOf(line) }, `The installer stopped (${signal || code}): ${line}`) })
+  child.on('error', (e) => { clearTimeout(hung); failed({ code: -1, ...whyOf(e.message) }, e) })
   child.unref()
   return { started: true, log }
 }
@@ -312,6 +316,8 @@ export function whyOf(raw) {
 // returns without an error, so a PowerShell window it was pasted into stays open: on Windows that
 // line is the only sign.
 export const didntGoThrough = (code, line) => !!code || /^Bridge AI install:/.test(line || '')
+// ...and the installer ending by a signal (killed, or stopped from outside) didn't either.
+export const installerFailed = (code, signal, line) => !!signal || didntGoThrough(code, line)
 
 // ---------- Updating by itself while you're away ----------
 // Settings › About & Updates › Update by itself while you're away: on unless turned off, in the
