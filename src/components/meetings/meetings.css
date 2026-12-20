@@ -173,6 +173,9 @@ span.rec-dot { animation: none; }
 .mt-ask-clear { justify-self: start; }
 /* Ask about your meetings, at the top of the Meetings page. */
 .mt-askall { border-top: 0; padding: 10px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane-2); }
+/* No model to answer with: one line in their place, saying what they need. */
+.mt-ask-none { display: flex; align-items: flex-start; gap: 7px; margin: 0; line-height: 1.5; }
+.mt-ask-none .mt-ask-wand { margin-top: 2px; }
 .mt-askall .mt-askbox { background: var(--pane); }
 /* A search hit: where it was found, and the words around it. */
 .mt-hit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }

@@ -4,7 +4,7 @@ import { PaneHeader, usePersisted } from '../layout.jsx'
 import { api, apiUrl, usePoll, refetch } from '../../api.js'
 import { keyLabel } from '../../../shared/dictation/keys.js'
 import { corrections } from '../../../shared/dictation/corrected.js'
-import { keysPlatform, dictationKey, settings as dictationSettings } from '../../dictation/controller.js'
+import { keysPlatform, dictationKey, settings as dictationSettings, keepHere } from '../../dictation/controller.js'
 import Remember from '../../dictation/Remember.jsx'
 import { ANY, byDay, timeOf, length, whereOf, Glyph, takeWanted } from './shared.jsx'
 import PermissionFix from '../PermissionFix.jsx'
@@ -21,9 +21,9 @@ import './dictations.css'
 // agent's). Search; click one to see it whole (and what was heard, before the cleanup, and the
 // recording when it was kept), to Edit its words right there, Copy it, Paste it again into the app
 // it went to (the desktop app, where pasting works), Send it to an agent, or Delete it, with Undo
-// for a moment. A name you put right in an edit is offered to meeting memory (Remember.jsx). It's a
-// tab of Meetings (Meetings.jsx MeetingsHome), the other things you've said, so its tabs start with
-// Meetings (toMeetings). Memory is a tab of it (memory/Memory.jsx), what came up in your dictations
+// for a moment. Said here with nothing else to put it in, it's kept here (keepHere). A name you put
+// right in an edit is offered to meeting memory (Remember.jsx). It's a tab of Meetings (Meetings.jsx
+// MeetingsHome), the other things you've said, so its tabs start with Meetings (toMeetings). Memory is a tab of it (memory/Memory.jsx), what came up in your dictations
 // to start with.
 const app = () => window.bridgeApp || {}
 const WHY = {
@@ -63,6 +63,9 @@ export default function Dictations({ toMeetings = null }) {
     window.addEventListener('bridge-open-dictations', take)
     return () => window.removeEventListener('bridge-open-dictations', take)
   }, [])
+  // The dictation key held here with nothing else to put the words in (no box with the focus, no
+  // message box in view): they're kept here, the new one open at the top to copy, edit or send.
+  useEffect(() => keepHere({ visible: () => !!listRef.current?.getClientRects().length, kept: (id) => { setQ(''); setOpen(id); refresh(); refetch(ANY) } }), [refresh])
   useEffect(() => {
     if (!open || !data) return
     listRef.current?.querySelector(`[data-id="${CSS.escape(open)}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -112,7 +115,7 @@ export default function Dictations({ toMeetings = null }) {
             <Icon name="wave" size={22} />
             <p><b>{t('Nothing dictated yet.')}</b></p>
             <p className="muted small">{!matchMedia('(pointer: coarse)').matches
-              ? t('Hold {key} and talk, in Bridge AI or (once you turn it on) in any app. What you say is kept here, on this computer, with where it went.', { key: label })
+              ? t('Hold {key} and talk, here or anywhere in Bridge AI, or (once you turn it on) in any app. What you say is kept here, on this computer, with where it went.', { key: label })
               : t('Hold the mic button in a message box and talk. What you say is kept here, on your computer, with where it went.')}</p>
           </div>
         )}

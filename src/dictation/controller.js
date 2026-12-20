@@ -9,7 +9,7 @@
 // (shared/dictation/clean.js, with the names the computer knows), its snippets typed out
 // (shared/dictation/snippets.js) and put where you were: the message
 // box (at its cursor), a terminal tab (typed, without Enter), any other field; with nothing focused,
-// the message box of the agent on screen. Another device's agent in a tab here (RemoteAgent.jsx):
+// the message box of the agent on screen, or, with none, the Dictations page's list (keepHere). Another device's agent in a tab here (RemoteAgent.jsx):
 // handed to its page, which puts them where they'd have gone had they been said there (take), never
 // in a box of this device's. The desktop app's floating window (Hud.jsx) shows it instead, to edit,
 // send or copy.
@@ -109,6 +109,11 @@ export function registerBox(id, box) {
 export const noteBoxFocus = (id) => { lastBox = id }
 export const setOnScreen = (fn) => { onScreen = fn || (() => null) }
 export const box = (id) => boxes.get(id) || null
+// The Dictations page (Dictations.jsx), its list on screen: with nothing else to put the words in (no
+// box with the focus, no message box in view), they're kept there, at the top of the list, to copy,
+// edit or send ({ visible(), kept(id) }). With history off nothing would be kept, so it isn't offered.
+let keeper = null
+export function keepHere(k) { keeper = k; return () => { if (keeper === k) keeper = null } }
 // Asking the Chief of Staff out loud (voice/AskOutLoud.jsx): its own way to take the words.
 const asks = new Map()
 export function registerAsk(id, fn) { asks.set(id, fn); return () => { if (asks.get(id) === fn) asks.delete(id) } }
@@ -133,7 +138,8 @@ export function targetFromFocus() {
   if (el?.tagName === 'INPUT' && el.type === 'password') return { kind: 'password' }
   if (editable(el)) return { kind: 'field', el, sel: typeof el.selectionStart === 'number' ? [el.selectionStart, el.selectionEnd] : null, sentence: el.tagName === 'TEXTAREA' || el.isContentEditable }
   const b = fallbackBox()
-  return b ? { kind: 'composer', id: b } : null
+  if (b) return { kind: 'composer', id: b }
+  return keeper?.visible() && cfg.history !== false ? { kind: 'list' } : null
 }
 
 // Typed into a field at its cursor, as if you had: React and undo both see it.
@@ -153,7 +159,7 @@ function typeInto(el, text, sel) {
 // Whether they went in: for a tab's page here (another device's), a promise of what it said.
 const went = (r) => (typeof r?.then === 'function' ? r.then((x) => x !== false, () => false) : r !== false)
 function deliver(target, text, at) {
-  if (!target || target.kind === 'hud') return true
+  if (!target || target.kind === 'hud' || target.kind === 'list') return true
   if (target.kind === 'ask') { const f = asks.get(target.id); if (f) f(text, { at }); return !!f }
   // Listened for the page in a tab here: given back to it, to put where it would have.
   if (target.kind === 'frame') { try { return went(target.give(text, at)) } catch { return false } }
@@ -169,10 +175,11 @@ function deliver(target, text, at) {
 // Words heard for this page by another: the page of a window showing this device's agent in a tab
 // (handOver), or the desktop app's dictation window, for its window showing this device
 // (desktop/dictation.js). Put where they'd have gone had they been heard here. Whether they were
-// (a promise, when that's another device's page in a tab here).
+// (a promise, when that's another device's page in a tab here). Not into the Dictations page's list:
+// the dictation window keeps them itself.
 export function take(text) {
   const target = typeof text === 'string' && text.trim() ? targetFromFocus() : null
-  return !!target && target.kind !== 'password' && deliver(target, text)
+  return !!target && target.kind !== 'password' && target.kind !== 'list' && deliver(target, text)
 }
 
 // ---------- Between a tab's page and this one ----------
@@ -636,13 +643,17 @@ function liveSender(id) {
 // to be kept; the recording only with "Keep the recordings too".
 const kept = new Map() // the words' time (result.at) -> its id, once kept (a promise)
 function keep(at, target, put, said, blob) {
+  // For the Dictations page, being kept is where they went: shown in its list, or, not kept after
+  // all (history turned off meanwhile, say), here, so they're not lost.
+  const shown = (id) => (id ? keeper?.kept(id) : set({ note: t('Nowhere to put it, so here it is: {text}', { text: said.text }) }))
   // An ask from another app (src/ask/Ask.jsx) isn't a dictation: it's a message, in its agent's chat.
-  if (cfg.history === false || (target?.kind === 'hud' && target.anywhere)) return
+  if (cfg.history === false || (target?.kind === 'hud' && target.anywhere)) { if (target?.kind === 'list') shown(null); return }
   const body = { ...said, how: null }
   const tab = target?.id ? boxes.get(target.id) : null
   if (target?.kind === 'ask' || (target?.kind === 'frame' && target.ask)) { if (put) { body.how = 'sent'; body.agent = { id: target.id, chief: true } } } else if (target?.kind === 'hud') { if (target.app) body.app = target.app } else {
-    // Put nowhere (what it was for had gone): kept all the same, as said in Bridge AI.
-    if (put) body.how = 'typed'
+    // Put nowhere (what it was for had gone), or for the Dictations page: kept all the same, as said
+    // in Bridge AI.
+    if (put && target?.kind !== 'list') body.how = 'typed'
     // Another device's agent: by the name its tab has here (this device doesn't know it).
     if (put && (target.kind === 'composer' || (target.kind === 'frame' && tab))) body.agent = { id: target.id, ...(tab?.name ? { name: tab.name } : {}) }
     else body.place = target?.kind === 'terminal' ? 'terminal' : 'field'
@@ -652,6 +663,7 @@ function keep(at, target, put, said, blob) {
     if (cfg.keepAudio === true && blob) await fetch(apiUrl(`/dictations/${encodeURIComponent(r.id)}/audio`), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob }).catch(() => {})
     return r.id
   }, () => null)
+  if (target?.kind === 'list') p.then(shown)
   kept.set(at, p)
   for (const k of kept.keys()) if (kept.size > 8) kept.delete(k)
 }
