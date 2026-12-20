@@ -305,6 +305,7 @@
     "fail.computerUse.model": "Computer Use with no model to use, or whose model failed",
     "fail.computerUse.agent": "Computer Use by an agent that stopped before it was done",
     "fail.computerUse.limit": "Computer Use by an agent at its usage limit",
+    "fail.computerUse.diskFull": "Computer Use that couldn't start: the disk was full, so it couldn't be kept in Screen Activity",
     "fail.computerUse.other": "Computer Use that failed for another reason",
     "fail.permission.settings": "Times System Settings, or the app to allow something in, couldn't be opened",
     "fail.permission.other": "Permissions that couldn't be checked or asked for, for another reason",

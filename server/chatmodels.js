@@ -371,12 +371,13 @@ const failed = (who, status, body) => {
   const msg = String(body?.error?.message || body?.message || body?.Message || (typeof body?.error === 'string' ? body.error : '') || '').slice(0, 400)
   const more = { status, detail: `${who} (${status}): ${msg}` }
   const e = (text, failure) => Object.assign(new Error(text), more, { failure })
-  const theirs = msg && !rawIn(msg) ? ` (${msg.replace(/\s+/g, ' ').slice(0, 200)})` : ''
+  const words = msg && !rawIn(msg) ? msg.replace(/\s+/g, ' ').slice(0, 200) : ''
+  const theirs = words ? ` (${words})` : ''
   if (status === 401 || status === 403) return e(`${who} turned the key down${theirs}. Check it in ${placeEn('providers')}.`, 'fail.model.key')
   if (unknownModel({ status, message: msg })) return e(`${who} doesn't know that model${theirs}. Pick another model.`, 'fail.model.unknown')
   if (status === 429 || /quota|rate.?limit|usage limit|out of credits/i.test(msg)) return e(`${who} says you're over your limit for now${theirs}. Try again later, or pick another model.`, 'fail.model.limit')
-  if (status >= 500) return e(`${who} had a problem of its own${/overloaded/i.test(msg) ? ' (too busy)' : ''}. Try again in a minute, or pick another model.`, 'fail.model.other')
-  return e(msg && !rawIn(msg) && / /.test(msg) ? `${who} couldn't answer: ${msg.replace(/\s+/g, ' ').slice(0, 240)}` : `${who} couldn't answer. Try again; if it keeps happening, report it.`, 'fail.model.other')
+  if (status >= 500) return e(`${who} had a problem of its own${words ? `: ${words}` : `${/overloaded/i.test(msg) ? ' (too busy)' : ''}. Try again in a minute, or pick another model.`}`, 'fail.model.other')
+  return e(words ? `${who} couldn't answer: ${words}` : `${who} couldn't answer. Try again; if it keeps happening, report it.`, 'fail.model.other')
 }
 // What failed when an answer didn't come (failures.js): the cause it was given, a provider out of
 // reach, too long, or why by its words (counts.failReason: the key, a limit, or else other). And a

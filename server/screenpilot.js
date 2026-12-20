@@ -178,7 +178,11 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
 
   // What failed (failures.js): its model (an answer that didn't come), the helper that sees and uses the
   // screen, or else.
-  const causeOf = (e) => (/^fail\.model\./.test(e?.failure || '') ? 'fail.computerUse.model' : e?.code === 'EHELPER' ? 'fail.computerUse.helper' : e?.failure || 'fail.computerUse.other')
+  // (A model's error said as every job's is, modellist.js explain, keeps the one it came from as its cause.)
+  const causeOf = (e) => {
+    const was = e?.failure || (e?.cause && typeof e.cause === 'object' ? e.cause.failure : null)
+    return /^fail\.model\./.test(was || '') ? 'fail.computerUse.model' : e?.code === 'EHELPER' ? 'fail.computerUse.helper' : was || 'fail.computerUse.other'
+  }
   // An error: said in words, and counted by its cause (failures.js), what it was in the log.
   function finish(s, state, { summary = null, stopReason = null, error = null, cause = null } = {}) {
     if (ENDED.includes(s.state)) return
