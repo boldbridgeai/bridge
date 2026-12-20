@@ -143,6 +143,14 @@ const scope = test.split('\n  scope:\n')[1]?.split('\n  test:\n')[0] || ''
 ok(/node test\/run\.mjs --list \$args/.test(scope) && /echo "count=\$count"/.test(scope), 'test.yml works out which tests first (--list), and how many')
 ok(/elif \[ "\$EVENT" = pull_request \]; then base="\$PR_BASE"/.test(scope) && /elif \[ "\$EVENT" = push \]; then base="\$BEFORE"/.test(scope), 'a pull request: since its base; a push to main: since the commit before')
 ok(/if \[ -n "\$ASKED" \]; then base="\$ASKED"/.test(scope) && /refs\/tags\/\*\ \]\]; then base=$/m.test(scope) && /args=--all; mobile=true/.test(scope), 'asked for a base (a nightly): since that; a tag: every test')
+// A nightly's or a beta's: those, and a week of use whatever changed (by name, run as the rest are).
+{
+  const line = scope.split('\n').find((l) => /if \[ -n "\$ASKED" \]; then args=/.test(l)) || ''
+  const js = /node -p "(.*)"\)"; fi$/.exec(line)?.[1] || ''
+  const names = js ? execFileSync(process.execPath, ['-p', js], { input: JSON.stringify({ names: ['server', 'week-of-use', 'speech'] }), encoding: 'utf8' }).trim() : ''
+  const only = js ? execFileSync(process.execPath, ['-p', js], { input: JSON.stringify({ names: [] }), encoding: 'utf8' }).trim() : ''
+  ok(/args="\$\(node test\/run\.mjs --list \$args \| node -p /.test(line) && names === 'server week-of-use speech' && only === 'week-of-use' && JSON.stringify(list('week-of-use').names) === '["week-of-use"]', 'a nightly\'s or a beta\'s tests (a base asked for): what changed, and a week of use whatever did (once)', { line, names, only })
+}
 ok(/isn't a commit here, so every test runs/.test(scope), 'a base that isn\'t a commit here: every test, never none')
 ok(/schedule:\s*\n\s*- cron: '30 8 \* \* 0'/.test(test), 'each week (Sunday, 8:30 UTC): every test on main, on every platform')
 ok(/test:\n\s*name: Tests \(\$\{\{ matrix\.name \}\}\)\n\s*needs: scope\n\s*if: needs\.scope\.outputs\.count != '0'/.test(test) && /node test\/run\.mjs \$ARGS --lanes 2/.test(test), 'the test machines only when a test applies, running just those')

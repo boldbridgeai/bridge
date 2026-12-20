@@ -50,8 +50,14 @@ let last = { at: 0, latest: null, url: null, notes: null, minMac: null, error: n
 const ask = async (url) => {
   const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bridge-ai' }, signal: AbortSignal.timeout(8000) })
   if (!r.ok) throw new Error(`GitHub answered ${r.status}`)
-  return r.json()
+  return r.json().catch(() => { throw new Error('GitHub\'s answer couldn\'t be read: a network that wants you to sign in first may have answered instead') })
 }
+// Why GitHub couldn't be asked, in words (About & Updates shows it in "Couldn't check for updates
+// (…)"): never fetch's own "fetch failed", which is all it says for no network, a dropped connection
+// or a proxy that wants a sign-in (407).
+export const checkWhy = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'GitHub didn\'t answer in time'
+  : /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'GitHub can\'t be reached from here: no internet, or a network that wants you to sign in first'
+    : String(e?.message || e))
 const versionOf = (j) => String(j?.tag_name || '').replace(/^v/, '')
 // What the update check keeps of a release. The notes shown leave out the lines GitHub hides.
 const releaseOf = (j) => {
@@ -81,7 +87,7 @@ async function check(force = false) {
       last = { at: Date.now(), ...releaseOf(newestOf(all, { [channel]: true })), channel, error: null }
     }
   } catch (e) {
-    last = { ...last, at: Date.now(), channel, error: e.message }
+    last = { ...last, at: Date.now(), channel, error: checkWhy(e) }
   }
   return last
 }
