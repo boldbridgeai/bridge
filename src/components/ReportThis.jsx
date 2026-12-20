@@ -31,8 +31,15 @@ export default function ReportThis({ cause }) {
   const [sent, setSent] = useState(null) // null | 'sending' | 'sent' | an error
   const box = useRef(null)
   useEffect(() => { if (isCause(cause) && import.meta.env.MODE !== 'demo') canReport().then(setOk) }, [cause])
-  // (Opened at the foot of a dialog or a card that scrolls: brought into view, all of it.)
-  useEffect(() => { if (open && p) box.current?.scrollIntoView?.({ block: 'nearest' }) }, [open, p])
+  // (Opened at the foot of a dialog or a card that scrolls: brought into view, all of it, clear of a
+  // footer that stays over it (crashReport.css scroll-margin), and again in its first moments, as
+  // what's around it settles.)
+  useEffect(() => {
+    if (!open || !p) return
+    const show = () => box.current?.scrollIntoView?.({ block: 'nearest' })
+    const later = [0, 150, 450, 900].map((ms) => setTimeout(show, ms))
+    return () => later.forEach(clearTimeout)
+  }, [open, p])
   if (!isCause(cause) || !ok) return null
   const show = () => {
     setOpen(true)

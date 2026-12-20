@@ -23,7 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { createRequire } from 'node:module'
-import { ROOT, OUT, startKit, checks, until, browser, page, shot, freePort } from '../lib/harness.mjs'
+import { ROOT, OUT, startKit, checks, until, browser, page, shot, freePort, noServiceWorker } from '../lib/harness.mjs'
 
 const { ok, done } = checks('field-failures')
 const LANE = process.env.BRIDGE_TEST_BROWSER || 'chromium'
@@ -250,7 +250,8 @@ try {
     ['no answer at all', null],
   ]
   for (const phone of [false, true]) {
-    const { ctx, p, errors } = await page(b, kit.url, { phone, mode: phone ? 'dark' : 'light' })
+    // (The app's service worker kept out: in WebKit, once it has the page, what it fetches isn't routed.)
+    const { ctx, p, errors } = await page(b, kit.url, { phone, mode: phone ? 'dark' : 'light', before: noServiceWorker })
     await p.locator(phone ? '.tabbar' : '.topbar .search-btn').first().waitFor({ timeout: 15000 }).catch(() => {})
     for (const [what, answer] of RAW_ANSWERS) {
       // (Starting an agent, or a chat: either way, the answer stood in for.)
@@ -277,8 +278,10 @@ try {
         const shown = await until(async () => { const x = await box.locator('.rt-text').innerText().catch(() => ''); return /Cause: fail\.agent\.start/.test(x) && x }, 8000)
         const head = await box.locator('.rt-head').innerText().catch(() => '')
         ok(!!shown && /System: .+\(/.test(shown) && /Bridge AI: \S+ \(/.test(shown) && new RegExp(`Bold Bridge \\(127\\.0\\.0\\.1:${port}\\)`).test(head) && /only when you click Send/.test(head) && /everything that goes/.test(head), `${phone ? 'phone' : 'computer'}: it shows the whole report right there, where it goes, and that nothing goes before Send`, { head, shown })
-        const fits = await p.evaluate(() => { const r = document.querySelector('.rt')?.getBoundingClientRect(); return !!r && r.left >= 0 && r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth })
-        ok(fits, `${phone ? 'phone' : 'computer'}: it fits`)
+        // (Brought into view as it opens, its Send and Cancel too, in a dialog that scrolls and above
+        // its footer.)
+        const fits = await until(() => p.evaluate(() => { const r = document.querySelector('.rt')?.getBoundingClientRect(); return !!r && r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight - 40 && document.documentElement.scrollWidth <= innerWidth }), 3000)
+        ok(fits, `${phone ? 'phone' : 'computer'}: it fits, and it's in view`, await p.evaluate(() => JSON.stringify(document.querySelector('.rt')?.getBoundingClientRect())))
         await shot(p, `${tag}field-failures-report-${phone ? 'phone' : 'computer'}`)
         if (!phone) {
           await box.locator('button', { hasText: 'Cancel' }).click()
