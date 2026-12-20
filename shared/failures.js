@@ -17,7 +17,7 @@ export const RAW = [
   ['runtime', /\b(?:Node\.js|Electron|Chrome|V8) v\d+\.\d+/],
   ['code', /(?<![\w$])(?:Uncaught\s+)?(?:TypeError|ReferenceError|SyntaxError|RangeError|EvalError|URIError|AggregateError|InternalError|DOMException|AbortError|TimeoutError|NotAllowedError|NotFoundError|NotReadableError|OverconstrainedError|SecurityError|InvalidStateError|NotSupportedError|UnknownError)\b/],
   ['code', /^(?:Uncaught\s+)?[A-Z]?[A-Za-z]*Error: |\bError invoking remote method\b|\[object (?:Object|Error|Response|Promise|Event)\]|\bundefined\b|\bNaN\b/],
-  ['code', /\b[A-Za-z_][\w.]*\(\) failed\b|\b[a-z]+_[a-z_]+\s+failed\b|\b(?:error|status|OSStatus)\s+-\d{2,}\b/],
+  ['code', /\b[A-Za-z_][\w.]{0,80}\(\) failed\b|\b[a-z]{1,40}_[a-z_]{1,60}\s+failed\b|\b(?:error|status|OSStatus)\s+-\d{2,}\b/],
   ['code', /Cannot read propert(?:y|ies) of|Cannot set propert(?:y|ies) of|\bis not a function\b|\bis not defined\b|\bis not iterable\b|\bis not a constructor\b|Unexpected token|Unexpected end of (?:JSON|input)|is not valid JSON|in JSON at position|Maximum call stack/],
   ['errno', /\bE(?:NOENT|ACCES|PERM|EXIST|NOTDIR|ISDIR|NOTEMPTY|BUSY|MFILE|NFILE|NOSPC|ROFS|XDEV|PIPE|CONNREFUSED|CONNRESET|CONNABORTED|TIMEDOUT|HOSTUNREACH|NETUNREACH|NETDOWN|NOTFOUND|AI_AGAIN|AI_NONAME|ADDRINUSE|ADDRNOTAVAIL|NOMEM|INVAL|NOTCONN|PROTO|CANCELED|LOOP|NAMETOOLONG|NOTSUP|OPNOTSUPP|BADF|2BIG|FBIG|DQUOT|IO|NOEXEC|NOSYS|SRCH|CHILD|SHUTDOWN|NOBUFS|MSGSIZE|PROTONOSUPPORT)\b/],
   ['errno', /\bERR_[A-Z][A-Z0-9_]{3,}\b|\bUV_[A-Z]+\b|\berrno\b|\bsyscall\b/],
@@ -25,18 +25,21 @@ export const RAW = [
   ['http', /\bHTTP(?:\/[\d.]+)?\s*[1-5]\d\d\b|\b(?:status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said)\s*:?\s*[1-5]\d\d\b(?!\s*(?:MB|GB|KB|words|minutes|seconds|ms|px|%|results|items|files|lines|messages|tokens))/i],
   ['http', /(?:\(\s*)?\b[1-5]\d\d(?:\s*\))?\s+(?:Bad Request|Unauthorized|Payment Required|Forbidden|Not Found|Method Not Allowed|Not Acceptable|Request Timeout|Conflict|Gone|Payload Too Large|Unprocessable|Too Many Requests|Internal Server Error|Not Implemented|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i],
   ['body', /^\s*[{[]\s*["{[]|<!doctype\s+html|<html[\s>]|<\/?(?:head|body|title|pre|h1)>|\bCannot (?:GET|POST|PUT|DELETE|PATCH) \//i],
-  ['body', /\b[a-z]+(?:_[a-z]+)*_(?:error|exceeded)\b|\binvalid_api_key\b|\binsufficient_quota\b|\binvalid x-api-key\b/],
+  ['body', /\b[a-z]{1,30}(?:_[a-z]{1,30}){0,6}_(?:error|exceeded)\b|\binvalid_api_key\b|\binsufficient_quota\b|\binvalid x-api-key\b/],
   ['network', /\bFailed to fetch\b|\bLoad failed\b|\bNetworkError when attempting\b|\bfetch failed\b|\bsocket hang up\b|\bgetaddrinfo\b|\bnet::ERR_|\bThe network connection was lost\b|\bA server with the specified hostname could not be found\b/i],
   ['network', /\bcurl: \(\d+\)|\bCould not resolve host\b|\bSSL certificate problem\b/i],
   ['network', /\b(?:The|This) operation was aborted\b|\bsignal is aborted\b|\buser aborted a request\b|\bThe request timed out\b|\bThe operation timed out\b/i],
   ['media', /\bnot allowed by the user agent or the platform\b|\bPermission (?:denied|dismissed) by (?:system|user)\b|\bRequested device not found\b|\bCould not start (?:audio|video) source\b|\bDevice in use\b|\bStarting (?:audio|video)(?:input)? failed\b/i],
   ['exit', /\b(?:exited|exit(?:ed)? with|ended with)\s+(?:code|status)\s+-?\d+|\bexit (?:code|status) -?\d+|\bkilled by signal\b|\bSIG(?:SEGV|ABRT|BUS|ILL|TRAP|KILL|TERM|INT|HUP|PIPE|FPE)\b|\bcore dumped\b/i],
   ['exit', /\bCommand failed:|\bspawn\s+\S+\s+E[A-Z]+\b|\bspawnSync\b|\bchild process\b/],
-  ['native', /\bdyld\b|\bdlopen\(|Symbol not found|Library not loaded|image not found|libc\+\+abi|terminate called|\bbad_alloc\b|Segmentation fault|\bGLIBC_\d|\.(?:dylib|so|dll)\b.*\b(?:not found|cannot open|could not be found)|\bProtobuf\b|\bonnxruntime\b/i],
+  ['native', /\bdyld\b|\bdlopen\(|Symbol not found|Library not loaded|image not found|libc\+\+abi|terminate called|\bbad_alloc\b|Segmentation fault|\bGLIBC_\d|\.(?:dylib|so|dll)\b.{0,200}\b(?:not found|cannot open|could not be found)|\bProtobuf\b|\bonnxruntime\b/i],
 ]
+// What's read of any text: raw text shows near its start, and reading more costs time (a service
+// can send back megabytes).
+const TEXT_MAX = 4096
 // The first kind of raw text in s ('stack', 'http'…), or null: what's there reads as words.
 export function rawIn(s) {
-  const t = String(s ?? '')
+  const t = String(s ?? '').slice(0, TEXT_MAX)
   if (!t.trim()) return null
   for (const [kind, re] of RAW) if (re.test(t)) return kind
   return null
@@ -51,7 +54,7 @@ const at = (t) => {
 // own, with what to do. where: 'server' (the page couldn't reach Bridge AI on this computer),
 // 'computer' (through a phone or another of your devices: your computer), or null (anything else).
 // fixed: only Bridge AI's own words, nothing from t in them (no program's name), for Report this.
-const TEXT = (t) => String(t ?? '')
+const TEXT = (t) => String(t ?? '').slice(0, TEXT_MAX)
 const MEDIA = /^(?:NotAllowedError|NotFoundError|NotReadableError|OverconstrainedError|SecurityError|AbortError)$/
 export function meaningOf(t, { where = null, status = null, name = null, fixed = false } = {}) {
   const s = TEXT(t)
@@ -116,11 +119,12 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 // what it means) when there's nothing else.
 // o: { where: 'server' | 'computer' | null, status: an HTTP status that came with it, fallback }.
 export function plainError(e, o = {}) {
-  const t = TEXT(typeof e === 'string' ? e : e?.message ?? e).replace(/\s+$/, '')
+  const whole = String((typeof e === 'string' ? e : e?.message ?? e) ?? '')
+  const t = TEXT(whole).trimEnd()
   // (A browser's own error about the mic or camera says "Permission denied" and the like: its name says which.)
   if (e && typeof e === 'object' && MEDIA.test(String(e.name)) && e.name !== 'AbortError' && (rawIn(t) || !t.trim())) o = { ...o, name: e.name }
   if (!t.trim()) return o.fallback || capital(meaningOf('', o).join('. '))
-  if (!rawIn(t)) return t
+  if (!rawIn(t)) return whole.trimEnd()
   // Sentence by sentence: one with nothing raw stays as it is.
   const parts = t.split(/(?<=[.!?])\s+(?=[A-Z])|\n+/).map((x) => x.trim()).filter(Boolean)
   const out = []
@@ -130,8 +134,9 @@ export function plainError(e, o = {}) {
     if (!hit) { out.push(p); continue }
     if (said) continue
     said = true
-    // The words before it, without what joins them to it (": ", " (", " - ") or a word that only leads into it.
-    const before = p.slice(0, hit.index).replace(/\s*\(-?\d+\)\s*:?\s*$/, '').replace(/(?:\s*(?:[:(\-–—,]|\bwith\b|\bbecause\b|\bas\b|\bfrom\b|\bsaid\b|\banswered\b|\breturned\b|\berror\b))+\s*$/i, '').trim()
+    // The words before it, without what joins them to it (": ", " (", " - ", a quote it's in) or a word
+    // that only leads into it.
+    const before = p.slice(0, hit.index).replace(/[\s"'`“‘«(\[{]+$/, '').replace(/\s*\(-?\d+\)\s*:?\s*$/, '').replace(/(?:\s*(?:[:(\-–—,]|\bwith\b|\bbecause\b|\bas\b|\bfrom\b|\bsaid\b|\banswered\b|\breturned\b|\berror\b))+\s*$/i, '').trim()
     const [what, todo] = meaningOf(p, o)
     // (Words that only lead into what was said, "The remote server returned an error", say nothing.)
     const leads = /\b(?:returned|answered|responded|said|reported|threw|raised|failed with|an?|the)\s*$/i.test(before)

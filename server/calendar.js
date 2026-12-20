@@ -295,9 +295,9 @@ export function makeCalendar(cfg) {
   // Any span up to a year, for the week, month and year views. Long spans skip notes and
   // attendees (the year view only needs titles and times).
   get.range = async (from, to, force = false) => {
-    if (!ISO_DAY.test(from || '') || !ISO_DAY.test(to || '')) throw new Error('from and to must be YYYY-MM-DD')
+    if (!ISO_DAY.test(from || '') || !ISO_DAY.test(to || '')) throw Object.assign(new Error('from and to must be YYYY-MM-DD'), { status: 400 })
     const days = (new Date(to) - new Date(from)) / 864e5
-    if (days < 0 || days > 400) throw new Error('Range must be 0 to 400 days')
+    if (days < 0 || days > 400) throw Object.assign(new Error('Range must be 0 to 400 days'), { status: 400 })
     const key = `${from}|${to}`
     const hit = ranges.get(key)
     if (!force && hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.value

@@ -470,17 +470,17 @@ push.keepOut((id) => !remote.admits(id))
 machines.usePassCheck((asker) => remote.mayPass(asker.id))
 // The areas a failed answer is counted in when it has no cause of its own (failures.js), by its way in.
 const AREAS = [
-  [/^\/api\/(transcribe|dictation|voice|speech)\b/, 'speech'],
-  [/^\/api\/(meetings|calls|meeting-videos)\b/, 'meeting'],
+  [/^\/api\/(transcribe|dictation|voice|speech)(?=\/|$)/, 'speech'],
+  [/^\/api\/(meetings|calls|meeting-videos)(?=\/|$)/, 'meeting'],
   // (Starting and signing in agents; not an agent's files, which are Files' own.)
-  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/install|tools\/node)\b/, 'agent'],
-  [/^\/api\/(llm|local-models|providers|chats?|model-jobs|router|consult)\b/, 'model'],
-  [/^\/api\/updates\b/, 'update'],
-  [/^\/api\/(relay|phone)\b/, 'relay'],
-  [/^\/api\/(screen-pilot|screen-use)\b/, 'computerUse'],
-  [/^\/api\/calendar\b/, 'calendar'],
-  [/^\/api\/fix\b/, 'permission'],
-  [/^\/api\/setup\b/, 'start'], // (setup/install is an agent's, above: the first that fits)
+  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/install|tools\/node)(?=\/|$)/, 'agent'],
+  [/^\/api\/(llm|local-models|providers|chats?|model-jobs|router|consult)(?=\/|$)/, 'model'],
+  [/^\/api\/updates(?=\/|$)/, 'update'],
+  [/^\/api\/(relay|phone)(?=\/|$)/, 'relay'],
+  [/^\/api\/(screen-pilot|screen-use)(?=\/|$)/, 'computerUse'],
+  [/^\/api\/calendar(?=\/|$)/, 'calendar'],
+  [/^\/api\/fix(?=\/|$)/, 'permission'],
+  [/^\/api\/setup(?=\/|$)/, 'start'], // (setup/install is an agent's, above: the first that fits)
 ]
 const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()
@@ -5206,7 +5206,7 @@ app.patch('/api/calendar/view', wrap((req) => { afterChange(settings.patch(calen
 // computer, calendar or not. An overdue one keeps its day.
 app.get('/api/calendar/tasks', wrap((req) => {
   const from = String(req.query.from || ''), to = String(req.query.to || '')
-  if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to)) throw new Error('from and to must be YYYY-MM-DD')
+  if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to)) throw Object.assign(new Error('from and to must be YYYY-MM-DD'), { status: 400 })
   let list = []
   try { list = chiefTasks.list().items || [] } catch { /* no list yet */ }
   const tasks = list.filter((x) => x.status !== 'done').map((x) => ({ id: x.id, title: x.title, status: x.status, needs: x.needs || null, due: home.dueOf(x.title, x.added) }))

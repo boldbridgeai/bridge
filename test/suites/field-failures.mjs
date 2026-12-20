@@ -144,8 +144,8 @@ await part('every failed answer', async () => {
   const fixed = [...fs.readFileSync(path.join(ROOT, 'shared', 'failures.js'), 'utf8').matchAll(/(?:return|\?|:) \['((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'"))
   ok(fixed.length >= 25 && fixed.every((x) => MEANINGS.has(x)) && MEANINGS.size === new Set(fixed).size, 'every fixed meaning it says is on the list a report may carry, and nothing else is', fixed.filter((x) => !MEANINGS.has(x)))
   // What's a code: only what's known to say nothing of anyone.
-  const x = failures.codes([Object.assign(new Error(`Couldn't open "Priya's notes": EPERM`), { status: 403, code: 'EPERM', signal: 'SIGKILL', name: 'Priya Error' }), 'exited with code 134; Node.js v24.22.3; OSStatus -10851; HTTP 502; EMILY ERR_SOCKET_TIMEOUT'])
-  ok(x.status === 403 && x.codes.join() === 'EPERM,SIGKILL,ERR_SOCKET_TIMEOUT,OSStatus -10851' && x.exit === 134 && x.runtime === 'Node.js v24.22.3' && !!x.kind && !JSON.stringify(x).includes('Priya'), 'codes: its own status, errno and ERR_ codes, a signal, OSStatus, an exit code, Node\'s version; no word that only looks like one', x)
+  const x = failures.codes([Object.assign(new Error(`Couldn't open "Priya's notes": EPERM`), { status: 403, code: 'EPERM', signal: 'SIGKILL', name: 'Priya Error' }), 'exited with code 134; Node.js v24.22.3; OSStatus -10851; HTTP 502; EMILY ERR_FAMILY_LAWYER [ERR_PRIYA_RAMAN] TypeError [ERR_INVALID_ARG_TYPE]: x'])
+  ok(x.status === 403 && x.codes.join() === 'EPERM,SIGKILL,ERR_INVALID_ARG_TYPE,OSStatus -10851' && x.exit === 134 && x.runtime === 'Node.js v24.22.3' && !!x.kind && !JSON.stringify(x).includes('Priya'), 'codes: its own status, errno and ERR_ codes (only those Node defines), a signal, OSStatus, an exit code, Node\'s version; no word that only looks like one', x)
   // plainAnswers on an app of its own: what each failed answer becomes.
   const express = (await import('express')).default
   const app = express()
@@ -189,20 +189,20 @@ await part('Report this', async () => {
     detail: `Library not loaded: @rpath/libonnxruntime.1.17.1.dylib\nPriya Raman said "remind me to call the bank" while dictating into ${HOME}/Desktop/Q3 plan.docx (${email}, ${key})\nCouldn't open budget-2027.xlsx on Priyas-MacBook-Pro at 10.0.4.12`,
     stack: `Error: x\n    at load (${path.join(ROOT, 'server', 'lockdown.js')}:41:9)\n    at async start (file://${path.join(ROOT, 'server', 'asr.js').split(path.sep).map(encodeURIComponent).join('/')}:220:3)\n    at ${HOME}/code/acme-billing/index.js:3:1`,
   })
-  const entries = [{ at: new Date().toISOString(), times: 2, codes: failures.codes(e, { where: 'POST /api/voice/transcribe', status: 502 }) }]
+  const entries = [{ at: new Date().toISOString(), times: 2, codes: failures.codes(e, { where: 'POST /api/transcribe', status: 502 }) }]
   const r = problemReport('fail.speech.listGone', { about, entries })
   ok(Object.keys(r).join() === 'schema,kind,cause,app,channel,tester,os,arch,install,title,details' && Object.keys(r).every((k) => SCHEMA.crashReports.report[k]), 'Report this sends exactly the fields the public list names', Object.keys(r))
   ok(r.kind === 'problem' && r.cause === 'fail.speech.listGone' && r.title === SCHEMA.counters['fail.speech.listGone'] && r.app === '3.29.0' && r.channel === 'stable' && r.tester === null && r.arch === 'arm64', 'the cause, in the list\'s words, the version and channel', r)
   const lines = r.details.split('\n')
   ok(lines[0] === 'Cause: fail.speech.listGone' && lines.includes('Bridge AI: 3.29.0 (desktop, Stable)') && lines.includes('System: macOS 26.2, Apple M3 (arm64)') && lines.includes('Each time in the last ten minutes, as codes:'), 'its details: the cause, the version, the system and chip, and each time it happened', lines)
-  ok(lines.includes('  POST /api/voice/transcribe, status 502, ENOENT, errno: a file or folder it needs isn\'t there (2 times)') && lines.includes('    at <app>/server/lockdown.js:41:9 (load)') && lines.includes('    at <app>/server/asr.js:220:3 (start)'), 'its codes: where, the status, errno, the kind in Bridge AI\'s own words, how many times, and where in Bridge AI\'s own code', lines)
+  ok(lines.includes('  POST /api/transcribe, status 502, ENOENT, errno: a file or folder it needs isn\'t there (2 times)') && lines.includes('    at <app>/server/lockdown.js:41:9') && lines.includes('    at <app>/server/asr.js:220:3'), 'its codes: where, the status, errno, the kind in Bridge AI\'s own words, how many times, and where in Bridge AI\'s own code (no function\'s name)', lines)
   ok(lines.length === 9 && ![HOME, 'priya', 'acme-billing', 'Desktop/', 'plan.docx', 'budget-2027', 'remind me', 'bank', email, key, '10.0.4.12', 'MacBook', 'libonnxruntime', 'Library not loaded', 'app-root.list', 'index.js'].some((x) => r.details.toLowerCase().includes(x.toLowerCase())), 'and nothing else: none of its words (no folder, name, project, computer, email, key, address, what was said, a file\'s name), no one else\'s code', r.details)
   // What a caller hands it is kept only as what it's known to be.
   const forged = problemReport('fail.speech.listGone', { about, entries: [
-    { times: 1, codes: { where: 'GET /api/x "Priya"', status: 'Priya', codes: ['Priya Raman', 'ENOENT', 'EMILY'], exit: 'Priya', runtime: 'Priya v1', frames: [`${HOME}/x.js:1:1`, '<app>/server/x.js:1:2 (f)', '<app>/../Priya.js:1:1'], kind: 'errno', said: 'Priya said "hi"' } },
+    { times: 1, codes: { where: 'GET /api/x "Priya"', status: 'Priya', codes: ['Priya Raman', 'ENOENT', 'EMILY'], exit: 'Priya', runtime: 'Priya v1', frames: [`${HOME}/x.js:1:1`, '<app>/server/x.js:1:2 (f)', '<app>/server/x.js:1:2', '<app>/../Priya.js:1:1'], kind: 'errno', said: 'Priya said "hi"' } },
     { lines: ['Priya Raman said hi'] },
   ] })
-  ok(!/priya|EMILY/i.test(forged.details) && forged.details.includes('  ENOENT, errno') && forged.details.includes('    at <app>/server/x.js:1:2 (f)') && forged.details.includes('  no codes'), 'anything else handed to it is left out, whatever it is', forged.details)
+  ok(!/priya|EMILY/i.test(forged.details) && forged.details.includes('  ENOENT, errno') && forged.details.includes('    at <app>/server/x.js:1:2\n') && !forged.details.includes('(f)') && forged.details.includes('  no codes'), 'anything else handed to it is left out, whatever it is', forged.details)
   ok(problemReport('fail.speech.notAThing', { about, entries: [] }).cause === 'fail.speech.other' && /^Nothing else was kept for it/m.test(problemReport('fail.meeting.save', { about }).details), 'a cause off the list goes as its area\'s other; with nothing kept, it says so')
   let refused = null
   try { problemReport('rm -rf ~', { about }) } catch (err) { refused = err }
@@ -309,7 +309,7 @@ await part('the security review', async () => {
     console.log = log
     ok(hostile.length === 26 && !leaked.length, 'sec581 M1: none of 26 lines holding what someone said, typed, opened or is called goes in Report this (an allow-list: codes and Bridge AI\'s own frames only)', leaked)
     const sent26 = all.join('\n')
-    ok(/at <app>\/server\/meetings\.js:3547:12 \(summarize\)/.test(sent26) && /\bEPERM\b/.test(sent26) && /\bEHOSTUNREACH\b/.test(sent26) && /status 401\b/.test(sent26) && !/acme-billing/.test(sent26), 'and what it keeps is what fixing it needs: errno codes, statuses, and where in Bridge AI\'s own code (no other code\'s place)', all.at(-1))
+    ok(/at <app>\/server\/meetings\.js:3547:12$/m.test(sent26) && !/summarize/.test(sent26) && /\bEPERM\b/.test(sent26) && /\bEHOSTUNREACH\b/.test(sent26) && /status 401\b/.test(sent26) && !/acme-billing/.test(sent26), 'and what it keeps is what fixing it needs: errno codes, statuses, and where in Bridge AI\'s own code (no other code\'s place)', all.at(-1))
 
     // M1 (cu-poc): Computer Use's agent's last words never go.
     const { whyNot } = await import('../../server/cuagent.js')
@@ -334,6 +334,62 @@ await part('the security review', async () => {
     console.log = log
     ok(oldest === 404 && newest === 'sent', 'sec581 L4: at most 20 reports wait to be sent; the oldest goes first', { oldest, newest })
   } finally { console.log = log; intake.close(); delete process.env.BRIDGE_CRASHES_URL }
+})
+
+// ---------- The second review's proofs (sec581b), each a check ----------
+// LOW-1: text built to be slow costs nothing much. LOW-2: what a request starts keeps only its method
+// and route, never the request (its headers and body). INFO-1: codes only from an error's own fields
+// and the shapes Node and services write them in, places only from its own stack, no function's
+// name. INFO-2: no route, no where (never the address asked). INFO-4: a raw part in quotes said whole.
+await part('the second review', async () => {
+  const failures = await import('../../server/failures.js')
+  const { RAW, rawIn, plainError } = await import('../../shared/failures.js')
+  const express = (await import('express')).default
+  const log = console.log
+  const logged = []
+  const big = `${'a.'.repeat(80000)}!`
+  const t0 = performance.now()
+  rawIn(big); plainError(big); plainError(`Cloudflare said no: ${big}`); failures.codes(big); failures.codes(Object.assign(new Error(big), { stderr: big, detail: big }))
+  const took = performance.now() - t0
+  const slowest = RAW.map(([k, re]) => { const t = performance.now(); for (const x of ['a.', 'a_', '.so', 'at ', 'a_b ', 'x() ', ' ']) re.test(x.repeat(40000)); return [k, Math.round(performance.now() - t)] }).sort((a, b) => b[1] - a[1])[0]
+  ok(took < 500 && slowest[1] < 300, 'sec581b LOW-1: 156 KB built to be slow (a.a.a…) is read in a moment, by the words and the codes alike, and by each pattern', { took: Math.round(took), slowest })
+  ok(plainError('Unknown consultant "undefined". Try: claude, gpt') === 'Unknown consultant: Bridge AI hit a problem of its own. Try again. If it keeps happening, report it. Try: claude, gpt', 'sec581b INFO-4: a raw part in quotes is said whole, not spliced into the words around it', plainError('Unknown consultant "undefined". Try: claude, gpt'))
+  // INFO-1: a calendar named like codes, in a helper's command line (an execFile error), is no code.
+  const cal = failures.codes(Object.assign(new Error('Command failed: bridgecal events 2026-12-19 2026-12-20 full ERR_FAMILY_LAWYER SIGHUP Band (415) Room\n'), { code: 3, killed: false, signal: null }))
+  ok(cal.exit === 3 && cal.status === null && !cal.codes.length && !JSON.stringify(cal).includes('LAWYER'), 'sec581b INFO-1: words shaped like codes (a calendar called ERR_FAMILY_LAWYER, SIGHUP Band, (415) Room) are no code; the exit code is', cal)
+  const APP = ROOT
+  const inMessage = failures.codes(Object.assign(new Error(`x\n    at Priya_Raman_divorce (${path.join(APP, 'server', 'meetings.js')}:10:5)`), { stack: `Error: x\n    at Priya_Raman_divorce (${path.join(APP, 'server', 'meetings.js')}:10:5)\n    at summarize (${path.join(APP, 'server', 'meetings.js')}:3547:12)` }))
+  const inStderr = failures.codes(Object.assign(new Error('x'), { stack: 'Error: x', stderr: `    at y (${path.join(APP, 'server', 'meetings.js')}:20:1)` }))
+  const named = failures.codes(Object.assign(new Error('x'), { stack: `Error: x\n    at y (${path.join(APP, 'server', 'Priya-Raman-divorce.js')}:1:1)` }))
+  ok(inMessage.frames.join() === '<app>/server/meetings.js:3547:12' && !inStderr.frames.length && !named.frames.length, 'sec581b INFO-1: places only from an error\'s own stack after its message, of files Bridge AI has, with no function\'s name', { inMessage: inMessage.frames, inStderr: inStderr.frames, named: named.frames })
+  console.log = (...a) => { const l = a.join(' '); if (/^(?:Failed \(|Said in plain words)/.test(l)) logged.push(l); else log(...a) }
+  const app = express()
+  failures.plainAnswers(app, { areaOf: () => null })
+  // (A middleware that answers before any route, as some do: no route took it.)
+  app.use((req, res, next) => (req.path.startsWith('/api/meetings-') ? res.status(500).json({ error: `EACCES: permission denied, open '${HOME}/x'` }) : next()))
+  const refs = []
+  const timers = []
+  app.post('/api/meetings/:id/start', (req, res) => {
+    refs.push(new WeakRef(req))
+    timers.push(setInterval(() => {}, 1e6))
+    setTimeout(() => failures.failed('fail.meeting.callAudio', new Error('later')), 20)
+    res.json({ ok: true })
+  })
+  const srv = await new Promise((r) => { const x = app.listen(0, '127.0.0.1', () => r(x)) })
+  const base = `http://127.0.0.1:${srv.address().port}`
+  try {
+    await fetch(`${base}/api/meetings/m-priya-raman-divorce/start`, { method: 'POST', headers: { connection: 'close' } })
+    await fetch(`${base}/api/meetings-Priya-Raman-divorce/x`, { headers: { connection: 'close' } })
+    await new Promise((r) => setTimeout(r, 100))
+    ok(logged.some((l) => l === 'Failed (fail.meeting.callAudio): POST /api/meetings/:id/start') && logged.some((l) => /^Said in plain words: status 500, EACCES/.test(l)) && !logged.some((l) => /priya/i.test(l)), 'sec581b INFO-2: where is the template of the route that took it (for what it started too); with none, none, never the address', logged)
+    // (Collected twice over, as the second review did.)
+    const v8 = await import('node:v8')
+    const vm = await import('node:vm')
+    v8.setFlagsFromString('--expose_gc')
+    const gc = vm.runInNewContext('gc')
+    for (let i = 0; i < 5; i++) { gc(); await new Promise((r) => setTimeout(r, 50)) }
+    ok(refs.length === 1 && !refs[0].deref(), 'sec581b LOW-2: a timer a request started doesn\'t keep the request (its headers and body)', { kept: !!refs[0]?.deref() })
+  } finally { console.log = log; timers.forEach(clearInterval); srv.close() }
 })
 
 // ---------- The server, and the app ----------
@@ -448,6 +504,27 @@ try {
     ok(errors.filter((e) => !/due to access control checks|Failed to load resource|Load failed|Failed to fetch|NetworkError/.test(e)).length === 0, `${phone ? 'phone' : 'computer'}: no page errors`, errors)
     await ctx.close()
   }
+  // (sec581b LOW-1, on the real server) Cloudflare answering a relay deploy with 156 KB of text built
+  // to be slow: the answer comes in a moment, and the server answers everything else meanwhile.
+  {
+    const cf = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ success: false, errors: [{ code: 9109, message: 'a.'.repeat(80000) }] })) }) })
+    await new Promise((r) => cf.listen(0, '127.0.0.1', r))
+    const slow = await startKit('field-failures-slow', { env: { BRIDGE_CLOUDFLARE_URL: `http://127.0.0.1:${cf.address().port}` } })
+    kits.push(slow)
+    try {
+      let worst = 0
+      let pinging = true
+      const ping = (async () => { while (pinging) { const t = Date.now(); await fetch(`${slow.url}/api/config`, { headers: { authorization: `Bearer ${slow.key}` } }).catch(() => {}); worst = Math.max(worst, Date.now() - t); await new Promise((r) => setTimeout(r, 50)) } })()
+      const t = Date.now()
+      const r = await slow.api('/relay/deploy', { method: 'token', token: 'cf-test-token-0000000000000000' }).then(() => 'ok', (e) => e.status)
+      const took = Date.now() - t
+      await new Promise((r2) => setTimeout(r2, 200))
+      pinging = false
+      await ping
+      ok(took < 2000 && worst < 1000, 'sec581b LOW-1, the real server: a 156 KB answer from Cloudflare built to be slow is said in a moment, and nothing else waits on it', { answered: r, took, worst })
+    } finally { cf.close() }
+  }
+
   // With nowhere to send them (DO_NOT_TRACK), it isn't offered, and can't be sent.
   const dnt = await startKit('field-failures-dnt', { env: { BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report`, DO_NOT_TRACK: '1' } })
   kits.push(dnt)

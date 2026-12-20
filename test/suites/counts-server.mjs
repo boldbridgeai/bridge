@@ -489,7 +489,7 @@ try {
     ok(n('crashes.server') === 1 && n('fail.update.download') === 1 && n('fail.speech') === 1 && !f.some((x) => x.name === 'fail.nope.thing' || x.name === 'agents.started.claude'), 'crashes and an older version\'s cause too; a name off the list, or not a failure, never', f.map((x) => x.name))
     ok(Object.keys(f[0] || {}).join() === 'week,name,app,os,arch,n', 'and nothing else of a report kept with them', Object.keys(f[0] || {}))
     const cause = 'fail.speech.listGone'
-    const sent = `Cause: ${cause}\nWhat it is: ${SCHEMA.counters[cause]}\nBridge AI: 3.29.0 (desktop, Stable)\nSystem: macOS 26.2, Apple M3 (arm64)\n\nEach time in the last ten minutes, as codes:\n  POST /api/voice/:id, status 502, ENOENT, errno: a file or folder it needs isn't there (2 times)\n    at <app>/server/asr.js:220:3 (start)`
+    const sent = `Cause: ${cause}\nWhat it is: ${SCHEMA.counters[cause]}\nBridge AI: 3.29.0 (desktop, Stable)\nSystem: macOS 26.2, Apple M3 (arm64)\n\nEach time in the last ten minutes, as codes:\n  POST /api/transcribe, status 502, ENOENT, errno: a file or folder it needs isn't there (2 times)\n    at <app>/server/asr.js:220:3`
     const problem = (over = {}) => ({ schema: 1, kind: 'problem', cause, app: '3.29.0', channel: 'stable', tester: null, os: 'mac', arch: 'arm64', install: 'desktop', title: SCHEMA.counters[cause], details: sent, ...over })
     const a = await answer(await crashPost(env, problem()))
     const someone = ['', 'Users', 'sam', 'x.txt'].join('/')
@@ -501,15 +501,22 @@ try {
     // (sec581 L2) Whatever a sender writes: the title is the cause's words from the list, and the
     // details only the lines and codes Report this writes, each as what it's known to be.
     const priya = ['Priya', 'Raman'].join(' ')
-    const forged = await answer(await crashPost(env, problem({ title: `${priya}'s divorce, Q3 layoffs`, what: `${priya} wrote this`, details: `Cause: ${cause}\nWhat it is: ${priya}\nBridge AI: ${priya} (desktop, Stable)\nSystem: ${priya} (arm64)\n\nLast lines:\n  "${priya}'s 1:1" is still recording, ENOENT, status 502, errno: ${priya} said hi\n    at <app>/server/meetings.js:1950:9 (canMerge)\n    at <app>/../${priya}.js:1:1\n  Couldn't open Divorce settlement.docx (4 times)\nfree text ${priya}` })))
+    const forged = await answer(await crashPost(env, problem({ title: `${priya}'s divorce, Q3 layoffs`, what: `${priya} wrote this`, details: `Cause: ${cause}\nWhat it is: ${priya}\nBridge AI: ${priya} (desktop, Stable)\nSystem: ${priya} (arm64)\n\nLast lines:\n  "${priya}'s 1:1" is still recording, ENOENT, status 502, errno: ${priya} said hi\n    at <app>/server/meetings.js:1950:9\n    at <app>/server/meetings.js:1950:9 (canMerge)\n    at <app>/../${priya}.js:1:1\n  Couldn't open Divorce settlement.docx (4 times)\nfree text ${priya}` })))
     const f2 = rows(db, 'crash_reports').at(-1)
-    ok(forged.status === 200 && f2.title === SCHEMA.counters[cause] && !f2.what && !/Priya|Divorce|layoff|still recording|free text/i.test(`${f2.title}\n${f2.what}\n${f2.details}`) && /^  ENOENT, status 502, errno$/m.test(f2.details) && /^    at <app>\/server\/meetings\.js:1950:9 \(canMerge\)$/m.test(f2.details) && /^  no codes \(4 times\)$/m.test(f2.details) && /^System: unknown \(arm64\)$/m.test(f2.details), 'sec581 L2: a problem\'s title is its cause\'s words, and its details only Report this\'s lines and codes, whatever was sent', f2)
+    ok(forged.status === 200 && f2.title === SCHEMA.counters[cause] && !f2.what && !/Priya|Divorce|layoff|still recording|free text/i.test(`${f2.title}\n${f2.what}\n${f2.details}`) && /^  ENOENT, status 502, errno$/m.test(f2.details) && /^    at <app>\/server\/meetings\.js:1950:9$/m.test(f2.details) && !/canMerge/.test(f2.details) && /^  no codes \(4 times\)$/m.test(f2.details) && /^System: unknown \(arm64\)$/m.test(f2.details), 'sec581 L2: a problem\'s title is its cause\'s words, and its details only Report this\'s lines and codes, whatever was sent', f2)
+    // (sec581b LOW-3) Words shaped like codes: an address for a route, an ERR_ code Node doesn't
+    // define, a file Bridge AI doesn't have, a route it doesn't answer, a tester's name; none kept.
+    // Its own routes, codes and files are.
+    const shaped = await answer(await crashPost(env, problem({ tester: priya, channel: 'early', details: `Cause: ${cause}\nBridge AI: 3.29.0 (desktop, Early Access, tester ${priya})\nSystem: macOS 26.2, Apple M3 (arm64)\n\nEach time:\n  GET /https://evil.example/fix-for-3.29.0/run.sh, status 500, ERR_DOWNLOAD_THE_FIX_FROM_EVIL_EXAMPLE, ERR_PRIYA_RAMAN_DIVORCE, ERR_INVALID_ARG_TYPE (999 times)\n    at <app>/server/Paste-this-in-Terminal.js:1:1\n    at <app>/server/meetings.js:1950:9\n  POST /call/priya/on/415-555-0134/about/the/divorce, status 400\n  POST /api/meetings/:id/merge, status 502` })))
+    const f3 = rows(db, 'crash_reports').at(-1)
+    ok(shaped.status === 200 && !/evil|DOWNLOAD|PRIYA|Paste|priya|415|divorce/i.test(f3.details) && /^  status 500, ERR_INVALID_ARG_TYPE \(999 times\)$/m.test(f3.details) && /^    at <app>\/server\/meetings\.js:1950:9$/m.test(f3.details) && /^  status 400$/m.test(f3.details) && /^  POST \/api\/meetings\/:id\/merge, status 502$/m.test(f3.details) && /^Bridge AI: 3\.29\.0 \(desktop, Early Access\)$/m.test(f3.details), 'sec581b LOW-3: a route the app doesn\'t answer, an ERR_ code Node doesn\'t define, a file the app doesn\'t have and a tester\'s name are left out; its own are kept', f3.details)
+    ok(fs.readFileSync(path.join(ROOT, 'scripts', 'release.js'), 'utf8').includes("'appmap.mjs'), '--check']"), 'what it holds them to is the release\'s: a release checks shared/appmap.json lists all its routes and files (scripts/release.js)')
     for (const [what, over] of [['no cause', { cause: undefined }], ['a cause off the list', { cause: 'fail.speech.notAThing' }], ['not a cause', { cause: 'crashes.server' }], ['words for a cause', { cause: 'the speech engine broke' }]]) {
       const r = await answer(await crashPost(env, problem(over)))
-      ok(r.status === 400 && rows(db, 'crash_reports').length === 3, `a problem with ${what}: turned away`, r)
+      ok(r.status === 400 && rows(db, 'crash_reports').length === 4, `a problem with ${what}: turned away`, r)
     }
     const other = await answer(await crashPost(env, { ...crash(), cause }))
-    ok(other.status === 200 && rows(db, 'crash_causes').length === 3, 'a crash says no cause, whatever it sends', rows(db, 'crash_causes'))
+    ok(other.status === 200 && rows(db, 'crash_causes').length === 4, 'a crash says no cause, whatever it sends', rows(db, 'crash_causes'))
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
