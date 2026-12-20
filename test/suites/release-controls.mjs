@@ -266,6 +266,23 @@ else {
   git(full, 'commit', '-qm', 'More dates')
   const own = git(full, 'push', 'origin', 'mine')
   ok(own.status !== 0 && /more\.js/.test(own.out) && git(origin, 'show', 'mine:more.js').status !== 0, 'and a commit of its own with the same line is still refused, nothing pushed', own.out)
+  // Meeting memory: a project it learned that main on GitHub already names isn't flagged (Bridge AI's
+  // own name and the tools it's built with come up in its owner's meetings, and stopped every commit
+  // on 19 Dec); a project main doesn't name, and a person main does, still are.
+  git(full, 'checkout', '-qB', 'names', 'origin/main')
+  fs.writeFileSync(path.join(full, 'tools.md'), 'Built with Widgetron.\n')
+  fs.writeFileSync(path.join(full, 'people.md'), 'Ada Quillfeather said so.\n')
+  git(full, 'add', '-A')
+  git(full, 'commit', '-qm', 'Names')
+  git(full, 'push', '-q', 'origin', 'names:main')
+  git(full, 'fetch', '-q', 'origin')
+  fs.writeFileSync(path.join(full, 'new.md'), 'Zorblax next.\n')
+  git(full, 'add', 'new.md')
+  fs.mkdirSync(path.join(dir, 'data', 'meetings'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'data', 'meetings', 'memory.json'), JSON.stringify({ terms: [{ term: 'Widgetron', kind: 'project', heard: [] }, { term: 'Ada Quillfeather', kind: 'person', heard: [] }, { term: 'Zorblax', kind: 'project', heard: [] }] }))
+  const names = spawnSync(process.execPath, ['scripts/check-private.js'], { cwd: full, env, encoding: 'utf8' })
+  const said = `${names.stdout}${names.stderr}`
+  ok(names.status !== 0 && /people\.md:1/.test(said) && /new\.md:1/.test(said) && !/tools\.md/.test(said), 'meeting memory: a project main already names passes; a person main names, and a project it doesn\'t, are flagged', said)
   fs.rmSync(dir, { recursive: true, force: true })
 }
 

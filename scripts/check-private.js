@@ -122,7 +122,11 @@ function personalValues() {
   // and so are the products Bridge AI itself works with (PRODUCTS): they come up in meetings, but they aren't yours.
   let words = new Set()
   try { words = new Set(fs.readFileSync('/usr/share/dict/words', 'utf8').split('\n').filter((w) => w && w === w.toLowerCase())) } catch { /* no word list */ }
-  try { for (const t of JSON.parse(fs.readFileSync(path.join(data, 'meetings', 'memory.json'), 'utf8')).terms || []) for (const v of [t.term, ...(t.heard || [])]) if (!words.has(String(v).trim().toLowerCase()) && !PRODUCTS.has(String(v).trim().toLowerCase())) addVal(v, 'a name in your meeting memory', true) } catch { /* none */ }
+  // A project your meetings learned (kind project: Claude Code, Node.js, when your meetings are about
+  // building with them) that main on GitHub already names is public already, so it isn't one of yours
+  // to keep out. People and companies are checked however often main names them.
+  const published = (v) => { try { execFileSync('git', ['grep', '-q', '-F', '-w', '-e', v, 'origin/main', '--'], { cwd: ROOT, stdio: 'ignore' }); return true } catch { return false } }
+  try { for (const t of JSON.parse(fs.readFileSync(path.join(data, 'meetings', 'memory.json'), 'utf8')).terms || []) for (const v of [t.term, ...(t.heard || [])]) if (!words.has(String(v).trim().toLowerCase()) && !PRODUCTS.has(String(v).trim().toLowerCase()) && !(t.kind === 'project' && typeof v === 'string' && v.trim().length >= 4 && published(v.trim()))) addVal(v, 'a name in your meeting memory', true) } catch { /* none */ }
   return vals
 }
 
