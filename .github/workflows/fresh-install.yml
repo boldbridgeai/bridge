@@ -1,15 +1,24 @@
 # Installs Bridge AI on brand-new machines the way the README says (the one-line installers, and the
-# Mac's .dmg) and checks that it worked: macOS on Apple Silicon and Intel, Ubuntu 24.04 and 22.04,
-# three more kinds of Linux in containers, and Windows in both PowerShells. For each: the app is
-# where the installer said, it opens, its server answers on 127.0.0.1:7420 and on nothing else,
-# nothing went in its error logs, running the installer again updates it, and on a Mac Gatekeeper
-# lets it open as if it came from a browser. On Windows the installer people download is also run as
-# they run it, on laptop-sized screens, with every window checked to be whole on the screen.
-# Screenshots and logs are kept with the run.
+# Mac's .dmg) and checks that it worked: macOS 15 and 26 on Apple Silicon and Intel (each program and
+# library in it checked to load on macOS 14, the oldest it runs on, which GitHub has no Mac on), on a
+# standard account too, Ubuntu 24.04 and 22.04, three more kinds of Linux in containers, and Windows
+# in both PowerShells. For each: the app is where the installer said, it opens, its server answers on
+# 127.0.0.1:7420 and on nothing else, nothing went in its error logs, running the installer again
+# updates it, and on a Mac Gatekeeper lets it open as if it came from a browser. On Windows the
+# installer people download is also run as they run it, on laptop-sized screens (the smallest one
+# Windows scales to 150% among them), and for a standard account named with a space and accents.
+# Then its first hour (scripts/firsthour.mjs), on macOS, Ubuntu and Windows: its setup gone through,
+# a first dictation on its own speech engine (a recording standing in for the microphone), a first
+# chat with Claude Code (the tests' stand-in, where its installer puts it), quitting and opening it
+# again, and on a Mac, macOS's cleaner of temporary files run while it's open and while it's closed.
+# At each step a picture of the machine's screen, and where each of Bridge AI's windows is against
+# the screen's work area: every one must be whole on the screen. Pictures and logs are kept with the
+# run; findings.txt in each says what was wrong.
 #   After every release, weekly (GitHub's machines and the latest release can change under us), and
 #   by hand: Actions › Fresh install › Run workflow, with the installers from any branch, and the
 #   latest release or the build from a Release run (to try it before it's published), or the
-#   Windows app built from the branch it's run on (Windows only).
+#   Windows app built from the branch it's run on (Windows only); on every kind of machine, or only
+#   macOS, Windows or Linux.
 name: Fresh install
 
 on:
@@ -37,10 +46,11 @@ on:
         description: Or build the Windows app from the branch this runs on, and install that (Windows only)
         type: boolean
         default: false
-      windows:
-        description: Only Windows
-        type: boolean
-        default: false
+      only:
+        description: Only these machines
+        type: choice
+        options: [all, macOS, Windows, Linux]
+        default: all
 
 # actions: read, for a Release run's build.
 permissions:
@@ -98,7 +108,7 @@ jobs:
   mac:
     name: macOS ${{ matrix.name }}
     needs: release
-    if: ${{ !inputs.build && !inputs.windows }}
+    if: ${{ !inputs.build && (!inputs.only || inputs.only == 'all' || inputs.only == 'macOS') }}
     strategy:
       fail-fast: false
       matrix:
@@ -107,14 +117,26 @@ jobs:
             name: 15 (Apple Silicon)
           - os: macos-15-intel
             name: 15 (Intel)
+          # On a standard account (not an administrator's), named with a space and accents.
           - os: macos-26
-            name: 26 (Apple Silicon)
+            name: 26 (Apple Silicon), a standard account named Zoë Ünï Test # private-ok: a made-up user
+            standard: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       TAG: ${{ needs.release.outputs.tag }}
       OUT: ${{ github.workspace }}/out
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/firsthour.mjs
+            scripts/macdesk.swift
+            test/stand-ins/claude.cjs
+            test/stand-ins/open.cjs
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.FROM_RUN
         with:
@@ -123,15 +145,41 @@ jobs:
           run-id: ${{ env.FROM_RUN }}
           github-token: ${{ github.token }}
 
-      - name: Install with the README's one line
+      # A second account can't be signed in at a CI Mac's screen (its window server takes only the
+      # account signed in there), so the app couldn't open for one: the account this job runs as is
+      # made standard and named so instead. What runs after reads its groups afresh (sudo -u, as a
+      # new sign-in would), so it can't write to /Applications. sudo stays for this job's own steps
+      # (macOS's cleaner of temporary files), never the app's.
+      - name: A standard account, named Zoë Ünï Test # private-ok: a made-up user
+        if: matrix.standard
+        run: |
+          echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/fresh-install >/dev/null
+          sudo dscl . -create "/Users/$USER" RealName 'Zoë Ünï Test' # private-ok: a made-up user
+          sudo dseditgroup -o edit -d "$USER" -t user admin
+          dsmemberutil checkmembership -U "$USER" -G admin | tee /dev/stderr | grep -q 'not a member'
+          echo "$(id -F) ($USER): $(sudo -u "$USER" id -Gn)"
+          echo "EXPECT_NAME=Zoë Ünï Test" >> "$GITHUB_ENV" # private-ok: a made-up user
+          echo "AS=sudo --preserve-env=BRIDGE_VERSION,BRIDGE_ZIP -u $USER -H" >> "$GITHUB_ENV"
+
+      - name: What its first hour needs here
         run: |
           mkdir -p "$OUT"
+          # Its window's buttons pressed, and what's on the screen read (scripts/macdesk.swift).
+          swiftc -swift-version 5 -O scripts/macdesk.swift -o "$RUNNER_TEMP/macdesk"
+          echo "MACDESK=$RUNNER_TEMP/macdesk" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/macdesk" desk | jq -c '{trusted, screens}'
+          # Claude Code (the tests' stand-in), where its installer puts it, before Bridge AI first looks.
+          node scripts/firsthour.mjs stand-in
+
+      - name: Install with the README's one line
+        run: |
           # A run's build instead of the release's download: the installer's BRIDGE_ZIP.
           if [ -n "$FROM_RUN" ]; then
             export BRIDGE_ZIP="$RUNNER_TEMP/build/Bridge-AI-mac-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64).zip"
             echo "BRIDGE_ZIP=$BRIDGE_ZIP" >> "$GITHUB_ENV"
           fi
-          curl -fsSL "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install.log"
+          # ($AS: as the standard account, above.)
+          curl -fsSL "$INSTALLER/install.sh" | ${AS:-} sh 2>&1 | tee "$OUT/install.log"
 
       - name: Nothing alarming in what it printed
         run: |
@@ -142,6 +190,8 @@ jobs:
           dest="$(sed -n 's/^Bridge AI .*is installed in \(.*\)\.$/\1/p' "$OUT/install.log")"
           app="$dest/Bridge AI.app"
           test -d "$app" || { echo "Not in $dest"; exit 1; }
+          # A standard account can't write to /Applications: its own Applications folder instead.
+          if [ -n "${AS:-}" ] && [ "$dest" != "$HOME/Applications" ]; then echo "On a standard account, expected $HOME/Applications"; exit 1; fi
           echo "APP=$app" >> "$GITHUB_ENV"
           v="$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)"
           echo "Bridge AI $v in $dest"
@@ -153,7 +203,31 @@ jobs:
           other="$(find "$app" -type f \( -perm +111 -o -name '*.node' -o -name '*.dylib' \) -not -path "*/prebuilds/$skip/*" -exec file {} + | grep 'Mach-O' | grep -v '(for architecture' | grep -v "$want" || true)"
           if [ -n "$other" ]; then echo "Not built for $want:"; echo "$other"; exit 1; fi
 
+      # macOS 14 (Sonoma) is the oldest it runs on, and GitHub has no Mac on it any more (its
+      # macos-14 machines are refused: "The configuration 'macos-14-arm64-us-default' is not
+      # supported"). macOS doesn't load a program or library built for a later one, so each in the app
+      # must say it runs on 14, for each kind of Mac it carries code for. What doesn't is a finding,
+      # and the rest goes on.
+      - name: Everything in it loads on macOS 14, the oldest it runs on
+        run: |
+          min="$(defaults read "$APP/Contents/Info.plist" LSMinimumSystemVersion)"
+          echo "It says it needs macOS $min"
+          found() { echo "::error::$1"; echo "$1" >> "$OUT/findings.txt"; }
+          [ "$min" = 14.0 ] || found "Its Info.plist says it needs macOS $min, not 14.0"
+          later() { awk -v v="$1" 'BEGIN { split(v, a, "."); exit !(a[1] > 14 || (a[1] == 14 && a[2] > 0)) }'; }
+          n=0
+          while IFS= read -r f; do
+            n=$((n + 1))
+            # Each architecture's minos (LC_BUILD_VERSION), or version (LC_VERSION_MIN_MACOSX, older builds).
+            for v in $(otool -l "$f" | awk '/cmd LC_BUILD_VERSION/ { b = 1 } /cmd LC_VERSION_MIN_MACOSX/ { m = 1 } b && $1 == "minos" { print $2; b = 0 } m && $1 == "version" { print $2; m = 0 }' | sort -u); do
+              if later "$v"; then found "${f#"$APP/"} is built for macOS $v, so macOS 14 won't load it"; fi
+            done
+          # (file says each architecture of one for both kinds of Mac on a line of its own too: not a file.)
+          done < <(find "$APP" -type f \( -perm +111 -o -name '*.node' -o -name '*.dylib' \) -exec file {} + | grep 'Mach-O' | grep -v '(for architecture' | cut -d: -f1 | sort -u)
+          echo "$n programs and libraries looked at"
+
       - name: It opens and its server answers
+        id: opens
         run: &mac-opens |
           # Its server answers only with its key, which it makes in its data folder as it starts
           # (server/apiauth.js): as the app's own programs do. Without it, it's refused.
@@ -197,16 +271,78 @@ jobs:
           ls -la ~/.bridge-ai ~/.bridge-ai/logs 2>/dev/null || true
           bad=0
           # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
-          # something in it does.
-          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
+          # counts, not its line saying whether usage stats and crash reports are on. logs/desktop.log is
+          # the app's own record of what it did, mostly lines saying how it is (since 3.28.0-rc.4, three at
+          # every start on a Mac: its helper started, what it read of its own permissions, the Computer
+          # Use Key on): a line in it counts when it says something went wrong, as its own words for that
+          # do (couldn't, didn't, wasn't, failed, refused, stopped, crashed, trying again, ...), but not the
+          # Computer Use Key let go of as the app quits and heard again in a moment. Any other log with
+          # something in it counts.
+          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
+            */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ l = tolower($0) } l ~ /error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed/ && l !~ /stopped being heard \(its listener ended[^)]*\): heard again in a moment/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            *) bad=1;;
+          esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
           if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i -E 'bridge|electron'; then echo "It crashed"; bad=1; fi
           exit $bad
 
+      # ---------- Its first hour (scripts/firsthour.mjs), once it has opened ----------
+      # Each step runs after one that failed too (for what it shows), saying what's wrong in
+      # findings.txt; the job's last step fails on it.
+      - name: Its first window
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs ready 2-opened
+          node scripts/firsthour.mjs look 2-opened
+
+      - name: Its setup, step by step
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: node scripts/firsthour.mjs setup
+
+      - name: A first dictation
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs dictate 5-dictation
+          node scripts/firsthour.mjs look 5-dictation
+
+      - name: A first chat with Claude Code
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs chat 6-chat
+          node scripts/firsthour.mjs look 6-chat
+
+      - name: Quit, and opened again
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs quit
+          node scripts/firsthour.mjs open 7-opened-again
+          node scripts/firsthour.mjs chats 7-opened-again
+          node scripts/firsthour.mjs dictate 7-opened-again again
+
+      # macOS empties each account's temporary folder of files 3 days old every night, and people
+      # leave Bridge AI open for days (3.28.0's "The speech engine stopped (1): Node.js v24…").
+      - name: macOS's cleaner of temporary files, while it's open
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs clean-temp
+          node scripts/firsthour.mjs dictate 10-cleaned-while-open again
+          node scripts/firsthour.mjs chat 10-cleaned-while-open
+          node scripts/firsthour.mjs look 10-cleaned-while-open
+
+      - name: macOS's cleaner of temporary files, while it's closed, then opened
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs quit
+          node scripts/firsthour.mjs clean-temp
+          node scripts/firsthour.mjs open 11-cleaned-while-closed
+          node scripts/firsthour.mjs dictate 11-cleaned-while-closed again
+          node scripts/firsthour.mjs chat 11-cleaned-while-closed
+
       - name: Running it again updates it in place
         run: |
-          curl -fsSL "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install-again.log"
+          # ($AS: as the standard account, above.)
+          curl -fsSL "$INSTALLER/install.sh" | ${AS:-} sh 2>&1 | tee "$OUT/install-again.log"
           if grep -n -i -E 'error|warn|fail|denied|not permitted|not found|no such|cannot|can.t|damaged|usage:' "$OUT/install-again.log"; then exit 1; fi
           test -x "$APP/Contents/MacOS/Bridge AI"
           rm -f "$OUT/version.json"
@@ -255,10 +391,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Every window whole on the screen, and its first hour as it should be
+        if: always()
+        run: if [ -f "$OUT/findings.txt" ]; then cat "$OUT/findings.txt"; exit 1; fi; echo 'All well'
+
   mac-dmg:
     name: macOS .dmg (${{ matrix.arch }})
     needs: release
-    if: ${{ !inputs.build && !inputs.windows }}
+    if: ${{ !inputs.build && (!inputs.only || inputs.only == 'all' || inputs.only == 'macOS') }}
     strategy:
       fail-fast: false
       matrix:
@@ -392,18 +532,27 @@ jobs:
   linux:
     name: ${{ matrix.os }}
     needs: release
-    if: ${{ !inputs.build && !inputs.windows }}
+    if: ${{ !inputs.build && (!inputs.only || inputs.only == 'all' || inputs.only == 'Linux') }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       TAG: ${{ needs.release.outputs.tag }}
       OUT: ${{ github.workspace }}/out
       DISPLAY: ':99'
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/firsthour.mjs
+            test/stand-ins/claude.cjs
+            test/stand-ins/open.cjs
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.FROM_RUN
         with:
@@ -419,6 +568,14 @@ jobs:
           sleep 2
           # A run's build instead of the release's download: the installer's BRIDGE_FILE.
           if [ -n "$FROM_RUN" ]; then echo "BRIDGE_FILE=$RUNNER_TEMP/build/Bridge-AI-linux-amd64.deb" >> "$GITHUB_ENV"; fi
+
+      - name: What its first hour needs here
+        run: |
+          # Where its windows are (xdotool), pictures of the screen (ImageMagick), and a voice to say
+          # what's dictated (eSpeak NG).
+          sudo apt-get -qq update && sudo apt-get -qq install -y xdotool imagemagick espeak-ng >/dev/null
+          # Claude Code (the tests' stand-in), where its installer puts it, before Bridge AI first looks.
+          node scripts/firsthour.mjs stand-in
 
       - name: Install with the README's one line
         run: curl -fsSL "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install.log"
@@ -446,6 +603,7 @@ jobs:
           echo "APPEXE=/opt/Bridge AI/bridge-ai" >> "$GITHUB_ENV"
 
       - name: It opens and its server answers
+        id: opens
         run: &linux-opens |
           # With its key, as on a Mac (above).
           api() { p=$1; shift; curl -fsS -H "Authorization: Bearer $(cat ~/.bridge-ai/api-token 2>/dev/null)" "$BASE$p" "$@"; }
@@ -480,12 +638,42 @@ jobs:
         run: &linux-logs |
           ls -la ~/.bridge-ai ~/.bridge-ai/logs 2>/dev/null || true
           bad=0
-          # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
-          # something in it does.
-          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
+          # (As on a Mac, above.)
+          for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
+            */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ l = tolower($0) } l ~ /error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed/ && l !~ /stopped being heard \(its listener ended[^)]*\): heard again in a moment/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            *) bad=1;;
+          esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
           exit $bad
+
+      # ---------- Its first hour (scripts/firsthour.mjs), once it has opened ----------
+      # As on a Mac (above), but its setup is left as it opened: nothing here presses its buttons.
+      - name: Its first window
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs ready 2-opened
+          node scripts/firsthour.mjs look 2-opened
+
+      - name: A first dictation
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs dictate 5-dictation
+          node scripts/firsthour.mjs look 5-dictation
+
+      - name: A first chat with Claude Code
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs chat 6-chat
+          node scripts/firsthour.mjs look 6-chat
+
+      - name: Quit, and opened again
+        if: ${{ !cancelled() && steps.opens.outcome == 'success' }}
+        run: |
+          node scripts/firsthour.mjs quit
+          node scripts/firsthour.mjs open 7-opened-again
+          node scripts/firsthour.mjs chats 7-opened-again
+          node scripts/firsthour.mjs dictate 7-opened-again again
 
       - name: Running it again updates it in place
         run: |
@@ -513,13 +701,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Every window whole on the screen, and its first hour as it should be
+        if: always()
+        run: if [ -f "$OUT/findings.txt" ]; then cat "$OUT/findings.txt"; exit 1; fi; echo 'All well'
+
   # More kinds of Linux, in containers, each as a new user whose name has a space and an accent: a
   # plain Ubuntu (the .deb, through sudo), Fedora (the installer's other path: the AppImage in
   # ~/.local) and a bare Debian with only curl and no sudo.
   linux-other:
     name: ${{ matrix.name }}
     needs: release
-    if: ${{ !inputs.build && !inputs.windows }}
+    if: ${{ !inputs.build && (!inputs.only || inputs.only == 'all' || inputs.only == 'Linux') }}
     strategy:
       fail-fast: false
       matrix:
@@ -632,10 +824,12 @@ jobs:
         run: |
           ls -la "$HOMEDIR/.bridge-ai" "$HOMEDIR/.bridge-ai/logs" 2>/dev/null || true
           bad=0
-          # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
-          # counts, not its line saying whether usage stats and crash reports are on. Any other log with
-          # something in it does.
-          for f in "$HOMEDIR"/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;; *) bad=1;; esac; done
+          # (As on a Mac, above.)
+          for f in "$HOMEDIR"/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
+            */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ l = tolower($0) } l ~ /error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed/ && l !~ /stopped being heard \(its listener ended[^)]*\): heard again in a moment/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            *) bad=1;;
+          esac; done
           if grep -i -E 'error|fatal|exception' "$HOMEDIR/.bridge-ai/host/host.log" 2>/dev/null; then bad=1; fi
           exit $bad
 
@@ -712,7 +906,7 @@ jobs:
     name: Windows (${{ matrix.name }})
     needs: [release, build-win]
     # (After the build, when this run makes one.)
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build-win.result != 'failure' }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build-win.result != 'failure' && (!inputs.only || inputs.only == 'all' || inputs.only == 'Windows') }}
     strategy:
       fail-fast: false
       matrix:
@@ -811,8 +1005,15 @@ jobs:
           $data = Join-Path $HOME '.bridge-ai'
           Get-ChildItem $data -Force -ErrorAction SilentlyContinue | Format-Table Mode, Length, Name
           $bad = $false
-          # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts, not its line saying whether usage stats and crash reports are on.
-          Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0 | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName; if ($_.Name -ne 'server.log' -or (Get-Content $_.FullName | Where-Object { $_ -notmatch 'crash reports are' } | Select-String -Pattern 'error|fatal|exception|crash' -Quiet)) { $bad = $true } }
+          # logs\server.log is what the server printed, kept for a crash report: only an error or a crash in it counts, not its line saying whether usage stats and crash reports are on. logs\desktop.log: a line saying something went wrong, as on a Mac (above). Any other log with something in it.
+          $desk = '(?i)error|fatal|exception|crash|couldn.t|can.t|didn.t|wasn.t|won.t|isn.t|aren.t as|doesn.t start|failed|refused|stopped|out of reach|trying again|left as it is|may have been changed'
+          foreach ($f in Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0) {
+            Write-Host "== $($f.FullName)"; $lines = @(Get-Content $f.FullName); $lines | Write-Host
+            if ($f.Name -eq 'server.log') { $hit = @($lines | Where-Object { $_ -notmatch 'crash reports are' -and $_ -match '(?i)error|fatal|exception|crash' }) }
+            elseif ($f.Name -eq 'desktop.log') { $hit = @($lines | Where-Object { $_ -match $desk -and $_ -notmatch '(?i)stopped being heard \(its listener ended[^)]*\): heard again in a moment' }); $hit | ForEach-Object { Write-Host "Counts: $_" } }
+            else { $hit = @($f.Name) }
+            if ($hit.Count) { $bad = $true }
+          }
           $host_log = Join-Path $data 'host\host.log'
           if ((Test-Path $host_log) -and (Select-String -Path $host_log -Pattern 'error|fatal|exception')) { Get-Content $host_log; $bad = $true }
           if ($bad) { exit 1 }
@@ -847,14 +1048,16 @@ jobs:
   # are as they'd see them, on a screen the size of a common laptop's, scaled as Windows scales it
   # there. At each step a picture of the whole desktop, and where each of its windows is against the
   # screen's work area (the screen less the taskbar), as windows.txt says: every one must be whole on
-  # the screen. Then its setup gone through, the app still open a minute on, its window closed and the
-  # app opened again from the Start menu (it shows its window), and opened again once the screen is
-  # smaller than the one it was last on. Its logs, Windows' own record of any crash and Chromium's
-  # crash reports are kept with the pictures; findings.txt says what was wrong.
+  # the screen. Then its setup gone through, the app still open a minute on, its first hour
+  # (scripts/firsthour.mjs: a first dictation, a first chat with Claude Code), its window closed and
+  # the app opened again from the Start menu (it shows its window), and opened again once the screen
+  # is smaller than the one it was last on, its chats still there and dictation still working. Its
+  # logs, Windows' own record of any crash and Chromium's crash reports are kept with the pictures;
+  # findings.txt says what was wrong.
   windows-exe:
     name: Windows installer (${{ matrix.name }})
     needs: [release, build-win]
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build-win.result != 'failure' }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build-win.result != 'failure' && (!inputs.only || inputs.only == 'all' || inputs.only == 'Windows') }}
     strategy:
       fail-fast: false
       matrix:
@@ -871,14 +1074,25 @@ jobs:
           - name: 1920×1080 at 150%, then 1024×768
             size: '1920 1080 150'
             then: '1024 768 100'
+          # The smallest screen Windows offers 150% on (1440×900 on GitHub's machines: 1366×768 goes
+          # to 125%), as on a small laptop set to it.
+          - name: the smallest screen at 150%, then 1024×768
+            smallest: 150
+            then: '1024 768 100'
           # As for someone whose name has a space and accents in it (their home folder too): the app and its
           # data folder in folders named so.
           - name: in folders with spaces and accents
             size: '1366 768 100'
             then: '1024 768 100'
             odd: true
+          # A standard account of its own (not an administrator's) named with a space and accents, as
+          # Windows names its home folder: the installer, the app and its agents run as that account.
+          - name: a standard account named Zoë Ünï Test # private-ok: a made-up user
+            size: '1366 768 100'
+            then: '1024 768 100'
+            person: true
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         # Windows PowerShell, for System.Drawing and UI Automation (scripts/windesk.ps1).
@@ -890,7 +1104,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/windesk.ps1
+          sparse-checkout: |
+            scripts/windesk.ps1
+            scripts/firsthour.mjs
+            test/stand-ins/claude.cjs
+            test/stand-ins/open.cjs
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -901,10 +1119,39 @@ jobs:
           run-id: ${{ env.FROM_RUN || github.run_id }}
           github-token: ${{ github.token }}
 
-      - name: Download the installer, as from the website
+      # Whose computer it is: this account (an administrator's), or for a standard account, one made
+      # for it, its profile made as at its first sign-in. Their home folder, AppData and Start menu.
+      - name: Whose computer it is
         run: |
           New-Item -ItemType Directory -Force $env:OUT | Out-Null
-          $dl = Join-Path $env:USERPROFILE 'Downloads'
+          $home_ = $HOME; $person = ''; $pass = ''
+          if ('${{ matrix.person }}' -eq 'true') {
+            # (By their codes: Windows PowerShell reads this script as Windows-1252, where an accent's
+            # UTF-8 bytes are other letters.)
+            $person = "Zo{0} {1}n{2} Test" -f [char]0xEB, [char]0xDC, [char]0xEF
+            $pass = "Fi-$([guid]::NewGuid().ToString('N').Substring(0, 20))-9a"
+            Write-Host "::add-mask::$pass"
+            New-LocalUser -Name $person -FullName $person -Password (ConvertTo-SecureString $pass -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires | Out-Null
+            Add-LocalGroupMember -Group 'Users' -Member $person -ErrorAction SilentlyContinue
+            Get-LocalGroupMember -Group 'Administrators' | Format-Table Name, PrincipalSource | Out-String | Write-Host
+            if (Get-LocalGroupMember -Group 'Administrators' | Where-Object Name -like "*\$person") { Write-Host "$person is an administrator"; exit 1 }
+            $env:PERSON = $person; $env:PERSON_PASSWORD = $pass; $env:PERSON_HOME = $env:SystemRoot
+            . .\scripts\windesk.ps1
+            Start-AsPerson "$env:SystemRoot\System32\cmd.exe" @('/c', 'exit') -Wait | Out-Null
+            $sid = (Get-LocalUser -Name $person).SID.Value
+            $home_ = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
+            if (-not $home_) { Write-Host "No profile was made for $person"; exit 1 }
+            Write-Host "$person, a standard account, at $home_"
+          }
+          $roaming = Join-Path $home_ 'AppData\Roaming'
+          # (EXPECT_NAME: the name setup suggests must come through whole, accents and all.)
+          $lines = "PERSON=$person`nPERSON_PASSWORD=$pass`nPERSON_HOME=$home_`nFOR_HOME=$home_`nEXPECT_NAME=$person`nROAMING=$roaming`nLOCAL=$(Join-Path $home_ 'AppData\Local')`nPROGRAMS=$(Join-Path $roaming 'Microsoft\Windows\Start Menu\Programs')`n"
+          # (No BOM: Windows PowerShell's utf8 has one, which GitHub would take as part of the name.)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, $lines, [Text.UTF8Encoding]::new($false))
+
+      - name: Download the installer, as from the website
+        run: |
+          $dl = Join-Path $env:PERSON_HOME 'Downloads'
           New-Item -ItemType Directory -Force $dl | Out-Null
           $exe = Join-Path $dl 'Bridge-AI-win-x64.exe'
           if ($env:FROM_RUN -or $env:BUILT) { Copy-Item "$env:RUNNER_TEMP\build\Bridge-AI-win-x64.exe" $exe }
@@ -921,7 +1168,7 @@ jobs:
           # Where it goes, and its data folder: as usual, or in folders with spaces and accents, the
           # data folder by BRIDGE_HOME for the app the installer opens (through Explorer, which takes
           # the user's) and the ones the steps open (theirs).
-          $dir = ''; $data = Join-Path $HOME '.bridge-ai'
+          $dir = ''; $data = Join-Path $env:PERSON_HOME '.bridge-ai'
           if ('${{ matrix.odd }}' -eq 'true') {
             # (By their codes: Windows PowerShell reads this script as Windows-1252, where an accent's
             # UTF-8 bytes are other letters, and an en dash's end in a curly quote, which ends a string.)
@@ -932,13 +1179,29 @@ jobs:
           # (No BOM: Windows PowerShell's utf8 has one, which GitHub would take as part of the name.)
           [IO.File]::AppendAllText($env:GITHUB_ENV, "EXE=$exe`nSINCE=$((Get-Date).ToString('o'))`nDIR=$dir`nDATA=$data`n$(if ($dir) { "BRIDGE_HOME=$data`n" })", [Text.UTF8Encoding]::new($false))
 
+      # Claude Code (the tests' stand-in) where its installer puts it (~\.local\bin, on the person's
+      # own PATH), before Bridge AI first looks.
+      - name: What its first hour needs here
+        run: |
+          . .\scripts\windesk.ps1
+          node scripts/firsthour.mjs stand-in
+          $bin = Join-Path $env:PERSON_HOME '.local\bin'
+          if ($env:PERSON) { Start-AsPerson "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile', '-Command', "[Environment]::SetEnvironmentVariable('Path', (Join-Path `$env:USERPROFILE '.local\bin'), 'User')") -Wait | Out-Null }
+          else {
+            [Environment]::SetEnvironmentVariable('Path', "$bin;$([Environment]::GetEnvironmentVariable('Path', 'User'))", 'User')
+            [IO.File]::AppendAllText($env:GITHUB_PATH, "$bin`n", [Text.UTF8Encoding]::new($false))
+          }
+
       - name: The screen of a laptop
         # (Each step after one that failed too, for what it shows.)
         if: ${{ !cancelled() }}
         run: |
           . .\scripts\windesk.ps1
-          $w, $h, $s = '${{ matrix.size }}'.Split(' ') | ForEach-Object { [int]$_ }
-          if (-not (Set-Screen $w $h $s)) { exit 1 }
+          if ('${{ matrix.smallest }}') { if (-not (Set-SmallestScreen ([int]'${{ matrix.smallest }}'))) { exit 1 } }
+          else {
+            $w, $h, $s = '${{ matrix.size }}'.Split(' ') | ForEach-Object { [int]$_ }
+            if (-not (Set-Screen $w $h $s)) { exit 1 }
+          }
           [void](Note-Desk '0-screen')
 
       - name: Run the installer as a person does (opened, not silently)
@@ -947,7 +1210,7 @@ jobs:
           . .\scripts\windesk.ps1
           $t0 = Get-Date
           # (Into another folder: NSIS's /D=, last and unquoted, spaces and all.)
-          $inst = if ($env:DIR) { Start-Process -FilePath $env:EXE -ArgumentList "/D=$env:DIR" -PassThru } else { Start-Process -FilePath $env:EXE -PassThru }
+          $inst = Start-AsPerson $env:EXE @(if ($env:DIR) { "/D=$env:DIR" })
           $null = $inst.Handle # (else its exit code is lost)
           # Its window and then the app's, as they come and go: a picture every other look, for three
           # minutes at most, until the installer has ended and the app's window is up. And how long
@@ -969,9 +1232,10 @@ jobs:
             Write-Host "Bridge AI's first window showed $gap s after the installer's window went"
             if ($gap -gt 30) { Add-Finding "Nothing on the screen for $gap s between the installer's window and Bridge AI's" }
           } elseif (-not $first) { Add-Finding "Bridge AI showed no window within 3 minutes of the installer starting" }
-          $in = if ($env:DIR) { $env:DIR } else { Join-Path $env:LOCALAPPDATA 'Programs' }
+          $in = if ($env:DIR) { $env:DIR } else { Join-Path $env:LOCAL 'Programs' }
           $app = Get-ChildItem -Path $in -Filter 'Bridge AI.exe' -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           if (-not $app) { Add-Finding "Not installed in $in" } else { Write-Host "Installed: $app" }
+          if (-not (Test-Path (Join-Path $env:PROGRAMS 'Bridge AI.lnk'))) { Add-Finding "No Start menu entry in $env:PROGRAMS" }
           [IO.File]::AppendAllText($env:GITHUB_ENV, "OPENED=$((Get-Date).ToString('o'))`n")
 
       - name: The app opens, whole on the screen
@@ -980,8 +1244,23 @@ jobs:
           . .\scripts\windesk.ps1
           $w = Wait-AppWindow 60
           if (-not $w.Count) { Add-Finding "Bridge AI showed no window after the installer opened it" }
+          # The installer opens it through the desktop's Explorer, which on this machine is the CI
+          # account's, not the person's (a person's own Explorer is theirs): opened again as them.
+          if ($env:PERSON) {
+            $as = @(Get-Process -Name 'Bridge AI' -IncludeUserName -ErrorAction SilentlyContinue | ForEach-Object UserName | Select-Object -Unique)
+            Write-Host "Bridge AI runs as: $($as -join ', ')"
+            if (-not ($as | Where-Object { $_ -like "*\$env:PERSON" })) {
+              Write-Host "::notice::The installer opened Bridge AI through this desktop's Explorer, which is the CI account's: closed, and opened from the person's Start menu as them"
+              Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue | Stop-Process -Force
+              Start-Sleep 3
+              [void](Open-FromStartMenu)
+              $w = Wait-AppWindow 60
+              if (-not $w.Count) { Add-Finding "Opened as $env:PERSON from their Start menu, Bridge AI showed no window" }
+            }
+          }
           Start-Sleep 8 # its page draws
           [void](Note-Desk '2-opened')
+          node scripts/firsthour.mjs ready 2-opened
           Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue | Format-Table Id, StartTime, MainWindowTitle -AutoSize | Out-String | Write-Host
 
       - name: Its setup, step by step
@@ -1009,42 +1288,23 @@ jobs:
           [void](Note-Desk '4-a-minute-on')
           try { Invoke-RestMethod "$env:BASE/api/health" -TimeoutSec 5 | ConvertTo-Json -Compress | Write-Host } catch { Add-Finding "Its server didn't answer a minute after it opened: $_" }
 
-      # Speech to text on the app's own engine (sherpa-onnx, in a process of its own on the app's Node),
-      # in folders with spaces and accents: it loads, and a dictation with Whisper base (the smallest
-      # download, 161 MB from Hugging Face) comes back as text, not "The speech engine stopped".
-      - name: Speech to text works there
-        if: ${{ !cancelled() && matrix.odd }}
+      # Speech to text on the app's own engine (sherpa-onnx, in a process of its own on the app's Node):
+      # it loads, and a dictation with Whisper base (the smallest download, 161 MB from Hugging Face)
+      # comes back as its words, not "The speech engine stopped".
+      - name: A first dictation
+        if: ${{ !cancelled() }}
         run: |
           . .\scripts\windesk.ps1
-          $key = Get-Content (Join-Path $env:DATA 'api-token') -ErrorAction SilentlyContinue
-          if (-not $key) { Add-Finding "No key in $env:DATA to ask its server about speech to text with"; exit 0 }
-          $h = @{ Authorization = "Bearer $($key.Trim())" }
-          $sp = Invoke-RestMethod "$env:BASE/api/speech" -Headers $h -TimeoutSec 90
-          Write-Host "sherpa-onnx here: $($sp.machine.sherpa | ConvertTo-Json -Compress)"
-          if (-not $sp.machine.sherpa.ok) { Add-Finding "The speech engine doesn't load here: $($sp.machine.sherpa.error)"; exit 0 }
-          Invoke-RestMethod "$env:BASE/api/settings" -Method Patch -Headers $h -ContentType 'application/json' -Body '{"speech":{"model":"whisper-base"}}' | Out-Null
-          Invoke-RestMethod "$env:BASE/api/voice/setup" -Method Post -Headers $h -ContentType 'application/json' -Body '{}' | Out-Null
-          $v = $null
-          for ($i = 0; $i -lt 180; $i++) { $v = Invoke-RestMethod "$env:BASE/api/voice" -Headers $h; if ($v.ready -or $v.error) { break }; Start-Sleep 2 }
-          if (-not $v.ready) { Add-Finding "Whisper base didn't download: $($v.error)"; exit 0 }
-          Write-Host "Whisper base is in $env:DATA\models"
-          # A second of a tone, as a 16 kHz mono 16-bit WAV.
-          $n = 16000
-          $ms = New-Object IO.MemoryStream
-          $bw = New-Object IO.BinaryWriter($ms)
-          $bw.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $bw.Write([int](36 + $n * 2)); $bw.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
-          $bw.Write([int]16); $bw.Write([int16]1); $bw.Write([int16]1); $bw.Write([int]16000); $bw.Write([int]32000); $bw.Write([int16]2); $bw.Write([int16]16)
-          $bw.Write([Text.Encoding]::ASCII.GetBytes('data')); $bw.Write([int]($n * 2))
-          for ($i = 0; $i -lt $n; $i++) { $bw.Write([int16]([Math]::Sin(2 * [Math]::PI * 220 * $i / 16000) * 8000)) }
-          $bw.Flush()
-          try {
-            $r = Invoke-RestMethod "$env:BASE/api/transcribe" -Method Post -Headers $h -ContentType 'audio/wav' -Body $ms.ToArray() -TimeoutSec 300
-            Write-Host "A dictation there: $($r | ConvertTo-Json -Compress)"
-          } catch {
-            $said = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
-            Add-Finding "A dictation there didn't come back as text: $said"
-          }
+          node scripts/firsthour.mjs dictate 5-dictation
+          [void](Note-Desk '5-dictation')
           Get-Content (Join-Path $env:DATA 'logs\server.log') -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'Speech to text' | ForEach-Object { Write-Host $_.Line }
+
+      - name: A first chat with Claude Code
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          node scripts/firsthour.mjs chat 6-chat
+          [void](Note-Desk '6-chat')
 
       - name: Its window closed, then opened again from the Start menu
         if: ${{ !cancelled() }}
@@ -1053,12 +1313,12 @@ jobs:
           # Closed with its ×, as a person closes it: the app stays in the system tray.
           foreach ($w in Wait-AppWindow 5) { [WinDesk]::Close($w.handle) }
           Start-Sleep 4
-          [void](Note-Desk '5-closed')
+          [void](Note-Desk '7-closed')
           Write-Host "Still running: $(@(Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue).Count) of its processes"
-          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Bridge AI.lnk')
+          [void](Open-FromStartMenu)
           if (-not (Wait-AppWindow 30).Count) { Add-Finding "Opened again from the Start menu with its window closed, Bridge AI showed no window" }
           Start-Sleep 5
-          [void](Note-Desk '5-opened-again')
+          [void](Note-Desk '7-opened-again')
 
       - name: Opened again on a smaller screen than it was last on
         if: ${{ !cancelled() }}
@@ -1068,13 +1328,22 @@ jobs:
           # off its bigger monitor), and opened from the Start menu.
           Get-Process -Name 'Bridge AI' -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 3
-          Get-Content "$env:APPDATA\Bridge AI\window.json", "$env:DATA\desktop\window.json" -ErrorAction SilentlyContinue | Write-Host
+          Get-Content "$env:ROAMING\Bridge AI\window.json", "$env:DATA\desktop\window.json" -ErrorAction SilentlyContinue | Write-Host
           $w, $h, $s = '${{ matrix.then }}'.Split(' ') | ForEach-Object { [int]$_ }
           if (-not (Set-Screen $w $h $s)) { Write-Host "::notice::This screen can't be made ${w}x${h} at $s%: opened again on the same one" }
-          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Bridge AI.lnk')
+          [void](Open-FromStartMenu)
           if (-not (Wait-AppWindow 60).Count) { Add-Finding "Opened on a smaller screen, Bridge AI showed no window" }
           Start-Sleep 8
-          [void](Note-Desk '6-smaller-screen')
+          [void](Note-Desk '8-smaller-screen')
+
+      - name: Opened again, its chats are there and dictation works
+        if: ${{ !cancelled() }}
+        run: |
+          . .\scripts\windesk.ps1
+          node scripts/firsthour.mjs ready 9-opened-again
+          node scripts/firsthour.mjs chats 9-opened-again
+          node scripts/firsthour.mjs dictate 9-opened-again again
+          [void](Note-Desk '9-opened-again')
 
       - name: Windows' record of crashes, and Chromium's
         if: always()
@@ -1085,7 +1354,7 @@ jobs:
           $ev | Format-List TimeCreated, ProviderName, Id, LevelDisplayName, Message | Out-File -Encoding utf8 "$env:OUT\events.txt"
           $crash = @($ev | Where-Object { $_.ProviderName -in 'Application Error', 'Application Hang', 'Windows Error Reporting' -and $_.Message -match 'Bridge AI|Bridge-AI' })
           foreach ($e in $crash) { Add-Finding "Windows recorded: $($e.ProviderName) $($e.Id): $(($e.Message -split "`n")[0..3] -join ' ')" }
-          $dumps = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\Crashpad", "$env:DATA\desktop\Crashpad", "$env:LOCALAPPDATA\CrashDumps" | Where-Object { $_.Extension -eq '.dmp' -and $_.LastWriteTime -gt $since })
+          $dumps = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue "$env:ROAMING\Bridge AI\Crashpad", "$env:DATA\desktop\Crashpad", "$env:LOCAL\CrashDumps" | Where-Object { $_.Extension -eq '.dmp' -and $_.LastWriteTime -gt $since })
           foreach ($d in $dumps) { Add-Finding "A crash report: $($d.FullName)"; Copy-Item $d.FullName "$env:OUT\" }
 
       - name: Keep its logs with the run
@@ -1094,7 +1363,7 @@ jobs:
           New-Item -ItemType Directory -Force "$env:OUT\bridge-ai", "$env:OUT\app-data" | Out-Null
           Copy-Item -Recurse -ErrorAction SilentlyContinue "$env:DATA\logs", "$env:DATA\host\host.log" "$env:OUT\bridge-ai\"
           # (The window's profile: with BRIDGE_HOME, in its desktop folder.)
-          Copy-Item -ErrorAction SilentlyContinue "$env:APPDATA\Bridge AI\*.json", "$env:DATA\desktop\*.json" "$env:OUT\app-data\"
+          Copy-Item -ErrorAction SilentlyContinue "$env:ROAMING\Bridge AI\*.json", "$env:DATA\desktop\*.json" "$env:OUT\app-data\"
           Get-ChildItem -Recurse -File "$env:DATA\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1105,9 +1374,44 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Every window whole on the screen, and nothing crashed
+      - name: Every window whole on the screen, nothing crashed, and its first hour as it should be
         if: always()
         run: |
           $f = "$env:OUT\findings.txt"
-          if (Test-Path $f) { Get-Content $f; exit 1 }
+          if (Test-Path $f) { Get-Content -Encoding UTF8 $f; exit 1 }
           Write-Host 'All well'
+
+  # What failed, in words, at the top of the run's page (its summary), and red itself when anything
+  # did: each machine whose job failed (or was refused, as GitHub's retired macOS machines are), the
+  # steps that failed and what it found wrong (its errors, as findings.txt says them). After a
+  # release, a red Fresh install is then said once where the run opens, not left in a job no one opens.
+  summary:
+    name: What failed
+    needs: [release, mac, mac-dmg, linux, linux-other, build-win, windows, windows-exe]
+    if: ${{ always() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Every machine's result, with what failed named
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/${GITHUB_RUN_ATTEMPT:-1}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          ran="$(jq '[.jobs[] | select(.name != "What failed" and .name != "Which release" and .conclusion != "skipped" and .conclusion != null)] | length' "$RUNNER_TEMP/jobs.json")"
+          # (Never "all passed" for a run whose jobs couldn't be read.)
+          [ -n "$ran" ] || { echo "::error::This run's jobs couldn't be read from GitHub, so what failed isn't known"; exit 1; }
+          jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | [.id, .name, .conclusion, ([.steps[]? | select(.conclusion == "failure") | .name] | join("; "))] | @tsv' "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/failed.tsv"
+          n="$(wc -l < "$RUNNER_TEMP/failed.tsv" | tr -d ' ')"
+          {
+            if [ "$n" = 0 ]; then echo "## Fresh install of $TAG: all $ran machines passed"
+            else
+              echo "## Fresh install of $TAG: $n of $ran machines failed"
+              while IFS=$'\t' read -r id name how steps; do
+                echo
+                echo "### $name: ${steps:-$how}"
+                # (Not GitHub's own line that a step ended with an exit code: what it said before that.)
+                gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[] | select(.annotation_level == "failure" and (.message | test("^Process completed with exit code") | not)) | "- " + (.message | split("\n")[0])' | head -20
+              done < "$RUNNER_TEMP/failed.tsv"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$n" = 0 ]
