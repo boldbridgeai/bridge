@@ -280,8 +280,10 @@ export function failReason(e) {
   if (e?.name === 'TimeoutError' || /timed? ?out|timeout|took too long|ETIMEDOUT/i.test(s)) return 'timeout'
   return 'other'
 }
-// An agent that couldn't start (reason: notInstalled, signIn, limit or other).
-export const agentFailed = (reason) => add(NAMES.has(`fail.agent.${reason}`) ? `fail.agent.${reason}` : 'fail.agent.other')
+// A failure people saw, by its cause (fail.<area>.<reason>: failures.js), as the list names it: one
+// that isn't on it counts as its area's other. Never what it was about.
+export const causeOf = (cause) => (!/^fail\.[a-z]/.test(String(cause)) ? null : NAMES.has(cause) ? cause : NAMES.has(`fail.${String(cause).split('.')[1]}.other`) ? `fail.${String(cause).split('.')[1]}.other` : null)
+export const failure = (cause) => (causeOf(cause) ? add(causeOf(cause)) : Promise.resolve())
 // An agent at its plan's usage limit (kind: claude, codex, gemini, else other).
 export const limited = (kind) => add(NAMES.has(`limits.${kind}`) ? `limits.${kind}` : 'limits.other')
 // Something an agent needed you for, answered: on the phone or here, and how long it waited.
@@ -306,10 +308,11 @@ export const toolRan = (id, door) => addAll([NAMES.has(`tools.run.${id}`) ? `too
 // what the desktop app counts itself, its menu in the menu bar opened and what was picked in it, by
 // kind (desktop/menubar.js); and something shared from a phone to its share sheet (src/share/out.js):
 // what kind of thing and which way, never which or its name. One pattern (look-file reads it); only
-// names on the list (add) count.
+// names on the list (add) count. And a failure the window saw itself (the mic not allowed, the
+// computer not answering): its cause, fail.<area>.<reason>, never what it was about.
 const LOCAL = new Set(TOOLS.filter((x) => x.local || x.link === 'screenshot').map((x) => `tools.run.${x.id}`))
 const ownTool = (name) => !String(name).startsWith('tools.run.') || LOCAL.has(String(name))
-export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font|homeTiles\.(solid|glass)|density\.(comfortable|compact))|menuBar\.[a-zA-Z]+|share\.(meeting|file|studio|result|via\.(app|web|download))|tools\.ask\.[a-z-]+|tools\.run\.[a-z-]+)$/.test(String(name)) && ownTool(name) ? add(name) : Promise.resolve())
+export const fromWindow = (name) => (/^(assist\.(accepted|dismissed)\.[a-z]+|consent\.(asked|allowed)\.(setup|later)|float\.resized|look\.(accent\.on|wallpaper\.on|theme\.imported|terminal\.font|homeTiles\.(solid|glass)|density\.(comfortable|compact))|menuBar\.[a-zA-Z]+|share\.(meeting|file|studio|result|via\.(app|web|download))|tools\.ask\.[a-z-]+|tools\.run\.[a-z-]+|fail\.[a-z][a-zA-Z]+\.[a-z][a-zA-Z]+)$/.test(String(name)) && ownTool(name) ? add(name) : Promise.resolve())
 
 // A phone opening Bridge AI on this computer (phone.sessions; key: the phone's device, or tailnet):
 // once a visit, a new visit after half an hour without one.

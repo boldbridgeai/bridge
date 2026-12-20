@@ -7,6 +7,7 @@ import { MachinesSettings } from '../Machines.jsx'
 import { where } from './search.js'
 import { t, tn } from '../../i18n/index.js'
 import { Advanced, More } from './Advanced.jsx'
+import { Failure } from '../ReportThis.jsx'
 
 // Settings › Devices & Access, its Phone and Computers tabs (Settings.jsx; tab: the one showing; the
 // Remote Access tab is remote/Settings.jsx, Share Links Sharing.jsx). Phone: open Bridge AI on your
@@ -57,11 +58,11 @@ function PhoneSetup({ quiet, picked }) {
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const load = () => { setErr(null); return api('/phone').then(setSt).catch((e) => setErr(e.message)) }
+  const load = () => { setErr(null); return api('/phone').then(setSt).catch((e) => setErr(e)) }
   useEffect(() => { load() }, [])
   const toggle = async (enabled) => {
     setBusy(true); setErr(null)
-    try { setSt(await api('/phone', { method: 'POST', body: { enabled } })) } catch (e) { setErr(e.message) }
+    try { setSt(await api('/phone', { method: 'POST', body: { enabled } })) } catch (e) { setErr(e) }
     setBusy(false)
   }
   // The code holds a link that lets one phone in (apiauth.js), once, within two minutes: a new one
@@ -70,12 +71,12 @@ function PhoneSetup({ quiet, picked }) {
   useEffect(() => {
     if (!st?.enabled) return
     let live = true
-    const make = () => api('/phone/link', { method: 'POST' }).then((l) => live && setCode(l), (e) => live && setErr(e.message))
+    const make = () => api('/phone/link', { method: 'POST' }).then((l) => live && setCode(l), (e) => live && setErr(e))
     make()
     const tm = setInterval(make, 60000)
     return () => { live = false; clearInterval(tm) }
   }, [st?.enabled])
-  const link = err?.match(/https:\/\/\S+/)?.[0]
+  const link = String(err?.message || '').match(/https:\/\/\S+/)?.[0]
   if (quiet && !st?.enabled) return null
   // Not the way picked, and not on: under Advanced.
   const Where = picked || st?.enabled ? Fragment : Advanced
@@ -116,7 +117,7 @@ function PhoneSetup({ quiet, picked }) {
             </div>
           </div>
         )}
-      {err && <p className="st-note bad"><Icon name="alert" size={13} /> {link ? <span>{tn('Tailscale needs HTTPS switched on for your account first (once). {turnOn}, then try again.', { turnOn: <a href={link} target="_blank" rel="noreferrer">{t('Turn it on')}</a> })}</span> : err}</p>}
+      {err && <p className="st-note bad"><Icon name="alert" size={13} /> {link ? <span>{tn('Tailscale needs HTTPS switched on for your account first (once). {turnOn}, then try again.', { turnOn: <a href={link} target="_blank" rel="noreferrer">{t('Turn it on')}</a> })}</span> : <Failure error={err} />}</p>}
       {st && !st.enabled && <div><button type="button" className="ghost-btn" onClick={load}><Icon name="refresh" size={12} /> {t('Check again')}</button></div>}
     </section>
     </Where>

@@ -34,6 +34,8 @@ import { plainName, SCREEN_USE_MINUTES } from '../shared/remote.js'
 import { PILOT_MODES, PILOT_SYSTEM_PROMPT, PILOT_TEXT_ONLY, PILOT_TOOL, linesOf, parseLine, instantCommand, lookChange, partialCommands } from '../shared/screenpilot.js'
 import { ofAgent } from '../shared/aiproviders.js'
 import { makeExecutor } from './screenexec.js'
+import * as failures from './failures.js'
+import { plainError } from '../shared/failures.js'
 
 const MAX_SESSIONS = 20
 const TURNS = 25
@@ -123,7 +125,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       screenSize: s.screenSize, steps: s.steps.map(({ cmd, ...st }) => ({ ...st, gx: cmd?.gx ?? cmd?.from?.gx ?? null, gy: cmd?.gy ?? cmd?.from?.gy ?? null, kind: cmd?.do || null })), overlays: s.overlays, drawings: s.drawings,
       steers: s.steers, said: s.said.slice(-6), listening: s.listening, pendingConfirm: s.pendingConfirm, countdown: s.countdown ? { text: s.countdown.text, ...(s.countdown.words ? { words: s.countdown.words } : {}), until: new Date(s.countdown.until).toISOString(), ...(s.countdown.needs ? { needs: s.countdown.needs } : {}) } : null,
       stopKey: remote.stopKey ? remote.stopKey() : null, until: new Date(s.deadline).toISOString(),
-      summary: s.summary, stopReason: s.stopReason, error: s.error, canResume: ENDED.includes(s.state) && s.mode !== 'dry-run' && s.model !== 'demo' && !s.instantOnly && !s.noResume, ...(s.guided ? { guided: s.guided } : {}),
+      summary: s.summary, stopReason: s.stopReason, error: s.error, ...(s.error && s.cause ? { cause: s.cause } : {}), canResume: ENDED.includes(s.state) && s.mode !== 'dry-run' && s.model !== 'demo' && !s.instantOnly && !s.noResume, ...(s.guided ? { guided: s.guided } : {}),
       ...(s.via ? { via: s.via } : {}), ...(s.fix ? { fix: s.fix } : {}),
       createdAt: new Date(s.createdAt).toISOString(), updatedAt: new Date(s.updatedAt).toISOString(), endedAt: s.endedAt ? new Date(s.endedAt).toISOString() : null,
     }
@@ -174,12 +176,16 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     }
   }
 
-  function finish(s, state, { summary = null, stopReason = null, error = null } = {}) {
+  // What failed (failures.js): its model (an answer that didn't come), the helper that sees and uses the
+  // screen, or else.
+  const causeOf = (e) => (/^fail\.model\./.test(e?.failure || '') ? 'fail.computerUse.model' : e?.code === 'EHELPER' ? 'fail.computerUse.helper' : e?.failure || 'fail.computerUse.other')
+  // An error: said in words, and counted by its cause (failures.js), what it was in the log.
+  function finish(s, state, { summary = null, stopReason = null, error = null, cause = null } = {}) {
     if (ENDED.includes(s.state)) return
     s.state = state
     if (summary != null) s.summary = summary
     if (stopReason != null) s.stopReason = stopReason
-    if (error != null) s.error = error
+    if (error != null) { s.cause = failures.failed(cause || 'fail.computerUse.other', String(error)); s.error = plainError(error) }
     s.pendingConfirm = null
     s.countdown = null
     s.endedAt = Date.now()
@@ -439,7 +445,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     } catch (e) {
       if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
       log(`Screen Pilot ${s.id}: error (${e.code || 'failed'})`)
-      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300) })
+      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300), cause: causeOf(e) })
     }
   }
   // ---------- an agent of yours, run for the task (cuagent.js) ----------
@@ -485,7 +491,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
       if (r.error) {
         s.fix = r.error.fix || null
         if (r.error.code === 'signin' || r.error.code === 'missing') s.noResume = true
-        return finish(s, 'error', { error: r.error.message })
+        return finish(s, 'error', { error: r.error.message, cause: r.error.cause })
       }
       // (It ended its turn without done: what it said is the answer; nothing done, its words shown.)
       const words = plainName(r.text, 300)
@@ -497,7 +503,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     } catch (e) {
       if (s.abort.signal.aborted) return finish(s, 'stopped', { stopReason: s.stopReason || 'stopped' })
       log(`Screen Pilot ${s.id}: error (${e.code || 'failed'})`)
-      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300) })
+      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300), cause: causeOf(e) })
     } finally {
       clearTimeout(s.capTimer)
       if (s.agent && !ENDED.includes(s.state)) s.agent.kill()
@@ -586,7 +592,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
     } catch (e) {
       if (s.abort.signal.aborted || ENDED.includes(s.state)) return over
       log(`Screen Pilot ${s.id}: error (${e.code || 'failed'})`)
-      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300) })
+      finish(s, 'error', { error: plainName(e?.message || 'Computer Use failed.', 300), cause: causeOf(e) })
       return over
     }
   }

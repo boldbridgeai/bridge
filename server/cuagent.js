@@ -56,6 +56,7 @@ import * as accounts from './accounts.js'
 import * as screenTools from './screentools.js'
 import { ofAgent } from '../shared/aiproviders.js'
 import { PILOT_AGENT_PROMPT } from '../shared/screenpilot.js'
+import { rawIn } from '../shared/failures.js'
 
 export const ORDER = ['claude', 'gemini']
 // Not offered yet (their runs are kept below, never reached): Codex can be handed the person's apps and
@@ -168,17 +169,19 @@ function read(kind, line, r) {
   if (j.type === 'error') r.said = String(j.message || j.error?.message || j.error || 'error')
 }
 
-// Why it didn't run, in one line with its fix, from what it said: { code, message, fix }. fix: 'signin'
-// (Sign in to it), 'update', 'model' (another model: Settings), or null.
+// Why it didn't run, in one line with its fix, from what it said: { code, message, fix, cause }. fix:
+// 'signin' (Sign in to it), 'update', 'model' (another model: Settings), or null. cause: what failed
+// (failures.js). What it said itself is quoted only when it's words (a stack or JSON stays in the log).
 export function whyNot(kind, said, { mcp = null } = {}) {
   const label = adapter(kind).label
   const t = String(said || '').trim()
-  const first = t.split('\n').find((l) => l.trim())?.trim().slice(0, 200) || ''
-  if (isLimit(t) || isLimit(first)) return { code: 'limit', message: `${label} is at its usage limit (${first}). Try again once it resets, or pick another model for Computer Use in Settings.`, fix: 'model' }
-  if (/not (?:logged|signed) in|please run \/login|run .{0,20}login|invalid api key|authentication|unauthori[sz]ed|\b401\b|oauth token has expired|credentials? (?:have )?expired|login required|sign in again/i.test(t)) return { code: 'signin', message: `${label} isn't signed in on this computer: sign in to it, then try again.`, fix: 'signin' }
-  if (/unknown option|unrecognized|unexpected argument|invalid (?:choice|value)|error: option|unknown flag|no such option/i.test(t)) return { code: 'old', message: `${label} is too old for Computer Use: update it (${UPDATE[kind] || 'its own update'}), then try again.`, fix: 'update' }
-  if (mcp === 'down' || /mcp|bridge_screen/i.test(first)) return { code: 'mcp', message: `${label} couldn't start Bridge AI's screen tool, so nothing was done. Update ${label}, then try again.`, fix: 'update' }
-  return { code: 'failed', message: `${label} stopped before it was done${first ? `: ${first}` : ''}.`, fix: null }
+  const line = t.split('\n').find((l) => l.trim())?.trim().slice(0, 200) || ''
+  const first = rawIn(line) ? '' : line
+  if (isLimit(t) || isLimit(line)) return { code: 'limit', message: `${label} is at its usage limit${first ? ` (${first})` : ''}. Try again once it resets, or pick another model for Computer Use in Settings.`, fix: 'model', cause: 'fail.computerUse.limit' }
+  if (/not (?:logged|signed) in|please run \/login|run .{0,20}login|invalid api key|authentication|unauthori[sz]ed|\b401\b|oauth token has expired|credentials? (?:have )?expired|login required|sign in again/i.test(t)) return { code: 'signin', message: `${label} isn't signed in on this computer: sign in to it, then try again.`, fix: 'signin', cause: 'fail.computerUse.agent' }
+  if (/unknown option|unrecognized|unexpected argument|invalid (?:choice|value)|error: option|unknown flag|no such option/i.test(t)) return { code: 'old', message: `${label} is too old for Computer Use: update it (${UPDATE[kind] || 'its own update'}), then try again.`, fix: 'update', cause: 'fail.computerUse.agent' }
+  if (mcp === 'down' || /mcp|bridge_screen/i.test(first)) return { code: 'mcp', message: `${label} couldn't start Bridge AI's screen tool, so nothing was done. Update ${label}, then try again.`, fix: 'update', cause: 'fail.computerUse.helper' }
+  return { code: 'failed', message: `${label} stopped before it was done${first ? `: ${first}` : '. Try again; if it keeps happening, report it.'}`, fix: null, cause: 'fail.computerUse.agent' }
 }
 
 // The runs going now: each ended with the server (its own process group, which outlives it otherwise).
@@ -236,9 +239,9 @@ export function start({ kind, pane, id, prompt, image = null, account = null, ma
   }
   const done = (async () => {
     // (Not offered yet: never run, whatever asked.)
-    if (!ORDER.includes(kind)) return { ...r, error: { code: 'later', message: `${adapter(kind).label} isn't used for Computer Use yet: pick another model in Settings.`, fix: 'model' } }
+    if (!ORDER.includes(kind)) return { ...r, error: { code: 'later', message: `${adapter(kind).label} isn't used for Computer Use yet: pick another model in Settings.`, fix: 'model', cause: 'fail.computerUse.model' } }
     const bin = (await installed().catch(() => [])).find((a) => a.kind === kind)?.path
-    if (!bin) return { ...r, error: { code: 'missing', message: `${adapter(kind).label} isn't installed here any more.`, fix: 'signin' } }
+    if (!bin) return { ...r, error: { code: 'missing', message: `${adapter(kind).label} isn't installed here any more.`, fix: 'signin', cause: 'fail.computerUse.agent' } }
     fs.mkdirSync(WORK(), { recursive: true })
     const files = screenTools.pilotRun(pane, dir)
     try {

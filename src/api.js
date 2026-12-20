@@ -3,6 +3,7 @@ import { locale, t } from './i18n/index.js'
 import { consentAsked, settleConsent } from './aiconsent.js'
 import { apply as applyList, applyObj } from '../shared/listdelta.js'
 import { askAgainNow } from './lazyRetry.js'
+import { plainError, isCause } from '../shared/failures.js'
 
 // Opened on a phone through your own relay (relay/): the app runs inside the relay's page, which
 // carries its requests to your computer over an end-to-end encrypted link.
@@ -115,6 +116,13 @@ const SETTLE = 1500
 // link to the computer dropped while it came: a phone's link through the relay) fails, as the request
 // would have with no answer at all: taken as {}, a view got that where its list should be, and broke.
 const jsonOf = (res) => res.json().catch((e) => { if (e instanceof SyntaxError) return {}; throw e })
+// A request that failed, said in words (shared/failures.js): the server's answer as it said it (in
+// words already, from a server as new as this page), else what it means; a request that got no
+// answer, that Bridge AI isn't answering (on this computer, or the one this page shows). failure: what
+// failed, when the server said (its cause, for Report this). A stop asked for (AbortError) stays as it is.
+const whereOf = (url) => (url.startsWith('/m/') || viaRelay ? 'computer' : 'server')
+export const failedAnswer = (url, res, data) => Object.assign(new Error(plainError(data.error || '', { status: res.status, where: whereOf(url) })), { status: res.status, data }, data.code ? { code: data.code } : {}, isCause(data.cause) ? { failure: data.cause } : {})
+export const noAnswer = (url, e) => (e?.name === 'AbortError' ? e : Object.assign(new Error(plainError(e, { where: whereOf(url) })), { noAnswer: true, said: e?.message }))
 async function call(url, { asked = [], ...opts } = {}) {
   const later = LATER.test(url)
   if (later && machineId && apart && performance.now() < SETTLE) await new Promise((r) => setTimeout(r, SETTLE - performance.now()))
@@ -123,8 +131,8 @@ async function call(url, { asked = [], ...opts } = {}) {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
-  })
-  const data = await jsonOf(res)
+  }).catch((e) => { throw noAnswer(url, e) })
+  const data = await jsonOf(res).catch((e) => { throw noAnswer(url, e) })
   // This browser isn't let in any more (its cookie was cleared, or Bridge AI's key changed): loaded
   // again, once, the server says how to get back in (server/apiauth.js).
   if (res.status === 401 && data.code === 'apiKey') signedOut()
@@ -138,21 +146,21 @@ async function call(url, { asked = [], ...opts } = {}) {
   }
   // code: set when the app can offer a fix (EPERM, noBrew, calendarAccess...). status: there was an
   // answer (a failed fetch has none). data: all of it (what came with it: the account's devices...).
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, data }, data.code ? { code: data.code } : {})
+  if (!res.ok) throw failedAnswer(url, res, data)
   return data
 }
 
 // The device this page comes from, whichever one it shows: its list of your devices says where
 // each one is (/m/<id>/ here).
 export async function hostApi(path, { asked = [], ...opts } = {}) {
-  const res = await fetch(`/api${path}`, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined })
-  const data = await jsonOf(res)
+  const res = await fetch(`/api${path}`, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined }).catch((e) => { throw noAnswer('/api', e) })
+  const data = await jsonOf(res).catch((e) => { throw noAnswer('/api', e) })
   if (consentAsked(res.status, data, asked)) {
     await settleConsent(`/api${path}`, data)
     return hostApi(path, { ...opts, asked: [...asked, data.consent.provider.id] })
   }
   if (res.status === 403) shutOut(`/api${path}`, data)
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, code: typeof data.code === 'string' ? data.code : undefined, data })
+  if (!res.ok) throw Object.assign(failedAnswer('/api', res, data), { code: typeof data.code === 'string' ? data.code : undefined })
   return data
 }
 

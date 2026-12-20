@@ -196,6 +196,7 @@ import * as dictNotes from './dictnotes.js'
 import * as updates from './updates.js'
 import * as earlyAccess from './earlyaccess.js'
 import * as crashes from './crashes.js'
+import * as failures from './failures.js'
 import * as cloud from './cloud.js'
 import { makeModels, forLaunch, validModel, remember as rememberModel } from './models.js'
 // Recommended Settings: the table by plan and the effort for a task, shared with the UI.
@@ -467,8 +468,23 @@ const letIn = makeLetIn({ shutFor: (id, via) => remote.shutFor(id, via), turnedA
 push.keepOut((id) => !remote.admits(id))
 // A device of this computer's going on through it to another's screen: this computer's own list and lockout first.
 machines.usePassCheck((asker) => remote.mayPass(asker.id))
+// The areas a failed answer is counted in when it has no cause of its own (failures.js), by its way in.
+const AREAS = [
+  [/^\/api\/(transcribe|dictation|voice|speech)\b/, 'speech'],
+  [/^\/api\/(meetings|calls|meeting-videos)\b/, 'meeting'],
+  [/^\/api\/(agents|panes|signins?|agent-kinds|agent-models|chief|herdr|launch)\b/, 'agent'],
+  [/^\/api\/(llm|local-models|providers|chats?|model-jobs|router|consult)\b/, 'model'],
+  [/^\/api\/updates\b/, 'update'],
+  [/^\/api\/(relay|phone)\b/, 'relay'],
+  [/^\/api\/(screen-pilot|screen-use)\b/, 'computerUse'],
+  [/^\/api\/fix\b/, 'permission'],
+  [/^\/api\/setup\b/, 'start'],
+]
 const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()
+// Every failed answer in plain words, and a failure in one of the areas people stay or go by counted
+// by its cause (failures.js), from the first thing that can answer.
+failures.plainAnswers(app, { areaOf: (p) => AREAS.find(([re]) => re.test(p))?.[1] || null })
 app.use(guard.http)
 app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
@@ -557,7 +573,8 @@ const wrap = (fn) => async (req, res) => {
   } catch (err) {
     // code: what the app can offer a fix for (EPERM, noBrew, calendarAccess...).
     // data: what else the app needs to help (the account's devices when it has as many as it takes...).
-    res.status(Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}) })
+    // cause: what failed, when it's one people saw (failures.js), for Report this.
+    res.status(Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 502).json({ error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}), ...(err.data && typeof err.data === 'object' ? err.data : {}), ...failures.causeIn(err) })
   }
 }
 // Your folders are only ever checked without blocking: macOS can hold the first look into Desktop
@@ -608,7 +625,7 @@ const launchAgent = async (o) => {
       }
       return out
     },
-    (e) => { if (kind !== 'shell') counts.agentFailed('other'); throw e })
+    (e) => { if (kind !== 'shell') failures.fail(e, 'fail.agent.other'); throw e })
 }
 // A worktree's Conductor setup script, with the agent there waiting: when it ends, the agent gets its
 // first message (prompt), with what went wrong before it when the script failed (its last lines), so
@@ -1361,7 +1378,7 @@ signing.routes(app, { wrap, rootOf, sq, window: signWindow, phone: signPhoneOf, 
 // started (proof, to the app's nonce), and that it has the app's window secret (hello: a nonce, then
 // the app's MAC of it; from source, with none yet, the secret itself once). Only at this computer.
 const windowHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new Error('Only the app on this computer'), { status: 403 }) }
-const windowAnswer = (fn) => async (req, res) => { try { windowHere(req); res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) } }
+const windowAnswer = (fn) => async (req, res) => { try { windowHere(req); res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...failures.causeIn(e) }) } }
 // (The proof is of this connection too: this server's own address and port, and the port the app's
 // end of it has, which a program passing requests on from elsewhere can't give.)
 app.get('/api/window/proof', windowAnswer((req) => { const mac = windowkey.proof(String(req.query.n || ''), req.socket); if (!mac) throw Object.assign(new Error('Not started by the app'), { status: 404, code: 'not-started' }); return { mac } }))
@@ -2155,7 +2172,7 @@ const plainScreen = (text) => String(text || '').replace(/\x1b\[[0-9;?]*[A-Za-z]
 // An agent that isn't installed: code install:<kind> lets the app offer its Install button. One
 // that's hidden (Qwen Code, while Show more models is off) says how to show it.
 // Starting one that isn't installed: said so, and counted in the usage stats (fail.agent.notInstalled).
-function cantStart(kind, message) { counts.agentFailed('notInstalled'); return notInstalled(kind, message) }
+function cantStart(kind, message) { return failures.fail(notInstalled(kind, message), 'fail.agent.notInstalled') }
 function notInstalled(kind, message = `${adapter(kind).label} isn't installed`) {
   if (labs.hiddenAgent(kind)) return new Error(labs.OFF)
   // One of your own: where Bridge AI looked for it, and where to change its command. (One taken out
@@ -3147,10 +3164,11 @@ let hearing = 0
 app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), async (req, res) => {
   hearing++
   try { res.json(await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })); counts.add('voice.transcribed') } catch (e) {
-    // (Not one waiting on something to set up first: a model to download, whisper, ffmpeg.)
-    if (!/^needs-/.test(String(e.code || ''))) counts.add('fail.speech')
+    // Counted by its cause (failures.js), but not one waiting on something to set up first: a model
+    // to download, whisper, ffmpeg.
+    if (!/^needs-/.test(String(e.code || ''))) failures.fail(e, speech.causeOf(e))
     // offer: nothing on this computer could, and the speech service picked for meetings can, if asked (?via=).
-    res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.model ? { model: e.model } : {}), ...(e.offer ? { offer: e.offer } : {}) })
+    res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.model ? { model: e.model } : {}), ...(e.offer ? { offer: e.offer } : {}), ...failures.causeIn(e) })
   } finally { hearing-- }
 })
 // Dictation: the names it spells the way they're written (dictation.js; the page tidies the text),
@@ -3256,7 +3274,7 @@ app.get('/api/dictation/fixes', wrap(() => ({ words: dictation.fixes() })))
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.
 dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
-const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message }) } }
+const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ error: e.message, ...failures.causeIn(e) }) } }
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
 const toMemory = (r) => { if (r?.kept && r.id) dictations.get(r.id).then((d) => memoryView.said(d)).catch(() => {}); return r }
@@ -5875,7 +5893,7 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // First off, a device let in, a lockout lifted): in the Bridge AI app's own window here (windowkey.js),
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
-const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
+const sayErr = (res, e) => res.status(e.status || 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...failures.causeIn(e) })
 // window: asked from this computer's own app window, where what was seen can be marked so (/seen).
 app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), window: !!signWindow(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
 // Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
@@ -6919,6 +6937,11 @@ app.post('/api/crashes/send', wrap((req) => {
   const b = req.body || {}
   return crashes.send({ title: String(b.title || ''), what: String(b.what || ''), details: String(b.details || '') }, b.kind === 'last' ? (b.crashKind || 'server') : 'ui')
 }))
+// Report this, on a failure the window showed (failures.js): the report, all of it, to show first
+// ({ available, to, id, report }); then Send, with the id it was shown under, sends exactly that.
+// Nothing goes without that click (crashes.js problemReport).
+app.post('/api/problems/preview', wrap((req) => crashes.previewProblem(String(req.body?.cause || ''))))
+app.post('/api/problems/send', wrap((req) => crashes.sendProblem(String(req.body?.id || ''))))
 // ui: the UI this server hands out now, by its entry file (dist/index.html's script, whose name
 // carries a hash of the build). A page that loaded another one is out of date, which a phone that
 // kept Bridge AI open through an update notices and acts on (src/fresh.js, relay/web/shell.js).
@@ -7332,10 +7355,11 @@ app.post('/api/setup/install/:kind', wrap(async (req) => {
   const needs = installNeeds(req.params.kind, tools)
   if (needs) throw Object.assign(new Error(`${adapter(req.params.kind).label} needs ${needs} first, and it isn't on this computer. Install it here, then try again.`), { code: 'needs:node' })
   const cmd = installCommand(req.params.kind, tools)
-  if (!cmd) throw new Error(`No install command for ${req.params.kind}; see its website`)
+  if (!cmd) throw failures.fail(new Error(`Bridge AI can't install ${adapter(req.params.kind).label || 'that agent'} itself. Its own website says how.`), 'fail.agent.install')
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Install ${adapter(req.params.kind).label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
+    .catch((e) => { throw failures.fail(Object.assign(new Error(`Couldn't open a terminal to install ${adapter(req.params.kind).label}. Try again; if it keeps happening, quit Bridge AI and open it again.`), { detail: e.message }), 'fail.agent.install') })
   await typeLine(out.paneId, installLine(cmd))
   clearInstalledCache()
   closeWhenDone(out.paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === req.params.kind) })
@@ -7403,7 +7427,7 @@ async function setupPlan() {
   // Only what's missing is ever installed: a Node.js, program or model already on this computer is
   // used as it is (Bridge AI's own Node.js goes in its own folder, beside any other). parts: all an
   // item takes, needs: those still missing.
-  const items = [{ id: 'node', state: node.have || node.ours ? 'done' : node.job && !node.job.error ? 'running' : state(false, 'node', node.job?.error), error: node.job?.error || null, basic: true, canRun: node.canInstall, downloading: node.job && !node.job.error && node.job.step === 'download' ? { percent: node.job.percent } : null }]
+  const items = [{ id: 'node', state: node.have || node.ours ? 'done' : node.job && !node.job.error ? 'running' : state(false, 'node', node.job?.error), error: node.job?.error || null, ...(node.job?.cause ? { cause: node.job.cause } : {}), basic: true, canRun: node.canInstall, downloading: node.job && !node.job.error && node.job.step === 'download' ? { percent: node.job.percent } : null }]
   // Apple's developer tools: only on a Mac without them (and kept, as Ready, once they're in).
   if (IS_MAC && (!dev || devtoolsWereMissing)) items.push({ id: 'devtools', state: state(dev, 'devtools'), error: stopped('devtools') })
   // Meeting notes: ready (macOS's own speech, a service, or a speech model here), else what's
@@ -9521,6 +9545,7 @@ server.listen(cfg.port, cfg.host, () => {
   passit.start() // what waits for one of your devices is passed once it's back
   counts.start()
   crashes.started().catch(() => {})
+  failures.fromDesktop().catch(() => {}) // what the desktop app saw go wrong before the server was up
 })
 // Agents keep running in the terminal host unless you turned that off (Settings › General).
 // (With a bot connected, its Slack app says it's offline on its Home tab first, as far as it gets

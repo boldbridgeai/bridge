@@ -30,11 +30,17 @@ import * as memory from './meetmemory.js'
 import { placeEn } from '../shared/places.js'
 import { catalog } from '../shared/model-catalog.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
 import * as aiConsent from './aiconsent.js'
 import * as letGo from './letgo.js'
+import { rawIn } from '../shared/failures.js'
 
 const env = () => ({ ...process.env, ...providerEnv() })
 const fatal = (msg, more) => Object.assign(new Error(msg), { fatal: true }, more)
+// What failed, as its cause (failures.js) on the error, for whoever says it to count: the engine's
+// own (asr.js), or one of these.
+const tagged = (e, failure, more) => Object.assign(e, { failure }, more)
+export const causeOf = (e) => e?.failure || (e?.engine ? asr.causeOf(e.kind) : 'fail.speech.other')
 
 // The words in what an engine wrote, without its notes about sound that isn't words: whisper's
 // [BLANK_AUDIO], [END], [ Silence ], (keyboard clicking), (upbeat music). Nobody says anything in
@@ -214,7 +220,7 @@ async function engineFailed(e, m) {
     if (e.kind === 'model') return Object.assign(fatal(`${m.label}'s files are incomplete. Download it again to fix it.`), { engine: true, kind: 'model', needs: 'model', model: m.id })
     if (e.kind === 'load') {
       console.error(`Speech to text: ${m.label} couldn't be loaded, its files as downloaded: ${e.detail || e.message}`)
-      return Object.assign(new Error(`The speech engine couldn't load ${m.label}: ${String(e.detail || e.message).slice(0, 200)}`), { engine: true, kind: 'load' })
+      return Object.assign(new Error(`The speech engine couldn't load ${m.label}. Download it again in ${placeEn('voice')}, or pick another speech model there.`), { engine: true, kind: 'load', detail: e.detail || e.message, failure: 'fail.speech.modelLoad' })
     }
   }
   return e
@@ -253,7 +259,7 @@ export function fitRuntime(runtime, m, { probe = null, whisperHere = false } = {
   if (!want) return { ok: false, why: `sherpa-onnx has no build for ${m.platform} on ${m.arch}` }
   if (want.glibc && !m.glibc) return { ok: false, why: 'sherpa-onnx needs a Linux with glibc (this one uses another C library)' }
   if (want.glibc && !atLeast(m.glibc, want.glibc)) return { ok: false, why: `sherpa-onnx needs glibc ${want.glibc} or later (Ubuntu 22.04, Debian 12 or newer); this Linux has ${m.glibc}` }
-  if (probe && !probe.ok) return { ok: false, why: `sherpa-onnx doesn't load on this computer: ${probe.error}` }
+  if (probe && !probe.ok) return { ok: false, why: `sherpa-onnx doesn't load on this computer (${asr.addonWhy(probe.error)})` }
   return { ok: true, why: null }
 }
 export function fitModel(model, m, o = {}) {
@@ -331,7 +337,10 @@ export const downloadError = (e, url) => {
     // The connection dropped part way ("terminated", a socket closed): what came is kept for next time.
     : /^terminated$|other side closed|UND_ERR_SOCKET|ECONNRESET.*body/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'The download was cut short; try again'
     : /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN/.test(`${e?.message} ${e?.cause?.code || ''}`) ? `Can't reach ${host}. Check your internet connection and try again.`
-      : e?.message || 'Download failed'
+      : e?.status === 404 ? `${host} doesn't have that download any more. Update Bridge AI, or try again later.`
+        : e?.status ? `${host} didn't send it. Try again in a minute.`
+          : /EACCES|EPERM|EROFS/.test(`${e?.code} ${e?.message}`) ? 'Bridge AI couldn\'t write where its models go. Check it may use its data folder, and try again.'
+            : e?.message && !rawIn(e.message) ? e.message : 'The download didn\'t work. Try again.'
 }
 const hashOf = (file) => new Promise((resolve, reject) => {
   const h = crypto.createHash('sha256')
@@ -351,7 +360,7 @@ async function fetchFile(m, f, d) {
   d.got += at
   if (!f.bytes || at < f.bytes) {
     const res = await fetch(urlOf(m, f), { headers: at ? { Range: `bytes=${at}-` } : {}, signal: AbortSignal.any([d.stop.signal, AbortSignal.timeout(60 * 60 * 1000)]) })
-    if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`)
+    if (!res.ok || !res.body) throw Object.assign(new Error('The download didn\'t come'), { status: res.status })
     // Asked for the rest but sent the whole file: that file starts again.
     if (at && res.status !== 206) { d.got -= at; at = 0; h = crypto.createHash('sha256') }
     if (!at) fs.rmSync(tmp, { force: true })
@@ -398,7 +407,10 @@ export function fetchModel(id) {
       setAside.delete(m.id)
       if (fitted) fitted.at = 0
     } catch (e) {
-      if (d.stop.signal.aborted) { if (downloads.get(m.id) === d) downloads.delete(m.id) } else d.error = downloadError(e, url)
+      if (d.stop.signal.aborted) { if (downloads.get(m.id) === d) downloads.delete(m.id) } else {
+        d.error = downloadError(e, url)
+        d.cause = failures.failed(/Can't reach|took too long|cut short/.test(d.error) ? 'fail.speech.network' : 'fail.speech.download', [`${m.label}: ${d.error}`, e])
+      }
     }
   })()
 }
@@ -418,7 +430,7 @@ export async function removeModel(id) {
   await fs.promises.rm(dirOf(m), { recursive: true, force: true })
 }
 // A download going (or stopped by a problem): { percent, error }, or null.
-export const downloading = (id) => { const d = downloads.get(id); return d ? { percent: d.total ? Math.min(100, Math.floor((d.got / d.total) * 100)) : 0, error: d.error } : null }
+export const downloading = (id) => { const d = downloads.get(id); return d ? { percent: d.total ? Math.min(100, Math.floor((d.got / d.total) * 100)) : 0, error: d.error, ...(d.error && d.cause ? { cause: d.cause } : {}) } : null }
 const progress = downloading
 // Once a download going now has ended, either way.
 export const downloaded = (id) => downloads.get(id)?.done || Promise.resolve()
@@ -469,11 +481,11 @@ async function whisperServer(model) {
   me.ready = (async () => {
     const end = Date.now() + 90_000
     while (Date.now() < end) {
-      if (proc.exitCode !== null) throw new Error(`whisper-server stopped: ${errText.trim().split('\n').pop() || proc.exitCode}`)
+      if (proc.exitCode !== null) throw tagged(new Error('whisper.cpp stopped as it started. Try again; if it keeps happening, report it.'), 'fail.speech.engine', { detail: `whisper-server stopped (${proc.exitCode}): ${errText.trim().split('\n').pop() || ''}` })
       try { const r = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) }); if (r.status < 500) return } catch { /* not up yet */ }
       await new Promise((r) => setTimeout(r, 300))
     }
-    throw new Error('whisper-server took too long to start')
+    throw tagged(new Error('whisper.cpp took too long to start. Try again.'), 'fail.speech.slow')
   })()
   server = me
   letGo.changed()
@@ -484,7 +496,7 @@ async function viaWhisperCpp(m, wav, { language, prompt }) {
   const file = fileOf(m)
   if (!has(path.join(DIR(), VAD.file))) fetchModel('vad')
   const lang = m.file.includes('.en') ? 'en' : language && language !== 'auto' ? String(language).split('-')[0] : 'auto'
-  const srv = await whisperServer(file).catch((e) => { throw fatal(e.message) })
+  const srv = await whisperServer(file).catch((e) => { throw Object.assign(fatal(e.message), { failure: causeOf(e), detail: e.detail }) })
   if (srv) {
     srv.busy++
     clearTimeout(srv.idle)
@@ -498,7 +510,7 @@ async function viaWhisperCpp(m, wav, { language, prompt }) {
       const r = await fetch(`http://127.0.0.1:${srv.port}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(120_000) })
       srv.last = Date.now()
       const j = await r.json().catch(() => ({}))
-      if (!r.ok || j.error) throw new Error(j.error || `whisper-server: HTTP ${r.status}`)
+      if (!r.ok || j.error) throw tagged(new Error('whisper.cpp couldn\'t turn this into text. Try again; if it keeps happening, report it.'), 'fail.speech.engine', { detail: `whisper-server: ${j.error || r.status}` })
       return { text: j.text || '', engine: `whisper.cpp ${m.short}` }
     } finally { srv.busy--; if (!srv.busy) idleLater(srv) }
   }
@@ -508,6 +520,7 @@ async function viaWhisperCpp(m, wav, { language, prompt }) {
   try {
     await fs.promises.writeFile(path.join(tmp, 'in.wav'), wav)
     const out = await run(cli, ['-m', file, '-f', path.join(tmp, 'in.wav'), '-nt', '-np', '-l', lang, '-t', String(asr.threads()), ...(prompt ? ['--prompt', prompt.slice(0, 600)] : [])])
+      .catch((e) => { throw tagged(new Error('whisper.cpp couldn\'t turn this into text. Try again; if it keeps happening, report it.'), 'fail.speech.engine', { detail: e.message }) })
     return { text: out, engine: `whisper.cpp ${m.short}` }
   } finally { await fs.promises.rm(tmp, { recursive: true, force: true }) }
 }
@@ -558,7 +571,7 @@ async function appleStatus(language) {
   if (hit && Date.now() - hit.at < 60_000) return hit.st
   const bin = appleBin()
   let st = { available: false, why: IS_MAC ? 'Needs macOS 26 or later' : 'Only on a Mac' }
-  if (bin) try { st = JSON.parse(await run(bin, ['status', lang], 20000)) } catch (e) { st = { available: false, why: e.message } }
+  if (bin) try { st = JSON.parse(await run(bin, ['status', lang], 20000)) } catch (e) { console.error(`Speech to text: the Mac's own speech didn't say whether it's here: ${e.message}`); st = { available: false, why: 'The Mac\'s own speech didn\'t answer' } }
   appleKept.set(lang, { at: Date.now(), st })
   return st
 }
@@ -568,7 +581,8 @@ async function apple(wav, { language }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-speech-'))
   try {
     fs.writeFileSync(path.join(tmp, 'in.wav'), wav)
-    const text = await run(bin, ['file', path.join(tmp, 'in.wav'), language && language !== 'auto' ? language : 'auto'], 300000).catch((e) => { throw /language|macOS 26/.test(e.message) ? fatal(e.message) : e })
+    const text = await run(bin, ['file', path.join(tmp, 'in.wav'), language && language !== 'auto' ? language : 'auto'], 300000)
+      .catch((e) => { throw /language|macOS 26/.test(e.message) && !rawIn(e.message) ? tagged(fatal(e.message), 'fail.speech.apple') : tagged(new Error('The Mac\'s own speech couldn\'t turn this into text. Try again; if it keeps happening, report it.'), 'fail.speech.apple', { detail: e.message }) })
     return { text: String(text).trim(), engine: 'the Mac\'s own speech' }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 }
@@ -589,20 +603,34 @@ export const SERVICES = {
   custom: { label: 'Another OpenAI-style service', key: 'SPEECH_API_KEY', base: (e) => String(e.SPEECH_BASE_URL || '').replace(/\/$/, ''), models: [], style: 'openai', custom: true },
 }
 
+// A service's answer, or why it didn't do it, in words (what it said itself goes to the log).
 async function answer(r, label) {
   const j = await r.json().catch(() => ({}))
-  if (r.status === 401 || r.status === 403) throw fatal(`${label} turned the key down (${r.status}). Check it in ${placeEn('providers')}.`)
-  if (!r.ok) throw new Error(`${label}: ${j.error?.message || j.error || j.message || j.detail?.message || j.err_msg || `HTTP ${r.status}`}`.slice(0, 300))
+  const theirs = String(j.error?.message || j.error || j.message || j.detail?.message || j.err_msg || '').slice(0, 300)
+  if (r.status === 401 || r.status === 403) throw tagged(fatal(`${label} turned the key down. Check it in ${placeEn('providers')}.`), 'fail.speech.serviceKey', { detail: `${label} (${r.status}): ${theirs}` })
+  if (r.status === 429 || /quota|rate.?limit|usage limit|credits/i.test(theirs)) throw tagged(new Error(`${label} is at a usage limit for now. Try again later, or pick another engine in ${placeEn('meetings')}.`), 'fail.speech.serviceLimit', { detail: `${label} (${r.status}): ${theirs}` })
+  if (!r.ok) throw tagged(new Error(`${label} couldn't turn this into text${r.status >= 500 ? ': it had a problem of its own' : ''}. Try again in a minute, or pick another engine in ${placeEn('meetings')}.`), 'fail.speech.service', { detail: `${label} (${r.status}): ${theirs}` })
   return j
 }
 
-async function service(id, wav, { cfg, language, prompt }) {
+// A speech service that couldn't be reached, or took too long, says so (a failed fetch's own words go
+// to the log).
+async function service(id, wav, o) {
+  try { return await serviceAsk(id, wav, o) } catch (e) {
+    if (e?.failure || e?.fatal || aiConsent.isConsent?.(e)) throw e
+    const label = SERVICES[id]?.label || 'The speech service'
+    if (e?.name === 'TimeoutError' || /took too long/.test(e?.message)) throw tagged(new Error(`${label} took too long to answer. Try again, or pick another engine in ${placeEn('meetings')}.`), 'fail.speech.service', { detail: e.message })
+    if (/fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ETIMEDOUT|socket/i.test(`${e?.message} ${e?.cause?.code || ''}`)) throw tagged(new Error(`Can't reach ${label}. Check the internet connection and try again.`), 'fail.speech.network', { detail: `${e.message} ${e?.cause?.code || ''}` })
+    throw tagged(new Error(rawIn(e?.message) ? `${label} couldn't turn this into text. Try again; if it keeps happening, report it.` : e.message), 'fail.speech.service', { detail: e?.message })
+  }
+}
+async function serviceAsk(id, wav, { cfg, language, prompt }) {
   // Asked for from a phone: not to a speech service elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needSpeech(id)
   const s = SERVICES[id]
   const e = env()
   const key = e[s.key] || (id === 'gemini' && (e.GOOGLE_API_KEY || e.GOOGLE_GENERATIVE_AI_API_KEY))
-  if (!key && !s.custom) throw fatal(`No ${s.label} key saved. Add one in ${placeEn('providers')}, or pick another engine in ${placeEn('meetings')}.`)
+  if (!key && !s.custom) throw tagged(fatal(`No ${s.label} key saved. Add one in ${placeEn('providers')}, or pick another engine in ${placeEn('meetings')}.`), 'fail.speech.serviceKey')
   const model = cfg?.meetings?.serviceModel?.[id] || (s.custom ? e.SPEECH_MODEL : s.models[0])
   const lang = language && language !== 'auto' ? language : null
   const timeout = AbortSignal.timeout(120_000)
@@ -640,10 +668,10 @@ async function service(id, wav, { cfg, language, prompt }) {
     while (Date.now() < end) {
       const j = await answer(await fetch(`https://api.assemblyai.com/v2/transcript/${t.id}`, { headers: h, signal: AbortSignal.timeout(20_000) }), s.label)
       if (j.status === 'completed') return { text: j.text || '', engine: s.label }
-      if (j.status === 'error') throw new Error(`${s.label}: ${j.error || 'failed'}`)
+      if (j.status === 'error') throw tagged(new Error(`${s.label} couldn't turn this into text. Try again, or pick another engine in ${placeEn('meetings')}.`), 'fail.speech.service', { detail: `${s.label}: ${j.error || 'failed'}` })
       await new Promise((r) => setTimeout(r, 1000))
     }
-    throw new Error(`${s.label} took too long`)
+    throw tagged(new Error(`${s.label} took too long to answer. Try again, or pick another engine in ${placeEn('meetings')}.`), 'fail.speech.service')
   }
   if (s.style === 'gemini') {
     const body = { contents: [{ role: 'user', parts: [

@@ -10,6 +10,7 @@ import { makeSmartExport, makeSmartManyExport, keepExport, leftOut, tilde, revea
 import { Dialog, useChatModels } from './tools.jsx'
 import { inOrder, MANY } from './several.jsx'
 import './smart.css'
+import { plainError } from '../../../shared/failures.js'
 
 // A meeting's Smart Summary (server/meetsmart.js): a document to send as it is, written by AI Assist
 // once with the model for your meeting notes and kept with the meeting. Its view on the meeting's
@@ -373,7 +374,7 @@ export function SmartMany({ items = null, folder = null, onClose }) {
       if (viaRelay && !iosApp && !androidApp) { download(r.data, r.name, r.type); setSaid({ text: t('Downloading {name} to this device.', { name: r.name }) }); return }
       const res = await fetch(apiUrl(`/meetings/many/keep?format=${format}&smart=1&ids=${v.ids.map(encodeURIComponent).join(',')}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: r.data })
       const out = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
+      if (!res.ok) throw new Error(plainError(out.error || '', { status: res.status }))
       if (viaRelay && iosApp) { await toIphone(apiUrl(`/meetings/many/kept/${format}`), r.name); setSaid({ text: t('{name} is ready to save or share.', { name: r.name }) }); return }
       const here = onThisComputer()
       setSaid({ text: here ? t('Saved to {path}', { path: tilde(out.file) }) : t('Saved on your computer to {path}', { path: tilde(out.file) }), act: here ? { label: revealLabel(), run: () => api('/meetings/many/reveal', { method: 'POST', body: { format } }).catch(() => {}) } : null })

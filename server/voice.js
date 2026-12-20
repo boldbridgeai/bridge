@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process'
 import { tool } from './fixes.js'
 import * as speech from './speech.js'
 import * as memory from './meetmemory.js'
+import { placeEn } from '../shared/places.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -29,6 +30,7 @@ export async function status() {
     modelMB: m.mb,
     downloading: dl && !dl.error ? { percent: dl.percent } : null,
     error: dl?.error || null,
+    ...(dl?.cause ? { cause: dl.cause } : {}), // what failed, for Report this (failures.js)
   }
 }
 
@@ -98,13 +100,15 @@ const kindOf = (type) => (String(type || '').split(';')[0].trim() || 'audio of a
 // Anything else the page sent (an older page's MediaRecorder audio), read by ffmpeg.
 async function viaFfmpeg(audio, type) {
   const ff = await tool('ffmpeg')
-  if (!ff) throw Object.assign(new Error(`This recording came as ${kindOf(type)}, which Bridge AI reads with ffmpeg, and ffmpeg isn't on this computer. Update Bridge AI on the device you recorded with (it sends audio Bridge AI reads itself), or install ffmpeg.`), { code: 'needs-ffmpeg', status: 415 })
+  if (!ff) throw Object.assign(new Error(`This recording came as ${kindOf(type)}, which Bridge AI reads with ffmpeg, and ffmpeg isn't on this computer. Update Bridge AI on the device you recorded with (it sends audio Bridge AI reads itself), or install ffmpeg.`), { code: 'needs-ffmpeg', status: 415, failure: 'fail.speech.ffmpeg' })
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cc-voice-'))
   try {
     const input = path.join(dir, 'in')
     const wav = path.join(dir, 'in.wav')
     await fs.promises.writeFile(input, audio)
+    // (What ffmpeg said is the log's: failures.js, with the error's detail.)
     await runBin(ff, ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav])
+      .catch((e) => { throw Object.assign(new Error(`ffmpeg couldn't read this recording (${kindOf(type)}). Try again; if it keeps happening, report it.`), { detail: e.message, failure: 'fail.speech.ffmpeg' }) })
     return await fs.promises.readFile(wav)
   } finally {
     fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {})
@@ -115,7 +119,7 @@ async function viaFfmpeg(audio, type) {
 // is, and what to download (the page offers it in one click, then sends the recording again).
 function notYet(s) {
   const m = s.model
-  if (!m.usable) return Object.assign(new Error(/^This computer can't run/.test(m.why || '') ? m.why : `${m.label} can't run on this computer.${m.why ? ` ${m.why}` : ''}`), { status: 409, model: m })
+  if (!m.usable) return Object.assign(new Error(/^This computer can't run/.test(m.why || '') ? m.why : `${m.label} can't run on this computer.${m.why ? ` ${m.why}` : ''}`), { status: 409, model: m, failure: 'fail.speech.libMissing' })
   // Downloaded once, and since cut short or lost: said as that, not as a first download.
   if (m.partly) return Object.assign(new Error(`${m.label}'s files are incomplete, so it can't run. Download it again to fix it (${m.mb} MB). It stays on this computer, and so does what you say.`), { code: 'needs-model', status: 409, model: m })
   return Object.assign(new Error(`Speech to text needs a one-time download: ${m.label}, ${m.mb} MB. It stays on this computer, and so does what you say.`), { code: 'needs-model', status: 409, model: m })
@@ -144,7 +148,7 @@ export function listenFor(more = []) {
 // with a click (an error's offer: nothing on this computer could). note, fellBack: the model picked couldn't run, so another wrote
 // it (speech.js localOrElse): a line to show, and what it was ({ from, fromLabel, to, why, files, downloading }).
 export async function transcribe(audio, type, { more = [], via = null } = {}) {
-  if (!audio?.length) throw Object.assign(new Error('No audio received'), { status: 400 })
+  if (!audio?.length) throw Object.assign(new Error(`No sound came from the microphone. Check it's the one you want (${placeEn('dictation')}) and try again.`), { status: 400, failure: 'fail.speech.noAudio' })
   const s = await status()
   if (!s.ready) throw notYet(s)
   const pcm = readWav(audio)

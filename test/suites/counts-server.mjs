@@ -473,6 +473,37 @@ try {
     const onCounts = await worker.fetch(new Request('https://counts.boldbridge.ai/v1/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), { DB: db })
     ok(r.status === 200 && rows(db, 'crash_reports').length === 1 && onCounts.status === 404, 'at one name of its own (workers.dev, a fork\'s) the counts server takes crash reports too; at counts. it still doesn\'t', [r.status, onCounts.status])
   }
+  // Failures by cause (BR-268): each week's installs that had each cause, by version and system, for
+  // the admin view's Top failures; and a problem sent with Report this, grouped by its cause.
+  {
+    const db = d1()
+    const env = { DB: db }
+    const fail = (i, app, os, arch, counts) => post(env, report({ app, os, arch, counts: { 'agents.started.claude': '1', ...counts }, nonce: nonce(900 + i) }))
+    await fail(1, '3.29.0', 'mac', 'arm64', { 'fail.speech.memory': '2-5', 'fail.update.download': '1' })
+    await fail(2, '3.29.0', 'mac', 'arm64', { 'fail.speech.memory': '1', 'crashes.server': '1' })
+    await fail(3, '3.28.1', 'windows', 'x64', { 'fail.speech.memory': '1', 'fail.speech': '1', 'fail.nope.thing': '1' })
+    await fail(4, '3.29.0', 'linux', 'x64', {})
+    const f = rows(db, 'failures')
+    const n = (name, app, os) => f.filter((x) => x.name === name && (!app || x.app === app) && (!os || x.os === os)).reduce((a, x) => a + x.n, 0)
+    ok(n('fail.speech.memory', '3.29.0', 'mac') === 2 && n('fail.speech.memory', '3.28.1', 'windows') === 1 && f.find((x) => x.name === 'fail.speech.memory' && x.app === '3.29.0')?.arch === 'arm64', 'failures: the installs that had each cause, by version, system and chip, however many times each had it', f)
+    ok(n('crashes.server') === 1 && n('fail.update.download') === 1 && n('fail.speech') === 1 && !f.some((x) => x.name === 'fail.nope.thing' || x.name === 'agents.started.claude'), 'crashes and an older version\'s cause too; a name off the list, or not a failure, never', f.map((x) => x.name))
+    ok(Object.keys(f[0] || {}).join() === 'week,name,app,os,arch,n', 'and nothing else of a report kept with them', Object.keys(f[0] || {}))
+    const cause = 'fail.speech.listGone'
+    const problem = (over = {}) => ({ schema: 1, kind: 'problem', cause, app: '3.29.0', channel: 'stable', tester: null, os: 'mac', arch: 'arm64', install: 'desktop', title: SCHEMA.counters[cause], details: `Cause: ${cause}\nBridge AI: 3.29.0 (desktop, Stable)\nSystem: macOS 26.2, Apple M3 (arm64)\n\nLast lines of the log for it:\n  The speech engine couldn't start.`, ...over })
+    const a = await answer(await crashPost(env, problem()))
+    const someone = ['', 'Users', 'sam', 'x.txt'].join('/')
+    const b = await answer(await crashPost(env, problem({ app: '3.28.1', details: `${problem().details}\n  another line ${someone}` })))
+    const kept = rows(db, 'crash_reports')
+    const causes = rows(db, 'crash_causes')
+    ok(a.status === 200 && b.status === 200 && kept.length === 2 && kept.every((x) => x.kind === 'problem') && kept[0].fingerprint === kept[1].fingerprint && causes.length === 2 && causes.every((x) => x.cause === cause), 'a problem sent with Report this: kept as a report of its own kind with its cause, every one of the same cause in one group', { kept, causes })
+    ok(!kept[1].details.includes(someone), 'stripped again here', kept[1].details)
+    for (const [what, over] of [['no cause', { cause: undefined }], ['a cause off the list', { cause: 'fail.speech.notAThing' }], ['not a cause', { cause: 'crashes.server' }], ['words for a cause', { cause: 'the speech engine broke' }]]) {
+      const r = await answer(await crashPost(env, problem(over)))
+      ok(r.status === 400 && rows(db, 'crash_reports').length === 2, `a problem with ${what}: turned away`, r)
+    }
+    const other = await answer(await crashPost(env, { ...crash(), cause }))
+    ok(other.status === 200 && rows(db, 'crash_causes').length === 2, 'a crash says no cause, whatever it sends', rows(db, 'crash_causes'))
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
 }

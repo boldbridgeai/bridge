@@ -26,6 +26,7 @@ import Module from 'node:module'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { startKit, startSpeechModels, checks, until, sleep, ROOT, OUT, TEST, IS_WIN } from '../lib/harness.mjs'
+import { rawIn } from '../../shared/failures.js'
 
 const { ok, skip, done } = checks('speech-start')
 const DIR = path.join(OUT, 'speech-start')
@@ -44,13 +45,13 @@ const read = [
   ['Windows, a DLL missing', 'Error: The specified module could not be found.\r\n\\\\?\\C:\\Prögrams Ünï\\Bridge AI\\sherpa-onnx.node\r\n    at Module._extensions..node (node:internal/modules/cjs/loader:1)\r\n\r\nNode.js v24.22.3\r\n', 'addon', /\(a library it needs isn't there\)/],
   ['a model onnxruntime can\'t read', 'libc++abi: terminating due to uncaught exception of type Ort::Exception: Load model from /Users/me/.bridge-ai/models/parakeet-v3/encoder.int8.onnx failed:Protobuf parsing failed.\n', 'model', /files are incomplete or damaged/],
   ['out of memory', "terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n", 'memory', /ran out of memory.*smaller speech model/],
-  ['anything else', "file:///x/asr-worker.js:12\n  x.y()\n    ^\n\nTypeError: Cannot read properties of undefined (reading 'y')\n    at file:///x/asr-worker.js:12:5\n\nNode.js v24.22.3\n", 'crash', /^The speech engine couldn't start: TypeError: Cannot read properties of undefined \(reading 'y'\)$/],
+  ['anything else', "file:///x/asr-worker.js:12\n  x.y()\n    ^\n\nTypeError: Cannot read properties of undefined (reading 'y')\n    at file:///x/asr-worker.js:12:5\n\nNode.js v24.22.3\n", 'crash', /^The speech engine couldn't start\. Try again; if it keeps happening, report it\.$/],
 ]
 for (const [what, stderr, kind, says] of read) {
   const s = asr.stopped(stderr, { code: 1, at: 'start' })
-  ok(s.kind === kind && says.test(s.message) && !/Node\.js v/.test(s.message), `${what}: said in words (${kind}), never Node's last line`, s)
+  ok(s.kind === kind && says.test(s.message) && !/Node\.js v/.test(s.message) && !rawIn(s.message), `${what}: said in words (${kind}), never Node's last line or an error's own words (BR-268: those are the log's)`, s)
 }
-ok(asr.stopped('', { signal: 'SIGKILL' }).message === 'The speech engine stopped unexpectedly.', 'a stop that wrote nothing: said as that')
+ok(asr.stopped('', { signal: 'SIGKILL' }).message === 'The speech engine stopped unexpectedly. Try again; if it keeps happening, report it.', 'a stop that wrote nothing: said as that')
 {
   const CHANGED = "Bridge AI's own files changed (node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node), so it won't run them. Install Bridge AI again."
   const s = asr.stopped("node:internal/x:1\n\nError: Bridge AI's server loads only its own code as it was built: node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node has changed since it was built\n    at check (data:text/javascript;base64,AA:1:1) {\n  code: 'ERR_BRIDGE_CHANGED'\n}\n\nNode.js v24.22.3\n", { code: 1, at: 'start' })
@@ -217,7 +218,7 @@ try {
   ok(v.model.usable === false && /^This computer can't run the on-device speech engine \(a library it needs isn't there: libonnxruntime\.1\.17\.1\.dylib\)\.$/.test(v.model.why || ''), 'sherpa-onnx\'s library doesn\'t load here: the mic\'s setup is told so in words, with what was missing', v.model)
   ok(r.status === 409 && /^This computer can't run the on-device speech engine \(a library it needs isn't there/.test(r.error || '') && r.code !== 'needs-model' && NO_NODE(r), 'a dictation says the same, and offers no download that couldn\'t run', r)
   const sp = await nolib.api('/speech')
-  ok(/doesn't load on this computer: dlopen\(.*Library not loaded/.test(sp.hidden.find((h) => h.id === 'parakeet-v3')?.why || ''), 'and Settings\' diagnostics keep what the loader said', sp.hidden[0])
+  ok(/^sherpa-onnx doesn't load on this computer \(a library it needs isn't there: libonnxruntime\.1\.17\.1\.dylib\)$/.test(sp.hidden.find((h) => h.id === 'parakeet-v3')?.why || '') && /sherpa-onnx doesn't load here:\n.*dlopen\(.*Library not loaded/.test(nolib.log()), 'and Settings\' diagnostics say what\'s missing, in words, with what the loader said in the log (BR-268)', { hidden: sp.hidden[0], log: nolib.log().slice(-800) })
 } finally { nolib.stop() }
 
 // Spaces and letters beyond English in the data folder's path (where models go), as a Windows
@@ -255,7 +256,7 @@ try {
   await sleep(300)
   const broke = logOf(kit).filter((l) => l.broke).length - broke0
   const logged = serverLog(kit).split('\n').filter((l) => /^Speech to text: the speech engine stopped as it started/.test(l))
-  ok(r.status === 502 && r.error === 'The speech engine couldn\'t start: TypeError: Cannot read properties of undefined (reading \'OfflineRecognizer\')' && NO_NODE(r), 'a speech engine that stops as it starts: the error itself, in its words, never Node\'s last line', r)
+  ok(r.status === 502 && r.error === 'The speech engine couldn\'t start. Try again; if it keeps happening, report it.' && r.cause === 'fail.speech.engine' && NO_NODE(r) && logged.some((l) => /TypeError: Cannot read properties of undefined \(reading 'OfflineRecognizer'\)/.test(l)), 'a speech engine that stops as it starts: said in words with its cause, never Node\'s last line; the error itself in the log (BR-268)', { r, logged })
   ok(r2.status === 502 && r2.error === r.error && broke === 1, 'no loop: started once, not again for the next request a moment later, which is told the same', { r2, started: broke })
   ok(logged.length === 1 && /\(1, pid \d+, crash\): TypeError: Cannot read properties/.test(logged[0]) && /at Object\.readFileSync|readFileUtf8/.test(serverLog(kit)), 'the server\'s log has it once: why, and what it wrote', logged)
 
@@ -328,7 +329,7 @@ try {
   await letGo()
   fs.writeFileSync(BREAK, 'start')
   r = await post(kit)
-  ok(r.status === 502 && /^The speech engine couldn't start: TypeError/.test(r.error || '') && NO_NODE(r) && /Whisper base couldn't stand in for Parakeet either/.test(serverLog(kit)), 'the engine not starting and nothing else here: the error, in its words (Whisper base tried, on the same engine)', r)
+  ok(r.status === 502 && /^The speech engine couldn't start\. /.test(r.error || '') && !rawIn(r.error) && r.cause === 'fail.speech.engine' && NO_NODE(r) && /Whisper base couldn't stand in for Parakeet either/.test(serverLog(kit)) && /TypeError/.test(serverLog(kit)), 'the engine not starting and nothing else here: said in words with its cause, the error\'s own words in the log (Whisper base tried, on the same engine)', r)
   fs.rmSync(BREAK, { force: true })
   ok(!/hotword|Node\.js v\d+\.\d+\.\d+\s*$/m.test(serverLog(kit).split('\n').filter((l) => /^Speech to text/.test(l)).join('\n')), 'nothing in the log\'s lines about it is Node\'s last line or a name it listens for')
 } catch (e) {
@@ -359,8 +360,8 @@ else {
     await sleep(1300)
     fs.writeFileSync(BREAK2, 'start')
     r = await post(mac)
-    ok(r.status === 200 && r.text === 'Heard by the Mac.' && r.note === 'Parakeet couldn\'t run here, so this used the Mac\'s own speech.' && r.fellBack?.to === 'the Mac\'s own speech' && /couldn't start: TypeError/.test(r.fellBack.why) && !r.fellBack.files, 'the engine stops as it starts: the Mac\'s own speech writes it instead, and one line says so (why kept for Fix)', r)
-    ok(/Speech to text: Parakeet couldn't run here, so this used the Mac's own speech\. \(The speech engine couldn't start: TypeError/.test(mac.log()), 'and the log says so, and why')
+    ok(r.status === 200 && r.text === 'Heard by the Mac.' && r.note === 'Parakeet couldn\'t run here, so this used the Mac\'s own speech.' && r.fellBack?.to === 'the Mac\'s own speech' && /couldn't start\./.test(r.fellBack.why) && !rawIn(r.fellBack.why) && !r.fellBack.files, 'the engine stops as it starts: the Mac\'s own speech writes it instead, and one line says so (why kept for Fix)', r)
+    ok(/Speech to text: Parakeet couldn't run here, so this used the Mac's own speech\. \(The speech engine couldn't start\./.test(mac.log()) && /stopped as it started .*TypeError/.test(mac.log()), 'and the log says so, and why')
   } catch (e) {
     ok(false, `the Mac's own speech standing in crashed: ${e.stack}`)
     console.log(mac.log().slice(-2000))
@@ -387,7 +388,7 @@ else {
     await sleep(1300)
     fs.writeFileSync(BREAK3, 'start')
     r = await post(k)
-    ok(r.status === 502 && /^The speech engine couldn't start: TypeError/.test(r.error || '') && r.offer?.id === 'openai' && r.offer.label === 'OpenAI' && !asked.length, 'nothing on this computer can: a dictation never goes to the service picked for meetings by itself; the real cause, and that service offered (Use OpenAI for this)', { r, asked })
+    ok(r.status === 502 && /^The speech engine couldn't start\. /.test(r.error || '') && r.offer?.id === 'openai' && r.offer.label === 'OpenAI' && !asked.length, 'nothing on this computer can: a dictation never goes to the service picked for meetings by itself; the real cause, and that service offered (Use OpenAI for this)', { r, asked })
     const via = async (id) => { const x = await fetch(`${k.url}/api/transcribe?via=${id}`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(1) }); return { status: x.status, ...(await x.json().catch(() => ({}))) } }
     r = await via('openai')
     ok(r.status === 200 && r.text === 'Heard by the service.' && asked.filter((u) => /\/v1\/audio\/transcriptions$/.test(u)).length === 1, 'clicked: sent to it, this once', { r, asked })

@@ -15,6 +15,7 @@ import { useBusy } from '../busy.js'
 import { useEnter, SendKeys } from './EnterHint.jsx'
 import { modKey } from '../enter.js'
 import { useScreenRow, screenItem, screenAside, fixScreen } from './ScreenUse.jsx'
+import ReportThis, { Failure } from './ReportThis.jsx'
 
 // Drafts survive navigation and reloads: one per agent, kept in this browser.
 const draftKey = (id) => `cc-draft-${id}`
@@ -92,14 +93,14 @@ export function VoiceSetup({ initial, onReady, onClose }) {
   }, [v.ready, audio, onReady])
   const setup = async () => {
     setErr(null)
-    try { setV(await api('/voice/setup', { method: 'POST' })); setStarted(true) } catch (e) { setErr(e.message) }
+    try { setV(await api('/voice/setup', { method: 'POST' })); setStarted(true) } catch (e) { setErr(e) }
   }
   const model = v.model || {}
   const touch = matchMedia('(pointer: coarse)').matches
   let text, actions = null
   if (v.ready && audio) text = t('Turning what you said into text…')
   else if (v.ready) text = t('Voice notes are ready. Tap the mic and talk.')
-  else if (v.error) { text = t("The speech model didn't download: {error}", { error: v.error }); actions = <button className="btn small primary" onClick={setup}>{t('Try again')}</button> }
+  else if (v.error) { text = <>{t("The speech model didn't download: {error}", { error: v.error })} <ReportThis cause={v.cause} /></>; actions = <button className="btn small primary" onClick={setup}>{t('Try again')}</button> }
   else if (v.downloading) text = audio ? t("Downloading {model}… {percent}%. What you said is kept, and turned into text when it's done.", { model: model.label, percent: v.downloading.percent }) : t('Downloading {model}… {percent}%', { model: model.label, percent: v.downloading.percent })
   else if (model.partly) {
     // Downloaded before, and its files since cut short or found damaged (set aside): downloaded again.
@@ -115,7 +116,7 @@ export function VoiceSetup({ initial, onReady, onClose }) {
     <div className="voice-setup" role="status" aria-live="polite">
       <p>{text}</p>
       {v.downloading && !v.ready && <span className="vs-bar" role="progressbar" aria-valuenow={v.downloading.percent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${v.downloading.percent}%` }} /></span>}
-      {err && <p className="error-text small">{err}</p>}
+      {err && <p className="error-text small"><Failure error={err} /></p>}
       <div className="vs-actions">
         <button className="ghost-btn" onClick={onClose}>{v.ready || started ? t('Close') : t('Not now')}</button>
         {actions}
@@ -1092,7 +1093,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
-      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.retry && <button className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.noteCause && <ReportThis cause={dict.noteCause} />} {dict.retry && <button className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
           <span className="comp-busy-text" role="status">

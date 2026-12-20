@@ -42,6 +42,8 @@ import PermissionsPanel from './PermissionsPanel.jsx'
 import { HandoverStates } from './ScreenHandover.jsx'
 import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
 import SignInButton from './SignIn.jsx'
+import { Failure } from './ReportThis.jsx'
+import { plainError } from '../../shared/failures.js'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -76,7 +78,7 @@ async function call(base, endpoint, { method = 'GET', body = null, hand = null }
   const b = hand ? { ...(body || {}), hand } : body
   const res = await fetch(`${base}/api/screen-pilot${endpoint}`, { method: m, headers: b ? { 'content-type': 'application/json' } : undefined, body: b ? JSON.stringify(b) : undefined })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data?.error || `HTTP ${res.status}`), { code: data?.code })
+  if (!res.ok) throw Object.assign(new Error(plainError(data?.error || '', { status: res.status })), { code: data?.code })
   return data
 }
 
@@ -233,7 +235,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   }, [speak, session?.said, session?.summary, session?.state]) // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSpeak = () => setSpeak((v) => { try { localStorage.setItem(SPEAK_KEY, v ? '0' : '1') } catch { /* this time */ } if (v) try { speechSynthesis.cancel() } catch { /* none */ } return !v })
 
-  const act = async (fn) => { setErr(null); try { const s = await fn(); if (s?.id) setSession(s) } catch (e) { setErr(e.message) } }
+  const act = async (fn) => { setErr(null); try { const s = await fn(); if (s?.id) setSession(s) } catch (e) { setErr(e) } }
   // (said: the key's words, in the mode last picked, Safe until one is: Dry-run only plans. key: said
   // with the Computer Use Key: a model of yours that can see pictures, never the demo, and what came of
   // it told to the app for its log; waited: what it waited on first, when it was kept.)
@@ -483,7 +485,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     const pane = id === 'access' ? 'accessibility' : 'screen'
     try {
       if (app?.permission) { const r = await app.permission.ask?.(pane).catch(() => null); if (r !== 'opened' && r !== 'ok') await app.permission.open?.(pane) }
-    } catch (e) { setErr(e.message) } finally { load(true) }
+    } catch (e) { setErr(e) } finally { load(true) }
   }
   // (Settings at Model Providers: the box steps aside while it's open, the task still kept in it, App.jsx aside.)
   const addModel = () => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } }))
@@ -606,7 +608,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       )}
 
       {usesLine}
-      {err && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{err}</span></div>}
+      {err && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span><Failure error={err} /></span></div>}
       {!session?.error && fixRow}
 
       {cd && (
@@ -648,7 +650,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {st === 'guiding' && session.guided && <p className="sp-said sp-guided" role="status"><Icon name="pointer" size={12} /> {t('Your turn: {step}', { step: session.guided.description })}</p>}
         {session?.said?.length > 0 && active && st !== 'guiding' && <p className="sp-said"><Icon name="chat" size={12} /> {session.said[session.said.length - 1]}</p>}
         {session?.summary && <div className={`sp-summary s-${st}`}><Icon name={st === 'error' ? 'alert' : st === 'stopped' ? 'stop' : 'check'} size={13} /><span>{session.summary}</span></div>}
-        {session?.error && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span>{session.error}</span></div>}
+        {session?.error && <div className="sp-err" role="alert"><Icon name="alert" size={13} /><span><Failure error={session.error} cause={session.cause} /></span></div>}
         {session?.error && fixRow}
         {session?.steps?.length > 0 ? (
           <ol className="sp-steps">

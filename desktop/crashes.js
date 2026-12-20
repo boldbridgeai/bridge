@@ -3,6 +3,8 @@
 // report): its window's renderer going away (it's opened again), its graphics process going away,
 // and the server it started ending without being asked to, with what the server printed last
 // (logs/server.log). Nothing is sent anywhere.
+// And what kept Bridge AI from starting or showing its window (a port taken, its own files changed,
+// a server that doesn't answer), by cause (server/failures.js), for the server to count once it's up.
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -63,4 +65,21 @@ async function note(crash, { base, data, version, fetch = globalThis.fetch }) {
   } catch { return false }
 }
 
-module.exports = { fromWindowGone, fromChildGone, fromServerExit, serverLog, note }
+// A failure before the server was there to count it: written down (cache/failures.json, its cause and
+// a line, the last 20), once a run for each cause; the server counts each as it starts (failures.js
+// fromDesktop) and keeps its line for Report this.
+const noted = new Set()
+function failed(data, cause, line = '') {
+  if (!/^fail\.start\.[a-z][a-zA-Z]+$/.test(cause) || noted.has(cause)) return false
+  noted.add(cause)
+  const file = path.join(data, 'cache', 'failures.json')
+  try {
+    let list = []
+    try { list = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { /* none yet */ }
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify([...(Array.isArray(list) ? list : []), { cause, line: String(line).slice(0, 300), at: new Date().toISOString() }].slice(-20)))
+    return true
+  } catch { return false }
+}
+
+module.exports = { fromWindowGone, fromChildGone, fromServerExit, serverLog, note, failed }

@@ -752,9 +752,12 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   What Bridge AI Uses measures it on your computer). The tokens, hours, words and minutes of speech also go
   as numbers rounded to two significant figures (3,417,882 tokens as 3,400,000), so the project can
   see totals: the server only adds each to that week's total for its name and keeps nothing else of
-  it. Among the counts are also: what didn't work, by why (an agent that couldn't start because it
-  wasn't installed, needed signing in or was at its limit; an answer refused for its key, at a
-  limit or too slow; speech, the relay or an update that failed), an agent stopping at its plan's
+  it. Among the counts are also: what didn't work, by its cause, a fixed name on the public list
+  such as `fail.speech.memory` or `fail.update.download` (dictation, meetings, agents, models,
+  updates, the phone link and relay, Computer Use, permissions and Bridge AI starting: an agent
+  that couldn't start because it wasn't installed or needed signing in, an answer refused for its
+  key, at a limit or too slow, the speech engine out of memory, an update that couldn't download),
+  never its error's words or what it was about, an agent stopping at its plan's
   limit and agents moved to another account, how often an agent needed you and how fast it was
   answered (within a minute, ten, an hour, or later) and whether on this computer or a phone, what
   was done from a phone (visits, approvals, messages, agents started; counted by this computer, the
@@ -822,6 +825,15 @@ same crash. It doesn't read or store your IP address, and its logs are off. A re
 you or your computer, so one already sent can't be found again to delete. A copy of each report sent
 is kept in `~/.bridge-ai/telemetry/crashes`, and Settings lists them. If the project stops
 collecting, Bridge AI turns crash reports off and says so.
+
+**Report this.** Beside an error Bridge AI shows you, **Report this** shows, right there, all of a
+report that would go: what kind of failure it was (its cause, as the public list names it), Bridge
+AI's version and update channel, your system and chip, and the last lines Bridge AI's log has for
+that failure, with your home folder as `~` and your name, projects, computers, other folders, emails,
+keys, network addresses, anything in quotes and any file's name taken out. Nothing goes until you
+click **Send**, which sends exactly that to the same server as crash reports, kept and stripped the
+same way. It's your click, so it goes with usage stats and crash reports off too; with
+`DO_NOT_TRACK=1` or `BRIDGE_TELEMETRY=0`, or nowhere to send it, it isn't offered.
 
 ## Your Bold Bridge account (optional)
 

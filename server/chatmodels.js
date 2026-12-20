@@ -37,6 +37,8 @@ import { NOT_CHAT, SOURCES, listOf, listed, kept, allListed, cachedBedrock, kept
 import * as llm from './llm.js'
 import * as usagelog from './usagelog.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
+import { rawIn, plainError } from '../shared/failures.js'
 import * as aiConsent from './aiconsent.js'
 import { placeEn } from '../shared/places.js'
 import { catalog } from '../shared/model-catalog.js'
@@ -363,12 +365,38 @@ function asTranscript(messages, system) {
 
 // Said wherever a model is used (a meeting's notes, AI Assist, Settings' Models for Each Task), so
 // in words for all of them: the chat agent adds its own /model to switch (chatagent.js).
+// What the provider said itself is the log's (detail: failures.js), and only words reach people: its
+// own when they read as a sentence ("Your credit balance is too low…"), else what it means.
 const failed = (who, status, body) => {
-  const msg = body?.error?.message || body?.message || body?.Message || (typeof body?.error === 'string' ? body.error : '') || `HTTP ${status}`
-  if (status === 401 || status === 403) return Object.assign(new Error(`${who} turned the key down (${msg}). Check it in ${placeEn('providers')}.`), { status })
-  if (status === 404) return Object.assign(new Error(`${who} doesn't know that model (${msg}). Pick another model.`), { status })
-  if (status === 429) return Object.assign(new Error(`${who} says you're over your limit for now (${msg}). Try again later, or pick another model.`), { status })
-  return Object.assign(new Error(`${who}: ${msg}`), { status })
+  const msg = String(body?.error?.message || body?.message || body?.Message || (typeof body?.error === 'string' ? body.error : '') || '').slice(0, 400)
+  const more = { status, detail: `${who} (${status}): ${msg}` }
+  const e = (text, failure) => Object.assign(new Error(text), more, { failure })
+  const theirs = msg && !rawIn(msg) ? ` (${msg.replace(/\s+/g, ' ').slice(0, 200)})` : ''
+  if (status === 401 || status === 403) return e(`${who} turned the key down${theirs}. Check it in ${placeEn('providers')}.`, 'fail.model.key')
+  if (unknownModel({ status, message: msg })) return e(`${who} doesn't know that model${theirs}. Pick another model.`, 'fail.model.unknown')
+  if (status === 429 || /quota|rate.?limit|usage limit|out of credits/i.test(msg)) return e(`${who} says you're over your limit for now${theirs}. Try again later, or pick another model.`, 'fail.model.limit')
+  if (status >= 500) return e(`${who} had a problem of its own${/overloaded/i.test(msg) ? ' (too busy)' : ''}. Try again in a minute, or pick another model.`, 'fail.model.other')
+  return e(msg && !rawIn(msg) && / /.test(msg) ? `${who} couldn't answer: ${msg.replace(/\s+/g, ' ').slice(0, 240)}` : `${who} couldn't answer. Try again; if it keeps happening, report it.`, 'fail.model.other')
+}
+// What failed when an answer didn't come (failures.js): the cause it was given, a provider out of
+// reach, too long, or why by its words (counts.failReason: the key, a limit, or else other). And a
+// failed fetch or a timeout said in words, not as itself.
+export function causeOf(e) {
+  if (e?.failure) return e.failure
+  const s = `${e?.message || ''} ${e?.cause?.code || ''}`
+  if (e?.name === 'TimeoutError' || /aborted due to timeout|timed? ?out|ETIMEDOUT/i.test(s)) return 'fail.model.timeout'
+  if (/fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|socket hang up|other side closed/i.test(s)) return 'fail.model.network'
+  return `fail.model.${counts.failReason(e)}`
+}
+function inWords(e, id) {
+  if (!e || typeof e !== 'object' || !rawIn(e.message)) return e
+  const who = PROVIDER[String(id || '').split(':')[0]] || 'The model'
+  const c = causeOf(e)
+  e.detail ||= e.message
+  e.message = c === 'fail.model.timeout' ? `${who} took too long to answer. Try again, or pick another model.`
+    : c === 'fail.model.network' ? `Can't reach ${who}. Check the internet connection and try again.`
+      : plainError(e.message)
+  return e
 }
 const parseArgs = (s) => { if (s && typeof s === 'object') return s; try { return JSON.parse(s || '{}') } catch { return { _unparsed: String(s || '') } } }
 
@@ -863,14 +891,14 @@ export async function reply(id, messages, { signal, tools, system = SYSTEM, json
   let gone = retiredInfo(id)
   let use = gone?.instead || id
   let got
-  // One that failed is counted in the usage stats, by why (not one you stopped).
-  const failed = (e) => { if (!signal?.aborted) counts.modelFailed(counts.failReason(e)).catch(() => {}); return e }
+  // One that failed is counted in the usage stats, by its cause (not one you stopped), and said in words.
+  const failed = (e) => { if (!signal?.aborted) failures.fail(inWords(e, id), causeOf(e)); return e }
   try { got = await ask(use) } catch (e) {
     const [route, ...rest] = String(id || '').split(':')
     const other = !gone && unknownModel(e) && !signal?.aborted ? successorFor(route, rest.join(':')) || insteadOf(route, rest.join(':')) : null
     if (!other || other === id) throw failed(e)
     try { got = await ask(other) } catch { throw failed(e) }
-    learnGone(route, rest.join(':'), e.message)
+    learnGone(route, rest.join(':'), e.detail || e.message)
     gone = retiredInfo(id)
     use = other
   }

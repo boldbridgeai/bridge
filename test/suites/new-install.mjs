@@ -405,7 +405,7 @@ try {
     await card.locator('input').nth(1).fill(`${model.url}/v1`)
     await card.locator('button[type=submit]').click()
     let text = await until(async () => { const x = await card.innerText(); return /turned it down/.test(x) && x }, 8000)
-    ok(/Saved, but OpenAI turned it down: HTTP 401/.test(text || '') && /Key turned down/.test(text || ''), 'a key turned down: it says so on Save, and its chip says so', text || (await card.innerText()))
+    ok(/Saved, but OpenAI turned it down: the key wasn't accepted/.test(text || '') && !/HTTP 401/.test(text || '') && /Key turned down/.test(text || ''), 'a key turned down: it says so on Save, in words, and its chip says so', text || (await card.innerText()))
     ok(/Chat with it now/.test(text || ''), 'and chat is still offered for it')
     await shot(p, `${tag}new-desktop-6-key-turned-down`)
     await card.locator('input').nth(0).fill('sk-test')

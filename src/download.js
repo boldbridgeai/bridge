@@ -5,6 +5,7 @@
 // (meetings/exporting.js) and Settings › Bots' files (its export, its Teams app, its record).
 import { viaRelay } from './api.js'
 import { t } from './i18n/index.js'
+import { plainError } from '../shared/failures.js'
 
 export const iosApp = (() => { try { return window.bridgeNative?.platform === 'ios' && typeof window.bridgeNative.post === 'function' ? window.bridgeNative : null } catch { return null } })()
 export const androidApp = (() => { try { return typeof window.bridgeAndroid === 'object' && !!window.bridgeAndroid } catch { return false } })()
@@ -53,7 +54,7 @@ export async function toPhone(url, name) {
   if (!canDownload) throw new Error(t("The Android app can't save files yet."))
   if (iosApp) { await toIphone(url, name); return t('{name} is ready to save or share.', { name }) }
   const r = await fetch(url)
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`)
+  if (!r.ok) throw new Error(plainError((await r.json().catch(() => ({}))).error || '', { status: r.status }))
   const named = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || name
   download(await r.arrayBuffer(), named, r.headers.get('content-type') || 'application/octet-stream')
   return t('Downloading {name} to this device.', { name: named })

@@ -9,13 +9,18 @@
 //   (desktop/crashes.js), with what the server printed in logs/server.log.
 // The last one waits in cache/crash.json, so the window can offer to report it once the server is
 // back, until it's reported or put away.
+// And Report this, on a failure people saw (failures.js): its report, shown in full before anything
+// goes, sent the same way when they click Send (problemReport, below).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { DATA, ROOT, cacheFile, ensureDir } from './paths.js'
 import { machine } from './machine.js'
+import { osVersion, chipOf } from './system.js'
 import { reportText, scrub } from '../shared/crashreport.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
 
 const FILE = cacheFile('crash.json')
 const KINDS = new Set(['server', 'window', 'gpu'])
@@ -153,27 +158,115 @@ export async function send(text, kind, { byItself = false } = {}) {
     kind: ['ui', 'server', 'window', 'gpu'].includes(kind) ? kind : 'ui',
     app: ctx.version || null,
     // Stable, Early Access or Nightly, and on Early Access from a Bold Bridge account, its id (PRIVACY.md).
-    channel: ['early', 'nightly'].includes(ctx.channel) ? ctx.channel : 'stable',
-    tester: ctx.channel === 'early' && ctx.tester ? String(ctx.tester).slice(0, 32) : null,
-    os: { darwin: 'mac', win32: 'windows' }[process.platform] || 'linux',
+    ...channelOf(ctx),
+    os: OS(),
     arch: m.arch || process.arch,
-    install: process.versions.electron ? 'desktop' : process.env.BRIDGE_DOCKER ? 'docker' : 'source',
+    install: INSTALL(),
     title: clip(scrub(text.title, opts), 200),
     ...(text.what ? { what: clip(scrub(text.what, opts), 2000) } : {}),
     details: clip(scrub(text.details, opts), 12000),
   }
+  return post(report, { byItself })
+}
+const OS = () => ({ darwin: 'mac', win32: 'windows' }[process.platform] || 'linux')
+const INSTALL = () => (process.versions.electron ? 'desktop' : process.env.BRIDGE_DOCKER ? 'docker' : 'source')
+const channelOf = (ctx) => ({ channel: ['early', 'nightly'].includes(ctx.channel) ? ctx.channel : 'stable', tester: ctx.channel === 'early' && ctx.tester ? String(ctx.tester).slice(0, 32) : null })
+// A report to the crash server, as it is; a copy of what went kept in telemetry/crashes.
+async function post(report, { byItself = false } = {}) {
   const r = await fetch(endpoint(), { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'bridge-ai' }, body: JSON.stringify(report), signal: AbortSignal.timeout(10000) })
   const said = await r.json().catch(() => ({}))
   if (said?.stop) {
     saveSettings({ crashReports: { send: false, stopped: clip(said.why || 'The project stopped collecting crash reports.', 300) } })
     throw Object.assign(new Error(said.why || 'The project stopped collecting crash reports.'), { status: 409 })
   }
-  if (!r.ok) throw Object.assign(new Error(said?.error || `The crash server said ${r.status}`), { status: 502 })
+  if (!r.ok) throw Object.assign(new Error(r.status === 429 ? 'Bold Bridge has had enough reports for today. Try again tomorrow.' : 'Bold Bridge\'s crash server didn\'t take it. Try again in a minute.'), { status: 502 })
   const at = new Date().toISOString()
   await fs.promises.mkdir(SENT, { recursive: true })
   const id = `${at.replace(/[:.]/g, '-')}-${report.kind}`
   await fs.promises.writeFile(path.join(SENT, `${id}.json`), JSON.stringify({ at, byItself, report }, null, 2))
   return { sent: true, id }
+}
+
+// ---------- Report this ----------
+// A failure people saw, reported by them: under its words in the window, Report this shows what
+// would go, all of it, and Send sends it to the crash server (only on that click, never by itself;
+// as Send to Bold Bridge on a crash, it needs nothing turned on, but not with DO_NOT_TRACK or
+// nowhere to send it). This builds it, all of it, and nothing else adds to it:
+//   cause: fail.<area>.<reason>, as the public list has it (one off the list: its area's other);
+//   app, channel, tester, os, arch, install: as a crash report's;
+//   title: what the cause is, in the list's words;
+//   details: the cause, the version, how it's installed and its channel, the system and chip, and the last lines
+//     the server wrote for this cause (failures.js recent), with what's personal taken out (scrub:
+//     the home folder as ~, any other folder of yours, names, keys, emails, hosts and addresses), and
+//     then what could be something said, typed or opened (redact: anything in quotes, and a file's
+//     name that isn't one of Bridge AI's own).
+// about: { version, channel, tester, system, chip, arch, install }; entries: recent(cause);
+// scrubbing: { home, app, names }.
+export function problemReport(cause, { about = {}, entries = [], scrubbing = {} } = {}) {
+  const c = counts.causeOf(cause)
+  if (!c) throw Object.assign(new Error('That isn\'t a failure Bridge AI knows'), { status: 400 })
+  const what = String(counts.SCHEMA.counters[c] || c)
+  const clean = (l) => redact(scrub(l, { ...scrubbing, hosts: true })).slice(0, 240)
+  const lines = entries.slice(-3).flatMap((x) => x.lines.slice(0, 8).map(clean).filter((l) => l.trim()))
+  const details = [
+    `Cause: ${c}`,
+    `What it is: ${what}`,
+    `Bridge AI: ${about.version || 'unknown'} (${about.install || INSTALL()}, ${{ early: 'Early Access', nightly: 'Nightly' }[channelOf(about).channel] || 'Stable'}${channelOf(about).tester ? `, tester ${channelOf(about).tester}` : ''})`,
+    `System: ${[about.system, about.chip].filter(Boolean).join(', ') || 'unknown'} (${about.arch || process.arch})`,
+    '',
+    lines.length ? 'Last lines of the log for it:' : 'Nothing in the log for it on this computer.',
+    ...lines.map((l) => `  ${l}`),
+  ].join('\n')
+  return {
+    schema: counts.SCHEMA.schema,
+    kind: 'problem',
+    cause: c,
+    app: about.version || null,
+    ...channelOf(about),
+    os: OS(),
+    arch: about.arch || process.arch,
+    install: about.install || INSTALL(),
+    title: clip(what, 200),
+    details: clip(details, 4000),
+  }
+}
+// What's left of a log line that could be something someone said, typed or opened: text in quotes
+// becomes "…" (not Bridge AI's own folders, <app> and ~/.bridge-ai), and a file's name that isn't
+// one of Bridge AI's own kinds (code, libraries, models, its lists and logs) becomes <file>.
+const OWN_FILE = /^(?:m?js|cjs|node|dylib|so|dll|onnx|wasm|bin|list|log|exe|app|plist|gguf)$/i
+const HOSTS = /(?:^|\.)(?:github\.com|githubusercontent\.com|anthropic\.com|openai\.com|googleapis\.com|google\.com|x\.ai|nodejs\.org|npmjs\.org|boldbridge\.ai|cloudflare\.com|tailscale\.com|huggingface\.co|apple\.com|microsoft\.com|assemblyai\.com|deepgram\.com|groq\.com|localhost)$/i
+export function redact(line) {
+  return String(line ?? '')
+    .replace(/(?<!\w)(["'`“‘])([^"'`”’\n]*)(["'`”’])(?!\w)/g, (m, a, inner, b) => (/^(?:<app>|~\/\.bridge-ai)(?:[\\/]|$)/.test(inner) || !inner ? m : `${a}…${b}`))
+    .replace(/(?<![\w<>/~.\\-])([\w-]+(?:\.[\w-]+)*)\.([A-Za-z][A-Za-z0-9]{0,7})\b(?![\w/\\-])/g, (m, base, ext) => (OWN_FILE.test(ext) || HOSTS.test(m) || /^v?\d/.test(base) ? m : '<file>'))
+}
+// Shown, then sent: what Report this shows is kept by its id for a while, and Send sends exactly
+// that. { available, to, id, report }.
+const previews = new Map() // id -> { report, at }
+const PREVIEW_MS = 30 * 60e3
+export async function previewProblem(cause) {
+  if (!endpoint() || refused()) return { available: false, refused: refused() }
+  const ctx = await context()
+  const m = await machine().catch(() => ({}))
+  const about = {
+    version: ctx.version, channel: ctx.channel, tester: ctx.tester, arch: m.arch || process.arch, install: INSTALL(),
+    system: `${await osVersion(m).catch(() => null) || OS()}${m.rosetta ? ' (under Rosetta)' : ''}${m.emulated ? ' (emulated)' : ''}${m.docker ? ' (in Docker)' : ''}`,
+    chip: chipOf(os.cpus()[0]?.model, process.arch),
+  }
+  const c = counts.causeOf(cause)
+  const report = problemReport(cause, { about, entries: c ? failures.recent(c) : [], scrubbing: { home: os.homedir(), app: ROOT, names: ctx.names || [] } })
+  const now = Date.now()
+  for (const [k, v] of previews) if (now - v.at > PREVIEW_MS) previews.delete(k)
+  const id = crypto.randomBytes(9).toString('base64url')
+  previews.set(id, { report, at: now })
+  return { available: true, to: hostOf(endpoint()), id, report }
+}
+export async function sendProblem(id) {
+  const p = previews.get(String(id || ''))
+  if (!p) throw Object.assign(new Error('That report isn\'t ready any more. Open Report this again.'), { status: 404 })
+  if (!endpoint() || refused()) throw Object.assign(new Error(refused() ? `Reports are off on this computer (${refused()})` : 'There\'s nowhere to send reports'), { status: 400 })
+  previews.delete(String(id))
+  return post(p.report)
 }
 
 // Sent by itself, when that's on: a crash just written down ({ kind: 'last' }) or a part of the

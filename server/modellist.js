@@ -6,6 +6,7 @@
 // down or saying no, a rate limit, its usage limit) when it's tried, each with why. A list goes
 // where it says: from a model on this computer to one elsewhere only when the next in it is.
 import { placeEn } from '../shared/places.js'
+import { plainError, rawIn } from '../shared/failures.js'
 
 export const isLocal = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
 
@@ -32,8 +33,11 @@ export function whyNot(id, models = [], provider = () => null) {
   return `${name} isn't set up here: no ${who ? `${who} ` : ''}key for it in Model Providers`
 }
 
-// Why one couldn't answer when it was tried, naming it: "gpt-5 · OpenAI couldn't answer: HTTP 429".
-export const failed = (id, e, models = []) => ({ id, why: `${labelOf(id, models)} couldn't answer: ${String(e?.message || e).slice(0, 240)}` })
+// Why one couldn't answer when it was tried, naming it: "gpt-5 · OpenAI couldn't answer: it's at a
+// usage limit for now", in words (shared/failures.js), never as the error said it.
+const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1)
+const inWords = (s) => (rawIn(s) ? lower(plainError(s)) : s)
+export const failed = (id, e, models = []) => ({ id, why: `${labelOf(id, models)} couldn't answer: ${inWords(String(e?.message || e)).slice(0, 240)}` })
 
 // A model's call that failed, in words that say what happened and what to do, the same for every
 // job that asks one (server/index.js replyFor): its provider not reached (the connection, or on this
@@ -49,7 +53,8 @@ export function explain(id, e, provider = (r) => r) {
   const why = (message, code) => Object.assign(new Error(message), { code, ...(e.status ? { status: e.status } : {}), cause: e })
   if (e.status === 401 || e.status === 403) {
     // Its own words, from its answer, or as chatmodels.js put them in brackets ("… (invalid x-api-key). Check it…").
-    const theirs = [e.body?.error?.message, e.body?.message, typeof e.body?.error === 'string' ? e.body.error : '', /\(([^()]{1,200})\)\. Check it/.exec(String(e.message || ''))?.[1]].find((w) => w && !/^HTTP \d+$/.test(w)) || ''
+    // (Only when they're words: "invalid x-api-key" is a header's name, and goes to the log.)
+    const theirs = [e.body?.error?.message, e.body?.message, typeof e.body?.error === 'string' ? e.body.error : '', /\(([^()]{1,200})\)\. Check it/.exec(String(e.message || ''))?.[1]].find((w) => w && !rawIn(w)) || ''
     return why(`${who} refused the key${theirs ? ` ("${String(theirs).slice(0, 160)}")` : ''}. Check it, or paste a new one, in ${placeEn('providers')}.`, 'key_refused')
   }
   if (TIMED.test(seen) && !/UND_ERR_CONNECT_TIMEOUT/.test(seen)) return why(`${who} took too long to answer, so Bridge AI stopped waiting. Try again, or pick a faster model in ${placeEn('models')}.`, 'timeout')

@@ -14,6 +14,7 @@ import { AGENTS, installed as installedAgents } from './agents.js'
 import { hiddenAgent, hiddenProvider } from './labs.js'
 import { machine } from './machine.js'
 import { kept as keptList } from './livemodels.js'
+import { rawIn } from '../shared/failures.js'
 
 // ---------- Catalog ----------
 // fields: env vars the provider uses. type 'secret' (masked), 'text' (plain setting) or 'flag'
@@ -394,10 +395,12 @@ async function testProvider(p) {
     if (typeof detail !== 'string') detail = ''
     // Never echo the key back, even if the provider quotes it.
     for (const val of Object.values(v)) if (val && val.length > 6) detail = detail.split(val).join('***')
-    const r = { ok: false, message: `HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}` }
+    // In words: what its answer meant, and its own words only when they're words (shared/failures.js).
+    const said = detail && !rawIn(detail) ? ` (${detail.slice(0, 200)})` : ''
+    const r = { ok: false, message: res.status === 401 || res.status === 403 ? `the key wasn't accepted${said}` : res.status === 429 ? `it's at a usage limit for now${said}` : res.status >= 500 ? 'it had a problem of its own; try again in a minute' : `it didn't take the key${said}` }
     return res.status === 401 || res.status === 403 ? note(r) : r // only a key it refused counts against it
   } catch (e) {
-    return { ok: false, message: e.name === 'AbortError' ? 'Timed out after 6s' : 'Could not reach the provider' }
+    return { ok: false, message: e.name === 'AbortError' ? 'it didn\'t answer in 6 seconds' : 'it couldn\'t be reached' }
   } finally { clearTimeout(t) }
 }
 

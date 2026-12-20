@@ -36,6 +36,8 @@ import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
+import { plainError, rawIn } from '../shared/failures.js'
 import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
 import { forget as forgetSound } from './meetsound.js'
@@ -515,7 +517,11 @@ function listen(id, { gapFrom = 0 } = {}) {
     taps.delete(id)
     const m = readJSON(path.join(DIR, id, 'meeting.json'))
     const said = err.match(/error: (.+)/)?.[1]
-    if (m && code && (m.status === 'recording' || m.status === 'paused')) saveMeta({ ...m, call: 'off', callError: said ? `The call's sound stopped: ${said}` : 'The call\'s sound stopped.' })
+    if (m && code && (m.status === 'recording' || m.status === 'paused')) {
+      // (What the tap said is the log's, once: failures.js. Its words here only when they're words.)
+      failures.failed('fail.meeting.callAudio', `The call's sound stopped (${code}): ${said || err.trim().split('\n').pop() || ''}`)
+      saveMeta({ ...m, call: 'off', callError: said && !rawIn(said) ? `The call's sound stopped: ${said}` : 'The call\'s sound stopped. Your side is still recording; to record the call again, check it\'s allowed in System Settings › Privacy & Security, then Resume.', callCause: 'fail.meeting.callAudio' })
+    }
   })
   return null
 }
@@ -607,9 +613,10 @@ async function run(job) {
       fs.mkdirSync(dir, { recursive: true })
       const file = path.join(dir, `${round(job.t0)}-${job.src}-${round(job.t1)}.wav`)
       if (!job.retry) fs.writeFileSync(file, wav(job.pcm))
-      patchMeta(job.id, { error: diskroom.noRoom(e) ? 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.' : e.message })
+      // Counted by why speech to text couldn't (failures.js), else as a part of a meeting that couldn't be.
+      const failure = failures.fail(e, diskroom.noRoom(e) ? 'fail.meeting.diskFull' : e?.failure ? speech.causeOf(e) : 'fail.meeting.transcribe').failure || null
+      patchMeta(job.id, { error: diskroom.noRoom(e) ? 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.' : plainError(e), errorCause: failure })
     } catch (e2) { console.log(`Meeting ${job.id}: a stretch at ${round(job.t0)} s couldn't be kept to try again (${e2.message}); it's in the recording.`) }
-    counts.add('fail.speech')
   }
 }
 // The names an engine that takes them rather than a prompt (Parakeet) listens for, one by one: who
@@ -1274,7 +1281,7 @@ async function diskFull(id, free = null) {
 // A recording about to start: refused when there's no room (saying how little), else what to say.
 function roomToRecord() {
   const r = diskroom.roomNow(DATA)
-  if (r.full) throw Object.assign(new Error(`There's no room left on this computer's disk to record: ${diskroom.size(r.free)} free. Make some room, then start again.`), { status: 507, code: 'disk-full' })
+  if (r.full) throw failures.fail(Object.assign(new Error(`There's no room left on this computer's disk to record: ${diskroom.size(r.free)} free. Make some room, then start again.`), { status: 507, code: 'disk-full' }), 'fail.meeting.diskFull')
   return { disk: diskOf(r), diskStop: null }
 }
 
@@ -2454,7 +2461,7 @@ export function cleanup(id, { model } = {}) {
     patchMeta(id, { cleaning: false, cleanedAt: out.at, cleanedModel: used, cleanError: null })
     resave(id, 2000)
     return { ok: true, fixed: Object.keys(out.fix).length, dropped: out.drop.length, of: said.length, model: used }
-  })().catch((e) => { try { patchMeta(id, { cleaning: false, cleanError: e.message }) } catch { /* gone */ } throw e }).finally(() => cleaning.delete(id))
+  })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { cleaning: false, cleanError: plainError(e), cleanCause: e.failure || null }) } catch { /* gone */ } throw e }).finally(() => cleaning.delete(id))
   cleaning.set(id, p)
   return p
 }
@@ -3544,7 +3551,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     // Its action items handed on by themselves, when that's on (meetitems.js): not waited for.
     try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: ${e.message}`) }
     return { summary: out, model: r.model, parts }
-  })().catch((e) => { try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: e.message, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
+  })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: plainError(e), summaryCause: e.failure || null, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
   summarizing.set(id, p)
   return p
 }
@@ -4450,8 +4457,9 @@ export async function save(id, opts = {}) {
     return r
   } catch (e) {
     const why = savingError(e)
-    try { patchMeta(id, { saveError: why, saveErrorAt: new Date().toISOString() }) } catch { /* gone */ }
+    try { patchMeta(id, { saveError: why, saveErrorAt: new Date().toISOString(), saveCause: 'fail.meeting.save' }) } catch { /* gone */ }
     counts.add('notes.saveFailed')
+    failures.failed(diskroom.noRoom(e) ? 'fail.meeting.diskFull' : 'fail.meeting.save', e)
     throw new Error(why)
   } finally { if (writing.get(id) === run) writing.delete(id) }
 }
@@ -5359,7 +5367,7 @@ const savingError = (e) => {
   if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return `The disk ${where} is on is full, so the notes couldn't be written.`
   if (e?.code === 'EROFS') return `${where} can only be read, not written. Pick another folder in ${placeEn('save-notes')}.`
   if (e?.code === 'ENOTDIR' || e?.code === 'EEXIST') return `Part of ${where} is a file, not a folder, so the notes can't go there. Pick another folder in ${placeEn('save-notes')}.`
-  return String(e?.message || e).slice(0, 300)
+  return plainError(String(e?.message || e)).slice(0, 300)
 }
 
 // ---------- A deck from a meeting ----------
