@@ -349,7 +349,7 @@ try {
       ok(!!(await until(() => opener.opened().at(-1) === `-a ${opener.apps.Calendar} ical://ekevent/EK-LATER?method=show&options=more`, 5000)) && !!(await until(async () => /^Opening it in Calendar\./.test(await p.locator('.cal-opened').innerText().catch(() => '')), 3000)), 'Open in Calendar opens that very event in Calendar, and says so', opener.opened().at(-1))
       opener.fail('LSOpenURLsWithRole() failed with error -10814 for the URL ical://x.')
       await inCal.click()
-      ok(!!(await until(async () => /Couldn't open it in Calendar: macOS said: LSOpenURLsWithRole\(\) failed with error -10814/.test(await p.locator('.cal-opened[role="alert"]').innerText().catch(() => '')), 3000)), "Calendar didn't open it: it says what macOS said", await p.locator('.cal-opened').innerText().catch(() => ''))
+      ok(!!(await until(async () => /Couldn't open it in Calendar: macOS didn't open Calendar\. Open Calendar and look for it there\./.test(await p.locator('.cal-opened[role="alert"]').innerText().catch(() => '')), 3000)), "Calendar didn't open it: it says so in words (what macOS said is the log's: BR-268)", await p.locator('.cal-opened').innerText().catch(() => ''))
       opener.fail(null)
       await openEvent(p, FOCUS)
       ok(!!(await until(async () => /Focus time/.test(await p.locator('.cal-detail h4').innerText().catch(() => '')), 8000)) && !(await inCal.count()), 'an event with no id here: no Open in Calendar')

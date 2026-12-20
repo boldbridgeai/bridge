@@ -90,7 +90,8 @@ export function plainAnswers(app, { areaOf = () => null } = {}) {
       const where = `${req.method} ${req.path.replace(/\/[^/]{24,}/g, '/…')}`
       let out = body
       const raw = rawIn(body.error)
-      if (raw) out = { ...out, error: plainError(body.error, { status: res.statusCode }) }
+      // (Said by what it says, not by the status: a 502 here is this server's, not a service's.)
+      if (raw) out = { ...out, error: plainError(body.error) }
       const area = !isCause(out.cause) && res.statusCode >= 500 ? areaOf(req.path) : null
       const c = area ? failed(`fail.${area}.other`, `${where}: ${body.error}`) : null
       if (c) out = { ...out, cause: c }

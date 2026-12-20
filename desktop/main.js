@@ -345,7 +345,8 @@ function windowsSendSecret() {
     blocked: (wc, url) => {
       const w = BrowserWindow.fromWebContents(wc)
       if (!w || w.isDestroyed()) return
-      if (w === win) { if (gate.wrong()) startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`); w.loadURL(splash(gate.wrong() ? NOT_OURS : STARTING)).catch(() => {}) }
+      if (w === win && gate.wrong()) startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`)
+      if (w === win) w.loadURL(splash(gate.wrong() ? NOT_OURS : STARTING)).catch(() => {})
       else if (atServer(url)) held.set(wc, url)
     },
   })
@@ -1452,7 +1453,7 @@ async function showServer() {
   let said = false
   while (Date.now() < until) {
     if (await proveServer()) return win.loadURL(URL_BASE)
-    if (gate.wrong()) { startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`); return win.loadURL(splash(NOT_OURS)) }
+    if (gate.wrong()) return win.loadURL(splash(NOT_OURS)).finally(() => startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`))
     if (!said) { said = true; win.loadURL(splash(STARTING)).catch(() => {}) }
     await new Promise((r) => setTimeout(r, 1000))
   }
@@ -2390,9 +2391,8 @@ function openFailed(e) {
   if (win && !win.isDestroyed()) { console.warn(`The window's page: ${e?.message || e}`); return }
   closeOpening()
   desktopLog(`Bridge AI's window didn't open: ${e?.message || e}`)
+  dialog.showErrorBox('Bridge AI couldn\'t open its window', 'Open Bridge AI again. If this keeps happening, install it again from boldbridge.ai.') // (why, in its own words, is in the log)
   startFailed('fail.start.window', String(e?.message || e))
-  // (What went wrong is in the log above, in its own words.)
-  dialog.showErrorBox('Bridge AI couldn\'t open its window', 'Open Bridge AI again. If this keeps happening, install it again from boldbridge.ai.')
 }
 function closeOpening() {
   clearTimeout(openingTimer)
