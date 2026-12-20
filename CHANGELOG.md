@@ -2,6 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.28.1
+
+Dictation keeps working however long Bridge AI has been open, Capture on a Teams call takes the meeting's own window, and Awake now sits at its own size.
+
+### Changes
+
+- **Dictation keeps working after a few days**: dictation, voice notes and meetings no longer stop with "The speech engine stopped (1): Node.js v…" once Bridge AI has been open more than three days (macOS's clean-up of temporary files took a file the speech engine starts with). When the speech model picked can't run, another one on this computer takes over and says so, and a model whose files are incomplete or damaged downloads again by itself. Dictation and voice notes stay on this computer: the speech service picked for meetings is used for them only when you click Use … for this. A speech engine that can't start says why, once, instead of starting again and again.
+- **Capture on a Teams call**: Capture on the call's card takes Teams' meeting window, the one in front, without macOS's picker, and only while the call is on. Each picture shows on the card for a few seconds with Undo, and every Capture says what happened.
+- **Awake now** (Settings › Devices & Access › Phone) sits beside its line instead of stretching across the row.
+
 ## 3.28.0
 
 Computer Use works your computer's screen for a task you say or type: hold ⌥⇧Space in any app and say it. What Bridge AI can use on this computer is set up in one place, with a line on why for each, and Screen Recording, Accessibility and Input Monitoring are turned on once, for Bridge AI, and stay on. Antigravity CLI's Chat reads like Claude Code's and it asks less, an agent's model menu has its reasoning levels and follows /model, and Markets, Rates and News open at once. Meetings leave Bridge AI with everything in them: pick several meetings or a folder and Export… makes one zip with their documents, screenshots and screen videos, or one document. Each meeting gets a Smart Summary, written once by AI Assist with its pictures in place, kept and editable, and several meetings get a combined summary across them. Every meeting Word file is ready to send as it is. A running tool can be minimized while you keep working. Bots are in the sidebar for everyone and a bot is set up in one conversation. On a Mac, Bridge AI's tools are in Finder's right-click menu, a key brings up Tools from any app, Bridge AI can live in the menu bar only, and PDFs can open in Bridge AI. Codex's Chat shows every message, every agent works the same way in Chat, switching an agent's model keeps your place, and @ puts the current folder's files first. Every language has the new words.
