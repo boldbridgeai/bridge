@@ -53,6 +53,7 @@
       "look.js",
       "remote.js",
       "screenshot.js",
+      "callshot.js",
       "strain.js",
       "meetpower.js",
       "footprint.js",
