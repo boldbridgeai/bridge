@@ -126,6 +126,11 @@ try {
   // A minute as the server has it: the sound, its lines heard, and a real minute's requests.
   const polls = [[`/meetings/${id}`, 40 + 15], ['/calls', 24 + 30 + 30], ['/meetings', 8]]
   const tap = async () => { const t0 = performance.now(); for (let i = 0; i < 100; i++) await post(id, 'them', Buffer.alloc(320)); return (performance.now() - t0) / 100 }
+  // What the server holds, after a full collection: as the meeting starts and as it ends. (Only
+  // then: a collection forced while it records leaves V8's heap smaller for the rest of it, so it
+  // collects more often, and the CPU each minute measured here goes up by a third or more.)
+  const holds = async (m) => { const h = await kit.api('/perf?gc=1'); report.server.held[m] = { heapMB: h.heapMB, externalMB: h.externalMB, MB: round(h.heapMB + h.externalMB), memMB: h.memMB, collected: h.collected } }
+  await holds(0)
   const t00 = Date.now()
   for (let m = 1; m <= MINUTES; m++) {
     const mark = MARKS.includes(m)
@@ -149,9 +154,6 @@ try {
     const pf = await perf(false)
     const cpuMs = Math.round(pf.cpu * pf.seconds * 10)
     report.server.perMinute.push({ m, cpuMs, memMB: pf.memMB, heapMB: pf.heapMB, externalMB: pf.externalMB, lines: fileLines(id) })
-    // What the server holds, after a full collection: at minute 5, once it has warmed up, and at
-    // each checkpoint after.
-    if (m === 5 || (mark && m > 5)) { const h = await kit.api('/perf?gc=1'); report.server.held[m] = { heapMB: h.heapMB, externalMB: h.externalMB, MB: round(h.heapMB + h.externalMB), memMB: h.memMB, collected: h.collected } }
     if (mark) {
       const t0 = performance.now()
       const r = await fetch(`${kit.url}/api/meetings/${id}`)
@@ -159,9 +161,10 @@ try {
       const getMs = performance.now() - t0
       const meetingRoute = pf.requests.find((x) => x.route === 'GET /api/meetings/:id')
       report.server.marks[m] = { cpuMs, memMB: pf.memMB, tapMs: round(tapMs, 100), getMs: round(getMs), getAvgMs: meetingRoute?.avg ?? null, getKB: Math.round(body.length / 1024), lines: JSON.parse(body).transcript.length, top: pf.requests.slice(0, 4).map((x) => `${x.route} ${x.n}× ${x.avg} ms`) }
-      say(`minute ${m}: server ${cpuMs} ms of CPU for the minute, ${pf.memMB} MB${report.server.held[m] ? ` (holding ${report.server.held[m].MB})` : ''}; the meeting's page ${report.server.marks[m].getAvgMs} ms and ${report.server.marks[m].getKB} KB (${report.server.marks[m].lines} lines); the call's sound ${report.server.marks[m].tapMs} ms a piece; ${Math.round((Date.now() - t00) / 1000)} s in`)
+      say(`minute ${m}: server ${cpuMs} ms of CPU for the minute, ${pf.memMB} MB; the meeting's page ${report.server.marks[m].getAvgMs} ms and ${report.server.marks[m].getKB} KB (${report.server.marks[m].lines} lines); the call's sound ${report.server.marks[m].tapMs} ms a piece; ${Math.round((Date.now() - t00) / 1000)} s in`)
     }
   }
+  await holds(MINUTES)
   await kit.api(`/meetings/${id}/stop`, {})
   const per = report.server.perMinute
   const early = avg(per.slice(0, 5).map((x) => x.cpuMs))
@@ -182,18 +185,19 @@ try {
   ok(tapped.late <= tapped.early * 3 + 1, `the call's sound, a hundred pieces a second as a Mac's tap gives it: ${first.tapMs} ms a piece at minute 1, ${last.tapMs} ms at minute ${MINUTES}`, Object.fromEntries(Object.entries(mk).map(([k, v]) => [k, v.tapMs])))
   // The server's memory: what it holds, after a full collection (its heap, and what's outside it:
   // Buffers, the sound). That grows only by the meeting's own lines and pictures and the code V8
-  // optimizes as it warms up: about 3 MB from minute 5 to minute 90, on a Mac and on Linux, and 1
+  // optimizes as it warms up: about 3 MB from its start to minute 90, on a Mac and on Linux, and 1
   // more by minute 180. Kept, each minute's sound (3.8 MB, mic and call) would be 330 MB more by
   // minute 90, and 4 KB for each look at the meeting 20 MB.
   // Not what the system gives it (memMB, each minute in the JSON), which this once checked: fast-
   // forwarded, a minute of sound in a third of a second, garbage comes far faster than in a real
   // meeting, and V8's heap and the system's allocator keep the room they grew to for it. That's
-  // more or less from one run to the next with the same code (at minute 90, 230 to 360 MB on one
-  // Mac, 380 to 395 on Linux), and flat once grown: the same at minute 180.
+  // more or less from one run to the next with the same code (with no collection forced, 230 to
+  // 360 MB at minute 90 on one Mac, 380 to 395 on Linux), and flat once grown: the same at 180.
   const held = report.server.held
-  const h0 = held[5], h1 = held[MINUTES]
+  const h0 = held[0], h1 = held[MINUTES]
   ok(Object.values(held).every((x) => x.collected), 'the server collects its garbage when asked, so what it holds is what it keeps', held)
-  ok(h1.MB <= h0.MB + 10, `what the server holds: ${h0.MB} MB at minute 5, ${h1.MB} MB at minute ${MINUTES} (${h1.heapMB} MB its heap, ${h1.externalMB} MB outside it)`, held)
+  say(`the server holds ${h0.MB} MB as the meeting starts, ${h1.MB} MB at minute ${MINUTES} (${h1.heapMB} MB its heap, ${h1.externalMB} MB outside it)`)
+  ok(h1.MB <= h0.MB + 10, `what the server holds: ${h0.MB} MB as the meeting starts, ${h1.MB} MB at minute ${MINUTES} (${h1.heapMB} MB its heap, ${h1.externalMB} MB outside it)`, held)
 
   // ---------- Who spoke, as it records ----------
   // Grouped again after each line: the cost of one look with 200 lines and with 2,000.
