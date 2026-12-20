@@ -27,9 +27,21 @@ export const LANGS = [['auto', tx('Detect it')], ['en', tx('English')], ['es', t
 // The languages notes can be written in (meetings.js SUMMARY_LANGS).
 export const NOTE_LANGS = [['auto', tx('Its own language')], ['en', tx('English')], ['es', tx('Spanish')], ['fr', tx('French')], ['de', tx('German')], ['it', tx('Italian')], ['pt', tx('Portuguese')], ['nl', tx('Dutch')], ['hi', tx('Hindi')], ['zh', tx('Chinese')], ['ja', tx('Japanese')], ['ko', tx('Korean')], ['ar', tx('Arabic')]]
 
+// The models there are to write with (null until that's known). With none, asked again now and then
+// and as you come back to the window, so a key added in Settings or an agent signed in brings back
+// what needs one (a meeting's questions and AI Assist).
 export function useChatModels() {
   const [list, setList] = useState(null)
-  useEffect(() => { api('/chat/models').then((r) => setList(r.models || [])).catch(() => setList([])) }, [])
+  const none = list?.length === 0
+  useEffect(() => {
+    let gone = false
+    const look = () => api('/chat/models').then((r) => { if (!gone) setList(r.models || []) }, () => {})
+    if (list === null) look()
+    if (!none) return () => { gone = true }
+    const id = setInterval(look, 15_000)
+    window.addEventListener('focus', look)
+    return () => { gone = true; clearInterval(id); window.removeEventListener('focus', look) }
+  }, [none]) // eslint-disable-line react-hooks/exhaustive-deps
   return list
 }
 

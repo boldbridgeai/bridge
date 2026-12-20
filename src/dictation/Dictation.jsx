@@ -107,8 +107,8 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   const frame = (k === 'composer' && box(last.current.id)?.frame) || (k === 'frame' && !last.current.ask)
   // (Computer Use's own task box shows the words in place, and starts or steers with them: no pill.)
   const inBox = k === 'field' && !!last.current?.el?.closest?.('.sp-panel')
-  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || frame)
-    ? (k === 'terminal' ? t('Typed into the terminal') : t('Added where you were typing')) : null
+  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame)
+    ? (k === 'terminal' ? t('Typed into the terminal') : k === 'list' ? t('Kept in Dictations') : t('Added where you were typing')) : null
 
   const label = keyLabel(key, keysPlatform())
   if (s.offer && s.phase === 'idle') return <Dock card><Offer s={s.offer} label={label} /></Dock>
@@ -116,7 +116,7 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   const into = s.target?.kind === 'composer' || s.target?.kind === 'frame' ? box(s.target.id) : null
   if ((into && !into.frame) || (s.phase === 'idle' && !s.note && !s.setup && !done)) return null
   const listening = s.phase === 'opening' || s.phase === 'listening'
-  const to = <span className="dp-to">{s.target?.kind === 'ask' || s.target?.ask ? t('To {name}', { name: t('Chief of Staff') }) : into?.name ? t('To {name}', { name: into.name }) : s.target?.kind === 'terminal' ? t('Into the terminal') : t('Where you\'re typing')}</span>
+  const to = <span className="dp-to">{s.target?.kind === 'ask' || s.target?.ask ? t('To {name}', { name: t('Chief of Staff') }) : into?.name ? t('To {name}', { name: into.name }) : s.target?.kind === 'terminal' ? t('Into the terminal') : s.target?.kind === 'list' ? t('Into Dictations') : t('Where you\'re typing')}</span>
   if (listening) return <Dock><Listening s={s} to={to} hint={listeningHint(s.mode, label)} onCancel={cancel} onStop={finish} /></Dock>
   if (s.phase === 'working') return <Dock><Working s={s} text={s.early ? t('Still writing out the last one…') : undefined} /></Dock>
   if (done && !s.note && !s.setup) return <Dock><Done text={done} /></Dock>
