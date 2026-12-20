@@ -482,6 +482,8 @@ async function startServer() {
     tryLater('wasn\'t started: its own files didn\'t check out')
     return false
   }
+  // (Once a crash left settling from the last run is kept or let go: whenReady.)
+  await leftOverDone
   // (Built app: only what the server and what it starts need of the environment: serverflags.js.)
   const env = BUNDLED ? serverFlags.serverEnv({ ...process.env, PATH: USER_PATH }, { smoke: SMOKE_BUILD }) : { ...process.env, PATH: PATH_READY ? await PATH_READY : process.env.PATH }
   // Built app: run the bundled server on Electron's Node. It keeps running when the window
@@ -2446,6 +2448,7 @@ function drewNow(ms = 4000) {
 // for a window's renderer (wc), its own page loaded again. Its graphics features as they are by
 // then: after three in a few minutes Chromium carries on without the GPU (software), and they say so.
 let settlingN = 0
+let leftOverDone = Promise.resolve()
 async function noteSettled(c, d, wc = null) {
   if (appEnding()) return
   const at = Date.now()
@@ -2665,10 +2668,10 @@ app.whenReady().then(async () => {
   // The app's own copy checked before any window opens (checkRoot): its keys and a server only after.
   // (Checked later, once the window is loading, a service worker in it never started.) Only the
   // window saying it's starting may show meanwhile, if this takes a while: showOpening.
+  // A crash still settling from the last run, kept or let go (crashes.js leftOver): kept when that run
+  // ended without a word. Before the app starts a server, which waits for it (startServer).
+  leftOverDone = crashes.leftOver(typeof startedAs.started !== 'object', { base: URL_BASE, data: DATA, fetch }).catch(() => null)
   await checkRoot()
-  // A crash still settling from the last run, kept or let go (crashes.js leftOver) before the app
-  // starts a server: kept when that run ended without a word.
-  await crashes.leftOver(typeof startedAs.started !== 'object', { base: URL_BASE, data: DATA, fetch }).catch(() => null)
   windowsSendSecret()
   createWindow().catch(openFailed)
   mainMade = true
