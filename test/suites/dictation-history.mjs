@@ -22,7 +22,8 @@
 //   offered to meeting memory: Remember, Not now, Undo; light and dark), Copy, Paste again (the desktop app simulated; with no
 //   Accessibility yet, the way to allow it there, then pasted), Send to an agent, Delete and Undo; on a phone in the Meetings tab, with no Paste again
 //   and no Dictations tab. Its old places open the tab: a tab kept from before, ⌘K, a link,
-//   Back, and on a phone the old More's view kept from before. Settings › Meetings & Voice:
+//   Back, and on a phone the old More's view kept from before. The key held on the Dictations page with
+//   nothing focused: kept there, open at the top (not on its Memory tab). Settings › Meetings & Voice:
 //   history off (nothing kept, and the view says so), 30 days, the recordings, Delete all.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -502,6 +503,47 @@ try {
     const n = await p.evaluate(() => window.__repaste.length)
     await p.evaluate(() => { window.__allowed = true })
     ok(!!(await until(async () => (await card.count()) === 0 && await p.evaluate((k) => window.__repaste.length > k, n) && /Pasted into Slack/.test(await p.locator('.dc-toast').innerText().catch(() => '')), 8000, 200)), 'turned on: noticed with no click, and pasted into Slack', await p.evaluate(() => window.__repaste))
+    await ctx.close()
+  }
+  {
+    // The key held on the Dictations page itself with nothing else to put the words in (no box with
+    // the focus, no message box in view): kept there, the new one open at the top, to copy, edit or
+    // send. (3.28.1 said "Click where the words should go, or open an agent, then try again", while
+    // its empty state said to hold the key in Bridge AI.) On its Memory tab nothing takes them: said so.
+    const { ctx, p, errors } = await view()
+    const mac = await p.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform))
+    const MODS = mac ? ['Alt'] : ['Control', 'Alt']
+    const hold = async (more) => {
+      for (const m of MODS) await p.keyboard.down(m)
+      await p.keyboard.down('Space')
+      const got = await more()
+      await p.keyboard.up('Space')
+      for (const m of [...MODS].reverse()) await p.keyboard.up(m)
+      return got
+    }
+    await toDictations(p)
+    const v = p.locator('.dc-view')
+    await v.locator('.dc-row').first().waitFor({ timeout: 10000 })
+    await p.evaluate(() => document.activeElement?.blur?.())
+    const n0 = (await list()).total
+    said.push('call the bank tomorrow')
+    const pill = p.locator('.dict-dock .dp')
+    const into = await hold(async () => { const x = await until(async () => { const y = await pill.innerText().catch(() => ''); return /Into Dictations/.test(y) && y }, 5000, 100); await listens(p); await sleep(1300); return x })
+    ok(!!into, 'held on the Dictations page with nothing focused: it listens, into Dictations', into || (await p.locator('body').innerText()).slice(-300))
+    ok(!!(await until(async () => /Kept in Dictations/.test(await pill.innerText().catch(() => '')), 6000, 50)), 'then says the words are kept there', await pill.innerText().catch(() => ''))
+    const row = v.locator('.dc-row.open', { hasText: 'Call the bank tomorrow.' })
+    ok(!!(await until(async () => await row.isVisible().catch(() => false) && /Said in Bridge AI/.test(await row.locator('.dc-where').innerText().catch(() => '')) && await row.locator('button', { hasText: 'Copy' }).count() === 1 && await row.locator('button', { hasText: 'Send to an agent' }).count() === 1, 8000, 100)), 'kept there: the new one open at the top, said in Bridge AI, to copy, edit or send', await v.locator('.dc-row').first().innerText().catch(() => ''))
+    const kept = (await list()).items[0]
+    ok(kept?.text === 'Call the bank tomorrow.' && !kept.how && kept.place === 'field' && (await list()).total === n0 + 1, 'kept once, as said in Bridge AI', kept)
+    ok(!/Click where the words should go/.test(await p.locator('body').innerText()), 'and nothing says to click somewhere first')
+    await shots(p, 'dictations-said-here')
+    // Its Memory tab: no list to keep them in.
+    await v.locator('.pane-head .seg button[data-view="memory"]').click()
+    await p.evaluate(() => document.activeElement?.blur?.())
+    const note = await hold(async () => until(async () => { const y = await p.locator('.dict-dock').innerText().catch(() => ''); return /Click where the words should go/.test(y) && y }, 5000, 100))
+    ok(!!note && (await list()).total === n0 + 1, 'on its Memory tab: nothing takes them, and it says where to click first', note)
+    await v.locator('.pane-head .seg button[data-view="list"]').click()
+    ok(real(errors).length === 0, 'said on the Dictations page: no page errors', errors)
     await ctx.close()
   }
   {
