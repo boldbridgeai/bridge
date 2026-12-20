@@ -15,7 +15,7 @@
 //   --ask: ask macOS for System Audio Recording directly (a silent tap, stopped as soon as macOS
 //   answers), then print the answer on stdout and exit.
 //
-// Build: swiftc -O -target arm64-apple-macos14.2 native/calltap.swift -o calltap (and x86_64, then lipo).
+// Build: swiftc -O -target arm64-apple-macos14.0 native/calltap.swift -o calltap (and x86_64, then lipo).
 import AVFoundation
 import AudioToolbox
 import CoreAudio
@@ -157,47 +157,54 @@ struct Failure: Error, CustomStringConvertible {
   init(_ s: String) { description = s }
 }
 
-guard #available(macOS 14.2, *) else { fail("recording a call's sound needs macOS 14.2 or later", 3) }
-if askOnly {
-  let before = access()
-  if before == "allowed" { print("allowed"); exit(0) }
-  // Start a brief silent process tap so macOS prompts for System Audio Recording (when not yet
-  // decided) and lists Bridge AI under System Audio Recording Only.
-  let probe = CallTap(rate: rate, silent: true)
-  _ = try? probe.start(excluding: excluded)
-  let wait = before == "unknown" ? 60.0 : 0.4
-  let end = Date().addingTimeInterval(wait)
-  var now = access()
-  while now == before && Date() < end {
-    usleep(200_000)
-    now = access()
+// The tap itself, on macOS 14.2 and later. Built to run on macOS 14.0 (the oldest Bridge AI runs on),
+// so on 14.0 and 14.1 it starts and says why it can't (exit 3), and --check still answers, rather
+// than macOS refusing to load it at all, which said nothing.
+@available(macOS 14.2, *)
+func record() -> Never {
+  if askOnly {
+    let before = access()
+    if before == "allowed" { print("allowed"); exit(0) }
+    // Start a brief silent process tap so macOS prompts for System Audio Recording (when not yet
+    // decided) and lists Bridge AI under System Audio Recording Only.
+    let probe = CallTap(rate: rate, silent: true)
+    _ = try? probe.start(excluding: excluded)
+    let wait = before == "unknown" ? 60.0 : 0.4
+    let end = Date().addingTimeInterval(wait)
+    var now = access()
+    while now == before && Date() < end {
+      usleep(200_000)
+      now = access()
+    }
+    probe.stop()
+    print(now)
+    exit(0)
   }
-  probe.stop()
-  print(now)
-  exit(0)
-}
-say("access \(access())")
-let recorder = CallTap(rate: rate)
-do {
-  let from = try recorder.start(excluding: excluded)
-  say("ready \(Int(from))")
-} catch {
-  recorder.stop()
-  fail("\(error)")
-}
+  say("access \(access())")
+  let recorder = CallTap(rate: rate)
+  do {
+    let from = try recorder.start(excluding: excluded)
+    say("ready \(Int(from))")
+  } catch {
+    recorder.stop()
+    fail("\(error)")
+  }
 
-var signals: [DispatchSourceSignal] = []
-for sig in [SIGTERM, SIGINT, SIGHUP] {
-  signal(sig, SIG_IGN)
-  let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-  s.setEventHandler { recorder.stop(); exit(0) }
-  s.resume()
-  signals.append(s)
+  var signals: [DispatchSourceSignal] = []
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    s.setEventHandler { recorder.stop(); exit(0) }
+    s.resume()
+    signals.append(s)
+  }
+  // Whoever started it is gone (it was handed to launchd): stop too.
+  let parent = getppid()
+  let watch = DispatchSource.makeTimerSource(queue: .main)
+  watch.schedule(deadline: .now() + 2, repeating: 2)
+  watch.setEventHandler { if getppid() != parent { recorder.stop(); exit(0) } }
+  watch.resume()
+  // (Kept for as long as it runs: once they're the function's own, nothing else holds them.)
+  withExtendedLifetime((recorder, signals, watch)) { dispatchMain() }
 }
-// Whoever started it is gone (it was handed to launchd): stop too.
-let parent = getppid()
-let watch = DispatchSource.makeTimerSource(queue: .main)
-watch.schedule(deadline: .now() + 2, repeating: 2)
-watch.setEventHandler { if getppid() != parent { recorder.stop(); exit(0) } }
-watch.resume()
-dispatchMain()
+if #available(macOS 14.2, *) { record() } else { fail("recording a call's sound needs macOS 14.2 or later", 3) }

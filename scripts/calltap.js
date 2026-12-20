@@ -49,7 +49,7 @@ if (process.platform !== 'darwin') { console.log('calltap: macOS only, skipped')
 fs.mkdirSync(out, { recursive: true })
 let failed = false
 // [name, oldest macOS it runs on, extra swiftc flags, optional (its build failing isn't a failure)]
-const TOOLS = [['calltap', '14.2'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgereminders', '14.0'], ['bridgekeys', '14.0', release ? [] : ['-D', 'BRIDGEKEYS_TEST', '-D', 'BRIDGEKEYS_ANY_PARENT']], ['bridgetools', '14.0'], ['bridgeclip', '14.0'], ['bridgecapture', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]], ['bridgescreen', '14.0', release ? [] : ['-D', 'BRIDGESCREEN_ANY_PARENT']]]
+const TOOLS = [['calltap', '14.0'], ['callwatch', '14.0'], ['bridgeocr', '14.0'], ['bridgespeech', '14.0', ['-parse-as-library'], true], ['bridgecal', '14.0'], ['bridgereminders', '14.0'], ['bridgekeys', '14.0', release ? [] : ['-D', 'BRIDGEKEYS_TEST', '-D', 'BRIDGEKEYS_ANY_PARENT']], ['bridgetools', '14.0'], ['bridgeclip', '14.0'], ['bridgecapture', '14.0'], ['bridgesign', '14.0', ['-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', path.join(ROOT, 'native', 'bridgesign.plist'), ...(release ? [] : ['-D', 'BRIDGESIGN_ANY_PARENT'])]], ['bridgescreen', '14.0', release ? [] : ['-D', 'BRIDGESCREEN_ANY_PARENT']]]
 // Bridge AI Screen's app, around the bridgescreen just built (its Info.plist, native/bridgescreen.plist).
 const SCREEN_APP = 'Bridge AI Screen.app'
 function screenApp(bin) {

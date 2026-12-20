@@ -242,6 +242,10 @@ try {
   }
   await kit.api('/voice/setup', {})
   ok(!!(await until(async () => (await kit.api('/voice')).ready, 15000)), 'Parakeet downloads into a data folder whose path has spaces and letters beyond English')
+  // Each wait for its file to take more (drain) left a listener behind, so a download of more than
+  // ten writes had Node say "MaxListenersExceededWarning: … 11 error listeners added to
+  // [WriteStream]" in the server's log (3.28.1, Fresh install's first hour).
+  ok(!/listeners added to \[WriteStream\]/.test(serverLog(kit)), 'and its download leaves no listener behind as it writes: nothing about them in the server\'s log', serverLog(kit).split('\n').filter((l) => /MaxListeners/.test(l)))
   if (!IS_WIN) ok(fs.readFileSync(victim, 'utf8') === 'mine' && fs.lstatSync(enc).isFile() && served.sha(fs.readFileSync(enc)) === served.sha(served.files['encoder.int8.onnx']), 'a link planted where its part file goes: not written through (the file it leads to untouched), and the model whole', fs.readFileSync(victim, 'utf8').slice(0, 20))
   let r = await post(kit)
   ok(r.status === 200 && r.text === 'Open the work tree in Claud Code.' && fs.existsSync(enc), 'and a dictation is turned into text there', r)
