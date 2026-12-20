@@ -252,7 +252,8 @@ export async function tidy({ text, app = null, style = null, model, reply, ms = 
     out = String(r?.text || '').trim()
   } catch (e) {
     if (e.code === 'slow') throw e
-    throw Object.assign(new Error(e.message || 'The model couldn\'t be reached'), { status: 502, code: 'failed' })
+    // (What failed, as the model's answer said it: failures.js.)
+    throw Object.assign(new Error(e.message || 'The model couldn\'t be reached'), { status: 502, code: 'failed', ...(e.failure ? { failure: e.failure } : {}) })
   } finally { clearTimeout(timer) }
   // What models put around an answer anyway: a code fence, the fence it was given, a label, quotes.
   const fenced = /^```[\w-]*\n([\s\S]*?)\n```$/.exec(out)
