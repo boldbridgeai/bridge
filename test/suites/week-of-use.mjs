@@ -17,6 +17,9 @@
 //     the disk nearly full, then full (stand-ins/disk.mjs), then room again; Parakeet's files cut
 //     short, then damaged at their full size; a long weekend asleep, the cleaner taking what wasn't
 //     opened for 3 days; Bridge AI opened again after an update; the clock set back a little.
+//   Then the data folder moved to a cloud drive, its path too long for the terminal host's socket
+//     (so that's in the temporary folder): four days away asleep, a cleaner that takes sockets too,
+//     and Bridge AI opened again, its agent's messages taken by the same host.
 //   After each: a dictation (stand-in sound into the speech engine), a meeting's notes, a message to
 //     an agent (stand-in Claude Code), the Computer Use Key's task starting, and a check for an update.
 //     Each works, or says why in plain words (never Node's or a program's own lines), and the server
@@ -58,7 +61,7 @@ fs.mkdirSync(DIR, { recursive: true })
 // the temporary folder, as a Unix socket's path has room for about 100 bytes).
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-week-'))
 const HOME = path.join(BASE, 'home')
-const DATA = path.join(HOME, '.bridge-ai')
+let DATA = path.join(HOME, '.bridge-ai')
 const TMP = path.join(BASE, 'T') // the computer's temporary folder, this app's own here
 const BIN = path.join(DIR, 'bin')
 const WORK = path.join(HOME, 'code', 'notes')
@@ -100,13 +103,15 @@ const pass = (ms) => {
 // The next 03:35 after t.
 const next335 = (t) => { const d = new Date(t); d.setHours(3, 35, 0, 0); if (d.getTime() <= t) d.setDate(d.getDate() + 1); return d.getTime() }
 // macOS's cleaner of temporary files (com.apple.bsd.dirhelper: each night at 3:35, or as the computer
-// wakes when it slept through that, CLEAN_FILES_OLDER_THAN_DAYS=3): each file in the temporary folder
-// not opened for 3 days (its access time) goes, links as themselves; folders stay, emptied (as on the
-// owner's Mac, 20 bridge-root-* folders each emptied at 03:35). What it took, by its path there.
-const cleaner = () => {
+// wakes when it slept through that, CLEAN_FILES_OLDER_THAN_DAYS=3): each plain file in the temporary
+// folder not opened for 3 days (its access time) goes; folders stay, emptied (as on the owner's Mac,
+// 20 bridge-root-* folders each emptied at 03:35). Sockets and links stay too (dirhelper as Apple last
+// published it; on that Mac, sockets weeks old are still there). any: one that takes those as well
+// (tmpwatch's way, a cleaning app's). What it took, by its path there.
+const cleaner = ({ any = false } = {}) => {
   const cut = Date.now() - 3 * DAY
   const took = []
-  each(TMP, (p, st) => { if (!st.isDirectory() && st.atimeMs < cut) { fs.rmSync(p, { force: true }); took.push(path.relative(TMP, p)) } })
+  each(TMP, (p, st) => { if ((any ? !st.isDirectory() : st.isFile()) && st.atimeMs < cut) { fs.rmSync(p, { force: true }); took.push(path.relative(TMP, p)) } })
   return took
 }
 
@@ -139,7 +144,16 @@ const treeOf = (pid) => { const all = []; const walk = (p) => { all.push(p); for
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 // The terminal host's pid (runtime/hostlink.js host.json).
 const hostPid = () => { try { return Number(JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).pid) || null } catch { return null } }
-const ours = () => { const host = hostPid(); return app ? [...new Set([...treeOf(app.pid), ...(host && alive(host) ? treeOf(host) : [])])] : [] }
+// When a process started, as the system has it (as server/runtime/hostid.js reads it): a host seen here
+// is ended only while it's still that process, never a program given its pid since.
+const startOf = (pid) => { try { if (process.platform === 'linux') { const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return st.slice(st.lastIndexOf(')') + 2).split(' ')[19] } return spawnSync('/bin/ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8', env: { TZ: 'UTC0', LC_ALL: 'C' } }).stdout.trim() || null } catch { return null } }
+const hosts = new Map() // each terminal host seen besides host.json's now (the data folder moved, or a second one started): its start
+const seen = (pid) => { if (pid) hosts.set(pid, startOf(pid)) }
+const hostsNow = () => {
+  const i = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')) } catch { return null } })()
+  return [...hosts, ...(i ? [[i.pid, i.started]] : [])].filter(([h, start]) => h > 1 && start && startOf(h) === start).map(([h]) => h)
+}
+const ours = () => app ? [...new Set([...treeOf(app.pid), ...hostsNow().flatMap((h) => treeOf(h))])] : []
 let ending = null
 let over = false
 const end = () => (ending ||= (async () => {
@@ -286,6 +300,8 @@ async function startApp() {
   const env = {
     ...flags.serverEnv({
       PATH, BRIDGE_PATH: PATH, HOME, USER: 'sam', LOGNAME: 'sam', SHELL: '/bin/sh', LANG: 'en_US.UTF-8', TMPDIR: TMP, ELECTRON_RUN_AS_NODE: '1',
+      // (On Linux the terminal host's socket goes in the runtime folder Linux gives you first: this one too.)
+      ...(process.platform === 'linux' ? { XDG_RUNTIME_DIR: TMP } : {}),
       BRIDGE_HOME: DATA, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0',
       // (What the tests' servers are given, as a build for the smoke test passes its BRIDGE_ settings on.)
       BRIDGE_FIX_DRYRUN: '1', BRIDGE_TEST_RETIRED_ON: process.env.BRIDGE_TEST_RETIRED_ON, BRIDGE_COMPUTER_NAME: 'Studio',
@@ -449,14 +465,14 @@ async function use(when, { mayFail = [] } = {}) {
 
 // ---------- The computer's week ----------
 // Asleep for ms: the server and everything under it stopped where they stand (SIGSTOP), the clock and
-// the disk on by ms, macOS's cleaner run as the computer wakes if a 3:35 went by meanwhile, then all
-// of it on again (SIGCONT).
-async function asleep(ms) {
+// the disk on by ms, macOS's cleaner run as the computer wakes if a 3:35 went by meanwhile (or one that
+// takes sockets too), then all of it on again (SIGCONT).
+async function asleep(ms, { any = false } = {}) {
   const pids = treeOf(app.pid)
   for (const p of pids) { try { process.kill(p, 'SIGSTOP') } catch { /* gone */ } }
   const from = now()
   pass(ms)
-  const took = next335(from) <= now() ? cleaner() : []
+  const took = next335(from) <= now() ? cleaner({ any }) : []
   for (const p of pids.reverse()) { try { process.kill(p, 'SIGCONT') } catch { /* gone */ } }
   await sleep(500)
   return took
@@ -594,6 +610,37 @@ try {
   // The clock set back a little (the network's time put it right).
   pass(-2 * MINUTE)
   await use('the clock set back 2 minutes')
+
+  // The data folder moved to a cloud drive: Bridge AI quit, the computer restarted (its agent's
+  // terminal ended), the folder moved, and Bridge AI opened on it there. Its path is too long for the
+  // terminal host's socket (about 100 bytes), so that's in the temporary folder (hostlink.js).
+  pass(HOUR)
+  const was = app.child
+  try { process.kill(app.pid, 'SIGTERM') } catch { /* gone */ }
+  await until(() => was.exitCode != null || was.signalCode != null, 15000, 100)
+  for (const h0 of hostsNow()) { try { process.kill(h0, 'SIGTERM') } catch { /* gone */ } await until(() => !alive(h0), 10000, 100) }
+  const LONG = path.join(HOME, 'Library', 'CloudStorage', 'GoogleDrive-sam@example.com', 'My Drive', 'Work', 'Bridge AI data')
+  fs.mkdirSync(path.dirname(LONG), { recursive: true })
+  fs.renameSync(DATA, LONG)
+  DATA = LONG
+  agent = null
+  ok((await startApp()).up, `${at()}: opened on its data folder in a cloud drive`, app.log().slice(-800))
+  r = await message(`${at()}, its data folder in a cloud drive: what's left on the notes?`)
+  const h1 = hostPid()
+  seen(h1)
+  const sock = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'host', 'host.json'), 'utf8')).sock } catch { return '' } })()
+  ok(r.works && Buffer.byteLength(path.join(DATA, 'host', 'sock')) > 100 && path.dirname(path.dirname(sock)) === TMP, `${at()}: an agent started there takes a message, its terminal host's socket in the temporary folder`, { said: r.said, got: r.got, sock })
+  // Four days away, asleep; as it wakes, a cleaner that takes sockets too (macOS's own leaves them).
+  pass(9 * HOUR)
+  took = await asleep(3 * DAY + 15 * HOUR, { any: true })
+  ok(took.includes(path.relative(TMP, sock)) && alive(h1), `${at()}: the cleaner as it woke took the terminal host's socket, the host still running the agent`, { took, sock, host: alive(h1) })
+  // An update installed: Bridge AI quit and opened again.
+  pass(5 * MINUTE)
+  ok((await reopen()).up, `${at()}: opened again after an update`, app.log().slice(-800))
+  seen(hostPid())
+  r = await message(`${at()}, after the cleaner took the socket: what's left on the notes?`)
+  ok(r.works && hostPid() === h1 && alive(h1), `${at()}: the agent started before takes a message, in the same terminal host (not a second one started beside it)`, { said: r.said, got: r.got, was: h1, now: hostPid() })
+  ok(/it was asked to listen again, and it's back/.test(app.log()) && /its socket was gone; listening again/.test(fs.readFileSync(path.join(DATA, 'host', 'host.log'), 'utf8')), `${at()}: the server asked it to listen again, at the same path`, app.log().split('\n').filter((l) => /Terminal host/.test(l)).slice(-3))
 
   const log = app.log()
   const lines = log.split('\n')
