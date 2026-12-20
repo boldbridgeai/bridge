@@ -29,6 +29,7 @@ import { useBoardThreads } from './boardcomments.jsx'
 import { where } from '../settings/search.js'
 import { useEnter, EnterAt } from '../EnterHint.jsx'
 import './whiteboard.css'
+import { plainError } from '../../../shared/failures.js'
 
 // Whiteboards: the list (WhiteboardsHome), one board (WhiteboardPage), and a diagram file in an
 // agent's Files tab drawn as a board (FileDrawing). The boards are files in ~/.bridge-ai/boards
@@ -87,7 +88,7 @@ function Menu({ items, onClose, title, foot }) {
 async function send(path, body, method = 'POST') {
   const res = await fetch(apiUrl(path), { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const j = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(j.error || `HTTP ${res.status}`), { conflict: res.status === 409 || !!j.conflict })
+  if (!res.ok) throw Object.assign(new Error(plainError(j.error || '', { status: res.status })), { conflict: res.status === 409 || !!j.conflict })
   return j
 }
 const toDataUrl = (blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob) })

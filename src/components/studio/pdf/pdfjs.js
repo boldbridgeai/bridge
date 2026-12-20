@@ -4,6 +4,7 @@
 // doesn't carry its own, the two symbol fonts, and its decoders for scanned pages' pictures), so
 // nothing is fetched from anywhere else.
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { plainError } from '../../../../shared/failures.js'
 
 const FILES = import.meta.glob([
   '/node_modules/pdfjs-dist/cmaps/*.bcmap',
@@ -82,7 +83,7 @@ function Ranges(lib, url, size, onFail) {
     if (ended) return
     fetch(url, { headers: { range: `bytes=${begin}-${end - 1}` }, credentials: 'same-origin' })
       .then(async (r) => {
-        if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new Error(j?.error || `HTTP ${r.status}`), { status: r.status }) }
+        if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new Error(plainError(j?.error || '', { status: r.status })), { status: r.status }) }
         const b = new Uint8Array(await r.arrayBuffer())
         // The whole file, where a server answered without the range: the part asked for, from it.
         return r.status === 200 && b.length === size && end - begin < size ? b.subarray(begin, end) : b

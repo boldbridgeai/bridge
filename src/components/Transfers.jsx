@@ -9,6 +9,7 @@ import { api, apiUrl, hostApi, machineId, viaRelay, usePoll } from '../api.js'
 import { t } from '../i18n/index.js'
 import { where as placeIn } from './settings/search.js'
 import './transfers.css'
+import { plainError } from '../../shared/failures.js'
 
 const MB = 1048576
 export const fmtSize = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= MB ? `${(n / MB).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`)
@@ -166,7 +167,7 @@ async function call(u, method, p, body) {
   const raw = body instanceof ArrayBuffer
   const r = await fetch(apiUrl(p), { method, signal: u.ctl.signal, headers: raw ? { 'Content-Type': 'application/octet-stream', ...(u.sha ? { 'X-Sha256': u.sha } : {}) } : { 'Content-Type': 'application/json' }, body: raw ? body : body ? JSON.stringify(body) : undefined })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code })
+  if (!r.ok) throw Object.assign(new Error(plainError(j.error || '', { status: r.status })), { status: r.status, code: j.code })
   return j
 }
 async function sendOne(u) {

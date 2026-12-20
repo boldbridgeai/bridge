@@ -1,4 +1,5 @@
 import { api, BASE } from '../../api.js'
+import { plainError } from '../../../shared/failures.js'
 
 // A Studio file is named as Files names it: root (an agent's pane, or place:<id>) and a path in
 // it. In another computer's window, BASE is that computer's, so all of this reaches its files.
@@ -72,7 +73,7 @@ export const openFile = (f, where) => api(`/studio/open?${q(f)}${where ? `&where
 const bytesFor = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : data)
 async function put(url, data) {
   const r = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytesFor(data), credentials: 'same-origin' })
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { code: j.code, status: r.status }) }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(plainError(j.error || '', { status: r.status })), { code: j.code, status: r.status }) }
   return r
 }
 // Where it went, if it was moved (fileId: from open): { path, name } or { path: null }.

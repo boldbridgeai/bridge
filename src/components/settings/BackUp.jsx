@@ -8,6 +8,7 @@ import { grantFor } from '../studio/pdf/grant.jsx'
 import { Advanced, More } from './Advanced.jsx'
 import { FolderBackup, FolderRestore } from './BackUpFolder.jsx'
 import './backup.css'
+import { plainError } from '../../../shared/failures.js'
 
 // Settings › Back Up & Move: first your meetings, recordings and dictations, to a folder you pick and
 // back (BackUpFolder.jsx, server/backupfolder.js); then (server/backup.js) this computer's setup to
@@ -194,7 +195,7 @@ export default function BackUp() {
     // (Your signatures go only once it's asked that it's you: Touch ID, or your PIN.)
     const grant = sigs ? await grantFor('export') : null
     const r = await fetch(apiUrl('/backup/file'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase: pass.a, signatures: sigs, grant }) })
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`)
+    if (!r.ok) throw new Error(plainError((await r.json().catch(() => ({}))).error || '', { status: r.status }))
     const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'Bridge-AI.bridge-backup'
     download(await r.arrayBuffer(), name, 'application/json')
     setPass({ a: '', b: '' })

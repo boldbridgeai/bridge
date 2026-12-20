@@ -5,12 +5,14 @@ import { api, refetch, usePoll, viaRelay } from '../api.js'
 import PermissionFix, { useFix, useRecheck } from './PermissionFix.jsx'
 import { openToday } from './today.js'
 import { Guests } from './meetings/invite.jsx'
+import ReportThis from './ReportThis.jsx'
 import { t, locale, tn } from '../i18n/index.js'
 
 // Why the calendar can't be read yet, and one button that fixes it: install icalBuddy in a terminal
 // tab you can watch (and Homebrew first, when the Mac has none), or allow Bridge AI to see your
 // calendars. It looks again by itself while an install runs and when you come back to the window.
-export function CalendarSetup({ error, code, onCheck }) {
+// cause: what failed, when it's a failure (fail.calendar.read): Report this beside it.
+export function CalendarSetup({ error, code, cause = null, onCheck }) {
   const { data: fix } = useFix()
   const [msg, setMsg] = useState(null) // { openId, what } | { error }
   const installing = msg?.openId ? msg.what : null
@@ -20,7 +22,7 @@ export function CalendarSetup({ error, code, onCheck }) {
     return <PermissionFix pane="calendars" onCheck={onCheck}><p>{t('Bridge AI needs your permission to read Calendar. Your events stay on this Mac.')}</p></PermissionFix>
   }
   if (code !== 'noIcalBuddy') {
-    return <div className="perm-fix"><p className="error-text">{error}</p><button type="button" className="ghost-btn" onClick={onCheck}><Icon name="refresh" size={12} /> {t('Check again')}</button></div>
+    return <div className="perm-fix"><p className="error-text">{error}{cause && <> <ReportThis cause={cause} /></>}</p><button type="button" className="ghost-btn" onClick={onCheck}><Icon name="refresh" size={12} /> {t('Check again')}</button></div>
   }
   const noBrew = fix?.tools?.brew === false
   const install = async (what) => {
@@ -130,7 +132,7 @@ export function Agenda() {
   return useCalendarHere() ? <AgendaCard /> : null
 }
 function AgendaCard() {
-  const { data, error, errorCode, refresh } = useCalendar()
+  const { data, error, errorCode, errorCause, refresh } = useCalendar()
   const now = useNow()
   const [showPast, setShowPast] = useState(false)
   const [showTomorrow, setShowTomorrow] = useState(false)
@@ -158,7 +160,7 @@ function AgendaCard() {
     <Card icon="calendar" title={t('Schedule')} className="agenda" summary={summary}
       right={<span className="updated">{today && ahead.length > 0 && <span className="ag-left">{t('{n} left · {time}', { n: ahead.length, time: dur(bookedLeft) })}</span>}<Updated data={data} onRefresh={() => refresh('?refresh=1')} /></span>}>
       {!data && !error && <div className="skeleton-rows"><div /><div /></div>}
-      {error && <CalendarSetup error={error} code={errorCode} onCheck={() => refresh('?refresh=1')} />}
+      {error && <CalendarSetup error={error} code={errorCode} cause={errorCause} onCheck={() => refresh('?refresh=1')} />}
       {today && (
         <>
           {cur && (

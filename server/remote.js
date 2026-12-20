@@ -95,6 +95,7 @@ import { execFile } from 'node:child_process'
 import { WebSocketServer } from 'ws'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { noRoom } from './diskroom.js'
+import * as failures from './failures.js'
 import * as input from './remoteinput.js'
 import { cleanInput, iceServers, RATE, MAX_FRAME, PAUSE_MS, ACCESS, LOCKED_WAIT_MINUTES, AGENT_SHOT, captureSize, packFrame, plainName, KEYS } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
@@ -2076,7 +2077,8 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     conf.log = [...conf.log, s.entry].slice(-LOG_MAX)
     try { save() } catch (e) {
       conf.log = was
-      throw noRoom(e) ? coded('disk', `There's no room left on ${thisName()}'s disk to keep this in Screen Activity, so nothing was started. Make some room, then try again.`) : e
+      // (Counted by its cause, failures.js: Computer Use that couldn't start, its disk full.)
+      throw noRoom(e) ? failures.fail(coded('disk', `There's no room left on ${thisName()}'s disk to keep this in Screen Activity, so nothing was started. Make some room, then try again.`), 'fail.computerUse.diskFull', e) : e
     }
     sessions.set(s.id, s)
     clearTimeout(idleTimer)

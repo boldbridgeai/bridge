@@ -345,6 +345,7 @@ function windowsSendSecret() {
     blocked: (wc, url) => {
       const w = BrowserWindow.fromWebContents(wc)
       if (!w || w.isDestroyed()) return
+      if (w === win && gate.wrong()) startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`)
       if (w === win) w.loadURL(splash(gate.wrong() ? NOT_OURS : STARTING)).catch(() => {})
       else if (atServer(url)) held.set(wc, url)
     },
@@ -472,6 +473,7 @@ const NODE_BIN = (() => {
 // or its list or lockdown.js can't be handed over as built, and the main window says so.
 async function startServer() {
   if (BUNDLED && !(await checkRoot())) {
+    startFailed('fail.start.changed', 'Its own files didn\'t check out')
     if (win && !win.isDestroyed()) win.loadURL(splash(CHANGED())).catch(() => {})
     tryLater('wasn\'t started: its own files didn\'t check out')
     return false
@@ -491,6 +493,7 @@ async function startServer() {
       lockdown = serverFlags.lockdownOf(ROOT, listText)
     } catch (e) {
       desktopLog(`The server wasn't started: ${e.message}`)
+      startFailed('fail.start.changed', 'Its own files didn\'t check out')
       if (win && !win.isDestroyed()) win.loadURL(splash(CHANGED())).catch(() => {})
       tryLater('wasn\'t started: its list of its own files, or lockdown.js, didn\'t check out')
       return false
@@ -579,7 +582,9 @@ function tryLater(why) {
 }
 const RESTART_BUTTON = () => splashPages.restartButton()
 const NOT_BACK = () => `Bridge AI's server stopped and didn't come back.<br>${RESTART_BUTTON()}`
-function notBack() { if (win && !win.isDestroyed()) win.loadURL(splash(NOT_BACK())).catch(() => {}) }
+function notBack() { startFailed('fail.start.stopped', 'The server stopped and didn\'t come back'); if (win && !win.isDestroyed()) win.loadURL(splash(NOT_BACK())).catch(() => {}) }
+// What kept it from starting, for the server to count once it's up (crashes.js failed).
+const startFailed = (cause, line) => crashes.failed(DATA, cause, line)
 async function restartServer() {
   const now = Date.now()
   while (restarts.length && now - restarts[0] > 5 * 60_000) restarts.shift()
@@ -1448,15 +1453,16 @@ async function showServer() {
   let said = false
   while (Date.now() < until) {
     if (await proveServer()) return win.loadURL(URL_BASE)
-    if (gate.wrong()) return win.loadURL(splash(NOT_OURS))
+    if (gate.wrong()) return win.loadURL(splash(NOT_OURS)).finally(() => startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`))
     if (!said) { said = true; win.loadURL(splash(STARTING)).catch(() => {}) }
     await new Promise((r) => setTimeout(r, 1000))
   }
+  startFailed('fail.start.unreachable', `The server on port ${PORT} didn't answer for a minute`)
   return win.loadURL(splash(`Bridge AI's server on port ${PORT} isn't answering.<br>${RESTART_BUTTON()}`))
 }
 async function connect() {
   // (The app's own copy as built, before anything else: checkRoot.)
-  if (BUNDLED && !rootOk && !(await checkRoot())) { tryLater('wasn\'t started: its own files didn\'t check out'); return win.loadURL(splash(CHANGED())) }
+  if (BUNDLED && !rootOk && !(await checkRoot())) { tryLater('wasn\'t started: its own files didn\'t check out'); startFailed('fail.start.changed', 'Its own files didn\'t check out'); return win.loadURL(splash(CHANGED())) }
   // Never in the way of opening: if the check fails, use whatever server is there.
   if (await serverUp()) await replaceStale().catch(() => {})
   if (await serverUp() && BUNDLED && !(await proveServer())) await replaceUnproven().catch(() => {})
@@ -1478,6 +1484,7 @@ async function connect() {
     await new Promise((r) => setTimeout(r, 100))
     if (await serverUp()) return showServer()
   }
+  startFailed(BUNDLED ? 'fail.start.port' : 'fail.start.unreachable', `The server didn't start on port ${PORT} within a minute`)
   win.loadURL(splash(BUNDLED
     ? `Couldn't start Bridge AI on port ${PORT}.<br>Another program may be using it: set <code>"port"</code> in ~/.bridge-ai/config.json and reopen.`
     : `Couldn't reach the server on port ${PORT}.<br>Run <code>npm start</code> in ${ROOT.replace(os.homedir(), '~')} and reopen Bridge AI.`))
@@ -1773,7 +1780,7 @@ ipc.handle('bridge:cu-key', (e, r) => {
 async function checkForUpdates() {
   const say = (o) => dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, { type: 'info', ...o })
   let u
-  try { u = await fetch(`${URL_BASE}/api/updates?refresh=1`, { signal: AbortSignal.timeout(20000) }).then((r) => r.json()) } catch (e) { return say({ type: 'warning', message: 'Couldn\'t check for an update', detail: `${APP_NAME} isn't answering yet (${e.message}). Try again in a minute.` }) }
+  try { u = await fetch(`${URL_BASE}/api/updates?refresh=1`, { signal: AbortSignal.timeout(20000) }).then((r) => r.json()) } catch (e) { return say({ type: 'warning', message: 'Couldn\'t check for an update', detail: `${APP_NAME} isn't answering yet. Try again in a minute.` }) }
   if (u.error) return say({ type: 'warning', message: 'Couldn\'t check for an update', detail: u.error })
   if (u.disabled) {
     // (Where Settings says it, from the one table: shared/places.js.)
@@ -1792,7 +1799,8 @@ async function checkForUpdates() {
   if (u.how !== 'app' && !(forApp && u.appUpdate)) return say({ message: `${APP_NAME} ${u.latest} is out`, detail: u.command ? `Update from a terminal:\n${u.command}` : '' })
   const { response } = await say({ message: `${APP_NAME} ${u.latest} is out`, detail: `You have ${forApp ? mine : u.current}. ${APP_NAME} restarts when the update is in.`, buttons: ['Update now', 'Later'], defaultId: 0, cancelId: 1 })
   if (response !== 0) return
-  const r = await fetch(`${URL_BASE}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: forApp }), signal: AbortSignal.timeout(30000) }).then((x) => x.json(), (e) => ({ error: e.message }))
+  // (The server's answer is in words already; a request that didn't get one says so, not as itself.)
+  const r = await fetch(`${URL_BASE}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: forApp }), signal: AbortSignal.timeout(30000) }).then((x) => x.json(), () => ({ error: `${APP_NAME} didn't answer. Try again in a minute.` }))
   if (r?.error) return say({ type: 'warning', message: 'Couldn\'t update', detail: r.error })
   if (r?.started) watchUpdateInstall(say)
 }
@@ -1824,11 +1832,12 @@ function noteRelaunchFailure() {
   const ver = typeof m.version === 'string' && m.version ? m.version : app.getVersion()
   const why = typeof m.line === 'string' && m.line ? m.line.slice(0, 300) : ''
   desktopLog(`Bridge AI ${ver} didn't reopen by itself after updating${why ? `: ${why}` : ''}.`)
+  // (What it said is the log's; the notification says only what happened, and where to look.)
   try { fs.writeFileSync(file, JSON.stringify({ ...m, notified: Date.now() })) } catch { /* not fatal */ }
   if (!Notification.isSupported()) return
   const n = new Notification({
     title: 'Bridge AI didn\'t reopen after updating',
-    body: `${APP_NAME} ${ver} is installed, but couldn't reopen by itself${why ? ` (${why})` : ''}. Click for details.`,
+    body: `${APP_NAME} ${ver} is installed, but couldn't reopen by itself. Click for details.`,
   })
   n.on('click', () => tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'about' } }))`, true).catch(() => {}))
   n.show()
@@ -2382,7 +2391,8 @@ function openFailed(e) {
   if (win && !win.isDestroyed()) { console.warn(`The window's page: ${e?.message || e}`); return }
   closeOpening()
   desktopLog(`Bridge AI's window didn't open: ${e?.message || e}`)
-  dialog.showErrorBox('Bridge AI couldn\'t open its window', `${e?.message || e}\n\nOpen Bridge AI again. If this keeps happening, install it again.`)
+  dialog.showErrorBox('Bridge AI couldn\'t open its window', 'Open Bridge AI again. If this keeps happening, install it again from boldbridge.ai.') // (why, in its own words, is in the log)
+  startFailed('fail.start.window', String(e?.message || e))
 }
 function closeOpening() {
   clearTimeout(openingTimer)

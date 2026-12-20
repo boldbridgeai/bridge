@@ -7,6 +7,7 @@ import { embedded } from '../api.js'
 import { t } from '../i18n/index.js'
 import { Morph, Listening, Working, Done } from './Pill.jsx'
 import './dictation.css'
+import ReportThis from '../components/ReportThis.jsx'
 
 // The dictation key inside Bridge AI (App.jsx and an agent's own window): held, it listens until
 // let go; tapped, until it's pressed again or Enter. Plain key events in the page, so it asks for
@@ -92,7 +93,8 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   }, [])
   // A line said for a moment, then gone.
   // (A line with something to do, another model having written it, stays until it's closed.)
-  useEffect(() => { if (!s.note || s.setup || s.retry || s.fellBack) return; const id = setTimeout(dismiss, 6000); return () => clearTimeout(id) }, [s.note, s.setup, s.retry, s.fellBack])
+  // (A failure that can be reported stays until it's closed, Report this beside it.)
+  useEffect(() => { if (!s.note || s.setup || s.retry || s.fellBack || s.noteCause) return; const id = setTimeout(dismiss, 6000); return () => clearTimeout(id) }, [s.note, s.setup, s.retry, s.fellBack, s.noteCause])
   // Typed into a terminal or another box: said for a moment in the pill, then it's gone. Worked out
   // as the words arrive (not a moment after), so the pill goes straight from Transcribing… to this.
   const last = useRef(null)
@@ -149,7 +151,7 @@ function Note({ s }) {
     <div className="dp-card dict-note">
       {s.setup ? (s.setup.mic ? <MicFix stale={s.setup.stale} onClose={dismiss} /> : <VoiceSetup initial={s.setup} onReady={retry} onClose={dismiss} />) : (
         <div className="dict-row">
-          <span className="dict-hint">{s.note}</span>
+          <span className="dict-hint">{s.note}{s.noteCause && <> <ReportThis cause={s.noteCause} /></>}</span>
           {s.retry && <button className="btn small" onClick={() => retry()}>{t('Try again')}</button>}
           {s.useService && <button className="btn small" onClick={() => retry(s.useService.id)}>{t('Use {service} for this', { service: s.useService.label })}</button>}
           <FellBack fb={s.fellBack} />

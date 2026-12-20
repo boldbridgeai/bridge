@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
 import { api, BASE } from '../api.js'
 import { t, tn, tx } from '../i18n/index.js'
+import { plainError } from '../../shared/failures.js'
 
 const enc = encodeURIComponent
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/
@@ -20,7 +21,7 @@ export const fileOp = (pane, op, path, name) => api(`/agents/${enc(pane)}/fileop
 
 // ---------- Office files ----------
 // base: the computer the file is on, when it isn't this window's (Files' Quick Look on another).
-const getAt = (base, p) => (base == null ? api(p) : fetch(`${base}/api${p}`).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`); return d }))
+const getAt = (base, p) => (base == null ? api(p) : fetch(`${base}/api${p}`).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(plainError(d.error || '', { status: r.status })); return d }))
 export function OfficeView({ pane, f, base = null }) {
   return f.office === 'sheet' ? <SheetView pane={pane} f={f} base={base} /> : <DocView pane={pane} f={f} base={base} />
 }
@@ -36,7 +37,7 @@ function DocView({ pane, f, base }) {
       if (!live) return
       if (r.ok) return setSt({ pdf: true })
       const d = await r.json().catch(() => ({}))
-      setSt({ needs: d.needs, error: d.error || `HTTP ${r.status}` })
+      setSt({ needs: d.needs, error: plainError(d.error || '', { status: r.status }) })
     }).catch((e) => live && setSt({ error: e.message }))
     return () => { live = false }
   }, [url])

@@ -5,6 +5,7 @@ import { download, toPhone, canDownload } from '../../download.js'
 import { t } from '../../i18n/index.js'
 import { SendDialog } from '../Transfers.jsx'
 import './botfiles.css'
+import { plainError } from '../../../shared/failures.js'
 
 // The files a bot's runs made and sent back (server/botfiles.js), kept beside its record for as long
 // as it is. Each with Open (in its app, on the computer it's on; from your phone or another
@@ -28,7 +29,7 @@ export function FileRow({ bot, f, send = true }) {
       if (onThisComputer()) { await api(`/agents/${enc(pane)}/fileop`, { method: 'POST', body: { op: OPENS.test(f.name) ? 'open' : 'reveal', path: f.path } }); setSt(null); return }
       if (viaRelay) { setSt({ ok: await toPhone(raw, f.name) }); return }
       const r = await fetch(raw)
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`)
+      if (!r.ok) throw new Error(plainError((await r.json().catch(() => ({}))).error || '', { status: r.status }))
       download(await r.arrayBuffer(), f.name, r.headers.get('content-type') || 'application/octet-stream')
       setSt(null)
     } catch (e) { setSt({ error: e.message }) }

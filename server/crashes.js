@@ -9,13 +9,19 @@
 //   (desktop/crashes.js), with what the server printed in logs/server.log.
 // The last one waits in cache/crash.json, so the window can offer to report it once the server is
 // back, until it's reported or put away.
+// And Report this, on a failure people saw (failures.js): its report, shown in full before anything
+// goes, sent the same way when they click Send (problemReport, below).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { DATA, ROOT, cacheFile, ensureDir } from './paths.js'
 import { machine } from './machine.js'
+import { osVersion, chipOf } from './system.js'
 import { reportText, scrub } from '../shared/crashreport.js'
+import { details as problemDetails } from '../shared/problemreport.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
 
 const FILE = cacheFile('crash.json')
 const KINDS = new Set(['server', 'window', 'gpu'])
@@ -153,27 +159,100 @@ export async function send(text, kind, { byItself = false } = {}) {
     kind: ['ui', 'server', 'window', 'gpu'].includes(kind) ? kind : 'ui',
     app: ctx.version || null,
     // Stable, Early Access or Nightly, and on Early Access from a Bold Bridge account, its id (PRIVACY.md).
-    channel: ['early', 'nightly'].includes(ctx.channel) ? ctx.channel : 'stable',
-    tester: ctx.channel === 'early' && ctx.tester ? String(ctx.tester).slice(0, 32) : null,
-    os: { darwin: 'mac', win32: 'windows' }[process.platform] || 'linux',
+    ...channelOf(ctx),
+    os: OS(),
     arch: m.arch || process.arch,
-    install: process.versions.electron ? 'desktop' : process.env.BRIDGE_DOCKER ? 'docker' : 'source',
+    install: INSTALL(),
     title: clip(scrub(text.title, opts), 200),
     ...(text.what ? { what: clip(scrub(text.what, opts), 2000) } : {}),
     details: clip(scrub(text.details, opts), 12000),
   }
+  return post(report, { byItself })
+}
+const OS = () => ({ darwin: 'mac', win32: 'windows' }[process.platform] || 'linux')
+const INSTALL = () => (process.versions.electron ? 'desktop' : process.env.BRIDGE_DOCKER ? 'docker' : 'source')
+const channelOf = (ctx) => ({ channel: ['early', 'nightly'].includes(ctx.channel) ? ctx.channel : 'stable', tester: ctx.channel === 'early' && ctx.tester ? String(ctx.tester).slice(0, 32) : null })
+// A report to the crash server, as it is; a copy of what went kept in telemetry/crashes.
+async function post(report, { byItself = false } = {}) {
   const r = await fetch(endpoint(), { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'bridge-ai' }, body: JSON.stringify(report), signal: AbortSignal.timeout(10000) })
   const said = await r.json().catch(() => ({}))
   if (said?.stop) {
     saveSettings({ crashReports: { send: false, stopped: clip(said.why || 'The project stopped collecting crash reports.', 300) } })
     throw Object.assign(new Error(said.why || 'The project stopped collecting crash reports.'), { status: 409 })
   }
-  if (!r.ok) throw Object.assign(new Error(said?.error || `The crash server said ${r.status}`), { status: 502 })
+  if (!r.ok) throw Object.assign(new Error(r.status === 429 ? 'Bold Bridge has had enough reports for today. Try again tomorrow.' : 'Bold Bridge\'s crash server didn\'t take it. Try again in a minute.'), { status: 502 })
   const at = new Date().toISOString()
   await fs.promises.mkdir(SENT, { recursive: true })
   const id = `${at.replace(/[:.]/g, '-')}-${report.kind}`
   await fs.promises.writeFile(path.join(SENT, `${id}.json`), JSON.stringify({ at, byItself, report }, null, 2))
   return { sent: true, id }
+}
+
+// ---------- Report this ----------
+// A failure people saw, reported by them: under its words in the window, Report this shows what
+// would go, all of it, and Send sends it to the crash server (only on that click, never by itself;
+// as Send to Bold Bridge on a crash, it needs nothing turned on, but not with DO_NOT_TRACK or
+// nowhere to send it). This builds it, all of it, from a list of what's known to say nothing of
+// anyone; everything else is left out, not cleaned (an error's words can hold a meeting's title, a
+// file's name, what an agent or a model said, and what could be personal can't be listed):
+//   cause: fail.<area>.<reason>, as the public list has it (one off the list: its area's other);
+//   app, channel, tester, os, arch, install: as a crash report's;
+//   title: what the cause is, in the list's words;
+//   details: the cause and its words, the version, how it's installed and its channel, the system
+//     and chip, and for each time it happened in the last ten minutes (failures.js recent) only its
+//     codes (shared/problemreport.js: the route, the HTTP status, errno and ERR_ codes, an exit code
+//     or signal, Node's or Electron's version, what kind of failure it was in Bridge AI's own fixed
+//     words, and up to three places in Bridge AI's own code, as paths from the app's folder).
+// about: { version, channel, tester, system, chip, arch, install }; entries: recent(cause).
+export function problemReport(cause, { about = {}, entries = [] } = {}) {
+  const c = counts.causeOf(cause)
+  if (!c) throw Object.assign(new Error('That isn\'t a failure Bridge AI knows'), { status: 400 })
+  const what = String(counts.SCHEMA.counters[c] || c)
+  const install = about.install || INSTALL()
+  const { channel, tester } = channelOf(about)
+  const text = problemDetails(c, what, { ...about, install, channel, tester, arch: about.arch || process.arch }, entries)
+  return {
+    schema: counts.SCHEMA.schema,
+    kind: 'problem',
+    cause: c,
+    app: about.version || null,
+    ...channelOf(about),
+    os: OS(),
+    arch: about.arch || process.arch,
+    install: about.install || INSTALL(),
+    title: clip(what, 200),
+    details: clip(text, 4000),
+  }
+}
+// Shown, then sent: what Report this shows is kept by its id for a while, and Send sends exactly
+// that. At most PREVIEWS wait, the oldest let go first. { available, to, id, report }.
+const previews = new Map() // id -> { report, at }, oldest first
+const PREVIEW_MS = 30 * 60e3
+const PREVIEWS = 20
+export async function previewProblem(cause) {
+  if (!endpoint() || refused()) return { available: false, refused: refused() }
+  const ctx = await context()
+  const m = await machine().catch(() => ({}))
+  const about = {
+    version: ctx.version, channel: ctx.channel, tester: ctx.tester, arch: m.arch || process.arch, install: INSTALL(),
+    system: `${await osVersion(m).catch(() => null) || OS()}${m.rosetta ? ' (under Rosetta)' : ''}${m.emulated ? ' (emulated)' : ''}${m.docker ? ' (in Docker)' : ''}`,
+    chip: chipOf(os.cpus()[0]?.model, process.arch),
+  }
+  const c = counts.causeOf(cause)
+  const report = problemReport(cause, { about, entries: c ? failures.recent(c) : [] })
+  const now = Date.now()
+  for (const [k, v] of previews) if (now - v.at > PREVIEW_MS) previews.delete(k)
+  while (previews.size >= PREVIEWS) previews.delete(previews.keys().next().value)
+  const id = crypto.randomBytes(9).toString('base64url')
+  previews.set(id, { report, at: now })
+  return { available: true, to: hostOf(endpoint()), id, report }
+}
+export async function sendProblem(id) {
+  const p = previews.get(String(id || ''))
+  if (!p) throw Object.assign(new Error('That report isn\'t ready any more. Open Report this again.'), { status: 404 })
+  if (!endpoint() || refused()) throw Object.assign(new Error(refused() ? `Reports are off on this computer (${refused()})` : 'There\'s nowhere to send reports'), { status: 400 })
+  previews.delete(String(id))
+  return post(p.report)
 }
 
 // Sent by itself, when that's on: a crash just written down ({ kind: 'last' }) or a part of the

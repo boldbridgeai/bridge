@@ -4,6 +4,7 @@ import { copyText } from '../../copy.js'
 import Lightbox from '../Lightbox.jsx'
 import { Menu } from '../Rail.jsx'
 import { api, usePoll, onThisComputer, refetch } from '../../api.js'
+import { openSettings } from '../SignIn.jsx'
 import { t, tx, locale, tn } from '../../i18n/index.js'
 import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../layout.jsx'
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
@@ -54,6 +55,7 @@ import { TagChips, TagFilter, askTag, takeTag } from './tags.jsx'
 import { GranolaPanel, useGranolaOpen, openGranola, ImportedFrom } from './granola.jsx'
 import { SmartView, SmartMany } from './smart.jsx'
 import { diskLowWords, diskStopWords, sleptWords, napsWords, awakeWords } from './safe.js'
+import ReportThis, { Failure } from '../ReportThis.jsx'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
 // summary, questions about it, and its action items for the Chief of Staff. The recording itself is
@@ -174,7 +176,7 @@ function RecordingBar({ id, data }) {
       {slept && <p className="mt-trouble small mt-slept" role="status"><Icon name="moon" size={12} /> {sleptWords(slept)}</p>}
       {r.missed > 0 && !slept && <p className="mt-trouble small mt-missed" role="status">{phone ? t('Not recorded: {time}, while the phone was locked or another app was in front. It carried on after.', { time: span(r.missed) }) : t('Not recorded: {time}, while the computer was asleep or the mic was taken. It carried on after.', { time: span(r.missed) })}</p>}
       {phone && !r.missed && <p className="mt-hint-call muted small">{t('Keep Bridge AI in front while it records: a phone stops the mic of an app in the background.')}</p>}
-      {data?.callError && <p className="mt-trouble small" role="status">{data.callError} {t('Your mic still records.')}</p>}
+      {data?.callError && <p className="mt-trouble small" role="status">{data.callError} {t('Your mic still records.')} <ReportThis cause={data.callCause} /></p>}
       {call === 'on' && !m.screen && <AskScreen />}
       {call === 'on' && data?.callQuiet && <QuietCall access={data.callAccess} />}
     </div>
@@ -473,7 +475,7 @@ export function MeetingsHome({ onOpen }) {
       )}
       {next && !m?.rec && nextNotes && <div className="mt-next-notes"><EarlyNotes event={next} onOpen={onOpen} heading={false} autoFocus /></div>}
       {next && !m?.rec && <SinceLastTime className="mt-since-next" path={`/meetings/since?${new URLSearchParams({ title: next.title || '', people: (next.attendees || []).join(','), start: next.start || '' })}`} onOpen={onOpen} />}
-      {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert">{err.message}</p>)}
+      {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert"><Failure error={err} /></p>)}
       {error && !data && <p className="error-text small">{error}</p>}
       {data && !all.length && !first && (
         <NextStep className="mt-empty" icon="mic" title={t('Record a meeting, get notes you can act on.')}
@@ -813,6 +815,23 @@ function SummaryHalves({ on, onPick }) {
       {[['summary', 'sparkle', tx('Summary')], ['smart', 'doc', tx('Smart Summary')]].map(([v, icon, label]) => (
         <button key={v} type="button" role="tab" data-half={v} aria-selected={on === v} className={on === v ? 'on' : ''} onClick={() => onPick(v)}><Icon name={icon} size={13} /> {t(label)}</button>
       ))}
+    </div>
+  )
+}
+
+// The summary wasn't written because there's no model here at all: what to set up, not Try again
+// (nothing to try it with) or another model (there isn't one). An agent first, for the plan you may
+// already pay for, as New says (Home.jsx); then write it from here.
+function NoModelYet({ saved, onAgain }) {
+  const [kinds, setKinds] = useState(null)
+  useEffect(() => { api('/agent-kinds').then(setKinds, () => setKinds([])) }, [])
+  const agents = <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{kinds?.length ? t('Sign in to an agent') : t('Install an agent')}</button>
+  const addKey = <button type="button" className="link-btn" onClick={() => openSettings('providers')}>{t('add an API key')}</button>
+  const again = <button type="button" className="link-btn" onClick={onAgain}>{t('write it')}</button>
+  return (
+    <div className="mt-sumerr mt-nomodel" role="status">
+      <p className="small"><b>{t('The summary wasn\'t written: there\'s no model on this computer to write it with yet.')}</b></p>
+      <p className="muted small">{saved ? t('Your notes and the transcript are kept and saved.') : t('Your notes and the transcript are kept.')} {tn('{agents} to use the plan you already pay for (Claude Code with Claude, Codex with ChatGPT), or {add}, then {again}.', { agents, add: addKey, again })}</p>
     </div>
   )
 }
@@ -1514,7 +1533,7 @@ export function MeetingPage({ id, onBack }) {
         {working && !working.error && <p className="mt-working muted small mt-voices-work" role="status"><span className="aa-spin" /> {working.state === 'downloading' ? t('Downloading the voice model, once: {n}%', { n: working.percent || 0 }) : t('Telling the voices apart: {n}%', { n: working.percent || 0 })}</p>}
         {working?.error && <p className="muted small mt-hint" role="status">{t("The voices weren't told apart: {error}", { error: working.error })} <button type="button" className="link-btn" onClick={tellVoices}>{t('Try again')}</button></p>}
         {data.cleaning && <p className="mt-working muted small"><span className="aa-spin" /> {t('Cleaning up the transcript…')}</p>}
-        {!data.cleaning && data.cleanError && done && <p className="muted small mt-hint">{t("The transcript wasn't cleaned up: {error}", { error: data.cleanError })} <button type="button" className="link-btn" onClick={cleanUp}>{t('Try again')}</button></p>}
+        {!data.cleaning && data.cleanError && done && <p className="muted small mt-hint">{t("The transcript wasn't cleaned up: {error}", { error: data.cleanError })} <button type="button" className="link-btn" onClick={cleanUp}>{t('Try again')}</button> <ReportThis cause={data.cleanCause} /></p>}
         {done && !again && light && <p className="muted small mt-hint">{t('Transcribed with {engine}, a light speech model that mishears names and jargon more often. Large turbo hears them better.', { engine: light })} <button type="button" className="link-btn" onClick={() => setDialog('again')}>{t('Transcribe again')}</button></p>}
         {left > 0 && <p className="muted small mt-hint">{left === 1 ? t('{n} line left out by the cleanup: nobody said it, or it was the call heard by your mic.', { n: left }) : t('{n} lines left out by the cleanup: nobody said them, or they were the call heard by your mic.', { n: left })} <button type="button" className="link-btn" onClick={() => setShowLeft(!showLeft)}>{showLeft ? t('Hide them') : t('Show them')}</button></p>}
       </div>
@@ -1619,12 +1638,13 @@ export function MeetingPage({ id, onBack }) {
         </div>
       )}
       {data.summarizing && <p className="mt-working muted small"><span className="aa-spin" /> {writingText(data.summaryProgress)}</p>}
-      {data.summaryError && !data.summarizing && (
+      {data.summaryError && !data.summarizing && data.summaryCode === 'no_model' && <NoModelYet saved={!!data.saved} onAgain={summarize} />}
+      {data.summaryError && !data.summarizing && data.summaryCode !== 'no_model' && (
         <div className="mt-sumerr" role="status">
           <p className="small"><b>{!data.summaryTried?.length ? t("The summary couldn't be written:") : data.summaryTried.length === 1 ? t("The summary couldn't be written with {model}:", { model: modelName(models, data.summaryTried[0]) }) : data.summaryTried.length === 2 ? t("The summary couldn't be written with {model} or the {n} other model you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 }) : t("The summary couldn't be written with {model} or the {n} other models you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 })}</b> {data.summaryError}</p>
           <p className="muted small">{data.saved ? t('Your notes and the transcript are kept and saved.') : t('Your notes and the transcript are kept.')} {data.summaryRetryAt
             ? tn('It tries again by itself at {time}, or {now}, or pick another model above.', { time: new Date(data.summaryRetryAt).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }), now: <button type="button" className="link-btn" onClick={summarize}>{t('try now')}</button> })
-            : tn('{again}, or pick another model above.', { again: <button type="button" className="link-btn" onClick={summarize}>{t('Try again')}</button> })}</p>
+            : tn('{again}, or pick another model above.', { again: <button type="button" className="link-btn" onClick={summarize}>{t('Try again')}</button> })} <ReportThis cause={data.summaryCause} /></p>
         </div>
       )}
       {data.summary && data.summaryNote && !data.summarizing && <p className="muted small">{data.summaryNote.replace(/[a-z]+:[\w./:-]+/gi, (x) => modelName(models, x))}</p>}

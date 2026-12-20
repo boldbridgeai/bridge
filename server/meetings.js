@@ -36,6 +36,8 @@ import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
+import { plainError, rawIn } from '../shared/failures.js'
 import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
 import { forget as forgetSound } from './meetsound.js'
@@ -46,6 +48,9 @@ const RATE = 16000
 const SOURCES = ['you', 'them']
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
+// Not now, because of what the meeting is doing (recording, being transcribed, written up): a 409,
+// the person's own timing and not a failure, so it isn't counted or kept as one.
+const notNow = (said) => Object.assign(new Error(said), { status: 409 })
 
 const dirOf = (id) => {
   if (!/^[\w-]+$/.test(String(id || ''))) throw new Error('No such meeting')
@@ -515,7 +520,11 @@ function listen(id, { gapFrom = 0 } = {}) {
     taps.delete(id)
     const m = readJSON(path.join(DIR, id, 'meeting.json'))
     const said = err.match(/error: (.+)/)?.[1]
-    if (m && code && (m.status === 'recording' || m.status === 'paused')) saveMeta({ ...m, call: 'off', callError: said ? `The call's sound stopped: ${said}` : 'The call\'s sound stopped.' })
+    if (m && code && (m.status === 'recording' || m.status === 'paused')) {
+      // (What the tap said is the log's, once: failures.js. Its words here only when they're words.)
+      failures.failed('fail.meeting.callAudio', `The call's sound stopped (${code}): ${said || err.trim().split('\n').pop() || ''}`)
+      saveMeta({ ...m, call: 'off', callError: said && !rawIn(said) ? `The call's sound stopped: ${said}` : 'The call\'s sound stopped. Your side is still recording; to record the call again, check it\'s allowed in System Settings › Privacy & Security, then Resume.', callCause: 'fail.meeting.callAudio' })
+    }
   })
   return null
 }
@@ -607,9 +616,10 @@ async function run(job) {
       fs.mkdirSync(dir, { recursive: true })
       const file = path.join(dir, `${round(job.t0)}-${job.src}-${round(job.t1)}.wav`)
       if (!job.retry) fs.writeFileSync(file, wav(job.pcm))
-      patchMeta(job.id, { error: diskroom.noRoom(e) ? 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.' : e.message })
+      // Counted by why speech to text couldn't (failures.js), else as a part of a meeting that couldn't be.
+      const failure = failures.fail(e, diskroom.noRoom(e) ? 'fail.meeting.diskFull' : e?.failure ? speech.causeOf(e) : 'fail.meeting.transcribe').failure || null
+      patchMeta(job.id, { error: diskroom.noRoom(e) ? 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.' : plainError(e), errorCause: failure })
     } catch (e2) { console.log(`Meeting ${job.id}: a stretch at ${round(job.t0)} s couldn't be kept to try again (${e2.message}); it's in the recording.`) }
-    counts.add('fail.speech')
   }
 }
 // The names an engine that takes them rather than a prompt (Parakeet) listens for, one by one: who
@@ -899,11 +909,11 @@ export async function stop(id) {
 export function reopen(id, { call = true, callApps = [] } = {}) {
   const m = meta(id)
   if (m.parts) throw new Error('A combined meeting has no recording of its own. Resume one of its meetings.')
-  if (m.status === 'recording' || m.status === 'paused') throw new Error('It\'s recording already')
-  if (decoding.has(id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw new Error('It\'s being transcribed again. Resume recording once that\'s done.')
-  if (m.status === 'transcribing' || waiting(id)) throw new Error('Its last words are still being transcribed. Resume recording in a moment.')
+  if (m.status === 'recording' || m.status === 'paused') throw notNow('It\'s recording already')
+  if (decoding.has(id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw notNow('It\'s being transcribed again. Resume recording once that\'s done.')
+  if (m.status === 'transcribing' || waiting(id)) throw notNow('Its last words are still being transcribed. Resume recording in a moment.')
   const other = recordingNow().find((x) => x.id !== id)
-  if (other) throw new Error(`"${other.title}" is recording. Stop it first.`)
+  if (other) throw notNow(`"${other.title}" is recording. Stop it first.`)
   const room = roomToRecord()
   clearTimeout(later.get(id)); later.delete(id)
   // Past its last line too: the length kept is to the second.
@@ -1142,10 +1152,10 @@ function carryOnHere(id) {
 export async function recoverCut(id) {
   const m = meta(id)
   if (!m.interrupted) throw new Error('This meeting wasn\'t cut short')
-  if (isLive(m)) throw new Error('It\'s recording again')
-  if (m.interrupted.recovered) throw new Error('It was recovered already')
-  if (m.interrupted.recovering) throw new Error('It\'s being recovered')
-  if (decoding.has(id) || waiting(id) || m.status === 'transcribing') throw new Error('It\'s being transcribed. Recover it once that\'s done.')
+  if (isLive(m)) throw notNow('It\'s recording again')
+  if (m.interrupted.recovered) throw notNow('It was recovered already')
+  if (m.interrupted.recovering) throw notNow('It\'s being recovered')
+  if (decoding.has(id) || waiting(id) || m.status === 'transcribing') throw notNow('It\'s being transcribed. Recover it once that\'s done.')
   pcmToWav(id)
   wavsOf(id).forEach(fixWav)
   const d = dirOf(id)
@@ -1274,7 +1284,7 @@ async function diskFull(id, free = null) {
 // A recording about to start: refused when there's no room (saying how little), else what to say.
 function roomToRecord() {
   const r = diskroom.roomNow(DATA)
-  if (r.full) throw Object.assign(new Error(`There's no room left on this computer's disk to record: ${diskroom.size(r.free)} free. Make some room, then start again.`), { status: 507, code: 'disk-full' })
+  if (r.full) throw failures.fail(Object.assign(new Error(`There's no room left on this computer's disk to record: ${diskroom.size(r.free)} free. Make some room, then start again.`), { status: 507, code: 'disk-full' }), 'fail.meeting.diskFull')
   return { disk: diskOf(r), diskStop: null }
 }
 
@@ -1319,8 +1329,8 @@ const decoding = new Map() // id -> { done, total } in seconds of audio
 const partOf = (f) => Number(/-(\d+)\.\w+$/.exec(f)?.[1] || 1)
 export async function retranscribe(id, { engine, localModel, language } = {}) {
   const m = meta(id)
-  if (m.status === 'recording' || m.status === 'paused') throw new Error('Still recording')
-  if (decoding.has(id) || waiting(id)) throw new Error('It\'s being transcribed already')
+  if (m.status === 'recording' || m.status === 'paused') throw notNow('Still recording')
+  if (decoding.has(id) || waiting(id)) throw notNow('It\'s being transcribed already')
   const d = dirOf(id)
   const files = fs.readdirSync(d).filter((f) => /^audio-(you|them)(-\d+)?\.(ogg|wav)$/.test(f)).sort((a, b) => partOf(a) - partOf(b))
   if (!files.length) throw new Error('This meeting has no audio to transcribe again')
@@ -1843,7 +1853,7 @@ export function renameFolder(from, to) {
 }
 export function archive(id, on = true) {
   const m = meta(id)
-  if (on && (m.status === 'recording' || m.status === 'paused')) throw new Error('Still recording')
+  if (on && (m.status === 'recording' || m.status === 'paused')) throw notNow('Still recording')
   return patchMeta(id, { archived: !!on, archivedAt: on ? new Date().toISOString() : null })
 }
 
@@ -1874,8 +1884,8 @@ function recount(cid, { stale = false } = {}) {
 function canJoin(p) {
   if (p.parts) throw new Error(`"${p.title}" is a combined meeting already. A combined meeting can't be part of another: add meetings to it on its page.`)
   const c = combinedOf(p)
-  if (c) throw new Error(`"${p.title}" is part of "${c.title}" already. A meeting can be in one combined meeting: take it out of that one first.`)
-  if (p.status === 'recording' || p.status === 'paused') throw new Error(`"${p.title}" is still recording`)
+  if (c) throw notNow(`"${p.title}" is part of "${c.title}" already. A meeting can be in one combined meeting: take it out of that one first.`)
+  if (p.status === 'recording' || p.status === 'paused') throw notNow(`"${p.title}" is still recording`)
 }
 // title: its name; else the one they share, or the first one's.
 export function combine(ids, { title } = {}) {
@@ -1938,13 +1948,13 @@ const moveKeys = (o, s) => Object.fromEntries(Object.entries(o || {}).map(([k, v
 const restamp = (text, s) => String(text || '').split('\n').map((x) => x.replace(/^(\s*[-*]\s*\[)((?:\d+:)?\d{1,2}:\d{2})(\])/, (all, a, c, b) => `${a}${clock(c.split(':').map(Number).reduce((p, n) => p * 60 + n, 0) + s)}${b}`)).join('\n')
 // Why a meeting can't be merged (or separated) now, said with its name.
 function canMerge(m) {
-  if (helpers.reducing?.(m.id)) throw new Error(`A video of "${m.title}" is being made smaller. Try once that's done, or cancel it.`)
+  if (helpers.reducing?.(m.id)) throw notNow(`A video of "${m.title}" is being made smaller. Try once that's done, or cancel it.`)
   if (m.parts) throw new Error(`"${m.title}" is a combined meeting, which has no recording of its own. Merge one of its meetings.`)
-  if (m.status === 'recording' || m.status === 'paused') throw new Error(`"${m.title}" is still recording. Stop it first.`)
-  if (decoding.has(m.id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw new Error(`"${m.title}" is being transcribed again. Try once that's done.`)
-  if (m.status === 'transcribing' || waiting(m.id)) throw new Error(`"${m.title}" is still being transcribed. Try in a moment.`)
-  if (summarizing.has(m.id)) throw new Error(`The summary of "${m.title}" is being written. Try once it's done.`)
-  if (cleaning.has(m.id)) throw new Error(`The transcript of "${m.title}" is being cleaned up. Try once that's done.`)
+  if (m.status === 'recording' || m.status === 'paused') throw notNow(`"${m.title}" is still recording. Stop it first.`)
+  if (decoding.has(m.id) || (m.status === 'transcribing' && m.again && !m.again.done)) throw notNow(`"${m.title}" is being transcribed again. Try once that's done.`)
+  if (m.status === 'transcribing' || waiting(m.id)) throw notNow(`"${m.title}" is still being transcribed. Try in a moment.`)
+  if (summarizing.has(m.id)) throw notNow(`The summary of "${m.title}" is being written. Try once it's done.`)
+  if (cleaning.has(m.id)) throw notNow(`The transcript of "${m.title}" is being cleaned up. Try once that's done.`)
 }
 // Which of two meetings goes first: the one that started first.
 const inOrder = (x, y) => (String(x.startedAt) <= String(y.startedAt) ? [x, y] : [y, x])
@@ -2081,9 +2091,9 @@ export async function separate(id, bid) {
   const info = readJSON(path.join(keep, 'merge.json'), null)
   if (!info) throw new Error(`"${rec.title}" was merged ${MERGE_KEEP_DAYS} days ago or more, and what it was isn't kept any more, so they can't be separated.`)
   const last = a.merged[a.merged.length - 1]
-  if (last.id !== rec.id) throw new Error(`"${last.title}" was merged in after it. Separate that one first.`)
+  if (last.id !== rec.id) throw notNow(`"${last.title}" was merged in after it. Separate that one first.`)
   canMerge(a)
-  if (a.resumedAt && a.resumedAt > rec.mergedAt) throw new Error('It was recorded again after they were merged, so they can\'t be separated: the new part would be lost.')
+  if (a.resumedAt && a.resumedAt > rec.mergedAt) throw notNow('It was recorded again after they were merged, so they can\'t be separated: the new part would be lost.')
   if (fs.existsSync(dirOf(rec.id))) throw new Error(`There's a meeting called ${rec.id} already`)
   const da = dirOf(a.id)
   const was = path.join(keep, 'meeting')
@@ -2400,7 +2410,7 @@ export function cleanup(id, { model } = {}) {
   if (cleaning.has(id)) return cleaning.get(id)
   const p = (async () => {
     const m = meta(id)
-    if (m.status === 'recording' || m.status === 'paused') throw new Error('Still recording')
+    if (m.status === 'recording' || m.status === 'paused') throw notNow('Still recording')
     // A tidy-up, which Auto keeps on your cloud model: small models here send back fragments, not
     // whole lines (research/local-models.md).
     const pick = await choose(m, model, 'tidy', transcriptText(id), { cloudBetter: true })
@@ -2454,7 +2464,7 @@ export function cleanup(id, { model } = {}) {
     patchMeta(id, { cleaning: false, cleanedAt: out.at, cleanedModel: used, cleanError: null })
     resave(id, 2000)
     return { ok: true, fixed: Object.keys(out.fix).length, dropped: out.drop.length, of: said.length, model: used }
-  })().catch((e) => { try { patchMeta(id, { cleaning: false, cleanError: e.message }) } catch { /* gone */ } throw e }).finally(() => cleaning.delete(id))
+  })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { cleaning: false, cleanError: plainError(e), cleanCause: e.failure || null }) } catch { /* gone */ } throw e }).finally(() => cleaning.delete(id))
   cleaning.set(id, p)
   return p
 }
@@ -3270,7 +3280,7 @@ export async function replyAny(use, msgs, { anywhere = false, own = null, fromRo
     }
   }
 }
-const noModel = () => Object.assign(new Error(`No model to write with. Sign in to an agent, or add an API key or a local model in ${placeEn('providers')}.`), { code: 'no_model' })
+const noModel = () => Object.assign(new Error(`No model to write with. Sign in to an agent, or add an API key or a local model in ${placeEn('providers')}.`), { code: 'no_model', failure: 'fail.model.noModel' })
 
 // What to make of a meeting. General fits most; the others change what to look for.
 export const KINDS = {
@@ -3419,7 +3429,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const own = whole ? null : helpers.templateOf?.(m) || null
     const k = whole ? { ask: 'Summarize these meetings as one.' } : own?.ask && !kind ? { ask: own.ask } : KINDS[kind || m.kind || 'general'] || KINDS.general
     const lang = SUMMARY_LANGS[language ?? m.summaryLanguage ?? 'auto'] || null
-    patchMeta(id, { summarizing: true, summaryError: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0 }) })
+    patchMeta(id, { summarizing: true, summaryError: null, summaryCode: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0 }) })
     // Who said what on the call, worked out once before the first summary (Settings › Voice & Meetings can
     // turn it off): from who was invited, names said ("Hi, Priya"), the meeting's name and the screen.
     // The summary can then say who's doing what. With one other person invited, it's them.
@@ -3544,7 +3554,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     // Its action items handed on by themselves, when that's on (meetitems.js): not waited for.
     try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: ${e.message}`) }
     return { summary: out, model: r.model, parts }
-  })().catch((e) => { try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: e.message, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
+  })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: plainError(e), summaryCode: e.code === 'no_model' ? 'no_model' : null, summaryCause: e.failure || null, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
   summarizing.set(id, p)
   return p
 }
@@ -4450,8 +4460,9 @@ export async function save(id, opts = {}) {
     return r
   } catch (e) {
     const why = savingError(e)
-    try { patchMeta(id, { saveError: why, saveErrorAt: new Date().toISOString() }) } catch { /* gone */ }
+    try { patchMeta(id, { saveError: why, saveErrorAt: new Date().toISOString(), saveCause: 'fail.meeting.save' }) } catch { /* gone */ }
     counts.add('notes.saveFailed')
+    failures.failed(diskroom.noRoom(e) ? 'fail.meeting.diskFull' : 'fail.meeting.save', e)
     throw new Error(why)
   } finally { if (writing.get(id) === run) writing.delete(id) }
 }
@@ -5359,7 +5370,7 @@ const savingError = (e) => {
   if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return `The disk ${where} is on is full, so the notes couldn't be written.`
   if (e?.code === 'EROFS') return `${where} can only be read, not written. Pick another folder in ${placeEn('save-notes')}.`
   if (e?.code === 'ENOTDIR' || e?.code === 'EEXIST') return `Part of ${where} is a file, not a folder, so the notes can't go there. Pick another folder in ${placeEn('save-notes')}.`
-  return String(e?.message || e).slice(0, 300)
+  return plainError(String(e?.message || e)).slice(0, 300)
 }
 
 // ---------- A deck from a meeting ----------
