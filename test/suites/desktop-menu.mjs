@@ -5,7 +5,12 @@
 // gets the menu; and Windows and Linux spell in the computer's languages. The menu bar's ⌘R (Ctrl+R
 // on Windows and Linux): the window's page asked first, a sheet with focus taking it (Fill Right),
 // and Reload when the page doesn't take it, doesn't answer in time or has gone, or the item was
-// picked with the pointer. Also: every file the desktop app loads goes into the built app.
+// picked with the pointer. Also: every file the desktop app loads goes into the built app. And every
+// way the app quits or relaunches says who started it, for a crash report (desktop/crashes.js
+// ending): its own Quit (the menu's, ⌘Q, the menu bar's, Quit and Stop Agents) is yours, a relaunch
+// names who asked, and anything else is the system's or an update's, said as the quit begins; a
+// renderer or graphics process going away is written down only through the check that it wasn't
+// part of the app ending (packed-start.mjs runs each way).
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -121,5 +126,22 @@ const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
 ok(/contextMenu\.pageFirst\(\{ label: 'Reload', accelerator: 'CmdOrCtrl\+R' \}, \(\) => win\?\.webContents\.reload\(\)\)/.test(main) && (main.match(/accelerator: 'CmdOrCtrl\+R'/g) || []).length === 1, 'the app\'s View › Reload is that item, and nothing else in its menu has ⌘R')
 const ready = main.slice(main.indexOf('app.whenReady()'))
 ok(ready.indexOf('contextMenu.attach(') > 0 && ready.indexOf('contextMenu.attach(') < ready.indexOf('createWindow()'), 'the app sets the menu up before its first window opens')
+
+// Who started the app's end (shared/crashcontext.js BY).
+{
+  const { BY } = await import('../../shared/crashcontext.js')
+  const code = main.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  const appMenu = code.slice(code.indexOf('function buildMenu()'), code.indexOf("{ role: 'editMenu' }"))
+  ok(!/role: 'quit'/.test(code) && /accelerator: 'CmdOrCtrl\+Q', click: \(\) => quitAs\('you'\)/.test(appMenu) && (code.match(/CmdOrCtrl\+Q/g) || []).length === 1, 'the app menu\'s Quit (⌘Q) is the app\'s own, which says it was you, and nothing else has ⌘Q')
+  ok(/label: 'Quit and Stop Agents', click: \(\) => \{ endAs\('quit', 'you'\);/.test(appMenu) && /\bquit: \(\) => quitAs\('you'\)/.test(code), 'Quit and Stop Agents, and the menu bar\'s Quit, say it was you too')
+  const relaunches = [...code.matchAll(/relaunchApp\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => a !== 'by')
+  ok(relaunches.length >= 2 && relaunches.every((a) => BY.includes(a.replace(/^'|'$/g, ''))), 'every relaunch names who asked (Restart Bridge AI for permissions, another device)', relaunches)
+  const restart = code.slice(code.indexOf("ipc.handle('bridge:restart'"), code.indexOf("ipc.handle('bridge:restart'") + 300)
+  ok(/permsAt\(permsFlow\?\.kind, 'restart'\)\s*relaunchApp\('permissions'\)/.test(restart), 'Restart Bridge AI (to finish allowing something) is a relaunch for permissions, after what was asked', restart)
+  const beforeQuit = code.slice(code.indexOf("app.on('before-quit'"), code.indexOf("app.on('before-quit'") + 200)
+  ok(/quitting = true\s*endAs\('quit', updateInProgress\(\) \? 'update' : systemGoing \? 'system' : 'os'\)/.test(beforeQuit), 'any other quit is said as it begins: an update\'s, the computer shutting down, or the system or a program asking', beforeQuit)
+  const notes = [...code.matchAll(/crashes\.note\(/g)].length
+  ok(notes === 2 && /if \(c\) noteSettled\(c, d\)/.test(code.slice(code.indexOf("app.on('child-process-gone'"))) && /if \(appEnding\(\) \|\| d\?\.reason === 'clean-exit'\) return\s*const c = crashes\.fromWindowGone\(d\)\s*if \(c\) noteSettled\(c, d\)/.test(code), 'the window\'s renderer and the graphics process going away are written down only once settled (noteSettled), never at once; the server\'s end as before', notes)
+}
 
 process.exit(done().fail ? 1 : 0)

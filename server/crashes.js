@@ -19,6 +19,7 @@ import { DATA, ROOT, cacheFile, ensureDir } from './paths.js'
 import { machine } from './machine.js'
 import { osVersion, chipOf } from './system.js'
 import { reportText, scrub } from '../shared/crashreport.js'
+import { keep as keepContext } from '../shared/crashcontext.js'
 import { details as problemDetails } from '../shared/problemreport.js'
 import * as counts from './counts.js'
 import * as failures from './failures.js'
@@ -50,10 +51,11 @@ export async function pending() {
   const c = await read()
   return { crash: c && KINDS.has(c.kind) ? { kind: c.kind, at: c.at, version: c.version, message: c.message ? clip(c.message, 300) : null, reason: c.reason || null, sent: !!c.sent } : null }
 }
-// The desktop app's window or graphics process went away (a crash, or macOS or Windows ending it).
+// The desktop app's window or graphics process went away (a crash, or macOS or Windows ending it),
+// with what the app knew as it went (shared/crashcontext.js: only its fields, as codes in the report).
 export async function record(b = {}, version) {
   if (!['window', 'gpu'].includes(b.kind)) throw Object.assign(new Error('Not a crash this records'), { status: 400 })
-  last = { kind: b.kind, at: new Date().toISOString(), version, reason: clip(b.reason, 40) || null, exitCode: Number.isFinite(b.exitCode) ? b.exitCode : null, counted: true }
+  last = { kind: b.kind, at: new Date().toISOString(), version, reason: clip(b.reason, 40) || null, exitCode: Number.isFinite(b.exitCode) ? b.exitCode : null, context: keepContext(b.context), counted: true }
   await fs.promises.mkdir(path.dirname(FILE), { recursive: true })
   await fs.promises.writeFile(FILE, JSON.stringify(last))
   counts.add(`crashes.${b.kind}`)

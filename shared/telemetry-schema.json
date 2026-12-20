@@ -889,7 +889,7 @@
       "install": "desktop, source or docker",
       "title": "the report's title, as Report on GitHub shows it; for a problem, its cause in words, as this list says it (set by the server, whatever was sent)",
       "what": "what happened, and what you wrote about what you were doing, when you send one yourself (a problem has none)",
-      "details": "its details: what crashed, the error and where in Bridge AI's code, the settings that change how it runs, and the last lines of its log, as Report on GitHub shows them; for a problem, its cause and its words, the version, the system and chip, and for each time in the last ten minutes only its codes (kept by the server only in the shapes Report this writes them)"
+      "details": "its details: what crashed, the error and where in Bridge AI's code, the settings that change how it runs, and the last lines of its log, as Report on GitHub shows them; for the desktop app's window or graphics process going away or its server ending by itself, also its Context lines, codes only from a list (shared/crashcontext.js, kept by the server only in its shapes): whether the app was quitting or restarting and who started that, how its last run ended, seconds since it started and its starts in the last ten minutes, what the exit code says, the graphics features and the graphics chip's vendor and device ids, how many times the graphics process went in that run, whether a window was showing and in front, whether it came back, and what it last asked macOS to allow and how long before; for a problem, its cause and its words, the version, the system and chip, and for each time in the last ten minutes only its codes (kept by the server only in the shapes Report this writes them)"
     }
   },
   "values": {

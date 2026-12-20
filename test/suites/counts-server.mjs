@@ -16,7 +16,10 @@
 // made by Bridge AI's own send() is kept with what's personal stripped again on the server, grouped
 // with the same crash elsewhere (line numbers and numbers don't split a group) and apart from a
 // different one; what isn't a crash report is turned away; the day's ceiling, the kill switch (the
-// app turns crash reports off and keeps the reason) and 90 days' keeping.
+// app turns crash reports off and keeps the reason) and 90 days' keeping. A graphics, window or
+// server crash's Context lines (shared/crashcontext.js) kept only as the list has them, and a report
+// without them, from an older app, as before; and the crash server as deployed (DEPLOYED, below) takes
+// a report that has them: nothing in it is refused for them.
 //
 // Running your own: one setting (stats.url, or BRIDGE_STATS_URL) says where all of it goes, the
 // public list's address by default; an empty one sends nothing and one that isn't https says why. A
@@ -27,7 +30,9 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
-import { ROOT, checks, freePort } from '../lib/harness.mjs'
+import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
+import { ROOT, OUT, checks, freePort } from '../lib/harness.mjs'
 
 const { ok, done } = checks('counts-server')
 const read = (...p) => { try { return fs.readFileSync(path.join(ROOT, ...p), 'utf8').replace(/\r\n/g, '\n') } catch { return '' } }
@@ -327,6 +332,51 @@ try {
     db.sql.prepare('UPDATE crash_reports SET day = ? WHERE rowid = 1').run('2020-01-01')
     await worker.scheduled({}, { DB: db })
     ok(rows(db, 'crash_reports').length === 3 && rows(db, 'crash_channels').length === 3, 'once a day, crash reports older than 90 days go, with their channel')
+  }
+
+  // ---------- What the desktop app knew, as codes ----------
+  // A graphics crash's report as 3.28.3 sends it (shared/crashreport.js reportText), with lines in its
+  // Context part that aren't on the list, as a fork or an edit could put there.
+  const { contextLines, HEAD } = await import('../../shared/crashcontext.js')
+  const CONTEXT = contextLines({ ending: null, started: { how: 'relaunch', by: 'permissions', after: 3 }, up: 42, starts: 5, exit: { code: 34 }, features: { gpu_compositing: 'enabled', webgl: 'enabled' }, device: { vendorId: 0x106b, deviceId: 0 }, gone: 1, window: { visible: true, focused: true }, recovered: true, permissions: { kind: 'screen', step: 'restart', ago: 12 } })
+  const GPU_BEFORE = 'Bridge AI: 3.28.1 (desktop app, Electron 45.4.1)\nSystem: darwin 26.7.3 arm64\nWhat crashed: the graphics process went away\nWhen: 2026-12-20 07:41 UTC\nWhy: abnormal-exit (exit code 8704)'
+  const GPU_AFTER = '\nSettings:\n  runtime: builtin\n  layout: simple\n\nLast lines of server.log:\n---- 2026-12-20T07:40:45.000Z Bridge AI\'s server started'
+  const gpu = (details) => ({ schema: 1, kind: 'gpu', app: '3.28.3', channel: 'stable', tester: null, os: 'mac', arch: 'arm64', install: 'desktop', title: 'The graphics process went away: abnormal-exit', what: 'The desktop app\'s graphics process (GPU) stopped.', details })
+  const withContext = `${GPU_BEFORE}\n\n${[...CONTEXT, '  project: acme-billing', '  window: showing, in front of acme-billing', '  up: 5 s'].join('\n')}\n${GPU_AFTER}`
+  {
+    const db = d1()
+    const env = { DB: db }
+    const a = await answer(await crashPost(env, gpu(withContext)))
+    const b = await answer(await crashPost(env, gpu(`${GPU_BEFORE}\n${GPU_AFTER}`)))
+    const [k1, k2] = rows(db, 'crash_reports')
+    ok(a.status === 200 && k1?.details === `${GPU_BEFORE}\n\n${CONTEXT.join('\n')}\n${GPU_AFTER}`, 'a graphics crash\'s Context lines are kept only as the list has each, once; any other line there is left out', k1?.details)
+    ok(b.status === 200 && k2?.details === `${GPU_BEFORE}\n${GPU_AFTER}` && k1.fingerprint === k2.fingerprint, 'one from an older app, with none, is taken as before, in the same group', k2?.details)
+  }
+  // The crash server as the owner deployed it (main at DEPLOYED, before Context lines), from git:
+  // a report with them is taken, never refused for them. (Moved on when it's deployed again.)
+  {
+    const DEPLOYED = '21ee19c2'
+    const dir = path.join(OUT, 'counts-server-deployed')
+    fs.rmSync(dir, { recursive: true, force: true })
+    const ls = spawnSync('git', ['-C', ROOT, 'ls-tree', '-r', '--name-only', DEPLOYED, '--', 'counts', 'shared'], { encoding: 'utf8' })
+    const files = ls.status === 0 ? ls.stdout.split('\n').filter((f) => /\.(?:m?js|json)$/.test(f)) : []
+    const got = files.length ? spawnSync('git', ['-C', ROOT, 'cat-file', '--batch'], { input: files.map((f) => `${DEPLOYED}:${f}`).join('\n') + '\n', maxBuffer: 64 * 1024 * 1024 }) : null
+    let at = 0
+    for (const f of got?.status === 0 ? files : []) {
+      const nl = got.stdout.indexOf(10, at)
+      const size = Number(got.stdout.subarray(at, nl).toString().split(' ')[2])
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true })
+      fs.writeFileSync(path.join(dir, f), got.stdout.subarray(nl + 1, nl + 1 + size))
+      at = nl + 1 + size + 1
+    }
+    const deployed = fs.existsSync(path.join(dir, 'counts', 'worker.js')) ? (await import(pathToFileURL(path.join(dir, 'counts', 'worker.js')).href)).default : null
+    ok(!!deployed && !fs.readFileSync(path.join(dir, 'counts', 'worker.js'), 'utf8').includes('crashcontext'), `the crash server as deployed (main at ${DEPLOYED}) is here, from git, without Context lines`, ls.stderr || files.length)
+    if (deployed) {
+      const db = d1()
+      const a = await answer(await deployed.fetch(new Request('https://crashes.boldbridge.ai/v1/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(gpu(withContext)) }), { DB: db }))
+      const k = rows(db, 'crash_reports')[0]
+      ok(a.status === 200 && a.body?.ok === true && CONTEXT.every((l) => k?.details.includes(l)), 'it takes a report with Context lines (they\'re codes, kept as they came there)', { a, details: k?.details })
+    }
   }
 
   // ---------- The update channel ----------

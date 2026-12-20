@@ -826,6 +826,21 @@ you or your computer, so one already sent can't be found again to delete. A copy
 is kept in `~/.bridge-ai/telemetry/crashes`, and Settings lists them. If the project stops
 collecting, Bridge AI turns crash reports off and says so.
 
+**What the desktop app knew.** A report of the desktop app's window or graphics process going away,
+or of its server ending by itself, also has a few lines of codes about the app at that moment, made
+only from a list of what can't say anything about you
+([shared/crashcontext.js](shared/crashcontext.js)): whether it was quitting or restarting and who
+started that (you, the system, an update, Restart Bridge AI, another of your devices), how its last
+run ended, how many seconds it had been open and how many times it started in the last ten minutes
+(it keeps that count in `~/.bridge-ai/cache/starts.json`), what the exit code says, the graphics
+features Chromium reports and the graphics chip's vendor and device ids (the same on every computer
+with that chip, never a serial number), how many times the graphics process went away in that run,
+whether a window was showing and in front, whether it came back, and what Bridge AI last asked macOS
+to allow (Screen Recording, say) and how many seconds before. **Report on GitHub** shows them as
+they go, and the crash server keeps those lines only in those shapes, whatever was sent. The window
+or the graphics process going away while Bridge AI quits or restarts, while the computer shuts down,
+or while an update installs isn't a crash, and isn't reported.
+
 **Report this.** Beside an error Bridge AI shows you, **Report this** shows, right there, all of a
 report that would go. It's made only from what's known to say nothing about you: what kind of
 failure it was (its cause, as the public list names it), Bridge AI's version and update channel,

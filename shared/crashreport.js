@@ -4,6 +4,7 @@
 // The server writes the text (it knows the names to take out and has the logs); the page builds the
 // link from the text as the person left it, and writes the text itself when the server can't.
 import { SECRETS, GENERIC_USER, HOME_PATH, ALLOW_EMAIL, EMAIL, TAILNET, GENERIC_TAILNET } from './private.js'
+import { contextLines } from './crashcontext.js'
 
 export const REPO = 'boldbridgeai/bridge'
 // GitHub turns away a link much longer than 8 KB (414), so a report longer than this goes on the
@@ -81,11 +82,13 @@ export const kindOf = (k) => KINDS[k] || KINDS.ui
 
 // The issue's text, as { title, what, details }: what happened in a sentence (the person adds what
 // they were doing), then the details for fixing it. c: { kind, where, message, stack, reason,
-// exitCode, at }; about: { version, install, system, language }; settings: { name: value };
-// log: { name, lines }. Nothing here is taken out yet: scrub() does that.
+// exitCode, at, context }; about: { version, install, system, language }; settings: { name: value };
+// log: { name, lines }. Nothing here is taken out yet: scrub() does that. context: what the desktop
+// app knew as it went (shared/crashcontext.js), as codes.
 export function reportText(c = {}, { about = {}, settings = {}, log = null } = {}) {
   const k = kindOf(c.kind)
   const first = String(c.message || c.reason || '').split('\n')[0].trim().slice(0, 90)
+  const context = contextLines(c.context)
   const lines = [
     `Bridge AI: ${about.version || 'unknown'}${about.install ? ` (${about.install})` : ''}`,
     about.system && `System: ${about.system}`,
@@ -93,6 +96,7 @@ export function reportText(c = {}, { about = {}, settings = {}, log = null } = {
     `What crashed: ${k.title.replace(/^The /, 'the ')}${c.where && !WHOLE.has(c.where) ? ` (${c.where})` : ''}`,
     c.at && `When: ${String(c.at).slice(0, 16).replace('T', ' ')} UTC`,
     c.reason && `Why: ${c.reason}${c.exitCode != null ? ` (exit code ${c.exitCode})` : ''}`,
+    ...(context.length ? ['', ...context] : []),
     '',
     c.message && `Error: ${String(c.message).trim()}`,
     c.stack && `\n${String(c.stack).trim()}`,

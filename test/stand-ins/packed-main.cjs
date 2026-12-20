@@ -9,6 +9,9 @@
 //                    page), programs (each program asked for), exit (app.exit or quit), userData
 //   PACKED_RES       process.resourcesPath
 //   PACKED_PLATFORM  the platform it's started as (default: this one's)
+//   PACKED_EVENTS    what happens once it's ready (JSON): [{ after, from: 'app' | 'powerMonitor',
+//                    event, args }], each that many ms after the one before; then done is set, and
+//                    quitting (app.quit) is only noted, so what the app does after can be seen
 const fs = require('node:fs')
 const path = require('node:path')
 const Module = require('node:module')
@@ -51,8 +54,10 @@ const app = standIn('app', Object.assign(new EventEmitter(), {
   requestSingleInstanceLock: () => { fs.mkdirSync(paths.userData, { recursive: true }); return true },
   whenReady: () => new Promise((resolve) => (ready ? resolve() : readyFns.push(resolve))),
   exit: (code) => { got.exit = `exit ${code}`; say(); process.exit(0) },
-  quit: () => { got.exit = 'quit'; say(); process.exit(0) },
+  quit: () => { got.exit = 'quit'; say(); if (!EVENTS) process.exit(0) },
 }))
+const powerMonitor = standIn('powerMonitor', Object.assign(new EventEmitter(), { getSystemIdleTime: () => 0, getSystemIdleState: () => 'active', isOnBatteryPower: () => false }))
+const EVENTS = (() => { try { return JSON.parse(process.env.PACKED_EVENTS || 'null') } catch { return null } })()
 class BrowserWindow extends EventEmitter {
   constructor() {
     super()
@@ -67,7 +72,7 @@ class BrowserWindow extends EventEmitter {
   static getFocusedWindow() { return null }
 }
 const AppWindow = new Proxy(BrowserWindow, { construct: (T, args) => new Proxy(new T(...args), { get: (t, k) => (k in t ? (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) : any(`win.${String(k)}`)) }) })
-const electron = standIn('electron', { app, BrowserWindow: AppWindow })
+const electron = standIn('electron', { app, BrowserWindow: AppWindow, powerMonitor })
 
 // Programs: none started, each one noted, refused as one that isn't there would be.
 const refused = (file, args) => { got.programs.push([file, ...(args || [])].map(String).join(' ').slice(0, 300)); say(); return Object.assign(new Error(`${file}: not started here`), { code: 'ENOENT' }) }
@@ -111,5 +116,18 @@ if (got.loaded) {
     say()
     app.emit('ready')
     for (const r of readyFns.splice(0)) r()
+    if (Array.isArray(EVENTS)) {
+      (async () => {
+        for (const e of EVENTS) {
+          await new Promise((r) => setTimeout(r, Number(e.after) || 0))
+          const args = (e.args || []).map((a) => (a === 'event' ? { preventDefault: () => {} } : a))
+          ;(e.from === 'powerMonitor' ? powerMonitor : app).emit(e.event, ...args)
+          got.emitted = (got.emitted || 0) + 1
+          say()
+        }
+        got.done = true
+        say()
+      })()
+    }
   })
 }
