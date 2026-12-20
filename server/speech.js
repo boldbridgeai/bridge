@@ -365,7 +365,8 @@ async function fetchFile(m, f, d) {
         if (failed) throw failed
         d.got += chunk.length
         h.update(chunk)
-        if (!out.write(chunk)) await new Promise((r) => { out.once('drain', r); out.once('error', r) })
+        // (Waited for to take more, or to fail: whichever comes, both listeners go, so none pile up.)
+        if (!out.write(chunk)) await new Promise((r) => { const go = () => { out.off('drain', go); out.off('error', go); r() }; out.once('drain', go); out.once('error', go) })
       }
       if (failed) throw failed
     } finally { await new Promise((resolve) => { if (out.destroyed || failed) resolve(); else out.end(resolve) }) }
