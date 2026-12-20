@@ -51,13 +51,15 @@ let last = { at: 0, latest: null, url: null, notes: null, minMac: null, error: n
 const ask = async (url) => {
   const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bridge-ai' }, signal: AbortSignal.timeout(8000) })
   if (!r.ok) throw Object.assign(new Error(`GitHub answered ${r.status}`), { status: r.status })
-  return r.json()
+  return r.json().catch(() => { throw new Error('GitHub\'s answer couldn\'t be read: a network that wants you to sign in first may have answered instead') })
 }
-// Why GitHub couldn't say, as the end of "Couldn't check for updates (…)"; what it was is the log's.
-const checkWhy = (e) => (e?.name === 'TimeoutError' ? 'GitHub didn\'t answer in time; try again'
+// Why GitHub couldn't be asked, in words (About & Updates shows it in "Couldn't check for updates
+// (…)"): never fetch's own "fetch failed", which is all it says for no network, a dropped connection
+// or a proxy that wants a sign-in (407), nor GitHub's status. What it was is the log's (failures.js).
+const checkWhy = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'GitHub didn\'t answer in time'
   : e?.status === 403 || e?.status === 429 ? 'GitHub is limiting how often it\'s asked; it checks again later'
-    : e?.status ? 'GitHub didn\'t answer as it should; try again later'
-      : /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ETIMEDOUT/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'can\'t reach GitHub; check the internet connection'
+    : e?.status && e.status !== 407 ? 'GitHub didn\'t answer as it should; try again later'
+      : e?.status === 407 || /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR/.test(`${e?.message} ${e?.cause?.code || ''}`) ? 'GitHub can\'t be reached from here: no internet, or a network that wants you to sign in first'
         : e?.message && !rawIn(e.message) ? e.message : 'something went wrong asking GitHub; try again')
 const versionOf = (j) => String(j?.tag_name || '').replace(/^v/, '')
 // What the update check keeps of a release. The notes shown leave out the lines GitHub hides.

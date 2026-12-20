@@ -34,6 +34,7 @@ import { plainName, SCREEN_USE_MINUTES } from '../shared/remote.js'
 import { PILOT_MODES, PILOT_SYSTEM_PROMPT, PILOT_TEXT_ONLY, PILOT_TOOL, linesOf, parseLine, instantCommand, lookChange, partialCommands } from '../shared/screenpilot.js'
 import { ofAgent } from '../shared/aiproviders.js'
 import { makeExecutor } from './screenexec.js'
+import { explain } from './modellist.js'
 import * as failures from './failures.js'
 import { plainError } from '../shared/failures.js'
 
@@ -278,7 +279,9 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
         : await chatModels.reply(s.model, messages, { system: PILOT_SYSTEM_PROMPT, tools: [PILOT_TOOL], signal: s.abort.signal, feature: 'screen-pilot', cache: true, ...(onPartial ? { onPartial } : {}) })
     } catch (e) {
       if (feed) { feed.end(); await feed.done.catch(() => {}) }
-      throw e
+      // (Not reached, too slow, its key turned down: said as every job that asks a model says it,
+      // never fetch's own "fetch failed".)
+      throw explain(s.model, e, (route) => chatModels.routeInfo?.(route)?.label || route)
     }
     s.modelMs = Date.now() - t0
     const words = String(res?.text || '').trim()

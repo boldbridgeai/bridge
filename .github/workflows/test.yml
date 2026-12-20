@@ -3,7 +3,7 @@
 #     and none when no test covers them (a change to the docs). A merge to main runs none: its pull
 #     request's ran, and the nightly runs what changed since the last one;
 #   a nightly build (nightly.yml, through release.yml): the tests for everything changed since the
-#     last nightly;
+#     last nightly, and a week of use (week-of-use) whatever changed;
 #   a release's tag (release.yml), the run each week, and a run by hand: every test;
 #   after a release to everyone (other-platforms.yml): only Windows, and Linux's tests in no browser,
 #     at its tag.
@@ -95,6 +95,9 @@ jobs:
           if [ -n "$base" ]; then
             args="--base $base"
             git diff --name-only "$base...HEAD" | grep -q '^mobile/' && mobile=true || mobile=false
+            # A nightly's or a beta's (a base asked for): a week of use too, whatever changed, as what
+            # shows only after days of use (week-of-use) is in no change's own tests.
+            if [ -n "$ASKED" ]; then args="$(node test/run.mjs --list $args | node -p "[...new Set([...JSON.parse(require('fs').readFileSync(0, 'utf8')).names, 'week-of-use'])].join(' ')")"; fi
           else
             args=--all; mobile=true
           fi

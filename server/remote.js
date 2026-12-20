@@ -94,6 +94,8 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { WebSocketServer } from 'ws'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
+import { noRoom } from './diskroom.js'
+import * as failures from './failures.js'
 import * as input from './remoteinput.js'
 import { cleanInput, iceServers, RATE, MAX_FRAME, PAUSE_MS, ACCESS, LOCKED_WAIT_MINUTES, AGENT_SHOT, captureSize, packFrame, plainName, KEYS } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
@@ -2068,11 +2070,18 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
       if (agentStillMay(from)) throw coded('changed', agentChangedWhy())
     }
     Object.assign(s, { id: randomBytes(8).toString('base64url'), kind: 'agent', provider: 'agent', viewer: null, started: Date.now(), agent: { pane, name: clean(name, 80) || 'An agent', task: clean(task, 160) || null }, source: mainScreen(), may: true, controlled: false, via: null, last: null, shots: 0, pressed: 0, from, lookOnly: look === true })
+    s.entry = { id: s.id, kind: 'agent', agent: { name: s.agent.name, task: s.agent.task }, by: s.by, for: s.for, ...(s.here ? { here: true } : {}), source: { kind: 'screen', name: s.source.name }, control: true, controlled: false, via: null, started: new Date(s.started).toISOString(), ended: null, seconds: 0, end: null, told: s.told, seen: false, shots: 0, pressed: 0 }
+    // (Kept in Screen Activity first: one that can't be, with the disk full, isn't begun, and so never
+    // holds the screen after, refusing every task from then on as "an agent is using this screen".)
+    const was = conf.log
+    conf.log = [...conf.log, s.entry].slice(-LOG_MAX)
+    try { save() } catch (e) {
+      conf.log = was
+      // (Counted by its cause, failures.js: Computer Use that couldn't start, its disk full.)
+      throw noRoom(e) ? failures.fail(coded('disk', `There's no room left on ${thisName()}'s disk to keep this in Screen Activity, so nothing was started. Make some room, then try again.`), 'fail.computerUse.diskFull', e) : e
+    }
     sessions.set(s.id, s)
     clearTimeout(idleTimer)
-    s.entry = { id: s.id, kind: 'agent', agent: { name: s.agent.name, task: s.agent.task }, by: s.by, for: s.for, ...(s.here ? { here: true } : {}), source: { kind: 'screen', name: s.source.name }, control: true, controlled: false, via: null, started: new Date(s.started).toISOString(), ended: null, seconds: 0, end: null, told: s.told, seen: false, shots: 0, pressed: 0 }
-    conf.log = [...conf.log, s.entry].slice(-LOG_MAX)
-    save()
     announce(s, 'agent', s.id)
     s.companion = { state: 'connecting', ink: [] }
     toCompanion()
