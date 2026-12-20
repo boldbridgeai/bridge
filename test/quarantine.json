@@ -1,4 +1,3 @@
 {
-  "discord-bot": {"since": "2026-12-19", "item": "BR-265", "why": "\"paused: passed to you, the asker told\" failed twice in one macOS WebKit run, then passed on a rerun and locally"},
-  "meeting-long": {"since": "2026-12-20", "item": "BR-285", "why": "\"the server's memory\" failed in 4 runs (Linux and macOS: about 258 MB at minute 5, about 390 MB at minute 90, flat after minute 30), also on main without the change being tested; set aside for 3.28.2 by the owner's call while BR-285 finds what holds it"}
+  "discord-bot": {"since": "2026-12-19", "item": "BR-265", "why": "\"paused: passed to you, the asker told\" failed twice in one macOS WebKit run, then passed on a rerun and locally"}
 }
