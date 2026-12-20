@@ -259,6 +259,9 @@ function whyFrom(e, said, how = null) {
 
 export function MeetingsProvider({ children }) {
   const [rec, setRec] = useState(null) // { id, title, startedAt, paused, call, trouble, pausedFor, section }
+  // The meeting this window is stopping: its mic let go, until the server has it stopped (its page
+  // says so meanwhile, not that it records in another window).
+  const [stopping, setStopping] = useState(null)
   // Switching machines would stop it: the device menu opens another window instead (Machines.jsx).
   useEffect(() => { document.documentElement.dataset.recording = rec ? '1' : '' }, [rec])
   const [screen, setScreen] = useState(null) // { label, kept, video } while a screen is watched (screen.js)
@@ -884,11 +887,14 @@ export function MeetingsProvider({ children }) {
     const h = handle.current
     handle.current = null
     held.current = null
+    setStopping(id)
     setRec(null)
     setLevelsNow({})
     setScreenNote(null)
-    await Promise.all([h.stop(), f?.stop()])
-    await api(`/meetings/${id}/stop`, { method: 'POST' }).catch(() => {})
+    try {
+      await Promise.all([h.stop(), f?.stop()])
+      await api(`/meetings/${id}/stop`, { method: 'POST' }).catch(() => {})
+    } finally { setStopping(null) }
     refetch('/meetings') // the lists show it stopped now (its menu offers Archive and Delete again)
     refreshCalls()
   }
@@ -1070,7 +1076,7 @@ export function MeetingsProvider({ children }) {
   // (callShot: the call app whose window Capture takes with no screen watched, on a Mac; shots: how
   // many pictures of it are kept.)
   const callShot = window.bridgeApp?.callShot ? callNow()?.app || null : null
-  const value = useMemo(() => ({ rec, start, recordAgain, startNow, pause, resume, stop, section, refreshCalls, startForCall, retitle, screen, watchScreen, capture, unwatch, picking, cancelPick, video, recordScreen, size, screenNote, noteScreen: setScreenNote, clearScreenNote: () => setScreenNote(null), stopVideo: () => film.current?.stop(), carry, callShot, shots }), [rec, screen, picking, video, size, screenNote, carry, callShot, shots]) // eslint-disable-line react-hooks/exhaustive-deps
+  const value = useMemo(() => ({ rec, stopping, start, recordAgain, startNow, pause, resume, stop, section, refreshCalls, startForCall, retitle, screen, watchScreen, capture, unwatch, picking, cancelPick, video, recordScreen, size, screenNote, noteScreen: setScreenNote, clearScreenNote: () => setScreenNote(null), stopVideo: () => film.current?.stop(), carry, callShot, shots }), [rec, stopping, screen, picking, video, size, screenNote, carry, callShot, shots]) // eslint-disable-line react-hooks/exhaustive-deps
   const callsValue = useMemo(() => ({ calls, refreshCalls }), [calls, refreshCalls])
   return <Ctx.Provider value={value}><CallsCtx.Provider value={callsValue}>{children}</CallsCtx.Provider></Ctx.Provider>
 }

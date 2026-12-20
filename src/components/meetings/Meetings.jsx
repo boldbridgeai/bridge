@@ -820,8 +820,22 @@ function SummaryHalves({ on, onPick }) {
 export function MeetingPage({ id, onBack }) {
   const m = useMeetings()
   const live = m?.rec?.id === id
+  // Stopped from this window: "Stopping…" until its page has it from the server stopped, rather than
+  // that it's recording in another window (the server has it recording until its last words are in).
+  // A stop the server never takes shows it recording again after 10 s, with Stop.
+  const [endingId, setEndingId] = useState(null)
+  const ending = endingId === id || m?.stopping === id
   // (Its transcript and pictures as what changed since the last look: meetingpoll.js.)
-  const { data, refresh, errorCode } = useMeeting(id, live ? 1500 : 4000)
+  const { data, refresh, errorCode } = useMeeting(id, live || ending ? 1500 : 4000)
+  useEffect(() => { if (m?.stopping === id) setEndingId(id) }, [m?.stopping, id])
+  useEffect(() => {
+    if (!ending) return
+    if (data && data.status !== 'recording' && data.status !== 'paused') { setEndingId(null); return }
+    if (m?.stopping === id) return
+    refresh()
+    const t = setTimeout(() => setEndingId(null), 10_000)
+    return () => clearTimeout(t)
+  }, [ending, data?.status, m?.stopping, id]) // eslint-disable-line react-hooks/exhaustive-deps
   useCropping(id, data, refresh)
   const { data: list } = usePoll('/meetings', 60_000)
   const models = useChatModels()
@@ -1635,7 +1649,8 @@ export function MeetingPage({ id, onBack }) {
         <RecordingBar id={id} data={data} />
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
-        {!live && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
+        {ending && (data.status === 'recording' || data.status === 'paused') && <div className="mt-elsewhere" role="status"><span className="muted small">{t('Stopping…')}</span></div>}
+        {!live && !ending && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
         {canResume && recent && phone && <div className="mt-resume-row">{resumeBtn}</div>}
         {/* Bridge AI closed while it recorded (server meetings.js recover): said here, with Recover (what was
             recorded after its last line transcribed, then its notes) and Resume recording. */}

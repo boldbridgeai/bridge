@@ -206,6 +206,9 @@ export default function Onboarding({ onDone }) {
   const have = setup.plan ? setup.plan.items.filter((i) => i.state === 'done').map((i) => i.id) : []
   const allHere = !!setup.plan && have.length === setup.plan.items.length
   const nodeHere = have.includes('node')
+  // Node.js in (set up by the first step, or already here): the agents looked at again, so none still
+  // says it needs Node.js first.
+  useEffect(() => { if (nodeHere) load() }, [nodeHere])
   const levels = LEVELS.filter(([id]) => !(id === 'later' && nodeHere))
   const nothing = level === 'later' || (level === 'basic' && nodeHere)
   const startSetup = async () => {
@@ -296,6 +299,7 @@ export default function Onboarding({ onDone }) {
                 })}
               </ul>
               <KeyQuick />
+              {d && !usable.length && <p className="muted small wiz-note wiz-without"><Icon name="mic" size={12} /> <span>{t('Neither yet? Continue: dictation and meeting transcripts work on this computer without one.')}</span></p>}
               {usable.length > 0 && (
                 <p className="muted small wiz-note"><Icon name="helm" size={12} /> <span>{tn('Your chief of staff, the one you talk to, runs on {agent}.', { agent: (
                   <select className="wiz-select" value={chiefKind || ''} onChange={(e) => setChief(e.target.value || null)} aria-label={t('Chief of Staff')}>

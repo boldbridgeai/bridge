@@ -182,7 +182,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     e?.preventDefault()
     const prompt = text.trim()
     if (!prompt || busy) return
-    if (kind === 'chat' && !model) { setErr(t('Add an API key or start a local model first ({place}).', { place: where('providers') })); return }
+    if (kind === 'chat' && !model) {
+      // With no agent either, the plan you already pay for comes first: an agent installs in one click.
+      setErr(kinds && !kinds.length
+        ? tn('Nothing to talk to yet. {install} to use the plan you already pay for (Claude Code with Claude, Codex with ChatGPT), or {add}.', { install: <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{t('Install an agent')}</button>, add: addKey })
+        : t('Add an API key or start a local model first ({place}).', { place: where('providers') }))
+      return
+    }
     setBusy(true); setErr(null)
     try {
       const out = project
