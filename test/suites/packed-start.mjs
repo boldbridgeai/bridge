@@ -123,36 +123,38 @@ for (const pl of platforms) {
   ok(/3\.25\.0-rc\.4 didn't reopen by itself after updating: LSOpenURLsWithRole failed \(-600\)/.test(r.log) && Number(marker.notified) > 0, 'relaunch-failed.json on disk: logged to desktop.log on next start and marked notified', { log: r.log.slice(-400), marker })
 }
 
-// The graphics process going away, each way the app can end.
+// The graphics process going away, each way the app can end. (Started as a Mac, but on Windows as
+// itself, as above; there the exit code is the code itself, and 8704 says nothing.)
 {
+  const PL = process.platform === 'win32' ? 'win32' : 'darwin'
   const GPU = { type: 'GPU', reason: 'abnormal-exit', exitCode: 8704 }
   const gone = { from: 'app', event: 'child-process-gone', args: ['event', GPU], after: 300 }
   const quit = (after = 300) => ({ from: 'app', event: 'before-quit', args: ['event'], after })
   const crashOf = (r) => { try { return JSON.parse(fs.readFileSync(path.join(r.data, 'cache', 'crash.json'), 'utf8')) } catch { return null } }
   const startsOf = (r) => { try { return JSON.parse(fs.readFileSync(path.join(r.data, 'cache', 'starts.json'), 'utf8')) } catch { return null } }
   const [alone, quitting, shutting, updating, quitAfter] = await Promise.all([
-    start('darwin', { label: 'gpu-alone', events: [gone] }),
-    start('darwin', { label: 'gpu-quitting', events: [quit(), gone] }),
+    start(PL, { label: 'gpu-alone', events: [gone] }),
+    start(PL, { label: 'gpu-quitting', events: [quit(), gone] }),
     // (The quit macOS sends then comes once the graphics process's going has been settled.)
-    start('darwin', { label: 'gpu-shutdown', events: [{ from: 'powerMonitor', event: 'shutdown', args: ['event'], after: 300 }, gone, quit(6000)] }),
-    start('darwin', {
+    start(PL, { label: 'gpu-shutdown', events: [{ from: 'powerMonitor', event: 'shutdown', args: ['event'], after: 300 }, gone, quit(6000)] }),
+    start(PL, {
       label: 'gpu-update',
       events: [gone],
       beforeStart: ({ data }) => { fs.mkdirSync(path.join(data, 'cache', 'update'), { recursive: true }); fs.writeFileSync(path.join(data, 'cache', 'update', 'tried.json'), JSON.stringify({ from: '0.0.0', to: '9.9.9', at: Date.now() })) },
     }),
-    start('darwin', { label: 'gpu-quit-after', events: [gone, quit(1500)] }),
+    start(PL, { label: 'gpu-quit-after', events: [gone, quit(1500)] }),
   ])
   const c = crashOf(alone)
   const lines = c ? (await import('../../shared/crashcontext.js')).contextLines(c.context) : []
   ok(c?.kind === 'gpu' && c.reason === 'abnormal-exit' && c.exitCode === 8704, 'the graphics process went away with nothing ending: written down for a report (the server not answering: cache/crash.json)', { crash: c, stderr: alone.stderr.slice(-400) })
-  ok(['  ending: none', '  started: first', '  starts in 10 minutes: 1', '  exit: exited with 34', '  gone this run: 1', '  window: none', '  recovered: unknown', '  permissions: none'].every((l) => lines.includes(l)) && lines.some((l) => /^ {2}up: \d+ s$/.test(l)), 'with what the app knew, as codes: not ending, its first start here and the only one in ten minutes, up some seconds, 8704 as exited with 34, the first time this run, no window, no telling whether it came back, nothing asked of macOS', lines)
+  ok(['  ending: none', '  started: first', '  starts in 10 minutes: 1', ...(PL === 'win32' ? [] : ['  exit: exited with 34']), '  gone this run: 1', '  window: none', '  recovered: unknown', '  permissions: none'].every((l) => lines.includes(l)) && lines.some((l) => /^ {2}up: \d+ s$/.test(l)), 'with what the app knew, as codes: not ending, its first start here and the only one in ten minutes, up some seconds, 8704 as exited with 34, the first time this run, no window, no telling whether it came back, nothing asked of macOS', lines)
   for (const [r, what] of [[quitting, 'as the app quits (macOS asked: Quit & Reopen, the Dock, logging out)'], [shutting, 'with the computer shutting down, restarting or logging out'], [updating, 'with an update\'s installer on its way'], [quitAfter, 'when the quit comes a moment after it went (macOS can end it first)']]) {
     ok(r.got.done && r.got.emitted >= (r === updating ? 1 : 2) && !crashOf(r), `the graphics process going away ${what}: not a crash`, { crash: crashOf(r), got: r.got, stderr: r.stderr.slice(-300) })
   }
   const ended = startsOf(quitting)?.ended
   ok(ended?.how === 'quit' && ended.by === 'os' && startsOf(shutting)?.ended?.by === 'system' && startsOf(updating)?.ended == null, 'how the run ended is written down as it quits, and who started it (macOS or a program asking; the computer shutting down)', { quitting: startsOf(quitting), shutting: startsOf(shutting) })
   // Started again in the same data folder: how the last one ended, and twice in ten minutes.
-  const again = await start('darwin', { label: 'gpu-quitting', events: [gone] })
+  const again = await start(PL, { label: 'gpu-quitting', events: [gone] })
   const lines2 = crashOf(again) ? (await import('../../shared/crashcontext.js')).contextLines(crashOf(again).context) : []
   ok(lines2.some((l) => /^ {2}started: after quit by os, \d+ s later$/.test(l)) && lines2.includes('  starts in 10 minutes: 2'), 'started again: its report says how the last run ended (quit, macOS or a program asking) and how long before, and that it started twice in ten minutes', lines2)
 }
