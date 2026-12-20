@@ -21,7 +21,7 @@ export const RAW = [
   ['errno', /\bE(?:NOENT|ACCES|PERM|EXIST|NOTDIR|ISDIR|NOTEMPTY|BUSY|MFILE|NFILE|NOSPC|ROFS|XDEV|PIPE|CONNREFUSED|CONNRESET|CONNABORTED|TIMEDOUT|HOSTUNREACH|NETUNREACH|NETDOWN|NOTFOUND|AI_AGAIN|AI_NONAME|ADDRINUSE|ADDRNOTAVAIL|NOMEM|INVAL|NOTCONN|PROTO|CANCELED|LOOP|NAMETOOLONG|NOTSUP|OPNOTSUPP|BADF|2BIG|FBIG|DQUOT|IO|NOEXEC|NOSYS|SRCH|CHILD|SHUTDOWN|NOBUFS|MSGSIZE|PROTONOSUPPORT)\b/],
   ['errno', /\bERR_[A-Z][A-Z0-9_]{3,}\b|\bUV_[A-Z]+\b|\berrno\b|\bsyscall\b/],
   ['errno', /\b(?:no such file or directory|permission denied|operation not permitted|not a directory|illegal operation on a directory|file exists|directory not empty|resource busy or locked|too many open files|no space left on device|read-only file system|connection refused|connection reset by peer|broken pipe|address already in use|command not found|exec format error|bad CPU type)\b/i],
-  ['http', /\bHTTP(?:\/[\d.]+)?\s*[1-5]\d\d\b|\b(?:status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said|code)\s*:?\s*[1-5]\d\d\b(?!\s*(?:MB|GB|KB|words|minutes|seconds|ms|px|%|results|items|files|lines|messages|tokens))/i],
+  ['http', /\bHTTP(?:\/[\d.]+)?\s*[1-5]\d\d\b|\b(?:status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said)\s*:?\s*[1-5]\d\d\b(?!\s*(?:MB|GB|KB|words|minutes|seconds|ms|px|%|results|items|files|lines|messages|tokens))/i],
   ['http', /(?:\(\s*)?\b[1-5]\d\d(?:\s*\))?\s+(?:Bad Request|Unauthorized|Payment Required|Forbidden|Not Found|Method Not Allowed|Not Acceptable|Request Timeout|Conflict|Gone|Payload Too Large|Unprocessable|Too Many Requests|Internal Server Error|Not Implemented|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i],
   ['body', /^\s*[{[]\s*["{[]|<!doctype\s+html|<html[\s>]|<\/?(?:head|body|title|pre|h1)>|\bCannot (?:GET|POST|PUT|DELETE|PATCH) \//i],
   ['body', /\b[a-z]+(?:_[a-z]+)*_(?:error|exceeded)\b|\binvalid_api_key\b|\binsufficient_quota\b|\binvalid x-api-key\b/],
@@ -56,7 +56,7 @@ function meaningOf(t, { where = null, status = null, name = null } = {}) {
   if (MEDIA.test(String(name)) && name !== 'AbortError' && /microphone|camera|audio|video|device|permission|not allowed|user agent|source|constraint/i.test(s)) return mediaMeaning(`${name} ${s}`)
   const errno = /\bE([A-Z0-9_]+)\b/.exec(s)?.[0] || ''
   const program = /\bspawn\s+(\S+)\s+ENOENT\b/.exec(s)?.[1]?.split(/[\\/]/).pop()?.replace(/["'`]/g, '').slice(0, 40)
-  const http = Number(/\b(?:HTTP(?:\/[\d.]+)?|status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said|code)\s*:?\s*([1-5]\d\d)\b/i.exec(s)?.[1] || /\b([1-5]\d\d)\)?\s+(?:Bad|Unauthorized|Forbidden|Not Found|Too Many|Internal|Bad Gateway|Service Unavailable|Gateway)/i.exec(s)?.[1] || status || 0)
+  const http = Number(/\b(?:HTTP(?:\/[\d.]+)?|status(?:\s+code)?|answered|returned|responded(?:\s+with)?|said)\s*:?\s*([1-5]\d\d)\b/i.exec(s)?.[1] || /\b([1-5]\d\d)\)?\s+(?:Bad|Unauthorized|Forbidden|Not Found|Too Many|Internal|Bad Gateway|Service Unavailable|Gateway)/i.exec(s)?.[1] || status || 0)
   if (program) return [`${program} isn't installed here, or Bridge AI can't find it`, 'Install it, or check Settings › Agents, and try again.']
   if (has(s, 'network') || /ECONNREFUSED|ECONNRESET|ECONNABORTED|EHOSTUNREACH|ENETUNREACH|ENETDOWN|ENOTFOUND|EAI_AGAIN|EAI_NONAME|ENOTCONN|EPIPE|connection refused|connection reset|broken pipe/i.test(s)) {
     if (/\b(?:aborted|timed out)\b/i.test(s) && !/Failed to fetch|Load failed|NetworkError|fetch failed/i.test(s)) return ['it took too long to answer', 'Try again.']

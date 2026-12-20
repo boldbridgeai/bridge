@@ -34,6 +34,8 @@ fs.rmSync(process.env.BRIDGE_HOME, { recursive: true, force: true })
 fs.mkdirSync(path.join(process.env.BRIDGE_HOME, 'cache'), { recursive: true })
 const { rawIn, plainError, isCause } = await import('../../shared/failures.js')
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'telemetry-schema.json'), 'utf8'))
+// Each part on its own: one that can't run says so, and the rest still do.
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const NAMES = new Set(Object.keys(SCHEMA.counters))
 // Made up, and put together here so this file holds no home folder, address or key itself.
 const HOME = ['', 'Users', 'priya'].join('/')
@@ -87,7 +89,7 @@ const WORDS = ['No speech detected', 'Recording too short', 'The speech engine t
 ok(WORDS.every((w) => plainError(w) === w && !rawIn(w)), 'words stay as they are', WORDS.filter((w) => plainError(w) !== w))
 
 // ---------- The causes ----------
-{
+await part('the causes', async () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.name === 'node_modules' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : /\.(m?js|cjs|jsx)$/.test(e.name) ? [path.join(d, e.name)] : []))
   const named = new Set()
   for (const f of ['server', 'src', 'shared', 'desktop'].flatMap((d) => walk(path.join(ROOT, d)))) for (const m of fs.readFileSync(f, 'utf8').matchAll(/['`](fail\.[a-z][a-zA-Z]*\.[a-z][a-zA-Z]*)['`]/g)) named.add(m[1])
@@ -108,10 +110,10 @@ ok(WORDS.every((w) => plainError(w) === w && !rawIn(w)), 'words stay as they are
     const s = stopped(stderr, { code: 1, at: 'start' })
     ok(causeOf(s.kind) === cause && !rawIn(s.message), `the speech engine stopping: ${cause}, said in words`, { kind: s.kind, message: s.message })
   }
-}
+})
 
 // ---------- Every failed answer, in words; failures counted and kept ----------
-{
+await part('every failed answer', async () => {
   const failures = await import('../../server/failures.js')
   const counts = await import('../../server/counts.js')
   ok(counts.causeOf('fail.speech.listGone') === 'fail.speech.listGone' && counts.causeOf('fail.speech.notAThing') === 'fail.speech.other' && counts.causeOf('fail.nowhere.x') === null && counts.causeOf('crashes.server') === null, 'a cause off the list counts as its area\'s other; anything else, nothing')
@@ -159,10 +161,10 @@ ok(WORDS.every((w) => plainError(w) === w && !rawIn(w)), 'words stay as they are
     ok(!rawIn(d1.body.error) && !d1.body.cause && logged.filter((l) => /^Said in plain words \(GET \/api\/files\/raw\): EACCES: permission denied, open '~\/a\.txt'/.test(l)).length === 1, 'elsewhere: in words, its text in the log once, the home folder as ~', { body: d1.body, logged })
     ok((await at('/api/files/fine')).body.ok === true, 'an answer that worked is as it was')
   } finally { console.log = log; srv.close() }
-}
+})
 
 // ---------- Report this: what's sent, built in one place ----------
-{
+await part('Report this', async () => {
   const { problemReport, redact } = await import('../../server/crashes.js')
   const app = '/Applications/Bridge AI.app/Contents/Resources/app-root'
   const names = [['Priya Raman', '<name>'], ['acme-billing', '<project>'], ['Priyas-MacBook-Pro', '<computer>']]
@@ -187,7 +189,7 @@ ok(WORDS.every((w) => plainError(w) === w && !rawIn(w)), 'words stay as they are
   let refused = null
   try { problemReport('rm -rf ~', { about }) } catch (e) { refused = e }
   ok(refused?.status === 400, 'anything that isn\'t a cause is refused')
-}
+})
 
 // ---------- The server, and the app ----------
 // New agent, with all its options (as agents-own-ui opens it).
@@ -236,8 +238,8 @@ try {
   const said = inst?.j || {}
   ok(inst && !rawIn(said.error) && said.cause === 'fail.agent.install', 'a failure in a real route: in words, with its cause', said)
   ok(await until(() => (kit.log().match(/Failed \(fail\.agent\.install\)/g) || []).length === 1, 5000), 'and in the server\'s log once', kit.log().slice(-600))
-  const pv = await kit.api('/problems/preview', { cause: 'fail.agent.install' })
-  ok(pv.available && pv.to === `127.0.0.1:${port}` && pv.report.kind === 'problem' && pv.report.cause === 'fail.agent.install' && /can't install/.test(pv.report.details) && !pv.report.details.includes(kit.home), 'its report, to show first: the cause and its log line, nothing of the home folder', pv)
+  const pv = await kit.api('/problems/preview', { cause: 'fail.agent.install' }).catch((e) => ({ error: e.message }))
+  ok(pv.available && pv.to === `127.0.0.1:${port}` && pv.report?.kind === 'problem' && pv.report.cause === 'fail.agent.install' && /can't install/.test(pv.report?.details) && !pv.report?.details.includes(kit.home), 'its report, to show first: the cause and its log line, nothing of the home folder', pv)
   ok(got.length === 0, 'nothing has gone yet')
   ok(await kit.api('/problems/send', { id: 'not-one' }).then(() => false, (e) => e.status === 404), 'Send needs the report that was shown')
 
@@ -267,7 +269,9 @@ try {
       ok(!!text && !rawIn(text) && !text.includes(HOME), `${phone ? 'phone' : 'computer'}: ${what} is said in words`, text)
       if (what === 'an older server\'s raw error') {
         const report = line.locator('.rt-open', { hasText: 'Report this' })
-        ok(await until(() => report.isVisible(), 5000), `${phone ? 'phone' : 'computer'}: beside it, Report this`, await line.innerText().catch(() => ''))
+        const offered = await until(() => report.isVisible(), 5000)
+        ok(offered, `${phone ? 'phone' : 'computer'}: beside it, Report this`, await line.innerText().catch(() => ''))
+        if (offered) {
         await report.click()
         const box = line.locator('.rt')
         const shown = await until(async () => { const x = await box.locator('.rt-text').innerText().catch(() => ''); return /Cause: fail\.agent\.start/.test(x) && x }, 8000)
@@ -289,6 +293,7 @@ try {
           ok(!/Priya|acme|users\/priya/i.test(got.at(-1).body) && !got.at(-1).body.includes(kit.home), 'with nothing personal in it', got.at(-1).body)
           ok((await kit.api('/counts')).share === false, 'with usage stats off: it\'s the person\'s click')
         }
+        }
       }
       await p.locator('.modal.new-agent button', { hasText: 'Cancel' }).first().click().catch(() => {})
     }
@@ -298,7 +303,7 @@ try {
   // With nowhere to send them (DO_NOT_TRACK), it isn't offered, and can't be sent.
   const dnt = await startKit('field-failures-dnt', { env: { BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report`, DO_NOT_TRACK: '1' } })
   kits.push(dnt)
-  const d0 = await dnt.api('/problems/preview', { cause: 'fail.agent.start' })
+  const d0 = await dnt.api('/problems/preview', { cause: 'fail.agent.start' }).catch((e) => ({ error: e.message }))
   ok(d0.available === false && d0.refused === 'DO_NOT_TRACK' && !d0.report, 'DO_NOT_TRACK: Report this isn\'t offered, and nothing is built to send', d0)
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

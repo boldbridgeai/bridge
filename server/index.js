@@ -472,13 +472,14 @@ machines.usePassCheck((asker) => remote.mayPass(asker.id))
 const AREAS = [
   [/^\/api\/(transcribe|dictation|voice|speech)\b/, 'speech'],
   [/^\/api\/(meetings|calls|meeting-videos)\b/, 'meeting'],
-  [/^\/api\/(agents|panes|signins?|agent-kinds|agent-models|chief|herdr|launch)\b/, 'agent'],
+  // (Starting and signing in agents; not an agent's files, which are Files' own.)
+  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/install|tools\/node)\b/, 'agent'],
   [/^\/api\/(llm|local-models|providers|chats?|model-jobs|router|consult)\b/, 'model'],
   [/^\/api\/updates\b/, 'update'],
   [/^\/api\/(relay|phone)\b/, 'relay'],
   [/^\/api\/(screen-pilot|screen-use)\b/, 'computerUse'],
   [/^\/api\/fix\b/, 'permission'],
-  [/^\/api\/setup\b/, 'start'],
+  [/^\/api\/setup\b(?!\/install)/, 'start'],
 ]
 const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()
