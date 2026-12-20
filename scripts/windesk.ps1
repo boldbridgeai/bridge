@@ -295,13 +295,16 @@ function Start-AsPerson([string]$File, [string[]]$Arguments = @(), [switch]$Wait
   Start-Process @o
 }
 
-# Bridge AI opened from the person's Start menu, as they open it: its shortcut (for the person, as
-# them: the program it points to, in the folder it says).
+# Bridge AI opened from the person's Start menu, as they open it: its shortcut, opened by Windows'
+# shell (for the person, as them, through cmd's start). Where it points is said, and a finding if
+# that isn't there.
 function Open-FromStartMenu {
   $lnk = Join-Path $env:PROGRAMS 'Bridge AI.lnk'
+  $to = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+  Write-Host "The Start menu's Bridge AI opens $to"
+  if (-not (Test-Path -LiteralPath $to)) { Add-Finding "The Start menu's Bridge AI ($lnk) opens $to, which isn't there" }
   if (-not $env:PERSON) { return Start-Process $lnk -PassThru }
-  $to = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-  return Start-AsPerson $to.TargetPath
+  return Start-AsPerson "$env:SystemRoot\System32\cmd.exe" @('/c', 'start', '""', "`"$lnk`"")
 }
 
 # The app's windows on the screen (not minimized nor cloaked, bigger than a sliver), waited for.

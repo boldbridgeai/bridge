@@ -1,7 +1,8 @@
 # Installs Bridge AI on brand-new machines the way the README says (the one-line installers, and the
-# Mac's .dmg) and checks that it worked: macOS 14 (the oldest it runs on), 15 and 26 on Apple Silicon
-# and Intel, Ubuntu 24.04 and 22.04, three more kinds of Linux in containers, and Windows in both
-# PowerShells. For each: the app is where the installer said, it opens, its server answers on
+# Mac's .dmg) and checks that it worked: macOS 15 and 26 on Apple Silicon and Intel (each program and
+# library in it checked to load on macOS 14, the oldest it runs on, which GitHub has no Mac on), on a
+# standard account too, Ubuntu 24.04 and 22.04, three more kinds of Linux in containers, and Windows
+# in both PowerShells. For each: the app is where the installer said, it opens, its server answers on
 # 127.0.0.1:7420 and on nothing else, nothing went in its error logs, running the installer again
 # updates it, and on a Mac Gatekeeper lets it open as if it came from a browser. On Windows the
 # installer people download is also run as they run it, on laptop-sized screens (the smallest one
@@ -112,8 +113,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
-            name: 14 (Apple Silicon)
           - os: macos-15
             name: 15 (Apple Silicon)
           - os: macos-15-intel
@@ -204,6 +203,27 @@ jobs:
           other="$(find "$app" -type f \( -perm +111 -o -name '*.node' -o -name '*.dylib' \) -not -path "*/prebuilds/$skip/*" -exec file {} + | grep 'Mach-O' | grep -v '(for architecture' | grep -v "$want" || true)"
           if [ -n "$other" ]; then echo "Not built for $want:"; echo "$other"; exit 1; fi
 
+      # macOS 14 (Sonoma) is the oldest it runs on, and GitHub has no Mac on it any more (its
+      # macos-14 machines are refused: "The configuration 'macos-14-arm64-us-default' is not
+      # supported"). macOS doesn't load a program or library built for a later one, so each in the app
+      # must say it runs on 14, for each kind of Mac it carries code for.
+      - name: Everything in it loads on macOS 14, the oldest it runs on
+        run: |
+          min="$(defaults read "$APP/Contents/Info.plist" LSMinimumSystemVersion)"
+          echo "It says it needs macOS $min"
+          [ "$min" = 14.0 ] || { echo "Expected 14.0"; exit 1; }
+          later() { awk -v v="$1" 'BEGIN { split(v, a, "."); exit !(a[1] > 14 || (a[1] == 14 && a[2] > 0)) }'; }
+          n=0; bad=0
+          while IFS= read -r f; do
+            n=$((n + 1))
+            # Each architecture's minos (LC_BUILD_VERSION), or version (LC_VERSION_MIN_MACOSX, older builds).
+            for v in $(otool -l "$f" | awk '/cmd LC_BUILD_VERSION/ { b = 1 } /cmd LC_VERSION_MIN_MACOSX/ { m = 1 } b && $1 == "minos" { print $2; b = 0 } m && $1 == "version" { print $2; m = 0 }'); do
+              if later "$v"; then echo "${f#"$APP/"} needs macOS $v"; bad=1; fi
+            done
+          done < <(find "$APP" -type f \( -perm +111 -o -name '*.node' -o -name '*.dylib' \) -exec file {} + | grep 'Mach-O' | cut -d: -f1 | sort -u)
+          echo "$n programs and libraries looked at"
+          exit $bad
+
       - name: It opens and its server answers
         id: opens
         run: &mac-opens |
@@ -251,12 +271,14 @@ jobs:
           # logs/server.log is what the server printed, kept for a crash report: only an error or a crash in it
           # counts, not its line saying whether usage stats and crash reports are on. logs/desktop.log is
           # what the app did and what went wrong: its lines saying its helper started, what it read of its
-          # own permissions, that the Computer Use Key is on and what was answered about control from your
-          # devices count for nothing (since 3.28.0, each start writes the first three); any other line
+          # own permissions, that the Computer Use Key is on (or, as it quits, was let go of, to be heard
+          # again), that a server still running from before was started again with what the app hands
+          # it, and what was answered about control from your devices count for nothing (since 3.28.0,
+          # each start writes the first three, and each start after a quit the fourth); any other line
           # does. Any other log with something in it does.
           for f in ~/.bridge-ai/logs/*; do [ -s "$f" ] || continue; echo "== $f"; cat "$f"; case "$f" in
             */server.log) awk 'tolower($0) ~ /error|fatal|exception|crash/ && tolower($0) !~ /crash reports are/ { hit = 1 } END { exit !hit }' "$f" && bad=1;;
-            */desktop.log) awk '{ sub(/^[0-9T:.Z-]+ /, "") } !/^(Bridge AI.s helper started \(|Permissions for Bridge AI itself \(|Computer Use Key: .* is on|Control from your devices: )/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
+            */desktop.log) awk '{ sub(/^[0-9T:.Z-]+ /, "") } !/^(Bridge AI.s helper started \(|Permissions for Bridge AI itself \(|Computer Use Key: .* (is on|stopped being heard \(its listener ended\): heard again in a moment)|Bridge AI.s server was running from before this start, without the pipe to its screen tools: started again with it|Control from your devices: )/ { print "Counts: " $0; hit = 1 } END { exit !hit }' "$f" && bad=1;;
             *) bad=1;;
           esac; done
           if grep -i -E 'error|fatal|exception' ~/.bridge-ai/host/host.log 2>/dev/null; then bad=1; fi
@@ -547,8 +569,9 @@ jobs:
 
       - name: What its first hour needs here
         run: |
-          # Where its windows are (xdotool), and a voice to say what's dictated (eSpeak NG).
-          sudo apt-get -qq update && sudo apt-get -qq install -y xdotool espeak-ng >/dev/null
+          # Where its windows are (xdotool), pictures of the screen (ImageMagick), and a voice to say
+          # what's dictated (eSpeak NG).
+          sudo apt-get -qq update && sudo apt-get -qq install -y xdotool imagemagick espeak-ng >/dev/null
           # Claude Code (the tests' stand-in), where its installer puts it, before Bridge AI first looks.
           node scripts/firsthour.mjs stand-in
 
@@ -1038,7 +1061,8 @@ jobs:
           - name: 1920×1080 at 150%, then 1024×768
             size: '1920 1080 150'
             then: '1024 768 100'
-          # The smallest screen Windows offers 150% on, as on a small laptop set to it.
+          # The smallest screen Windows offers 150% on (1440×900 on GitHub's machines: 1366×768 goes
+          # to 125%), as on a small laptop set to it.
           - name: the smallest screen at 150%, then 1024×768
             smallest: 150
             then: '1024 768 100'
@@ -1340,5 +1364,5 @@ jobs:
         if: always()
         run: |
           $f = "$env:OUT\findings.txt"
-          if (Test-Path $f) { Get-Content $f; exit 1 }
+          if (Test-Path $f) { Get-Content -Encoding UTF8 $f; exit 1 }
           Write-Host 'All well'

@@ -185,16 +185,20 @@ async function chat(label) {
   const list = fs.existsSync(kept) ? JSON.parse(fs.readFileSync(kept, 'utf8')) : []
   fs.writeFileSync(kept, JSON.stringify([...list, { label, pane, folder }], null, 2))
 }
-// The chats started before (chats.json) are still there once it opens again: open, or in Closed agents.
+// The chats started before (chats.json) are still there once it opens again: open, or in Closed
+// agents (looked for again for up to 30 s, while its server takes them up again).
 async function chats(label = 'chats') {
   const kept = path.join(OUT, 'chats.json')
   const list = fs.existsSync(kept) ? JSON.parse(fs.readFileSync(kept, 'utf8')) : []
-  const fleet = (await api('/fleet?all=1')).json || {}
-  const archive = JSON.stringify((await api('/archive')).json || {})
+  const where = async (c) => {
+    const fleet = (await api('/fleet?all=1')).json || {}
+    if ((fleet.agents || []).some((a) => a.paneId === c.pane || a.cwd === c.folder)) return 'open'
+    if (JSON.stringify((await api('/archive')).json || {}).includes(JSON.stringify(c.folder).slice(1, -1))) return 'in Closed agents'
+    return null
+  }
   for (const c of list) {
-    const open = (fleet.agents || []).some((a) => a.paneId === c.pane || a.cwd === c.folder)
-    const closed = archive.includes(JSON.stringify(c.folder).slice(1, -1))
-    if (open || closed) say(`${label}: ${c.label}'s chat is ${open ? 'open' : 'in Closed agents'}`)
+    const found = await until(() => where(c), 30000, 2000)
+    if (found) say(`${label}: ${c.label}'s chat is ${found}`)
     else finding(`${label}: ${c.label}'s chat (in ${c.folder}) is gone after Bridge AI opened again`)
   }
 }
@@ -242,8 +246,7 @@ export function placed(d, processes = [APP]) {
 function shot(file) {
   // (A picture can wait on a permission no one is there to give: 20 seconds at most.)
   if (IS_MAC) return spawnSync('screencapture', ['-x', file], { timeout: 20000 })
-  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-i', process.env.DISPLAY || ':99', '-frames:v', '1', file], { timeout: 20000 })
-  if (r.status !== 0) spawnSync('import', ['-window', 'root', file], { timeout: 20000 })
+  if (spawnSync('import', ['-window', 'root', file], { timeout: 20000 }).status !== 0) say(`(No picture of the screen: ImageMagick's import isn't here.)`)
 }
 async function look(label) {
   let d
@@ -273,14 +276,23 @@ async function setup() {
   const s = (await api('/setup')).json
   if (!s?.done) finding('Its setup was gone through, but Bridge AI doesn\'t have it done')
 }
-// The app's own process (not its helpers, its windows' or its server's): on Linux, the one of its
-// program's processes that none of the others started.
+// The app's own process (not its helpers, its windows' or its server's): on Linux, a process of its
+// program (APPEXE) with no --type= (Chromium's helpers) and no script to run (its server), that none
+// of the others started.
 const appPids = () => {
   if (IS_MAC) return spawnSync('pgrep', ['-f', `${APP}.app/Contents/MacOS/${APP}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
-  const exe = process.env.APPEXE || '/opt/Bridge AI/bridge-ai'
-  const ps = spawnSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' }).stdout.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m) => m && m[3].startsWith(exe))
-  const ours = new Set(ps.map((m) => m[1]))
-  return ps.filter((m) => !ours.has(m[2])).map((m) => Number(m[1]))
+  let exe = process.env.APPEXE || '/opt/Bridge AI/bridge-ai'
+  try { exe = fs.realpathSync(exe) } catch { /* as given */ }
+  const ours = []
+  for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+    try {
+      if (fs.readlinkSync(`/proc/${pid}/exe`) !== exe) continue
+      const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+      if (args.some((a) => a.startsWith('--type=') || /\.js$/.test(a))) continue
+      ours.push({ pid: Number(pid), ppid: Number(/^\d+ \(.*\) \S+ (\d+)/.exec(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'))?.[1]) })
+    } catch { /* gone, or not ours to read */ }
+  }
+  return ours.filter((p) => !ours.some((q) => q.pid === p.ppid)).map((p) => p.pid)
 }
 async function quit() {
   if (!appPids().length) return finding('quit: Bridge AI wasn\'t running to quit')
@@ -295,9 +307,19 @@ async function quit() {
 async function open(label = 'opened-again') {
   if (IS_MAC) spawnSync('open', [process.env.APP || `/Applications/${APP}.app`], { stdio: 'inherit' })
   else spawn(process.env.APPEXE || 'bridge-ai', [], { detached: true, stdio: 'ignore' }).unref()
+  if (!(await until(() => appPids().length, 60000))) return finding(`${label}: Bridge AI didn't start within a minute of being opened`)
+  // A server still running from before can be started again as the app opens (to hand it what the
+  // app gives only a server it starts): its answer is waited for until it's the same for 10 s.
+  let pid = null
+  let since = Date.now()
+  await until(async () => {
+    const now = (await api('/version', { timeout: 3000 })).json?.pid ?? null
+    if (now !== pid) { pid = now; since = Date.now() }
+    return pid && Date.now() - since >= 10000
+  }, 60000)
   const v = await ready(label)
   if (!v) return
-  await sleep(8000) // its window draws
+  await sleep(3000) // its window draws
   const p = await look(label)
   if (p && !p.length) finding(`${label}: Bridge AI opened again with no window on the screen`)
 }
