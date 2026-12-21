@@ -9,17 +9,20 @@ import ReportThis from './ReportThis.jsx'
 import { t, locale, tn } from '../i18n/index.js'
 
 // Why the calendar can't be read yet, and one button that fixes it: install icalBuddy in a terminal
-// tab you can watch (and Homebrew first, when the Mac has none), or allow Bridge AI to see your
-// calendars. It looks again by itself while an install runs and when you come back to the window.
+// tab you can watch (and Homebrew first, when the computer has none), or allow Bridge AI to see your
+// calendars. Said for someone new to all of it: what it gives them, and that it asks for the
+// computer's password once; the programs' names behind More. It looks again by itself while an
+// install runs and when you come back to the window.
 // cause: what failed, when it's a failure (fail.calendar.read): Report this beside it.
 export function CalendarSetup({ error, code, cause = null, onCheck }) {
   const { data: fix } = useFix()
   const [msg, setMsg] = useState(null) // { openId, what } | { error }
+  const [more, setMore] = useState(false)
   const installing = msg?.openId ? msg.what : null
   // Homebrew going in: watch for it, to offer icalBuddy next. icalBuddy going in: try the calendar.
   useRecheck(installing === 'homebrew' ? () => refetch('/fix') : onCheck, installing ? 8000 : 0, code === 'noIcalBuddy')
   if (code === 'calendarAccess') {
-    return <PermissionFix pane="calendars" onCheck={onCheck}><p>{t('Bridge AI needs your permission to read Calendar. Your events stay on this Mac.')}</p></PermissionFix>
+    return <PermissionFix pane="calendars" onCheck={onCheck}><p>{t('Bridge AI needs your permission to read Calendar. Your events stay on this computer.')}</p></PermissionFix>
   }
   if (code !== 'noIcalBuddy') {
     return <div className="perm-fix"><p className="error-text">{error}{cause && <> <ReportThis cause={cause} /></>}</p><button type="button" className="ghost-btn" onClick={onCheck}><Icon name="refresh" size={12} /> {t('Check again')}</button></div>
@@ -34,20 +37,29 @@ export function CalendarSetup({ error, code, cause = null, onCheck }) {
   }
   const show = () => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: msg.openId } }))
   const what = noBrew ? 'homebrew' : 'icalbuddy'
+  // Homebrew went in from here: the program itself is the second and last step.
+  const firstDone = installing === 'homebrew' && fix?.tools?.brew === true
   return (
     <div className="perm-fix">
-      <p>{noBrew
-        ? <>{t('The calendar reads macOS Calendar through icalBuddy, a small free tool.')} {tn("It comes from Homebrew, which isn't on this Mac yet ({site}).", { site: <a href="https://brew.sh" target="_blank" rel="noreferrer">brew.sh</a> })}</>
-        : t('The calendar reads macOS Calendar through icalBuddy, a small free tool from Homebrew.')}</p>
+      <p>
+        {t("See your meetings here, read from your computer's calendar.")}{' '}
+        {noBrew ? t("It takes a small free program; installing it asks for your computer's password once.") : t('It takes a small free program, installed once.')}{' '}
+        <button type="button" className="link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? t('Less') : t('More')}</button>
+      </p>
+      {more && (
+        <p className="muted small">{noBrew
+          ? tn("The program is icalBuddy, which reads macOS Calendar. It's installed with Homebrew ({site}), which isn't on this computer yet, so Homebrew goes in first, in a terminal tab, and asks for the password there.", { site: <a href="https://brew.sh" target="_blank" rel="noreferrer">brew.sh</a> })
+          : t('The program is icalBuddy, which reads macOS Calendar. Homebrew, already on this computer, installs it in a terminal tab.')}</p>
+      )}
       {viaRelay ? <p className="muted small">{t('Install it on your computer: open the calendar there and click Install.')}</p> : (
         <div className="perm-acts">
-          <button type="button" className="btn small primary" disabled={installing === what} onClick={() => install(what)}><Icon name="download" size={12} /> {noBrew ? t('Install Homebrew') : t('Install icalBuddy')}</button>
+          <button type="button" className="btn small primary" disabled={installing === what} onClick={() => install(what)}><Icon name="download" size={12} /> {t('Install')}</button>
           <button type="button" className="ghost-btn" onClick={() => { refetch('/fix'); onCheck() }}><Icon name="refresh" size={12} /> {t('Check again')}</button>
         </div>
       )}
-      {installing && (
+      {firstDone ? <p className="muted small">{t('The first part is in. Install once more to finish, with no password this time.')}</p> : installing && (
         <p className="muted small">
-          {installing === 'homebrew' ? t('Installing Homebrew in a terminal tab. It asks for your Mac password there.') : t("Installing in a terminal tab. The calendar shows up here when it's done.")}{' '}
+          {installing === 'homebrew' ? t("Installing in a terminal tab. It asks for your computer's password there, once.") : t("Installing in a terminal tab. The calendar shows up here when it's done.")}{' '}
           <button type="button" className="link-btn" onClick={show}>{t('Show it')}</button>
         </p>
       )}
