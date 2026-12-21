@@ -187,6 +187,15 @@ jobs:
     # tried again; a share, its part of that.
     timeout-minutes: 120
     steps:
+      # The owner's own Macs keep their folder between runs, where GitHub's start each one clean. A
+      # test that left a folder it can't be written to (a kit's data folder, a held write) stopped the
+      # next checkout on that Mac from clearing it ("not a git repository", 21 Dec), and every run
+      # after it. So, there, what the last run left is made writable and its tests' output goes first.
+      - name: What the last run left
+        if: runner.environment == 'self-hosted'
+        run: |
+          chmod -R u+rwX "$GITHUB_WORKSPACE" 2>/dev/null || true
+          rm -rf "$GITHUB_WORKSPACE/test/.out"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}

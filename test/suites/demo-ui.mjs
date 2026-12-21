@@ -5,7 +5,7 @@
 // with its made-up meetings, Insights, People and a person's page, Dictations, search, folders and
 // the archive (kept in the tab), what needs a
 // computer saying so instead of failing, Home with the made-up agent that waits on you, answered
-// from its own card, Tools, and the agent map with the made-up computers: the busy Studio Mac's
+// from its own card, one count of what needs you in every place that says it, at every moment, Tools, and the agent map with the made-up computers: the busy Studio Mac's
 // agents by project, and the Linux workstation offline with what it last said. In dark, a narrower
 // window: a Home card's line under its title cut short ends in "…"; the agents' replies with their
 // lists drawn as lists, and a code block's "- " lines left as code. On a phone: Home is the first of
@@ -183,6 +183,33 @@ try {
     ok(!(await p.locator('.md-list li', { hasText: 'return (subtotal' }).count()) && (await p.locator('.md-list li', { hasText: 'A new test covers rounding' }).count()) === 1, 'and none of them is made a list item, while the reply\'s own list is one', await p.locator('.md-list li').allInnerTexts())
     await shot(p, `${tag}demo-reply-lists-dark`)
     ok(errors.length === 0, 'dark: no page errors', errors)
+    await ctx.close()
+  }
+
+  // One count of what needs you, at every moment: Home's heading, the top bar's chip and the sidebar's
+  // Home (on a phone, the Home tab's badge) say the same number from the first answer on, as the
+  // Studio Mac's cloud agents come to wait on you in its first seconds (3.28.3: Home said 4 while the
+  // chip, the sidebar and the phone's badge said 2 until their own look, up to 12 s later); the
+  // window's title, once it has settled, the same.
+  for (const phone of [false, true]) {
+    const { ctx, p, errors } = await page(b, `http://127.0.0.1:${port}/?clean=1&m=studio`, { mic: false, phone })
+    await p.locator('.aic-card button', { hasText: /^Allow$/ }).click({ timeout: 10000 }).catch(() => {})
+    if (phone) await p.locator('.tabbar button', { hasText: 'Home' }).tap().catch(() => {})
+    const counts = () => p.evaluate((phone) => {
+      const num = (sel, re = /^\s*(\d+)/) => { const m = re.exec(document.querySelector(sel)?.textContent || ''); return m ? Number(m[1]) : 0 }
+      const head = document.querySelector('.hm-title h2')?.textContent || ''
+      return { head: /need/.test(head) ? num('.hm-title h2') : null, chip: num('.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
+    }, phone)
+    const same = (x) => x.head === x.chip && (phone ? x.tab === x.head : x.side === x.head)
+    await until(async () => (await counts()).head != null, 10000)
+    await p.waitForTimeout(500)
+    const seen = []
+    for (const end = Date.now() + 15000; Date.now() < end; await p.waitForTimeout(200)) seen.push(await counts())
+    const off = seen.filter((x) => x.head != null && !same(x))
+    ok(seen.some((x) => x.head >= 4) && !off.length, `${phone ? 'phone' : 'computer'}: Home's heading, the chip and ${phone ? "the Home tab's badge" : "the sidebar's Home"} say the same number at every moment, as the cloud agents come in`, { off: off.slice(0, 5), last: seen.at(-1) })
+    const end = await counts()
+    ok(new RegExp(`^\\(${end.head}\\) Bridge AI`).test(await p.title()), "and the window's title the same", [await p.title(), end])
+    ok(errors.length === 0, `${phone ? 'phone' : 'computer'}, one count: no page errors`, errors)
     await ctx.close()
   }
 

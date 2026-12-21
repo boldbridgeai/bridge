@@ -15,14 +15,14 @@ export { useSetupPlan }
 const ITEMS = {
   node: [tx('Node.js'), tx('So any coding agent installs in one click.')],
   devtools: [tx('Developer tools'), tx('Apple\'s command line tools, so git works for your agents and the Chief of Staff without macOS stopping to ask. About 1 GB from Apple, so it takes a while.')],
-  homebrew: [tx('Homebrew'), tx('Brings the programs below. It needs your Mac\'s password once, typed here.')],
+  homebrew: [tx('Homebrew'), tx("Installs the small program the calendar needs. It asks for your computer's password once, typed here.")],
   meetings: [tx('Meeting notes'), tx('A speech model, so meetings are transcribed on this computer.')],
   voice: [tx('Voice notes'), tx('The speech model, so what you say becomes text here.')],
-  calendar: [tx('Your calendar'), tx('icalBuddy reads macOS Calendar, then Bridge AI asks to see it.')],
+  calendar: [tx('Your calendar'), tx("Your meetings in Bridge AI: a small program reads your computer's calendar, then Bridge AI asks to see it.")],
   mail: [tx('Mail'), tx("Full Disk Access, to read Mail's own index for the Inbox. Nothing leaves your Mac.")],
 }
 // The calendar through Bridge AI's own helper: nothing to install, only your yes.
-const CALENDAR_OWN = tx('Bridge AI asks macOS to see your calendars. Your events stay on this Mac.')
+const CALENDAR_OWN = tx('Your meetings in Bridge AI: it asks to see your calendars. Your events stay on this computer.')
 // What an item still needs, by name (the programs keep theirs).
 const PART = { model: tx('the speech model') }
 const listOf = (names) => new Intl.ListFormat(locale(), { type: 'conjunction' }).format([...new Set(names)])
@@ -32,7 +32,7 @@ const about = (i) => t(i.id === 'calendar' && !i.via ? CALENDAR_OWN : ITEMS[i.id
 export const alreadyLine = (ids) => (ids.length ? t('Already set up, so left as it is: {list}', { list: listOf(ids.map(name)) }) : null)
 // What a run set out to do, once all of it is ready.
 export const readyLine = (ids) => t('Set up and ready: {list}.', { list: listOf(ids.map(name)) })
-const WHY = { calendars: tx('Bridge AI needs your permission to read Calendar. Your events stay on this Mac.'), 'full-disk': tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac.") }
+const WHY = { calendars: tx('Bridge AI needs your permission to read Calendar. Your events stay on this computer.'), 'full-disk': tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac.") }
 
 function stateOf(i) {
   if (i.state === 'done') return <span className="sa-st ok"><Icon name="check" size={12} /> {t('Ready')}</span>
