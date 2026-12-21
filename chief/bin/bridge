@@ -616,7 +616,8 @@ const cmds = {
     if (!text || !project) throw new Error('Usage: bridge memory propose "what was decided" --project <name> [--type decision|rule|fact|open|reference] [--title "…"] [--source file:<path>#L<n> | --link <url>]')
     const first = text.replace(/\s+/g, ' ').split(/(?<=[.!?])\s/)[0]
     const named = (title || (first.length <= 100 ? first : `${first.slice(0, 99).replace(/\s+\S*$/, '')}…`)).replace(/[.]+$/, '')
-    const r = await api('/memory/propose', { method: 'POST', body: { project, body: text, title: named, type: type || 'fact', source: source || undefined, where: process.cwd(), thread: THREAD } })
+    let r
+    try { r = await api('/memory/propose', { method: 'POST', body: { project, body: text, title: named, type: type || 'fact', source: source || undefined, where: process.cwd(), thread: THREAD } }) } catch (e) { throw new Error(`Not proposed: ${e.message}`) }
     if (r.refused) throw new Error(`Not proposed: ${r.refused}`)
     if (r.already === 'kept') return console.log(`Already in ${r.project || project}'s memory: ${r.note.title}.`)
     console.log(`Proposed to ${r.project || project}'s memory: ${r.note.title}. ${you} keeps or drops it in Bridge AI${r.already === 'waiting' ? ' (it was waiting already)' : ''}.`)

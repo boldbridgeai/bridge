@@ -23,7 +23,7 @@
 // You › Share with your agents is on (memory.shareAboutYou, off unless you turn it on).
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT, IS_WIN, DATA } from './paths.js'
+import { ROOT, IS_WIN, DATA, writeFileAtomic } from './paths.js'
 import { FOR_AGENTS } from './pointers.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
@@ -97,14 +97,15 @@ export function writeFiles() {
     const a = access()
     for (const [f, text] of [[START, startHere()], ...(a ? [[path.join(FOR_AGENTS, 'agent.json'), `${JSON.stringify({ url: a.url, key: a.key })}\n`]] : [])]) {
       const was = await fs.promises.readFile(f, 'utf8').catch(() => null)
-      if (was !== text) await fs.promises.writeFile(f, text, { mode: 0o600 })
+      // (Whole or not at all: an agent reading it as it's written never finds it empty.)
+      if (was !== text) writeFileAtomic(f, text, { mode: 0o600 })
     }
     let shared = ''
     try { shared = share() ? aboutText() : '' } catch { shared = '' }
     if (!shared) await fs.promises.rm(ABOUT, { force: true })
     else {
       const was = await fs.promises.readFile(ABOUT, 'utf8').catch(() => null)
-      if (was !== shared) await fs.promises.writeFile(ABOUT, shared, { mode: 0o600 })
+      if (was !== shared) writeFileAtomic(ABOUT, shared, { mode: 0o600 })
     }
   }).catch(() => {})
   return writing

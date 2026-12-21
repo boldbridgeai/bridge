@@ -34,6 +34,7 @@ import { cleanLines, markOf, quoted } from './meetitems.js'
 import { same } from './apitoken.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
+import { projectAt } from './agentnote.js'
 
 const FILE = dataFile('chief-helpers.json')
 const MAX_DEFAULT = 3
@@ -129,7 +130,7 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       const low = (x) => String(x || '').trim().toLowerCase()
       const folder = () => projects.listNow().some((e) => [e.name, String(e.name || '').split('/').pop(), path.basename(e.path)].some((x) => low(x) === low(n)))
       if (n) { const p = (projects.ID.test(n) ? projMemory.projectFor({ id: n }) : null) || projMemory.projectFor({ tag: n }) || (folder() ? projMemory.projectFor({ tag: n }, { make: true }) : null); return p?.id || null }
-      if (cwd) return projMemory.projectFor({ cwd }, { make: true })?.id || null
+      if (cwd) return projectAt(cwd, { make: true })?.id || null
     } catch { /* none */ }
     return null
   }

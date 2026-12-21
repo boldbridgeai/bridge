@@ -199,9 +199,12 @@ export function harness(pid) {
   for (const n of ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md']) add(root, n, n === 'CLAUDE.md' ? 'Claude Code' : n === 'GEMINI.md' ? 'Gemini CLI' : 'Codex and others')
   const steering = path.join(root, '.kiro', 'steering')
   try { if (!fs.lstatSync(path.join(root, '.kiro')).isSymbolicLink() && !fs.lstatSync(steering).isSymbolicLink()) for (const n of mdIn(steering)) add(root, path.join('.kiro', 'steering', n), 'Kiro') } catch { /* none */ }
+  // (A folder on the way there that's a link is left alone: nothing is read through a link out.)
+  const linkFree = (...dirs) => dirs.every((d) => { try { return !fs.lstatSync(d).isSymbolicLink() } catch { return false } })
   for (const home of o.skillHomes('claude')) {
     for (const name of ccNames(root)) {
       const mem = path.join(home, 'projects', name, 'memory')
+      if (!linkFree(path.join(home, 'projects', name), mem)) continue
       for (const n of mdIn(mem)) { const f = path.join(mem, n); const r = readIn(mem, f); if (r && !files.some((x) => x.path === f)) files.push({ path: f, name: `Claude Code's memory/${n}`, kind: 'Claude Code', ...r }) }
     }
   }
@@ -223,11 +226,13 @@ const readPb = () => { const f = playbookFile(); if (!f) return null; try { cons
 let watch = null // { before, panes: Map(pane -> { at, n, seen }), why }
 const SETTLE_MS = Number(process.env.BRIDGE_PLAYBOOK_SETTLE_MS) || 30_000
 const chiefPanes = new Set()
+// (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
+const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) || (!!o.chiefDir && !!agent?.cwd && path.resolve(agent.cwd) === path.resolve(o.chiefDir))
 origin.onSubmit((pane, rec, agent) => {
-  const chief = agent ? !!agent.chief : chiefPanes.has(pane)
+  const chief = isChief(pane, agent)
   if (!chief && agent) return
   if (rec.from === 'person') { if (watch?.panes.has(pane)) { watch.panes.delete(pane); if (!watch.panes.size) settle() } return }
-  if (!agent && !chiefPanes.has(pane)) { pendingStarts.set(pane, { at: Date.now(), n: rec.n }); return }
+  if (!chief) { pendingStarts.set(pane, { at: Date.now(), n: rec.n }); return }
   begin(pane, rec)
 })
 const pendingStarts = new Map() // a pane started with a line before it was known to be a chief's
@@ -378,8 +383,10 @@ function installSkills() {
     const wrote = [], left = []
     for (const s of b.skills) {
       const d = path.join(t.dir, s.name)
-      // (One of yours by that name is left as it is.)
-      if (fs.existsSync(d) && !had.skills.includes(s.name)) { left.push(s.name); continue }
+      // (One of yours by that name is left as it is; so is one that's become a link.)
+      let link = false
+      try { link = fs.lstatSync(d).isSymbolicLink() } catch { /* not there */ }
+      if (link || (fs.existsSync(d) && !had.skills.includes(s.name))) { left.push(s.name); continue }
       try { if (fs.lstatSync(t.dir).isSymbolicLink() && !fs.existsSync(t.dir)) throw new Error('its skills folder leads nowhere') } catch (e) { if (e.code !== 'ENOENT') throw e }
       for (const f of s.files) {
         const to = path.join(d, f)

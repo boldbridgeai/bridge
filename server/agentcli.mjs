@@ -81,7 +81,8 @@ async function memory(args) {
   let r
   try { r = await api('/memory/propose', { method: 'POST', body, key: helperKey }) } catch (e) { throw new Error(`Not proposed: ${e.message}`) }
   if (r.refused) throw new Error(`Not proposed: ${r.refused}`)
-  const where2 = r.role ? `the ${r.role} helper's memory` : r.project ? `${r.project}'s memory` : 'project memory'
+  const sc = String(r.note?.scope || '')
+  const where2 = sc.startsWith('r.') ? `the ${sc.slice(2)} helper's memory` : r.project ? `${r.project}'s memory` : 'project memory'
   const who = r.you || 'The user'
   if (r.already === 'kept') { console.log(`Already in ${where2}: ${r.note.title}.`); return }
   if (r.already === 'waiting') { console.log(`Already proposed to ${where2}: ${r.note.title}. ${who} keeps or drops it in Bridge AI.`); return }

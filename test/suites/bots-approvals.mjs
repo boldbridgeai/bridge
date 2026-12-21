@@ -31,9 +31,12 @@
 //   kept straight away, given only for them (what was said in a direct message, only there), none
 //   with memory off, and none once you forget them.
 //   All of it in the record and its export; Settings in light and dark, on a computer and a phone.
+//   Memory's To Keep (BR-300): a bot's proposed item is there too; kept there (only from Bridge AI's
+//   own page), it's kept in Settings › Bots › Memory, in the record, and a direct message's own item
+//   stays that place's.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, shot, phoneFaults, IS_WIN } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-approvals')
@@ -54,6 +57,15 @@ const actionsOf = (m) => (m?.blocks || []).flatMap((x) => x.elements || []).filt
 const updatedOf = async (ts) => (await state()).updated.filter((x) => x.ts === ts).at(-1) || null
 const inThread = async (ts) => (await posted()).filter((x) => x.thread_ts === ts)
 const mem = async () => (await kit.api('/bots/b1/memory')).items
+// (As Bridge AI's own page asks: its cookie, no key.)
+const asPage = async (p, body, method) => {
+  const c = kit.cookie
+  const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+  return j
+}
+const toKeep = async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'b.b1')?.groups.flatMap((g) => g.items) || []
 
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -172,6 +184,8 @@ try {
     const pref = await until(async () => (await mem()).find((x) => /prefers short answers/.test(x.text)), 8000)
     ok(short?.draft === 'Will do.' && pref?.kind === 'person' && pref.of === 'U0DANA' && pref.ofName === 'Dana' && pref.source === 'remember' && pref.state === 'proposed', 'a REMEMBER line from its agent: a learning about Dana, out of the draft', { draft: short?.draft, pref })
     await kit.api(`/bots/questions/${short.id}`, { send: false })
+    const inTk = (await toKeep()).find((x) => x.id === pref.id)
+    ok(inTk?.by === 'bot' && /prefers short answers/.test(inTk.body) && inTk.scope === 'b.b1', 'a bot\'s proposed item is in Memory\'s To Keep too', inTk)
     // Kept, edited and deleted in Settings (the API under it here; the page below).
     await kit.api(`/bots/b1/memory/${pref.id}`, { keep: true }, 'PATCH')
     await kit.api(`/bots/b1/memory/${pref.id}`, { text: 'Dana prefers short answers, in bullet points' }, 'PATCH')
@@ -462,7 +476,12 @@ try {
     ok(fix?.state === 'proposed' && fix.private === true && fix.kind === 'channel' && fix.of === 'D0DANA' && fix.place?.kind === 'dm' && fix.place.name === 'Dana', 'what it learns in a direct message: that place\'s own, waiting for your Keep, though learnings are kept straight away', fix)
     const asked = await until(() => dmOf('used only there'), 10000)
     ok(/a direct message with Dana, used only there/.test(JSON.stringify(asked?.blocks || [])) && /Which floor/.test(JSON.stringify(asked?.blocks || [])), 'your Slack DM asks, saying where it came from', asked?.blocks)
-    await kit.api(`/bots/b1/memory/${fix.id}`, { keep: true }, 'PATCH')
+    // (Kept from Memory's To Keep: as keeping it in Settings › Bots › Memory. Not with Bridge AI's key.)
+    const byKey = await kit.api(`/memory/review/b.b1/${fix.id}/keep`, {}).then(() => 200, (e) => e.status)
+    const viaTk = await asPage(`/memory/review/b.b1/${fix.id}/keep`, {})
+    const keptFix = (await mem()).find((y) => y.id === fix.id)
+    ok(byKey === 403 && viaTk.note?.state === 'kept' && keptFix?.state === 'kept' && events().some((e) => e.type === 'memory.kept' && e.item?.id === fix.id && e.by === 'Tester'), 'kept from Memory\'s To Keep (never with a key): kept in Settings › Bots › Memory, and in the record', { byKey, keptFix })
+    ok(keptFix?.private === true && keptFix.place?.kind === 'dm' && keptFix.of === 'D0DANA' && !(await toKeep()).some((x) => x.id === fix.id), 'and still that direct message\'s own, used only there', keptFix)
     const s1 = await startOf('Which floor is support on')
     await slack.ask({ user: 'U0DANA', dm: true, text: 'Is it open at lunch? [answer Yes, all day.]' })
     const lunch = await postedLike(/Yes, all day/)

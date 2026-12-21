@@ -13,6 +13,8 @@
 //     [propose <text>], [propose-role <text>]   proposes it to project (or its role's) memory with
 //                                            Bridge AI's agent command, its output in ~/proposals.log
 //     [read-note <path>]                     a Read of that file in its conversation
+//   (The Chief of Staff, sent a message with [playbook <line>] in it: that line added to its
+//   state/playbook.md as it starts on it.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -755,6 +757,10 @@ process.stdin.on('data', (d) => {
         if (!text) continue
         if (/^\/compact(\s|$)/.test(text) && state === 'idle') { compact(text); continue }
         if (!message) note('chief-got.log', { session: id, text })
+        // (The Chief of Staff told to note something in its playbook: [playbook <line>], written in
+        // state/playbook.md as it starts on it, as the Chief edits its playbook in the moment.)
+        const pb = !message && /\[playbook ([^\]]+)\]/.exec(text)
+        if (pb) { try { fs.appendFileSync(path.join(process.cwd(), 'state', 'playbook.md'), `- ${pb[1]}\n`) } catch { /* no playbook here */ } }
         // (A bot's session's next turn, or one pointed to in a file: answered as its brief was.)
         const next = /^Your next message is in (.+?\.md)\. Read it first/.exec(text)
         if (next) { try { if ([process.cwd(), ...added].some((d) => path.resolve(next[1]).startsWith(path.resolve(d) + path.sep))) text = fs.readFileSync(next[1], 'utf8') } catch { /* not there */ } }
