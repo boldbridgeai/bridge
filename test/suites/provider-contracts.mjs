@@ -356,20 +356,20 @@ const bundled = catalogMod.BUNDLED_CATALOG
 }
 
 // ---------- 8b. Retired Claude picks move by tier; a retired name covers only itself ----------
-// Sonnet 4.5 (retired 30 November 2026) answers with Sonnet 5.5, as Anthropic names it, not with
-// Opus 5.5, the provider's default at twice the price. gpt-4o-mini retiring (14 January 2027) retires
+// Sonnet 4.5 (retired 30 November 2026) answers with the newest Sonnet (5.6, 21 Dec 2026), not with
+// Opus 5.6, the provider's default at twice the price. gpt-4o-mini retiring (14 January 2027) retires
 // its dated snapshots, not gpt-4o-mini-transcribe, a speech model of its own (the nightly's check
 // and the server's match agree).
 {
   const was = process.env.BRIDGE_TEST_RETIRED_ON
   process.env.BRIDGE_TEST_RETIRED_ON = '2026-12-19'
   const sonnet = cm.retiredInfo('anthropic:claude-sonnet-4-5-20250929')
-  ok(sonnet?.instead === 'anthropic:claude-sonnet-5-5' && sonnet.successor === true, 'a retired Sonnet 4.5 pick answers with Sonnet 5.5, its successor', sonnet)
+  ok(sonnet?.instead === 'anthropic:claude-sonnet-5-6' && sonnet.successor === true && sonnet.insteadLabel === 'Claude Sonnet 5.6', 'a retired Sonnet 4.5 pick answers with Sonnet 5.6, its successor', sonnet)
   const haiku = cm.retiredInfo('anthropic:claude-3-5-haiku-20241022')
   ok(haiku?.instead === 'anthropic:claude-haiku-5-5', 'a retired Haiku 3.5 pick answers with Haiku 5.5', haiku)
   ok(!cm.retiredInfo('anthropic:claude-opus-4-5'), 'Opus 4.5 is still served until its date (22 January 2027)')
   process.env.BRIDGE_TEST_RETIRED_ON = '2027-01-23'
-  ok(cm.retiredInfo('anthropic:claude-opus-4-5-20251101')?.instead === 'anthropic:claude-opus-5-5', 'and after it, Opus 4.5 answers with Opus 5.5')
+  ok(cm.retiredInfo('anthropic:claude-opus-4-5-20251101')?.instead === 'anthropic:claude-opus-5-6', 'and after it, Opus 4.5 answers with Opus 5.6')
   process.env.BRIDGE_TEST_RETIRED_ON = was
   const late = syncMod.checkCatalog(bundled, new Date('2027-01-20T12:00:00Z'))
   ok(lm.retired('openai', 'gpt-4o-mini-2024-07-18', new Date('2027-01-20')) && !lm.retired('openai', 'gpt-4o-mini-transcribe', new Date('2027-01-20')) && late.length === 0, 'a retired name covers its dated snapshots, not another model whose name starts with it', late)

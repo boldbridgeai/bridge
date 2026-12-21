@@ -308,7 +308,7 @@ try {
   const o2 = d2.models.filter((x) => x.route === 'openai')
   const a2 = d2.models.filter((x) => x.route === 'anthropic')
   ok(JSON.stringify(o2.map((x) => x.id)) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]' && o2[0].label === 'GPT-6.2 Sol', 'OpenAI\'s list an error: its short list, its current models by name', o2)
-  ok(JSON.stringify(a2.map((x) => x.label)) === '["Claude Opus 5.5","Claude Sonnet 5.5","Claude Haiku 5.5","Claude Fable 5.2"]', 'Anthropic\'s list never answering: its short list too', a2)
+  ok(JSON.stringify(a2.map((x) => x.label)) === '["Claude Opus 5.6","Claude Sonnet 5.6","Claude Haiku 5.5","Claude Fable 5.2","Claude Opus 5.5","Claude Sonnet 5.5"]', 'Anthropic\'s list never answering: its short list too, Opus 5.6 first', a2)
   ok(took < 9000, `and it waited only a little for them the first time (${took} ms)`, took)
   const cards = (await kit2.api('/providers')).providers
   const oc = await until(async () => (await kit2.api('/providers')).providers.find((x) => x.id === 'openai' && x.list?.error), 5000, 200)

@@ -359,7 +359,7 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
         </button>
       ) : (
         <form className="model-other" onSubmit={(e) => { e.preventDefault(); if (okName) onPick(typed) }}>
-          <input autoFocus value={other} onChange={(e) => setOther(e.target.value)} placeholder={data.kind === 'claude' ? t('A model name, like claude-sonnet-5-5') : t('A model name')} aria-label={t('Model name')} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+          <input autoFocus value={other} onChange={(e) => setOther(e.target.value)} placeholder={data.kind === 'claude' ? t('A model name, like claude-sonnet-5-6') : t('A model name')} aria-label={t('Model name')} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
           <button className="btn small primary" disabled={!okName}>{restart ? t('Restart') : t('Switch')}</button>
         </form>
       )}
