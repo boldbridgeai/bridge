@@ -169,9 +169,18 @@ try {
     const box = p.locator('[data-setting="notify-week"] input')
     await box.waitFor({ timeout: 10000 })
     ok(await box.isChecked(), 'Settings › Notifications: Your week, on Monday, on to start with')
+    // (The box shows what the server answered, so it's unticked once the page has that answer, which
+    // can be a moment after the server has kept it: both are waited for.)
     await box.click()
-    ok(!!(await until(async () => (await kit.api('/settings')).effective?.notify?.week === false, 15000)) && !(await box.isChecked()), 'and turned off, it\'s kept off')
+    const off = await until(async () => (await kit.api('/settings')).effective?.notify?.week === false && !(await box.isChecked()), 15000)
     await ctx.close()
+    const again = await page(b, kit.url)
+    await again.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await again.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'notifications' } })))
+    const box2 = again.p.locator('[data-setting="notify-week"] input')
+    await box2.waitFor({ timeout: 10000 })
+    ok(!!off && !(await box2.isChecked()), 'and turned off, it\'s kept off (unticked, and still so in Settings opened again)')
+    await again.ctx.close()
   }
 
   // ---------- Home's Insights tile ----------
