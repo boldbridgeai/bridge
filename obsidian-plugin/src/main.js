@@ -36,6 +36,13 @@ export default class BridgeAISync extends Plugin {
         return true
       },
     })
+    // Obsidian's command line (1.12.2 and later): `obsidian bridge-ai-sync:sync` syncs and says how
+    // it went, `obsidian bridge-ai-sync:status` says how the last sync went. So an agent can sync
+    // before it reads the notes. An older Obsidian has none of this, and goes without.
+    if (typeof this.registerCliHandler === 'function') {
+      this.registerCliHandler('bridge-ai-sync:sync', 'Sync with Bridge AI now, and say how it went', { full: { description: 'Check every note again' } }, async (p) => { await this.run({ full: p.full === 'true' }); return this.said() })
+      this.registerCliHandler('bridge-ai-sync:status', 'How the last sync with Bridge AI went', null, () => this.said())
+    }
     this.addSettingTab(new SyncSettings(this.app, this))
     this.app.workspace.onLayoutReady(() => {
       if (this.settings.onStart) this.run()

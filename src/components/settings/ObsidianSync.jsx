@@ -10,6 +10,8 @@ import { t, locale } from '../../i18n/index.js'
 // dictations, if you say so) with a key of its own and keeps them in your vault. When it last synced,
 // into which vault, and why it didn't, said in place. Nothing goes back: what you change in Obsidian
 // stays there.
+// The plugin's own repository: how to install it, and its releases, which Obsidian installs from.
+const PLUGIN = 'https://github.com/boldbridgeai/bridge-ai-sync#install'
 const when = (iso) => (iso ? new Date(iso).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+|^\/home\/[^/]+|^[A-Z]:\\Users\\[^\\]+/, '~')
 
@@ -43,7 +45,7 @@ export default function ObsidianSync({ s, save, saving }) {
     <section className="st-sec" data-setting="obsidian-sync">
       <label className="st-check">
         <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
-        <span><b>{t('Bridge AI Sync for Obsidian')}</b> <span className="muted small">{t('The Bridge AI Sync plugin keeps your meetings in your Obsidian vault.')} <More>{t("Turn this on, then in Obsidian open Settings › Community plugins, browse for Bridge AI Sync and turn it on. It finds Bridge AI on this computer by itself, with a key that only reads your meetings' notes, and talks to nothing else. New and changed meetings arrive as they're made. What you write or tick in Obsidian stays in Obsidian: Bridge AI doesn't read your notes back. A note whose Bridge AI part you changed is left as you made it, until you take Bridge AI's version, which keeps yours beside it.")}</More></span></span>
+        <span><b>{t('Bridge AI Sync for Obsidian')}</b> <span className="muted small">{t('The Bridge AI Sync plugin keeps your meetings in your Obsidian vault.')} <More>{t("Turn this on, then add the Bridge AI Sync plugin to Obsidian: its page says how, in a minute, until Obsidian lists it in Settings › Community plugins. It finds Bridge AI on this computer by itself, with a key that only reads your meetings' notes, and talks to nothing else. New and changed meetings arrive as they're made. What you write or tick in Obsidian stays in Obsidian: Bridge AI doesn't read your notes back. A note whose Bridge AI part you changed is left as you made it, until you take Bridge AI's version, which keeps yours beside it.")}</More> <a href={PLUGIN} target="_blank" rel="noreferrer">{t('Get the plugin')}</a></span></span>
       </label>
       {on && (
         <>
@@ -52,7 +54,7 @@ export default function ObsidianSync({ s, save, saving }) {
             <span><b>{t('Your dictations too')}</b> <span className="muted small">{t('A note a day, beside your meetings.')}</span></span>
           </label>
           {sync && !sync.ready && <p className="st-note warn"><Icon name="alert" size={13} /> {t("Bridge AI couldn't write the plugin's key to its data folder, so the plugin can't reach it. Turn this off and on again.")}</p>}
-          {sync?.ready && !last && <p className="muted small" data-sync-none>{t("Not synced yet. In Obsidian, turn on Bridge AI Sync in Settings › Community plugins, and it syncs by itself.")}</p>}
+          {sync?.ready && !last && <p className="muted small" data-sync-none>{t("Not synced yet. Once the Bridge AI Sync plugin is in Obsidian and turned on, it syncs by itself.")}</p>}
           {last?.ok && <p className="muted small" data-sync-last>{t('Last synced {when} into {vault}.', { when: when(last.at), vault: tilde(last.vault) || t('your vault') })}{last.wrote + last.updated > 0 ? ` ${t('{n} notes written or updated.', { n: last.wrote + last.updated })}` : ''}{last.held > 0 ? ` ${t("{n} left as you changed them.", { n: last.held })}` : ''}</p>}
           {last && !last.ok && <p className="st-note warn" data-sync-failed><Icon name="alert" size={13} /> {t("Its last sync, {when}, didn't work: {error}", { when: when(last.at), error: last.error })}</p>}
           {sync?.sameVault && saving?.auto && <p className="st-note" data-sync-same><Icon name="info" size={13} /> {t('Bridge AI Sync keeps your meetings in {vault}, where Save every meeting as Markdown saves them too, so Bridge AI leaves saving them there to the plugin.', { vault: tilde(sync.sameVault) })}</p>}

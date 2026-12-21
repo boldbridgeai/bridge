@@ -67,6 +67,12 @@ try {
   const names = await p.$$eval('.sa-item b', (l) => l.map((x) => x.innerText))
   ok(names.join('|') === (IS_MAC ? `Node.js|Developer tools|Homebrew|Meeting notes|Voice notes|Your calendar${mailHere ? '' : '|Mail'}` : 'Node.js|Meeting notes|Voice notes'), 'Set up everything: the list of what it sets up, Node.js first', names)
   if (mailHere) ok((await p.innerText('.sa-kept').catch(() => '')) === 'Already set up, so left as it is: Mail', 'what\'s set up already isn\'t listed, just named', await p.innerText('.sa-kept').catch(() => ''))
+  // The calendar's two rows say what they're for in plain words: the computer's password once, no
+  // program behind them named, and "computer", not "Mac" (Settings › Agents & Models › Set up too).
+  if (IS_MAC) {
+    const about = async (id) => (await p.locator(`.sa-item[data-id="${id}"] small`).first().innerText()).trim()
+    ok(await about('homebrew') === "Installs the small program the calendar needs. It asks for your computer's password once, typed here." && await about('calendar') === "Your meetings in Bridge AI: a small program reads your computer's calendar, then Bridge AI asks to see it.", "the calendar's rows say what they're for, and that the computer's password is asked once, naming no program", [await about('homebrew'), await about('calendar')])
+  }
   const started = await kit.api('/setup/plan')
   ok(started.run?.level === 'full' && started.run.ids.join('|') === names.map((n) => ({ 'Node.js': 'node', 'Developer tools': 'devtools', Homebrew: 'homebrew', 'Meeting notes': 'meetings', 'Voice notes': 'voice', 'Your calendar': 'calendar', Mail: 'mail' })[n]).join('|'), 'the run remembers what it set out to do (the top bar counts those)', started.run)
 

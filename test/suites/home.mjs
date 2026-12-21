@@ -498,6 +498,30 @@ try {
     await ctx.close()
   }
 
+  // One count of what needs you: what's asked of you here besides the list's items (a device waiting
+  // to be let in, as Needs You shows it) is in Home's heading as it is in the top bar's chip, the
+  // sidebar's Home and the window's title (3.28.3's heading left it out, one fewer than the chip).
+  {
+    const waits = { id: 'dev-new', name: 'Spare iPad', kind: 'phone', paired: new Date().toISOString() }
+    const { ctx, p, errors } = await pageAt(b, a.url, { width: 1440, before: async (c2) => { await noServiceWorker(c2); await changeAnswer(c2, /\/api\/home(\?|$)/, (real) => ({ ...real, letIn: [waits] })) } })
+    const hm = p.locator('.hm')
+    const num = (re, x) => { const m = re.exec(String(x || '').trim()); return m ? Number(m[1]) : -1 }
+    const counts = async () => ({
+      home: num(/^(\d+) things? needs? you/, await hm.locator('.hm-title h2').innerText().catch(() => '')),
+      chip: num(/^(\d+)/, await p.locator('.topbar .needs-chip').innerText().catch(() => '')),
+      side: num(/^(\d+)$/, await p.locator('.rail-home .mc-needs').innerText().catch(() => '')),
+      elsewhere: Math.max(0, num(/^(\d+)$/, await p.locator('.mc-chip .mc-needs').innerText().catch(() => ''))),
+      title: Math.max(0, num(/^\((\d+)\)/, await p.title())),
+    })
+    await until(() => hm.locator('.ny-item.t-letin').isVisible(), 15000)
+    const agree = await until(async () => { const x = await counts(); return x.home > 0 && x.home === x.chip && x.chip === x.side && x.title === x.home + x.elsewhere && x }, 15000)
+    ok(!!agree, "a device waiting to be let in: Home's heading counts it, as the top bar's chip, the sidebar's Home and the window's title do", await counts())
+    await hm.locator('.hm-count').hover()
+    ok(!!(await until(async () => /Other requests\s*1/.test(await p.locator('#hm-count-tip').innerText().catch(() => '')), 4000)), 'and its details say what it is, on this computer', await p.locator('#hm-count-tip').innerText().catch(() => ''))
+    ok(withoutCutOff(errors).length === 0, 'a device waiting: no page errors', errors)
+    await ctx.close()
+  }
+
   // The scenes below look at every computer together, as Home's Device menu can (this computer first
   // is checked above, and on a busy day below).
   const ALL = { 'cc-home-device': 'all' }
