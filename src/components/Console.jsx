@@ -35,6 +35,7 @@ import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
 import { chatBlocks } from '../chatmd.js'
+import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -182,19 +183,58 @@ function groupMessages(messages) {
   return out
 }
 
-function ToolGroup({ items }) {
+// A run of steps between its words, said plainly ("Searched · Read a file · Ran 2 commands", or the
+// one step's own line), opening to each step; a plan it wrote shows as its list (src/steps.js).
+function ToolGroup({ items, plans }) {
   const [open, setOpen] = useState(false)
-  const names = [...new Set(items.map((t) => t.tool))]
+  const lastPlan = items.findLastIndex((m) => plans.has(m))
+  const one = items.length === 1 && lastPlan < 0
+  const kind = stepKind(items[0])
   return (
     <div className="tool-group">
       <button className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Icon name="tool" size={12} />
-        <span>{items.length === 1 ? `${items[0].tool}${items[0].hint ? ` · ${items[0].hint}` : ''}` : t('{n} steps · {names}', { n: items.length, names: names.join(', ') })}</span>
-        {items.length > 1 && <Icon name="chevron" size={11} className={open ? 'rot90' : ''} />}
+        <Icon name={items.length === 1 ? STEP_ICON[kind] : 'tool'} size={12} />
+        <span className={one && kind === 'run' ? 'step-cmd' : undefined}>{one ? stepText(items[0], t) : stepsLine(items, t)}</span>
+        {!one && <Icon name="chevron" size={11} className={open ? 'rot90' : ''} />}
       </button>
-      {open && items.length > 1 && (
-        <ul className="tool-list">{items.map((t, i) => <li key={i}><b>{t.tool}</b> {t.hint}</li>)}</ul>
+      {open && !one && (
+        <ul className="tool-list">{items.map((m, i) => {
+          const k = stepKind(m)
+          return (
+            <Fragment key={i}>
+              <li>
+                <Icon name={STEP_ICON[k]} size={11} />
+                {plans.has(m) ? <span>{t('Updated its plan')} · {planCount(plans.get(m), t)}</span> : <span className={k === 'run' ? 'step-cmd' : undefined}>{stepText(m, t)}</span>}
+              </li>
+              {i === lastPlan && <li className="tl-plan"><PlanList plan={plans.get(m)} /></li>}
+            </Fragment>
+          )
+        })}</ul>
       )}
+    </div>
+  )
+}
+
+// An agent's plan (TodoWrite, update_plan, write_todos): each step, done, under way or to come.
+function PlanList({ plan }) {
+  return (
+    <ol className="plan-list">
+      {plan.map((p, i) => (
+        <li key={i} className={`pl-${p.status}`}>
+          <span className="pl-mark" aria-label={p.status === 'done' ? t('Done') : p.status === 'active' ? t('Under way') : t('To do')}>{p.status === 'done' ? <Icon name="check" size={10} /> : null}</span>
+          <span>{p.text}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// While it works on a plan: the plan, as it stands, above what it's doing now.
+function LivePlan({ plan }) {
+  return (
+    <div className="chat-plan" role="status" aria-label={t('Its plan')}>
+      <div className="cp-head"><Icon name="list" size={12} /><b>{t('Plan')}</b><span>{planCount(plan, t)}</span></div>
+      <PlanList plan={plan} />
     </div>
   )
 }
@@ -222,9 +262,24 @@ function replyEdits(messages) {
   return out
 }
 
+// How long each reply that took steps worked, from your message to its last part, said by its
+// last words ("Worked for 2m 10s"): by that message's index. Not the one still under way (working).
+function replyTook(messages, working) {
+  const out = new Map()
+  let from = null, words = -1, steps = false, end = null
+  const close = () => { const d = from && end && steps && words >= 0 && took(from, end, t); if (d && Date.parse(end) - Date.parse(from) >= 10000) out.set(words, d) }
+  messages.forEach((m, i) => {
+    if (opensReply(m)) { close(); from = m.ts; words = -1; steps = false; end = null; return }
+    if (m.role === 'tools') { steps = true; end = m.items.at(-1)?.ts || end }
+    else if (m.role === 'assistant' && !m.terminal) { words = i; end = m.ts || end }
+  })
+  if (!working) close()
+  return out
+}
+
 // What a reply changed: "Changed 3 files" under it, opening to each file with that reply's own
 // diff. It comes from the agent's edits in its transcript, so other work in the folder doesn't mix in.
-function ReplyChanges({ items, paneId, cwd, onUndo }) {
+function ReplyChanges({ items, paneId, cwd, onUndo, onReview }) {
   const openPath = useContext(PathCtx)
   const [open, setOpen] = useState(false)
   const [got, setGot] = useState(null) // { files } or { error }
@@ -256,6 +311,7 @@ function ReplyChanges({ items, paneId, cwd, onUndo }) {
         </button>
         {onUndo && <button className="msg-edit-btn rc-undo" disabled={undoing} onClick={async () => { setUndoing(true); try { await onUndo() } finally { setUndoing(false) } }}
           title={t('Put the files and the chat back to just before the message that started this reply')}><Icon name="undo" size={11} /> {undoing ? t('Undoing…') : t('Undo this reply')}</button>}
+        {onReview && <button className="msg-edit-btn rc-review" onClick={onReview} title={t('Everything changed in the folder, to look through, undo a file, commit or push')}><Icon name="branch" size={11} /> {t('Review in Changes')}</button>}
       </div>
       {open && (
         <div className="rc-files">
@@ -441,7 +497,7 @@ const asksToGoOn = (m) => {
   return CARRY_ON.test(String(last.at(-1) || '').trim()) && !RISKY.test(last.join('\n'))
 }
 
-function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
+function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, onReview, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
   const onOpenFile = useContext(PathCtx) // a picture under a reply, opened in Files
@@ -489,6 +545,12 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const editFrom = messages.findLastIndex((m) => m.summary != null) + 1
   // Undo this reply uses the same rewind, so the same limit, and only while the agent is idle.
   const replies = replyEdits(messages)
+  const worked = replyTook(messages, isWorking(agent))
+  // The plan it's working to (its latest, since your last message), while it works and some is left.
+  const plans = plansIn(all)
+  const sinceAsk = all.slice(all.findLastIndex(opensReply) + 1)
+  const plan = plans.get(sinceAsk.findLast((m) => plans.has(m)))
+  const livePlan = isWorking(agent) && plan?.some((p) => p.status !== 'done') ? plan : null
   const canUndo = !!onUndo && agent.status !== 'working' && agent.status !== 'blocked'
 
   useLayoutEffect(() => {
@@ -611,7 +673,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {data && !more && older.messages.length > 0 && <div className="chat-earlier muted small">{t('Start of the conversation')}</div>}
         {messages.flatMap((m, i) => { const k = m.id || m.items?.[0]?.id || i; const r = replies.get(i); return [(
           m.role === 'tools'
-            ? <ToolGroup key={k} items={m.items} />
+            ? <ToolGroup key={k} items={m.items} plans={plans} />
             : stoppedMark(m)
             ? <div key={k} className="chat-event ev-stopped"><span className="ev-dot" /><span>{t('Stopped')}</span><time>{fmtTime(m.ts)}</time></div>
             : m.role === 'event'
@@ -620,6 +682,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
               : <div key={k} className={`chat-event ev-${m.status}`}><span className="ev-dot" /><span>{m.text}</span><time>{fmtTime(m.ts)}</time></div>
             : (
               <div key={k} className={`msg ${m.role} ${editingText && m.role === 'user' && m.text === editingText ? 'editing' : ''} ${fromPhone(m) ? 'from-phone' : ''}`}>
+                {/* Its last words, after steps: how long it worked on it, as Codex's app says. */}
+                {worked.has(i) && <div className="msg-took"><Icon name="clock" size={11} /> {t('Worked for {time}', { time: worked.get(i) })}</div>}
                 <div className="msg-text">{m.role === 'user' ? <UserText text={m.text} images={m.images} paneId={agent.paneId} /> : m.terminal ? <pre className="term-reply">{m.text}</pre> : <><RichText text={m.text} /><ReplyPictures text={m.text} pane={agent.paneId} onOpen={onOpenFile} /></>}</div>
                 {m.role === 'assistant' && m.by && <AnsweredBy m={m} />}
                 <div className="msg-time">
@@ -636,7 +700,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           // Under a reply's last part: what it changed in files, and Undo (back through the agent's
           // rewind). Keyed by your message, so it stays open while the reply grows.
           r && <ReplyChanges key={`chg-${messages[r.from]?.id || r.from}`} items={r.items} paneId={agent.paneId} cwd={agent.cwd}
-            onUndo={canUndo && r.from >= 0 && r.from >= editFrom ? () => onUndo({ id: messages[r.from].id, original: messages[r.from].text, back: messages.slice(r.from).filter(opensReply).length }) : null} />,
+            onUndo={canUndo && r.from >= 0 && r.from >= editFrom ? () => onUndo({ id: messages[r.from].id, original: messages[r.from].text, back: messages.slice(r.from).filter(opensReply).length }) : null} onReview={onReview} />,
         ] })}
         {sentNow.map((d) => (
           <div key={d.id} className="msg user pending">
@@ -663,6 +727,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         ))}
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
+        {livePlan && !data?.limit && <LivePlan plan={livePlan} />}
         {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
         {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && asksToGoOn(recent.at(-1)) && (
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
@@ -704,7 +769,7 @@ function LimitCard({ agent, limit, accounts }) {
 // Working, also under a question it asked while working (it shows as needing you then).
 const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 
-function BlockedCard({ agent, onKey, onOpenTerminal }) {
+function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
   const [busy, setBusy] = useState(false)
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60`, 900)
   const q = parseScreen(data?.ansi)
@@ -725,7 +790,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal }) {
     <div className="blocked-card" role="alert">
       <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Waiting on you') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
-      {q ? <Question q={q} send={send} busy={busy} /> : (
+      {q ? <Question q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
           <pre className="blocked-screen">{tail || t('Loading…')}</pre>
           <div className="blocked-actions">
@@ -759,6 +824,13 @@ export function MateEmpty({ onLaunch, launching, error, code }) {
 
 // Tasks: the chief of staff's board (ChiefTasks.jsx), only on its console.
 const VIEWS = [['chat', 'chat', tx('Chat')], ['tasks', 'columns', tx('Tasks')], ['terminal', 'terminal', tx('Terminal')], ['files', 'folder', tx('Files')], ['changes', 'branch', tx('Changes')], ['preview', 'play', tx('Preview')]]
+
+// ⌃` (Ctrl+` elsewhere): Chat ⇄ Terminal in any agent, as Codex's app has it, from the message box,
+// the chat or the terminal itself (Terminal.jsx lets it through). From Files, Changes or Preview it
+// goes to the terminal, and back to where you were.
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+export const SWITCH_KEY = MAC ? '⌃`' : 'Ctrl+`'
+export const isSwitchKey = (e) => e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')
 
 function readViews() { try { return JSON.parse(localStorage.getItem('cc-agent-views') || '{}') } catch { return {} } }
 // Show an agent's Chat, where its question card is (opening a "needs you" notification), or another
@@ -857,6 +929,26 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     const saved = agent && readViews()[agent.paneId]
     setViewRaw(saved || (agent?.caps?.chat ? 'chat' : 'terminal'))
   }, [agent?.paneId, agent?.kind])
+  // ⌃`: Chat ⇄ Terminal (SWITCH_KEY), for the agent you're in: the one the key was pressed in, or with
+  // nothing focused, the first one showing. Typing goes where it lands: the terminal, or the message box.
+  const before = useRef('chat') // the view to go back to from the terminal
+  useEffect(() => { if (view !== 'terminal') before.current = view }, [view])
+  useEffect(() => {
+    if (!agent || controls.minimized) return undefined
+    const on = (e) => {
+      if (!isSwitchKey(e) || e.defaultPrevented) return
+      const pane = paneRef.current
+      const inside = e.target?.closest?.('.pane.console')
+      if (!pane || (inside ? inside !== pane : [...document.querySelectorAll('.pane.console:not(.is-min)')].find((el) => el.offsetParent) !== pane)) return
+      e.preventDefault()
+      if (view === 'terminal') {
+        setView(before.current || 'chat')
+        if (variant !== 'mobile') setTimeout(() => pane.querySelector('.composer textarea')?.focus(), 40)
+      } else { setView('terminal'); setTermFocus(Date.now()) }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  })
   // Which view, for Back and Forward (src/backForward.js): each is a place of the agent's tab.
   useEffect(() => { if (agent?.paneId) sayPlace(agent.paneId, view, t(VIEWS.find(([v]) => v === view)?.[2] || '')) }, [agent?.paneId, view])
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), flash.length > 60 ? 8000 : 3000); return () => clearTimeout(t) }, [flash])
@@ -1089,7 +1181,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             {/* A plain chat has no project; on the simple layout, neither has the chief of staff to show.
                 Only the chief of staff has Tasks. */}
             {VIEWS.filter(([id]) => !((agent.plainChat || (simple && agent.chief)) && (id === 'files' || id === 'changes' || id === 'preview')) && (id !== 'tasks' || agent.chief) && (!steer || id === 'chat' || id === 'terminal')).map(([id, icon, label]) => (
-              <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} data-tour={id === 'changes' ? 'changes' : undefined} onClick={() => setView(id)} title={t(label)}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
+              <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} data-tour={id === 'changes' ? 'changes' : undefined} onClick={() => setView(id)}
+                title={id === 'terminal' || id === 'chat' ? t('{view} ({key} switches Chat and Terminal)', { view: t(label), key: SWITCH_KEY }) : t(label)} aria-keyshortcuts={id === 'terminal' || id === 'chat' ? 'Control+`' : undefined}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
             ))}
           </div>
         )}
@@ -1135,10 +1228,12 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <PathCtx.Provider value={openFromChat}>
               {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
+                onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
                 onContinue={agent.caps?.carryOn ? () => send('Continue') : null} />}
             </PathCtx.Provider>
-            <div className="term-wrap" hidden={view !== 'terminal'}><Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} /></div>
+            <div className="term-wrap" hidden={view !== 'terminal'}><Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
+              onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} /></div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}
             {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={(p) => { setOpenPath(p); setView('files') }}
               onSendReview={async (t) => { const ok = await send(t, { review: true }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
@@ -1151,7 +1246,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             const showBlocked = agent.status === 'blocked' && !agent.asking && view === 'chat' && !showsFirstRun(agent) && !outbox.some((o) => o.kind === 'answer' && o.state === 'waiting')
             return (
               <>
-                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} />}
+                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
                   {agent.caps?.subagents && view === 'chat' && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}

@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.0 (unreleased)
+
+### Changes
+
+- **Chat and your terminal**: `` ⌃` `` (`` Ctrl+` `` on Windows and Linux) switches an agent between Chat and Terminal, from the message box or the terminal itself, and typing goes to the one you land on; from Files, Changes or Preview it goes to Terminal and back. Text selected in Terminal goes to the message box with Ask about this in Chat. Steps say what was done ("Searched · Read a file · Ran 2 commands") instead of the tools' names, a reply that took steps says how long it worked, and while an agent works on a plan (Claude Code, Codex, Gemini CLI, Antigravity CLI) Chat shows it with the step under way. A permission question in Chat is answered with its number, or Esc for no, from the empty message box, and a reply's changed files have Review in Changes.
+
 ## 3.28.3
 
 Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.

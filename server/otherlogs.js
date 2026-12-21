@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { claudeEdit } from './edits.js'
+import { claudeEdit, stepPlan } from './edits.js'
 
 const HOME = os.homedir()
 const HOME_REAL = (() => { try { return fs.realpathSync(HOME) } catch { return HOME } })()
@@ -75,7 +75,8 @@ const hintOf = (a = {}) => {
 }
 const tool = (name, args, ts, edits, hint = hintOf(args)) => {
   const file = fileOf(args)
-  return { role: 'tool', tool: name, hint, ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ts }
+  const plan = stepPlan(name, args)
+  return { role: 'tool', tool: name, hint, ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ...(plan && { plan }), ts }
 }
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('') : '').trim()
 
