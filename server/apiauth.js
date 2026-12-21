@@ -165,8 +165,9 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       return next()
     }
     if (allowed(req)) {
-      const key = bearer(req)
-      req.viaPage = key == null ? same(cookieOf(req), cookieValue(token())) : same(key, token()) && !!pageDevice(req)
+      // (Worked out only when a route asks: most never do.)
+      let page
+      Object.defineProperty(req, 'viaPage', { configurable: true, get: () => { if (page === undefined) { const key = bearer(req); page = key == null ? same(cookieOf(req), cookieValue(token())) : same(key, token()) && !!pageDevice(req) } return page } })
       return next()
     }
     if (isPublic(req)) return next()

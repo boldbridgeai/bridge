@@ -208,8 +208,16 @@ async function writeNow() {
   try { if (!fs.statSync(vault).isDirectory()) throw new Error('not a folder') } catch {
     const a = readAdopt(); saveAdopt({ ...a, at: new Date().toISOString(), error: `The vault isn't there: ${vault}` }); return null
   }
-  const index = vaultIndex(vault)
   const a = readAdopt()
+  // What there is, and its marks: when everything is as last written, the vault isn't looked at at
+  // all (no walk through its files every few minutes while nothing changes).
+  const list = sources.meetings ? await sources.meetings.list() : { meetings: [] }
+  const days = sources.dictations && withDictations() ? await sources.dictations.list() : []
+  const more = []
+  for (const [name, src] of extra) { try { more.push([name, src, await src.list()]) } catch (e) { more.push([name, src, [], e]) } }
+  const pending = (list.meetings || []).some((m) => m.ready && a.seen[`meeting:${m.id}`] !== m.rev) || days.some((d) => a.seen[`dictations:${d.date}`] !== d.rev) || more.some(([, , items]) => items.some((it) => a.seen[it.key] !== it.rev))
+  if (!pending && a.vault === vault) return { wrote: 0, updated: 0, held: 0, adopt: 0, error: null, idle: true }
+  const index = vaultIndex(vault)
   const out = { wrote: 0, updated: 0, held: 0, adopt: 0 }
   const stamp = new Date().toISOString()
   const put = (key, rel, next, { rev, seen }) => {
@@ -232,7 +240,6 @@ async function writeNow() {
   try {
     // Meetings: as the engine writes them, pictures left for the plugin (it fetches them once open,
     // so a meeting with any isn't marked as seen for it).
-    const list = sources.meetings ? await sources.meetings.list() : { meetings: [] }
     for (const m of list.meetings || []) {
       if (!m.ready) continue
       const seenKey = `meeting:${m.id}`
@@ -255,7 +262,7 @@ async function writeNow() {
     }
     // A day of dictations, when the plugin has them.
     if (sources.dictations && withDictations()) {
-      for (const d of await sources.dictations.list()) {
+      for (const d of days) {
         const key = `dictations:${d.date}`
         if (a.seen[key] === d.rev && index.has(key)) continue
         const note = await sources.dictations.day(d.date)
@@ -263,9 +270,10 @@ async function writeNow() {
         a.seen[key] = d.rev
       }
     }
-    for (const [name, src] of extra) {
+    for (const [name, src, items, failed] of more) {
+      if (failed) { error = `${name}: ${String(failed.message).slice(0, 200)}`; continue }
       try {
-        for (const it of await src.list()) {
+        for (const it of items) {
           if (a.seen[it.key] === it.rev && index.has(it.key)) continue
           const note = await src.note(it)
           if (!note) continue
@@ -278,7 +286,7 @@ async function writeNow() {
   // (Only what's still a meeting, a day or a source's: the rest of what was seen goes.)
   const keys = Object.keys(a.seen)
   if (keys.length > 5000) for (const k of keys.slice(0, keys.length - 5000)) delete a.seen[k]
-  saveAdopt({ ...a, at: stamp, wrote: (out.wrote + out.updated) || a.wrote || 0, error })
+  saveAdopt({ ...a, vault, at: stamp, wrote: (out.wrote + out.updated) || a.wrote || 0, error })
   if (out.wrote + out.updated) { counts.add('obsidian.notes', out.wrote + out.updated); console.log(`Obsidian is closed: Bridge AI wrote ${out.wrote} new and ${out.updated} changed notes into ${vault}.`) }
   return { ...out, error }
 }
