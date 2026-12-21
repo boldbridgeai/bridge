@@ -220,6 +220,8 @@ import * as widgets from './widgets.js'
 import { costOf } from './prices.js'
 import { placeEn } from '../shared/places.js'
 import * as pointers from './pointers.js'
+import * as projMemory from './projmemory.js'
+import * as memTidy from './memtidy.js'
 import * as manual from './manual.js'
 import * as agentNote from './agentnote.js'
 import * as screenTools from './screentools.js'
@@ -277,6 +279,16 @@ agentNote.configure({
   refresh: () => { manual.writeCopies(CHIEF_OWN).catch(() => {}); pointers.files().catch(() => {}) },
 })
 pointers.useCli(agentNote.CLI)
+// Project memory (projmemory.js): each project's kept notes and what's proposed to them, kept or
+// dropped only from Bridge AI's own screens; every window told as it changes (event: memory), so
+// To Keep's count, the phone's cards and Needs You follow at once. The nightly tidy (memtidy.js)
+// proposes merging, retiring and settling them.
+projMemory.configure(cfg, {
+  chief: CHIEF_DIR,
+  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  computer: (req) => atComputer(req),
+})
+memTidy.configure(cfg, { ask: (prompt, o) => meetings.askNotes(prompt, o) })
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
 // from the settings themselves: agents are reopened before the rest of this file has run.)
@@ -286,6 +298,7 @@ screenTools.resetKeys()
 cuAgent.sweep()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
+memTidy.start() // the nightly memory tidy: the first look after 03:00 (memtidy.js)
 agentNote.writeFiles()
 // Long sessions tidied while you're idle (compact.js, made once the bots' desk is): Chief of Staff's
 // threads, helpers and bots' sessions. What they do while it's under way isn't news, nor a turn.
@@ -338,7 +351,9 @@ localKey()
 // Bridge AI Sync's key for the Obsidian plugin, when it's on (obsidian.js): made or taken away as
 // Settings say, before any request comes.
 obsidian.apply(cfg, { port: cfg.port })
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk })
+// (A paired phone's own session through the relay, proven, counts as Bridge AI's page: req.viaPage.)
+const phoneSession = (req) => { const id = provenDevice(req); const d = id ? relay.deviceOf(id) : null; return !!d && d.kind !== 'computer' }
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk, pageDevice: phoneSession })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
@@ -3738,6 +3753,9 @@ const meetItems = makeMeetItems({
 // yes to that (todos.js). notesSynced: the vault Bridge AI Sync writes a folder's notes in (obsidian.js).
 meetings.setHelpers({
   summarized: (id, o) => {
+    // Its decisions, owners and dates proposed to the projects it's tagged with (projmemory.js):
+    // not waited for, and what went wrong said on the meeting.
+    projMemory.fromMeeting(id).catch((e) => { console.log(`Project memory from ${id}: ${e.message}`); try { meetings.setMemory(id, { at: new Date().toISOString(), error: e.message, projects: [] }) } catch { /* gone */ } })
     meetItems.summarized(id, o)
     meetNotes.afterSummary(id)
     todos.summarized(id, o).catch(() => {})
@@ -4040,6 +4058,9 @@ app.post('/api/memory/about', wrap((req) => memoryView.setAboutYou(req.body || {
 // Chief of Staff and your agents add and find (bin/bridge pointer). Bridge AI's manual, searched
 // (bin/bridge manual).
 pointers.routes(app, wrap)
+// Project memory: a project's notes, To Keep, and proposing (projmemory.js); the nightly tidy (memtidy.js).
+projMemory.routes(app, wrap)
+memTidy.routes(app, wrap)
 manual.routes(app, wrap)
 app.post('/api/memory/people/keep', wrap((req) => memoryView.keepPerson(String(req.body?.id || ''))))
 // Where notes are saved (Settings › Voice & Meetings), the example it shows, meetings saved elsewhere,
@@ -4305,7 +4326,9 @@ app.post('/api/meetings/:id/merge-hint', wrap((req) => meetings.notRestOf(req.pa
 app.post('/api/meetings/:id/interrupted', wrap((req) => meetings.seenInterrupted(req.params.id)))
 // Recover a meeting cut short: what was recorded after its last line transcribed, then its notes.
 app.post('/api/meetings/:id/recover', wrap((req) => meetings.recoverCut(req.params.id)))
-app.patch('/api/meetings/:id', wrap((req) => {
+app.patch('/api/meetings/:id', wrap(async (req) => {
+  const projectTags = () => { try { return JSON.stringify((meetings.get(req.params.id).tags || []).filter((x) => x.kind === 'project').map((x) => x.name.toLowerCase()).sort()) } catch { return '' } }
+  const tagsBefore = req.body?.tags ? projectTags() : null
   if (req.body?.archived != null) meetings.archive(req.params.id, !!req.body.archived)
   if (req.body?.folder !== undefined) meetings.setFolder(req.params.id, req.body.folder)
   if (req.body?.title != null) meetings.rename(req.params.id, req.body.title)
@@ -4314,6 +4337,9 @@ app.patch('/api/meetings/:id', wrap((req) => {
   if (Array.isArray(req.body?.people)) meetings.setPeople(req.params.id, req.body.people)
   // Its tags, yours: { add: [names], remove: [names] } (meetings.js setTags).
   if (req.body?.tags && typeof req.body.tags === 'object') meetings.setTags(req.params.id, { add: [].concat(req.body.tags.add || []).map(String).slice(0, 12), remove: [].concat(req.body.tags.remove || []).map(String).slice(0, 50) })
+  // Its projects changed after its notes were written: proposed to a project tagged now, and what
+  // was waiting in one taken off goes with it (projmemory.js).
+  if (tagsBefore != null && tagsBefore !== projectTags() && meetings.get(req.params.id).summarizedAt) await projMemory.fromMeeting(req.params.id).catch((e) => console.log(`Project memory from ${req.params.id}: ${e.message}`))
   return meetings.get(req.params.id)
 }))
 app.put('/api/meetings/:id/notes', wrap((req) => meetings.setNotes(req.params.id, req.body?.text, req.body?.base)))

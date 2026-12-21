@@ -74,7 +74,14 @@ export function builtFile(ui, p) {
 // viaTailnet(req): it came through Tailscale (guard.js), for what the page saying how to get in says.
 // screenKey(pane, key): that key's level for that pane's screen tools (screentools.js keyLevel).
 // syncKey(key): whether it's Bridge AI Sync's (obsidian.js keyOk).
-export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null }) {
+// pageDevice(req): a paired phone's own session, as the relay runs it here with its proof
+// (relayproof.js), for req.viaPage.
+//
+// req.viaPage: the request comes from Bridge AI's own page, as only a person uses it: a window or a
+// browser tab let in (its cookie, with no key beside it) or a paired phone (pageDevice). Never a
+// program with a key: the Chief of Staff's bin/bridge, the agents' key, a helper's, Bridge AI Sync's,
+// MCP, the CLI. What only you may do (keeping, editing or dropping memory: projmemory.js) asks for it.
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const bearer = (req) => { const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')); return m ? m[1] : null }
@@ -157,7 +164,12 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       req.url = req.url.replace(`/frames/~${frame[1]}/`, '/frames/')
       return next()
     }
-    if (allowed(req) || isPublic(req)) return next()
+    if (allowed(req)) {
+      const key = bearer(req)
+      req.viaPage = key == null ? same(cookieOf(req), cookieValue(token())) : same(key, token()) && !!pageDevice(req)
+      return next()
+    }
+    if (isPublic(req)) return next()
     if (agents(req)) { req.byAgent = true; return next() }
     if (sync(req)) { req.bySync = true; return next() }
     if (page(req)) {
