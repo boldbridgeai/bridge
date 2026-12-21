@@ -92,6 +92,8 @@ export const openMeeting = (id, { at } = {}) => {
   if (s != null) pendingAt.set(id, s); else pendingAt.delete(id)
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id, at: s } }))
 }
+// (Asked for by the event itself too, as anything may send it.)
+if (typeof window !== 'undefined') window.addEventListener('bridge-open-meeting', (e) => { const d = e.detail || {}; if (d.id && d.at != null) { const v = secondsOf(d.at); if (v != null) pendingAt.set(d.id, v) } })
 export const takeAt = (id) => { const s = pendingAt.get(id); pendingAt.delete(id); return s ?? null }
 export const openMeetings = () => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 // A thought added to a meeting's notes while it records, at the meeting's time ("- [12:04] ...").

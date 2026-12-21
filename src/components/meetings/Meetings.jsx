@@ -1005,7 +1005,7 @@ export function MeetingPage({ id, onBack }) {
   }, [data?.voicesWork, data?.voices?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setCiteAt(takeAt(id)) }, [id])
-  useEffect(() => { const on = (e) => { if (e.detail?.id === id && e.detail.at != null) { takeAt(id); setCiteAt(e.detail.at) } }; window.addEventListener('bridge-open-meeting', on); return () => window.removeEventListener('bridge-open-meeting', on) }, [id])
+  useEffect(() => { const on = (e) => { if (e.detail?.id === id && e.detail.at != null) { const at = takeAt(id); if (at != null) setCiteAt(at) } }; window.addEventListener('bridge-open-meeting', on); return () => window.removeEventListener('bridge-open-meeting', on) }, [id])
   useEffect(() => { setNotes(null); setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); known.current = null; sent.current = {} }, [id])
   // While it records, your notes are in view whatever else is (pinned); after, it leads with the
   // summary again, whatever was picked while it recorded (unless you're still writing your notes).

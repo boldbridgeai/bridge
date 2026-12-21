@@ -48,9 +48,8 @@ export function run(o = {}) {
   running ||= runNow(o).finally(() => { running = null })
   return running
 }
-async function runNow({ scope = null, by = 'night' } = {}) {
+async function runNow({ scope = null, by = 'night', day = localDay() } = {}) {
   const { sameThing } = await import('./meetings.js')
-  const day = localDay()
   const source = `tidy:${new Date().toISOString().slice(0, 10)}`
   const tidy = { kind: 'tidy', name: 'Nightly tidy' }
   const found = { duplicates: 0, past: 0, contradictions: 0, letGo: 0 }
@@ -146,7 +145,7 @@ export async function check(at = new Date()) {
     return null
   }
   if (!mem.scopes().length) { save({ at: new Date().toISOString(), day, by: 'night', scopes: 0, duplicates: 0, past: 0, contradictions: 0, letGo: 0, result: 'Nothing to tidy', why: null, problems: [] }); return null }
-  try { return await run({ by: 'night' }) } catch (e) {
+  try { return await run({ by: 'night', day }) } catch (e) {
     save({ ...(readLast() || {}), at: new Date().toISOString(), day, by: 'night', why: `The tidy stopped: ${clean(e.message, 200)}` })
     counts.add('memory.tidy.failed')
     return null
