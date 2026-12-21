@@ -80,7 +80,7 @@ import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
 import { quoteCommand } from './runtime/spawn.js'
-import { loadConfig, outOfBeta, ROOT, DATA, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
+import { loadConfig, outOfBeta, ROOT, DATA, DATA_SAID, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
 import { prepareChief } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
@@ -608,7 +608,7 @@ const launchAgent = async (o) => {
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
   const fresh = !!tree && worktrees.takeFresh(tree)
-  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: ${e.message}`); return null }) : null
+  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: its setup couldn't be read (${failures.codesLine(failures.codes(e)) || 'no code'})`); return null }) : null
   const hold = !!(cd?.found && fresh && cd.ok && cd.config.setup)
   // (Whether every agent there had Full Access: its archive script runs by itself only then.)
   if (cd?.found && kind !== 'shell') conductor.noteAccess(cd.folder, o.access === 'full')
@@ -3785,7 +3785,7 @@ app.post('/api/meetings', wrap(async (req) => {
   prompt = null
   const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
   counts.add('meetings.recorded'); counts.first('meeting')
-  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id}: ${e.message}`) }
+  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id} couldn't be started (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
   return meetings.get(m.id)
 }))
 // Before a recording starts: the meeting it would carry on, one that stopped when Bridge AI closed
@@ -6915,7 +6915,7 @@ const crashSettings = () => ({
   port: cfg.port === 7420 ? 'default' : 'changed', reachable: /^(127\.0\.0\.1|localhost|::1)$/.test(cfg.host) ? 'this computer only' : 'from the network',
 })
 // What a crash report takes out by name: yours and your place's, this computer's and your other
-// devices', and your projects' (by name and folder, and the spaces open now).
+// devices', your projects' (by name and folder, and the spaces open now), and your bots'.
 async function personalNames() {
   const out = [[cfg.name, '<name>'], [cfg.location?.label, '<place>'], [os.hostname().replace(/\.local$/, ''), '<computer>'], [relay.thisName(), '<computer>']]
   try { out.push([os.userInfo().username, '<user>']) } catch { /* no user */ }
@@ -6926,6 +6926,8 @@ async function personalNames() {
   for (const n of remote.throughNames()) out.push([n, '<device>'])
   for (const p of await projects.list().catch(() => [])) out.push([p.name, '<project>'], [path.basename(p.path), '<project>'])
   for (const w of lastFleet?.workspaces || []) out.push([w.label, '<project>'])
+  // Your bots, by the names you gave them.
+  for (const b of botsStore.list()) out.push([b.name, '<bot>'])
   return out
 }
 // Crash reports to the project (crashes.js): on unless turned off (once you've been told), or one at a time with Send to
@@ -9527,7 +9529,7 @@ const onUpgrade = async (req, socket, head) => {
 }
 server.on('upgrade', onUpgrade)
 server.listen(cfg.port, cfg.host, () => {
-  console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${DATA})`)
+  console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes
   // (apiauth.js); a browser not let in says how to get one later.
   if (process.stdout.isTTY && !process.versions.electron) console.log(`Open it in your browser with this link (it works once, for ten minutes): ${auth.link({ base: `http://127.0.0.1:${cfg.port}`, ms: 10 * 60_000 }).url}\nLater, or in another browser: bridge-ai open`)

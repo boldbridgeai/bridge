@@ -31,6 +31,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { dataFile, writeFileAtomic } from './paths.js'
 import { cleanLines, markOf, quoted } from './meetitems.js'
+import * as failures from './failures.js'
 
 const FILE = dataFile('chief-helpers.json')
 const MAX_DEFAULT = 3
@@ -249,7 +250,7 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
           ? await Promise.resolve(lists[h.list]?.heard?.({ ...h })).then(() => ({ sent: !!lists[h.list] }), (e) => ({ sent: false, error: e.message }))
           : await Promise.resolve(tell(reportOf(h), h.thread)).catch((e) => ({ sent: false, error: e.message }))
         h.report = r?.sent ? (r.queued ? 'queued' : 'sent') : 'pending'
-        if (!r?.sent && r?.error) console.log(`Couldn't ${h.list ? `hand back ${h.list}'s` : 'tell the Chief of Staff about'} task ${h.task}: ${r.error}`)
+        if (!r?.sent && r?.error) console.log(`Couldn't ${h.list ? `hand back ${h.list}'s` : 'tell the Chief of Staff about'} task ${h.task} (${failures.codesLine(failures.codes(r.error)) || 'no code'})`)
         save()
       }
     } finally { flushing = false }

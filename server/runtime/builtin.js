@@ -17,7 +17,7 @@ import headless from '@xterm/headless'
 import { adapter, loginPath, newSessionId, installed, which, versionOf } from '../agents.js'
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
-import { dataFile, ensureDir, DATA, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
+import { dataFile, ensureDir, DATA, DATA_SAID, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
 import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } from './spawn.js'
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
@@ -275,7 +275,7 @@ function hostLink() {
   opening ||= (async () => {
     const l = await host.open({ keep: keepOn }).catch((e) => { console.log(`Terminal host: ${e.message}`); return null })
     if (!l || l.busy) {
-      if (l?.busy) console.log(`Another Bridge AI server is using the agents in ${DATA}; agents started here end with this server.`)
+      if (l?.busy) console.log(`Another Bridge AI server is using the agents in ${DATA_SAID}; agents started here end with this server.`)
       retryAt = Date.now() + 60000
       return null
     }

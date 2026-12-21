@@ -13,13 +13,20 @@ export const MAX_URL = 8000
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const all = (re) => new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)
-// A path: its characters, and a space only when more of the path follows it ("My Projects/acme").
+// A path: its characters, and a space when more of the path follows it ("My Projects/acme"), or when
+// the words after it end in a file's extension, a few at most ("Board minutes.docx").
 const P = '[^\\s\'"`()<>\\[\\]{},;:*?|]'
-const PATH_BODY = `(?:${P}| (?=${P}*[\\\\/]))+`
+// (The words after it: no folder of their own, and not an email.)
+const W = '[^\\s\'"`()<>\\[\\]{},;:*?|\\\\/@]'
+const PATH_BODY = `(?:${P}| (?=${P}*[\\\\/])| (?=(?:${W}+ ){0,4}${W}*\\.[A-Za-z0-9]{1,8}(?=$|[\\s,;:!?)\\]}>'"\`]|\\.(?!\\w))))+`
 // Paths that are someone's: under a home folder, another disk, a temp folder or a server's own
 // folders. Bridge AI's own files (<app>) and its data folder (~/.bridge-ai) stay, as they say
 // where in Bridge AI it broke.
-const PATHS = new RegExp(`(?<![\\w.~<>/\\\\-])(?:~(?=[\\\\/])|[A-Za-z]:(?=[\\\\/])|\\\\\\\\${P}+|(?=\\/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|srv|root|data|workspace|workspaces|Library|run)\\b))[\\\\/]${PATH_BODY}`, 'g')
+const PATH_START = `(?:~(?=[\\\\/])|[A-Za-z]:(?=[\\\\/])|\\\\\\\\${P}+|(?=\\/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|srv|root|data|workspace|workspaces|Library|run)\\b))[\\\\/]`
+const PATHS = new RegExp(`(?<![\\w.~<>/\\\\-])${PATH_START}${PATH_BODY}`, 'g')
+// One in quotes, as Node's errors write one (open '/Users/…/Board minutes.docx'): all of it, to the
+// quote, whatever its names have in them.
+const QUOTED_PATH = new RegExp(`(['"\`])(${PATH_START}[^'"\`\\n]*)\\1`, 'g')
 // Bridge AI's data folder and the folders in it that say nothing about you (not its worktrees,
 // which are named after your repos and branches).
 const KEEP_PATH = /^~[\\/]\.bridge-ai(?:[\\/](?:logs|cache|models|tools|host|telemetry)(?:[\\/][\w.-]+)?)?[\\/]?$/
@@ -48,7 +55,9 @@ export function scrub(text, { home = '', app = '', names = [], hosts = false } =
   const variants = (p, as) => (p ? [...new Set([p, p.replace(/\\/g, '/'), p.replace(/\\/g, '\\\\'), p.replace(/\//g, '\\')])].map((v) => [v, as]) : [])
   for (const [v, as] of [...variants(app, '<app>'), ...variants(home, '~')].sort((a, b) => b[0].length - a[0].length)) s = s.replace(new RegExp(`${esc(v)}(?![\\w.-])`, 'gi'), as)
   // Any other path that's someone's, then a home folder named anywhere else (it names its user).
-  s = s.replace(PATHS, (m) => (KEEP_PATH.test(m) ? m : m.startsWith('~') ? '~/<path>' : '<path>'))
+  const pathOf = (m) => (KEEP_PATH.test(m) ? m : m.startsWith('~') ? '~/<path>' : '<path>')
+  s = s.replace(QUOTED_PATH, (m, q, p) => `${q}${pathOf(p)}${q}`)
+  s = s.replace(PATHS, pathOf)
   s = s.replace(all(HOME_PATH), (m, user) => (GENERIC_USER.has(user.toLowerCase()) ? m : m.slice(0, -user.length) + '<user>'))
   // Anything long and random enough to be a key nobody listed.
   s = s.replace(/(?<![\w-])[A-Za-z0-9_-]{40,}={0,2}(?![\w-])/g, '<key>')

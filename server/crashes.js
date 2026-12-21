@@ -32,17 +32,37 @@ const KINDS = new Set(['server', 'window', 'gpu'])
 const clip = (s, n) => String(s ?? '').slice(0, n)
 
 // An error nothing caught ends the server, as it would anyway, once it's written down. Synchronous:
-// it's the last thing the server does, and the file is in Bridge AI's own folder.
+// it's the last thing the server does, and the file is in Bridge AI's own folder. In the log, as
+// codes (asCodes), since its last lines go with a crash report; in full in a terminal.
 export function watch(version) {
   process.on('uncaughtException', (err, origin) => {
     try {
       ensureDir(path.dirname(FILE))
       fs.writeFileSync(FILE, JSON.stringify({ kind: 'server', at: new Date().toISOString(), version, message: clip(err?.message || err, 500), stack: clip(err?.stack, 6000), origin }))
     } catch { /* couldn't write it down; it still stops */ }
-    console.error(origin === 'unhandledRejection' ? 'Bridge AI: a promise failed and nothing caught it:' : 'Bridge AI: an error nothing caught:', err)
+    let said = err
+    if (!process.stderr.isTTY) { try { const x = asCodes({ message: err?.message || String(err), stack: err?.stack }); said = `${x.message}${x.stack ? `\n${x.stack}` : ''}` } catch { said = 'no code' } }
+    console.error(origin === 'unhandledRejection' ? 'Bridge AI: a promise failed and nothing caught it:' : 'Bridge AI: an error nothing caught:', said)
     process.exit(1)
   })
 }
+
+// An error as codes only (failures.js): its kind, its codes and what its shape means in Bridge AI's
+// own words, and the places in Bridge AI's code it went through (the server's files, or the window's
+// built ones by line and column). Never its words, which can hold anything: a meeting's title, a
+// file's name, what an agent said. { message, stack }.
+const NAME_AT = /^\s*([A-Z][A-Za-z]{1,40})(?::|$)/
+const ASSET = /\/assets\/([\w.-]{1,100}\.m?js):(\d{1,7}):(\d{1,7})/
+function asCodes({ message = '', stack = '' } = {}) {
+  const name = NAME_AT.exec(String(stack || ''))?.[1] || NAME_AT.exec(String(message || ''))?.[1]
+  const x = failures.codes({ message: String(message || ''), stack: String(stack || ''), name })
+  const lines = String(stack || '').split('\n').slice(0, 80)
+  const places = [...new Set(lines.map((l) => failures.frameOf(l) || (ASSET.exec(l) ? `<app>/assets/${ASSET.exec(l).slice(1).join(':')}` : null)).filter(Boolean))].slice(0, 12)
+  return { message: failures.codesLine({ ...x, frames: [] }) || 'no code', stack: places.map((p) => `    at ${p}`).join('\n') }
+}
+// A line of logs/ui-errors.log as codes: when, the version, the part of the window, and its codes.
+const UI_LINE = /^(\d{4}-\d\d-\d\dT[\d:.]{8,12}Z) ([\w.-]{1,40}) \[([^\]]{0,60})\] ([\s\S]*?)(?: \([^()]*\))?$/
+const uiLineCodes = (l) => { const m = UI_LINE.exec(l); return m ? `${m[1]} ${m[2]} [${m[3]}] ${asCodes({ message: m[4] }).message}` : null }
 
 let last // undefined: not read yet; null: none
 async function read() {
@@ -130,16 +150,19 @@ async function tail(file, n) {
 // The issue's text for a crash, with what's personal taken out: { title, what, details }.
 // b: { kind: 'ui', where, message, stack, language } from the window's crash screen, or
 // { kind: 'last' } for the crash waiting in cache/crash.json. ctx: { version, settings, names }.
-export async function report(b = {}, { version, settings = {}, names = [] } = {}) {
-  const c = b.kind === 'last' ? await read() : { kind: 'ui', where: clip(b.where, 60), message: clip(b.message, 500), stack: clip(b.stack, 6000), at: new Date().toISOString() }
+// codes: one sent by itself, which no one reads first: the error and the window's errors before it
+// as codes only (asCodes), never their words.
+export async function report(b = {}, { version, settings = {}, names = [], codes = false } = {}) {
+  let c = b.kind === 'last' ? await read() : { kind: 'ui', where: clip(b.where, 60), message: clip(b.message, 500), stack: clip(b.stack, 6000), at: new Date().toISOString() }
   if (!c) throw Object.assign(new Error('There\'s no crash to report'), { status: 404 })
+  if (codes && (c.message || c.stack)) c = { ...c, ...asCodes(c) }
   const m = await machine().catch(() => ({}))
   const install = process.versions.electron ? `desktop app, Electron ${process.versions.electron}` : process.env.BRIDGE_DOCKER ? `Docker image, Node ${process.versions.node}` : `from source, Node ${process.versions.node}`
   const system = `${m.platform || process.platform}${m.os ? ` ${m.os}` : ''} ${m.arch || process.arch}${m.rosetta ? ' (under Rosetta)' : ''}${m.emulated ? ' (emulated)' : ''}${m.docker ? ' (in Docker)' : ''}`
   // A crash in the window: the errors before it, a line each. Otherwise what the server printed
   // last (the desktop app keeps it).
   const log = c.kind === 'ui'
-    ? { name: 'ui-errors.log', lines: (await tail(path.join(DATA, 'logs', 'ui-errors.log'), 400)).filter((l) => /^\d{4}-\d\d-\d\dT/.test(l)).slice(-8) }
+    ? { name: 'ui-errors.log', lines: (await tail(path.join(DATA, 'logs', 'ui-errors.log'), 400)).filter((l) => /^\d{4}-\d\d-\d\dT/.test(l)).slice(-8).map((l) => (codes ? uiLineCodes(l) : l)).filter(Boolean) }
     : { name: 'server.log', lines: await tail(path.join(DATA, 'logs', 'server.log'), 30) }
   const text = reportText(c, { about: { version: c.version || version, install, system, language: clip(b.language, 20) || null }, settings, log })
   const opts = { home: os.homedir(), app: ROOT, names }
@@ -316,7 +339,7 @@ async function autoNow(b) {
   if (!on() || !told()) return { sent: false }
   try {
     const ctx = await context()
-    const text = await report(b, { version: ctx.version, settings: ctx.settings || {}, names: ctx.names || [] })
+    const text = await report(b, { version: ctx.version, settings: ctx.settings || {}, names: ctx.names || [], codes: true })
     const day = today()
     const todays = []
     for (const f of await sentList()) {

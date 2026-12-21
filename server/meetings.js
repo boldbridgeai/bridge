@@ -3552,7 +3552,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const inOne = meta(id).partOf
     if (inOne) recount(inOne, { stale: true })
     // Its action items handed on by themselves, when that's on (meetitems.js): not waited for.
-    try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: ${e.message}`) }
+    try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: it failed (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
     return { summary: out, model: r.model, parts }
   })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: plainError(e), summaryCode: e.code === 'no_model' ? 'no_model' : null, summaryCause: e.failure || null, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
   summarizing.set(id, p)
