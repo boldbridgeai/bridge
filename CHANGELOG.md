@@ -2,10 +2,31 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.29.0 (unreleased)
+## 3.28.4
+
+A new person's first hour reads more plainly, what needs you is one count everywhere, and crash reports carry less of what's yours.
 
 ### Changes
 
+- **After setup**:
+  - New shows the model and effort you picked in setup.
+  - Today's brief no longer counts the Chief of Staff as one of your agents.
+  - Today › Ideas names its file instead of showing its full path.
+  - Home's This Week tile shows once there's something to price.
+  - Setup's strip reads naturally when everything's ready.
+  - Computer Use suggests Dry-run only while Dry-run is on screen.
+  - New's "Add an API key" line goes as soon as what you typed changes.
+- **Needs you**: Home's "things need you" is the same count as the top bar, the sidebar and the phone. It now includes what's waiting on you here, such as a device to let in.
+- **Usage**:
+  - When your agents' usage can't be read, Usage says so in one line, with Try again and the reason under Details, instead of showing the command that failed.
+  - A new install's top bar no longer says "usage off". Status says so, and leads to where you turn it on.
+- **Calendar setup** says what it gives you, and that installing what it needs asks for your computer's password once. The programs' names are under More. A calendar that isn't set up yet is no longer counted as something that failed.
+- **Crash reports carry less of what's yours**:
+  - The server's log names a meeting by its date and a short code, never its title.
+  - After an error, the log says what went wrong as codes, without your files', folders' or bots' names.
+  - A crash report Bridge AI sends by itself has the error as codes only.
+  - File paths with spaces or quotes in their names are taken out whole.
+- **A meeting stopped by a full disk** stops once and stays stopped, and it's saved as soon as there's room again. Before, it could still show as recording after the disk had room.
 - **Bridge AI Sync for Obsidian**: Settings links to the plugin's page, which says how to add it to Obsidian until Obsidian lists it. The plugin (0.1.1) can sync and say how its last sync went from Obsidian's command line (`obsidian bridge-ai-sync:sync`, `obsidian bridge-ai-sync:status`).
 
 ## 3.28.3
