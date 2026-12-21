@@ -217,11 +217,17 @@ jobs:
       # test that left a folder it can't be written to (a kit's data folder, a held write) stopped the
       # next checkout on that Mac from clearing it ("not a git repository", 21 Dec), and every run
       # after it. So, there, what the last run left is made writable and its tests' output goes first.
+      # Something of the last run's still writing there ("Directory not empty", 21 Dec) doesn't stop
+      # this one: the output is moved out of the way, and what can't be removed yet is tried next time.
       - name: What the last run left
         if: runner.environment == 'self-hosted'
         run: |
           chmod -R u+rwX "$GITHUB_WORKSPACE" 2>/dev/null || true
-          rm -rf "$GITHUB_WORKSPACE/test/.out"
+          left="$RUNNER_WORKSPACE/left"
+          mkdir -p "$left"
+          if [ -e "$GITHUB_WORKSPACE/test/.out" ]; then mv "$GITHUB_WORKSPACE/test/.out" "$left/out-$GITHUB_RUN_ID-$GITHUB_JOB-$RANDOM"; fi
+          chmod -R u+rwX "$left" 2>/dev/null || true
+          rm -rf "$left"/* 2>/dev/null || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
