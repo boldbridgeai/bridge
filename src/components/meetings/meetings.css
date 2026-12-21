@@ -279,6 +279,7 @@ span.rec-dot { animation: none; }
 /* While it records: what's captured, and the one control that changes it (CaptureSwitch). */
 .mt-recbar .mt-capture { color: var(--ink-2); white-space: nowrap; }
 .cc-capture { display: grid; gap: 4px; min-width: 0; }
+.fc-modes > .cc-capture { flex: 1 1 100%; }
 /* Two halves the card's width: a longer name wraps inside its half rather than running past the card. */
 .cc-capture-seg { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; padding: 2px; gap: 2px; border-radius: 9px; background: var(--pane-2); border: 1px solid var(--line); }
 .cc-capture-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 26px; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font: 500 12px/1.25 var(--font); text-align: center; overflow-wrap: anywhere; }

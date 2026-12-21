@@ -1370,6 +1370,22 @@ function Stopped({ m }) {
 // for: said quietly, with Take notes. On a phone (away from the computer): the computer's call, and
 // the choice made there starts it on the computer. With nothing else to ask: a recording that
 // stopped when Bridge AI closed (Stopped).
+function useFarCalls(on) {
+  const [data, setData] = useState(null)
+  const look = useRef(() => {})
+  look.current = () => api('/calls').then(setData, () => {})
+  useEffect(() => {
+    if (!on) return undefined
+    look.current()
+    const heard = () => look.current()
+    // (Back in front, or the feed back after it dropped: asked again, as what changed meanwhile wasn't heard.)
+    const shown = () => { if (!document.hidden) look.current() }
+    window.addEventListener('bridge-calls', heard)
+    document.addEventListener('visibilitychange', shown)
+    return () => { window.removeEventListener('bridge-calls', heard); document.removeEventListener('visibilitychange', shown) }
+  }, [on])
+  return { data: on ? data : null, refresh: () => look.current() }
+}
 export function CallPrompt() {
   const m = useMeetings()
   const [busy, setBusy] = useState(false)
@@ -1377,9 +1393,10 @@ export function CallPrompt() {
   const [gone, setGone] = useState(null) // the call (its start) Not this one was pressed for
   const goneRef = useRef(null) // the same, for notes still starting
   const { calls: mine, refreshCalls: refreshMine } = useCalls()
-  // Away from the computer (a phone): its calls, looked at every few seconds, less often while
-  // nothing changes. (Not in the demo, which has no computer behind it.)
-  const far = usePoll(here() || import.meta.env.MODE === 'demo' ? null : '/calls', 5000, { quiet: 15_000 })
+  // Away from the computer (a phone): its calls, asked as this opens and again only when the live
+  // feed says its call's prompt changed (bridge-calls, server tellCalls), never on a timer: a slow
+  // link has a request budget. (Not in the demo, which has no computer behind it.)
+  const far = useFarCalls(!here() && import.meta.env.MODE !== 'demo')
   const c = here() ? mine : far.data
   const refreshCalls = here() ? refreshMine : far.refresh
   const evs = useCallEvents(c?.prompt && !m?.rec ? c.prompt.at : null, c?.prompt?.app)

@@ -152,7 +152,8 @@ try {
     await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
     await card.hover('.float-card .fc-head')
     const line = card.locator('.fc-capture-line')
-    ok(!!(await until(() => line.isVisible(), 10000)) && /Your mic/.test(await line.innerText()), "the card says in words what's captured", await line.innerText().catch(() => ''))
+    const said = async () => `${await line.innerText().catch(() => '')} ${await line.getAttribute('title').catch(() => '') || ''}`
+    ok(!!(await until(() => line.isVisible(), 10000)) && /Notes and sound/.test(await line.innerText()) && /Your mic/.test(await said()), "the card says in words what's captured", await said())
     const seg = (name) => line.getByRole('radio', { name })
     ok(await seg('Notes and sound').getAttribute('aria-checked') === 'true' && await seg('Notes, sound and screen').getAttribute('aria-checked') === 'false', 'one control: Notes and sound, chosen')
     await shot(card, 'meeting-choice-card')

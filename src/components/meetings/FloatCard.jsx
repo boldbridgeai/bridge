@@ -490,13 +490,17 @@ export default function FloatCard() {
               </div>
             </div>
             <QuickNote id={r.id} className="fc-note" />
-            {/* What it captures, in words, and the one control that changes it (choice.jsx): Notes,
-                sound and screen picks the screen to watch; Notes and sound stops watching it (or
-                stops waiting for the picker). Only in words where the screen can't be watched here. */}
-            <CaptureSwitch className="fc-capture-line" screen={screen} picking={here && !!live.picking} call={call} rule={here ? live.rec.rule : null}
-              canScreen={here && (!!screen || !!live.picking || (live.canWatch && !!app().floatWatch))}
-              onScreen={(on) => { setErr(null); if (on) watch(); else chan.current?.postMessage({ type: 'op', op: live.picking ? 'cancelPick' : 'unwatch' }) }} />
             <div className="fc-modes">
+              {/* What it captures, in words, and the one control that changes it (choice.jsx): Notes,
+                  sound and screen picks the screen to watch; Notes and sound stops watching it (or
+                  stops waiting for the picker). Only in words where the screen can't be watched here.
+                  In the chips' row it replaced, a whole row of its own, and its line of words only
+                  when it says more than the half chosen (which screen, a kept choice, no call), so a
+                  short screen's card keeps its room for what's been said. */}
+              <CaptureSwitch quiet className="fc-capture-line" screen={screen} picking={here && !!live.picking} call={call} rule={here ? live.rec.rule : null}
+                canScreen={here && (!!screen || !!live.picking || (live.canWatch && !!app().floatWatch))}
+                onScreen={(on) => { setErr(null); if (on) watch(); else chan.current?.postMessage({ type: 'op', op: live.picking ? 'cancelPick' : 'unwatch' }) }} />
+
               <button type="button" className={`fc-chip fc-ai${m?.assist ? ' on' : ''}`} aria-pressed={!!m?.assist} onClick={() => act(() => setAssist(r.id, !m?.assist))} title={m?.assist ? t('AI Assist is suggesting what to ask or check next. Click to stop') : t('AI Assist: while it records, suggest what to ask or check next, from what\'s said and the files')}><Icon name="wand" size={12} /> {t('Suggest what to ask')}</button>
               {here && (screen
                 ? <>

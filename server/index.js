@@ -4144,7 +4144,18 @@ calls.on((e) => {
 // a phone; Take notes answered), so the app asks /api/calls every two seconds only while something's
 // going on, not all day.
 let callsSaid = ''
+// A phone (or another device's window) hears over its live feed when a call's prompt changes (a call
+// started with nothing recording, its choice starting, set aside, answered, or a recording started
+// or stopped): it asks /api/calls then, never on a timer (CallPrompt, recording.jsx), so a slow link
+// isn't asked a request more a minute for a call that may never come.
+let promptSaid = ''
+const promptKey = () => { const r = meetings.recording(); return JSON.stringify([prompt?.at || null, prompt?.go?.n || null, !!prompt?.go?.taken, prompt?.go?.failed || null, skipped?.at || null, r?.id || null]) }
 function tellCalls(again = false) {
+  const pk = promptKey()
+  if (pk !== promptSaid) {
+    promptSaid = pk
+    for (const c of clients) if (c.fleetDeltas) c.write('event: calls\ndata: {}\n\n')
+  }
   if (!appFeeds.size) return
   const r = meetings.recording()
   const k = JSON.stringify([calls.now().calls.map((c) => c.app), prompt?.app || null, r?.id || null, r?.status || null])

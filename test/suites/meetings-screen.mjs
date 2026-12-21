@@ -571,7 +571,9 @@ try {
     const chip = card.locator('.fc-modes .fc-capture')
     const cardErr = card.locator('.float-card > .error-text')
     const thumb = card.locator('.fc-shot')
-    ok(!!(await until(() => chip.isVisible(), 10000)), 'the card on a Teams call: Capture beside Watch screen', await card.locator('.fc-modes').innerText().catch(() => ''))
+    // (Hovered again while it waits: the card closes as the recording it shows first comes in, so a
+    // hover before the card's first look at the calls is undone.)
+    ok(!!(await until(async () => { if (!(await chip.isVisible())) await card.hover('.float-card .fc-head').catch(() => {}); return chip.isVisible() }, 10000)), 'the card on a Teams call: Capture beside Notes, sound and screen', await card.locator('.fc-modes').innerText().catch(() => ''))
     await chip.click()
     const two = await until(async () => { const c = await caps(); return c.length === 2 && c }, 10000)
     ok(!!two && !!(await until(() => thumb.isVisible(), 5000)) && await thumb.locator('img').isVisible() && await thumb.locator('button', { hasText: 'Undo' }).isVisible() && !!(await until(async () => /Capture · 2/.test(await chip.innerText().catch(() => '')), 6000)), "Capture on the card: Teams' window kept and counted, the picture shown with Undo", await card.locator('.fc-more').innerText().catch(() => ''))

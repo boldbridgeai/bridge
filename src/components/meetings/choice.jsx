@@ -73,10 +73,14 @@ export function captureWords({ screen = null, picking = false, call = true }) {
 // or Notes, sound and screen (the screen picked then, and watched; back to Notes and sound stops
 // watching it, and what was kept stays). canScreen: the screen can be watched from here.
 // onScreen(true or false). rule: the rule it started by, said once.
-export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule = null, className = '' }) {
+// quiet: its line of words only when it says more than the half chosen does (which screen, a kept
+// choice, your mic alone), the whole of it on hover either way: the floating card, short of room.
+export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule = null, quiet = false, className = '' }) {
   const on = !!screen || !!picking
+  const words = `${captureWords({ screen, picking, call })}${rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}`
+  const say = !quiet || !canScreen || on || !!rule || !call
   return (
-    <div className={`cc-capture ${className}`} data-state={screen ? 'screen' : picking ? 'picking' : 'notes'}>
+    <div className={`cc-capture ${className}`} data-state={screen ? 'screen' : picking ? 'picking' : 'notes'} title={say ? undefined : words}>
       {canScreen
         ? (
           <div className="cc-capture-seg" role="radiogroup" aria-label={t('What this meeting captures')}>
@@ -85,7 +89,7 @@ export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule
           </div>
         )
         : <b className="cc-capture-name">{choiceName(on ? 'screen' : 'notes')}</b>}
-      <span className="cc-capture-words" title={captureWords({ screen, picking, call })}>{captureWords({ screen, picking, call })}{rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}</span>
+      {say && <span className="cc-capture-words" title={words}>{words}</span>}
     </div>
   )
 }
