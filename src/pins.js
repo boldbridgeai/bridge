@@ -25,15 +25,43 @@ export const PINS = [
 ]
 // As the bar was before the Status menu (3.9), less the speaker: a switch set once and left.
 export const DEFAULTS = { weather: true, clock: true, usage: true, update: true, restart: true, setup: true, sounds: false }
+// Simple by default (3.29): a computer set up since setup asked what it's for (/config use) starts
+// with none of the extras, only what says something needs doing (an update, a restart, setup going).
+// Each is a pin away in the Status menu, as before. EXTRAS: what Make Home simpler takes off too.
+export const EXTRAS = ['weather', 'clock', 'usage']
+export const SIMPLE = { ...DEFAULTS, weather: false, clock: false, usage: false }
+// (As this computer last said, until /config says again, so the bar doesn't show them for a moment.)
+let simple = store.get('cc-pins-simple', false) === true
 
 const saved = () => { const s = store.get(KEY, {}); return s && typeof s === 'object' && !Array.isArray(s) ? s : {} }
 let current = null
 const subs = new Set()
-export const getPins = () => current || (current = { ...DEFAULTS, ...saved() })
+const changed = () => { current = null; subs.forEach((fn) => fn()) }
+export const getPins = () => current || (current = { ...(simple ? SIMPLE : DEFAULTS), ...saved() })
 export function setPin(id, on) {
   store.set(KEY, { ...saved(), [id]: !!on })
-  current = null
-  subs.forEach((fn) => fn())
+  changed()
+}
+// The defaults this computer starts from (App.jsx, once /config says).
+export function simpleTop(on) {
+  if (simple === !!on) return
+  simple = !!on
+  store.set('cc-pins-simple', simple)
+  changed()
+}
+// Make Home simpler, on a computer: the extras off, what was chosen before kept to put back (Undo).
+const BEFORE = 'cc-pins-before'
+export function simplerTop() {
+  store.set(BEFORE, { pins: saved() })
+  store.set(KEY, { ...saved(), ...Object.fromEntries(EXTRAS.map((id) => [id, false])) })
+  changed()
+}
+export function undoSimplerTop() {
+  const b = store.get(BEFORE, null)
+  if (!b || typeof b.pins !== 'object') return
+  store.set(KEY, b.pins)
+  store.set(BEFORE, null)
+  changed()
 }
 export const usePins = () => useSyncExternalStore((fn) => { subs.add(fn); return () => subs.delete(fn) }, getPins)
 // Changed in another window of the app: here too.

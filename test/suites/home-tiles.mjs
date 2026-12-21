@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, OUT } from '../lib/harness.mjs'
-import { whole, gridOf, looksOf, moveTo, USED, FRESH, DEFAULT_SIDEBAR, TILE, isDefault, clampSize } from '../../shared/homelayout.js'
+import { whole, gridOf, looksOf, moveTo, simpler, USED, FRESH, DEFAULT_SIDEBAR, TILE, isDefault, clampSize } from '../../shared/homelayout.js'
 
 const { ok, done } = checks('home-tiles')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -46,6 +46,21 @@ const lk = looksOf([4, 2], gridOf(800))
 ok(lk.w === 3 && lk.roomy && looksOf([2, 1], gridOf(1440)).roomy && !looksOf([1, 1], gridOf(1440)).roomy, 'a tile wider than the grid is drawn at its width; roomy from 370 px', lk)
 // Narrow: under 170 px on a computer (a column of 190 to 210 px isn't), and a phone's column under 210.
 ok([1100, 1250, 820].every((w) => !looksOf([1, 1], gridOf(w)).narrow) && looksOf([1, 1], gridOf(1000, { compact: true })).narrow === gridOf(1000, { compact: true }).colW < 170 && [358, 398, 288].every((w) => looksOf([1, 1], gridOf(w, { phone: true })).narrow) && !looksOf([2, 1], gridOf(358, { phone: true })).narrow, "narrow under 170 px on a computer, and a phone's one column under 210", [1100, 1250, 820].map((w) => gridOf(w).colW))
+
+// Simple by default (3.29): a new install set up since setup asks what it's for starts with three
+// tiles for that, each at its own size, and nothing adds itself; Make Home simpler gives a Home from
+// before the same three, every other tile taken off.
+{
+  const of = (use) => whole(null, { fresh: true, simple: use }).tiles.join()
+  ok(of('both') === 'needs,agents,now' && of('everything') === 'needs,agents,now' && of('agents') === 'needs,agents,start' && of('meetings') === 'needs,now,meetings' && of('nonsense') === 'needs,agents,now', 'a new install set up since setup asks: Needs You, your agents and your next meeting (Now); Start an Agent for agents alone, Meetings for meetings alone', ['both', 'everything', 'agents', 'meetings'].map(of))
+  const s0 = whole(null, { fresh: true, simple: 'both' })
+  ok(!Object.keys(s0.size).length && isDefault(s0, true, 'both') && !isDefault(s0, true) && s0.still === true, 'each at its own size; that is its default (Reset has nothing to do)', s0)
+  const kept = whole({ tiles: ['needs', 'agents'], hidden: [] }, { fresh: true, simple: 'both', has: ['ready', 'issues', 'meetings', 'usage', 'agents', 'coming'] })
+  ok(kept.tiles.join() === 'needs,agents' && !kept.added.length, 'nothing adds itself to a simple Home, arranged or not: the rest is in Add', kept)
+  const made = simpler(whole(null), 'both')
+  ok(made.tiles.join() === 'needs,agents,now' && USED.filter((x) => !made.tiles.includes(x)).every((x) => made.hidden.includes(x)) && made.still && whole(made, { has: ['issues', 'ready'] }).added.length === 0 && whole(made).still, 'Make Home simpler: the three, every other tile it had taken off, and nothing adds itself after (kept still)', made)
+  ok(simpler(whole(null, { fresh: true }), 'agents').tiles.join() === 'needs,agents,start', 'made simpler for agents alone: Start an Agent in place of Now')
+}
 
 // The computer keeps it: one for its window, one for each phone.
 const scratch = path.join(OUT, 'kits', `home-tiles-unit-${process.pid}`)
@@ -73,6 +88,35 @@ if (was === undefined) delete process.env.BRIDGE_HOME; else process.env.BRIDGE_H
   h.layout('computer', { reset: true })
   const reset = h.layouts().computer
   ok(isDefault(reset) && reset.sidebar.join() === 'studio', 'Reset: back to the Home it started with (what\'s pinned to the sidebar stays)', reset)
+  // Make Home simpler: offered once to each Home from before 3.29 with more than three tiles.
+  const offers = h.layouts({ device: 'iphone-2' })
+  ok(offers.computer.simpler === 'offer' && offers.phone.simpler === 'offer' && !h.layouts({ device: 'iphone-1' }).phone.simpler, 'Make Home simpler is offered on a Home from before 3.29 with more than three tiles (not one with two)', offers)
+  const made = h.layout('computer', { simpler: 'make' }).layouts.computer
+  ok(made.tiles.join() === 'needs,agents,now' && made.simpler === 'made' && made.still && made.sidebar.join() === 'studio' && made.hidden.includes('tools'), 'made simpler: the three tiles, the rest taken off, the sidebar as it was, and Undo offered', made)
+  h.layout('computer', { tiles: ['agents', 'needs', 'now'] })
+  ok(h.layouts().computer.simpler === 'made' && h.layouts().computer.still, 'arranged after: still undoable, and still nothing adds itself', h.layouts().computer)
+  const back = h.layout('computer', { simpler: 'undo' }).layouts.computer
+  ok(back.tiles.join() === USED.join() && !back.still && !back.simpler && back.sidebar.join() === 'studio', 'Undo: the Home it had, as it had it, and no offer again', back)
+  let threw = null
+  try { h.layout('computer', { simpler: 'undo' }) } catch (e) { threw = e.message }
+  ok(/no Home from before/.test(threw || ''), 'Undo twice says there\'s nothing to put back', threw)
+  h.layout('phone', { simpler: 'no' }, { device: 'iphone-2' })
+  ok(!h.layouts({ device: 'iphone-2' }).phone.simpler && h.layouts({ device: 'iphone-3' }).phone.simpler === 'offer', 'No Thanks on one phone: that one isn\'t asked again; another phone still is', h.layouts({ device: 'iphone-3' }).phone)
+  h.layout('phone', { simpler: 'make' }, { device: 'iphone-3' })
+  h.layout('phone', { simpler: 'ok' }, { device: 'iphone-3' })
+  const okd = h.layouts({ device: 'iphone-3' }).phone
+  ok(okd.tiles.join() === 'needs,agents,now' && !okd.simpler, 'made simpler and OK\'d: Undo goes, the simple Home stays', okd)
+  await sleep(700)
+  // A new computer: set up since setup asks, the simple Home for it, and nothing offered; set up
+  // before it asked (3.26 to 3.28), the six tiles it had, and the offer.
+  fs.rmSync(path.join(scratch, 'data', 'cache', 'home.json'), { force: true })
+  const asked = homeJs.make({ waiting: list, tasks: { list: () => ({ items: [] }) }, meetings: { list: () => [] }, unsent: () => [], boards: { list: async () => ({ boards: [] }) }, chief: async () => null, use: () => 'agents' }).layouts({ has: ['issues', 'usage'] })
+  ok(asked.computer.tiles.join() === 'needs,agents,start' && asked.phone.tiles.join() === 'needs,agents,start' && !asked.computer.simpler, 'a new computer set up for agents: Needs You, Agents and Start an Agent on the computer and the phone, nothing added by itself, nothing offered', asked)
+  await sleep(700)
+  fs.rmSync(path.join(scratch, 'data', 'cache', 'home.json'), { force: true })
+  const before = homeJs.make({ waiting: list, tasks: { list: () => ({ items: [] }) }, meetings: { list: () => [] }, unsent: () => [], boards: { list: async () => ({ boards: [] }) }, chief: async () => null, offer: () => false }).layouts()
+  ok(before.computer.tiles.join() === FRESH.join() && !before.computer.simpler, 'one set up before setup asked keeps the six tiles it had (and with the offer turned off, as in the tests, none)', before)
+  await sleep(700)
 }
 
 // ---------- in the app ----------
@@ -87,7 +131,7 @@ try {
   await part('a computer', async () => {
     const { ctx, p, errors } = await page(b, kit.url, { width: 1440, height: 1000 })
     await p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
-    ok((await tilesOf(p)).join() === 'now,needs,start,tools,studio,meetings' && (await p.$('.ht-make')), 'a new install\'s Home: Now, Needs You, Start an Agent, Tools, Studio and Meetings, and Make a Widget after them', await tilesOf(p))
+    ok((await tilesOf(p)).join() === 'now,needs,start,tools,studio,meetings' && (await p.$('.ht-make')), 'a new install\'s Home, set up before setup asked what it\'s for (3.26 to 3.28): Now, Needs You, Start an Agent, Tools, Studio and Meetings, and Make a Widget after them', await tilesOf(p))
     const sizes = await p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => `${x.dataset.tile}:${x.style.gridColumn}/${x.style.gridRow}`))
     ok(sizes.join() === 'now:span 2/span 2,needs:span 2/span 2,start:span 2/span 1,tools:span 1/span 1,studio:span 1/span 1,meetings:span 1/span 1', 'each at its default size', sizes)
     await shot(p, `${tag}home-tiles-new`)
@@ -158,7 +202,8 @@ try {
     await p.keyboard.press('Delete')
     await until(async () => !(await tilesOf(p)).includes('tools'), 4000)
     await until(async () => /off Home/.test(await p.textContent('.ht-said')), 3000, 50)
-    ok(/Tools is off Home\. It's under Add\./.test(await p.textContent('.ht-said')) && (await layout()).hidden.includes('tools'), 'Delete takes it off Home, saying where it went', await p.textContent('.ht-said'))
+    // (Kept on the computer once its save is in: under load that's a moment after the page shows it.)
+    ok(/Tools is off Home\. It's under Add\./.test(await p.textContent('.ht-said')) && !!(await until(async () => (await layout()).hidden.includes('tools'), 5000)), 'Delete takes it off Home, saying where it went', await p.textContent('.ht-said'))
     await p.click('.hm-done')
     await p.click('.hm-add')
     await p.click('.hd [aria-label="Add Tools to Home"]')
@@ -299,8 +344,94 @@ try {
       await v.ctx.close()
     } finally { k2.stop() }
   })
+  // Simple by default: a new install set up since setup asks what it's for. Only that is turned on,
+  // Home is three tiles filling one row, and the top bar has none of its extras (weather, clock,
+  // usage), on a computer and a phone, light and dark.
+  await part('simple by default', async () => {
+    const k3 = await startKit('home-tiles-simple', { config: { home: { on: true } } })
+    const k4 = await startKit('home-tiles-agents', { config: { home: { on: true } } })
+    try {
+      await k3.api('/setup', { name: 'Tester', use: 'both' })
+      const c = await k3.api('/config')
+      ok(c.use === 'both' && c.features.tools === false && c.features.bots === false && c.features.routines === false && c.features.home === true, 'Agents and meetings: Tools, Bots and Scheduled Routines off until turned on', { use: c.use, f: c.features })
+      await k3.api('/setup', { name: 'Tester', use: 'everything' })
+      ok((await k3.api('/config')).use === 'both' && (await k3.api('/config')).features.tools === false, 'asked once: a second setup changes none of it')
+      await k4.api('/setup', { name: 'Tester', use: 'agents' })
+      const s4 = await k4.api('/settings')
+      const m4 = s4.effective?.meetings || {}
+      ok((await k4.api('/config')).use === 'agents' && m4.detect === false && m4.prep === false, 'Agents alone: no Take notes? when a call starts, and no meeting prep', m4)
+      ok((await k4.api('/home')).layouts.computer.tiles.join() === 'needs,agents,start', 'and its Home: Needs You, Agents and Start an Agent', (await k4.api('/home')).layouts.computer)
+      for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
+        for (const phone of [false, true]) {
+          const t = `${phone ? 'phone' : 'computer'} ${mode}`
+          const { ctx, p, errors } = await page(b, k3.url, { mode, theme, phone, width: 1440, height: 900 })
+          await p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
+          await sleep(800)
+          const ids = await tilesOf(p)
+          ok(ids.join() === 'needs,agents,now' && !!(await p.$('.ht-make')), `${t}: Home is three tiles, Needs You, Agents and Now (your next meeting), and Add after them`, ids)
+          if (!phone) {
+            const rs = await Promise.all(ids.map((id) => rectOf(p, id)))
+            ok(rs.every((r) => Math.abs(r.y - rs[0].y) < 2), `${t}: the three side by side, in the first row`, rs)
+            const extras = await p.$$eval('.top-x.x-weather, .top-x.x-clock, .top-x.x-usage', (l) => l.length)
+            ok(extras === 0, `${t}: the top bar has none of its extras (weather, clock, usage)`, extras)
+          }
+          ok(!(await p.$('.hm-simpler')), `${t}: nothing offered: it's simple already`)
+          ok(!(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `${t}: nothing wider than the screen`)
+          await shot(p, `${tag}home-tiles-simple-${phone ? 'phone' : 'computer'}-${mode}`)
+          ok(!errors.filter((e) => !/access control checks/.test(e)).length, `${t}: no page errors`, errors)
+          await ctx.close()
+        }
+      }
+      // The rest is one tap away: Add puts Tools on, and it says it's off, with its switch.
+      const { ctx, p } = await page(b, k3.url, { width: 1440, height: 900 })
+      await p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
+      await p.click('.hm-cats [role="tab"][data-cat="tools"]')
+      ok(!!(await p.waitForSelector('.hm-cat-view button:has-text("Turn On Tools")', { timeout: 10000 }).catch(() => null)), 'Tools, off: its place on Home says so, with Turn On Tools')
+      await ctx.close()
+    } finally { k3.stop(); k4.stop() }
+  })
+
+  // Make Home simpler: a Home from before 3.29 is offered it once, on the computer and on each phone.
+  // Taken on the computer, the top bar's extras go too and Today goes behind its button; Undo puts
+  // back all of it. No Thanks isn't asked again.
+  await part('make home simpler', async () => {
+    const k5 = await startKit('home-tiles-simpler', { config: { home: { on: true } }, env: { BRIDGE_TEST_NO_SIMPLER: '' } })
+    try {
+      await k5.api('/setup', { name: 'Tester' })
+      await k5.api('/settings', { simple: false }, 'PATCH')
+      const { ctx, p, errors } = await page(b, k5.url, { width: 1440, height: 900 })
+      await p.waitForSelector('.hm-simpler [data-simpler="offer"]', { timeout: 20000 })
+      const said = await p.innerText('.hm-simpler')
+      ok(/Make Home simpler\? Needs You, Agents and Now, with the rest in Add, and the top bar without the weather, clock and usage\. You can undo it\./.test(said) && (await tilesOf(p)).length === 6, 'a Home from before 3.29: one quiet offer, saying what it does', said)
+      ok(!!(await p.$('.top-x.x-clock')), 'its top bar has the clock (and its other extras) before')
+      await shot(p, `${tag}home-tiles-simpler-offer`)
+      await p.click('.hm-simpler button:has-text("Make Home Simpler")')
+      await p.waitForSelector('.hm-simpler [data-simpler="made"]', { timeout: 10000 })
+      ok((await until(async () => (await tilesOf(p)).join() === 'needs,agents,now', 8000)) && !(await p.$('.top-x.x-clock')) && !(await p.$('.top-x.x-weather')) && (await k5.api('/config')).simple === true, 'made simpler: three tiles, no weather, clock or usage in the top bar, Today behind its button', await tilesOf(p))
+      await shot(p, `${tag}home-tiles-simpler-made`)
+      await p.click('.hm-simpler button:has-text("Undo")')
+      ok(!!(await until(async () => (await tilesOf(p)).join() === FRESH.join() && !(await p.$('.hm-simpler')), 8000)) && !!(await p.$('.top-x.x-clock')) && (await k5.api('/config')).simple === false, 'Undo: the six tiles, the top bar and Today as they were, and no offer again', await tilesOf(p))
+      await p.reload()
+      await p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
+      await sleep(800)
+      ok(!(await p.$('.hm-simpler')), 'not offered again after a reload')
+      ok(!errors.filter((e) => !/access control checks/.test(e)).length, 'no page errors', errors)
+      await ctx.close()
+      // A phone's Home is its own: offered there too; No Thanks, and it's gone for good.
+      const ph = await page(b, k5.url, { phone: true })
+      await ph.p.waitForSelector('.hm-simpler [data-simpler="offer"]', { timeout: 20000 })
+      ok(/Make Home simpler\? Needs You, Agents and Now, with the rest in Add\. You can undo it\./.test(await ph.p.innerText('.hm-simpler')) && !(await ph.p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), 'a phone: offered for its own Home, fitting the screen', await ph.p.innerText('.hm-simpler'))
+      await shot(ph.p, `${tag}home-tiles-simpler-phone`)
+      await ph.p.click('.hm-simpler button:has-text("No Thanks")')
+      ok(!!(await until(async () => !(await ph.p.$('.hm-simpler')), 8000)) && (await tilesOf(ph.p)).length === 6, 'No Thanks: gone, Home as it was')
+      await ph.p.reload()
+      await ph.p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
+      await sleep(800)
+      ok(!(await ph.p.$('.hm-simpler')), 'and not asked again')
+      await ph.ctx.close()
+    } finally { k5.stop() }
+  })
   void TILE
-  void FRESH
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))

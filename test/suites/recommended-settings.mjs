@@ -13,7 +13,7 @@
 // Start saying ⌘⏎ sends; from the end Enter starts it, and ⌘⏎ from anywhere. Light, dark and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, solid, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, solid, TEST, pastUse } from '../lib/harness.mjs'
 import { suggestEffort, filesIn } from '../../src/recommended.js'
 
 const { ok, done } = checks('recommended-settings')
@@ -139,6 +139,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
     await p.locator('.wiz').waitFor({ timeout: 15000 })
+    await pastUse(p)
     if (await p.locator('input[name="wiz-level"][value="later"]').count()) await p.locator('input[name="wiz-level"][value="later"]').check()
     await p.locator('.wiz-foot .btn.primary').click()
     const card = p.locator('.wiz-agents li', { hasText: 'Claude Code' }).locator('.rec-card[data-rec="claude"]')

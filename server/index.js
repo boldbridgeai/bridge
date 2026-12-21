@@ -214,7 +214,7 @@ import * as engagedJs from './engaged.js'
 import { blocking, isQuiet, compare as needsOrder } from '../shared/focus.js'
 import { nowOf } from '../shared/now.js'
 import { parse as parseSchedule } from '../shared/schedule.js'
-import { isTile } from '../shared/homelayout.js'
+import { isTile, USES } from '../shared/homelayout.js'
 import { whatItDoes, clean as cleanWidget } from '../shared/widgets.js'
 import * as widgets from './widgets.js'
 import { costOf } from './prices.js'
@@ -4084,6 +4084,8 @@ app.get('/api/sync/dictations/:date', syncWrap((req) => {
 }))
 app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, { folder: meetings.folder() })))
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
+// The vaults Obsidian knows here, for setup's My notes are in Obsidian (at this computer only).
+app.get('/api/sync/vaults', wrap((req) => { remoteHere(req); return { vaults: obsidian.vaults() } }))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
 // Calls on this computer (calls.js): what the app and the floating card show. prompt: a call that
@@ -6291,7 +6293,9 @@ app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
 const homeTasks = { list: () => { const l = meetItems.shown(chiefTasks.list()); return { ...l, items: l.items.map((x) => (x.shown ? { ...x, title: x.shown } : x)) } } }
 // (Whether this computer had been used when Home became tiles: meetings or tasks here.)
 const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged, reminders: remindMe,
-  used: () => meetings.list().length > 0 || (chiefTasks.list().items || []).length > 0 })
+  used: () => meetings.list().length > 0 || (chiefTasks.list().items || []).length > 0, use: () => cfg.use || null,
+  // (Make Home simpler offered to a Home from before 3.29: not in the tests, which have one of their own.)
+  offer: () => process.env.BRIDGE_TEST_NO_SIMPLER !== '1' })
 // ---------- Home's tiles (shared/homelayout.js), its Now tile (shared/now.js) and widgets (widgets.js) ----------
 // Which tiles have something now, each adding itself to Home once: what's ready to look at, coming up
 // (a task or reminder with a day, a meeting on the calendar), Chief of Staff's tasks, your to-dos (a
@@ -6442,7 +6446,8 @@ app.post('/api/home-layout', featureOff('home'), wrap((req) => {
   const device = req.headers['x-bridge-relay'] || null
   const ws = widgets.forLayout()
   const was = homeList.layouts({ device, widgets: ws })[b.for] || null
-  const out = homeList.layout(b.for, { tiles: b.tiles, size: b.size, hidden: b.hidden, sidebar: b.sidebar, reset: b.reset === true }, { device, widgets: ws })
+  const out = homeList.layout(b.for, { tiles: b.tiles, size: b.size, hidden: b.hidden, sidebar: b.sidebar, reset: b.reset === true, ...(b.simpler !== undefined ? { simpler: b.simpler } : {}) }, { device, widgets: ws })
+  if (['make', 'undo', 'no'].includes(b.simpler)) counts.add(`home.simpler.${b.simpler}`).catch(() => {})
   const now = out.layouts[b.for]
   if (was && now) {
     const names = []
@@ -7005,6 +7010,9 @@ app.get('/api/config', (req, res) => res.json({
   name: cfg.name || '', location: cfg.location?.label || null, hasMortgage: !!cfg.mortgage,
   runtime: { name: rt.name, ...rt.caps, attach: !!rt.attach, ...(rt.name === 'herdr' ? { session: herdrSession() } : { keep: cfg.keepAgents !== false }), ...(fellBack() ? { fellBack: fellBack() } : {}) }, platform: process.platform, mail: IS_MAC, calendar: IS_MAC, accounts: account.available(),
   defaultAgent: cfg.defaultAgent || 'claude', chiefKind: cfg.chief?.kind || 'claude', setupDone: !!cfg.setupDone, simple: !!cfg.simple,
+  // What setup was told Bridge AI is for here (3.29: agents, meetings, both or everything), or null
+  // when it was set up before it asked: the top bar starts without its extras when it was asked.
+  use: USES.includes(cfg.use) ? cfg.use : null,
   // Settings › Meetings & Voice › Dictation, Tidy What I Say as it is here (its default where unset).
   dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup') },
   // Settings › Meetings & Voice › Ask From Any App (askapp.js): its keys, and Mail's switch.
@@ -7322,9 +7330,34 @@ app.get('/api/setup', wrap(async () => {
     agents, usable, mail: IS_MAC, calendar: IS_MAC,
   }
 }))
+// What you'll use Bridge AI for (setup's first question): only that is turned on. Agents alone: no
+// Take notes? when a call starts and no meeting prep. Agents, meetings or both: Tools, Bots and
+// Scheduled Routines off until you turn them on (each says so where it would be, with its switch).
+// Everything: each as it is by default. Home starts with three tiles for it whichever (home.js).
+const USE_PATCH = {
+  agents: { meetings: { detect: false, prep: false }, tools: { on: false }, bots: { on: false }, routines: { on: false } },
+  meetings: { tools: { on: false }, bots: { on: false }, routines: { on: false } },
+  both: { tools: { on: false }, bots: { on: false }, routines: { on: false } },
+  everything: {},
+}
 app.post('/api/setup', wrap(async (req) => {
   const b = req.body || {}
   const p = { setupDone: true, simple: b.simple !== false } // new installs start on the simple layout
+  // Asked once, at the first setup: a later run of setup (or an older page) changes none of it.
+  const first = !settings.readUser().setupDone
+  if (USES.includes(b.use) && first && !cfg.use) {
+    p.use = b.use
+    for (const [k, v] of Object.entries(USE_PATCH[b.use])) p[k] = v
+    counts.add(`setup.use.${b.use}`)
+  }
+  // My notes are in Obsidian: Bridge AI Sync on (at this computer only, as in Settings), with the
+  // vault it was pointed at, if it was.
+  if (b.obsidian && typeof b.obsidian === 'object') {
+    remoteHere(req)
+    const vault = typeof b.obsidian.vault === 'string' && path.isAbsolute(b.obsidian.vault.trim()) ? b.obsidian.vault.trim().slice(0, 1000) : null
+    p.obsidianSync = { on: true, ...(vault ? { vault } : {}) }
+    counts.add('setup.obsidian')
+  }
   if (typeof b.name === 'string') p.name = b.name.trim().slice(0, 60)
   if (b.location === null || (b.location && typeof b.location.lat === 'number')) p.location = b.location && { label: String(b.location.label || 'Here').slice(0, 60), lat: b.location.lat, lon: b.location.lon, timezone: b.location.timezone || TZ }
   if (b.defaultAgent) p.defaultAgent = String(b.defaultAgent)
