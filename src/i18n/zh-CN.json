@@ -400,7 +400,7 @@
   "A model": "模型",
   "A model answers through Bridge AI's own tools, which only read, search and list inside its folders, and its MCP servers as they allow: so it's kept to its folders, as Claude Code is. Codex reads anywhere, so its answers always wait for you.": "模型通过 Bridge AI 自己的工具（只能在它的文件夹内读取、搜索和列出）以及它的 MCP 服务器（在其允许的范围内）来回答：因此它和 Claude Code 一样被限制在它的文件夹内。Codex 可以读取任何位置，所以它的回答始终会等你处理。",
   "A model name": "模型名称",
-  "A model name, like claude-sonnet-5-5": "模型名称，例如 claude-sonnet-5-5",
+  "A model name, like claude-sonnet-5-6": "模型名称，例如 claude-sonnet-5-6",
   "A model of yours uses the screen for a task": "你的一个模型为一项任务使用屏幕",
   "A model of yours uses this computer's screen for a task you give it: it looks, clicks and types, and shows each step. An agent gets it with @screen in its message.": "你的一个模型为你交代的任务使用这台电脑的屏幕：它会看、点击和输入，并显示每一步。智能体在消息里写 @screen 即可获得。",
   "A model on this computer (Ollama, LM Studio…)": "这台电脑上的模型（Ollama、LM Studio…）",

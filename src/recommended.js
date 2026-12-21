@@ -61,7 +61,7 @@ function claudeLevels(model) {
   if (!m || /^(default|best|opus|sonnet|haiku|fable|opusplan)$/.test(m)) return { levels: EFFORTS, dflt: null }
   if (/^claude-(opus|sonnet)-4-6\b/.test(m)) return { levels: ['low', 'medium', 'high', 'max'], dflt: 'high' }
   if (/^claude-(fable-\d|opus-5|sonnet-5|haiku-5-5|opus-4-[78])/.test(m)) {
-    return { levels: EFFORTS, dflt: /^claude-opus-4-7/.test(m) ? 'xhigh' : /^claude-(fable-5-2|(opus|sonnet|haiku)-5-5)/.test(m) ? 'medium' : 'high' }
+    return { levels: EFFORTS, dflt: /^claude-opus-4-7/.test(m) ? 'xhigh' : /^claude-(fable-5-2|(opus|sonnet|haiku)-5-5|(opus|sonnet)-5-6)/.test(m) ? 'medium' : 'high' }
   }
   return /^claude-/.test(m) ? { levels: [], dflt: null } : { levels: EFFORTS, dflt: null }
 }
