@@ -3,7 +3,7 @@ import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { api, settingsChanged, refetch, viaRelay } from '../api.js'
 import SignInButton, { InstallAgentButton, canSignIn } from './SignIn.jsx'
-import { SetupList, useSetupPlan, alreadyLine } from './SetupAll.jsx'
+import { SetupList, useSetupPlan, alreadyLine, readyLine } from './SetupAll.jsx'
 import { usePhoneOffer, PhonePick } from './OnboardingPhone.jsx'
 import { runProgress } from '../setupPlan.js'
 import { RecommendCard, useRecommended } from './Recommended.jsx'
@@ -355,7 +355,10 @@ export default function Onboarding({ onDone }) {
         {step > 0 && started && started !== 'later' && progress.total > 0 && id !== 'perms' && (
           <p className="wiz-strip" aria-live="polite">
             {setup.plan.running ? <span className="aa-spin" /> : <Icon name="check" size={12} />}
-            {setup.plan.running ? t('Setting up in the background: {n} of {total} ready', { n: progress.ready, total: progress.total }) : t('Set up: {n} of {total} ready. The rest is in {place}.', { place: where('setup'), n: progress.ready, total: progress.total })}
+            {/* (Once nothing's going: what's left of it, or all of it ready, and where the rest of setup is when there's more.) */}
+            {setup.plan.running ? t('Setting up in the background: {n} of {total} ready', { n: progress.ready, total: progress.total })
+              : progress.left.length ? t('Set up: {n} of {total} ready. What\'s left is in {place}.', { place: where('setup'), n: progress.ready, total: progress.total })
+                : `${readyLine(progress.ids)}${progress.more ? ` ${t('More to set up is in {place}.', { place: where('setup') })}` : ''}`}
             {WAITS[setup.plan.needsYou] && <span className="wiz-you"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs you')}</b> <button type="button" className="link-btn small" onClick={() => setStep(0)}>{t(WAITS[setup.plan.needsYou])}</button></span>}
           </p>
         )}

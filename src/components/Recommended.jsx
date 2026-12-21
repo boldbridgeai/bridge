@@ -128,10 +128,16 @@ export function useUsualEffort(kind) {
   const { data } = usePoll('/config', 10 * 60 * 1000)
   return data?.efforts?.[kind] || null
 }
+// The same for its model (Use these sets both), or null.
+export function useUsualModel(kind) {
+  const { data } = usePoll('/config', 10 * 60 * 1000)
+  return data?.models?.[kind] || null
+}
 
 // A task's effort, as a chip by its message: the level suggested from what it says (src/recommended.js
-// suggestEffort), or the one you picked, which then stays until the message is sent. value: the
-// level picked, 'usual', or null (follow the suggestion). launchEffort() says what to start with:
+// suggestEffort), or the one you picked, which then stays until the message is sent; with neither,
+// the usual one by name when it's set (Use these, Settings › Agents). value: the level picked,
+// 'usual', or null (follow the suggestion). launchEffort() says what to start with:
 // a level this agent has (kind; model, when it's picked), as its model menu offers them while it
 // runs (src/recommended.js effortsFor, the same list for both).
 export function launchEffort(text, value, kind = null, model = null) {
@@ -176,7 +182,7 @@ export function EffortChip({ kind, label, text, value, onPick, className = '', u
     el.style.maxHeight = `${Math.max(160, Math.min(420, goUp ? above : below))}px`
   }, [open, up])
   const usualName = usual ? t('{effort} effort', { effort: effortName(usual) }) : t("{agent}'s default", { agent: label })
-  const name = level ? t('{effort} effort', { effort: effortName(level) }) : t('Usual effort')
+  const name = level || usual ? t('{effort} effort', { effort: effortName(level || usual) }) : t('Usual effort')
   const why = picked ? t('you picked it') : level ? t(sugg.why) : null
   const title = picked ? t('{effort} effort, for this task: you picked it. Click to change.', { effort: effortName(picked) })
     : level ? t('{effort} effort, suggested for this task: {why}. Click to change.', { effort: effortName(level), why: t(sugg.why) })

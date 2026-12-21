@@ -29,7 +29,7 @@ import { diff as listDiff, diffObj, seen as seenObj } from '../shared/listdelta.
 import * as devPreview from './devpreview.js'
 import { usage } from './usage.js'
 import { usageStats } from './usagestats.js'
-import { everywhere } from './usageall.js'
+import { everywhere, costSince } from './usageall.js'
 import * as usagelog from './usagelog.js'
 import * as files from './files.js'
 import * as fileLinks from './filelinks.js'
@@ -5358,9 +5358,12 @@ app.get('/api/brief', wrap(async (req) => {
     lines.push({ key: 'email', text })
   }
   if (f) {
-    const needs = f.agents.filter((a) => a.status === 'blocked')
-    const done = f.agents.filter((a) => a.status === 'done')
-    const working = f.agents.filter((a) => a.status === 'working')
+    // Your agents: not Chief of Staff, which setup starts and has its own line (its tasks), as on
+    // Home's Agents tile.
+    const mine = f.agents.filter((a) => !a.chief)
+    const needs = mine.filter((a) => a.status === 'blocked')
+    const done = mine.filter((a) => a.status === 'done')
+    const working = mine.filter((a) => a.status === 'working')
     // With more than one herdr session running: which one this is, and who waits in the others.
     const others = rt.name === 'herdr' ? await herdrSessions.list({ needs: true }).then((r) => r.sessions.filter((x) => x.running && !x.current), () => []) : []
     const where = others.length && f.session ? `In ${f.session}: ` : ''
@@ -6282,13 +6285,14 @@ const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) =
 // Which tiles have something now, each adding itself to Home once: what's ready to look at, coming up
 // (a task or reminder with a day, a meeting on the calendar), Chief of Staff's tasks, your to-dos (a
 // minute apart), an issue assigned to you (looked for in the background, at most every ten minutes),
-// an agent, another computer, a meeting, what models cost.
+// an agent, another computer, a meeting, what models cost (once something this week has a cost: a
+// plan has none, so it would say only that no price is known).
 const homeHas = { issues: false, issuesAt: 0, todos: false, todosAt: 0, usage: false, usageAt: 0 }
 function tilesThatHave(items) {
   const now = Date.now()
   if (now - homeHas.issuesAt > 10 * 60e3) { homeHas.issuesAt = now; issues.list().then((r) => { homeHas.issues = (r.issues || []).some((i) => i.assigned) }, () => {}) }
   if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() > 0 } catch { /* none */ } }
-  if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; usagelog.since(new Date(now - 7 * 864e5)).then((l) => { homeHas.usage = (l || []).length > 0 }, () => {}) }
+  if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; costSince(new Date(now - 7 * 864e5)).then((x) => { homeHas.usage = x }, () => {}) }
   const agents = (lastFleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const cal = calendar.cached()
   const has = []
@@ -6300,7 +6304,7 @@ function tilesThatHave(items) {
   if (agents.length) has.push('agents')
   if (machines.list().some((m) => m.state === 'linked')) has.push('away')
   if (meetings.list().some((m) => !m.archived)) has.push('meetings')
-  if (homeHas.usage || agents.length) has.push('usage')
+  if (homeHas.usage) has.push('usage')
   return has
 }
 // The Now tile's answer (shared/now.js), from what this computer has: a meeting recording, today's and
@@ -7007,8 +7011,9 @@ app.get('/api/config', (req, res) => res.json({
   meetingKey: MEETING_KEYS.includes(cfg.meetings?.mentionKey) ? cfg.meetings.mentionKey : '@', // Settings › Voice & Meetings
   trials: Object.fromEntries(TRIALS.map((id) => [id, trialOn(id)])), // Settings › About & Updates › Beta Features
   features: Object.fromEntries(Object.keys(FEATURES).map((id) => [id, featureOn(id)])), // the ones out of beta, each in its own place
-  // The effort each agent starts with (Settings › Agents), for a task's effort chip to say.
+  // The effort and model each agent starts with (Settings › Agents), for a task's chips to say.
   efforts: Object.fromEntries(AGENTS.filter((a) => a.effort && isEffort(cfg.agents?.[a.kind]?.effort)).map((a) => [a.kind, cfg.agents[a.kind].effort])),
+  models: Object.fromEntries(AGENTS.filter((a) => a.model && typeof cfg.agents?.[a.kind]?.model === 'string' && cfg.agents[a.kind].model).map((a) => [a.kind, cfg.agents[a.kind].model])),
   featuresAuto: featureOn('meeting-insights') && meetInsights.autoOn() ? { 'meeting-insights': meetInsights.autoOn().at } : {}, // the ones that turned themselves on, when
 }))
 // The speaker in the top bar: notifications (this computer's, a browser's, your phones') come with a

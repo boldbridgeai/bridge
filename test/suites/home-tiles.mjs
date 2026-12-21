@@ -16,11 +16,13 @@
 //   Motion nothing springs. The columns at 1920, 1440, 1100, 800 and 375 px, no tile narrower than
 //   190 px in Comfortable. A computer's arrangement from before tiles, carried over. The sidebar with
 //   Home on: Home, Chief of Staff, Meetings and spaces, Tools pinned back from its tile and unpinned;
-//   with Home off, every place has its row.
+//   with Home off, every place has its row. This Week adding itself only once something this week has a
+//   cost (an answer through an API key at a known price), not for an agent on a plan.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, OUT } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, OUT, TEST } from '../lib/harness.mjs'
 import { whole, gridOf, looksOf, moveTo, USED, FRESH, DEFAULT_SIDEBAR, TILE, isDefault, clampSize } from '../../shared/homelayout.js'
+import { BUNDLED_CATALOG } from '../../shared/model-catalog.js'
 
 const { ok, done } = checks('home-tiles')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -298,6 +300,35 @@ try {
       ok(ids.slice(0, 5).join() === 'now,chief,needs,coming,away' && !ids.includes('ready') && ids.includes('todos') && ids.includes('meetings'), 'a computer\'s arrangement from before tiles: Chief of Staff, Needs You, Coming Up and Your Other Computers in its order, Ready to Look At still hidden, the rest of the used Home after them', ids)
       await v.ctx.close()
     } finally { k2.stop() }
+  })
+  // This Week adds itself once something this week has a cost: an answer through an API key at a
+  // known price. An agent at work on a plan, and an answer through a sign-in, have none, so it could
+  // only say no price is known (3.28.1 added it for any agent, saying just that).
+  await part('This Week, once something has a cost', async () => {
+    const usedThisWeek = (line) => ({ data }) => {
+      fs.mkdirSync(path.join(data, 'usage'), { recursive: true })
+      fs.writeFileSync(path.join(data, 'usage', `answers-${new Date().toLocaleDateString('en-CA').slice(0, 7)}.jsonl`), `${JSON.stringify({ t: new Date().toISOString(), feature: 'chat', in: 1200, out: 300, s: 1, ...line })}\n`)
+      return {}
+    }
+    // (Home asked again a moment after it last was: what this week cost is looked at as it's asked.)
+    const tilesNow = async (k) => { await k.api('/home'); await sleep(1500); return (await k.api('/home')).layouts.computer.tiles }
+    const plan = await startKit('home-tiles-week-plan', { config: { home: { on: true } }, env: usedThisWeek({ route: 'cli', model: 'claude' }) })
+    try {
+      plan.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+      await plan.api('/setup', { name: 'Tester' })
+      await plan.api('/agents/catalog')
+      fs.mkdirSync(path.join(plan.home, 'shop'), { recursive: true })
+      await plan.api('/agents/launch', { kind: 'claude', cwd: path.join(plan.home, 'shop'), label: 'Shop', newSpace: 'Shop' })
+      const got = await until(async () => { const t = await tilesNow(plan); return t.includes('agents') && t }, 20000)
+      ok(!!got && !got.includes('usage'), 'an agent at work on a plan and an answer through a sign-in, nothing with a price: Agents adds itself, This Week doesn\'t', got)
+    } finally { plan.stop() }
+    const [route, prices] = Object.entries(BUNDLED_CATALOG.prices)[0]
+    const key = await startKit('home-tiles-week-key', { config: { home: { on: true } }, env: usedThisWeek({ route, model: Object.keys(prices)[0] }) })
+    try {
+      await key.api('/setup', { name: 'Tester' })
+      const got = await until(async () => { const t = await tilesNow(key); return t.includes('usage') && t }, 15000)
+      ok(!!got, `an answer through an API key at a known price this week (${route}): This Week adds itself`, got || (await key.api('/home')).layouts.computer.tiles)
+    } finally { key.stop() }
   })
   void TILE
   void FRESH

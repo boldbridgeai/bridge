@@ -111,3 +111,11 @@ export async function everywhere({ days = 30, force = false } = {}) {
     fetchedAt: new Date().toISOString(),
   }
 }
+
+// Whether anything since then has a cost to show: an answer through an API key at a known price, as
+// everywhere() works it out. A plan (an agent's own work, a sign-in's one-shot mode) and a model on
+// this computer have none, so Home's This Week tile adds itself only once there's one (index.js).
+export async function costSince(start) {
+  const lines = await usagelog.since(start)
+  return lines.some((l) => l.route !== 'cli' && routeInfo(l.route).via === 'key' && (l.in != null || l.out != null) && costOf(l.route, l.served || l.model, l) != null)
+}
