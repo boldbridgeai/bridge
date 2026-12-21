@@ -11,6 +11,7 @@ import MarketsView from './MarketsView.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import { openToday, takeToday } from './today.js'
 import { usePoll } from '../api.js'
+import { useFocus } from '../focusmode.js'
 import { t, tx } from '../i18n/index.js'
 
 // Today has four tabs: an overview of cards, a full calendar, mail triage, and markets & news.
@@ -51,6 +52,7 @@ export function TodayTabs({ tab, setTab, compact }) {
   const here = useMailHere()
   const cal = useCalendarHere()
   const mail = useMail()
+  const focused = useFocus().on // Focus (src/focusmode.js): mail's count waits
   // Unread, a reminder that's come back, or mail you sent that nobody answered by when you said.
   const needs = mail.data?.available ? mail.data.messages.filter((m) => m.bucket === 'needs' && (!m.read || m.reminded)).length + (mail.data.nudges || []).filter((n) => n.due).length : 0
   return (
@@ -58,7 +60,7 @@ export function TodayTabs({ tab, setTab, compact }) {
       {shownTabs(here, cal).map(([id, icon, label]) => (
         <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
           <Icon name={icon} size={13} /> <span>{id === 'markets' && !compact ? t('Markets & News') : t(label)}</span>
-          {id === 'mail' && needs > 0 && <span className="tab-badge">{needs}</span>}
+          {id === 'mail' && needs > 0 && !focused && <span className="tab-badge">{needs}</span>}
         </button>
       ))}
     </nav>

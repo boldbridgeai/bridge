@@ -7,6 +7,7 @@ import UpdateChip from './UpdateChip.jsx'
 import RestartChip from './RestartChip.jsx'
 import SetupChip from './SetupChip.jsx'
 import SoundButton from './SoundButton.jsx'
+import FocusButton from './FocusButton.jsx'
 import { FreshChip } from './TopNotes.jsx'
 import { NextMeetingChip } from './Agenda.jsx'
 import { Quiet } from './ErrorBoundary.jsx'
@@ -389,6 +390,8 @@ export default function StatusMenu({ quota, primary, onPrimary, update, upNote, 
         <div className="status-pop" role="dialog" aria-label={t('Status')}>
           <Now onWeather={close(onWeather)} />
           <div className="status-list">
+            {/* Focus first: while it's on, the rest here is what it quiets in the bar. */}
+            {conf && 'focus' in conf && <Pinned id="focus"><FocusButton row via="status" /></Pinned>}
             <Pinned id="update"><Quiet name="Updated"><FreshChip fresh={fresh} row /></Quiet></Pinned>
             <Pinned id="setup"><Quiet name="Setting up"><SetupChip line /></Quiet></Pinned>
             {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} onRelaunchDismiss={onRelaunchDismiss} /></Quiet></Pinned>}

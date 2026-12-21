@@ -22,9 +22,11 @@ export const PINS = [
   { id: 'restart', label: tx('Restart to apply'), hint: tx('Something you allowed that needs a restart') },
   { id: 'setup', label: tx('Setup'), hint: tx('How far setup is, and when it needs you') },
   { id: 'sounds', label: tx('Notification sounds'), hint: tx('The speaker, to silence notifications or turn them back on') },
+  { id: 'focus', label: tx('Focus'), hint: tx('One tap to quiet everything except what needs you and a meeting on now') },
 ]
 // As the bar was before the Status menu (3.9), less the speaker: a switch set once and left.
-export const DEFAULTS = { weather: true, clock: true, usage: true, update: true, restart: true, setup: true, sounds: false }
+export const DEFAULTS = { weather: true, clock: true, usage: true, update: true, restart: true, setup: true, sounds: false,
+  focus: true } // (3.29: Focus, one tap, in the bar from the start; while it's on, it's there whatever this says)
 // Simple by default (3.29): a computer set up since setup asked what it's for (/config use) starts
 // with none of the extras, only what says something needs doing (an update, a restart, setup going).
 // Each is a pin away in the Status menu, as before. EXTRAS: what Make Home simpler takes off too.

@@ -4134,6 +4134,8 @@ app.get('/api/calls', wrap(() => {
     // as the app last read it (meetprep.js upcoming), and how that stands (calendar.js state). None
     // elsewhere, where there's no calendar to read.
     menuBar: cfg.desktop?.menuBar !== false,
+    // Focus (BR-215): the menu's switch, and what it leaves out while on (desktop/menubar.js).
+    focus: cfg.focus?.on === true,
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
     // set; heard: whether the app has said what came of them since this server started. pilotPicked:
     // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
@@ -7019,6 +7021,7 @@ app.get('/api/config', (req, res) => res.json({
   ask: cfg.ask || {},
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
+  focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones
   enterKey: ['always', 'mod'].includes(cfg.enterKey) ? cfg.enterKey : 'smart', // Settings › You › Enter Key (src/enter.js)
   meetingKey: MEETING_KEYS.includes(cfg.meetings?.mentionKey) ? cfg.meetings.mentionKey : '@', // Settings › Voice & Meetings
   trials: Object.fromEntries(TRIALS.map((id) => [id, trialOn(id)])), // Settings › About & Updates › Beta Features
@@ -7035,6 +7038,26 @@ app.post('/api/alerts/sound', wrap((req) => {
   afterChange(settings.patch({ alertSounds: on ? null : false }))
   if (!req.body?.here) machines.soundsEverywhere(on, onBehalf(req)).catch(() => {})
   return { on }
+}))
+
+// Focus (BR-215): one switch that quiets Home, the top bar and the counts to what needs you and a
+// meeting that's on now, until it's turned off. Kept on the computer (focus in its settings: { on,
+// at }), so every window of it, a phone's too (they show this computer's), says the same at once
+// (the live feed: SHOWN_BY), and the menu bar's menu has it (/api/calls focus, told at once:
+// afterChange's tellCalls). Your other computers are told too, as the speaker is, unless one of them
+// is the one telling (here). via: where it was switched, counted (never anything else).
+const FOCUS_VIA = ['top', 'status', 'palette', 'menu', 'phone', 'home']
+const focusOf = () => (cfg.focus?.on === true ? { on: true, at: typeof cfg.focus.at === 'string' ? cfg.focus.at : null } : { on: false })
+app.get('/api/focus', (req, res) => res.json(focusOf()))
+app.post('/api/focus', wrap((req) => {
+  const on = req.body?.on === true
+  if (on !== (cfg.focus?.on === true)) {
+    afterChange(settings.setKey('focus', on ? { on: true, at: new Date().toISOString() } : null))
+    counts.add(on ? 'focus.on' : 'focus.off').catch(() => {})
+    if (FOCUS_VIA.includes(req.body?.via)) counts.add(`focus.via.${req.body.via}`).catch(() => {})
+  }
+  if (!req.body?.here) machines.focusEverywhere(on, onBehalf(req)).catch(() => {})
+  return focusOf()
 }))
 
 // ---------- Settings, first-run setup and plain chats ----------
@@ -7077,7 +7100,7 @@ const configChanged = () => { for (const c of clients) c.write('event: config\nd
 llm.fits().then((v) => { tidyFits = v; if (v && cfg.dictation?.tidy === undefined) configChanged() }).catch(() => {})
 // The settings a window shows or hides things by: Beta Features, and the features out of beta (and
 // Tools).
-const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools', 'bots']
+const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools', 'bots', 'focus']
 const afterChange = (changed) => {
   applyConfig()
   // One of those on or off, or the Enter Key changed: every open window (a phone's too) shows or

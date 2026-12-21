@@ -1,0 +1,21 @@
+/* Focus's switch (FocusButton.jsx): calm, its colour on the icon only. */
+.focus-btn.on { color: var(--accent); }
+.focus-btn.on:hover { color: var(--accent); }
+.app.narrow .topbar .focus-btn.on { color: var(--accent); }
+.focus-chip.on { color: var(--ink); }
+.focus-chip.on > .icon { color: var(--accent); }
+.focus-row[aria-checked="true"] .status-switch { background: var(--accent-fill); }
+.focus-row[aria-checked="true"] .status-switch::after { transform: translateX(12px); }
+.focus-row > .icon:first-child { color: var(--ink-3); }
+.focus-row[aria-checked="true"] > .icon:first-child { color: var(--accent); }
+
+/* Home's line while Focus is on: what's shown, and the way back. */
+.focus-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; margin-bottom: 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+.focus-line > .icon { flex: none; color: var(--accent); }
+.focus-line-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.focus-line .btn { flex: none; }
+.focus-err { flex-basis: 100%; color: var(--critical); }
+
+/* The smallest phones (under 360px): Focus takes the speaker's place in the bar, so every control
+   keeps its 40px; notification sounds stay in Settings › Notifications. */
+@media (max-width: 359px) { .app.narrow .topbar .win-btn.sound-btn { display: none; } }

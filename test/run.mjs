@@ -179,6 +179,7 @@ const SUITES = [
   // widget's routine, a Button that asks; Make Your Own in the app.
   { name: 'home-widgets', build: 'dist', browser: true, minutes: 6, covers: [/^shared\/widgets\.js$/, /^server\/(widgets|routines|issues|botmcp|index)\.js$/, /^src\/components\/tiles\/(Widgets\.jsx|plain\.js)$/, /^test\/stand-ins\/(model\.mjs|gh\.cjs)$/] },
   // The Now tile (shared/now.js): each of the four, the order between them, in the app.
+  { name: 'focus-mode', build: 'dist', browser: true, minutes: 4, covers: [/^src\/(focusmode\.js|pins\.js)$/, /^src\/components\/(FocusButton|NeedsHome|Rail|Dock|StatusMenu|Agenda)\.jsx$/, /^src\/components\/focus\.css$/, /^desktop\/menubar\.js$/, /^server\/(index|machines)\.js$/, /^src\/App\.jsx$/] },
   { name: 'home-now', build: 'dist', browser: true, minutes: 4, covers: [/^shared\/now\.js$/, /^server\/(index|meetings)\.js$/, /^src\/components\/tiles\/parts\.jsx$/] },
   // Appearance's Home's Tiles (solid or glass, the veil's contrast over each wallpaper in light and
   // dark) and Density's columns; Your Features gone, its switches in tiles' menus and their places.

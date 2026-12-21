@@ -5,6 +5,8 @@ import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/Stat
 import Icon, { StatusDot, Gi, areaColor } from './components/Icon.jsx'
 import { useAppearance, fillFor } from './appearance.js'
 import { usePins, simpleTop } from './pins.js'
+import FocusButton from './components/FocusButton.jsx'
+import { useFocus } from './focusmode.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
 import { CrashNotice } from './components/CrashReport.jsx'
 import StatsNotice from './components/StatsNotice.jsx'
@@ -457,6 +459,7 @@ function App() {
   const simple = !!conf?.simple // the simple layout, which new installs start on
   // Set up since setup asked what it's for (3.29): the top bar starts without its extras (src/pins.js).
   useEffect(() => { if (conf) simpleTop(!!conf.use) }, [conf])
+  const focusMode = useFocus() // Focus: quiet but for what needs you and a meeting on now (src/focusmode.js)
   const view = liveView ? savedView : 'command'
   const [look, saveLook] = useAppearance()
   const theme = look.mode
@@ -1265,6 +1268,8 @@ function App() {
     // Insights: every session with your coding agents, your week and a picture of it to share.
     !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('Your sessions with every coding agent, and your week'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
     !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },
+    // Focus (src/focusmode.js): one switch, the same on this computer and your phones.
+    focusMode.known && { id: 'a:focus', label: focusMode.on ? t('Turn Off Focus') : t('Turn On Focus'), sub: focusMode.on ? t('Everything shows again') : t('Only what needs you and a meeting on now'), icon: 'focus', keywords: 'focus quiet calm do not disturb dnd distraction busy simple fewer hide less only needs you', run: () => focusMode.set(!focusMode.on, 'palette').catch((e) => window.alert(t("Couldn't change Focus: {why}", { why: e.message }))) },
     { id: 'a:needs', label: t('Needs You'), icon: 'bell', keywords: 'inbox waiting approve allow permission questions answer review finished failed devices', run: () => setInbox({}) },
     { id: 'a:history', label: t('Search history and closed agents…'), icon: 'clock', keywords: 'search find transcript conversation closed archived resume old past', run: () => setHistory(true) },
     { id: 'a:cloud', label: t('New cloud agent…'), icon: 'cloud', keywords: 'cursor copilot jules claude managed remote github repo pull request', run: () => setNewAgent({ mode: 'cloud' }) },
@@ -1370,7 +1375,7 @@ function App() {
   // next meeting and the weather are in the Today tab (the phone shows the time itself); setup, a
   // restart to apply and an update are a line under the bar (TopNotes). An update you haven't looked
   // at yet puts a dot on Settings, which then opens at About & Updates.
-  const setDot = !wide && !cloudOnly && upNote.dot
+  const setDot = !wide && !cloudOnly && upNote.dot && !focusMode.on
   const [folded, setFolded] = useState('') // the pinned news chips out of the bar for want of room: 'setup,update'
   const fitBar = useFit(setFolded)
   const foldedList = folded ? folded.split(',') : []
@@ -1410,10 +1415,11 @@ function App() {
           : conf && <NeedsYouChip count={needN} elsewhere={needElse} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
-            <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} /></Quiet>
+            <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
             {/* What's pinned: in the bar while there's room, and in the Status menu always. The news
-                (data-fold) is counted on the Status button while it has no room. */}
-            <div className="top-extras">
+                (data-fold) is counted on the Status button while it has no room. With Focus on, none
+                of it: it waits in Status, uncounted (src/focusmode.js). */}
+            {!focusMode.on && <div className="top-extras">
               {pins.update && <div className="top-x x-fresh" data-fold="fresh"><Quiet name="Updated"><FreshChip fresh={fresh} /></Quiet></div>}
               {pins.setup && <div className="top-x x-setup" data-fold="setup"><Quiet name="Setting up"><SetupChip /></Quiet></div>}
               {pins.update && <div className="top-x x-update" data-fold="update">{(update.data?.available || update.data?.relaunchFailed || (update.data?.held && upNote.line)) && <Quiet name="Update"><UpdateChip u={update.data} onDetails={() => setSettings('about')} onDone={upNote.hide} onRelaunchDismiss={() => updates.refresh()} /></Quiet>}</div>}
@@ -1422,12 +1428,14 @@ function App() {
               {pins.weather && <div className="top-x x-weather"><Quiet name="Weather"><WeatherChip onClick={() => showCard('sun')} /></Quiet></div>}
               {pins.clock && <div className="top-x x-clock"><Quiet name="Clock"><ClockChip /></Quiet></div>}
               {pins.sounds && <div className="top-x x-sounds"><Quiet name="Sounds"><SoundButton conf={conf} /></Quiet></div>}
-            </div>
-            <Quiet name="Status"><StatusMenu quota={quota.data} primary={primary} onPrimary={setPrimary} update={update.data} upNote={upNote} fresh={fresh} fleet={fleet} conf={conf} folded={foldedList.length} restartFolded={!pins.restart || foldedList.includes('restart')}
+            </div>}
+            {(pins.focus || focusMode.on) && <Quiet name="Focus"><FocusButton /></Quiet>}
+            <Quiet name="Status"><StatusMenu quota={quota.data} primary={primary} onPrimary={setPrimary} update={update.data} upNote={upNote} fresh={fresh} fleet={fleet} conf={conf} folded={focusMode.on ? 0 : foldedList.length} restartFolded={focusMode.on || !pins.restart || foldedList.includes('restart')}
               recording={meetings?.rec?.title || null} onUsage={() => showCard('gauge')} onAddAccount={(kind) => setAddAcct({ kind })} onWeather={() => showCard('sun')} onCalendar={() => showCard('calendar')} onUpdateDetails={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} onPins={() => setSettings('topbar')} /></Quiet>
           </>
         )}
         {toStart && <button className="win-btn" onClick={toStart} aria-label={t('Your computer')} title={t('Back to the start: pair or open a computer')}><Icon name="laptop" size={wide ? 15 : 18} /></button>}
+        {!cloudOnly && !wide && <Quiet name="Focus"><FocusButton phone size={18} via="phone" /></Quiet>}
         {!cloudOnly && !wide && <Quiet name="Sounds"><SoundButton conf={conf} size={18} /></Quiet>}
         <button className="win-btn settings-btn" data-tour="settings" onClick={() => { if (setDot) { upNote.seen(); setSettings('about') } else setSettings('all') }} aria-label={t('Settings')}
           title={setDot ? t('Bridge AI {latest} is available (you have {current})', { latest: update.data.latest, current: update.data.current }) : t('Settings (⌘,)')}>
@@ -1436,7 +1444,7 @@ function App() {
         </button>
       </div>
     </header>
-    {!wide && !cloudOnly && <TopNotes update={update.data} onUpdate={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} fleet={fleet} conf={conf} fresh={fresh} app={appTooOld} />}
+    {!wide && !cloudOnly && !focusMode.on && <TopNotes update={update.data} onUpdate={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} fleet={fleet} conf={conf} fresh={fresh} app={appTooOld} />}
     </>
   )
   const topbar = topbarFor()
@@ -1640,7 +1648,7 @@ function App() {
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio') },
       { id: 'devices', icon: 'laptop', label: t('Devices') },
       // Bots (on unless turned off in Settings › Bots): its Connections, Bots and Sessions, as the computer's.
-      shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: needsCount(bots.list) },
+      shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: focusMode.on ? 0 : needsCount(bots.list) },
       // Insights: every session with your coding agents, and your week (the sidebar's on a computer).
       { id: 'insights', icon: 'sparkle', color: 'purple', label: t('Insights') },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.

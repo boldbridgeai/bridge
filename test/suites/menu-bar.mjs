@@ -49,8 +49,8 @@ await part('the menu', async () => {
   const base = { allDay: true, bar: false, word: 'menu bar', needs: nobody, calls: { calendar: 'ok', next: [ON, NEXT], recording: null, prompt: null } }
   const t = (time) => new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   const all = mb.template(base, act, NOW)
-  ok(labels(all).join(' | ') === [`Now: Weekly sync, until ${t(ON.end)}`, 'Join', 'Take notes', `Next: Design review at ${t(NEXT.start)}`, 'Take notes', '—', 'Nothing needs you', '—', 'Ask Chief of Staff…', '—', 'Start recording', 'Open Bridge AI', '—', 'Hide from the menu bar…', 'Quit Bridge AI'].join(' | '),
-    'all day: the meeting on now with Join and Take notes, the next (no Join without a link), nothing needs you, Ask Chief of Staff, Start recording, Open Bridge AI, Hide and Quit', labels(all))
+  ok(labels(all).join(' | ') === [`Now: Weekly sync, until ${t(ON.end)}`, 'Join', 'Take notes', `Next: Design review at ${t(NEXT.start)}`, 'Take notes', '—', 'Nothing needs you', '—', 'Focus', '—', 'Ask Chief of Staff…', '—', 'Start recording', 'Open Bridge AI', '—', 'Hide from the menu bar…', 'Quit Bridge AI'].join(' | '),
+    'all day: the meeting on now with Join and Take notes, the next (no Join without a link), nothing needs you, Focus, Ask Chief of Staff, Start recording, Open Bridge AI, Hide and Quit', labels(all))
   ok(all.filter((i) => i.label?.startsWith('Now:') || i.label?.startsWith('Next:') || i.label === 'Nothing needs you').every((i) => i.enabled === false), 'what it says (a meeting\'s line, what needs you) can\'t be picked; what it does can')
   all.find((i) => i.label === 'Join').click()
   all.filter((i) => i.label === 'Take notes')[1].click()
