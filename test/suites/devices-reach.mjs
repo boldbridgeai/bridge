@@ -95,7 +95,8 @@ try {
   // On Mac, where Air is online (Mac reaches it): Air can't reach Mac, in Air's own words.
   const reach = await until(async () => { const m = await other(mac, 'Air'); return m?.online && m.reach ? m : null }, 45000, 500)
   ok(/Mac said it doesn't know this computer/.test(reach?.reach?.error || '') && /link it again with a code from Mac/.test(reach.reach.error), 'Mac, which still reaches Air, says Air can\'t reach it, in Air\'s words, with what to do', reach && { online: reach.online, reach: reach.reach })
-  ok(/machines: Air can't reach this computer, and says: Can't connect to Mac/.test(mac.log()), 'and its log says so', mac.log().split('\n').filter((l) => /machines:/.test(l)).slice(-5))
+  // (As its codes: what Air said can name a computer or a folder, and a crash report carries the log.)
+  ok(/machines: Air can't reach this computer, it says \(/.test(mac.log()) && !/can't reach this computer, it says[^\n]*Can't connect/.test(mac.log()), 'and its log says so, as its codes', mac.log().split('\n').filter((l) => /machines:/.test(l)).slice(-5))
   const again = await air.api('/machines', { link: (await mac.api('/relay/pair', {})).pairing.link })
   ok(again.machine?.state === 'linked' && !!(await online(air, 'Mac')), 'a new code from Mac links them again', again.machine)
   ok(!!(await until(() => /machines: Mac: connected again/.test(air.log()), 5000, 200)), 'and Air\'s log says it\'s connected again')
