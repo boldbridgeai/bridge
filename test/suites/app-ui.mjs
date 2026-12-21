@@ -890,7 +890,7 @@ try {
       await p.locator('.topbar .x-usage .usage-chip').click()
       const item = p.locator('.acct-pop.top .acct-item.plain', { hasText: 'Plan usage is off' })
       ok(!!(await until(() => item.isVisible(), 5000)) && (await item.innerText()).trim() === 'Plan usage is off: turn it on…' && !(await p.locator('.acct-pop.top .acct-item.plain', { hasText: 'Usage details' }).count()), "plan usage off, with accounts to pick between: the chip's menu says what's off and how to turn it on", await p.locator('.acct-pop.top').innerText().catch(() => ''))
-      await item.click()
+      await item.click({ timeout: 5000 }).catch(() => {})
       ok(!!(await until(async () => /Turn on/.test(await p.locator('.usage-card .usage-off').innerText().catch(() => '')), 10000)), 'and it opens Today › Usage, which says why, with Turn on')
       await ctx.close()
     }
