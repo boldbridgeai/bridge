@@ -1182,7 +1182,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 Only the chief of staff has Tasks. */}
             {VIEWS.filter(([id]) => !((agent.plainChat || (simple && agent.chief)) && (id === 'files' || id === 'changes' || id === 'preview')) && (id !== 'tasks' || agent.chief) && (!steer || id === 'chat' || id === 'terminal')).map(([id, icon, label]) => (
               <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} data-tour={id === 'changes' ? 'changes' : undefined} onClick={() => setView(id)}
-                title={id === 'terminal' || id === 'chat' ? t('{view} ({key} switches Chat and Terminal)', { view: t(label), key: SWITCH_KEY }) : t(label)} aria-keyshortcuts={id === 'terminal' || id === 'chat' ? 'Control+`' : undefined}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
+                title={(id === 'terminal' || id === 'chat') && variant !== 'mobile' ? t('{view} ({key} switches Chat and Terminal)', { view: t(label), key: SWITCH_KEY }) : t(label)} aria-keyshortcuts={id === 'terminal' || id === 'chat' ? 'Control+`' : undefined}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
             ))}
           </div>
         )}

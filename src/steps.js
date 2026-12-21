@@ -1,7 +1,8 @@
 
 // An agent's steps in Chat, in plain words: what kind each is (a command it ran, a file it read, a
 // search, an edit, a look on the web, a helper it asked, its plan), from the tool's own name in
-// each agent's log (Claude Code, Codex, Gemini CLI, Antigravity CLI and the rest), so Chat says
+// each agent's log (Claude Code, Codex, Gemini CLI, Antigravity CLI's as server/otherlogs.js names
+// them, and the rest), so Chat says
 // "Ran 2 commands · Read a file" rather than the tools' names. Each function that says something
 // takes t (src/i18n): the app passes its own; with none, the English (for the tests, in Node).
 const tx = (s) => s
@@ -9,11 +10,11 @@ const english = (s, vars = {}) => s.replace(/\{(\w+)\}/g, (all, k) => (vars[k] !
 const KINDS = {
   run: /^(bash|bashoutput|powershell|shell|local_shell|exec_command|run_shell_command|runcommand|run_command|monitor|killshell|write_stdin|command_status|send_command_input)$/i,
   edit: /^(edit|multiedit|write|notebookedit|apply_patch|write_file|replace|edit_file|create|str_replace_editor|str_replace_based_edit_tool)$/i,
-  read: /^(read|notebookread|read_file|read_many_files|view_file|viewfile|view_file_outline|list_directory|list_dir|ls)$/i,
-  search: /^(grep|glob|search_file_content|grep_search|find_by_name|codebase_search|file_search|glob_search)$/i,
-  web: /^(webfetch|websearch|web_fetch|web_search|google_web_search|read_url_content|search_web)$/i,
-  helper: /^(task|agent|spawn_agent|send_input|invoke_subagent)$/i,
-  plan: /^(todowrite|update_plan|write_todos|update_steps|taskcreate|taskupdate)$/i,
+  read: /^(read|notebookread|read_file|read_many_files|view_file|viewfile|view_file_outline|list_directory|list_dir|ls|list)$/i,
+  search: /^(grep|glob|search_file_content|grep_search|find_by_name|codebase_search|file_search|glob_search|search|find)$/i,
+  web: /^(webfetch|websearch|web_fetch|web_search|google_web_search|read_url_content|search_web|web search|fetch)$/i,
+  helper: /^(task|agent|spawn_agent|send_input|invoke_subagent|subagent)$/i,
+  plan: /^(todowrite|update_plan|write_todos|update_steps|taskcreate|taskupdate|plan)$/i,
 }
 export function stepKind(m) {
   if (m.plan || m.task) return 'plan'
