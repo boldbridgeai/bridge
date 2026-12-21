@@ -17,8 +17,7 @@
 .hm.phone .hm-count { min-height: 40px; }
 .hm.phone .hm-tip { min-width: 0; width: calc(100vw - 24px); }
 .hm.phone .hm-where { display: block; }
-.hm-every { flex: none; gap: 4px; height: 28px; margin-top: 2px; }
-.hm-edit-btn { flex: none; gap: 5px; height: 28px; margin: 2px -8px 0 0; }
+.hm-menu-btn { flex: none; padding: 0 8px; }
 /* The count: everything that needs you, and a ring (the Status menu's, larger) filled by what you
    can answer now; the rest, on a computer that's off, in a quieter tone. What's in it below it. */
 .hm-count-box { position: relative; }
@@ -308,7 +307,6 @@
 .hm.phone .hm-ev-acts { flex: 1 1 100%; padding-left: 64px; }
 .hm.phone :is(.btn.small, .ghost-btn, .fchip, .link-btn, .hm-fold, .hm-more-btn), .ey.phone :is(.btn.small, .ghost-btn, .fchip, .link-btn) { min-height: 40px; min-width: 40px; }
 .hm.phone .hm-links a { min-height: 40px; }
-.hm.phone .hm-every { height: 40px; margin-top: 0; }
 .hm.phone .hm-tools { flex: 1 1 100%; margin-left: 0; }
 /* Side by side, or one under the other where the two don't fit with their words whole (320 px). */
 .hm.phone .hm-tools { flex-wrap: wrap; }

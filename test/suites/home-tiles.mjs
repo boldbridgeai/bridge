@@ -136,7 +136,7 @@ try {
     ok(sizes.join() === 'now:span 2/span 2,needs:span 2/span 2,start:span 2/span 1,tools:span 1/span 1,studio:span 1/span 1,meetings:span 1/span 1', 'each at its default size', sizes)
     await shot(p, `${tag}home-tiles-new`)
     // Edit Home: the cells show, each tile gets − and a corner.
-    await p.click('.hm-edit-btn')
+    await p.click('.hm-menu-btn'); await p.click('.hm-acts .menu-item:has-text("Edit Home")')
     await p.waitForSelector('.ht-wrap.editing .ht-cells i')
     ok((await p.$$('.ht-x')).length === 6 && (await p.$$('.ht-rz')).length === 6, 'Edit Home: each tile gets − to take it off and a corner to resize it, and the grid\'s cells show')
     // Drag Tools onto Now's left half: it goes first, the others make room.
@@ -197,7 +197,7 @@ try {
     const [n1, t1, s1] = [await rectOf(p, 'needs'), await rectOf(p, 'tools'), await rectOf(p, 'start')]
     ok(Math.abs(t1.y - (n1.y + n1.h + g.gap)) < 3 && t1.x >= n1.x - 1 && s1.y > t1.y, 'packed densely: Tools fills the place under Needs You that the wide Start an Agent couldn\'t, so nothing leaves a hole', { needs: n1, tools: t1, start: s1 })
     // Delete takes it off, and Add puts it back.
-    await p.click('.hm-edit-btn')
+    await p.click('.hm-menu-btn'); await p.click('.hm-acts .menu-item:has-text("Edit Home")')
     await p.focus('[data-tile="tools"]')
     await p.keyboard.press('Delete')
     await until(async () => !(await tilesOf(p)).includes('tools'), 4000)
@@ -219,7 +219,7 @@ try {
     const { ctx, p } = await page(b, kit.url, { width: 1440, height: 1000, before: (c) => c.addInitScript(() => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => (/prefers-reduced-motion: reduce/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : mm(q)) }) })
     await p.emulateMedia({ reducedMotion: 'reduce' })
     await p.waitForSelector('[data-tile="start"]')
-    await p.click('.hm-edit-btn')
+    await p.click('.hm-menu-btn'); await p.click('.hm-acts .menu-item:has-text("Edit Home")')
     await p.focus('[data-tile="start"]')
     await p.keyboard.press('ArrowRight')
     await sleep(60)
@@ -246,7 +246,7 @@ try {
   await part('a phone keeps its own', async () => {
     const { ctx, p } = await page(b, kit.url, { phone: true })
     await p.waitForSelector('.ht-grid [data-tile]', { timeout: 20000 })
-    await p.click('.hm-edit-btn')
+    await p.click('.hm-menu-btn'); await p.click('.hm-acts .menu-item:has-text("Edit Home")')
     await p.click('[data-tile="start"] .ht-x')
     ok(!!(await until(async () => !(await layout('phone')).tiles.includes('start'), 6000)) && (await layout('computer')).tiles.includes('start'), 'taken off the phone\'s Home, still on the computer\'s', [(await layout('phone')).tiles, (await layout('computer')).tiles])
     await ctx.close()

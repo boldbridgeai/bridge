@@ -22,6 +22,7 @@ import CloudConsole from './CloudConsole.jsx'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { PaneHeader } from './layout.jsx'
 import { tildePath, Menu } from './Rail.jsx'
+import { useScreenActions } from '../screenActions.js'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed } from '../sendbox.js'
@@ -986,6 +987,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   useEffect(() => () => clearTimeout(mirrorTimer.current), [])
   useEffect(() => { mirrored.current = '' }, [agent?.paneId])
 
+  const screenActs = useScreenActions(agent?.paneId)
   if (!agent) return null
   const pid = encodeURIComponent(agent.paneId)
   const minimized = controls.minimized
@@ -1170,6 +1172,26 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     </>
   )
 
+  // ⋯: what isn't the conversation itself. The same in ⌘K while this agent is in front.
+  const moreItems = [
+    // ⌘F does the same; on a phone this is the way in.
+    view === 'chat' && agent.caps?.chat && { icon: 'search', label: t('Find in this chat'), run: () => { if (!openFind(paneRef.current)) setFlash(t('No messages to find in yet')) } },
+    view === 'terminal' && { icon: 'search', label: t('Find in this terminal'), run: () => openFind(paneRef.current) },
+    canFork && { icon: 'split', label: t('Fork this conversation'), run: fork },
+    { icon: 'terminal', label: variant === 'mobile' ? t('Open in the computer\'s terminal app') : t('Open in your terminal app'), run: inTerminal, disabled: opening, busy: opening },
+    onPopOut && { icon: 'popout', label: t('Open in its own window'), run: onPopOut },
+    onOpenInHerdr && { icon: 'external', label: t('Open in Herdr view'), run: () => onOpenInHerdr(agent.paneId) },
+    '-',
+    canRename && { icon: 'edit', label: t('Rename…'), run: () => setRenaming(true) },
+    agent.move && !steer && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMoving(true) },
+    agent.muted
+      ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) }
+      : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
+    others.length > 0 && '-',
+    ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) })),
+  ]
+  screenActs.current = moreItems
+
   return (
     <section ref={paneRef} className={`pane console v-${variant} ${minimized ? 'is-min' : ''}`} aria-label={t('{name} console', { name: title })}>
       <PaneHeader icon={agent.chief ? 'helm' : 'bot'} title={shown} subtitle={subtitle} {...controls}
@@ -1187,35 +1209,11 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           </div>
         )}
         {extraActions}
-        {/* On a phone these two go in ⋯, so the header fits. */}
-        {!minimized && canFork && variant !== 'mobile' && (
-          <button className="win-btn" title={t('Fork: a copy of this conversation in a new tab, to try another way (this one stays as it is)')} aria-label={t('Fork this conversation')} onClick={fork}><Icon name="split" size={14} /></button>
-        )}
-        {!minimized && variant !== 'mobile' && (
-          <button className="win-btn" onClick={inTerminal} disabled={opening} aria-busy={opening} title={t('Open in your terminal app')} aria-label={t('Open in your terminal app')}><Icon name="terminal" size={14} /></button>
-        )}
-        {onPopOut && !minimized && (
-          <button className="win-btn" onClick={onPopOut} title={t('Open in its own window (bring it back from there)')} aria-label={t('Open in its own window')}><Icon name="popout" size={14} /></button>
-        )}
-        {onOpenInHerdr && !minimized && (
-          <button className="win-btn" onClick={() => onOpenInHerdr(agent.paneId)} title={t('Open in Herdr view')} aria-label={t('Open in Herdr view')}><Icon name="external" size={14} /></button>
-        )}
+        {/* One main thing here, the conversation: the rest is under ⋯ (and in ⌘K, useScreenActions). */}
         {!minimized && (
           <span className="menu-anchor">
-            <button className="win-btn" onClick={() => setMenu(!menu)} title={t('More')} aria-label={t('More actions')}><Icon name="more" size={14} /></button>
-            {menu && <Menu onClose={() => setMenu(false)} items={[
-              // ⌘F does the same; on a phone this is the way in.
-              view === 'chat' && agent.caps?.chat && { icon: 'search', label: t('Find in this chat'), run: () => { if (!openFind(paneRef.current)) setFlash(t('No messages to find in yet')) } },
-              view === 'terminal' && { icon: 'search', label: t('Find in this terminal'), run: () => openFind(paneRef.current) },
-              variant === 'mobile' && canFork && { icon: 'split', label: t('Fork this conversation'), run: fork },
-              variant === 'mobile' && { icon: 'terminal', label: t('Open in the computer\'s terminal app'), run: inTerminal },
-              canRename && { icon: 'edit', label: t('Rename…'), run: () => setRenaming(true) },
-              agent.move && !steer && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMoving(true) },
-              agent.muted
-                ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) }
-                : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
-            others.length > 0 && '-',
-            ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) }))]} />}
+            <button className="win-btn" onClick={() => setMenu(!menu)} title={t('More')} aria-label={t('More actions')} aria-haspopup="menu" aria-expanded={menu}><Icon name="more" size={14} /></button>
+            {menu && <Menu onClose={() => setMenu(false)} items={moreItems} />}
           </span>
         )}
       </PaneHeader>

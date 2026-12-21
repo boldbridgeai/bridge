@@ -705,7 +705,6 @@ span.mt-when { cursor: default; }
 .mt-file.gone .mt-file-name { text-decoration: line-through; color: var(--ink-3); }
 .mt-file.gone .mt-file-where { color: var(--critical); font-family: var(--font); }
 @container (max-width: 560px) {
-  .mt-view .pane-head .mt-hb { display: none; }
   .mt-view .pane-sub .mt-people { flex: 0 1 auto; min-width: 0; }
   .mt-people-in { width: 160px; }
 }

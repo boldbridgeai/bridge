@@ -9,6 +9,7 @@ import { useTools, selection, toolsFor, asksFor, openTool, openAsk, atOnce, grou
 import { TOOLS } from '../tools.js'
 import { copyText } from '../copy.js'
 import { add as countUse } from '../counts.js'
+import { screenActions } from '../screenActions.js'
 import './filemap.css'
 
 const extBadge = (name, ext) => {
@@ -52,7 +53,7 @@ function score(q, text) {
   return gaps <= q.length ? 30 - gaps : 0
 }
 
-export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, actions }) {
+export default function Palette({ fleet, activeId, screenId = activeId, onClose, onOpen, onOpenFile, actions }) {
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [routines, setRoutines] = useState([])
@@ -102,6 +103,10 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
   const items = useMemo(() => {
     const ql = q.trim().toLowerCase()
     const out = []
+    // What's under the ⋯ of the screen in front (src/screenActions.js), first.
+    // (Not waited for: what it does says how it went on its screen.)
+    const here = screenActions(screenId)
+    for (const a of here) out.push({ id: `x:${a.label}`, group: t('On This Screen'), label: a.label, icon: a.icon, text: `${a.label} ${a.keywords || ''}`, run: () => { a.run() } })
     // The chief of staff's Main thread is the Chief of Staff action; its other threads are agents here.
     const main = (fleet?.agents || []).find((a) => a.chief && a.thread?.main)
     for (const a of fleet?.agents || []) {
@@ -120,7 +125,8 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
       out.push({ id: `r:${r.id}`, group: t('Routines'), label: t('Run {name}', { name: r.name }), sub: `${r.command} · ${when || (r.state === 'ok' ? t('up to date') : r.note || r.state)}`, icon: 'play', text: `run routine ${r.name} ${r.command}`,
         run: async () => { await api(`/routines/${r.id}/run`, { method: 'POST' }).then((o) => { setFlash(t('{name} started', { name: r.name })); if (o.paneId) setTimeout(() => onOpen(o.paneId), 1200) }).catch((e) => setFlash(e.message)); return 'keep' } })
     }
-    for (const a of actions) out.push({ ...a, group: t('Actions'), text: `${a.label} ${a.keywords || ''}` })
+    // (One that's on this screen's list already isn't offered twice.)
+    for (const a of actions) if (!here.some((x) => x.label === a.label)) out.push({ ...a, group: t('Actions'), text: `${a.label} ${a.keywords || ''}` })
     // Settings, once something's typed: the best few.
     if (ql && !cloudOnly) {
       const found = findable(conf).map((x) => ({ id: `s:${x.id}`, group: t('Settings'), label: t(x.label), sub: t('Settings › {section}', { section: placeOf(x) }), icon: 'settings', text: `${t(x.label)} ${x.label} ${placeOf(x)} ${x.keywords}`,
@@ -215,7 +221,7 @@ export default function Palette({ fleet, activeId, onClose, onOpen, onOpenFile, 
     const best = {}
     for (const it of scored) best[it.group] = Math.max(best[it.group] || 0, it.s)
     return scored.sort((a, b) => (best[b.group] - best[a.group]) || (a.group === b.group ? b.s - a.s : a.group.localeCompare(b.group))).slice(0, 40)
-  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat, calc, ratesAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat, calc, ratesAt, screenId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setSel(0) }, [q])
   useEffect(() => { listRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])

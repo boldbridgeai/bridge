@@ -21,6 +21,7 @@ import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, Ag
 import { useTools, useOffered, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { RecapBody } from './insights/RecapTile.jsx'
+import { Menu } from './Rail.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep, store } from './layout.jsx'
 import FocusButton from './FocusButton.jsx'
@@ -835,6 +836,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const [read, markRead] = useRead()
   const [adding, setAdding] = useState(null) // Add to Home: {} or { edit: a widget }
   const [simplerBusy, setSimplerBusy] = useState(false) // Make Home simpler (or Undo) going
+  const [homeMenu, setHomeMenu] = useState(false) // ⋯: Edit Home, See Everything
   const [cat, setCat] = useState('all') // Top category bar: all, agents, meetings, studio, tools, devices
   // On a phone each category has a third of the bar. Where a name doesn't fit beside its icon in this
   // language (Spanish's Herramientas, Japanese's エージェント at 320 px), the bar goes without its
@@ -1410,9 +1412,15 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         </>
       ) : (
         <>
+          {/* Add, the one main action; Edit Home and See Everything under ⋯ (in ⌘K too). */}
           <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
-          <button type="button" ref={editBtn} className={`btn small hm-edit-btn${phone ? ' round' : ''}`} disabled={!lay.known} onClick={() => edit(true)} aria-label={t('Edit Home')} title={t('Move, resize or hide tiles')}>{phone ? t('Edit') : <><Icon name="edit" size={12} /> {t('Edit Home')}</>}</button>
-          {!phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')} <Icon name="chevron" size={11} /></button>}
+          <span className="menu-anchor">
+            <button type="button" ref={editBtn} className={`btn small hm-menu-btn${phone ? ' round' : ''}`} onClick={() => setHomeMenu(!homeMenu)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={homeMenu} title={t('Edit Home, See Everything')}><Icon name="more" size={14} /></button>
+            {homeMenu && <Menu onClose={() => setHomeMenu(false)} items={[
+              { icon: 'edit', label: t('Edit Home'), disabled: !lay.known, run: () => edit(true) },
+              { icon: 'grid', label: t('See Everything'), run: onEverything },
+            ]} />}
+          </span>
         </>
       )}
     </div>
@@ -1440,7 +1448,6 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {inFocus && <FocusButton line via="home" />}
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
         {/* Categories on the left, sort & device controls aligned on the right inside one full-width bar. */}
-        {/* (On a phone See Everything is here too: the top has Add and Edit.) */}
         {data && !arranging && !inFocus && (!cloudOnly || (cat === 'all' && (all.length > 0 || multi || phone))) && (
           <div className="hm-bar">
             {!cloudOnly && (
@@ -1455,7 +1462,6 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             )}
             {cat === 'all' && (all.length > 0 || multi || phone) && (
               <div className="hm-bar-right">
-                {phone && <button type="button" className="btn small hm-every" onClick={onEverything}>{t('See Everything')}</button>}
                 <div className="hm-tools">
                   {all.length > 0 && (
                     <label className="hm-pick" title={t('Sort')}>

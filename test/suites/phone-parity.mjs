@@ -40,29 +40,29 @@ const { ok, done } = checks('phone-parity')
 const PATHS = {
   // The views in tabs (App.jsx VIEWS).
   'view:home': { phone: 'Home', shows: '.hm', trial: 'home' },
-  'view:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
+  'view:everything': { phone: 'Home › ⋯ › See everything', shows: '.ey', trial: 'home' },
   'view:new': { phone: 'Agents › New', shows: '.home-title' },
   // Meetings, with Dictations a tab of it.
   'view:meetings': { phone: 'Meetings', shows: '.m-meetings' },
   // Studio, its home every file on your computers (Folders until 3.19).
   'view:studio': { phone: 'More › Studio', shows: '.sd-home' },
-  'view:map': { phone: 'Agents › Map', shows: '.am' },
+  'view:map': { phone: 'Agents › ⋯ › Map', shows: '.am' },
   // Tools (on unless turned off in Settings › You or its tile's menu on Home): its page, from More.
   'view:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
-  'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
+  'view:issues': { phone: 'Agents › ⋯ › Issues', shows: '.issues.phone' },
   // Insights: every session with your coding agents and your week, from More.
   'view:insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   // ⌘K's actions (App.jsx paletteActions).
   'a:homeview': { phone: 'Home', shows: '.hm', trial: 'home' },
-  'a:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
+  'a:everything': { phone: 'Home › ⋯ › See everything', shows: '.ey', trial: 'home' },
   'a:edithome': { phone: 'Search › Edit Home', trial: 'home' },
   'a:home': { phone: 'Agents › New', shows: '.home-title' },
   'a:new': { phone: 'Agents › New › More options', shows: '.modal.new-agent' },
   'a:record': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
   'a:meetings': { phone: 'Meetings', shows: '.m-meetings' },
-  // Transcribe a file: Meetings' own button, which opens the phone's picker (several files at once).
-  'a:transcribe': { phone: 'Meetings', shows: '.m-meetings .tf-btn' },
+  // Transcribe a file: in Meetings' ⋯, which opens the phone's picker (several files at once).
+  'a:transcribe': { phone: 'Meetings › ⋯', shows: '.m-meetings .menu-item:has-text("Transcribe a file")' },
   'a:transcribe-folder': { none: 'A phone picks files, not folders: Meetings › Transcribe a file takes several at once' },
   'a:insights': { phone: 'Meetings › Insights', shows: '.m-meetings :is(.mi, .mi-empty)' },
   'a:people': { phone: 'Meetings › People', shows: '.m-meetings .mi-people' },
@@ -73,10 +73,10 @@ const PATHS = {
   'a:coding-insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
-  'a:map': { phone: 'Agents › Map', shows: '.am' },
+  'a:map': { phone: 'Agents › ⋯ › Map', shows: '.am' },
   // On a phone only: every agent's terminal, live.
   'a:terminals': { phone: 'Search › Terminals', shows: '.m-place .terms' },
-  'a:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
+  'a:issues': { phone: 'Agents › ⋯ › Issues', shows: '.issues.phone' },
   // (And the top bar's chip, while something waits on you.)
   'a:needs': { phone: 'Search › Needs You', shows: '.m-body > .ny-panel.in-tab' },
   // Focus: the phone's top bar has its button too (focus-mode).
@@ -290,7 +290,8 @@ try {
       return (await at(p, rest[0], 4000)) ? null : `Settings doesn't open at "${rest[0]}" with ‹ Settings`
     }
     for (const name of rest) {
-      const btn = p.locator(`.m-body button:visible, .m-body a:visible`, { hasText: name })
+      // ⋯: the screen's own More, what isn't its main action is under it (a menu's items then).
+      const btn = name === '⋯' ? p.locator('.m-body button[aria-haspopup="menu"][aria-label="More"]:visible') : p.locator(`.m-body button:visible, .m-body a:visible`, { hasText: name })
       if (!(await btn.first().waitFor({ timeout: 4000 }).then(() => true, () => false))) return `no "${name}" to tap`
       await btn.first().click()
     }

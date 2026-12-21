@@ -13,8 +13,8 @@
 // at its time in the recording, which a pause doesn't move on, not its time of day), with pictures
 // before, between and after its lines, notes written at moments and a section, as a Word file (its
 // pictures by their shape among its words) and a PDF (its words in order, each picture on the page
-// with its caption); one with no pictures (a speaker's lines as one turn) and one with only pictures. The open meeting's download
-// button offers the same as ⋯ (and the transcript as text or subtitles), and saves each as ⋯ does.
+// with its caption); one with no pictures (a speaker's lines as one turn) and one with only pictures. The open meeting has no
+// download button of its own: its ⋯ has saving it (and the transcript as text or subtitles), each saved.
 // Each Word file as Word reads one (test/lib/docxcheck.mjs: its package, its XML, each picture in
 // line in a run with a size, an id and a name, its alt text, and a PNG or JPEG under word/media),
 // with every kind of picture (Capture's, a watched screen's, one sent as WebP, a PNG pasted in the
@@ -194,12 +194,15 @@ try {
   const got = await fetch(`${kit.url}/api/meetings/${M.id}/export/pdf`)
   ok(got.ok && (await got.arrayBuffer()).byteLength === bytes.length, 'the PDF, for the iPhone app to take to the phone', got.status)
 
-  // ---------- The open meeting's download button: the same three as ⋯, saved the same way ----------
-  const dlButton = p.locator('.pane-head .mt-hb > button[aria-label="Save"]')
-  const dlMenu = p.locator('.pane-head .mt-hb .menu .menu-item')
+  // ---------- The open meeting's ⋯: saving it (its header has no download button of its own) ----------
+  const dlButton = p.locator('.mt-view .pane-head button[aria-label="More actions"]').first()
+  const dlMenu = p.locator('.mt-view .pane-head .menu .menu-item')
+  ok((await p.locator('.mt-view .pane-head button[aria-label="Save"]').count()) === 0, "the open meeting's header has no download button: saving it is in ⋯")
   await dlButton.click({ timeout: 10000 })
   const offered = (await dlMenu.allInnerTexts().catch(() => [])).map((x) => x.trim())
-  ok(offered.join('|') === 'Export…|Save as Markdown|Save as Word (.docx)|Save as PDF|Save the transcript as text (.txt)|Save the transcript as Markdown (.md)|Save as subtitles (.srt)|Save as subtitles (.vtt)', "the open meeting's download button offers Export… (the export dialog: meetings-export-zip), Markdown, Word (.docx) and PDF, and the transcript as text or subtitles, as ⋯ does", offered)
+  const SAVES = ['Export…', 'Save as Markdown', 'Save as Word (.docx)', 'Save as PDF', 'Save the transcript as text (.txt)', 'Save the transcript as Markdown (.md)', 'Save as subtitles (.srt)', 'Save as subtitles (.vtt)']
+  const from = offered.indexOf(SAVES[0])
+  ok(from >= 0 && offered.slice(from, from + SAVES.length).join('|') === SAVES.join('|'), "the open meeting's ⋯ offers Export… (the export dialog: meetings-export-zip), Markdown, Word (.docx) and PDF, and the transcript as text or subtitles, together", offered)
   await shot(p, `${tag}export-download-menu`)
   const wordBefore = docx && fs.existsSync(docx) ? fs.statSync(docx).mtimeMs : 0
   const madeWord = p.waitForResponse((r) => r.request().method() === 'POST' && /\/export\?format=docx(&|$)/.test(r.url()), { timeout: 60000 }).catch(() => null)
