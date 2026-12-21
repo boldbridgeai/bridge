@@ -221,6 +221,12 @@ async function writeNow() {
   try { if (!fs.statSync(vault).isDirectory()) throw new Error('not a folder') } catch {
     const a = readAdopt(); saveAdopt({ ...a, at: new Date().toISOString(), error: `The vault isn't there: ${vault}` }); return null
   }
+  // (Only a folder Obsidian keeps as a vault, its .obsidian folder in it: where to write comes from
+  // the plugin's key, which mustn't steer Bridge AI's writing into any other folder, a repository's
+  // .claude/ for one: BR-303.)
+  try { if (!fs.statSync(path.join(vault, '.obsidian')).isDirectory()) throw new Error('not a vault') } catch {
+    const a = readAdopt(); saveAdopt({ ...a, at: new Date().toISOString(), error: `That folder isn't an Obsidian vault (it has no .obsidian folder), so Bridge AI didn't write in it: ${vault}` }); return null
+  }
   const a = readAdopt()
   // What there is, and its marks: when everything is as last written, the vault isn't looked at at
   // all (no walk through its files every few minutes while nothing changes).

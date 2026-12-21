@@ -450,7 +450,18 @@ try {
     ok(await until(() => /Room booked for Monday/.test(read(cNote) || ''), 20000, 300), 'a meeting changed: Bridge AI updated it in place')
     const r2 = await run({ root: QUIET, state: st3 })
     ok(r2.adopted >= 1 && r2.wrote === 0 && twice(QUIET).length === 0 && /Room booked for Monday/.test(read(cNote)), 'the plugin, back: takes it over, nothing written twice', { adopted: r2.adopted, wrote: r2.wrote })
+  })
+  await part('Obsidian closed: only into a vault', async () => {
+    // (Where the vault is comes from the plugin's key: a folder that isn't a vault, a repository's,
+    // gets nothing, and Settings says why. BR-303.)
+    const REPO = path.join(kit.home, 'code', 'not-a-vault')
+    fs.mkdirSync(REPO, { recursive: true })
+    await bridgeClient(kit.data).report({ ok: true, wrote: 0, updated: 0, held: 0, vault: REPO, folder: '.claude/commands', version: '0.1.1' })
+    const said = await until(async () => { const c = (await api('/sync')).closed; return c?.error && /isn't an Obsidian vault/.test(c.error) ? c : null }, 20000, 300)
+    ok(said && walk(REPO).length === 0, 'reported as the vault, a folder with no .obsidian in it: nothing written there, and Settings says why', { error: said?.error, files: walk(REPO) })
     await settings({ obsidianSync: { closedWrite: false } })
+    // (The plugin's vault as it was, for what follows.)
+    await bridgeClient(kit.data).report({ ok: true, wrote: 0, updated: 0, held: 0, vault: path.join(kit.home, 'Documents', 'Quiet vault'), folder: 'Bridge AI', version: '0.1.1' })
   })
 
   // ---------- Memory in your vault (BR-304) ----------

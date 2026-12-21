@@ -2,11 +2,11 @@
 // window of Bridge AI's or the paired phone) or Bridge AI's own queue (a helper's report, a
 // meeting's item, a routine, a bot, anything else no person sent). Kept per pane, in memory only.
 //
-// What a person sends is marked so by its route (asPerson, only for a request from Bridge AI's own
-// page: req.viaPage, never a program holding a key, the Chief of Staff's included), and carried
-// through to when the line goes in, held in the queue or not (queue.js keeps it on the item). A
-// line whose origin isn't known is taken as Bridge AI's: unattended unless a person is shown to
-// have sent it. Project memory asks it whether a Chief of Staff's turn was attended (a rule may be
+// What a person sends is marked so by its route (asPerson, only for a request from the app's own
+// window or a kept phone: never a program holding a key or the cookie made from it, the Chief of
+// Staff's included), and carried through to when the line goes in, held in the queue or not
+// (queue.js keeps it on the item). A line whose origin isn't known is taken as Bridge AI's:
+// unattended unless a person is shown to have sent it. Project memory asks it whether a Chief of Staff's turn was attended (a rule may be
 // proposed only then), and the playbook guard is told as each line goes in (onSubmit).
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -17,9 +17,16 @@ let n = 0
 
 // What's being sent now, inside a person's request: 'person', else null.
 export const current = () => store.getStore() || null
-// Run fn as a person's sending, when the request is one from Bridge AI's own page.
+// Whether a request is a person's: the app's own window here (its MAC) or a kept, paired phone, as
+// only they may keep memory (index.js: projmemory.js canKeep). Not the page's cookie alone: any
+// program that can read the key can make it, the Chief of Staff's shell included, and a line it
+// sent its own pane with it would make its turn attended (BR-303). Until told, the page's.
+let personCheck = (req) => !!req?.viaPage
+export const usePerson = (fn) => { personCheck = fn }
+const isPerson = (req) => { try { return !!personCheck(req) } catch { return false } }
+// Run fn as a person's sending, when the request is a person's (isPerson).
 export function asPerson(req, fn) {
-  if (!req?.viaPage) return fn()
+  if (!req || !isPerson(req)) return fn()
   return store.run('person', fn)
 }
 // A line went in to this pane: from a person, or (anything else) Bridge AI's.
@@ -32,7 +39,7 @@ export function submitted(paneId, from, agent = null) {
 }
 // A person typing in a pane's terminal from Bridge AI's page and pressing Enter: their line.
 export function typed(req, paneId, steps = []) {
-  if (!req?.viaPage) return
+  if (!req || !isPerson(req)) return
   const enter = steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => String(k).toLowerCase() === 'enter')) || (typeof s?.text === 'string' && /\r/.test(s.text)))
   if (enter) submitted(paneId, 'person')
 }

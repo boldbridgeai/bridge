@@ -1050,7 +1050,8 @@ export function importKept(list) {
         by: BY.includes(raw.by) ? raw.by : 'you', by_name: raw.by_name ? clean(raw.by_name, 80) : null, source: sourceOk(raw.source) ? raw.source : 'you',
         created: typeof raw.created === 'string' && !Number.isNaN(Date.parse(raw.created)) ? raw.created : at, modified: at, kept: at, kept_from: 'computer',
         owner: raw.owner ? clean(raw.owner, 80) : null, due: dateOk(raw.due) ? raw.due || null : null, valid_until: dateOk(raw.valid_until) ? raw.valid_until || null : null,
-        flags: ['from_backup'],
+        // (Words that read like an instruction are flagged, as a meeting's are: spec 6.3, 5.)
+        flags: ['from_backup', ...(looksLikeOrders(noLinks(`${s.title}\n${s.body}`)) ? ['reads_like_instruction'] : [])],
       })
       have.add(fingerprintOf(s.title, s.body))
       n++
@@ -1125,7 +1126,13 @@ export function routes(app, wrap) {
     const b = req.body || {}
     const c = callerOf(req, b)
     if (c.refused) return { refused: c.refused }
-    const r = propose({ ...b, scope: c.scope, by: c.by, attended: c.attended })
+    // (Only what a caller may say of its own note: never act, target, why, term or a quote and where
+    // it's from, which only Bridge AI's own parts give (the vault, the tidy, meetings), so a proposal
+    // can't pass as the vault's edit of a rule, a tidy's merge, or a meeting's words. An agent or a
+    // helper cites a file or a link, never a meeting or a chat: BR-303.)
+    const said = Object.fromEntries(['type', 'title', 'body', 'owner', 'due', 'valid_until', 'source', 'replaces'].filter((k) => b[k] !== undefined).map((k) => [k, b[k]]))
+    if ((c.by?.kind === 'agent' || c.by?.kind === 'helper') && said.source != null && !/^(file|link):/.test(String(said.source))) delete said.source
+    const r = propose({ ...said, scope: c.scope, by: c.by, attended: c.attended })
     if (r.refused) throw Object.assign(fail(r.refused, 422, r.code), { data: { refused: r.refused } })
     return { ...r, project: parseScope(c.scope)?.kind === 'project' ? projectOf(parseScope(c.scope).key)?.name : null, you: you() }
   }))
