@@ -17,6 +17,8 @@ import ObsidianSync, { SavingState } from './ObsidianSync.jsx'
 import { SIZES, SCREEN_SIZES, sizeOf, hourBytes, canRecordScreen } from '../meetings/videorec.js'
 import { size as sizeWords } from '../meetings/video.jsx'
 import { ReduceAll } from '../meetings/reduce.jsx'
+import { choiceName } from '../meetings/choice.jsx'
+import { cleanRules } from '../../../shared/capture.js'
 import '../meetings/meetings.css'
 
 // Settings › Meetings & Voice › Meetings: its beta feature's switch first (Live Meeting Board);
@@ -40,6 +42,39 @@ const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 const WHAT = [['both', tx('The summary and the transcript, two linked notes')], ['one', tx('One note with everything')], ['summary', tx('The summary only')], ['transcript', tx('The transcript only')]]
 // A language's name in the app's own (Spanish, Español, スペイン語), else as written above.
 const langName = (id, label) => { try { return new Intl.DisplayNames([currentLang()], { type: 'language' }).of(id) || label } catch { return label } }
+
+// When a Call Starts: the call's card asks once (meetings/choice.jsx), and what was kept there with
+// Always for (meetings.captureRules, shared/capture.js) is listed here, each with its choice to
+// change and Remove. A rule changed to record is a person's change (the server says so otherwise).
+const RULE_CHOICES = ['notes', 'screen', 'skip']
+const ruleTitle = (r) => (r.by === 'calendar' ? t('Meetings on the {calendar} calendar', { calendar: r.value }) : r.by === 'outside' ? t('Meetings with people outside your company') : t('{app} calls', { app: r.value }))
+function CallRules({ m, set }) {
+  const rules = cleanRules(m.captureRules)
+  const [err, setErr] = useState(null)
+  const put = (list) => { setErr(null); set({ captureRules: list }).catch((e) => setErr(e.message)) }
+  return (
+    <section className="st-sec" data-setting="call-rules">
+      <h4>{t('When a Call Starts')}</h4>
+      <p className="muted small">{t("The call's card asks once: Notes and sound, Notes, sound and screen, or Not this one. Pick Always for its calendar, its app or people outside your company there, and later calls go that way by themselves.")}</p>
+      {rules.length
+        ? (
+          <div className="cc-rules" role="list">
+            {rules.map((r) => (
+              <div key={r.id} className="st-row cc-rule" role="listitem">
+                <span className="small cc-rule-for">{ruleTitle(r)}</span>
+                <select className="st-input cc-rule-choice" value={r.choice} aria-label={t('What to capture for {what}', { what: ruleTitle(r) })} onChange={(e) => put(rules.map((x) => (x.id === r.id ? { ...x, choice: e.target.value } : x)))}>
+                  {RULE_CHOICES.map((c) => <option key={c} value={c}>{choiceName(c)}</option>)}
+                </select>
+                <button type="button" className="ghost-btn" onClick={() => put(rules.filter((x) => x.id !== r.id))} aria-label={t('Remove {what}', { what: ruleTitle(r) })} title={t('Remove. The card asks again for these calls.')}><Icon name="x" size={12} /></button>
+              </div>
+            ))}
+          </div>
+        )
+        : <p className="muted small cc-rules-none">{t('None kept yet.')}</p>}
+      {err && <p className="error-text small" role="alert">{err}</p>}
+    </section>
+  )
+}
 
 // Your templates: their names, and Edit templates for the rest (mynotes.jsx).
 function YourTemplates() {
@@ -404,7 +439,7 @@ export default function Meetings({ onOpenAgent }) {
         </label>
         <label className="st-check">
           <input type="checkbox" checked={m.detect !== false} onChange={(e) => set({ detect: e.target.checked })} disabled={!d.canWatchCalls} />
-          <span><b>{t('Notice calls')}</b> <span className="muted small">{d.canWatchCalls ? t('Offer to take notes when a call starts. Nothing is recorded until you say so.') : t('In the desktop app on a Mac with macOS 14 or later.')} <More>{d.canWatchCalls ? t('When Zoom, Teams, Meet, FaceTime, Slack or another call app starts using your mic, offer to take notes; when the call ends, offer to stop. Nothing is recorded until you say so.') : undefined}</More></span></span>
+          <span><b>{t('Notice calls')}</b> <span className="muted small">{d.canWatchCalls ? t('Ask what to capture when a call starts. Nothing is recorded until you choose, or a choice you kept below says so.') : t('In the desktop app on a Mac with macOS 14 or later.')} <More>{d.canWatchCalls ? t('When Zoom, Teams, Meet, FaceTime, Slack or another call app starts using your mic, ask once: Notes and sound, Notes, sound and screen, or Not this one; when the call ends, offer to stop. Nothing is recorded until you choose, or a choice you kept says so.') : undefined}</More></span></span>
         </label>
         <label className="st-check">
           <input type="checkbox" checked={m.autoStop !== false} onChange={(e) => set({ autoStop: e.target.checked })} disabled={!d.canWatchCalls || m.detect === false} />
@@ -418,6 +453,8 @@ export default function Meetings({ onOpenAgent }) {
             : t('Pictures stay whole. Crop on a picture of a call crops that one.')} <More>{t("When a watched screen shows a call, its pictures keep the slide or page being shared, and leave out the people beside it, the call's buttons and its window. Only when the picture plainly shows a call, and never into what's shared. Worked out on this computer; the picture as it was taken is kept too.")}</More></span></span>
         </label>
       </section>
+
+      {(d.canWatchCalls || cleanRules(m.captureRules).length > 0) && <CallRules m={m} set={set} />}
 
       {/* The screen, off unless turned on (the owner, 9 Dec: a Take notes start brought up a screen
           prompt): a meeting records its sound and notes only. Two choices, each for every computer:
@@ -434,7 +471,7 @@ export default function Meetings({ onOpenAgent }) {
           reduce.jsx). */}
       <section className="st-sec" data-setting="screen-video">
         <h4>{t('Screen')}</h4>
-        <p className="muted small">{t("The screen is off unless you turn it on: a meeting records its sound and your notes. Watch screen and Record screen on a meeting's floating card start either one for that meeting.")}</p>
+        <p className="muted small">{t("The screen is off unless you turn it on: a meeting records its sound and your notes. Notes, sound and screen, on a call's card or a meeting's floating card, watches it for that meeting.")}</p>
         <label className="st-check" data-setting="screen-watch">
           <input type="checkbox" checked={watchOn} onChange={(e) => set({ screenWatch: e.target.checked })} />
           <span><b>{t("Watch the call's window by itself")}</b> <span className="muted small">{t("While a call records, the names its window shows and who's talking on its video, for who said what. Only the words are kept, never a picture.")} <More>{t('Bridge AI asks for Screen Recording the first time it needs it, on the meeting, never before. Off, nothing on the screen is looked at unless you press Watch screen or Record screen.')}</More></span></span>

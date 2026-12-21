@@ -7,6 +7,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 ### Changes
 
 - **Bridge AI Sync for Obsidian**: Settings links to the plugin's page, which says how to add it to Obsidian until Obsidian lists it. The plugin (0.1.1) can sync and say how its last sync went from Obsidian's command line (`obsidian bridge-ai-sync:sync`, `obsidian bridge-ai-sync:status`).
+- **One choice when a call starts**: the call's card, the menu bar and a phone ask once: Notes and sound, Notes, sound and screen, or Not this one, with Always for the call's calendar, its app or people outside your company. A kept choice starts later calls by itself and says so; Take notes records as it says. While a meeting records, its floating card says in words what's captured, with one control to add or stop the screen. Settings › Meetings › When a Call Starts lists what you kept, to change or remove.
 
 ## 3.28.3
 

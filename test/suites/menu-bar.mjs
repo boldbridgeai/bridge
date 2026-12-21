@@ -101,7 +101,9 @@ await part('the menu', async () => {
   const off = labels(mb.template({ ...base, allDay: false, bar: true, calls: { ...base.calls, recording: rec } }, act, NOW))
   ok(off.join(' | ') === 'Recording: Weekly sync | Pause | Stop | — | Open the meeting | All meetings | — | Show the card', 'the setting off: only the meeting\'s menu, as it was before', off)
   const call = labels(mb.template({ ...base, bar: true, calls: { ...base.calls, prompt: { app: 'Zoom', at: 1, browser: false } } }, act, NOW))
-  ok(call.slice(0, 3).join(' | ') === 'Zoom call started | Take notes | Not now' && labels(mb.template({ ...base, bar: true, calls: { ...base.calls, prompt: { app: 'Chrome', browser: true } } }, act, NOW))[0] === 'A call in Chrome started', 'a call started: Take notes or Not now first', call)
+  ok(call.slice(0, 4).join(' | ') === 'Zoom call started | Notes and sound | Notes, sound and screen | Not this one' && labels(mb.template({ ...base, bar: true, calls: { ...base.calls, prompt: { app: 'Chrome', browser: true } } }, act, NOW))[0] === 'A call in Chrome started', "a call started: the card's one choice first", call)
+  const going = labels(mb.template({ ...base, bar: true, calls: { ...base.calls, prompt: { app: 'Zoom', at: 1, browser: false, go: { n: 1, choice: 'notes', taken: true } } } }, act, NOW))
+  ok(going.slice(0, 2).join(' | ') === 'Zoom call started | Starting notes and sound…' && !going.includes('Not this one'), 'a call a kept choice is starting: said, with nothing to pick', going)
 })
 
 // ---------- Where Linux has a tray ----------
@@ -468,7 +470,7 @@ try {
   ok((await E(() => globalThis.did.at(-1)))[0] === 'showCard' && !labels(await items('mac')).includes('Pause') && (await E(() => globalThis.repeating.size)) === 0, 'Show the card: the card back, the meeting off the menu bar, the glyph stays', await items('mac'))
   // A call started, with the card in the menu bar.
   await E((_e, c) => globalThis.feed('mac', c, { bar: true }), { ...base, recording: null, prompt: { app: 'Zoom', at: Date.now(), browser: false } })
-  ok((await trayIs('mac')).title === 'Take notes?' && labels(await items('mac')).slice(0, 3).join() === 'Zoom call started,Take notes,Not now', 'a call started: Take notes? beside it, and Take notes or Not now first')
+  ok((await trayIs('mac')).title === 'Take notes?' && labels(await items('mac')).slice(0, 4).join() === 'Zoom call started,Notes and sound,Notes, sound and screen,Not this one', "a call started: Take notes? beside it, and the card's one choice first")
   await E((_e, c) => globalThis.feed('mac', c, {}), { ...base, recording: null, prompt: null })
 
   // ---------- Hide from the menu bar ----------

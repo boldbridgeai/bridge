@@ -143,8 +143,14 @@ function template(s, act, now = Date.now()) {
     }
   } else if (s.bar && c.prompt) {
     items.push({ label: `${c.prompt.browser ? `A call in ${c.prompt.app}` : `${c.prompt.app} call`} started`, enabled: false })
-    items.push({ label: 'Take notes', click: () => act.takeNotesForCall(c.prompt.app), ref: c.prompt.app })
-    items.push({ label: 'Not now', click: () => act.meeting('dismiss', null) })
+    // The call card's one choice (src/components/meetings/choice.jsx), its Always kept to the card.
+    // A rule's choice starting: said instead.
+    if (c.prompt.go && !c.prompt.go.failed && !c.prompt.go.late) items.push({ label: c.prompt.go.choice === 'screen' ? 'Starting notes, sound and screen…' : 'Starting notes and sound…', enabled: false })
+    else {
+      items.push({ label: 'Notes and sound', click: () => act.takeNotesForCall(c.prompt.app, 'notes'), ref: c.prompt.app })
+      items.push({ label: 'Notes, sound and screen', click: () => act.takeNotesForCall(c.prompt.app, 'screen'), ref: c.prompt.app })
+      items.push({ label: 'Not this one', click: () => act.meeting('dismiss', null) })
+    }
   }
   if (!s.allDay) return items
 
@@ -342,7 +348,7 @@ function create(o = {}) {
     stop: (id) => { count('stop'); quietly(event('bridge-meeting-op', { op: 'stop', id })) },
     openMeeting: (detail) => { count('meeting'); show(event('bridge-open-meeting', detail)) },
     showCard: (forShare) => { count('meeting'); st.bar = false; o.showCard?.(forShare); ensure() },
-    takeNotesForCall: (app) => { count('takeNotes'); start({ app }) },
+    takeNotesForCall: (app, capture = 'notes') => { count('takeNotes'); start({ app, capture }) },
     // The meeting's whole calendar event, for its name, people and invite (the menu has only its
     // name and times), as Bridge AI has it now.
     takeNotes: async (m) => {

@@ -109,6 +109,7 @@ export const SETTINGS = [
     ['meeting-remind', tx('Remind me before meetings'), 'remind reminder before meeting snooze later floating card join turn off', { when: 'desktop', near: 'calls' }],
     ['call-audio', tx('Record the other side of calls'), 'system audio zoom meet teams them', { near: 'calls' }],
     ['crop-shots', tx("Crop pictures of a call to what's shared"), 'crop pictures screenshots slide shared', { near: 'calls' }],
+    ['call-rules', tx('When a Call Starts'), 'call starts choice always remember rule notes sound screen not this one calendar app outside company skip', { near: 'calls' }],
     ['screen-video', tx('Screen recording'), 'screen recording video size small medium full quality storage space record screen too off'],
     ['screen-watch', tx("Watch the call's window by itself"), 'screen watch call window names who is talking faces screen recording permission prompt off', { near: 'screen-video' }],
     ['reduce-videos', tx('Reduce all videos'), 'reduce size shrink compress videos smaller screen recording storage space room disk ffmpeg', { near: 'screen-video' }],

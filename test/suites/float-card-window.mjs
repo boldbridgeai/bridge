@@ -351,7 +351,7 @@ try {
     const bad = []
     for (const k of KINDS.slice(1)) {
       if (!(await show(k))) { bad.push({ kind: k.name, shown: false }); continue }
-      if (k.open && !(await until(() => card.$('.fc-modes .fc-chip:not(.fc-ai)'), 3000, 100))) bad.push({ kind: k.name, watch: 'no Watch screen' })
+      if (k.open && !(await until(() => card.$('.fc-capture-line .cc-capture-seg'), 3000, 100))) bad.push({ kind: k.name, watch: 'no Notes, sound and screen' })
       const l = await until(async () => { const x = await look(); return whole(x) ? x : null }, 4000, 100) || await look()
       if (!whole(l) || l.past.length || l.cut.length) bad.push({ kind: k.name, ...l })
       if (k.open) await capture(`float-${lang}-open`)
@@ -533,13 +533,13 @@ try {
     await ctx.route(/\/api\/calls\/event(\?|$)/, (r) => r.fulfill({ json: { event: evA, others: [evB], by: 'call' } }))
     const promptK = KINDS.find((x) => x.name === 'a call started')
     await show({ calls: { ...promptK.calls, prompt: { ...promptK.calls.prompt, at: now + 1 } }, ready: '.float-card .fc-acts .mt-among' })
-    ok(/Take notes for Weekly sync\?/.test(await text('.float-card .fc-sub')) && (await text('.fc-acts .mt-among-n')) === '1 of 2' && !!(await fit()), 'a call started with two meetings on: the likelier one named, "1 of 2" by Take notes, whole in its window', { text: await text('.float-card'), look: await look() })
+    ok(/Notes for Weekly sync\?/.test(await text('.float-card .fc-sub')) && (await text('.fc-acts .mt-among-n')) === '1 of 2' && !!(await fit()), 'a call started with two meetings on: the likelier one named, "1 of 2" by Take notes, whole in its window', { text: await text('.float-card'), look: await look() })
     await card.locator('.fc-acts').getByRole('button', { name: 'Next meeting' }).click()
-    ok(!!(await until(async () => /Take notes for Northwind renewal/.test(await text('.float-card .fc-sub')) && (await text('.fc-acts .mt-among-n')) === '2 of 2', 3000, 100)) && !!(await fit()), 'Next: the other one named, still whole', { text: await text('.float-card'), look: await look() })
+    ok(!!(await until(async () => /Notes for Northwind renewal/.test(await text('.float-card .fc-sub')) && (await text('.fc-acts .mt-among-n')) === '2 of 2', 3000, 100)) && !!(await fit()), 'Next: the other one named, still whole', { text: await text('.float-card'), look: await look() })
     await capture('float-call-two-meetings')
-    await card.locator('.fc-acts button', { hasText: 'Take notes' }).click()
+    await card.locator('.cc-choice button[data-choice="notes"]').click()
     const started = await until(async () => (await asked()).start, 4000, 100)
-    ok(started?.app === 'Microsoft Teams' && started.event?.id === 'ev-b', 'Take notes: started for the one showing', started)
+    ok(started?.app === 'Microsoft Teams' && started.event?.id === 'ev-b' && started.capture === 'notes', 'Notes and sound: started for the one showing', started)
     await ctx.unroute(/\/api\/calls\/event(\?|$)/)
 
     // While it records for one of two that were on.

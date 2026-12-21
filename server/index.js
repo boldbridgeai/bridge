@@ -124,6 +124,7 @@ import * as projects from './projects.js'
 import { grants as appGrants, via as screenPipeVia } from './screenhelper.js'
 import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
+import * as capture from '../shared/capture.js'
 import * as perf from './perf.js'
 import * as strain from './strain.js'
 import * as footprint from './footprint.js'
@@ -3783,6 +3784,7 @@ app.get('/api/meetings', wrap((req) => {
 // one its name picks), come with it (meetnotes.js begin).
 app.post('/api/meetings', wrap(async (req) => {
   prompt = null
+  skipped = null
   const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
   counts.add('meetings.recorded'); counts.first('meeting')
   try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id}: ${e.message}`) }
@@ -4073,16 +4075,51 @@ app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
 // Calls on this computer (calls.js): what the app and the floating card show. prompt: a call that
-// started with nothing recording ("Zoom call started. Take notes?") until you answer or it ends.
+// started with nothing recording until you answer or it ends: one choice (shared/capture.js), Notes
+// and sound, Notes, sound and screen, or Not this one. A rule made with Always for (Settings ›
+// Meetings lists them) answers it by itself: Not this one sets it aside as skipped (said in the
+// app's window, with Take notes, never a card); the others are go, which the app's window on this
+// computer takes (POST /api/calls/go) and starts, as a choice made on a phone is. go: { n, choice,
+// event, by ('rule' or 'phone'), rule, at, taken, failed }.
 let prompt = null
-const syncCalls = () => { if (cfg.meetings?.detect === false) { calls.stop(); prompt = null } else calls.start() }
+let skipped = null // { app, at, browser, rule, event }: a call a rule said Not this one for
+let goN = 0
+const syncCalls = () => { if (cfg.meetings?.detect === false) { calls.stop(); prompt = null; skipped = null } else calls.start() }
+const captureRules = () => capture.cleanRules(cfg.meetings?.captureRules)
+// The calendar event a call is for and the rule that fits it, looked at as it starts (only with a
+// rule kept): Not this one, or the choice to start with.
+async function ruleOnCall(p) {
+  if (!captureRules().length) return
+  const d = await calendar().catch(() => null)
+  const events = [...(d?.today || []), ...(d?.tomorrow || [])]
+  const call = calls.now().calls.find((c) => c.app === p.app) || { app: p.app, browser: p.browser }
+  const titles = call.since ? await calls.windowTitles(call.app).catch(() => []) : []
+  const event = callEvent.pick(events, { call, titles }).event
+  const rule = capture.ruleFor(captureRules(), { app: p.app, event })
+  if (prompt !== p || !rule || meetings.recording()) return
+  if (rule.choice === 'skip') {
+    skipped = { app: p.app, at: p.at, browser: p.browser, rule, event: event ? { id: event.id, title: event.title } : null }
+    prompt = null
+    console.log(`A ${p.app} call started: not taking notes, as a rule says (${rule.by}).`)
+  } else {
+    p.go = { n: ++goN, choice: rule.choice, event, by: 'rule', rule, at: Date.now(), taken: false, failed: null }
+    console.log(`A ${p.app} call started: taking notes (${rule.choice}), as a rule says (${rule.by}).`)
+  }
+  tellCalls(true)
+}
 calls.on((e) => {
   if (e.type === 'start') {
     meetings.callStarted(e.app)
-    if (!meetings.recording()) prompt = { app: e.app, at: e.at, browser: calls.BROWSERS.has(e.app) }
+    if (!meetings.recording()) {
+      const p = { app: e.app, at: e.at, browser: calls.BROWSERS.has(e.app) }
+      prompt = p
+      skipped = null
+      ruleOnCall(p).catch((x) => console.log(`A call's rule: ${x.message}`))
+    }
   } else {
     meetings.callEnded(e.app, calls.now().calls.map((c) => c.app))
     if (prompt?.app === e.app) prompt = null
+    if (skipped?.app === e.app) skipped = null
   }
   tellCalls()
 })
@@ -4110,7 +4147,13 @@ app.get('/api/calls', wrap(() => {
     // Bridge AI looking at the call's window for its names now (calls.js shot): not a share.
     capturing: calls.capturing(),
     ...calls.now(), detect: cfg.meetings?.detect !== false, float: cfg.meetings?.floatCard || 'meetings', floatHover: cfg.meetings?.floatHover !== false, floatHide: ['always', 'never'].includes(cfg.meetings?.floatHide) ? cfg.meetings.floatHide : 'sharing',
-    prompt: rec ? null : prompt,
+    // (go: late once the app's window hasn't taken it in 15 seconds, so the card asks instead.)
+    prompt: rec || !prompt ? null : { ...prompt, ...(prompt.go ? { go: { ...prompt.go, late: !prompt.go.taken && !prompt.go.failed && Date.now() - prompt.go.at > 15_000 } } : {}) },
+    skipped: rec ? null : skipped,
+    // Where the call is (a phone says so: "on Studio Mac"), and whether the desktop app is open there
+    // (a phone offers the screen only then: it's picked on the computer).
+    computer: relay.thisName(),
+    appOpen: appFeeds.size > 0,
     // A call's notes would carry on a meeting that stopped when Bridge AI closed: Resume recording first.
     carryOn: !rec && prompt ? meetings.carryOn() : null,
     // Bridge AI in the menu bar all day (desktop/menubar.js; Settings › You, on unless turned off),
@@ -4168,7 +4211,49 @@ letGo.onChange((list) => { const line = `event: loading\ndata: ${JSON.stringify(
 // Speech to text loaded while you talk (a dictation, a voice note), so the words don't wait for it
 // after: answers once it's in (the pill says "Loading the model…" meanwhile).
 app.post('/api/voice/warm', wrap(async () => ({ warm: await speech.warmVoice(cfg).catch((e) => ({ error: e.message })) })))
-app.post('/api/calls/dismiss', wrap(() => { prompt = null; return { ok: true } }))
+app.post('/api/calls/dismiss', wrap(() => { prompt = null; skipped = null; return { ok: true } }))
+// The call's choice (shared/capture.js), from its card in the app, the menu bar or a phone: choice,
+// and always ({ by, value }: kept as a rule, Settings › Meetings). Not this one puts the call's
+// prompt away. start: the choice is made somewhere that can't record the call itself (a phone), so
+// the app's window on this computer starts it (go). A rule that records, or a start, only by a
+// person (this computer's own window, or a phone paired with it): never a program, an agent or a
+// browser tab, which could then have every call recorded. Not this one, from anywhere.
+app.post('/api/calls/choose', wrap((req) => {
+  const choice = String(req.body?.choice || '')
+  if (!capture.CHOICES.includes(choice)) throw Object.assign(new Error('Notes and sound, Notes, sound and screen, or Not this one?'), { status: 400 })
+  const always = req.body?.always && typeof req.body.always === 'object' ? req.body.always : null
+  const start = req.body?.start === true && choice !== 'skip'
+  if ((always && choice !== 'skip') || start) {
+    if (!personOf(req)) throw Object.assign(new Error(`Choose in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not from a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  }
+  let rule = null
+  if (always) {
+    const list = capture.withRule(cfg.meetings?.captureRules, { by: always.by, value: always.value, choice })
+    rule = list[0]
+    afterChange(settings.patch({ meetings: { captureRules: list } }))
+  }
+  if (choice === 'skip') { prompt = null; skipped = null }
+  else if (start) {
+    if (meetings.recording()) throw Object.assign(new Error(`"${meetings.recording().title}" is recording. Stop it first.`), { status: 409 })
+    if (!prompt) throw Object.assign(new Error('The call ended, or its notes were started or put away already.'), { status: 409 })
+    const event = req.body?.event && typeof req.body.event === 'object' && typeof req.body.event.title === 'string' ? req.body.event : null
+    prompt.go = { n: ++goN, choice, event, by: 'phone', rule, at: Date.now(), taken: false, failed: null }
+  }
+  tellCalls(true)
+  return { ok: true, rule }
+}))
+// The app's window on this computer taking a go (n) to start it, once: ok only for the first. With
+// the desktop app open, only its window takes it (app: true), not a browser tab. failed: why it
+// couldn't start, so the card asks instead and says so.
+app.post('/api/calls/go', wrap((req) => {
+  const g = prompt?.go
+  const n = Number(req.body?.n)
+  if (!g || g.n !== n) return { ok: false }
+  if (typeof req.body?.failed === 'string') { g.failed = req.body.failed.slice(0, 300) || 'It didn\'t start.'; tellCalls(true); return { ok: true } }
+  if (g.taken || (appFeeds.size && req.body?.app !== true)) return { ok: false }
+  g.taken = true
+  return { ok: true, go: g }
+}))
 // The floating card's reminder before a meeting, put off until it's about to start (meetprep.js).
 app.post('/api/calls/snooze', wrap((req) => meetPrep.snooze(String(req.body?.id || '').slice(0, 400))))
 // Its ×: that meeting's reminder isn't shown again; another due at the same time still is.
@@ -7097,6 +7182,13 @@ const screenKept = (req, next) => {
   const now = next?.meetings || {}
   const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  // A rule that has calls recorded by themselves (meetings.captureRules, shared/capture.js), added
+  // or changed to record: by a person too. Taken out, or made Not this one, by anyone.
+  if ('captureRules' in now) {
+    const before = new Map(capture.cleanRules(was.captureRules).map((r) => [`${r.by}:${r.value.toLowerCase()}`, r.choice]))
+    const records = capture.cleanRules(now.captureRules).some((r) => r.choice !== 'skip' && before.get(`${r.by}:${r.value.toLowerCase()}`) !== r.choice)
+    if (records && !personOf(req)) throw Object.assign(new Error(`A rule that takes notes by itself is made in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  }
 }
 // On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the

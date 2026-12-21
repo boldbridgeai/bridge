@@ -686,6 +686,7 @@ Its Meetings tab:
 - [Remind me before meetings](#setting-meeting-remind): Settings › Meetings & Voice › Meetings › Remind me before meetings. In the desktop app. Found by: remind reminder before meeting snooze later floating card join turn off.
 - [Record the other side of calls](#setting-call-audio): Settings › Meetings & Voice › Meetings › Record the other side of calls. Found by: system audio zoom meet teams them.
 - [Crop pictures of a call to what's shared](#setting-crop-shots): Settings › Meetings & Voice › Meetings › Crop pictures of a call to what's shared. Found by: crop pictures screenshots slide shared.
+- [When a Call Starts](#setting-call-rules): Settings › Meetings & Voice › Meetings › When a Call Starts. Found by: call starts choice always remember rule notes sound screen not this one calendar app outside company skip.
 - [Screen recording](#setting-screen-video): Settings › Meetings & Voice › Meetings › Screen recording. Found by: screen recording video size small medium full quality storage space record screen too off.
 - [Watch the call's window by itself](#setting-screen-watch): Settings › Meetings & Voice › Meetings › Watch the call's window by itself. Found by: screen watch call window names who is talking faces screen recording permission prompt off.
 - [Reduce all videos](#setting-reduce-videos): Settings › Meetings & Voice › Meetings › Reduce all videos. Found by: reduce size shrink compress videos smaller screen recording storage space room disk ffmpeg.
