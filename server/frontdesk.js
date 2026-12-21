@@ -179,6 +179,7 @@ import * as shares from './shares.js'
 import { safeName as nameSafe } from './safename.js'
 import * as pointers from './pointers.js'
 import * as manual from './manual.js'
+import * as failures from './failures.js'
 
 const FILE = dataFile('front-desk.json')
 const DIR = dataFile('front-desk')
@@ -637,7 +638,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const holdStage = async (s) => {
     const st = s?.stage ? botsessions.readStage(s.id) : null
     if (!st || st.heldAt) return
-    try { await botwrite.hold(st, HELD); botsessions.writeStage(s.id, st) } catch (e) { console.log(`A bot's copy couldn't be put aside: ${e.message}`) }
+    try { await botwrite.hold(st, HELD); botsessions.writeStage(s.id, st) } catch (e) { console.log(`A bot's copy couldn't be put aside (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
   }
   const going = () => sessions.all().filter((s) => s.state !== 'closed')
   // The desk's own task list for its helpers, as many at once as its bots allow (2 unless set).
@@ -3591,7 +3592,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       const waiting = pend ? new Set(pend.entries.flatMap((e) => [e.rel, e.from].filter(Boolean).map((x) => `${pend.folders[e.part]?.path}\n${x}`))) : null
       r = await botwrite.refresh(st, { waiting }).catch(() => ({ pulled: [], conflicts: [] }))
     } finally {
-      await botwrite.release(st).catch((e) => console.log(`A bot's copy couldn't be put back: ${e.message}`))
+      await botwrite.release(st).catch((e) => console.log(`A bot's copy couldn't be put back (${failures.codesLine(failures.codes(e)) || 'no code'})`))
       botsessions.writeStage(s.id, st)
     }
     return r

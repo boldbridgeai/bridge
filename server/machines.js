@@ -25,6 +25,7 @@ import WebSocket, { WebSocketServer } from 'ws'
 import { cacheFile, dataFile, ensureDir, ROOT, writeFileAtomic } from './paths.js'
 import * as relay from './relay.js'
 import * as power from './power.js'
+import * as failures from './failures.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
@@ -988,7 +989,7 @@ async function reachOf(m) {
   const said = l?.session ? await l.call('GET', '/api/machines', undefined, 12000).catch(() => null) : null
   const it = (said?.machines || []).find((x) => x?.relay === me && x.state === 'linked')
   const error = it && !it.online ? String(it.error || `${relay.thisName()} is offline`).slice(0, 600).trim().replace(/[^.!?…]$/, '$&.') : null
-  if (error && error !== was.error) console.log(`machines: ${m.name} can't reach this computer, and says: ${error}`)
+  if (error && error !== was.error) console.log(`machines: ${m.name} can't reach this computer, it says (${failures.codesLine(failures.codes(error)) || 'no code'})`)
   if (reachSaid.get(m.id) === was) was.error = error
 }
 // (Every 45 s on battery: power.js.)

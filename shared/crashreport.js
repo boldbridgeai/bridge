@@ -13,20 +13,23 @@ export const MAX_URL = 8000
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const all = (re) => new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)
-// A path: its characters, and a space when more of the path follows it ("My Projects/acme"), or when
-// the words after it end in a file's extension, a few at most ("Board minutes.docx").
+// A path: its characters, and a space when more of the path follows it, a few words on at most ("My
+// Projects/acme", "Acme Corp Board/minutes.docx"), or when the words after it end in a file's
+// extension ("Board minutes.docx"). Each look ahead is bounded, so a long line can't make it slow.
 const P = '[^\\s\'"`()<>\\[\\]{},;:*?|]'
 // (The words after it: no folder of their own, and not an email.)
 const W = '[^\\s\'"`()<>\\[\\]{},;:*?|\\\\/@]'
-const PATH_BODY = `(?:${P}| (?=${P}*[\\\\/])| (?=(?:${W}+ ){0,4}${W}*\\.[A-Za-z0-9]{1,8}(?=$|[\\s,;:!?)\\]}>'"\`]|\\.(?!\\w))))+`
+const SP = '[ \\u00a0]' // a space, or a no-break one
+const PATH_BODY = `(?:${P}|${SP}(?=(?:${W}+${SP}){0,4}${W}+[\\\\/])|${SP}(?=(?:${W}+${SP}){0,4}${W}*\\.[A-Za-z0-9]{1,8}(?=$|[\\s,;:!?)\\]}>'"\`]|\\.(?!\\w))))+`
 // Paths that are someone's: under a home folder, another disk, a temp folder or a server's own
 // folders. Bridge AI's own files (<app>) and its data folder (~/.bridge-ai) stay, as they say
 // where in Bridge AI it broke.
-const PATH_START = `(?:~(?=[\\\\/])|[A-Za-z]:(?=[\\\\/])|\\\\\\\\${P}+|(?=\\/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|srv|root|data|workspace|workspaces|Library|run)\\b))[\\\\/]`
+const PATH_START = `(?:~(?=[\\\\/])|[A-Za-z]:(?=[\\\\/])|\\\\\\\\${P}+|(?=\\/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|srv|root|data|workspace|workspaces|Library|run|System\\/Volumes\\/Data)\\b))[\\\\/]`
 const PATHS = new RegExp(`(?<![\\w.~<>/\\\\-])${PATH_START}${PATH_BODY}`, 'g')
 // One in quotes, as Node's errors write one (open '/Users/…/Board minutes.docx'): all of it, to the
-// quote, whatever its names have in them.
-const QUOTED_PATH = new RegExp(`(['"\`])(${PATH_START}[^'"\`\\n]*)\\1`, 'g')
+// quote that closes it (one followed by a space, punctuation or the line's end, so a name with a
+// quote in it, "Mom's", doesn't end it), whatever its names have in them; 600 characters at most.
+const QUOTED_PATH = new RegExp(`(['"\`])(${PATH_START}[^\\n]{0,600}?)\\1(?=$|[\\s,;:)\\]}])`, 'gm')
 // Bridge AI's data folder and the folders in it that say nothing about you (not its worktrees,
 // which are named after your repos and branches).
 const KEEP_PATH = /^~[\\/]\.bridge-ai(?:[\\/](?:logs|cache|models|tools|host|telemetry)(?:[\\/][\w.-]+)?)?[\\/]?$/
@@ -64,7 +67,7 @@ export function scrub(text, { home = '', app = '', names = [], hosts = false } =
   s = s.replace(all(EMAIL), (m) => (ALLOW_EMAIL.test(m) ? m : '<email>'))
   s = s.replace(all(TAILNET), (m) => (GENERIC_TAILNET.test(m) ? m : '<tailnet name>'))
   // A relay or a site on someone's own Cloudflare account names the account.
-  s = s.replace(/\b[\w-]+(?:\.[\w-]+)*\.(workers\.dev|pages\.dev|trycloudflare\.com)\b/gi, '<host>.$1')
+  s = s.replace(/\b[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.(workers\.dev|pages\.dev|trycloudflare\.com)\b/gi, '<host>.$1')
   // An address on a network (this computer's own, 127.0.0.1, stays).
   s = s.replace(/(?<![\w./:-])(?!127\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g, '<ip address>')
   // The names that are yours, longest first, as whole words; not inside Bridge AI's own paths and
