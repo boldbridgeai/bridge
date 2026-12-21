@@ -140,11 +140,17 @@ try {
     const boom = `import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'crashes.js')).href)}).then((c) => { c.watch('9.9.9'); setTimeout(() => { JSON.parse(${JSON.stringify(`${WORDS.crash} and the board's notes`)}) }, 10) })`
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', boom], { env: { PATH: process.env.PATH, HOME: kit.home, BRIDGE_HOME: DATA }, encoding: 'utf8', timeout: 20000 })
     fs.mkdirSync(path.join(DATA, 'logs'), { recursive: true })
+    // A line longer than a report keeps of one (400), cut inside a file's path, quoted and not:
+    // taken out whole before the cut, or its first words would be left with nothing after them.
+    const doc = `${kit.home}/Documents/${WORDS.file} Board/notes 2026.docx`
+    const cutIn = (before, after) => `Notes ${'w'.repeat(Math.max(1, 400 - 7 - before.length - doc.indexOf(' Board') - 3))} ${before}${doc}${after}`
     fs.writeFileSync(path.join(DATA, 'logs', 'server.log'), [
       ...kit.log().split('\n').filter(Boolean).slice(-20),
       `Bots: ${WORDS.bot}'s slack tokens couldn't be moved: EACCES`,
       `Back Up & Move couldn't keep what happened: ENOSPC: no space left on device, open '${kit.home}/Documents/${WORDS.file}.docx'`,
       `What's Using Space: ${kit.home}/Documents/${WORDS.file}.docx couldn't go to the Trash`,
+      cutIn('open \'', '\' failed'),
+      cutIn('What\'s Using Space: ', ' couldn\'t go to the Trash'),
       ...`${r.stdout}${r.stderr}`.split('\n').filter(Boolean),
     ].join('\n') + '\n')
   })

@@ -153,7 +153,7 @@ export async function dismiss() {
 
 // The last lines of a log in the data folder (at most the last 256 KB of it is read).
 const LINE_MAX = 400
-async function tail(file, n) {
+async function tail(file, n, clean = (l) => l) {
   try {
     const h = await fs.promises.open(file, 'r')
     try {
@@ -161,9 +161,9 @@ async function tail(file, n) {
       const len = Math.min(size, 256 * 1024)
       const buf = Buffer.alloc(len)
       await h.read(buf, 0, len, size - len)
-      // (Each line at most LINE_MAX, cut at a space: what's personal is taken out of it after, and
-      // a line made long can't make that slow.)
-      return buf.toString('utf8').split('\n').map((l) => l.trimEnd()).filter(Boolean).slice(-n).map((l) => (l.length > LINE_MAX ? `${l.slice(0, LINE_MAX).replace(/\S*$/, '')}…` : l))
+      // (Each line has what's personal taken out whole (clean), then is cut to LINE_MAX at a space:
+      // a cut first could go through a path and leave its first words with nothing after them.)
+      return buf.toString('utf8').split('\n').map((l) => l.trimEnd()).filter(Boolean).slice(-n).map((l) => clean(l)).map((l) => (l.length > LINE_MAX ? `${l.slice(0, LINE_MAX).replace(/\S*$/, '')}…` : l))
     } finally { await h.close() }
   } catch { return [] }
 }
@@ -182,11 +182,12 @@ export async function report(b = {}, { version, settings = {}, names = [], codes
   const system = `${m.platform || process.platform}${m.os ? ` ${m.os}` : ''} ${m.arch || process.arch}${m.rosetta ? ' (under Rosetta)' : ''}${m.emulated ? ' (emulated)' : ''}${m.docker ? ' (in Docker)' : ''}`
   // A crash in the window: the errors before it, a line each. Otherwise what the server printed
   // last (the desktop app keeps it).
-  const log = c.kind === 'ui'
-    ? { name: 'ui-errors.log', lines: (await tail(path.join(DATA, 'logs', 'ui-errors.log'), 400)).filter((l) => /^\d{4}-\d\d-\d\dT/.test(l)).slice(-8).map((l) => (codes ? uiLineCodes(l) : l)).filter(Boolean) }
-    : { name: 'server.log', lines: await tail(path.join(DATA, 'logs', 'server.log'), 30) }
-  const text = reportText(c, { about: { version: c.version || version, install, system, language: clip(b.language, 20) || null }, settings, log })
   const opts = { home: os.homedir(), app: ROOT, names }
+  const clean = (l) => scrub(l, opts)
+  const log = c.kind === 'ui'
+    ? { name: 'ui-errors.log', lines: (await tail(path.join(DATA, 'logs', 'ui-errors.log'), 400, clean)).filter((l) => /^\d{4}-\d\d-\d\dT/.test(l)).slice(-8).map((l) => (codes ? uiLineCodes(l) : l)).filter(Boolean) }
+    : { name: 'server.log', lines: await tail(path.join(DATA, 'logs', 'server.log'), 30, clean) }
+  const text = reportText(c, { about: { version: c.version || version, install, system, language: clip(b.language, 20) || null }, settings, log })
   return { kind: c.kind, title: scrub(text.title, opts), what: scrub(text.what, opts), details: scrub(text.details, opts) }
 }
 
