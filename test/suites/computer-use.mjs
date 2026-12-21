@@ -215,6 +215,8 @@ try {
         ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.here === true, 5000, 150)), 'opened in the app\'s window: noted, so agents started from now have the screen tools')
         ok(!(await p.locator('.sp-need').count()), 'what the list says isn\'t said again under it')
         ok(/An agent gets Computer Use too: @screen in its message\./.test(await p.locator('.sp-empty').innerText()), 'and how an agent gets it: @screen')
+        // (3.28.1 said "Try Dry-run first to see its plan." here, with no Dry-run on screen.)
+        ok(!(await p.locator('.sp-modes').isVisible().catch(() => false)) && !/Dry-run/.test(await p.locator('.sp-empty').innerText()), 'not set up yet: no modes, and nothing says to try Dry-run', await p.locator('.sp-empty').innerText())
       }
       await shot(p, `${tag}computer-use-setup-${mode}`)
       ok(await closeBox(p), `${mode}: its × closes it`)
@@ -311,6 +313,7 @@ try {
     // Drive is a string of its own ('Drive|Computer Use mode', not the disk): in English, just Drive.
     const modeNames = await p.locator('.sp-modes button').allInnerTexts().catch(() => [])
     ok(modeNames.join() === 'Dry-run,Safe,Drive,Guide', 'its modes in English: Dry-run, Safe, Drive, Guide', modeNames)
+    ok(/Try Dry-run first to see its plan\./.test(await p.locator('.sp-empty').innerText().catch(() => '')), 'and, with Dry-run there, the box says to try it first', await p.locator('.sp-empty').innerText().catch(() => ''))
     ok(await p.evaluate(() => document.activeElement?.classList.contains('sp-input')), 'straight into the task: the cursor in its box')
     // (The stand-in answers at an address set by hand in Settings: said, and allowed here, in the box,
     // as a person at the computer would; a program with the key can't.)
