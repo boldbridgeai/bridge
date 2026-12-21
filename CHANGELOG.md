@@ -2,6 +2,20 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.28.5
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are in every model list, and Opus 5.6 is Anthropic's default.
+
+### Changes
+
+- **Claude Opus 5.6 and Sonnet 5.6**:
+  - Every list of Anthropic's models has them, at their prices ($4 and $20, and $2 and $10, per million tokens in and out).
+  - Opus 5.6 is the default for Anthropic, and for Claude cloud agents.
+  - Claude Code's model picker offers them first.
+  - Each takes the same effort levels as 5.5, medium by default.
+  - Opus 5.5 and Sonnet 5.5 stay where you picked them. A retired Opus or Sonnet now answers with the 5.6 of its kind.
+- **Windows: agents keep running through a restart**. When the last terminal host didn't answer, a new one couldn't start, so agents ran inside Bridge AI and ended when it restarted or updated.
+
 ## 3.28.4
 
 A new person's first hour reads more plainly, what needs you is one count everywhere, and crash reports carry less of what's yours.
