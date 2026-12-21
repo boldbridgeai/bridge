@@ -19,6 +19,7 @@ import { NAMES, OPENS, SWITCHES, canHave } from './tiles/tiles.js'
 import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, AgentsBody, ToolsBody, ChiefAsk, AppLine, Loading as PartsLoading } from './tiles/parts.jsx'
 import { useTools, useOffered, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
+import { RecapBody } from './insights/RecapTile.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
 import './needshome.css'
@@ -56,7 +57,7 @@ const HOME_CATS = [
   { id: 'devices', label: tx('Devices'), icon: 'laptop' },
 ]
 const CAT_TILES = {
-  agents: ['start', 'needs', 'agents', 'chief', 'issues', 'ready', 'usage', 'routines', 'bots'],
+  agents: ['start', 'needs', 'agents', 'chief', 'issues', 'ready', 'usage', 'recap', 'routines', 'bots'],
   meetings: ['now', 'coming', 'meetings', 'todos', 'dictation', 'insights', 'mail'],
   studio: ['studio', 'links', 'mcp'],
   tools: ['pdf', 'pictures', 'text'],
@@ -1185,6 +1186,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       case 'todos': return { head: head(), body: <TodosBody setNote={setNote} onOpenMeeting={onOpenMeeting} onEmpty={onTodosEmpty} />, empty: !!emptyTiles.todos }
       case 'issues': return { head: head(), body: <IssuesBody setNote={setNote} onView={onView} onEmpty={onIssuesEmpty} />, empty: !!emptyTiles.issues }
       case 'usage': return { head: head(), body: <WeekBody conf={conf} onTurnOn={turnOn('usage')} /> }
+      case 'recap': return { onClick: open, head: head(), body: <RecapBody /> }
       case 'agents': {
         const n = (fleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
         return { head: head({ right: n.length ? <span className="ht-count">{n.length}</span> : null }), body: <AgentsBody fleet={fleet} onOpen={(paneId) => onView(paneId)} /> }

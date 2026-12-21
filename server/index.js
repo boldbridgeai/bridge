@@ -2772,6 +2772,20 @@ app.get('/api/insights', wrap(async (req) => {
   return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null })
 }))
 app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || '')) }))
+// The week's recap alone (Home's Insights tile): last week and this week so far.
+app.get('/api/insights/week', wrap(() => insights.recap()))
+// On Monday, last week in a line (insights.weekNote): to your phones and, through the app's feed,
+// this computer's own notifications (event: week), quietly; it opens Insights. Settings ›
+// Notifications › Your week, on Monday turns it off.
+const weekTold = async () => {
+  if (cfg.notify?.week === false) return
+  const note = await insights.weekNote().catch(() => null)
+  if (!note) return
+  counts.add('insights.week.told')
+  tellApp('week', note)
+  notify.send({ kind: 'week', ...note, url: '/?insights=week', tag: 'insights-week', silent: true, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }) }).catch(() => {})
+}
+setTimeout(() => { weekTold(); setInterval(weekTold, 30 * 60 * 1000).unref() }, 90 * 1000).unref()
 app.get('/api/insights/report', async (req, res) => {
   const file = await routines.insightsFile()
   if (!file) return res.status(404).json({ error: 'No insights report yet; run /insights in Claude Code' })

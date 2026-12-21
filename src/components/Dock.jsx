@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { PaneHeader, store, useShared } from './layout.jsx'
 import { Brief, Quota, Weather } from './Trackers.jsx'
-import { Routines, Insights, Ideas } from './Routines.jsx'
+import { Routines, Ideas } from './Routines.jsx'
 import { Agenda, useCalendarHere } from './Agenda.jsx'
 import { Inbox } from './Inbox.jsx'
 import { CalendarView, UsageStats } from '../lazy.jsx'
@@ -14,6 +14,7 @@ import { usePoll } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 
 // Today has four tabs: an overview of cards, a full calendar, mail triage, and markets & news.
+// (Insights, a card here until 3.29, is a place of its own: the sidebar's, More's on a phone.)
 export const TABS = [
   ['overview', 'today', tx('Today')],
   ['calendar', 'calendar', tx('Calendar')],
@@ -28,7 +29,6 @@ const CARDS = [
   ['repeat', tx('Routines')],
   ['bulb', tx('Ideas')],
   ['gauge', tx('Quota')],
-  ['sparkle', tx('Insights')],
   ['sun', tx('Weather')],
 ]
 
@@ -97,7 +97,6 @@ export function TodayBody({ wide, phone = false, onOpenAgent, tab, setTab, stack
       <Routines onOpenAgent={onOpenAgent} />
       <Ideas />
       <Quota />
-      <Insights />
       <Weather />
     </div>
   )

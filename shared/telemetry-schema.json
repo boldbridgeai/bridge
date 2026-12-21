@@ -104,6 +104,8 @@
     "backups.size.over100gb": "Backups to a folder of 100 GB or more in all",
     "backups.restored": "Restores from a backup folder",
     "insights.run": "Insights asked for",
+    "insights.shared": "Insights' week shared as a picture (copied, saved or shared from a phone)",
+    "insights.week.told": "Monday's notification of last week in Insights sent",
     "dictations.saved": "Dictations saved",
     "meetings.toAgents": "A meeting's action item handed to an agent",
     "float.resized": "Times the floating card over other apps was resized by an edge or a corner",
@@ -405,6 +407,7 @@
     "home.tile.added.remote": "Home's built-in remote tile added (by you, or by itself the first time it has something)",
     "home.tile.added.bots": "Home's built-in bots tile added (by you, or by itself the first time it has something)",
     "home.tile.added.insights": "Home's built-in insights tile added (by you, or by itself the first time it has something)",
+    "home.tile.added.recap": "Home's built-in Insights tile (your week with your coding agents) added",
     "home.tile.added.routines": "Home's built-in routines tile added (by you, or by itself the first time it has something)",
     "home.tile.added.backup": "Home's built-in backup tile added (by you, or by itself the first time it has something)",
     "home.tile.added.mcp": "Home's built-in mcp tile added (by you, or by itself the first time it has something)",
@@ -432,6 +435,7 @@
     "home.tile.hidden.remote": "Home's built-in remote tile taken off Home",
     "home.tile.hidden.bots": "Home's built-in bots tile taken off Home",
     "home.tile.hidden.insights": "Home's built-in insights tile taken off Home",
+    "home.tile.hidden.recap": "Home's built-in Insights tile (your week with your coding agents) taken off Home",
     "home.tile.hidden.routines": "Home's built-in routines tile taken off Home",
     "home.tile.hidden.backup": "Home's built-in backup tile taken off Home",
     "home.tile.hidden.mcp": "Home's built-in mcp tile taken off Home",
@@ -459,6 +463,7 @@
     "home.tile.resized.remote": "Home's built-in remote tile resized",
     "home.tile.resized.bots": "Home's built-in bots tile resized",
     "home.tile.resized.insights": "Home's built-in insights tile resized",
+    "home.tile.resized.recap": "Home's built-in Insights tile (your week with your coding agents) resized",
     "home.tile.resized.routines": "Home's built-in routines tile resized",
     "home.tile.resized.backup": "Home's built-in backup tile resized",
     "home.tile.resized.mcp": "Home's built-in mcp tile resized",
@@ -760,6 +765,10 @@
     },
     "time.area.tools": {
       "about": "Time in use on the Tools page",
+      "ranges": "timeRanges"
+    },
+    "time.area.insights": {
+      "about": "Time in use in Insights",
       "ranges": "timeRanges"
     },
     "time.area.other": {
