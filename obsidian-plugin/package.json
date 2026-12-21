@@ -1,6 +1,6 @@
 {
   "name": "bridge-ai-sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Bridge AI Sync for Obsidian: your Bridge AI meetings and dictations as notes in your vault.",
   "private": true,
   "type": "module",

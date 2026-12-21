@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.0 (unreleased)
+
+### Changes
+
+- **Bridge AI Sync for Obsidian**: Settings links to the plugin's page, which says how to add it to Obsidian until Obsidian lists it. The plugin (0.1.1) can sync and say how its last sync went from Obsidian's command line (`obsidian bridge-ai-sync:sync`, `obsidian bridge-ai-sync:status`).
+
 ## 3.28.3
 
 Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.

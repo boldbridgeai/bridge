@@ -30,6 +30,19 @@ import { sync, take, keyOf } from '../../obsidian-plugin/src/engine.js'
 import { client as bridgeClient, access } from '../../obsidian-plugin/src/client.js'
 
 const { ok, skip, done } = checks('obsidian-sync')
+
+// The plugin as Obsidian's list and its own repository take it: one version in the manifest, the
+// package and versions.json; the command line's two commands, only where Obsidian has them; and
+// Settings sending you to the plugin's page, not to a list it isn't in yet.
+{
+  const plug = (f) => fs.readFileSync(new URL(`../../obsidian-plugin/${f}`, import.meta.url), 'utf8')
+  const man = JSON.parse(plug('manifest.json')), pkg = JSON.parse(plug('package.json')), vers = JSON.parse(plug('versions.json'))
+  ok(man.version === pkg.version && vers[man.version] === man.minAppVersion && man.id === 'bridge-ai-sync' && !/obsidian/i.test(man.id + man.name) && /\.$/.test(man.description), 'the plugin: one version in its manifest, package and versions.json, and a name and description Obsidian\'s list takes', man.version)
+  const main = plug('src/main.js')
+  ok(/if \(typeof this\.registerCliHandler === 'function'\)/.test(main) && /registerCliHandler\('bridge-ai-sync:sync'/.test(main) && /registerCliHandler\('bridge-ai-sync:status'/.test(main), 'the plugin: sync and status on Obsidian\'s command line, where Obsidian has one')
+  const tab = fs.readFileSync(new URL('../../src/components/settings/ObsidianSync.jsx', import.meta.url), 'utf8')
+  ok(/github\.com\/boldbridgeai\/bridge-ai-sync#install/.test(tab) && !/browse for Bridge AI Sync/.test(tab) && /## Install/.test(plug('README.md')), 'Settings links to the plugin\'s page, which says how to install it, and doesn\'t send you browsing for it')
+}
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return null } }
 const pad = (n) => String(n).padStart(2, '0')
