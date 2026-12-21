@@ -30,6 +30,7 @@ import { MicFix } from '../Composer.jsx'
 import { sendPicture, pictureUrl } from './screen.js'
 import { canRecordScreen } from './videorec.js'
 import { VideoChoice, VideoChip, VideoAllow, size as sizeWords } from './video.jsx'
+import { choiceName, captureWords } from './choice.jsx'
 import { VideoPane, VideoNotes } from './player.jsx'
 import { ReduceChip } from './reduce.jsx'
 import { useCropping, CropButton } from './cropping.jsx'
@@ -151,6 +152,8 @@ function RecordingBar({ id, data }) {
       <span className="rec-dot" aria-hidden="true" />
       <RecTime rec={r} />
       <span className="mt-recstate">{r.paused ? t('Paused') : t('Recording')}</span>
+      {/* What it captures, in words (choice.jsx): Notes and sound, or with the screen while one is watched. */}
+      <span className="mt-capture small" title={captureWords({ screen: m.screen, picking: !!m.picking, call: call === 'on' })}>{choiceName(m.screen || m.picking ? 'screen' : 'notes')}</span>
       <MicMeter label={t('You')} />
       {call === 'on' ? <Meter level={data?.levels?.them} label={t('Call')} /> : <span className="mt-nocall muted small" title={data?.callError || call || ''}>{t('Your mic only')}</span>}
       {m.screen && <span className="mt-watching small" title={t('A picture is kept each time {name} changes', { name: m.screen.label })}><Icon name="eye" size={12} /> {m.screen.label}</span>}

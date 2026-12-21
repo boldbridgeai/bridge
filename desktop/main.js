@@ -2269,11 +2269,13 @@ ipc.handle('bridge:call-shot', async (e, o) => {
 // Take notes for the call: the recording runs in the main window (it has the mic), shown or not.
 // event: the calendar event picked on the card, with more than one on (else the main window's pick).
 // resume: the meeting that stopped when Bridge AI closed, carried on instead (Resume recording on
-// the card); fresh: a new meeting, picked over carrying that one on.
-ipc.handle('bridge:float-start', async (e, { app: callApp, event, resume, fresh } = {}) => {
+// the card); fresh: a new meeting, picked over carrying that one on. capture: what the card's
+// choice was, 'notes' (Notes and sound) or 'screen' (Notes, sound and screen: the screen picked as
+// it starts).
+ipc.handle('bridge:float-start', async (e, { app: callApp, event, resume, fresh, capture } = {}) => {
   if (!fromFloat(e) || typeof callApp !== 'string' || callApp.length > 60) return false
   const ev = event && typeof event === 'object' && typeof event.title === 'string' ? JSON.stringify(event) : null
-  const more = typeof resume === 'string' && /^[\w-]{1,80}$/.test(resume) ? `, resume: ${JSON.stringify(resume)}` : fresh === true ? ', fresh: true' : ''
+  const more = (typeof resume === 'string' && /^[\w-]{1,80}$/.test(resume) ? `, resume: ${JSON.stringify(resume)}` : fresh === true ? ', fresh: true' : '') + (['notes', 'screen'].includes(capture) ? `, capture: ${JSON.stringify(capture)}` : '')
   await tellMain(`window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: { app: ${JSON.stringify(callApp)}, event: ${ev && ev.length < 60_000 ? ev : 'null'}${more} } }))`, false)
   return true
 })
