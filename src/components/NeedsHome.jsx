@@ -23,6 +23,8 @@ import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.j
 import { RecapBody } from './insights/RecapTile.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep, store } from './layout.jsx'
+import FocusButton from './FocusButton.jsx'
+import { useFocus, meetingNow } from '../focusmode.js'
 import './needshome.css'
 import './tiles/home.css'
 
@@ -874,6 +876,11 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   // one the computer has.
   const [editing, setEditing] = useState(() => editNext)
   const arranging = editing && lay.known
+  // Focus (src/focusmode.js): Needs You, and Now only while a meeting is on now, with a line saying so.
+  // Edit Home shows every tile, as arranging needs them all.
+  const focusMode = useFocus()
+  const inFocus = focusMode.on && !arranging
+  useEffect(() => { if (focusMode.on) setCat('all') }, [focusMode.on])
   const editBtn = useRef(null)
   const edit = useCallback((on) => {
     setEditing(on)
@@ -1041,7 +1048,11 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const ws = wd.data?.widgets || []
   const widgetOf = (id) => ws.find((w) => `w:${w.id}` === id) || null
   const widgetsKnown = Object.fromEntries(ws.map((w) => [`w:${w.id}`, { view: w.view, size: w.size }]))
-  const shownIds = lay.tiles.filter((id) => (isWidget(id) ? !wd.data || !!widgetOf(id) : offered.includes(id)))
+  // (Focus: in Home's own order, Needs You there even if it was taken off, and what needs you on your
+  // other computers where it's on Home.)
+  const focusIds = ['needs', ...(lay.tiles.includes('away') && offered.includes('away') ? ['away'] : []), ...(meetingNow(data?.now) && offered.includes('now') ? ['now'] : [])]
+  const shownIds = inFocus ? [...lay.tiles.filter((id) => focusIds.includes(id)), ...focusIds.filter((id) => !lay.tiles.includes(id))]
+    : lay.tiles.filter((id) => (isWidget(id) ? !wd.data || !!widgetOf(id) : offered.includes(id)))
   const nameOf = (id) => (isWidget(id) ? widgetOf(id)?.title || t('Widget') : t(NAMES[id] || id))
   const sizeOf = (id) => clampSize(id, lay.size?.[id] || limitsOf(id, widgetsKnown).size, widgetsKnown)
   const limits = (id) => limitsOf(id, widgetsKnown)
@@ -1366,7 +1377,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     needs: counts.needs > 0 && (counts.needs === 1 ? t('Needs You is off Home: 1 needs you.') : t('Needs You is off Home: {n} need you.', { n: counts.needs })),
     away: counts.away > 0 && (counts.away === 1 ? t('Your Other Computers is off Home: 1 needs you there.') : t('Your Other Computers is off Home: {n} need you there.', { n: counts.away })),
   }
-  const hiddenNotes = ['needs', 'away'].filter((id) => !lay.tiles.includes(id) && hiddenSaid[id])
+  const hiddenNotes = (inFocus ? ['away'] : ['needs', 'away']).filter((id) => !lay.tiles.includes(id) && hiddenSaid[id])
   // Its one offer to be made simpler (a Home from before 3.29 with more than three tiles), and once
   // made simpler, Undo until it's put back or said OK to (server/home.js).
   const simplerNow = !cloudOnly && lay.known ? lay.simpler || null : null
@@ -1385,7 +1396,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       : t('Make Home simpler? {a}, {b} and {c}, with the rest in Add, and the top bar without the weather, clock and usage. You can undo it.', { a: simpleNames[0], b: simpleNames[1], c: simpleNames[2] }))
     : simplerNow === 'made' ? t('Home is simpler. Everything else is in Add.') : null
   const glass = look.homeTiles === 'glass' && look.wallpaper && look.wallpaper !== 'none'
-  const endTile = !arranging && (
+  const endTile = !arranging && !inFocus && (
     <button type="button" className="ht-make" onClick={() => setAdding({})} aria-label={makeOn ? t('Make a Widget') : t('Add to Home')}>
       <Icon name="plus" size={18} /><span>{makeOn ? t('Make a Widget') : t('Add to Home')}</span>
     </button>
@@ -1412,7 +1423,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {phone && (
           <div className={`hm-bar-top${scrolled ? ' scrolled' : ''}`}>
             <span className="hm-mini" aria-hidden={!scrolled}>{t('Home')}</span>
-            {headActs}
+            {!inFocus && headActs}
           </div>
         )}
         <header className={`hm-head${phone && scrolled ? ' scrolled' : ''}`}>
@@ -1424,12 +1435,13 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             {!data ? (!phone && <h2>{t('Home')}</h2>) : (!phone || needing.length + asksHere > 0) && <NeedCount list={needing} asks={asksHere} devices={devices} quiet={quietHere} />}
             {!phone && <p className="muted">{date}{data && <><span className="hm-sep"> · </span><span className="hm-where">{where}</span></>}</p>}
           </div>
-          {!phone && headActs}
+          {!phone && !inFocus && headActs}
         </header>
+        {inFocus && <FocusButton line via="home" />}
         {arranging && <p className="hm-hint" role="note">{phone ? t('Drag a tile to move it, or its corner to resize it; − takes it off Home.') : t('Drag a tile to move it, or its corner to resize it; it snaps to the grid. With the keyboard: arrows move, Shift and arrows resize, Delete takes it off.')}</p>}
         {/* Categories on the left, sort & device controls aligned on the right inside one full-width bar. */}
         {/* (On a phone See Everything is here too: the top has Add and Edit.) */}
-        {data && !arranging && (!cloudOnly || (cat === 'all' && (all.length > 0 || multi || phone))) && (
+        {data && !arranging && !inFocus && (!cloudOnly || (cat === 'all' && (all.length > 0 || multi || phone))) && (
           <div className="hm-bar">
             {!cloudOnly && (
               <div ref={setCatsEl} className={`hm-cats${catsTight ? ' tight' : ''}`} role="tablist" aria-label={t('Home categories')}>
@@ -1470,9 +1482,9 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             )}
           </div>
         )}
-        {(error || (cat === 'all' && !arranging && (partial.length > 0 || hiddenNotes.length > 0 || simplerSaid))) && (
+        {(error || (cat === 'all' && !arranging && (partial.length > 0 || hiddenNotes.length > 0 || (simplerSaid && !inFocus)))) && (
           <div className="hm-notices">
-            {cat === 'all' && !arranging && simplerSaid && (
+            {cat === 'all' && !arranging && !inFocus && simplerSaid && (
               <Notice icon={simplerNow === 'made' ? 'check' : 'sparkle'} className="hm-simpler">
                 <span data-simpler={simplerNow}>{simplerSaid}</span>
                 {simplerNow === 'offer' ? (
@@ -1510,7 +1522,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             <div className="hm-skel hm-skel-list" />
           </div>
         )}
-        {data && pinned.length > 0 && !arranging && cat === 'all' && (
+        {data && pinned.length > 0 && !arranging && !inFocus && cat === 'all' && (
           <section className="hm-sec hm-pinned" aria-label={t('Pinned')}>
             <h3><Icon name="pin" size={13} />{t('Pinned')}<span className="fcount">{pinned.length}</span><span className="hm-hint">{t('at the top until you unpin it')}</span></h3>
             {grouped(pinned, sort, devices, cards)}

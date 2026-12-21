@@ -79,6 +79,8 @@ const PATHS = {
   'a:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
   // (And the top bar's chip, while something waits on you.)
   'a:needs': { phone: 'Search › Needs You', shows: '.m-body > .ny-panel.in-tab' },
+  // Focus: the phone's top bar has its button too (focus-mode).
+  'a:focus': { phone: 'Search › Turn On Focus' },
   'a:history': { phone: 'Search › Search history and closed agents', shows: '.m-body > .modal.history.in-tab' },
   'a:cloud': { phone: 'Search › New cloud agent' },
   'a:chat': { phone: 'Search › New chat' },
