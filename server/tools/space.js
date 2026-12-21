@@ -562,7 +562,7 @@ async function settleOne({ dir, name, real, parentId }) {
   if (r.back || r.p !== tilde(at)) await fsp.rmdir(dir).catch(() => {})
   if (!r.back) {
     noteAside({ p: r.p || null, from: tilde(real), where: r.where, at: new Date().toISOString() })
-    console.warn(`What's Using Space: ${tilde(real)} couldn't go to the Trash or back where it was: ${r.where}.`)
+    console.warn('What\'s Using Space: an item couldn\'t go to the Trash or back where it was (Recommendations says where it\'s kept).')
   }
   done(dir)
   return r
@@ -667,7 +667,7 @@ export async function trash({ at, items, here = true, by = null } = {}) {
           if (staged.dir && !swapped) await fsp.rmdir(staged.dir).catch(() => {})
           if (staged.dir) done(staged.dir)
           if (swapped || held === false) {
-            console.warn(`What's Using Space: something changed ${tilde(path.dirname(real))} while ${tilde(real)} went to the Trash; what went may not be it.`)
+            console.warn('What\'s Using Space: something changed an item\'s folder while it went to the Trash; what went may not be it (Recommendations says so).')
             noteAside({ p: null, from: tilde(real), where: `perhaps still in a folder named ${path.basename(staged.dir || '')} that was in ${tilde(path.dirname(real))}: something changed that folder as it went to the Trash, so what went may not be it`, at: new Date().toISOString() })
             throw told(`Something changed ${tilde(path.dirname(real))} while it went to the Trash, so what went may not be this one, and this one may still be set aside there. Look in the Trash, then look again here.`)
           }
