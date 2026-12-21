@@ -64,7 +64,7 @@ try {
     ok(/drop audio or video here, or use Transcribe a file under ⋯/.test(await p.locator('.mt-empty').innerText().catch(() => '')), 'and the first time, says a recording can be dropped there')
     await btn.click()
     const items = await p.locator('.menu .menu-item').allInnerTexts()
-    ok(items.slice(0, 2).join('|') === 'Transcribe a file…|Transcribe a folder…', 'its ⋯: Transcribe a file… and Transcribe a folder… first', items)
+    ok(items.join('|').includes('Transcribe a file…|Transcribe a folder…'), 'its ⋯: Transcribe a file… and Transcribe a folder…', items)
     const chooser = p.waitForEvent('filechooser', { timeout: 5000 })
     await p.locator('.menu .menu-item', { hasText: 'Transcribe a file…' }).click()
     const fc = await chooser

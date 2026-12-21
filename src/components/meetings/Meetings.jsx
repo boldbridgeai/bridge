@@ -434,11 +434,12 @@ export function MeetingsHome({ onOpen }) {
   // Dictations' tabs start with Meetings, its list; Meetings' Dictations tab opens Dictations' list.
   if (dictations) return <Dictations toMeetings={() => { setKind('meetings'); setTab('list'); setPerson(null) }} />
   const toDictations = () => { store.set('cc-dict-tab', 'list'); setKind('dictations'); setPerson(null) }
-  // ⋯ (and ⌘K while Meetings is in front): Transcribe a file (or a folder), then the list's own.
+  // ⋯ (and ⌘K while Meetings is in front): Select (as it was, first), Transcribe a file (or a
+  // folder), then the rest.
   const homeItems = [
+    tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
     { icon: 'upload', label: t('Transcribe a file…'), run: () => pickToTranscribe() },
     canPickFolder() && { icon: 'folder', label: t('Transcribe a folder…'), run: () => pickToTranscribe({ folder: true }) },
-    tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
     tab === 'list' && inFolder && { icon: 'edit', label: t('Rename "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'rename', folder: place }) },
     { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) },
   ]
