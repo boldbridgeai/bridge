@@ -36,6 +36,13 @@ export function typed(req, paneId, steps = []) {
   const enter = steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => String(k).toLowerCase() === 'enter')) || (typeof s?.text === 'string' && /\r/.test(s.text)))
   if (enter) submitted(paneId, 'person')
 }
+// A line about to go in (before it's typed: so what it starts can be told from what was there).
+const befores = new Set()
+export function before(paneId, from, agent = null) {
+  if (!paneId) return
+  for (const fn of befores) { try { fn(String(paneId), from === 'person' ? 'person' : 'bridge', agent) } catch { /* a listener's problem */ } }
+}
+export const onBefore = (fn) => { befores.add(fn); return () => befores.delete(fn) }
 // The last line's origin for a pane: { from, at, n } or null (nothing seen since Bridge AI started).
 export const of = (paneId) => last.get(String(paneId)) || null
 export const attended = (paneId) => of(paneId)?.from === 'person'

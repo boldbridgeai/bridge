@@ -181,8 +181,8 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
     }
     if (isPublic(req)) return next()
     if (agents(req)) { req.byAgent = true; return next() }
-    const h = helper(req)
-    if (h) { req.byHelper = { id: h.id, role: h.role, project: h.project || null }; return next() }
+    const mine = helper(req)
+    if (mine) { req.byHelper = { id: mine.id, role: mine.role, project: mine.project || null }; return next() }
     if (sync(req)) { req.bySync = true; return next() }
     if (page(req)) {
       // Followed from another site, where the cookie stays behind: sent on from here, once.

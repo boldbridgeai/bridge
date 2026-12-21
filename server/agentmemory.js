@@ -236,8 +236,18 @@ origin.onSubmit((pane, rec, agent) => {
   begin(pane, rec)
 })
 const pendingStarts = new Map() // a pane started with a line before it was known to be a chief's
+// The playbook as it was just before a line no person sent went in to a Chief of Staff pane (the
+// Chief may change it the moment it reads the line, before that line is seen to have gone in).
+const pre = new Map() // pane -> { text, at }
+origin.onBefore((pane, from, agent) => {
+  if (from === 'person' || !isChief(pane, agent)) return
+  const text = readPb()
+  if (text != null) pre.set(pane, { text, at: Date.now() })
+})
 function begin(pane, rec) {
-  const now = readPb()
+  const p = pre.get(pane)
+  pre.delete(pane)
+  const now = p && Date.now() - p.at < 60_000 ? p.text : readPb()
   if (now == null) return
   if (!watch) watch = { before: now, panes: new Map() }
   watch.panes.set(pane, { at: Date.now(), n: rec.n, seen: false })
