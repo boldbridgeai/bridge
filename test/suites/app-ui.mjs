@@ -766,7 +766,8 @@ try {
   // as it runs low and easy to read; no model's limit, no "Claude", no "New:"; all of it in words on
   // hover and to a screen reader (each limit and when it resets). A model's limit about to run out
   // takes the figure's place, and the menu has every model's limit; Auto, a sign-in that ran out and
-  // plan usage off each say so; one account is the mark and the figure. With the busy day's bar, at
+  // plan usage off each say so (with no account to pick between, nothing in the bar: Status says it
+  // and leads to Turn on); one account is the mark and the figure. With the busy day's bar, at
   // 1440 (a 13-inch laptop) down to 900, light and dark: nothing past its edge, squeezed or on two
   // lines, and the figure there whenever the chip is. Opened from the keyboard, closed with Escape.
   {
@@ -882,8 +883,29 @@ try {
       await ctx.close()
     }
     {
-      const { ctx, chip } = await open(usage({ off: true }))
+      const { ctx, p, chip } = await open(usage({ off: true }))
       ok(chip?.text === 'Personal usage off' && /Plan usage is off/.test(chip.title), 'plan usage off: the chip says so', chip)
+      // With accounts to pick between it stays (it's where new agents' account is picked), and its
+      // menu says what's off, leading to Today › Usage, which says why, with Turn on.
+      await p.locator('.topbar .x-usage .usage-chip').click()
+      const item = p.locator('.acct-pop.top .acct-item.plain', { hasText: 'Plan usage is off' })
+      ok(!!(await until(() => item.isVisible(), 5000)) && (await item.innerText()).trim() === 'Plan usage is off: turn it on…' && !(await p.locator('.acct-pop.top .acct-item.plain', { hasText: 'Usage details' }).count()), "plan usage off, with accounts to pick between: the chip's menu says what's off and how to turn it on", await p.locator('.acct-pop.top').innerText().catch(() => ''))
+      await item.click()
+      ok(!!(await until(async () => /Turn on/.test(await p.locator('.usage-card .usage-off').innerText().catch(() => '')), 10000)), 'and it opens Today › Usage, which says why, with Turn on')
+      await ctx.close()
+    }
+    // A new install: plan usage off, with one login per agent (no account to pick between). Nothing in
+    // the bar about it (3.28.3 showed "usage off" from the first minute, and its menu said nothing
+    // about what's off); Status's Usage row says it's off and opens Today › Usage, with Turn on.
+    {
+      const { ctx, p } = await page(b, kit.url, { width: ROOM, before: withUsage(usage({ off: true, one: true })) })
+      await p.waitForSelector('.topbar .status-btn', { timeout: 15000 })
+      const row = await until(async () => { const r = await statusRow(p); return /usage off/.test(r) && r }, 15000)
+      ok(row === 'Claude usage off', "a new install: Status's Usage row says plan usage is off", row)
+      ok(!(await p.locator('.topbar .x-usage .usage-chip').count()) && !(await pill(p)), 'and nothing about it in the bar', await pill(p))
+      await p.locator('.topbar .status-btn').click()
+      await p.locator('.status-pop .usage-chip').click()
+      ok(!!(await until(async () => /Turn on/.test(await p.locator('.usage-card .usage-off').innerText().catch(() => '')), 10000)) && !(await p.locator('.acct-pop').count()), 'its row opens Today › Usage, which says what\'s off and why, with Turn on (not a menu with nothing about it)')
       await ctx.close()
     }
     {
