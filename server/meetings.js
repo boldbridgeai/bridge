@@ -900,7 +900,7 @@ export async function stop(id, more = null) {
   const next = { ...m, ...more, status: 'transcribing', endedAt: new Date().toISOString(), seconds: Math.round(seconds || 0), ...(m.resumedAt && fs.existsSync(path.join(dirOf(id), 'summary.md')) ? { summaryStale: 'recorded' } : {}) }
   try {
     saveMeta(next)
-  } catch (e) { if (!diskroom.noRoom(e)) throw e; console.log(`"${m.title}" stopped with no room left to say so in meeting.json; its sound is kept.`); keepUnsaved(id, next) }
+  } catch (e) { if (!diskroom.noRoom(e)) throw e; console.log(`Meeting ${id} stopped with no room left to say so in meeting.json; its sound is kept.`); keepUnsaved(id, next) }
   // Usage stats' hours recorded: what this stretch added (one recorded again starts from before).
   counts.amount('time.meetings', Math.max(0, (seconds || 0) - (m.resumedAt ? m.resumedFrom || 0 : 0)) / 60).catch(() => {})
   if (m.partOf) recount(m.partOf)
@@ -1145,9 +1145,9 @@ function carryOnHere(id) {
   cutHere.delete(id)
   const m = meta(id)
   // (The call's sound again only where it was being recorded.)
-  try { reopen(id, { call: m.call === 'on', callApps: m.callApps || [] }) } catch (e) { console.log(`"${m.title}" couldn't carry on by itself: ${e.message}`); return id }
+  try { reopen(id, { call: m.call === 'on', callApps: m.callApps || [] }) } catch (e) { console.log(`Meeting ${id} couldn't carry on by itself (${failures.codesLine(failures.codes(e)) || 'no code'})`); return id }
   patchMeta(id, { carriedOn: { at: iso(), cut: m.interrupted.at } })
-  console.log(`"${m.title}" was cut short when Bridge AI's server stopped; the page recording it carried it on.`)
+  console.log(`Meeting ${id} was cut short when Bridge AI's server stopped; the page recording it carried it on.`)
   return id
 }
 
@@ -1228,7 +1228,7 @@ function asleep(at) {
     if ((m.sleeps || []).some((x) => Date.parse(x.from) <= at + 1000 && Date.parse(x.to) >= at)) continue
     for (const s of Object.values(live.get(m.id)?.sources || {})) s.finder.flush()
     patchMeta(m.id, { status: 'paused', slept: { from: iso(at), to: null, resumed: false, by: 'app' } })
-    console.log(`"${m.title}" paused: the computer is going to sleep.`)
+    console.log(`Meeting ${m.id} paused: the computer is going to sleep.`)
   }
 }
 function awoke(at) {
@@ -1239,7 +1239,7 @@ function awoke(at) {
     const nap = { ...m.slept, to: iso(at), resumed: goOn }
     patchMeta(m.id, { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20), ...(goOn ? { status: 'recording', keptAt: iso(at) } : {}) })
     napLooks.set(m.id, Date.now())
-    console.log(`"${m.title}": the computer woke; ${goOn ? 'recording again' : 'it stays paused, as it slept a long while'}.`)
+    console.log(`Meeting ${m.id}: the computer woke; ${goOn ? 'recording again' : 'it stays paused, as it slept a long while'}.`)
   }
 }
 const napLooks = new Map() // id -> the last look, while it records
@@ -1254,7 +1254,7 @@ function lookForSleep(now = Date.now()) {
     if ((m.sleeps || []).some((x) => Math.min(Date.parse(x.to), now) - Math.max(Date.parse(x.from), was) >= (now - was) / 2)) continue
     const nap = { from: iso(was), to: iso(now), resumed: true, by: 'gap' }
     patchMeta(m.id, { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20) })
-    console.log(`"${m.title}": nothing was heard of this computer from ${nap.from} to ${nap.to} (asleep); it carried on as it woke.`)
+    console.log(`Meeting ${m.id}: nothing was heard of this computer from ${nap.from} to ${nap.to} (asleep); it carried on as it woke.`)
   }
 }
 duringRecording(() => { try { lookForSleep() } catch { /* a meeting gone */ } }, Number(process.env.BRIDGE_SLEEP_CHECK_MS || 5000))
