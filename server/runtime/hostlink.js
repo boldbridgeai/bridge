@@ -274,8 +274,11 @@ function listening(sock) {
 }
 
 // Nothing of yours listens where host.json says, yet its host is still running its agents: a cleaner
-// of temporary files (or someone) took its socket.
-const unreachable = async (info) => !!info && sockFolder(info.sock) && await isHost(info) && !(ours(info) && await listening(info.sock))
+// of temporary files (or someone) took its socket. Never on Windows: a named pipe isn't a file to
+// take, the host can't be asked to listen again (SIGUSR2), and sockFolder's name has a user id
+// Windows doesn't give (process.getuid: from 3.28.2 to 3.28.4 the host couldn't open there when the
+// last one didn't answer).
+const unreachable = async (info) => !IS_WIN && !!info && sockFolder(info.sock) && await isHost(info) && !(ours(info) && await listening(info.sock))
 
 // That host asked to listen there again (SIGUSR2, ptyhost.js keepSocket). One that can't be asked
 // (from before it could) or still doesn't answer is stopped, its terminals with it, so they start
