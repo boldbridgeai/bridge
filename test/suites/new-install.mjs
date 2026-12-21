@@ -18,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn, listening } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn, listening, pastUse } from '../lib/harness.mjs'
 import { signInScreen, firstRun, SIGN_IN_ENDED } from '../../server/firstrun.js'
 
 const { ok, skip, done } = checks('new-install')
@@ -102,8 +102,9 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const LOOKS = [['bridge', { mode: 'light', theme: 'bridge' }], ['sky', { mode: 'light', theme: 'sky' }], ['midnight', { mode: 'dark', theme: 'midnight' }]]
 const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
 const open = async (look, o = {}) => { const x = await page(b, kit.url, { ...look, ...o }); x.p.on('dialog', (d) => d.accept()); return x }
-// Setup's first step: Later (setup-all tries the others).
-const later = async (p) => { await p.waitForSelector('.wiz-levels', { timeout: 15000 }); await p.check('input[name="wiz-level"][value="later"]'); await p.click('.wiz-foot button:has-text("Continue")') }
+// Setup's first steps: what it's for (Agents and meetings, as picked, unless use says), then how
+// much to set up: Later (setup-all tries the others).
+const later = async (p, use = null) => { await pastUse(p, use); await p.waitForSelector('.wiz-levels', { timeout: 15000 }); await p.check('input[name="wiz-level"][value="later"]'); await p.click('.wiz-foot button:has-text("Continue")') }
 const rowsOf = (p) => p.$$eval('.wiz-agents li', (l) => l.map((li) => ({ name: li.querySelector('b')?.innerText, note: li.querySelector('small')?.innerText, btn: li.querySelector('.signin')?.innerText.replace(/\s+/g, ' ').trim() })))
 
 try {
@@ -128,6 +129,15 @@ try {
   for (const phone of [false, true]) for (const [name, look] of LOOKS) {
     const t = `${phone ? 'phone' : 'desktop'} ${name}`
     const { ctx, p, errors } = await open(look, { phone })
+    // What it's for, first: four, Agents and meetings picked; My notes are in Obsidian alongside.
+    await p.waitForSelector('.wiz-uses', { timeout: 15000 })
+    const uses = await p.$$eval('.wiz-uses li', (l) => l.map((li) => `${li.querySelector('input').checked ? '*' : ''}${li.querySelector('b').innerText}`))
+    ok(uses.join('|') === 'Agents|Meetings|*Agents and meetings|Everything' && /What will you use Bridge AI for\?/.test(await p.innerText('.wiz-body h2')), `${t}: setup first asks what Bridge AI is for, Agents and meetings picked`, uses)
+    ok(/Tools, Bots and Scheduled Routines turned on too/.test(await p.innerText('.wiz-uses li:last-child')) && (await p.$$('.wiz-steps li')).length >= 4 && /What for/.test(await p.innerText('.wiz-steps li.now')), `${t}: each says what it turns on, and it's a step of its own`)
+    ok(!!(await p.$('.wiz-notes input[type="checkbox"]')) && !(await p.isChecked('.wiz-notes input[type="checkbox"]')) && /My notes are in Obsidian/.test(await p.innerText('.wiz-notes')), `${t}: My notes are in Obsidian is offered alongside, not ticked`)
+    ok(!(await sideways(p)), `${t}: what it's for: nothing wider than the screen`)
+    await shot(p, `${tag}new-${phone ? 'phone' : 'desktop'}-${name}-0-what-for`)
+    await pastUse(p)
     await p.waitForSelector('.wiz-levels', { timeout: 15000 })
     const levels = await p.$$eval('.wiz-levels li', (l) => l.map((li) => `${li.querySelector('input').checked ? '*' : ''}${li.querySelector('b').innerText}`))
     ok(levels.join('|') === '*Just what agents need (recommended)|Everything|Later', `${t}: setup starts with how much to set up, the one with no password or permissions picked`, levels)
@@ -272,6 +282,7 @@ try {
     const k = await startKit('new-install-basic', { env: ({ bin }) => { if (IS_MAC) devToolsStandIn(bin); return { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } } })
     const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
     try {
+      await pastUse(p)
       await p.waitForSelector('.wiz-levels', { timeout: 15000 })
       ok(await p.isChecked('input[name="wiz-level"][value="basic"]'), 'recommended: Just what agents need is picked')
       await p.click('.wiz-foot button:has-text("Set up Node.js")')
@@ -314,6 +325,7 @@ try {
     const k = await startKit('new-install-node-first', { env: { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } })
     const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
     try {
+      await pastUse(p)
       await p.waitForSelector('.wiz-levels', { timeout: 15000 })
       await p.click('.wiz-foot button:has-text("Set up Node.js")')
       ok(!!(await until(async () => { const s = await k.api('/tools/node'); return s.have && !s.job }, 60000)) && !!(await until(async () => /Ready/.test(await p.locator('.sa-item', { hasText: 'Node.js' }).innerText().catch(() => '')), 10000)), 'Node.js set up on the first step, and said to be ready')
@@ -361,7 +373,17 @@ try {
         await p.waitForTimeout(1500)
         const still = await front(p)
         ok(!!at && still.home && !still.new, 'nothing set up: setup ends on Home, not on New\'s coding prompt', still)
+        // Simple by default: three tiles for Agents and meetings, and no top-bar extras.
+        const ids = await until(async () => { const l = await p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => x.dataset.tile)); return l.length && l }, 15000)
+        ok((ids || []).join() === 'needs,agents,now' && (await k.api('/config')).use === 'both', 'a new install\'s Home: three tiles, Needs You, Agents and Now', ids)
+        ok(!(await p.$('.top-x.x-weather, .top-x.x-clock, .top-x.x-usage')), 'and no weather, clock or usage in the top bar')
         await shot(p, `${tag}new-lands-home`)
+        // And on a phone.
+        const ph = await page(b, k.url, { ...LOOKS[1][1], phone: true })
+        const pids = await until(async () => { const l = await ph.p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => x.dataset.tile)); return l.length && l }, 15000)
+        ok((pids || []).join() === 'needs,agents,now' && !(await sideways(ph.p)), 'a new install\'s Home on a phone: the same three', pids)
+        await shot(ph.p, `${tag}new-lands-home-phone`)
+        await ph.ctx.close()
         ok(errors.length === 0, 'setup ending on Home: no page errors', errors)
       } finally { await ctx.close(); k.stop() }
     }
@@ -385,6 +407,41 @@ try {
         ok(errors.length === 0, 'setup ending on New: no page errors', errors)
       } finally { await ctx.close(); k.stop() }
     }
+    // My notes are in Obsidian, alongside Meetings: the vaults Obsidian knows here offered (from its
+    // own list: nothing in a vault is looked at), the open one first; the one picked kept, and Bridge
+    // AI Sync on, with where to turn on the plugin said. Home for meetings alone.
+    {
+      const k = await startKit('new-install-obsidian', { config: { home: undefined } })
+      const conf = IS_MAC ? path.join(k.home, 'Library', 'Application Support', 'obsidian') : IS_WIN ? path.join(k.home, 'AppData', 'Roaming', 'obsidian') : path.join(k.home, '.config', 'obsidian')
+      const notes = path.join(k.home, 'Notes')
+      const work = path.join(k.home, 'Work vault')
+      fs.mkdirSync(conf, { recursive: true })
+      fs.writeFileSync(path.join(conf, 'obsidian.json'), JSON.stringify({ vaults: { a1: { path: work, ts: 1, open: false }, b2: { path: notes, ts: 2, open: true }, c3: { path: 'not/absolute', ts: 3 } }, frame: 'hidden' }))
+      const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
+      try {
+        await p.waitForSelector('.wiz-uses', { timeout: 15000 })
+        ok(!(await p.$('.wiz-vault')), 'My notes are in Obsidian, not ticked: nothing more asked')
+        await p.click('.wiz-notes label.wiz-awake')
+        const sel = p.locator('.wiz-vault select')
+        await sel.waitFor({ timeout: 10000 })
+        const opts = await sel.locator('option').allInnerTexts()
+        ok(opts.join('|') === 'Notes|Work vault' && await sel.inputValue() === notes, 'ticked: the vaults Obsidian knows here, the open one first and picked (one that isn\'t a folder left out)', opts)
+        await sel.selectOption(work)
+        ok(/Settings › Community plugins, find Bridge AI Sync and turn it on/.test(await p.innerText('.wiz-vault')), 'and where to turn on Bridge AI Sync in Obsidian, said there')
+        ok(!(await sideways(p)), 'nothing wider than the screen')
+        await shot(p, `${tag}new-obsidian`)
+        await pastUse(p, 'meetings')
+        await later(p)
+        await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
+        await toTheEnd(p)
+        ok(!!(await until(async () => (await k.api('/config')).setupDone, 15000)), 'setup done')
+        const sync = (await k.api('/settings')).effective?.obsidianSync || {}
+        const view = await k.api('/sync')
+        ok(sync.on === true && sync.vault === work && view.on && view.vault === work && view.ready, 'Bridge AI Sync on, with the vault picked, and its key ready for the plugin', { sync, view: { on: view.on, vault: view.vault, ready: view.ready } })
+        ok((await k.api('/config')).use === 'meetings' && (await k.api('/home')).layouts.computer.tiles.join() === 'needs,now,meetings', 'Meetings alone: Home is Needs You, Now and Meetings', (await k.api('/home')).layouts.computer)
+        ok(errors.length === 0, 'Obsidian in setup: no page errors', errors)
+      } finally { await ctx.close(); k.stop() }
+    }
     // Claude Code already here, signed out, and not signed in during setup: Home, as nothing was set
     // up there. Then New, picking it: sign in first, with Sign in, and once signed in that goes.
     {
@@ -394,7 +451,8 @@ try {
       await k.api('/agents/catalog')
       const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], before: noSignInPages })
       try {
-        await later(p)
+        // (For agents alone: its Home has Start an Agent.)
+        await later(p, 'agents')
         const card = p.locator('.wiz-agents li', { hasText: 'Claude Code' })
         ok(!!(await until(async () => /Installed\. Sign in once/.test(await card.innerText().catch(() => '')), 15000)), 'Claude Code here, signed out: setup says to sign in once', await card.innerText().catch(() => ''))
         await toTheEnd(p)
@@ -717,7 +775,7 @@ try {
         const there = await toPerms(x.p)
         // (Its rows once the list and the app have both said what applies here.)
         const panes = await until(async () => { const l = await x.p.locator('.wiz-perms .perm-row').evaluateAll((r) => r.map((e) => e.dataset.pane)); return l.length === 3 && l }, 15000, 150) || []
-        ok(there && (await stepNames(x.p)).join() === 'Set up,Your AI,Permissions,Your projects', `${mode}: a Mac's desktop app: Permissions is a step of its own, before the projects`, await stepNames(x.p))
+        ok(there && (await stepNames(x.p)).join() === 'What for,Set up,Your AI,Permissions,Your projects', `${mode}: a Mac's desktop app: Permissions is a step of its own, before the projects`, await stepNames(x.p))
         ok(panes.join() === 'microphone,screen,calendars' && /Optional/.test(await x.p.innerText('.wiz-perms')) && !!(await until(() => x.p.evaluate(() => { const row = document.querySelector('.wiz-perms .perm-row[data-pane="screen"]'); return !document.querySelector('.wiz-perms .perm-screen-note') && !/Bridge AI Screen/.test(document.querySelector('.wiz-perms').innerText) && /^Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\.$/.test(row?.querySelector('.perm-shared')?.innerText.trim() || '') && !document.querySelector('.wiz-perms .perm-row[data-pane="microphone"] .perm-shared') && !document.querySelector('.wiz-perms .perm-shared-i') }), 5000, 100)), `${mode}: every one Bridge AI can use here, said to be optional; Screen Recording is Bridge AI's, its row saying in one calm line that agents can use it too (never the mic's), and no helper named`, panes)
         ok((await calls(x.p)).length === 0, `${mode}: nothing asked by showing it`, await calls(x.p))
         await shot(x.p, `${tag}new-onboarding-permissions-${mode}`)
@@ -739,7 +797,7 @@ try {
       // Without the desktop app: three steps, no Permissions.
       const y = await page(b, k.url, {})
       await y.p.waitForSelector('.wiz-steps li', { timeout: 15000 })
-      ok((await stepNames(y.p)).join() === 'Set up,Your AI,Your projects', 'in a browser: no Permissions step (nothing of macOS\'s to allow from there)', await stepNames(y.p))
+      ok((await stepNames(y.p)).join() === 'What for,Set up,Your AI,Your projects', 'in a browser: no Permissions step (nothing of macOS\'s to allow from there)', await stepNames(y.p))
       await y.ctx.close()
     } finally { k.stop() }
   }

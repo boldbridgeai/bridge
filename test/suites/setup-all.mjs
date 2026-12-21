@@ -23,7 +23,7 @@
 // carries on. Last, a Mac that has the developer tools: they aren't offered.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSpeechModels, checks, until, browser, page, shot, IS_MAC, devToolsStandIn, installDevTools } from '../lib/harness.mjs'
+import { startKit, startSpeechModels, checks, until, browser, page, shot, IS_MAC, devToolsStandIn, installDevTools, pastUse } from '../lib/harness.mjs'
 
 const { ok, done } = checks('setup-all')
 const kit = await startKit('setup-all', { env: ({ bin }) => { if (IS_MAC) devToolsStandIn(bin); return {} } })
@@ -45,6 +45,7 @@ try {
   ok(!before.run && !before.needsYou, 'nothing going, nothing waiting for you yet', before)
 
   const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+  await pastUse(p)
   await p.waitForSelector('.wiz-levels', { timeout: 15000 })
   if (IS_MAC) {
     const full = await until(async () => { const x = await p.locator('.wiz-levels li', { hasText: 'Everything' }).innerText(); return /developer tools/.test(x) && x }, 10000)
@@ -191,6 +192,7 @@ try {
     for (const [n, body] of Object.entries(models.files)) fs.writeFileSync(path.join(had.data, 'models', 'parakeet-v3', n), body)
     const hadInstalls = () => logOf(had, 'installs.log')
     const h = await page(b, had.url, { mode: 'light', theme: 'sky' })
+    await pastUse(h.p)
     // Once the plan is in: before it, setup shows its levels, then puts what's here in their place.
     ok(!!(await until(async () => (await h.p.locator('.wiz-body .sa-kept, .wiz-body .sa-all').count()) > 0, 15000)), 'setup looks at what\'s here first')
     if (IS_MAC) {

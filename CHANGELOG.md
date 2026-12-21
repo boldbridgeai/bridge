@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.0 (unreleased)
+
+### Changes
+
+- **Simple by default**: setup first asks what you'll use Bridge AI for (agents, meetings, both, or everything) and turns on only that, with **My notes are in Obsidian** alongside, which turns on Bridge AI Sync with your vault. A new install's Home is three tiles (Needs You, Agents and Now, your next meeting), nothing adds itself, and the top bar starts without the weather, clock and usage; everything else is in Add. A Home from before 3.29 is offered **Make Home simpler** once, which Undo puts back.
+
 ## 3.28.3
 
 Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.

@@ -11,6 +11,8 @@ import { t, locale } from '../../i18n/index.js'
 // into which vault, and why it didn't, said in place. Nothing goes back: what you change in Obsidian
 // stays there.
 const when = (iso) => (iso ? new Date(iso).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+// The same folder, written either way (a slash at its end, or another case on a Mac or Windows).
+const same = (a, b) => String(a).replace(/[\\/]+$/, '').toLowerCase() === String(b).replace(/[\\/]+$/, '').toLowerCase()
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+|^\/home\/[^/]+|^[A-Z]:\\Users\\[^\\]+/, '~')
 
 // The last meeting saved, the ones that couldn't be and why, the notes left as you changed them.
@@ -52,7 +54,8 @@ export default function ObsidianSync({ s, save, saving }) {
             <span><b>{t('Your dictations too')}</b> <span className="muted small">{t('A note a day, beside your meetings.')}</span></span>
           </label>
           {sync && !sync.ready && <p className="st-note warn"><Icon name="alert" size={13} /> {t("Bridge AI couldn't write the plugin's key to its data folder, so the plugin can't reach it. Turn this off and on again.")}</p>}
-          {sync?.ready && !last && <p className="muted small" data-sync-none>{t("Not synced yet. In Obsidian, turn on Bridge AI Sync in Settings › Community plugins, and it syncs by itself.")}</p>}
+          {sync?.ready && !last && <p className="muted small" data-sync-none>{sync.vault ? t('Not synced yet. In Obsidian, open {vault}, turn on Bridge AI Sync in Settings › Community plugins, and it syncs by itself.', { vault: tilde(sync.vault) }) : t("Not synced yet. In Obsidian, turn on Bridge AI Sync in Settings › Community plugins, and it syncs by itself.")}</p>}
+          {sync?.vault && last?.vault && !same(last.vault, sync.vault) && <p className="st-note" data-sync-elsewhere><Icon name="info" size={13} /> {t('Setup was pointed at {vault}, but Bridge AI Sync is in {other}, so your notes go there. To use {vault}, turn on Bridge AI Sync in that vault instead.', { vault: tilde(sync.vault), other: tilde(last.vault) })}</p>}
           {last?.ok && <p className="muted small" data-sync-last>{t('Last synced {when} into {vault}.', { when: when(last.at), vault: tilde(last.vault) || t('your vault') })}{last.wrote + last.updated > 0 ? ` ${t('{n} notes written or updated.', { n: last.wrote + last.updated })}` : ''}{last.held > 0 ? ` ${t("{n} left as you changed them.", { n: last.held })}` : ''}</p>}
           {last && !last.ok && <p className="st-note warn" data-sync-failed><Icon name="alert" size={13} /> {t("Its last sync, {when}, didn't work: {error}", { when: when(last.at), error: last.error })}</p>}
           {sync?.sameVault && saving?.auto && <p className="st-note" data-sync-same><Icon name="info" size={13} /> {t('Bridge AI Sync keeps your meetings in {vault}, where Save every meeting as Markdown saves them too, so Bridge AI leaves saving them there to the plugin.', { vault: tilde(sync.sameVault) })}</p>}

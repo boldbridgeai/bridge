@@ -29,7 +29,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening } from '../lib/harness.mjs'
+import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening, pastUse } from '../lib/harness.mjs'
 
 const { ok, done } = checks('relay-hosted-ui')
 const kits = []
@@ -327,7 +327,7 @@ try {
   const n = await fresh('new', { relay: { hostedUrl: hr.url }, account: acc.accountConfig })
   const f = await page(b, n.url, { mode: 'dark', theme: 'midnight' })
   pages.push(f)
-  await f.p.waitForSelector('.wiz-levels, .sa-all', { timeout: 20000 })
+  await pastUse(f.p)
   const note = f.p.locator('.wiz-phone')
   await note.waitFor({ timeout: 10000 })
   ok(/Use Bridge AI on your phone/.test(await note.innerText()) && /Settings › Devices & Access › Phone/.test(await note.innerText()) && !(await note.locator('input').count()), 'first-run setup says where to set up the phone (Settings › Devices & Access › Phone), with nothing to tick', await note.innerText())
@@ -343,7 +343,7 @@ try {
   const none = await fresh('none', {})
   const h = await page(b, none.url, { mode: 'light', theme: 'sky' })
   pages.push(h)
-  await h.p.waitForSelector('.wiz-levels, .sa-all', { timeout: 20000 })
+  await pastUse(h.p)
   await h.p.waitForTimeout(1500)
   ok(!(await h.p.locator('.wiz-phone').count()) && !(await none.api('/relay')).hostedAvailable && !(await none.api('/account')).available, 'with no hosted relay and no accounts, first-run setup says nothing about it', null)
   // Nor do Settings › Devices & Access, all of it, Link a device included, and Notifications, once set up.

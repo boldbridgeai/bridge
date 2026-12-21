@@ -10,7 +10,8 @@ import { api, hostApi, machineId, usePoll, cloudOnly, settingsChanged } from '..
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
-import { ORDER, PINNABLE, TILE, isWidget, limitsOf, clampSize, reorder, whole as arrangement } from '../../shared/homelayout.js'
+import { ORDER, PINNABLE, TILE, isWidget, limitsOf, clampSize, reorder, simpleOf, whole as arrangement } from '../../shared/homelayout.js'
+import { simplerTop, undoSimplerTop } from '../pins.js'
 import { useAppearance } from '../appearance.js'
 import { openSettings } from './SignIn.jsx'
 import Grid from './tiles/Grid.jsx'
@@ -20,7 +21,7 @@ import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, Ag
 import { useTools, useOffered, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
-import { NextStep } from './layout.jsx'
+import { NextStep, store } from './layout.jsx'
 import './needshome.css'
 import './tiles/home.css'
 
@@ -247,7 +248,25 @@ function useLayout(data, refresh, setNote, phone) {
     known: !!saved,
     set: (patch) => { const next = { ...now, ...patch }; put(next, { tiles: next.tiles, size: next.size, hidden: next.hidden, sidebar: next.sidebar }) },
     reset: () => put(null, { reset: true }),
+    // Its one offer to be made simpler answered: make, undo, no or ok (server/home.js).
+    answer: (answer) => { setMine(null); return (queue.current = queue.current.then(() => hostApi('/home-layout', { method: 'POST', body: { for: which, simpler: answer } }))).then(() => refresh()) },
   }
+}
+
+// Make Home simpler on a computer takes the top bar's extras off too (src/pins.js) and puts Today
+// behind its button (the simple layout, Settings › You › Layout); what was there is kept in this
+// browser to put back with Undo.
+const SIMPLER_BEFORE = 'cc-simpler-before'
+async function simplerWindow(conf) {
+  simplerTop()
+  store.set(SIMPLER_BEFORE, { simple: !!conf?.simple })
+  if (conf && !conf.simple) { await api('/settings', { method: 'PATCH', body: { simple: true } }); settingsChanged() }
+}
+async function undoSimplerWindow() {
+  undoSimplerTop()
+  const b = store.get(SIMPLER_BEFORE, null)
+  store.set(SIMPLER_BEFORE, null)
+  if (b && b.simple === false) { await api('/settings', { method: 'PATCH', body: { simple: false } }); settingsChanged() }
 }
 
 // ⌘K's Edit Home: Home opens in it, or is already open and goes into it.
@@ -772,6 +791,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const [quietOpen, setQuietOpen] = useState(false) // what has gone quiet, unfolded
   const [read, markRead] = useRead()
   const [adding, setAdding] = useState(null) // Add to Home: {} or { edit: a widget }
+  const [simplerBusy, setSimplerBusy] = useState(false) // Make Home simpler (or Undo) going
   const [cat, setCat] = useState('all') // Top category bar: all, agents, meetings, studio, tools, devices
   // On a phone each category has a third of the bar. Where a name doesn't fit beside its icon in this
   // language (Spanish's Herramientas, Japanese's エージェント at 320 px), the bar goes without its
@@ -1301,6 +1321,24 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     away: counts.away > 0 && (counts.away === 1 ? t('Your Other Computers is off Home: 1 needs you there.') : t('Your Other Computers is off Home: {n} need you there.', { n: counts.away })),
   }
   const hiddenNotes = ['needs', 'away'].filter((id) => !lay.tiles.includes(id) && hiddenSaid[id])
+  // Its one offer to be made simpler (a Home from before 3.29 with more than three tiles), and once
+  // made simpler, Undo until it's put back or said OK to (server/home.js).
+  const simplerNow = !cloudOnly && lay.known ? lay.simpler || null : null
+  const answerSimpler = async (answer) => {
+    setSimplerBusy(true)
+    try {
+      if (answer === 'make' && !phone) await simplerWindow(conf)
+      if (answer === 'undo' && !phone) await undoSimplerWindow()
+      await lay.answer(answer)
+      if (answer === 'make') setNote({ text: t('Home is simpler. The rest is in Add.') })
+      if (answer === 'undo') setNote({ text: t('Home is back as it was.') })
+    } catch (e) { setNote({ text: t("Couldn't change Home: {why}", { why: e.message }) }) } finally { setSimplerBusy(false) }
+  }
+  const simpleNames = simpleOf(conf?.use).map((id) => t(NAMES[id]))
+  const simplerSaid = simplerNow === 'offer'
+    ? (phone ? t('Make Home simpler? {a}, {b} and {c}, with the rest in Add. You can undo it.', { a: simpleNames[0], b: simpleNames[1], c: simpleNames[2] })
+      : t('Make Home simpler? {a}, {b} and {c}, with the rest in Add, and the top bar without the weather, clock and usage. You can undo it.', { a: simpleNames[0], b: simpleNames[1], c: simpleNames[2] }))
+    : simplerNow === 'made' ? t('Home is simpler. Everything else is in Add.') : null
   const glass = look.homeTiles === 'glass' && look.wallpaper && look.wallpaper !== 'none'
   const endTile = !arranging && (
     <button type="button" className="ht-make" onClick={() => setAdding({})} aria-label={makeOn ? t('Make a Widget') : t('Add to Home')}>
@@ -1387,8 +1425,24 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             )}
           </div>
         )}
-        {(error || (cat === 'all' && (partial.length > 0 || hiddenNotes.length > 0))) && (
+        {(error || (cat === 'all' && !arranging && (partial.length > 0 || hiddenNotes.length > 0 || simplerSaid))) && (
           <div className="hm-notices">
+            {cat === 'all' && !arranging && simplerSaid && (
+              <Notice icon={simplerNow === 'made' ? 'check' : 'sparkle'} className="hm-simpler">
+                <span data-simpler={simplerNow}>{simplerSaid}</span>
+                {simplerNow === 'offer' ? (
+                  <>
+                    <button type="button" className="btn small" disabled={simplerBusy} onClick={() => answerSimpler('make')}>{t('Make Home Simpler')}</button>
+                    <button type="button" className="link-btn" disabled={simplerBusy} onClick={() => answerSimpler('no')}>{t('No Thanks')}</button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="btn small" disabled={simplerBusy} onClick={() => answerSimpler('undo')}><Icon name="undo" size={12} /> {t('Undo')}</button>
+                    <button type="button" className="link-btn" disabled={simplerBusy} onClick={() => answerSimpler('ok')}>{t('OK')}</button>
+                  </>
+                )}
+              </Notice>
+            )}
             {error && (
               <Notice tone="error" icon="alert" role="alert" className="hm-err">
                 {data ? t("Home couldn't update: {why}. This is what it had last.", { why: error }) : t("Home couldn't load: {why}", { why: error })}

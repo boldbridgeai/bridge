@@ -4,7 +4,7 @@ import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
 import Icon, { StatusDot, Gi, areaColor } from './components/Icon.jsx'
 import { useAppearance, fillFor } from './appearance.js'
-import { usePins } from './pins.js'
+import { usePins, simpleTop } from './pins.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
 import { CrashNotice } from './components/CrashReport.jsx'
 import StatsNotice from './components/StatsNotice.jsx'
@@ -455,6 +455,8 @@ function App() {
   useEffect(() => { preloadViews() }, [])
   const liveView = !!conf?.runtime?.liveView
   const simple = !!conf?.simple // the simple layout, which new installs start on
+  // Set up since setup asked what it's for (3.29): the top bar starts without its extras (src/pins.js).
+  useEffect(() => { if (conf) simpleTop(!!conf.use) }, [conf])
   const view = liveView ? savedView : 'command'
   const [look, saveLook] = useAppearance()
   const theme = look.mode

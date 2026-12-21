@@ -62,6 +62,10 @@
 .hm-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hm-notice-text .ny-device { display: inline-flex; vertical-align: 1px; max-width: 100%; margin-right: 6px; font-size: 11.5px; }
 .hm-notice-text .link-btn { margin-left: 8px; }
+/* Make Home simpler: what it does, then its two answers on the line, or under it where there's no room. */
+.hm-simpler .hm-notice-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.hm-simpler .hm-notice-text > span { flex: 1 1 280px; }
+.hm-simpler .hm-notice-text .link-btn { margin-left: 0; }
 
 /* While it loads: the shape of what's coming, not a blank. */
 .hm-loading { display: grid; gap: 12px; }

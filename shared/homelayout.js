@@ -45,6 +45,16 @@ export const ORDER = TILES.map((x) => x.id)
 // at the end, and isn't one of these.
 export const USED = ['now', 'needs', 'ready', 'chief', 'todos', 'issues', 'usage', 'agents', 'meetings', 'tools', 'studio', 'dictation']
 export const FRESH = ['now', 'needs', 'start', 'tools', 'studio', 'meetings']
+// Simple by default (3.29): a new install's Home is three tiles, by what setup was told you'd use
+// Bridge AI for (use, cfg.use): Needs You, your agents and your next meeting (Now), or for agents
+// alone Start an Agent in place of the meeting, and for meetings alone Meetings in place of the
+// agents. Each at its own size: Needs You and Now two cells by two, Agents and Meetings one, so with
+// Add they fill two rows of a computer's grid. Nothing adds itself to a simple Home (ADDS): the rest
+// is in Add, one tap away. A Home made simpler from its
+// offer (Make Home simpler, server/home.js) is the same three, and keeps what it had to put back.
+export const USES = ['agents', 'meetings', 'both', 'everything']
+export const SIMPLE = { agents: ['needs', 'agents', 'start'], meetings: ['needs', 'now', 'meetings'], both: ['needs', 'agents', 'now'], everything: ['needs', 'agents', 'now'] }
+export const simpleOf = (use) => SIMPLE[USES.includes(use) ? use : 'both']
 // The tiles that add themselves once, the first time they have something (the first meeting, an
 // issue assigned to you, a to-do): server/home.js says which have something.
 export const ADDS = ['ready', 'coming', 'chief', 'todos', 'issues', 'agents', 'away', 'meetings', 'usage']
@@ -106,10 +116,11 @@ export function placed(tiles, id) {
 }
 
 // A kept arrangement made whole: { tiles, size, hidden, sidebar, added }. fresh: a new install's Home
-// when nothing's kept; has: the tiles that have something now (each adds itself once: added says
-// which did, for the computer to keep); widgets: the ones you made, by their Home id ({ view, size }),
-// so one deleted since is left out.
-export function whole(kept, { fresh = false, has = [], widgets = {} } = {}) {
+// when nothing's kept; simple: what a new install from 3.29 said it's for (USES), its Home three tiles
+// that never add more by themselves (nor does one kept still: made simpler from its offer); has: the
+// tiles that have something now (each adds itself once: added says which did, for the computer to
+// keep); widgets: the ones you made, by their Home id ({ view, size }), so one deleted since is left out.
+export function whole(kept, { fresh = false, simple = null, has = [], widgets = {} } = {}) {
   const known = (id) => isTile(id) || (isWidget(id) && Object.hasOwn(widgets, id))
   let tiles
   let hidden
@@ -122,11 +133,12 @@ export function whole(kept, { fresh = false, has = [], widgets = {} } = {}) {
     tiles = uniq(['now', ...five, ...USED.filter((id) => id !== 'now' && !Object.values(FROM_SECTION).includes(id))])
     hidden = a.hidden.map((s) => FROM_SECTION[s])
   } else {
-    tiles = [...(fresh ? FRESH : USED)]
+    tiles = simple ? [...simpleOf(simple)] : [...(fresh ? FRESH : USED)]
     hidden = []
   }
   const added = []
-  for (const id of ADDS) {
+  const still = !!simple || kept?.still === true
+  for (const id of still ? [] : ADDS) {
     if (!has.includes(id) || tiles.includes(id) || hidden.includes(id)) continue
     tiles = placed(tiles, id)
     added.push(id)
@@ -138,10 +150,19 @@ export function whole(kept, { fresh = false, has = [], widgets = {} } = {}) {
   const sidebar = Array.isArray(kept?.sidebar) && (kept.sidebar.length > 0 || kept.sidebarChosen === true)
     ? uniq(kept.sidebar.filter((id) => PINNABLE.includes(id)))
     : [...DEFAULT_SIDEBAR]
-  return { tiles, size, hidden, sidebar, added }
+  return { tiles, size, hidden, sidebar, added, ...(still ? { still: true } : {}) }
 }
 // Whether an arrangement is the default one (Reset has nothing to do).
-export const isDefault = (a, fresh = false) => a.tiles.join() === (fresh ? FRESH : USED).join() && !Object.keys(a.size || {}).length && !a.hidden.length
+export const isDefault = (a, fresh = false, simple = null) => a.tiles.join() === (simple ? simpleOf(simple) : fresh ? FRESH : USED).join() && !Object.keys(a.size || {}).length && !a.hidden.length
+
+// Make Home simpler (its one offer, to a Home from before 3.29): the simple Home's three tiles at
+// their own sizes, every other tile it had taken off (hidden), so none comes back by itself, and
+// kept still, so nothing adds itself either; the sidebar as it was. What it had (was) is kept beside
+// it by the computer, to put back (Undo).
+export function simpler(was, use = 'both') {
+  const tiles = simpleOf(use)
+  return { tiles: [...tiles], size: {}, hidden: uniq([...(was?.tiles || []), ...(was?.hidden || [])].filter((id) => !tiles.includes(id))), sidebar: was?.sidebar || [...DEFAULT_SIDEBAR], still: true }
+}
 
 // A tile moved to place `to` (0 first) in the order shown (ids), the ones not shown (not offered
 // here) staying after the one they followed.
