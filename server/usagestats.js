@@ -14,16 +14,42 @@ import { localBin, IS_WIN } from './paths.js'
 import * as insights from './insights.js'
 import * as accounts from './accounts.js'
 import { usage } from './usage.js'
+import * as failures from './failures.js'
 
 const BIN = localBin('ccusage')
 const HOME = os.homedir()
 const ymd = (d) => d.toLocaleDateString('en-CA')
 
+// ccusage didn't give its answer: it couldn't start (no Node.js where it looked, as on a PATH
+// without one), it took too long or stopped, or what it wrote isn't its JSON. Said in words, never
+// the command it ran or what it wrote (they name your folders): the page says it couldn't read the
+// usage just now, with Try again, and which of these it was behind Details (code); Usage Across
+// Every Provider says it on the agent's line (said). Its codes go in the log, once a while.
+const UNREAD = {
+  usageNoStart: "the program that reads its logs couldn't start on this computer",
+  usageSlow: 'reading its logs took too long, so it was stopped',
+  usageStopped: 'the program that reads its logs stopped before it finished',
+  usageUnreadable: "what was read from its logs couldn't be understood",
+}
+function unread(err) {
+  const code = err instanceof SyntaxError ? 'usageUnreadable'
+    : err?.killed && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'usageSlow'
+      : err?.code === 'ENOENT' || err?.code === 126 || err?.code === 127 ? 'usageNoStart' : 'usageStopped'
+  return Object.assign(new Error("Couldn't read your agents' usage just now."), { code, said: UNREAD[code], codes: failures.codesLine(failures.codes(err)) })
+}
+const told = new Map()
+function tell(e) {
+  const line = `${e.code}${e.codes ? `: ${e.codes}` : ''}`
+  if (Date.now() - (told.get(line) || 0) < 10 * 60e3) return
+  told.set(line, Date.now())
+  console.log(`Usage couldn't be read (${line})`)
+}
+
 function ccusage(args) {
   return new Promise((resolve, reject) => {
     execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
-      if (err && !stdout) return reject(err)
-      try { resolve(JSON.parse(stdout)) } catch (e) { reject(e) }
+      if (err && !stdout) return reject(unread(err))
+      try { resolve(JSON.parse(stdout)) } catch (e) { reject(unread(e)) }
     })
   })
 }
@@ -160,7 +186,7 @@ async function one(provider, force) {
   let raw = await ccusage([provider, 'daily', '--since', since, '--instances', '--breakdown']).catch(() => null)
   let projectsRaw = raw?.projects
   if (!projectsRaw) {
-    raw = await ccusage([provider, 'daily', '--since', since, '--breakdown'])
+    raw = await ccusage([provider, 'daily', '--since', since, '--breakdown']).catch((e) => { tell(e); throw e })
     projectsRaw = { all: raw.daily || [] }
   }
 

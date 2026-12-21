@@ -33,8 +33,33 @@ const METRICS = {
 }
 
 function useStats(provider) {
-  const { data, error, refresh } = usePoll(`/usage/${provider}/stats`, 10 * 60 * 1000)
-  return { data: data?.provider === provider ? data : null, error, refresh }
+  const { data, error, errorCode, refresh } = usePoll(`/usage/${provider}/stats`, 10 * 60 * 1000)
+  return { data: data?.provider === provider ? data : null, error, errorCode, refresh }
+}
+
+// The agents' logs couldn't be read just now (server/usagestats.js): said plainly, with Try again,
+// and what happened behind Details, by its code. Never the command it ran or what it wrote.
+const UNREAD = {
+  usageNoStart: tx("ccusage, the program Bridge AI reads your agents' logs with, couldn't start on this computer."),
+  usageSlow: tx("Reading your agents' logs took more than 2 minutes, so ccusage was stopped."),
+  usageStopped: tx("ccusage, the program Bridge AI reads your agents' logs with, stopped before it finished."),
+  usageUnreadable: tx("What ccusage read from your agents' logs couldn't be understood."),
+}
+function Unread({ error, code, onRetry }) {
+  const [more, setMore] = useState(false)
+  const [trying, setTrying] = useState(false)
+  const why = UNREAD[code]
+  const retry = () => { setTrying(true); Promise.resolve(onRetry()).finally(() => setTrying(false)) }
+  return (
+    <div className="us-unread">
+      <p className="error-text" role="alert">
+        {why ? t("Couldn't read your agents' usage just now.") : error}
+        {why && <> <button type="button" className="link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{t('Details')}</button></>}
+      </p>
+      {more && why && <p className="muted small">{t(why)}</p>}
+      <button type="button" className="ghost-btn small" disabled={trying} onClick={retry}><Icon name="refresh" size={12} /> {trying ? t('Trying again…') : t('Try again')}</button>
+    </div>
+  )
 }
 
 // Per-day totals for the current model/project filter, from the [date, project, model, tokens, cost] cells.
@@ -244,7 +269,7 @@ export default function UsageStats({ phone = false }) {
   const [trendMetric, setTrendMetric] = usePersisted('cc-stats-trend', 'tokens')
   const [model, setModel] = useState('all')
   const [project, setProject] = useState('all')
-  const { data, error, refresh } = useStats(provider)
+  const { data, error, errorCode, refresh } = useStats(provider)
   const everywhere = useFeature('usage-everywhere') // Usage Across Every Provider, on unless turned off
   // Messages and sessions come from Claude Code's own counts, so they show on Claude only.
   const counts = provider === 'claude'
@@ -319,7 +344,7 @@ export default function UsageStats({ phone = false }) {
         <span className="us-bar-end"><Updated data={data} onRefresh={() => refresh('?refresh=1')} /></span>
       </div>
 
-      {error && <p className="error-text">{error}</p>}
+      {error && <Unread error={error} code={errorCode} onRetry={() => refresh('?refresh=1')} />}
       {!view && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
       {view && (
         <>
