@@ -111,3 +111,52 @@ export function makeMemory(dir) {
   const ofPerson = (personId, { kept = true } = {}) => load().items.filter((x) => x.kind === 'person' && x.of === String(personId) && (!kept || x.state === 'kept'))
   return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
 }
+
+// ---------- In To Keep (3.30.0, BR-300) ----------
+// A bot's proposed items listed in Memory's To Keep beside project and role memory (projmemory.js
+// addReviewSource('bot', …)), each in its bot's scope (b.<bot id>). Keep, Edit and Drop there are
+// that bot's own keep, edit and remove (frontdesk.js memory: the same record, the same Slack card
+// settled), so keeping in To Keep is keeping in Settings › Bots › Memory. A private place's item
+// keeps its rules: kept, it's still used only there, and letting it be used everywhere (widen) stays
+// in Settings › Bots › Memory. Bots neither read nor propose to project or role memory in 3.30.0.
+// bots(): the live bots ({ id, name }); memory: frontdesk.js's memory ({ list, keep, edit, remove });
+// on(): Bots is on; you(): your name, said as who kept it.
+export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the owner' }) {
+  const idOf = (scope) => { const m = /^b\.([\w-]{1,80})$/.exec(String(scope || '')); return m ? m[1] : null }
+  const botOf = (scope) => { const id = idOf(scope); const b = id && bots().find((x) => x.id === id); if (!b) throw Object.assign(new Error('No such bot'), { status: 404 }); return b }
+  const placeOf = (x) => (x.private ? `Used only in ${x.place?.kind === 'dm' ? 'a direct message' : `#${x.place?.name || x.ofName || 'a channel'}`}` : x.kind === 'person' ? `About ${x.ofName || 'someone'}` : x.kind === 'channel' ? `For #${x.ofName || x.of}` : null)
+  const viaOf = (from) => (from === 'phone' ? 'phone' : 'app')
+  const clip = (s, n) => { const a = Array.from(String(s || '')); return a.length > n ? `${a.slice(0, n - 1).join('').trimEnd()}…` : a.join('') }
+  const item = (b, x) => ({
+    scope: `b.${b.id}`, id: x.id, state: 'proposed', type: 'fact', title: clip(x.text, 100), body: x.text, by: 'bot', by_name: b.name,
+    created: x.at, source: `bot:${b.id}:${x.from?.conv || 'memory'}`.slice(0, 200), flags: [], private: !!x.private, where: placeOf(x),
+    why: x.source === 'edit' ? 'from your edit to its draft' : x.source === 'asked' ? 'someone asked it to remember' : x.source === 'remember' ? 'it noted it from an answer' : null,
+    scopeName: b.name, sourceLabel: 'Bot memory', group: 'bot',
+  })
+  return {
+    list() {
+      if (!on()) return []
+      return bots().flatMap((b) => { try { return (memory.list(b.id) || []).filter((x) => x.state === 'proposed').map((x) => item(b, x)) } catch { return [] } })
+    },
+    // Kept (with your edit first, when there is one), as Settings › Bots › Memory keeps it.
+    keep(scope, id, { edits = null, from } = {}) {
+      const b = botOf(scope)
+      const text = edits && typeof edits.body === 'string' ? edits.body : edits && typeof edits.title === 'string' ? edits.title : null
+      if (text != null) memory.edit(b.id, id, text, { by: you(), via: viaOf(from) })
+      const kept = memory.keep(b.id, id, { by: you(), via: viaOf(from) })
+      return { note: { ...item(b, kept), state: 'kept' } }
+    },
+    edit(scope, id, fields = {}, { from } = {}) {
+      const b = botOf(scope)
+      const text = typeof fields.body === 'string' ? fields.body : typeof fields.title === 'string' ? fields.title : null
+      if (text == null) throw new Error('Say what it should remember')
+      const x = memory.edit(b.id, id, text, { by: you(), via: viaOf(from) })
+      return { note: { ...item(b, x), state: x.state } }
+    },
+    drop(scope, id, { from } = {}) {
+      const b = botOf(scope)
+      memory.remove(b.id, id, { by: you(), via: viaOf(from) })
+      return { dropped: true }
+    },
+  }
+}

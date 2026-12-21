@@ -6,9 +6,13 @@
 //     bin/bridge, `bridge-ai mcp`, the desktop app's main process, and the relay, which runs a
 //     paired phone's or another of your computers' requests here (relay.js, inbox.js) once that
 //     device has shown its own key: pairing and linking are as they were;
-//   - the agents' key, made from the key (apitoken.js agentKeyOf), for three routes only: an agent
-//     you start adding a pointer to what you meant, finding pointers and searching Bridge AI's manual
-//     (agentcli.mjs);
+//   - the agents' key, made from the key (apitoken.js agentKeyOf), for five routes only: an agent
+//     you start adding a pointer to what you meant, finding pointers, searching Bridge AI's manual,
+//     proposing a note to its folder's project memory and finding that project's kept notes
+//     (agentcli.mjs; projmemory.js and agentmemory.js hold it to that folder's project);
+//   - a helper's own key (apitoken.js helperKeyOf, in BRIDGE_MEMORY_KEY), for the two memory routes
+//     only, and only while that helper is at work: the request marked as that helper's
+//     (req.byHelper: { id, role, project }), which bounds it to its role's and its project's memory;
 //   - an agent's screen tools' key, for that agent's pane alone (screentools.js keyLevel: its live
 //     grant's own random key, or with no grant one made from the key that only gets the reason it
 //     has no screen), for one route only, the one that does what those tools ask (POST
@@ -76,12 +80,13 @@ export function builtFile(ui, p) {
 // syncKey(key): whether it's Bridge AI Sync's (obsidian.js keyOk).
 // pageDevice(req): a paired phone's own session, as the relay runs it here with its proof
 // (relayproof.js), for req.viaPage.
+// helperKey(key): the live helper that key is (delegate.js byKey): { id, role, project } or null.
 //
 // req.viaPage: the request comes from Bridge AI's own page, as only a person uses it: a window or a
 // browser tab let in (its cookie, with no key beside it) or a paired phone (pageDevice). Never a
 // program with a key: the Chief of Staff's bin/bridge, the agents' key, a helper's, Bridge AI Sync's,
 // MCP, the CLI. What only you may do (keeping, editing or dropping memory: projmemory.js) asks for it.
-export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false }) {
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false, helperKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const bearer = (req) => { const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')); return m ? m[1] : null }
@@ -94,10 +99,14 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
   }
   const keyed = (req) => same(bearer(req), token()) || same(cookieOf(req), cookieValue(token()))
   const allowed = (req) => keyed(req)
-  // The agents' key (agentnote.js): only adding a pointer, finding pointers and searching the manual,
-  // the request marked as an agent's (req.byAgent), whatever it says it is.
-  const AGENTS = { 'POST /api/pointers/learn': true, 'GET /api/pointers/find': true, 'GET /api/manual/search': true }
+  // The agents' key (agentnote.js): only adding a pointer, finding pointers, searching the manual,
+  // proposing to project memory and finding its kept notes, the request marked as an agent's
+  // (req.byAgent), whatever it says it is.
+  const AGENTS = { 'POST /api/pointers/learn': true, 'GET /api/pointers/find': true, 'GET /api/manual/search': true, 'POST /api/memory/propose': true, 'GET /api/memory/find': true }
   const agents = (req) => AGENTS[`${req.method} ${req.path}`] === true && same(bearer(req), agentKeyOf(token()))
+  // A helper's key: the two memory routes only, for a helper still at work (delegate.js).
+  const HELPERS = { 'POST /api/memory/propose': true, 'GET /api/memory/find': true }
+  const helper = (req) => { if (!helperKey || HELPERS[`${req.method} ${req.path}`] !== true) return null; const k = bearer(req); return k ? helperKey(k) : null }
   // Bridge AI Sync's key (obsidian.js): reading meetings' notes and a day's dictations, and saying how a sync went.
   const SYNC_READ = /^\/api\/sync\/(meetings(\/[\w-]+(\/pictures\/[^/]+)?)?|dictations\/\d{4}-\d{2}-\d{2})$/
   const sync = (req) => !!syncKey && ((req.method === 'GET' && SYNC_READ.test(req.path)) || (req.method === 'POST' && req.path === '/api/sync/status')) && syncKey(bearer(req))
@@ -172,6 +181,8 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
     }
     if (isPublic(req)) return next()
     if (agents(req)) { req.byAgent = true; return next() }
+    const h = helper(req)
+    if (h) { req.byHelper = { id: h.id, role: h.role, project: h.project || null }; return next() }
     if (sync(req)) { req.bySync = true; return next() }
     if (page(req)) {
       // Followed from another site, where the cookie stays behind: sent on from here, once.

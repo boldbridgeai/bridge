@@ -26,6 +26,7 @@ import { promptUp, idleFoot } from '../../src/components/questionParse.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
 import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
+import * as origin from './origin.js'
 import * as screenTools from '../screentools.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
@@ -144,7 +145,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       if (flags.some((f) => /"artifactReviewPolicy":"always-proceed"/.test(f))) planReviewOff = true
     }
     // (Told it runs in Bridge AI, where its manual is and what "that" means: agentnote.js. Not a bot's run.)
-    args = [...agentNote.flags({ kind, access, cwd }), ...args]
+    args = [...agentNote.flags({ kind, access, cwd, env }), ...args]
     // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
     const tools = screenTools.flags({ kind, access, paneId })
@@ -778,6 +779,8 @@ export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpac
   const paneId = `${ws.id}:p${id()}`
   try {
     const p = await spawnPane({ paneId, tabId: tab.tabId, workspaceId: ws.id, kind, cwd, opening, model, effort, access, dirs, account, sessionId: resume || undefined, resume: !!resume, fork, setup, env })
+    // (Its first message: a person's when a person's request started it, else Bridge AI's: origin.js.)
+    if (opening) origin.submitted(paneId, origin.current())
     // Its conversation's id, where Bridge AI gives it one (a bot's answer traces it, frontdesk.js).
     return { paneId, ...(p?.sessionId ? { sessionId: p.sessionId } : {}) }
   } catch (e) {
