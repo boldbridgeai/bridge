@@ -95,7 +95,7 @@ ok(lm.retired('xai', 'grok-4-0709')?.since === '2026-05-15' && !lm.retired('xai'
 ok(lm.unknownModel({ status: 404 }) && lm.unknownModel({ status: 400, message: 'The model `llama-3.3-70b-versatile` has been decommissioned and is no longer supported' }) && !lm.unknownModel({ status: 400, message: 'max_tokens is too large' }) && !lm.unknownModel({ status: 429 }), 'a provider not knowing a model: a 404, or a 400 that says so; not another 400, nor a rate limit')
 
 // The defaults, and the short lists (each provider's current models, checked against its docs).
-ok(consult.API.openai.model === 'gpt-6.2-sol' && consult.API.gemini.model === 'gemini-4-neon' && consult.API.xai.model === 'grok-4.7' && consult.API.anthropic.model === 'claude-opus-5-5' && consult.API.groq.model === 'openai/gpt-oss-120b' && consult.API.deepseek.model === 'deepseek-flash', 'each provider\'s default is its current model', Object.fromEntries(Object.entries(consult.API).map(([k, a]) => [k, a.model])))
+ok(consult.API.openai.model === 'gpt-6.2-sol' && consult.API.gemini.model === 'gemini-4-neon' && consult.API.xai.model === 'grok-4.7' && consult.API.anthropic.model === 'claude-opus-5-6' && consult.API.groq.model === 'openai/gpt-oss-120b' && consult.API.deepseek.model === 'deepseek-flash', 'each provider\'s default is its current model', Object.fromEntries(Object.entries(consult.API).map(([k, a]) => [k, a.model])))
 ok(cm.insteadOf('gemini') === 'gemini:gemini-4-neon' && cm.insteadOf('vertex') === 'vertex:google/gemini-4-hydrogen' && cm.insteadOf('ollama') === null && cm.insteadOf('together') === null, 'what a retired model falls back on: its provider\'s current one (Vertex\'s first); none for a model on this computer or an open-model host')
 // A retired model's picks move to its successor, by tier (the catalog's successors: OpenAI's gpt-5
 // models, retired on 11 December 2026), else to its provider's current model; and a list whose
@@ -254,14 +254,14 @@ try {
   ok((await jobOf('notes')).own?.[0]?.why === null && !(await jobOf('notes')).own[0].retired, 'one by name from a provider with its key here: can run (the list is the provider\'s, not all it has), nothing known about it yet')
   an.asked.length = 0
   m = await notes('Gone model')
-  ok(m.summaryModel === 'anthropic:claude-opus-5-5' && !m.summaryError && JSON.stringify(an.asked) === '["claude-gone-test","claude-opus-5-5"]', 'Anthropic doesn\'t know it (404): asked once, then its current model wrote the notes', { model: m.summaryModel, asked: an.asked, error: m.summaryError })
+  ok(m.summaryModel === 'anthropic:claude-opus-5-6' && !m.summaryError && JSON.stringify(an.asked) === '["claude-gone-test","claude-opus-5-6"]', 'Anthropic doesn\'t know it (404): asked once, then its current model wrote the notes', { model: m.summaryModel, asked: an.asked, error: m.summaryError })
   row = await jobOf('notes')
-  ok(row.own[0].retired?.how === 'refused' && row.own[0].retired.instead === 'anthropic:claude-opus-5-5' && /^Anthropic doesn't know claude-gone-test, so Claude Opus 5\.5, its current model, answers in its place/.test(row.last?.passed?.[0]?.why || ''), 'and from then on it\'s retired, the row and its last run saying so', { own: row.own, last: row.last })
+  ok(row.own[0].retired?.how === 'refused' && row.own[0].retired.instead === 'anthropic:claude-opus-5-6' && /^Anthropic doesn't know claude-gone-test, so Claude Opus 5\.6, its current model, answers in its place/.test(row.last?.passed?.[0]?.why || ''), 'and from then on it\'s retired, the row and its last run saying so', { own: row.own, last: row.last })
   const gone = JSON.parse(fs.readFileSync(path.join(kit.data, 'models-retired.json'), 'utf8'))
   ok(!!gone['anthropic:claude-gone-test']?.at, 'remembered in the data folder', gone)
   an.asked.length = 0
   m = await notes('Gone again')
-  ok(m.summaryModel === 'anthropic:claude-opus-5-5' && JSON.stringify(an.asked) === '["claude-opus-5-5"]', 'the next time it isn\'t asked at all', an.asked)
+  ok(m.summaryModel === 'anthropic:claude-opus-5-6' && JSON.stringify(an.asked) === '["claude-opus-5-6"]', 'the next time it isn\'t asked at all', an.asked)
   // One that fails for another reason isn't taken for retired.
   await own('notes', ['openai:gpt-gone-test'])
   oa.asked.length = 0
