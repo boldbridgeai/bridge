@@ -808,9 +808,11 @@ token once, when you click it.
 When something in Bridge AI crashes, its report (the same text **Report on GitHub** shows you: what
 crashed, the error and where in Bridge AI's code, its version and update channel (with Early
 Access from your Bold Bridge account, that account's id), your system, the settings that change how it runs, and
-the last lines of its log, with your name, your projects' and computers' names,
+the last lines of its log, with your name, your projects', computers' and bots' names,
 folders, emails, keys and network addresses taken out on your computer) can go to the project, to
-help fix it. That happens by itself unless you turn off **Send crash reports by themselves** in
+help fix it. A report that goes by itself, which no one reads first, has the error itself and the
+window's errors before it only as codes (what kind of error, codes such as ENOENT, and the places
+in Bridge AI's code it came from), never their words. That happens by itself unless you turn off **Send crash reports by themselves** in
 Settings › About & Updates (where **Details** on the card that says usage stats are on takes you),
 and never before that card has been on your screen (or, on a server with no window, a day
 after its log said so, as for usage stats above); with it off, only when you click **Send

@@ -17,8 +17,10 @@ const SEP_PROP = '¦' // ¦
 const DEFAULT_EXCLUDE = ['United States holidays', 'Birthdays', 'Tasks', 'Reminders']
 
 // code on the error: what the app can offer to fix (noIcalBuddy: install it; calendarAccess: allow
-// Bridge AI in System Settings › Privacy & Security › Calendars).
-const fail = (message, code) => Object.assign(new Error(message), code ? { code } : {})
+// Bridge AI in System Settings › Privacy & Security › Calendars). Not set up yet isn't a failure:
+// answered 409, not the 502 that counts as fail.calendar.other (every new person without a
+// calendar added to Top failures, 3.28.3).
+const fail = (message, code) => Object.assign(new Error(message), { status: 409 }, code ? { code } : {})
 // The calendar couldn't be read (its helper or icalBuddy failed): said in words with what to do,
 // counted as fail.calendar.read. What the program said stays out, the log included: its command
 // line names your calendars (failures.js keeps codes only: its exit code or signal).

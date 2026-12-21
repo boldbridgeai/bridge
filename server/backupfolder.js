@@ -49,6 +49,7 @@ import { DATA, HOME, ROOT, IS_MAC, IS_WIN, dataFile, writeFileAtomic } from './p
 import { placeEn } from '../shared/places.js'
 import { available as accountsOn } from './account.js'
 import * as counts from './counts.js'
+import * as failures from './failures.js'
 
 const STATE = dataFile('backup-folder.json')
 export const TOP = 'Bridge AI Backups'
@@ -418,7 +419,7 @@ async function backUp(how) {
     const full = e.code === 'space'
     const away = ['gone', 'write', 'io'].includes(e.code)
     counts.add(full ? 'backups.failed.space' : away ? 'backups.failed.folder' : 'backups.failed.other')
-    console.log(`Back Up to a Folder: ${e.message}`)
+    console.log(`Back Up to a Folder didn't back up (${[/^[a-z]{2,20}$/.test(e.code || '') ? e.code : null, failures.codesLine(failures.codes(e))].filter(Boolean).join(', ') || 'no code'})`)
     // Told, when it went by itself (once for each reason, not every hour it tries again).
     if (how === 'scheduled' && !(before && !before.ok && before.code === rec.code)) h.notify?.({ kind: 'backup', title: 'Bridge AI couldn\'t back up your meetings', body: [rec.error, rec.fix].filter(Boolean).join(' '), url: '/#settings/backup-folder', tag: 'backup-folder' })
   }

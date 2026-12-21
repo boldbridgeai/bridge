@@ -17,7 +17,7 @@ import headless from '@xterm/headless'
 import { adapter, loginPath, newSessionId, installed, which, versionOf } from '../agents.js'
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
-import { dataFile, ensureDir, DATA, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
+import { dataFile, ensureDir, DATA, DATA_SAID, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
 import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } from './spawn.js'
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
@@ -273,14 +273,14 @@ function hostLink() {
   if (hostOff || Date.now() < retryAt) return Promise.resolve(null)
   // One at a time: agents started together share the one host.
   opening ||= (async () => {
-    const l = await host.open({ keep: keepOn }).catch((e) => { console.log(`Terminal host: ${e.message}`); return null })
+    const l = await host.open({ keep: keepOn }).catch((e) => { console.log(`Terminal host: it failed (${failures.codesLine(failures.codes(e)) || 'no code'})`); return null })
     if (!l || l.busy) {
-      if (l?.busy) console.log(`Another Bridge AI server is using the agents in ${DATA}; agents started here end with this server.`)
+      if (l?.busy) console.log(`Another Bridge AI server is using the agents in ${DATA_SAID}; agents started here end with this server.`)
       retryAt = Date.now() + 60000
       return null
     }
     link = l
-    link.onLost = () => { link = null; lost().catch((e) => console.log(`Terminal host: ${e.message}`)) }
+    link.onLost = () => { link = null; lost().catch((e) => console.log(`Terminal host: it failed (${failures.codesLine(failures.codes(e)) || 'no code'})`)) }
     link.onEnding = () => systemStopping('host')
     return link
   })().finally(() => { opening = null })
@@ -395,7 +395,7 @@ export function systemStopping(why = 'system') {
 function thaw() {
   frozen = null
   stopping = false
-  if (!link || link.closed) return lost().catch((e) => console.log(`Terminal host: ${e.message}`))
+  if (!link || link.closed) return lost().catch((e) => console.log(`Terminal host: it failed (${failures.codesLine(failures.codes(e)) || 'no code'})`))
   for (const p of [...panes.values()].filter((x) => x.ended)) {
     panes.delete(p.paneId)
     spawnPane({ ...p, resume: true }).then((back) => { if (p.midTask) carryOn(back, 'host') }, () => {})
