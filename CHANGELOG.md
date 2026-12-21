@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.0 (unreleased)
+
+### Changes
+
+- **Insights has its own place**: Insights is a row in the sidebar (More › Insights on a phone, and `⌘K`) instead of a card in Today. It starts with Your Week: last week or this week so far, with sessions, hours, projects, each day, time by tool (Claude Code, Codex, Cursor and the rest) and the top projects. Share Your Week makes a picture of the week to post; project names are only on it if you tick them, and it's made on your device. On Monday, last week comes as a notification (Settings › Notifications turns it off), and Home has an Insights tile you can add.
+
 ## 3.28.3
 
 Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.

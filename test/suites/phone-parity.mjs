@@ -6,7 +6,7 @@
 // PhoneTabs.jsx, or a place reached from one, or Search) and add it here. Each path is then followed
 // on a phone, 375 and 430 px wide: every tap is there, and the place opens. The tabs are Today (Home
 // turned off; Home with it on), Chief, Agents, Meetings and More, and More's sheet has Tools, Computer
-// Use, Studio, Devices, Usage and Settings (and Bots with it on); Computer Use opens its box over the
+// Use, Studio, Devices, Insights, Usage and Settings (and Bots with it on); Computer Use opens its box over the
 // page, so it's tapped once. Usage opens from More straight away, not through
 // Today, and ⌘K's Show usage and Usage stats and history open it on a phone. Then Whiteboards on the
 // phone, in Studio (no Whiteboards place, nor a Dictations one: Dictations is a tab of Meetings; nor
@@ -51,6 +51,8 @@ const PATHS = {
   'view:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
   'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
+  // Insights: every session with your coding agents and your week, from More.
+  'view:insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   // ⌘K's actions (App.jsx paletteActions).
   'a:homeview': { phone: 'Home', shows: '.hm', trial: 'home' },
   'a:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
@@ -68,6 +70,7 @@ const PATHS = {
   'a:memory': { phone: 'Meetings › Memory', shows: '.m-meetings .mt-view .mm-page' },
   // Whiteboards are in Studio (its Files, at Whiteboards).
   'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
+  'a:coding-insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'a:map': { phone: 'Agents › Map', shows: '.am' },
@@ -156,6 +159,7 @@ const PATHS = {
   'rail:Studio': { phone: 'More › Studio', shows: '.sd-home' },
   'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'rail:Computer Use': { phone: 'More › Computer Use', shows: '.sp-panel' },
+  'rail:Insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   // More's Devices: Settings at Devices & Access, at Computers.
   'rail:Devices': { phone: 'More › Devices', shows: '.modal.settings .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
@@ -228,7 +232,7 @@ try {
 
   // ---------- each path, followed on a phone ----------
   const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
-  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Usage', 'Settings']
+  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Insights', 'Usage', 'Settings']
   // (Opened over the page, not a place: tapped once, as a second tap would land on its box.)
   const OVER = new Set(['Computer Use'])
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -297,7 +301,7 @@ try {
     const tabs = await tabNames(ph.p)
     ok(tabs.join('|') === TABS.join('|'), `${width}: five tabs, Today (Home turned off), Chief, Agents, Meetings and More`, tabs)
     const more = await moreNames(ph.p)
-    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Usage and Settings`, more)
+    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and Settings`, more)
     const routes = [...new Map(Object.values(PATHS).filter((x) => x.phone && !x.trial && !x.accounts && (!x.mac || IS_MAC)).map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {

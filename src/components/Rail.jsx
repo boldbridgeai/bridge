@@ -164,6 +164,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // Computer Use: its box (ScreenPilot.jsx), one row under Tools, always there as Meetings is (not in
   // the phone apps' Cloud agents). Where this screen can't be used, the box says why.
   const computerUse = !cloudOnly
+  // Insights: every session with your coding agents and your week, one row under Computer Use, always
+  // there (not in the phone apps' Cloud agents, which have no logs of yours to read).
+  const insights = !cloudOnly
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
   const [closedWs, setClosedWs] = usePersisted('cc-rail-closed', {})
@@ -328,6 +331,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><NavIcon icon="layers" /></button>}
         {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
         {computerUse && <button className="mini-nav" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} aria-label={t('Computer Use')} title={t('Computer Use')}><NavIcon icon="pointer" /></button>}
+        {insights && <button className={`mini-nav ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} aria-label={t('Insights')} title={t('Insights')}><NavIcon icon="sparkle" color="purple" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
@@ -434,6 +438,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           {computerUse && (
             <div className="rail-nav-row">
               <button className="rail-nav-btn" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} title={t('A model of yours uses the screen for a task')}><NavIcon icon="pointer" /> {t('Computer Use')}</button>
+            </div>
+          )}
+          {insights && (
+            <div className="rail-nav-row">
+              <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
             </div>
           )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}

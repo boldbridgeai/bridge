@@ -460,6 +460,89 @@ export async function scan({ force = false } = {}) {
   return scanning
 }
 
+// ---------- The week ----------
+// A week is Monday to Sunday, in this computer's time. The recap: last week whole and this week so
+// far, each with its sessions, hours, projects and tools (Claude Code, Codex, Cursor and the rest),
+// and the week before each, to compare with. A session counts in a week it was active in (one that
+// ran over Sunday night counts in both); one Bridge AI ran, on the day it was last seen.
+const mondayOf = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d }
+const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
+export function weekOf(sessions, monday) {
+  const dates = Array.from({ length: 7 }, (_, i) => day(plusDays(monday, i)))
+  const from = dates[0]
+  const to = dates[6]
+  const inWeek = (d) => d >= from && d <= to
+  const daily = new Map(dates.map((d) => [d, 0]))
+  const tools = new Map()
+  const places = new Map()
+  let count = 0
+  let ms = 0
+  let messages = 0
+  for (const s of sessions) {
+    let active = 0
+    if (s.fromBridge) {
+      const d = day(s.end)
+      if (!inWeek(d)) continue
+      active = s.active
+      daily.set(d, daily.get(d) + active)
+    } else {
+      for (const [d, v] of Object.entries(s.days || {})) if (inWeek(d)) { active += v; daily.set(d, daily.get(d) + v) }
+      if (!active && !inWeek(day(s.end))) continue
+    }
+    count++
+    ms += active
+    messages += s.you || 0
+    const g = tools.get(s.kind) || { kind: s.kind, label: labelOf(s.kind), sessions: 0, ms: 0 }
+    g.sessions++; g.ms += active
+    tools.set(s.kind, g)
+    const name = s.place || placeName(s.cwd)
+    const p = places.get(name) || { name, sessions: 0, ms: 0 }
+    p.sessions++; p.ms += active
+    places.set(name, p)
+  }
+  const byTime = (a, b) => b.ms - a.ms || b.sessions - a.sessions
+  return {
+    from, to, sessions: count, hours: hours(ms), messages, projects: places.size,
+    tools: [...tools.values()].sort(byTime).map(({ ms: m, ...g }) => ({ ...g, hours: hours(m) })),
+    top: [...places.values()].sort(byTime).slice(0, 5).map(({ ms: m, ...p }) => ({ ...p, hours: hours(m) })),
+    daily: dates.map((d) => ({ date: d, hours: hours(daily.get(d)) })),
+  }
+}
+// last: last week whole; now: this week so far (its days to come at 0); each with before, the week
+// before it's sessions and hours.
+export function recapOf(sessions, now = Date.now()) {
+  const mon = mondayOf(now)
+  const was = (m) => { const w = weekOf(sessions, m); return { sessions: w.sessions, hours: w.hours } }
+  return {
+    last: { ...weekOf(sessions, plusDays(mon, -7)), before: was(plusDays(mon, -14)) },
+    now: { ...weekOf(sessions, mon), before: was(plusDays(mon, -7)), today: day(now) },
+  }
+}
+export async function recap() {
+  const s = await scan()
+  return { ...recapOf(s.sessions), generatedAt: s.value.generatedAt }
+}
+
+// Monday's note: last week in a line, said once a week on Monday from 9 in the morning (or on
+// Tuesday, when the computer was off on Monday), only when there was a session. It names tools and
+// counts, never a project, so it's fine on a lock screen. -> { title, body } or null.
+const TOLD = () => path.join(DIR(), 'week.json')
+export async function weekNote(now = Date.now()) {
+  const d = new Date(now)
+  if (!((d.getDay() === 1 && d.getHours() >= 9) || d.getDay() === 2)) return null
+  const monday = day(mondayOf(now))
+  if (readJSON(TOLD(), {}).told === monday) return null
+  const s = await scan()
+  const w = recapOf(s.sessions, now).last
+  writeJSON(TOLD(), { told: monday })
+  if (!w.sessions) return null
+  const tools = w.tools.slice(0, 2).map((x) => `${x.label} ${x.hours} h`).join(', ')
+  return {
+    title: `Your week: ${n(w.sessions, 'session')}, ${w.hours} h`,
+    body: `${tools}${w.projects ? `, across ${n(w.projects, 'project')}` : ''}. Open Insights for the recap.`,
+  }
+}
+
 // The accounts a conversation ran on, in words for the write-up: "Work", "Work and Side",
 // "account not known", "Side and an account not known".
 function accountWords(kind, ids) {
@@ -585,10 +668,10 @@ export async function run(who) {
   return { running: job }
 }
 
-// The card: the numbers (read again every 10 minutes at most), the last write-up, who could write
-// the next one, and Claude Code's own /insights report when there is one.
+// Insights' page: the numbers (read again every 10 minutes at most), the week's recap, the last
+// write-up, who could write the next one, and Claude Code's own /insights report when there is one.
 export async function view({ claudeReport } = {}) {
   const [s, w] = await Promise.all([scan(), writers().catch(() => [])])
   const report = readJSON(REPORT(), null)
-  return { stats: s.value, report: report?.generatedAt ? report : null, running: job, error: lastError, writers: w, claudeReport: claudeReport || null }
+  return { stats: s.value, week: recapOf(s.sessions), report: report?.generatedAt ? report : null, running: job, error: lastError, writers: w, claudeReport: claudeReport || null }
 }

@@ -199,6 +199,7 @@ export const SETTINGS = [
   ...at('notifications', [
     ['this-device', tx('Notifications on this device'), 'notifications push turn on test'],
     ['notify', tx('What to notify about'), 'notify needs you finished usage low files arrive bridge ai inbox phone'],
+    ['notify-week', tx('Your week, on Monday: last week\'s sessions and hours from Insights'), 'week weekly monday insights recap sessions hours', { near: 'notify' }],
     ['notify-sounds', tx('Notification sounds'), 'sound sounds silent mute speaker'],
     ['remote-notify', tx('Screen Sharing Notifications'), 'screen sharing notifications notify phone told stop block remote'],
     ['notify-more', tx('Answer buttons for simple questions (yes or no, or two short choices)'), 'answer buttons phone at computer muted unmute', { near: 'notify' }],

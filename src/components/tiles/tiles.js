@@ -5,7 +5,7 @@ import { tx } from '../../i18n/index.js'
 // buttons; everything else on Home is neutral), and for an app where it opens. Names in Title Case.
 export const NAMES = {
   now: tx('Now'), needs: tx('Needs You'), ready: tx('Ready to Look At'), coming: tx('Coming Up'), chief: tx('Chief of Staff'),
-  todos: tx('Your To-dos'), issues: tx('Issues'), start: tx('Start an Agent'), usage: tx('This Week'), agents: tx('Agents'),
+  todos: tx('Your To-dos'), issues: tx('Issues'), start: tx('Start an Agent'), usage: tx('This Week'), recap: tx('Insights'), agents: tx('Agents'),
   away: tx('Your Other Computers'), tools: tx('Tools'), meetings: tx('Meetings'), studio: tx('Studio'), dictation: tx('Dictation'),
   links: tx('Share Links'), phone: tx('Phone'), remote: tx('Remote Screen'), bots: tx('Bots'), insights: tx('Meeting Insights'),
   routines: tx('Scheduled Routines'), backup: tx('Back Up & Move'), mcp: tx('MCP Server'), mail: tx('Mail & Calendar'),
@@ -13,7 +13,7 @@ export const NAMES = {
 }
 export const LOOK = {
   now: ['calendar', 'red'], needs: ['bell', 'blue'], ready: ['star', 'green'], coming: ['calendar', 'indigo'], chief: ['helm', 'purple'],
-  todos: ['list', 'orange'], issues: ['issue', 'blue'], start: ['edit', 'blue'], usage: ['bar-chart', 'indigo'], agents: ['terminal', 'blue'],
+  todos: ['list', 'orange'], issues: ['issue', 'blue'], start: ['edit', 'blue'], usage: ['bar-chart', 'indigo'], recap: ['sparkle', 'purple'], agents: ['terminal', 'blue'],
   away: ['laptop', 'gray'], tools: ['toolbox', 'teal'], meetings: ['mic', 'red'], studio: ['layers', 'orange'], dictation: ['keyboard', 'red'],
   links: ['link', 'green'], phone: ['phone', 'green'], remote: ['screen', 'green'], bots: ['bot', 'purple'], insights: ['trend', 'red'],
   routines: ['repeat', 'indigo'], backup: ['archive', 'gray'], mcp: ['braces', 'gray'], mail: ['mail', 'blue'],
@@ -30,6 +30,7 @@ export const ABOUT = {
   issues: tx('Issues assigned to you and your agents\' pull requests'),
   start: tx('What should we build? One box to start an agent'),
   usage: tx('What your models cost this week'),
+  recap: tx('Your week with your coding agents: sessions, hours, projects'),
   agents: tx('How many are working and waiting, then which'),
   away: tx('What\'s happening on your other computers'),
   tools: tx('PDFs, pictures and text, on this computer'),
@@ -73,7 +74,7 @@ export const OPENS = {
   links: { settings: 'sharing' }, phone: { settings: 'phone' }, remote: { settings: 'remote' }, bots: { view: 'view:bots:bots' },
   insights: { tab: 'insights' }, routines: { settings: 'scheduled-routines' }, backup: { settings: 'backup' }, mcp: { settings: 'mcp-server' },
   mail: { settings: 'mail' }, pdf: { view: 'view:tools', group: 'pdf' }, pictures: { view: 'view:tools', group: 'pictures' }, text: { view: 'view:tools', group: 'text' },
-  issues: { view: 'view:issues' }, usage: { settings: 'usage-everywhere' }, agents: { view: 'view:map' }, chief: { chief: true },
+  issues: { view: 'view:issues' }, usage: { settings: 'usage-everywhere' }, recap: { view: 'view:insights' }, agents: { view: 'view:map' }, chief: { chief: true },
   away: { settings: 'machines' }, todos: { view: 'view:meetings' }, coming: { calendar: true }, ready: { everything: true },
 }
 // Pinned back to the sidebar from its tile's menu (shared/homelayout.js PINNABLE): its row there.

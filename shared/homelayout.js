@@ -27,6 +27,7 @@ export const TILES = [
   { id: 'issues', size: [2, 2], min: [2, 1], max: [4, 3] },
   { id: 'start', size: [2, 1], min: [2, 1], max: [4, 2] },
   { id: 'usage', size: [1, 1], min: [1, 1], max: [4, 2] },
+  { id: 'recap', size: [2, 1], min: [1, 1], max: [4, 2] },
   { id: 'agents', size: [1, 1], min: [1, 1], max: [4, 3] },
   { id: 'away', size: [2, 1], min: [1, 1], max: [4, 2], was: 'away' },
   { id: 'tools', size: [1, 1], min: [1, 1], max: [4, 3], app: true },
