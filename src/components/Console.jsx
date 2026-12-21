@@ -35,6 +35,7 @@ import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
 import { chatBlocks } from '../chatmd.js'
+import UsedMemories from './memory/UsedMemories.jsx'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -664,6 +665,9 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
+        {/* Under its replies: the project memory this conversation used (Bridge AI's own chat keeps
+            what it was given by its session). Nothing while there's none. */}
+        {!isWorking(agent) && <UsedMemories pane={agent.paneId} thread={agent.kind === 'chat' && agent.sessionId ? agent.sessionId : null} />}
         {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && asksToGoOn(recent.at(-1)) && (
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}

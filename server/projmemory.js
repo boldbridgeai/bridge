@@ -67,12 +67,26 @@ let cfg = {}
 let chiefDir = null
 let onChange = () => {}
 let atComputer = () => true
-export function configure(c, { chief, changed, computer } = {}) {
+// Who's at Bridge AI's own screen (index.js): 'computer' (the app's own window here, its MAC on the
+// request: windowkey.js), 'phone' (a paired phone, kept and let in, the relay proving it), or null.
+// The page's cookie alone isn't enough: any program that can read the key can make it.
+let personOf = null
+export function configure(c, { chief, changed, computer, person } = {}) {
   cfg = c || {}
   if (chief) chiefDir = chief
   if (changed) onChange = changed
   if (computer) atComputer = computer
+  if (person) personOf = person
 }
+// Where a person keeps, edits or drops from: 'computer' or 'phone'; else refused, saying where.
+export function personAt(req) {
+  if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
+  if (!personOf) return req.headers['x-bridge-relay'] ? 'phone' : 'computer'
+  const at = personOf(req)
+  if (at === 'computer' || at === 'phone') return at
+  throw fail('Keep, edit and drop memory in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
+}
+export const canKeep = (req) => { try { return personAt(req) } catch { return null } }
 const you = () => String(cfg.name || '').trim() || 'the user'
 const now = () => new Date().toISOString()
 const today = () => now().slice(0, 10)
@@ -860,7 +874,13 @@ export function noteUsed({ pane, thread } = {}, refs = []) {
 }
 export function used({ pane, thread } = {}) {
   const k = pane ? `pane:${pane}` : thread ? `thread:${thread}` : null
-  const refs = k ? readJson(USED(), {})?.[k]?.refs || [] : []
+  let refs = k ? readJson(USED(), {})?.[k]?.refs || [] : []
+  // (A Chat, chatagent.js, a process of its own, keeps what it was given beside its log: BR-299.)
+  if (thread && /^[\w-]{8,64}$/.test(String(thread))) {
+    const j = readJson(dataFile('chat-logs', `${thread}.memory.json`), null)
+    const had = new Set(refs.map((r) => `${r.scope}/${r.id}`))
+    if (Array.isArray(j?.refs)) refs = [...refs, ...j.refs.filter((r) => parseScope(r?.scope) && NOTE_ID.test(String(r?.id)) && !had.has(`${r.scope}/${r.id}`))].slice(0, 50)
+  }
   return refs.map((r) => { try { return get(r.scope, r.id) } catch { return null } }).filter(Boolean)
 }
 
@@ -1076,10 +1096,11 @@ export function projectView(pid) {
   for (const [k, fn] of viewParts) { try { out[k] = fn(out.project) } catch { /* left out */ } }
   return out
 }
-// The page and its phone ask these. What changes memory only from Bridge AI's own screens (viaPage);
-// linking a folder only at this computer.
+// The page and its phone ask these. What changes memory only from Bridge AI's own screens (personAt:
+// the app's window here or a paired phone, never the cookie alone or a key); linking a folder only at
+// this computer.
 export function routes(app, wrap) {
-  const page = (req) => { if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage'); return req.headers['x-bridge-relay'] ? 'phone' : 'computer' }
+  const page = (req) => personAt(req)
   const here = (req) => { if (!atComputer(req)) throw fail('Do this in Bridge AI on your computer', 403) }
   app.get('/api/memory/projects', wrap(() => ({ projects: projects_() })))
   app.get('/api/memory/projects/:pid', wrap((req) => projectView(String(req.params.pid))))
@@ -1132,7 +1153,7 @@ let callerOf = (req, b) => {
   if (!scope && b.project) { const p = projectFor({ tag: String(b.project) }, { make: false }) || projectFor({ id: String(b.project) }); scope = p ? `p.${p.id}` : null }
   if (!scope && b.where) { const p = projectFor({ cwd: String(b.where) }, { make: true }); scope = p ? `p.${p.id}` : null }
   if (!scope) return { refused: 'Say which project it\'s for' }
-  if (req.viaPage) return { scope, by: { kind: 'you', name: you() }, attended: true }
+  if (canKeep(req)) return { scope, by: { kind: 'you', name: you() }, attended: true }
   return { scope, by: { kind: 'chief', name: 'Chief of Staff', where: b.where || null }, attended: false }
 }
 export const setCaller = (fn) => { const was = callerOf; callerOf = (req, b) => fn(req, b, was) }

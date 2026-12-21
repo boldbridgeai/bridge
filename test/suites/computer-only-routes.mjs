@@ -23,6 +23,9 @@
 //   nothing; Studio lists it as no linked computer's; and saying Desk moved, with a key of its own,
 //   moves Studio's link to Desk nowhere. (Before, each of these was taken as Desk's.) Nor does a phone
 //   paired with Studio and not kept yet allow an ask to link (which pairs a computer kept).
+//   Project memory: kept, edited or dropped only from Studio's own window or a phone kept on it (never
+//   through Desk, nor a phone not kept yet); a project linked to a folder and Memory in Your Vault
+//   turned back on only at Studio itself.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, startAccounts, checks, until, sleep } from '../lib/harness.mjs'
@@ -328,6 +331,33 @@ try {
     const own = await pocket.request('POST', '/api/issues/settings', { autoComments: true })
     const mergeFromPocket = await pocket.request('POST', '/api/issues/pr/merge', merge)
     ok(own.status === 200 && own.json?.autoComments === true && !NOT.test(mergeFromPocket.json?.error || ''), 'control: Pocket, kept on Studio, may (its merge goes on to what\'s asked of the repository)', [own, mergeFromPocket])
+    fresh.stop()
+  })
+
+  // ---------- project memory (BR-299, BR-301, BR-304) ----------
+  // Keeping, editing and dropping memory: from Studio's own window or a phone paired with Studio and
+  // kept; never through Desk, nor a phone not kept yet. Linking a project to a folder and turning
+  // Memory in Your Vault back on: at Studio itself only, not from a phone.
+  await part('project memory', async () => {
+    const dir = path.join(studio.home, 'code', 'atlas')
+    fs.mkdirSync(dir, { recursive: true })
+    await studio.api('/projects', { path: dir })
+    const a = await studio.api('/memory/propose', { where: dir, type: 'decision', title: 'Ship the export in January', body: 'Decided with Dana.' })
+    const b = await studio.api('/memory/propose', { where: dir, type: 'fact', title: 'Billing runs nightly', body: 'At 02:00.' })
+    const s = a.note.scope
+    const keep = (n) => `/api/memory/review/${s}/${n.note.id}/keep`
+    const fresh = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Fresh')
+    const tries = [await x.request('POST', via(keep(a)), {}), await tablet.request('POST', via(keep(a)), {}), await deskWindow(keep(a), {}), await fresh.request('POST', keep(a), {}), await fresh.request('POST', `/api/memory/review/${s}/${b.note.id}/drop`, {})]
+    ok(tries.every((r) => r.status === 403) && (await studio.api('/memory/review')).count === 2, 'keep and drop: not through Desk (the Stranger, Tablet, Desk\'s window), nor from a phone paired with Studio and not kept yet; both still waiting', tries.map((r) => [r.status, r.json?.error]))
+    const kept = await pocket.request('POST', keep(a), {})
+    ok(kept.status === 200 && kept.json?.note?.kept_from === 'phone', 'control: Pocket, kept on Studio, keeps it, from the phone', kept)
+    const pid = s.slice(2)
+    const link = await pocket.request('POST', `/api/memory/projects/${pid}/link`, { path: dir })
+    ok(link.status === 403, 'linking a project to a folder: not from the phone', link)
+    await studio.api('/settings', { obsidianSync: { memory: false } }, 'PATCH')
+    const back = await pocket.request('PATCH', '/api/settings', { obsidianSync: { memory: true } })
+    const off = await pocket.request('PATCH', '/api/settings', { obsidianSync: { memory: false } })
+    ok(back.status === 403 && off.status === 200, 'Memory in Your Vault: turned back on only at Studio itself (off from anywhere)', [back.status, off.status])
     fresh.stop()
   })
 

@@ -17,13 +17,14 @@
 //
 // Then a server: proposals from Chief of Staff's key to a project folder (its id given once, in
 // projects.json, kept across a restart and a rename with Link a folder); every page-only route
-// refusing a bearer key (and one saying it's from a phone without the relay's proof), taking the
-// page's cookie; MEMORY.md under the project's memory/ folder after a keep. Back Up & Move: kept
+// refusing a bearer key (and one saying it's from a phone without the relay's proof, and the page's
+// cookie alone, which any program holding the key can make), taking the app's own window (its MAC on
+// the request); MEMORY.md under the project's memory/ folder after a keep. Back Up & Move: kept
 // notes in the file, listed (one with a secret planted by hand refused, said) before they're
 // applied on another Bridge AI, arriving kept and marked from_backup.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, OUT, rawFetch } from '../lib/harness.mjs'
+import { startKit, checks, OUT, rawFetch, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('project-memory')
 // A made-up key, in the shape of one (put together here, so no key is written in the repo).
@@ -225,15 +226,13 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 }
 
 // ---------- A server ----------
-const kit = await startKit('project-memory')
-const page = async (p, body, method, headers = {}) => {
-  const c = kit.cookie
-  const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...headers }, body: body ? JSON.stringify(body) : undefined })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
-  return j
-}
+const kit = await startKit('project-memory', { window: true })
+// You at the app's own window (its cookie and the window's MAC on each request); and the cookie alone,
+// which any program that can read the key can make.
+const page = asPerson(kit)
+const cookieOnly = asPerson(kit, { cookieOnly: true })
 const status = (fn) => fn().then(() => 200, (e) => e.status)
+const codeOf = (fn) => fn().then(() => 200, (e) => `${e.status} ${e.code || ''}`.trim())
 try {
   await kit.api('/setup', { name: 'Tester' })
   const ATLAS = path.join(kit.home, 'code', 'atlas')
@@ -258,11 +257,19 @@ try {
     ]
     const byKey = await Promise.all(routes.map(([m, p, b]) => status(() => kit.api(p, b || undefined, m))))
     ok(byKey.every((x) => x === 403), 'every page-only route refuses Bridge AI\'s key (the Chief\'s bin/bridge, the CLI)', byKey)
+    // (The cookie alone: any program holding api-token can compute it, so it isn't you.)
+    const byCookie = await Promise.all(routes.filter(([, p]) => !/tidy\/run|undo-group/.test(p)).map(([m, p, b]) => codeOf(() => cookieOnly(p, b || undefined, m))))
+    ok(byCookie.every((x) => x === '403 window'), 'and the page\'s cookie alone, made from the key, is refused too: keep, edit and drop only from the app\'s own window or a paired phone', byCookie)
+    const keyAndWindow = await fetch(`${kit.url}/api/memory/review/${s}/${pr.note.id}/keep`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bridge-window': `test.${'x'.repeat(43)}` }, body: '{}' })
+    ok(keyAndWindow.status === 403, 'a key with a made-up window header', keyAndWindow.status)
+    const asMemory = await cookieOnly('/memory')
+    const asWin = await page('/memory')
+    ok(asMemory.keep === null && asWin.keep === 'computer', 'the page is told whether it may keep: the window yes, a browser tab no', { tab: asMemory.keep, window: asWin.keep })
     const asPhone = await fetch(`${kit.url}/api/memory/review/${s}/${pr.note.id}/keep`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bridge-relay': 'a-phone' }, body: '{}' })
     ok(!asPhone.ok && !(await kit.api(`/memory/projects/${pid}`)).notes.decision.length, 'and a request that says it\'s a phone without the relay\'s proof', asPhone.status)
     const k = await page(`/memory/review/${s}/${pr.note.id}/keep`, {})
     const idx = path.join(kit.data, 'projects', pid, 'memory', 'MEMORY.md')
-    ok(k.note?.state === 'kept' && k.note.kept_from === 'computer' && fs.readFileSync(idx, 'utf8').includes('Use Postgres for billing'), 'from the page (its cookie): kept, MEMORY.md written at once', k)
+    ok(k.note?.state === 'kept' && k.note.kept_from === 'computer' && fs.readFileSync(idx, 'utf8').includes('Use Postgres for billing'), 'from the app\'s own window: kept, MEMORY.md written at once', k)
     const mine = await page(`/memory/projects/${pid}/notes`, { type: 'rule', title: 'Squash merge only', body: 'Always.' })
     ok(mine.note?.by === 'you' && mine.note.type === 'rule', 'a note of yours, a rule too, from the page', mine)
     const np = await page(`/memory/projects/${pid}/notes`, { notepad: 'Ask about the EU launch.' })

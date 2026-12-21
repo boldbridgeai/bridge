@@ -295,6 +295,10 @@ projMemory.configure(cfg, {
   chief: CHIEF_DIR,
   changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
   computer: (req) => atComputer(req),
+  // Only a person keeps, edits or drops: the app's own window here (not while an agent has this
+  // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
+  // proving it. Never a browser tab's cookie alone, which any program holding the key can make.
+  person: (req) => ((windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) ? 'computer' : signPhoneOf(req) ? 'phone' : null),
 })
 memTidy.configure(cfg, { ask: (prompt, o) => meetings.askNotes(prompt, o) })
 // Who proposes to it and how they're told apart, what agents are shown, the harness view, the
@@ -4083,7 +4087,8 @@ app.patch('/api/meetings/memory/:tid', wrap((req) => meetMemory.update(req.param
 app.delete('/api/meetings/memory/:tid', wrap((req) => meetMemory.remove(req.params.tid)))
 // Memory as a page (memoryview.js): its collections, what looks the same (merged or kept apart),
 // what looks like it adds little (taken out or kept, as you pick), and About you.
-app.get('/api/memory', wrap(() => memoryView.view()))
+// (With project memory's counts, To Keep's and the last tidy, and whether this screen may keep: BR-299.)
+app.get('/api/memory', wrap(async (req) => ({ ...(await memoryView.view()), ...memoryView.projectsView(), keep: projMemory.canKeep(req) })))
 app.post('/api/memory/merge', wrap((req) => meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || ''))))
 app.post('/api/memory/apart', wrap((req) => meetMemory.apart(String(req.body?.a || ''), String(req.body?.b || ''))))
 app.post('/api/memory/tidy', wrap((req) => ({ ...meetMemory.removeMany([].concat(req.body?.remove || []).slice(0, 2000)), ...meetMemory.keep([].concat(req.body?.keep || []).slice(0, 2000)) })))
@@ -6319,6 +6324,8 @@ app.get('/api/needs-you', wrap(async (req) => {
     // What Post-Quantum Check found isn't quantum-secure any more, after a macOS or SSH update
     // (tools/pqlocal.js), with Open and Put Away.
     security: pqLocal.needs(),
+    // What's waiting in Memory's To Keep: one quiet item with the count, never one per proposal.
+    memory: needsYou.memoryItem(projMemory.review().count),
   }
 }))
 // What Needs You shows of an ask: the change itself, cut to what fits on its card.
@@ -6487,6 +6494,8 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
     folders: await desk.foldersWaiting().catch(() => []),
     letIn: atThisComputer(req) ? remote.waiting() : [],
     security: pqLocal.needs(),
+    // What's waiting in Memory's To Keep: one quiet item with the count, never one per proposal.
+    memory: needsYou.memoryItem(projMemory.review().count),
   }
 }))
 // Pin one to the top of Home, or unpin it: kept here, for every page and phone this computer serves.
@@ -7157,8 +7166,12 @@ const remoteTrialKept = (req, next) => { if (remoteTrialOf(next) !== remoteTrial
 // at this computer only, by either way of changing the settings (turned off from anywhere).
 const mcpKept = (req, next) => { if (next?.mcpServer?.on === true && settings.readUser().mcpServer?.on !== true) remoteHere(req) }
 // Bridge AI Sync for Obsidian lets a program on this computer read your meetings' notes with its key
-// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere).
-const syncKept = (req, next) => { if (next?.obsidianSync?.on === true && settings.readUser().obsidianSync?.on !== true) remoteHere(req) }
+// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere); and
+// so is Memory in Your Vault, turned back on after it was off (BR-304).
+const syncKept = (req, next) => {
+  const was = settings.readUser().obsidianSync || {}
+  if ((next?.obsidianSync?.on === true && was.on !== true) || (next?.obsidianSync?.memory === true && was.memory === false)) remoteHere(req)
+}
 // The screen (Settings › Meetings & Voice › Screen: off unless turned on): watching the call's window
 // turned on, or Screen recording from Off to a size, only by a person, as Reduce Size is started
 // (personOf: this computer's own window, or a phone paired with it), never a program with the key,

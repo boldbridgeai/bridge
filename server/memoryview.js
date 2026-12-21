@@ -19,6 +19,8 @@ import * as dictations from './dictations.js'
 import * as projects from './projects.js'
 import { EMAIL, notPerson, withoutNote } from './notpeople.js'
 import * as power from './power.js'
+import * as projMemory from './projmemory.js'
+import * as memTidy from './memtidy.js'
 
 let cfg = {}
 let chiefDir = null // Chief of Staff's folder (index.js CHIEF_DIR)
@@ -216,6 +218,20 @@ export async function view() {
     people: others, insights: insightsOn(), me: me() || null, dictationsKept: dictations.keeping(),
     same: alike(items), little: little(items), aboutYou: memory.aboutYou(),
   }
+}
+
+// ---------- Project memory on the page (BR-299) ----------
+// What Memory shows of project memory in the same look: each project with anything kept or waiting
+// (its count beside it in Projects & Products), what waits in To Keep (its line among what there is
+// to look over), and the last nightly tidy, or why it didn't run. Nothing of it while there's none.
+export function projectsView() {
+  let review = { count: 0, scopes: [] }
+  let list = []
+  try { review = projMemory.review() } catch (e) { review = { count: 0, scopes: [], error: e.message } }
+  try { list = projMemory.projects().map((p) => ({ id: p.id, name: p.name, term: p.term || null, folder: !!p.path, path: p.path || null, kept: p.kept, waiting: p.waiting })) } catch { list = [] }
+  const t = memTidy.last()
+  const tidy = t ? { at: t.at || null, result: t.result || null, why: t.why || t.waitingWhy || null, problems: Array.isArray(t.problems) ? t.problems.slice(0, 5) : [] } : null
+  return { review, projects: list, tidy }
 }
 
 // One of the people you meet, kept in memory as a person, with the meetings you met in and what
