@@ -374,7 +374,9 @@ try {
         const still = await front(p)
         ok(!!at && still.home && !still.new, 'nothing set up: setup ends on Home, not on New\'s coding prompt', still)
         // Simple by default: three tiles for Agents and meetings, and no top-bar extras.
-        const ids = await until(async () => { const l = await p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => x.dataset.tile)); return l.length && l }, 15000)
+        const tilesNow = () => p.$$eval('.ht-grid > [data-tile]', (xs) => xs.map((x) => x.dataset.tile))
+        // (Home reloads as setup saves; the page may have looked once before that.)
+        const ids = await until(async () => { const l = await tilesNow(); return l.join() === 'needs,agents,now' && l }, 6000) || await tilesNow()
         ok((ids || []).join() === 'needs,agents,now' && (await k.api('/config')).use === 'both', 'a new install\'s Home: three tiles, Needs You, Agents and Now', ids)
         ok(!(await p.$('.top-x.x-weather, .top-x.x-clock, .top-x.x-usage')), 'and no weather, clock or usage in the top bar')
         await shot(p, `${tag}new-lands-home`)

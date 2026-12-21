@@ -122,7 +122,9 @@ export function useHome(on = true, every = 5000) {
     if (!on) return
     load()
     const id = setInterval(() => { if (!document.hidden) load() }, every)
-    return () => clearInterval(id)
+    // Settings saved (setup's answer among them, which picks a new install's tiles): at once.
+    window.addEventListener('bridge-settings', load)
+    return () => { clearInterval(id); window.removeEventListener('bridge-settings', load) }
   }, [load, on, every])
   return { data, error, refresh: load }
 }
@@ -1330,7 +1332,6 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
       if (answer === 'make' && !phone) await simplerWindow(conf)
       if (answer === 'undo' && !phone) await undoSimplerWindow()
       await lay.answer(answer)
-      if (answer === 'make') setNote({ text: t('Home is simpler. The rest is in Add.') })
       if (answer === 'undo') setNote({ text: t('Home is back as it was.') })
     } catch (e) { setNote({ text: t("Couldn't change Home: {why}", { why: e.message }) }) } finally { setSimplerBusy(false) }
   }
