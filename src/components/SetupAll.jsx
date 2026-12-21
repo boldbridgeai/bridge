@@ -30,6 +30,8 @@ const name = (id) => t(ITEMS[id]?.[0] || id)
 const about = (i) => t(i.id === 'calendar' && !i.via ? CALENDAR_OWN : ITEMS[i.id]?.[1] || '')
 // "Already set up, so left as it is": the items set up before this list first showed.
 export const alreadyLine = (ids) => (ids.length ? t('Already set up, so left as it is: {list}', { list: listOf(ids.map(name)) }) : null)
+// What a run set out to do, once all of it is ready.
+export const readyLine = (ids) => t('Set up and ready: {list}.', { list: listOf(ids.map(name)) })
 const WHY = { calendars: tx('Bridge AI needs your permission to read Calendar. Your events stay on this Mac.'), 'full-disk': tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac.") }
 
 function stateOf(i) {

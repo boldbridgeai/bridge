@@ -16,8 +16,9 @@
 // message sent in an agent's chat made a routine from its Routine button (its words, folder, agent
 // and the time it was sent). History › Commands: that message, where it went and from which box,
 // searched, Make a routine, deleted; Settings › Agents & Models › Agents › Command History off, said there.
-// ⌘K: New routine… and a routine's next run. Light and dark, and on a 390 phone (the form, the
-// dialog and History fit, whole targets, fields at 16 px).
+// ⌘K: New routine… and a routine's next run. Today › Ideas says where they're kept by the file's
+// name. Light and dark, and on a 390 phone (the form, the dialog and History fit, whole targets,
+// fields at 16 px).
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, testClock, TEST } from '../lib/harness.mjs'
@@ -301,6 +302,19 @@ try {
     await p.locator('.cmd-item').first().waitFor({ timeout: 8000 })
     await still(p, `${tag}routines-commands-dark`)
     ok(real(errors).length === 0, 'dark: no page errors', real(errors))
+    await ctx.close()
+  }
+
+  // ---------- Today › Ideas: where they're kept, by the file's name ----------
+  // (3.28.1 showed the file's whole path.)
+  {
+    const { ctx, p, errors } = await page(b, kit.url, { ...LIGHT, width: 1440, height: 900, before: clock.install })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await open(p, 'bulb')
+    const line = p.locator('#card-bulb .idea-file')
+    const said = await until(async () => (await text(line)) || null, 15000)
+    ok(said === 'Saved in ideas.md in your Bridge AI data folder, editable in any editor.', 'Today › Ideas: where they\'re kept, by the file\'s name, not its path', said || await text(line))
+    ok(real(errors).length === 0, 'Ideas: no page errors', real(errors))
     await ctx.close()
   }
 

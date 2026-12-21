@@ -5,7 +5,7 @@ import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
-import { EffortChip, launchEffort } from './Recommended.jsx'
+import { EffortChip, launchEffort, useUsualModel } from './Recommended.jsx'
 import { modelLabel, modelOption } from './ModelChip.jsx'
 import ModelFlyout, { groupChatModels, groupCliModels, AutoItem } from './ModelFlyout.jsx'
 import { t, tn, tx } from '../i18n/index.js'
@@ -154,6 +154,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   }, [kind, agent.modelFlag, open, pref.agentModels]) // eslint-disable-line react-hooks/exhaustive-deps
   const cliInfo = agentModels[kind] || { models: agent.models || [], labels: {}, defaultModel: null }
   const cliModel = kind !== 'chat' ? (pref.agentModels?.[kind] || '') : ''
+  // With none picked here: the one it starts with (Use these, Settings › Agents), by name.
+  const usualModel = useUsualModel(kind)
   // Any model: in a project it needs a model that can use tools (not a sign-in's one-shot mode).
   useEffect(() => {
     if ((kind === 'chat' || open === 'agent') && !models) {
@@ -241,7 +243,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
 
         <form className="home-box" onSubmit={go}>
           <EnterAt show={enter.mid}>
-            <textarea ref={box} rows={tile ? 1 : 3} value={text} onChange={(e) => { setText(e.target.value); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
+            <textarea ref={box} rows={tile ? 1 : 3} value={text} onChange={(e) => { setText(e.target.value); setErr(null); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
               onKeyDown={enter.onKeyDown} {...enter.box} aria-label={t('Your message')} />
           </EnterAt>
           <div className="home-chips">
@@ -276,7 +278,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               <span className="home-chip-wrap home-chip-model">
                 <button type="button" className="home-chip" onClick={() => setOpen(open === 'model' ? null : 'model')} aria-haspopup="menu" aria-expanded={open === 'model'}
                   title={cliModel ? t('Model: {model}', { model: modelLabel(cliModel, cliInfo.labels) }) : t('Pick a model for {agent}', { agent: agent.label })}>
-                  <Icon name="sparkle" size={13} /><span>{cliModel ? modelLabel(cliModel, cliInfo.labels) : t('Default model')}</span><Icon name="down" size={11} />
+                  <Icon name="sparkle" size={13} /><span>{cliModel || usualModel ? modelLabel(cliModel || usualModel, cliInfo.labels) : t('Default model')}</span><Icon name="down" size={11} />
                 </button>
                 <Pop open={open === 'model'} onClose={() => setOpen(null)} portal={tile}>
                   {cliGroups ? (
@@ -372,6 +374,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             <ConductorScripts key={project.path} info={repo.conductor} at={{ dir: project.path }} open titled={false} onOk={() => { setCdOpen(false); setCdTick((n) => n + 1) }} />
           </Dialog>
         )}
+        {/* (What it said goes once the words change, typed or dictated.) */}
         {err && <p className="error-text small home-err" role="alert">{err}</p>}
       </div>
     </section>
