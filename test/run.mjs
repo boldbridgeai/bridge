@@ -422,6 +422,9 @@ const SUITES = [
   // and a meeting never lost to a crash, sleep or a full disk.
   { name: 'granola-import', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(granola|meetings|signstore|index)\.js$/, /^src\/components\/meetings\/(granola|Meetings|meetings)\.(jsx|css)$/, /^test\/stand-ins\/(granola\.mjs|open\.cjs)$/] },
   { name: 'meeting-safe', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(meetings|diskroom|index|calls)\.js$/, /^desktop\/(meetpower|main)\.js$/, /^src\/components\/meetings\/(recording|Meetings|FloatCard|recorder|meetings)\.(jsx?|css)$/, /^test\/lib\/harness\.mjs$/] },
+  // What the server's log says of a meeting (its last lines go with a crash report): its id, never its
+  // title, through a crash, sleep and a full disk.
+  { name: 'meeting-log', build: null, covers: [/^server\/(meetings|diskroom|failures)\.js$/, /^test\/stand-ins\/(disk|clock)\.mjs$/] },
   { name: 'meeting-notes', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(meetnotes|meetings|meetprep|mailassist|calendar|index)\.js$/, /^src\/components\/meetings\/(mynotes|early|followup|Meetings|meetings)\.(jsx|css)$/, /^src\/components\/(CalendarView|AiAssist)\.jsx$/, /^src\/components\/settings\/Meetings\.jsx$/, /^test\/stand-ins\/model\.mjs$/] },
   { name: 'meeting-tags', build: 'dist', browser: true, covers: [/^server\/(meetings|meetmemory|calendar|index)\.js$/, /^src\/components\/meetings\/(tags|Meetings)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/components\/Icon\.jsx$/, /^src\/demo\/backend\.js$/, /^test\/stand-ins\/model\.mjs$/] },
   // Your own to-dos and Apple Reminders (todos.js, reminders.js), with a stand-in for its helper:

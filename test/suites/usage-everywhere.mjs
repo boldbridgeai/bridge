@@ -17,6 +17,9 @@
 //   has no counts. Each row's name whole (never cut off), its numbers with their units, a chart with
 //   a round scale, a provider picked saying so with the way back, the prices' month by name. On a
 //   phone too, nothing wider than the screen and whole targets.
+//   Claude Code's and Codex's own logs that couldn't be read (ccusage, with no Node.js on the PATH):
+//   one plain line with Try again, which way it failed behind Details, the agent's line in words,
+//   its codes in the log; never the command it ran or what it wrote. Try again once it can: the stats.
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
@@ -218,6 +221,16 @@ try {
   ok(sum(rows('cli:copilot'), 4) === 3070 + 40 && src('cli:copilot').counts === 'partial', 'Copilot CLI: an ended session by model, and one still going with only its tokens out (said)', { rows: rows('cli:copilot'), s: src('cli:copilot') })
   ok(src('cli:cursor').counts === 'none' && !rows('cli:cursor').length, "Cursor Agent: its logs keep no counts, and it says so", src('cli:cursor'))
   ok(!v.log.error && !v.log.full && v.pricesAsOf, 'the record is written, with the date its prices are from', v.log)
+  // Claude Code's and Codex's own usage is read by ccusage, which runs on node, and this kit's PATH has
+  // none (as a terminal without Node.js): said in words, never the command it ran or what it wrote.
+  // (On Windows its shell says node isn't there in a way of its own, as some other exit.)
+  const WIN = process.platform === 'win32'
+  const raw = /Command failed|env: node|No such file|not recognized|ccusage|node_modules/
+  const startWords = "the program that reads its logs couldn't start on this computer"
+  ok(WIN ? !!src('cli:claude').error && !raw.test(src('cli:claude').error) : src('cli:claude').error === startWords, "Claude Code's logs that couldn't be read: its line says so in words, not what the program wrote", src('cli:claude').error)
+  const unreadErr = await err('/usage/all/stats?refresh=1')
+  ok(unreadErr?.message === "Couldn't read your agents' usage just now." && (WIN ? /^usage[A-Z]/.test(unreadErr.j?.code) : unreadErr.j?.code === 'usageNoStart') && !raw.test(JSON.stringify(unreadErr.j)), "the usage stats that couldn't be read: one plain line, and which way it failed as a code for Details", unreadErr?.j || unreadErr?.message)
+  ok((WIN ? /Usage couldn't be read \(usage[A-Z]\w+: exit -?\d+/ : /Usage couldn't be read \(usageNoStart: exit 127\b/).test(kit.log()) && !/Command failed/.test(kit.log()), 'the log has its codes (its exit code), not the command', kit.log().split('\n').filter((l) => /Usage couldn't|ccusage/.test(l)))
 
   // ---------- The page ----------
   const w = await page(b, kit.url, { width: 1400, height: 900 })
@@ -254,6 +267,13 @@ try {
   await view.locator('[data-source="cli:cursor"]').waitFor({ timeout: 15000 })
   const say = (id) => view.locator(`[data-source="${id}"]`).innerText().then((x) => x.replace(/\s+/g, ' '))
   ok(/Cursor Agent's logs don't record tokens/.test(await say('cli:cursor')), 'Cursor Agent says it has no counts', await say('cli:cursor'))
+  ok(/Couldn't read Claude Code's numbers: \w/.test(await say('cli:claude')) && !raw.test(await say('cli:claude')), "Claude Code's line says its logs couldn't be read, in words", await say('cli:claude'))
+  // The usage stats under it, which ccusage couldn't read: one plain line with Try again, and what
+  // happened behind Details (there, the program's name), never the command or what it wrote.
+  const unread = p.locator('.ustats .us-unread')
+  ok(!!(await until(() => unread.isVisible(), 15000)) && (await unread.locator('.error-text').innerText()).trim() === "Couldn't read your agents' usage just now. Details" && !raw.test(await unread.innerText()) && await unread.locator('button', { hasText: 'Try again' }).isVisible(), "Today › Usage: the stats that couldn't be read say so in one plain line, with Try again", await unread.innerText().catch(() => ''))
+  await unread.locator('button', { hasText: 'Details' }).click()
+  ok(WIN || /ccusage, the program Bridge AI reads your agents' logs with, couldn't start on this computer\./.test(await unread.innerText().catch(() => '')), 'Details says what happened: the program that reads the logs couldn\'t start', await unread.innerText().catch(() => ''))
   ok(/didn't say how many tokens it took: its one-shot mode doesn't report them/.test(await say('cli:gemini')), "Gemini CLI says its one-shot answer didn't say", await say('cli:gemini'))
   ok(/only the tokens out until a session ends/.test(await say('cli:copilot')), 'Copilot CLI says some sessions count tokens out alone', await say('cli:copilot'))
   const via = (id) => view.locator(`[data-source="${id}"] .ue-name`).getAttribute('title')
@@ -294,8 +314,16 @@ try {
   ok(!faults.wider && !faults.past && !faults.sideways, 'and nothing wider than the screen', faults)
   const own = await phoneFaults(ph.p, '.ue')
   ok(!Object.keys(own).length, 'Every Provider itself: whole 40 px targets (the range, each provider), nothing cut off', own)
+  const phUnread = ph.p.locator('.ustats .us-unread')
+  ok(!!(await until(() => phUnread.isVisible(), 15000)) && /^Couldn't read your agents' usage just now\./.test((await phUnread.innerText()).trim()) && !raw.test(await phUnread.innerText()), "on a phone too: the stats that couldn't be read, in one plain line with Try again", await phUnread.innerText().catch(() => ''))
   await shot(ph.p, `${tag}usage-everywhere-phone`)
   ok(ph.errors.length === 0, 'no page errors on the phone', ph.errors)
+
+  // Node.js there now: Try again reads the usage, and the line goes.
+  if (WIN) fs.writeFileSync(path.join(kit.bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`)
+  else fs.symlinkSync(process.execPath, path.join(kit.bin, 'node'))
+  await unread.locator('button', { hasText: 'Try again' }).click()
+  ok(!!(await until(async () => !(await unread.count()) && await p.locator('.ustats > .us-tiles').isVisible(), 60000)), 'Try again, once it can be read: the stats, and the line gone', await p.locator('.ustats > .us-tiles').innerText().catch(() => ''))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

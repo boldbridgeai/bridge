@@ -167,7 +167,7 @@ const machinesFor = (browser, none, all = false, own = {}) => {
     fs.writeFileSync(path.join(dir, 'scope-browser.json'), JSON.stringify({ names: Array(browser).fill('x') }))
     fs.writeFileSync(path.join(dir, 'scope-none.json'), JSON.stringify({ names: Array(none).fill('x') }))
     const out = path.join(dir, 'out')
-    execFileSync(process.execPath, ['-e', pick], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: out, ALL: all ? '1' : '', OPTIONAL: all === 'release' ? 'false' : '', MAC_RUNNER: '', MAC_ONLINE: '', OWN: 'true', ...own } })
+    execFileSync(process.execPath, ['-e', pick], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: out, ALL: all ? '1' : '', OPTIONAL: all === 'release' ? 'false' : '', MAC_RUNNER: '', MAC_FREE: '', OWN: 'true', ...own } })
     return JSON.parse(fs.readFileSync(out, 'utf8').replace(/^machines=/, '')).include.map((m) => [m.os, m.browser, m.share, m.optional && 'optional'].filter(Boolean).join(' '))
   } catch (e) { return [`failed: ${e.message}`] } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
@@ -191,14 +191,20 @@ ok(/OPTIONAL: \$\{\{ inputs\.optional \}\}/.test(scope) && /optional:\n\s*descri
 // macOS first: a nightly is built for macOS only, and Windows and Linux's tests in no browser run
 // after a release to everyone, at its tag, not a beta's or a nightly's.
 ok(/include: \$\{\{ fromJSON\(inputs\.nightly && '\[\{"os":"macos-15","platform":"mac"\}\]' \|\| '\[[^']*"platform":"win"[^']*"platform":"linux"[^']*\]'\) \}\}/.test(release), 'release.yml: a nightly builds macOS only; a beta and a release every platform')
-// The owner's own Macs take the macOS tests only when MAC_RUNNER is "self", one of them is on (read
-// before the checkout, with a token only that step sees), the change is this repo's and not every
-// test runs; otherwise GitHub's. A run left waiting on a Mac gone off, or cut off by one, runs again.
+// The owner's own Macs take the macOS tests only when MAC_RUNNER is "self", a runner of theirs is on
+// and free for each of the run's macOS jobs (read before the checkout, with a token only that step
+// sees), the change is this repo's and not every test runs; otherwise GitHub's. A run left waiting on
+// a Mac gone off, or cut off by one, runs again.
 const firstMac = (all, own) => machinesFor(10, 3, all, own)[0]
 const onMac = 'self-hosted,bridge-mac chromium --no-browser'
-ok(firstMac(false, { MAC_RUNNER: 'self', MAC_ONLINE: '2' }) === onMac && [firstMac(false, { MAC_RUNNER: 'self', MAC_ONLINE: '0' }), firstMac(false, { MAC_RUNNER: 'self' }), firstMac(false, { MAC_RUNNER: 'self', MAC_ONLINE: '2', OWN: 'false' }), firstMac(true, { MAC_RUNNER: 'self', MAC_ONLINE: '2' }), firstMac(false, { MAC_ONLINE: '2' })].every((x) => x === 'macos-15 chromium --no-browser'), "test.yml: macOS tests on the owner's Macs only when they're on, for this repo's change and not every test", firstMac(false, { MAC_RUNNER: 'self', MAC_ONLINE: '2' }))
+ok(firstMac(false, { MAC_RUNNER: 'self', MAC_FREE: '2' }) === onMac && [firstMac(false, { MAC_RUNNER: 'self', MAC_FREE: '0' }), firstMac(false, { MAC_RUNNER: 'self' }), firstMac(false, { MAC_RUNNER: 'self', MAC_FREE: '2', OWN: 'false' }), firstMac(true, { MAC_RUNNER: 'self', MAC_FREE: '2' }), firstMac(false, { MAC_FREE: '2' })].every((x) => x === 'macos-15 chromium --no-browser'), "test.yml: macOS tests on the owner's Macs only when they're on, for this repo's change and not every test", firstMac(false, { MAC_RUNNER: 'self', MAC_FREE: '2' }))
+// Two macOS jobs (no browser, and WebKit) with one runner free: both on GitHub's, not one waiting
+// there behind another run; a run with only the tests in no browser takes the one free runner.
+const quietMac = (own) => machinesFor(0, 5, false, own)[0]
+ok(machinesFor(10, 3, false, { MAC_RUNNER: 'self', MAC_FREE: '1' }).slice(0, 2).join() === 'macos-15 chromium --no-browser,macos-15 webkit --browser-only' && quietMac({ MAC_RUNNER: 'self', MAC_FREE: '1' }) === 'self-hosted,bridge-mac chromium --no-browser' && quietMac({ MAC_RUNNER: 'self', MAC_FREE: '0' }) === 'macos-15 chromium --no-browser', "test.yml: a run goes to the owner's Macs only with a free runner for each of its macOS jobs, so it never queues behind another there", [machinesFor(10, 3, false, { MAC_RUNNER: 'self', MAC_FREE: '1' }), quietMac({ MAC_RUNNER: 'self', MAC_FREE: '1' })])
 const own = scope.split('\n      - id: own\n')[1] || ''
-ok(/^\s*if: vars\.MAC_RUNNER == 'self'\n\s*env:\n\s*GH_TOKEN: \$\{\{ secrets\.MAC_RUNNER_TOKEN \}\}/.test(own) && scope.indexOf('- id: own') < scope.indexOf('actions/checkout') && (test.match(/secrets\.MAC_RUNNER_TOKEN/g) || []).length === 1 && /MAC_ONLINE: \$\{\{ steps\.own\.outputs\.online \}\}/.test(scope) && /MAC_RUNNER_TOKEN:\n\s*description:[^\n]*\n\s*required: false/.test(test) && /secrets:\n\s*MAC_RUNNER_TOKEN: \$\{\{ secrets\.MAC_RUNNER_TOKEN \}\}/.test(release), 'test.yml: whether a Mac is on is read before the checkout, the token in that step only, and a release hands it on')
+ok(/^\s*if: vars\.MAC_RUNNER == 'self'\n\s*env:\n\s*GH_TOKEN: \$\{\{ secrets\.MAC_RUNNER_TOKEN \}\}/.test(own) && scope.indexOf('- id: own') < scope.indexOf('actions/checkout') && (test.match(/secrets\.MAC_RUNNER_TOKEN/g) || []).length === 1 && /MAC_FREE: \$\{\{ steps\.own\.outputs\.free \}\}/.test(scope) && /select\(\.busy \| not\)/.test(own) && /MAC_RUNNER_TOKEN:\n\s*description:[^\n]*\n\s*required: false/.test(test) && /secrets:\n\s*MAC_RUNNER_TOKEN: \$\{\{ secrets\.MAC_RUNNER_TOKEN \}\}/.test(release), 'test.yml: whether a Mac is on is read before the checkout, the token in that step only, and a release hands it on')
+ok(/steps:\n\s*# The owner's own Macs keep their folder[\s\S]*?- name: What the last run left\n\s*if: runner\.environment == 'self-hosted'\n\s*run: \|\n\s*chmod -R u\+rwX "\$GITHUB_WORKSPACE" 2>\/dev\/null \|\| true\n\s*rm -rf "\$GITHUB_WORKSPACE\/test\/\.out"\n\s*- uses: actions\/checkout@/.test(job), "test.yml: on the owner's Macs, what the last run left is made writable and its output cleared before the checkout")
 const watch = yml('mac-runner-watch.yml')
 ok(/cron: '\*\/15 \* \* \* \*'/.test(watch) && /if: vars\.MAC_RUNNER == 'self'/.test(watch) && /permissions:\n\s*actions: write\n\s*checks: read\n\n/.test(watch) && /-lt 3 \]/.test(watch) && /status == "queued" and any\(\.labels\[\]; \. == "bridge-mac"\)/.test(watch) && /lost communication\|shutdown signal/.test(watch) && /gh run rerun "\$1"/.test(watch), "mac-runner-watch.yml: every 15 minutes, a run waiting on the owner's Macs while they're off, or cut off by one, runs again (twice at most)")
 const others = yml('other-platforms.yml')
