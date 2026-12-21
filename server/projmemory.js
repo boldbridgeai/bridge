@@ -414,7 +414,8 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
   const ty = TYPES.includes(type) ? type : 'fact'
   const unattended = UNATTENDED.has(kind) || (kind === 'chief' && !attended)
   if (ty === 'rule' && unattended && !act) return refused(kind === 'chief' ? 'A rule is proposed only on a turn someone sent: propose it as a fact, and it can be made a rule as it\'s kept' : 'Work no person asked for can\'t propose a rule: propose it as a fact, and it can be made a rule as it\'s kept', 'rule')
-  if (unattended && !act && aboutYou(`${title}\n${body}`, { strict: ty === 'decision' || ty === 'open' })) return refused('Work no person asked for can\'t write facts about you', 'about_you')
+  // (A vault's edit of a note, act 'edit', is new words: checked as a new note is.)
+  if (unattended && (!act || act === 'edit') && aboutYou(`${title}\n${body}`, { strict: ty === 'decision' || ty === 'open' })) return refused('Work no person asked for can\'t write facts about you', 'about_you')
   // 3. Secrets.
   if (secretInText(`${title}\n${body}\n${quote || ''}`)) return refused('Memory is given to agents: don\'t keep secrets in it', 'secret')
   // 4. Shape.
@@ -502,7 +503,10 @@ export function keep(scope, id, { edits = null, from } = {}) {
     const t = findIn(sc, n.target, 'kept')
     if (!t) { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail('The note it would change isn\'t there any more', 409) }
     const before = { ...t }
-    const change = n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : n.act === 'replace' ? { replaced_by: n.replaces } : {}
+    // (edit: your words from the vault, BR-304, made the note's own, in place, its id kept, so the
+    // vault's copy settles; edited further in To Keep first, if you did.)
+    const ed = n.act === 'edit' ? (edits && Object.keys(edits).length ? edited(n, { title: edits.title, body: edits.body }) : n) : null
+    const change = n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : n.act === 'replace' ? { replaced_by: n.replaces } : ed ? { title: ed.title, body: ed.body, edited: 'you' } : {}
     if (n.act === 'replace' && !findIn(sc, String(n.replaces || ''), 'kept')) { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail('The note it would be replaced by isn\'t there any more', 409) }
     writeNote(sc, 'kept', { ...t, ...change, modified: at })
     fs.rmSync(n.file, { force: true })

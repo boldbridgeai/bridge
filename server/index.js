@@ -4133,6 +4133,8 @@ app.get('/api/sync/dictations/:date', syncWrap((req) => {
   return dictNotes.day(req.params.date)
 }))
 app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, { folder: meetings.folder() })))
+// Memory in your vault (BR-304): kept notes and pages, and your changes back as proposals.
+obsidian.memoryRoutes(app, syncWrap)
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
