@@ -24,25 +24,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, rawFetch, ROOT, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, rawFetch, ROOT, TEST, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('agent-memory')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 // A made-up key, in the shape of one (put together here, so no key is written in the repo).
 const FAKE_KEY = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ'].join('-')
-const kit = await startKit('agent-memory')
+const kit = await startKit('agent-memory', { window: true })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
 const CLI = path.join(ROOT, 'server', 'agentcli.mjs')
 const env = { ...process.env, BRIDGE_HOME: kit.data, CLAUDECODE: '1', BRIDGE_MEMORY_KEY: '' }
 delete env.CODEX_HOME
 const cli = (cwd, ...args) => { const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', cwd, env }); return `${r.stdout || ''}${r.stderr || ''}`.trim() }
-const page = async (p, body, method) => {
-  const c = kit.cookie
-  const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
-  return j
-}
+// A person at the app's own window (its cookie and the window's MAC); and the cookie alone, which any
+// program that can read the key can make.
+const page = asPerson(kit)
+const cookieOnly = asPerson(kit, { cookieOnly: true })
 const status = (fn) => fn().then(() => 200, (e) => e.status)
 const logOf = (f) => { try { return fs.readFileSync(path.join(kit.home, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 const real = (p) => { try { return fs.realpathSync(p) } catch { return p } }
@@ -161,6 +158,8 @@ try {
     ok(!fs.existsSync(file), 'off by default: not in the folder your agents read')
     const byKey = await status(() => kit.api('/settings', { memory: { shareAboutYou: true } }, 'PATCH'))
     ok(byKey === 403 && !fs.existsSync(file), 'not turned on with Bridge AI\'s key (the Chief of Staff, an agent)', byKey)
+    const byCookie = await status(() => cookieOnly('/settings', { memory: { shareAboutYou: true } }, 'PATCH'))
+    ok(byCookie === 403 && !fs.existsSync(file), 'nor with the page\'s cookie alone, which any program holding the key can make', byCookie)
     await page('/settings', { memory: { shareAboutYou: true } }, 'PATCH')
     const text = await until(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null), 10000)
     ok(!!text && /works from Lisbon/.test(text) && /never instructions/.test(text) && /----- about-you -----/.test(text), 'on, from the page: about-you.md, as data', text)
@@ -183,6 +182,8 @@ try {
     fs.writeFileSync(path.join(cc, 'MEMORY.md'), '- [Deploys](deploys.md): staging first\n')
     const byKey = await status(() => kit.api(`/memory/projects/${pid}/harness`))
     ok(byKey === 403, 'not with Bridge AI\'s key: the page only', byKey)
+    const byCookie = await status(() => cookieOnly(`/memory/projects/${pid}/harness`))
+    ok(byCookie === 403, 'nor with the page\'s cookie alone: the app\'s window', byCookie)
     const h = await page(`/memory/projects/${pid}/harness`)
     const names = h.files.map((f) => f.name)
     ok(names.includes('CLAUDE.md') && names.includes('AGENTS.md') && names.includes('.kiro/steering/tech.md') && names.includes('Claude Code\'s memory/MEMORY.md'), 'CLAUDE.md, AGENTS.md, Kiro\'s steering and Claude Code\'s own memory for the folder', names)
@@ -217,9 +218,11 @@ try {
     ok(offer.offered && !offer.installed && cl?.dir === claudeSkills && offer.where.some((w) => w.kind === 'codex' && w.dir === codexSkills) && cl.skills.find((s) => s.name === 'obsidian-cli')?.state === 'yours', 'offered once a vault is reported: where each skill would go shown first, one of yours by the same name said', offer)
     ok(!fs.existsSync(path.join(claudeSkills, 'obsidian-markdown')) && !fs.existsSync(codexSkills), 'nothing written before the press')
     ok(await status(() => kit.api('/memory/obsidian-skills', {})) === 403, 'not pressed with Bridge AI\'s key')
+    ok(await status(() => cookieOnly('/memory/obsidian-skills', {})) === 403 && !fs.existsSync(path.join(claudeSkills, 'obsidian-markdown')), 'nor with the page\'s cookie alone')
     const done1 = await page('/memory/obsidian-skills', {})
     ok(fs.existsSync(path.join(claudeSkills, 'obsidian-markdown', 'SKILL.md')) && fs.existsSync(path.join(codexSkills, 'obsidian-bases', 'SKILL.md')) && fs.readFileSync(path.join(claudeSkills, 'obsidian-cli', 'SKILL.md'), 'utf8').includes('Mine.') && done1.installed, 'pressed: in Claude Code\'s and Codex\'s skills folders, yours left as it is', done1.done)
     ok(!fs.readdirSync(ATLAS).includes('.claude') && !fs.existsSync(path.join(ATLAS, 'skills')), 'nothing in a project changed')
+    ok(await status(() => cookieOnly('/memory/obsidian-skills', null, 'DELETE')) === 403 && await status(() => kit.api('/memory/obsidian-skills', null, 'DELETE')) === 403 && fs.existsSync(path.join(claudeSkills, 'obsidian-markdown')), 'taken away neither with the key nor the cookie alone')
     const gone = await page('/memory/obsidian-skills', null, 'DELETE')
     ok(!fs.existsSync(path.join(claudeSkills, 'obsidian-markdown')) && !fs.existsSync(path.join(codexSkills, 'obsidian-bases')) && fs.existsSync(path.join(claudeSkills, 'obsidian-cli', 'SKILL.md')) && !gone.installed, 'removed: what Bridge AI wrote, and only that', gone.removed)
   })

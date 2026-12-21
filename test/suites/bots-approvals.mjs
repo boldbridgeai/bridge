@@ -36,7 +36,7 @@
 //   stays that place's.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN, asPerson } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-approvals')
@@ -57,14 +57,8 @@ const actionsOf = (m) => (m?.blocks || []).flatMap((x) => x.elements || []).filt
 const updatedOf = async (ts) => (await state()).updated.filter((x) => x.ts === ts).at(-1) || null
 const inThread = async (ts) => (await posted()).filter((x) => x.thread_ts === ts)
 const mem = async () => (await kit.api('/bots/b1/memory')).items
-// (As Bridge AI's own page asks: its cookie, no key.)
-const asPage = async (p, body, method) => {
-  const c = kit.cookie
-  const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
-  return j
-}
+// (As a person at the app's own window asks: its cookie and the window's MAC, no key.)
+const asPage = asPerson(kit)
 const toKeep = async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'b.b1')?.groups.flatMap((g) => g.items) || []
 
 try {

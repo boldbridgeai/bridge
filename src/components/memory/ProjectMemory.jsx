@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { t } from '../../i18n/index.js'
+import Harness from './Harness.jsx'
+import ObsidianSkills from './ObsidianSkills.jsx'
 import { TYPES, TYPE, whoBesides, ownerLine, shortPath, flagWords, dayOf, SourceLink, NoteFields, MoreMenu, useDone } from './notes.jsx'
 
 // A project's memory (BR-299; read-only on a phone, BR-301): its kept notes by kind (Rules, Open
@@ -102,6 +104,9 @@ export default function ProjectMemory({ id, keep, onToKeep }) {
       })}
       {data && (data.notepad || edit) && <Notepad id={id} note={data.notepad} edit={edit} onSaved={after} />}
       {old.length > 0 && <PastAndReplaced list={old} project={p} />}
+      {/* What your agents already keep for it, and Obsidian's skills for them (lane B's): on this computer. */}
+      {edit && p?.folder && <Harness pid={id} />}
+      {edit && <ObsidianSkills />}
     </section>
   )
 }

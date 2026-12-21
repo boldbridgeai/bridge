@@ -71,7 +71,7 @@ projMemory.setCaller((req, b, was) => {
     if (b.scope && b.scope !== `p.${p.id}`) return { refused: 'An agent proposes only to the project of the folder it works in' }
     return { scope: `p.${p.id}`, by: { kind: 'agent', name: clean(b?.agent || 'An agent', 40), where, session: clean(b?.session || '', 80) || null, scopes: [`p.${p.id}`] }, attended: false }
   }
-  if (req.viaPage) return was(req, b)
+  if (projMemory.canKeep(req)) return was(req, b)
   // (Bridge AI's key without the page: the Chief of Staff's bin/bridge. Its turn as the runtime saw it.)
   const r = was(req, b)
   if (r.refused) return r
@@ -114,21 +114,22 @@ export function routes(app, wrap) {
     if (!req.query.pane) return next()
     readUsed(String(req.query.pane)).catch(() => {}).finally(() => next())
   })
+  // (Only a person at this computer's own window: projmemory.js personAt, not the cookie alone.)
+  const here = (req) => { if (projMemory.personAt(req) !== 'computer' || !o.computer(req)) throw fail('Do this in Bridge AI on your computer', 403, 'window') }
   app.get('/api/memory/projects/:pid/harness', wrap(async (req) => {
-    if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
-    if (!o.computer(req)) throw fail('Do this in Bridge AI on your computer', 403)
+    here(req)
     return harness(String(req.params.pid))
   }))
   app.get('/api/memory/playbook/:id', wrap((req) => playbookProposal(String(req.params.id))))
   // Let your agents use Obsidian (BR-305): what would be written, then written, or taken away.
   app.get('/api/memory/obsidian-skills', wrap(() => skillsView()))
   app.post('/api/memory/obsidian-skills', wrap((req) => {
-    if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
-    if (!o.computer(req)) throw fail('Do this in Bridge AI on your computer', 403)
+    here(req)
     return installSkills()
   }))
   app.delete('/api/memory/obsidian-skills', wrap((req) => {
-    if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
+    // (Taking them away: from the window here or your phone.)
+    projMemory.personAt(req)
     return removeSkills()
   }))
 }

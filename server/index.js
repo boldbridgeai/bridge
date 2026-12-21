@@ -7188,11 +7188,12 @@ const screenKept = (req, next) => {
 // (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
 const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
 // Memory › About You › Share with your agents (memory.shareAboutYou: what you wrote about yourself
-// given to every agent you start, agentnote.js): turned on only from Bridge AI's own page (a window, a
-// browser tab let in, a paired phone: req.viaPage), never by a program with a key, the Chief of
-// Staff's included. Turned off by anyone.
+// given to every agent you start, agentnote.js): turned on only by a person at Bridge AI's own screen
+// (the app's window here, its MAC on the request, or a paired phone kept and let in: projmemory.js
+// canKeep), never by a program with the key or the cookie made from it, the Chief of Staff's
+// included, nor a browser tab, which can't be told from one. Turned off by anyone.
 const shareKept = (req, next) => {
-  if (next?.memory?.shareAboutYou === true && outOfBeta(settings.readUser())?.memory?.shareAboutYou !== true && !req.viaPage) throw Object.assign(new Error('Sharing About You with your agents is turned on in Bridge AI itself, not by a program or an agent.'), { status: 403 })
+  if (next?.memory?.shareAboutYou === true && outOfBeta(settings.readUser())?.memory?.shareAboutYou !== true && !projMemory.canKeep(req)) throw Object.assign(new Error('Sharing About You with your agents is turned on in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())

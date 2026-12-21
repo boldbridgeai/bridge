@@ -31,10 +31,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST, ROOT, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('chief-delegate')
-const kit = await startKit('chief-delegate', { env: { BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_PLAYBOOK_SETTLE_MS: '3000' } })
+const kit = await startKit('chief-delegate', { window: true, env: { BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_PLAYBOOK_SETTLE_MS: '3000' } })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -267,14 +267,8 @@ try {
   ok((await task(t1))?.status === 'done', 'and the task is done again', await task(t1))
 
   // ---------- Memory: a helper's role and project, its key; the Chief's rules and playbook ----------
-  // (As Bridge AI's own page asks: its cookie, no key.)
-  const asPage = async (p, body, method) => {
-    const c = kit.cookie
-    const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
-    return j
-  }
+  // (As a person at the app's own window asks: its cookie and the window's MAC, no key.)
+  const asPage = asPerson(kit)
   const PROJ = real(path.join(kit.home, 'code', 'atlas'))
   const OTHER = real(path.join(kit.home, 'code', 'beta'))
   let pid = null, tM = null
