@@ -83,7 +83,16 @@ const LIGHT_VIDEO = { frameRate: { max: 5 }, width: { max: 1280 }, height: { max
 // of it as it changes have been (1920 × 1200), or the video's size if that's bigger. The video's own
 // copy of it is made smaller (recordVideo).
 const pickAsked = (k) => { const s = SIZES[filmSizeOf(k)]; return { frameRate: { ideal: s.fps, max: s.fps }, width: { max: Math.max(1920, s.w) }, height: { max: Math.max(1200, s.h) } } }
-export const openMeeting = (id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } }))
+// A meeting opened from anywhere; at: a minute of it (seconds, or "12:40" / "1:02:03" as a source
+// cites it: project memory), where its transcript opens, that line marked (takeAt, MeetingPage).
+const pendingAt = new Map() // id -> seconds
+const secondsOf = (at) => { if (typeof at === 'number') return at; const p = String(at || '').split(':').map(Number); return p.length >= 2 && p.every((x) => Number.isFinite(x)) ? p.reduce((a, x) => a * 60 + x, 0) : null }
+export const openMeeting = (id, { at } = {}) => {
+  const s = at == null ? null : secondsOf(at)
+  if (s != null) pendingAt.set(id, s); else pendingAt.delete(id)
+  window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id, at: s } }))
+}
+export const takeAt = (id) => { const s = pendingAt.get(id); pendingAt.delete(id); return s ?? null }
 export const openMeetings = () => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 // A thought added to a meeting's notes while it records, at the meeting's time ("- [12:04] ...").
 export const quickNote = (id, text) => api(`/meetings/${encodeURIComponent(id)}/note`, { method: 'POST', body: { text } })

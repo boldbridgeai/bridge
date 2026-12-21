@@ -39,3 +39,13 @@ export function openPerson(id) {
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 }
 export const takePerson = () => { const p = pendingPerson; pendingPerson = null; return p }
+// Memory's To Keep (BR-299 shows it), from a meeting's line saying what it proposed: Memory, with
+// To Keep open at that project (takeToKeep, as openPerson's person is taken).
+let pendingKeep = null
+export function openToKeep(scope = null) {
+  pendingKeep = { scope }
+  memoryTab({ all: true })
+  window.dispatchEvent(new CustomEvent('bridge-memory-to-keep', { detail: { scope } }))
+  window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
+}
+export const takeToKeep = () => { const p = pendingKeep; pendingKeep = null; return p }

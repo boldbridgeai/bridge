@@ -56,7 +56,8 @@ const DROPPED_DAYS = 180
 const TRASH_DAYS = 30
 const DAY = 864e5
 // How many a caller may propose: the agents' key a day per project, a helper per run, the vault a day.
-const LIMITS = { agent: 30, helper: 10, vault: 200, meeting: 20 }
+// (A meeting's are capped as they're made: 8 decisions and 12 owners, fromMeeting.)
+const LIMITS = { agent: 30, helper: 10, vault: 200 }
 export const ROLE = /^[a-z0-9][a-z0-9-]{0,23}$/
 const NOTE_ID = /^n_[a-z2-7]{10}$/
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567'
@@ -345,7 +346,7 @@ function shaped({ title, body, quote, type }) {
   const max = type === 'notepad' ? NOTEPAD_MAX : BODY_MAX
   const b = cleanLines(String(body || ''), 2 * max)
   if (Array.from(b).length > max) return { refused: `A note is ${max.toLocaleString('en')} characters at most`, code: 'shape' }
-  if (HTML.test(`${t}\n${b}`) || /```|~~~/.test(b)) return { refused: 'A note is plain sentences: no HTML and no code blocks', code: 'shape' }
+  if (HTML.test(`${rawTitle}\n${body || ''}\n${t}\n${b}`) || /```|~~~/.test(String(body || ''))) return { refused: 'A note is plain sentences: no HTML and no code blocks', code: 'shape' }
   const q = quote ? clean(quote, QUOTE_MAX).replace(/"/g, '”') : null
   return { title: t, body: b, quote: q || null }
 }
@@ -386,6 +387,16 @@ export function groupOf(n) {
   return n.by || 'you'
 }
 
+// Where a proposal that names no source came from: you; the Chief's thread; the agent; the helper.
+const slugOf_ = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+function defaultSource(kind, by = {}) {
+  if (kind === 'you') return 'you'
+  if (kind === 'chief') return `chat:${slugOf_(by.thread) || 'main'}`
+  if (kind === 'agent') return `agent:${slugOf_(by.name) || 'agent'}:${slugOf_(by.session) || 'unknown'}`
+  if (kind === 'helper') return `helper:${slugOf_(by.where || by.name) || 'helper'}`
+  return ''
+}
+
 // ---------- Propose ----------
 // { note } (written to proposed/), { note, already: 'kept' | 'waiting' }, or { refused, code }.
 // by: { kind, name, where, scopes } (scopes: the ones this caller may reach, when it's narrowed).
@@ -409,7 +420,7 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
   // 4. Shape.
   const s = shaped({ title, body, quote, type: ty })
   if (s.refused) return refused(s.refused, s.code)
-  const src = String(source || (kind === 'you' ? 'you' : ''))
+  const src = String(source || defaultSource(kind, by))
   if (!sourceOk(src)) return refused('Its source doesn\'t lead anywhere that can be opened', 'shape')
   if (![owner, due, until].every((x) => x == null || typeof x === 'string')) return refused('Owner and dates are words', 'shape')
   if (!dateOk(due) || !dateOk(until)) return refused('A date is written 2027-01-09', 'shape')
@@ -468,7 +479,7 @@ const adapterOf = (sc) => { const a = adapters.get(sc.kind); if (!a) throw fail(
 function edited(n, fields = {}) {
   const out = { ...n }
   if (fields.type != null) { if (!TYPES.includes(fields.type)) throw fail('Not a kind of note'); out.type = fields.type }
-  for (const k of ['owner', 'due', 'valid_until']) if (fields[k] !== undefined) out[k] = fields[k] === '' ? null : fields[k]
+  for (const k of ['owner', 'due', 'valid_until', 'retired']) if (fields[k] !== undefined) out[k] = fields[k] === '' ? null : fields[k]
   if (!dateOk(out.due) || !dateOk(out.valid_until)) throw fail('A date is written 2027-01-09')
   if (out.owner != null) out.owner = clean(out.owner, 80) || null
   const s = shaped({ title: fields.title ?? n.title, body: fields.body ?? n.body, quote: n.quote, type: out.type })
@@ -554,7 +565,8 @@ export function edit(scope, id, fields = {}, { from } = {}) {
   if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).edit(scope, id, fields, { from })
   const n = findIn(sc, String(id), 'kept')
   if (!n) throw fail('That note isn\'t there any more', 404)
-  const f = fields.past === true ? { valid_until: today() } : fields.past === false ? { valid_until: fields.was ?? null } : fields
+  // (Past its date, from you: good until today and out of MEMORY.md now; Undo puts both back.)
+  const f = fields.past === true ? { valid_until: today(), retired: today() } : fields.past === false ? { valid_until: fields.was ?? null, retired: null } : fields
   const e = n.type === 'notepad' ? { ...n, body: shapedNotepad(f.body ?? n.body) } : edited(n, f)
   const out = writeNote(sc, 'kept', { ...e, modified: now(), edited: 'you' })
   writeIndex(sc)
@@ -923,7 +935,7 @@ export async function fromMeeting(id) {
   const out = []
   for (const { tag, p } of found) {
     const scope = `p.${p.id}`
-    const r = { id: p.id, name: p.name, decisions: 0, owners: 0, refused: 0, error: null }
+    const r = { id: p.id, name: p.name, decisions: 0, owners: 0, same: 0, refused: 0, error: null }
     try {
       // (Written again: what's still waiting from this meeting is replaced, not added to.)
       const sc = parseScope(scope)
@@ -935,7 +947,7 @@ export async function fromMeeting(id) {
         const text = o ? o[2] : d
         const c = cite(d)
         const res = propose({ scope, type: 'decision', title: clean(text.replace(/\s*\([^()]*\)\s*$/, '').replace(/[.;]+$/, ''), TITLE_MAX), body: clean(d, BODY_MAX), owner: o ? o[1] : null, due: due ? dateIn(due, started) : null, source: c.source, quote: c.quote, quote_from: c.from, why: `decided in ${clean(m.title, 60)}, tagged ${tag}`, by })
-        if (res.note && !res.already) r.decisions++; else if (res.refused) r.refused++
+        if (res.note && !res.already) r.decisions++; else if (res.already) r.same++; else if (res.refused) r.refused++
       }
       for (const it of items) {
         const when = /\(([^()]{2,40})\)\s*$/.exec(it.text)[1]
@@ -943,7 +955,7 @@ export async function fromMeeting(id) {
         const who = it.yours ? me || 'You' : it.who
         const c = cite(it.what)
         const res = propose({ scope, type: 'open', title: clean(it.what.replace(/\s*\([^()]*\)\s*$/, '').replace(/[.;]+$/, ''), TITLE_MAX), body: clean(`${who}: ${it.what}`, BODY_MAX), owner: who, due, source: c.source, quote: c.quote, quote_from: c.from, why: `an action item in ${clean(m.title, 60)}, tagged ${tag}`, by })
-        if (res.note && !res.already) r.owners++; else if (res.refused) r.refused++
+        if (res.note && !res.already) r.owners++; else if (res.already) r.same++; else if (res.refused) r.refused++
       }
     } catch (e) { r.error = e.message }
     out.push(r)

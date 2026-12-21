@@ -3755,6 +3755,7 @@ meetings.setHelpers({
   summarized: (id, o) => {
     // Its decisions, owners and dates proposed to the projects it's tagged with (projmemory.js):
     // not waited for, and what went wrong said on the meeting.
+    obsidian.nudge() // (Obsidian closed: its notes into the vault soon, BR-309.)
     projMemory.fromMeeting(id).catch((e) => { console.log(`Project memory from ${id}: ${e.message}`); try { meetings.setMemory(id, { at: new Date().toISOString(), error: e.message, projects: [] }) } catch { /* gone */ } })
     meetItems.summarized(id, o)
     meetNotes.afterSummary(id)
@@ -4077,7 +4078,13 @@ app.get('/api/meetings/saving', wrap(() => {
 const syncWrap = (fn) => async (req, res) => {
   try { res.json(await fn(req, res)) } catch (e) { res.status(e.code === 'no_meeting' ? 404 : e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message }) }
 }
-app.get('/api/sync/meetings', syncWrap(async () => ({ version: 1, ...meetings.syncList(), dictations: obsidian.withDictations() ? await dictNotes.syncDays() : null, saving: { folder: meetings.folder(), auto: cfg.meetings?.autoSave !== false } })))
+// (adopt: the notes Bridge AI wrote into the vault while Obsidian was closed, for the plugin to take
+// as its own: obsidian.js, BR-309.)
+app.get('/api/sync/meetings', syncWrap(async () => ({ version: 1, ...meetings.syncList(), dictations: obsidian.withDictations() ? await dictNotes.syncDays() : null, saving: { folder: meetings.folder(), auto: cfg.meetings?.autoSave !== false }, adopt: obsidian.adoptList() })))
+// Bridge AI writing your notes into the vault while Obsidian is closed (obsidian.js closedNow): what
+// it writes, and when.
+obsidian.useSources({ meetings: { list: () => meetings.syncList(), note: (id) => meetings.markdown(id) }, dictations: { list: () => dictNotes.syncDays(), day: (d) => dictNotes.day(d) } })
+obsidian.startClosed()
 app.get('/api/sync/meetings/:id', syncWrap((req) => meetings.markdown(req.params.id)))
 app.get('/api/sync/meetings/:id/pictures/:file', (req, res) => {
   try {

@@ -6,7 +6,8 @@
 // deleted or merged away, the days with dictations), then only what changed since the last sync is
 // fetched and written. A note is found by its properties (meeting_id and type, or a dictations day),
 // never by its path, so a note you moved or renamed is updated where it is, and a note Bridge AI's
-// own Save wrote is taken over, never written twice. A note the plugin wrote that's still where it
+// own Save wrote is taken over, never written twice. What Bridge AI wrote into the vault while
+// Obsidian was closed comes with the list (adopt) and is taken as the plugin's own (BR-309). A note the plugin wrote that's still where it
 // put it moves with the meeting's new name or date, links to it kept (Obsidian's renameFile).
 //
 // Each note is settled as Bridge AI's Save settles it (shared/notesync.js): Bridge AI's part between
@@ -57,6 +58,16 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
   const list = await client.list()
   const index = new Map()
   for (const n of await vault.list()) { const k = keyOf(n.front); if (k && !index.has(k)) index.set(k, n.path) }
+  // What Bridge AI wrote into this vault while Obsidian was closed (adopt: { key, path, rev, seen }):
+  // taken as the plugin's own, where it is, not written again. One not where it was said to be (moved
+  // since, or gone) is left to be found by its properties, as any note is, so none is written twice.
+  out.adopted = 0
+  for (const a of Array.isArray(list.adopt) ? list.adopt : []) {
+    if (!a || typeof a.key !== 'string' || typeof a.path !== 'string' || index.get(a.key) !== a.path) continue
+    state.at[a.key] = a.path
+    if (typeof a.seen === 'string' && typeof a.rev === 'string') state.seen[a.seen] = a.rev
+    out.adopted++
+  }
 
   // A note, settled and written: new, updated, the same, or held (you changed Bridge AI's part).
   const put = async (key, file, next) => {

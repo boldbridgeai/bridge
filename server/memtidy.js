@@ -162,8 +162,9 @@ export const stop = () => { timer?.stop(); timer = null }
 
 export function routes(app, wrap) {
   app.get('/api/memory/tidy', wrap(() => ({ last: readLast(), running: !!running })))
-  // Tidy now: one project (or every one), from the page.
-  app.post('/api/memory/tidy', wrap(async (req) => {
+  // Tidy now: one project (or every one), from the page. (POST /api/memory/tidy is meeting memory's
+  // own tidy-up of names, memoryview.js, so this one is /run.)
+  app.post('/api/memory/tidy/run', wrap(async (req) => {
     if (!req.viaPage) throw Object.assign(new Error('Only you can do that, in Bridge AI'), { status: 403 })
     const scope = req.body?.scope ? String(req.body.scope) : null
     if (scope && !mem.parseScope(scope)) throw Object.assign(new Error('No such memory'), { status: 404 })
