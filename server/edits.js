@@ -72,3 +72,30 @@ export function codexFailed(output) {
   try { const o = JSON.parse(text); if (typeof o?.metadata?.exit_code === 'number') return o.metadata.exit_code !== 0; text = o?.output || text } catch { /* plain text */ }
   return /^(apply_patch verification failed|Invalid patch|Failed to (apply|find|read))|rejected by (the )?user/i.test(String(text).trim())
 }
+
+// An agent's plan, when a step writes one whole: Claude Code's TodoWrite ({ todos: [{ content,
+// status, activeForm }] }), Codex's update_plan ({ plan: [{ step, status }] }), Gemini CLI's
+// write_todos ({ todos: [{ description, status }] }) and Antigravity CLI's update_steps ({ steps:
+// [{ title, status }] }, maybe as JSON text). Chat shows the latest while it works, and each in its
+// steps. Each item { text, status: 'pending' | 'active' | 'done' }; null for any other step.
+const PLAN_TOOLS = new Set(['TodoWrite', 'update_plan', 'write_todos', 'update_steps'])
+const planStatus = (v) => { const s = String(v || '').toLowerCase(); return s === 'completed' || s === 'done' ? 'done' : s === 'in_progress' || s === 'in-progress' || s === 'active' ? 'active' : 'pending' }
+const planText = (v) => String(v ?? '').split('\n')[0].trim().slice(0, 200)
+export function stepPlan(name, input) {
+  if (!PLAN_TOOLS.has(name) || !input || typeof input !== 'object') return null
+  let list = input.todos ?? input.plan ?? input.steps
+  if (typeof list === 'string') { try { list = JSON.parse(list) } catch { return null } }
+  if (!Array.isArray(list)) return null
+  const items = list.slice(0, 30).map((x) => {
+    const text = planText(x?.content ?? x?.step ?? x?.description ?? x?.title)
+    return text && { text, status: planStatus(x?.status) }
+  }).filter(Boolean)
+  return items.length ? items : null
+}
+// Claude Code's newer tasks, a step at a time: TaskCreate adds one (numbered from 1 in the
+// conversation), TaskUpdate changes one's status ('deleted' takes it off). Chat adds them up.
+export function stepTask(name, input) {
+  if (name === 'TaskCreate') { const text = planText(input?.subject ?? input?.description); return text ? { add: text } : null }
+  if (name === 'TaskUpdate' && input?.taskId != null) return { id: String(input.taskId).slice(0, 20), status: input.status === 'deleted' ? 'deleted' : input.status ? planStatus(input.status) : null }
+  return null
+}

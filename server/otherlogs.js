@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { claudeEdit } from './edits.js'
+import { claudeEdit, stepPlan } from './edits.js'
 
 const HOME = os.homedir()
 const HOME_REAL = (() => { try { return fs.realpathSync(HOME) } catch { return HOME } })()
@@ -73,9 +73,11 @@ const hintOf = (a = {}) => {
   }
   return ''
 }
-const tool = (name, args, ts, edits, hint = hintOf(args)) => {
+// own: the tool's own name, where name is Bridge AI's for it (Antigravity CLI's update_steps is "Plan").
+const tool = (name, args, ts, edits, hint = hintOf(args), own = name) => {
   const file = fileOf(args)
-  return { role: 'tool', tool: name, hint, ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ts }
+  const plan = stepPlan(own, args)
+  return { role: 'tool', tool: name, hint, ...(file && { file }), ...(edits?.length && { changes: changesOf(edits) }), ...(plan && { plan }), ts }
 }
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('') : '').trim()
 
@@ -440,7 +442,7 @@ function agyRead(file) {
         if (!c?.name || !agyRan(entries, i, j)) continue
         const a = agyArgs(c.args)
         const edit = !agyFailed(entries[i + 1 + j]) ? agyEdit(c.name, a) : null
-        const m = tool(agyToolName(c.name), a, ts, edit ? [edit] : null, agyHint(c.name, a))
+        const m = tool(agyToolName(c.name), a, ts, edit ? [edit] : null, agyHint(c.name, a), c.name)
         if (edit) m.call = `agy_${step}_${j}`
         add(m)
       }
