@@ -41,6 +41,10 @@ on:
         description: The commit or tag to test (empty for the one that started the run)
         type: string
         default: ''
+    secrets:
+      MAC_RUNNER_TOKEN:
+        description: Reads whether the owner's own Macs are on (the repo's runners, read-only)
+        required: false
   workflow_dispatch:
     inputs:
       base:
@@ -69,6 +73,20 @@ jobs:
       mobile: ${{ steps.s.outputs.mobile }}
       machines: ${{ steps.s.outputs.machines }}
     steps:
+      # Whether one of the owner's Macs (below) is on: a computer that's asleep, shut or logged out
+      # leaves its runners offline, and a job sent to them would wait for it, so GitHub's take the
+      # tests instead. Reading the repo's runners takes a token of its own (MAC_RUNNER_TOKEN,
+      # Administration read-only, on this repo only): without it, or when the read fails, GitHub's.
+      # Before the checkout, so nothing the change brings sees the token.
+      - id: own
+        if: vars.MAC_RUNNER == 'self'
+        env:
+          GH_TOKEN: ${{ secrets.MAC_RUNNER_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::No MAC_RUNNER_TOKEN to see whether the owner's Macs are on, so GitHub's machines take the macOS tests"; exit 0; fi
+          on=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "bridge-mac"))] | length' 2>/dev/null || echo 0)
+          echo "online=$on" >> "$GITHUB_OUTPUT"
+          [ "$on" -gt 0 ] 2>/dev/null || echo "::notice::The owner's Macs are off, so GitHub's machines take the macOS tests"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -87,8 +105,10 @@ jobs:
           # repo's own branches and tags (never a fork's pull request) and only for some of the tests
           # (every test goes to GitHub's machines, which run more at once). GitHub's macOS machines
           # are five at a time, and a pull request's two minutes of macOS tests waited 36 for one
-          # (19 Dec). Unset, or the runners off: GitHub's.
+          # (19 Dec). Unset, or none of the runners on (above): GitHub's. A run that waits on a Mac that
+          # went off anyway, or lost it partway, is run again on GitHub's (mac-runner-watch.yml).
           MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          MAC_ONLINE: ${{ steps.own.outputs.online }}
           OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           if [ -n "$ASKED" ]; then base="$ASKED"
@@ -127,7 +147,7 @@ jobs:
             const shares = (k, most, per = 25) => (k ? Array.from({ length: Math.min(most, Math.max(1, Math.ceil(k / per))) }, (_, i) => i + 1) : [])
             const of = (i, all) => (all.length > 1 ? ` ${i} of ${all.length}` : "")
             const m = []
-            const mac = process.env.MAC_RUNNER === "self" && process.env.OWN === "true" && !process.env.ALL ? ["self-hosted", "bridge-mac"] : "macos-15"
+            const mac = process.env.MAC_RUNNER === "self" && Number(process.env.MAC_ONLINE) > 0 && process.env.OWN === "true" && !process.env.ALL ? ["self-hosted", "bridge-mac"] : "macos-15"
             if (none) m.push({ os: mac, name: "macOS", browser: "chromium", share: "--no-browser", optional: false })
             const wk = shares(b, 4, 40)
             for (const i of wk) m.push({ os: mac, name: `macOS WebKit${of(i, wk)}`, browser: "webkit", share: `--browser-only${wk.length > 1 ? ` --shard ${i}/${wk.length}` : ""}`, optional: false })

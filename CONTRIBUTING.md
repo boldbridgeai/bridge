@@ -105,7 +105,11 @@ For the project's owner, or a fork's: what `npm run release` puts out, and who i
   variable set to `self`, the macOS tests of this repository's own pull requests and nightlies run
   on the owner's own Macs (self-hosted runners labelled `bridge-mac`, in a test account of their
   own) rather than waiting for one of GitHub's; a fork's pull request and every-test runs stay on
-  GitHub's. Deleting the variable sends them all back. A test that fails now and then for a reason not yet fixed goes in
+  GitHub's. They go there only while one of those Macs is on (read with the `MAC_RUNNER_TOKEN`
+  secret, a token that can only read the repository's runners): when they're asleep, shut or
+  logged out, or the token is missing, GitHub's take the tests. Every 15 minutes
+  `mac-runner-watch.yml` runs again, on GitHub's, a run left waiting on a Mac that went off or cut
+  off by one partway. Deleting the variable sends them all back. A test that fails now and then for a reason not yet fixed goes in
   `test/quarantine.json` with the board item fixing it: its failure is said, as a warning on
   GitHub, and stops nothing, so a flaky test never holds a nightly or a release. A fix that can't
   wait is a patch release at any time.

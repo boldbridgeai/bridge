@@ -1,0 +1,66 @@
+# When the macOS tests go to the owner's own Macs (MAC_RUNNER is "self", test.yml), a Mac that goes
+# off after a run picked it (asleep, shut, logged out) would hold the run: a job waits for its runner
+# for up to a day, and one cut off partway fails. Every 15 minutes, while the Macs are off, a run
+# with a job waiting on them for 10 minutes is called off and run again, and a run that failed in
+# the last two hours because a Mac went away partway is run again. Run again, test.yml sees the Macs
+# off and sends the tests to GitHub's machines. Twice at most for a run, so nothing goes round.
+name: Mac runner watch
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+
+concurrency:
+  group: mac-runner-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: vars.MAC_RUNNER == 'self'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          # Reads the repo's runners (Administration read-only; GitHub's own token can't). Without
+          # it, test.yml sends nothing to the Macs, so whatever waits on them is run again.
+          RUNNERS_TOKEN: ${{ secrets.MAC_RUNNER_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # A read that fails (GitHub busy) skips that run, and the next watch looks again.
+          set +e
+          on=0
+          if [ -n "$RUNNERS_TOKEN" ]; then
+            on=$(GH_TOKEN="$RUNNERS_TOKEN" gh api "repos/$REPO/actions/runners" --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "bridge-mac"))] | length' 2>/dev/null || echo 0)
+          fi
+          echo "The owner's Macs on: $on"
+          again() {
+            [ "$(gh api "repos/$REPO/actions/runs/$1" --jq .run_attempt)" -lt 3 ] 2>/dev/null || { echo "::warning::Run $1 $2, and was run again twice already: left as it is"; return; }
+            echo "::notice::Run $1 $2: run again, on GitHub's machines"
+            if [ "$(gh api "repos/$REPO/actions/runs/$1" --jq .status)" != completed ]; then
+              gh run cancel "$1" -R "$REPO" || true
+              for _ in $(seq 1 30); do [ "$(gh api "repos/$REPO/actions/runs/$1" --jq .status)" = completed ] && break; sleep 10; done
+            fi
+            gh run rerun "$1" -R "$REPO" || echo "::warning::Run $1 couldn't be run again"
+          }
+          # Waiting on a Mac that's off.
+          if [ "$on" = 0 ]; then
+            for id in $(gh api "repos/$REPO/actions/runs?status=queued&per_page=50" --jq '.workflow_runs[].id') $(gh api "repos/$REPO/actions/runs?status=in_progress&per_page=50" --jq '.workflow_runs[].id'); do
+              n=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.status == "queued" and any(.labels[]; . == "bridge-mac") and (now - (.created_at | fromdate)) > 600)] | length')
+              if [ "${n:-0}" -gt 0 ]; then again "$id" "waits on the owner's Macs, which are off"; fi
+            done
+          fi
+          # Cut off partway: the runner lost (the Mac asleep or gone from the network) or stopped (shut down).
+          since=$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          for id in $(gh api "repos/$REPO/actions/runs?status=failure&created=%3E$since&per_page=50" --jq '.workflow_runs[].id'); do
+            for job in $(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure" and any(.labels[]; . == "bridge-mac")) | .id'); do
+              if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -qiE 'lost communication|shutdown signal'; then
+                again "$id" "lost one of the owner's Macs partway"; break
+              fi
+            done
+          done

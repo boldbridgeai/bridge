@@ -91,6 +91,8 @@ jobs:
     with:
       base: ${{ needs.guard.outputs.base }}
       optional: false
+    secrets:
+      MAC_RUNNER_TOKEN: ${{ secrets.MAC_RUNNER_TOKEN }}
 
   build:
     name: Build (${{ matrix.platform }})
