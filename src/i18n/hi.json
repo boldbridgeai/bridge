@@ -400,7 +400,7 @@
   "A model": "एक मॉडल",
   "A model answers through Bridge AI's own tools, which only read, search and list inside its folders, and its MCP servers as they allow: so it's kept to its folders, as Claude Code is. Codex reads anywhere, so its answers always wait for you.": "मॉडल Bridge AI के अपने टूल से जवाब देता है, जो इसके फ़ोल्डरों के अंदर सिर्फ़ पढ़ते, खोजते और सूची बनाते हैं, और इसके MCP सर्वरों से, जितनी वे अनुमति दें: इसलिए यह अपने फ़ोल्डरों तक सीमित रहता है, जैसे Claude Code। Codex कहीं भी पढ़ता है, इसलिए उसके जवाब हमेशा आपका इंतज़ार करते हैं।",
   "A model name": "मॉडल का नाम",
-  "A model name, like claude-sonnet-5-5": "मॉडल का नाम, जैसे claude-sonnet-5-5",
+  "A model name, like claude-sonnet-5-6": "मॉडल का नाम, जैसे claude-sonnet-5-6",
   "A model of yours uses the screen for a task": "आपका एक मॉडल किसी काम के लिए स्क्रीन का उपयोग करता है",
   "A model of yours uses this computer's screen for a task you give it: it looks, clicks and types, and shows each step. An agent gets it with @screen in its message.": "आपका एक मॉडल आपके दिए काम के लिए इस कंप्यूटर की स्क्रीन का उपयोग करता है: वह देखता है, क्लिक करता है और टाइप करता है, और हर कदम दिखाता है। एजेंट को यह उसके मैसेज में @screen से मिलता है।",
   "A model on this computer (Ollama, LM Studio…)": "इस कंप्यूटर पर मॉडल (Ollama, LM Studio…)",
