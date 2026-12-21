@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { NeedsItem, onDevice, Why, QuietFold, OutsideItem, SlackItem, LetInItem, FolderItem, SecurityItem } from './NeedsYou.jsx'
 import { useAgentMap } from './AgentMap.jsx'
@@ -103,19 +103,49 @@ function dayName(key) {
   return diff === 0 ? t('Today') : diff === 1 ? t('Tomorrow') : diff === -1 ? t('Yesterday') : new Date(`${key}T12:00:00`).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' })
 }
 
-// The list from the device this page comes from: every few seconds while it's on screen (less
-// often for a count elsewhere). uid: an item's id with its device's, as each device numbers its own.
-// An answer that comes after a later one is dropped: asked before a change was saved (your other
-// computers can take a while to answer), it would put back what was there before.
+// The list from the device this page comes from, one for the whole window: every view that shows or
+// counts it (Home, Everything, and App.jsx's count for the top bar's chip, the sidebar, the phone's
+// tabs and the window's title) has the same answer at the same moment, whichever asked for it, so no
+// two of them say two numbers. Each asks as often as it needs: every few seconds while it's on
+// screen, less often for a count elsewhere. uid: an item's id with its device's, as each device
+// numbers its own. An answer that comes after a later one is dropped: asked before a change was saved
+// (your other computers can take a while to answer), it would put back what was there before.
+// What you've just answered, cleared or let in on Home is out of it for every view at once
+// (setHomeGone), until the list leaves it out too, or for two minutes: still there then, it shows
+// again, as what was done didn't take.
+const home = { data: null, error: null, asked: 0, shown: 0, gone: {}, view: null, subs: new Set() }
+const GONE_MS = 2 * 60e3
+// What's asked of you here besides the list's items (Needs You has each), and how Home keys each gone.
+const ASKS = [['outside', 'outside'], ['slack', 'slack'], ['letIn', 'letin'], ['folders', 'folder'], ['security', 'security']]
+const told = () => home.subs.forEach((fn) => fn())
+const subscribe = (fn) => { home.subs.add(fn); return () => home.subs.delete(fn) }
+const homeError = () => home.error
+// The answer less what's gone, the same object until either changes.
+function shownHome() {
+  const { data, gone } = home
+  if (home.view?.data !== data || home.view?.gone !== gone) {
+    const out = data && { ...data, items: (data.items || []).filter((i) => !gone[i.uid]), ...Object.fromEntries(ASKS.map(([k, key]) => [k, (data[k] || []).filter((x) => !gone[`${key}|${x.id}`])])) }
+    home.view = { data, gone, out }
+  }
+  return home.view.out
+}
+// fn: what's gone ({ key: when }) to what's gone now, as a state setter takes it.
+export function setHomeGone(fn) { home.gone = fn(home.gone); told() }
 export function useHome(on = true, every = 5000) {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(null)
-  const asked = useRef(0)
-  const shown = useRef(0)
+  const data = useSyncExternalStore(subscribe, shownHome)
+  const error = useSyncExternalStore(subscribe, homeError)
   const load = useCallback(() => {
-    const n = ++asked.current
-    const latest = () => { if (n < shown.current) return false; shown.current = n; return true }
-    return hostApi(`/home${every <= 5000 ? '?live=1' : ''}`).then((d) => { if (latest()) { setData({ ...d, items: (d.items || []).map((i) => ({ ...i, uid: `${i.machine || 'here'}|${i.id}` })) }); setError(null) } }, (e) => { if (latest()) setError(e.message || String(e)) })
+    const n = ++home.asked
+    const latest = () => { if (n < home.shown) return false; home.shown = n; return true }
+    return hostApi(`/home${every <= 5000 ? '?live=1' : ''}`).then((d) => {
+      if (!latest()) return
+      home.data = { ...d, items: (d.items || []).map((i) => ({ ...i, uid: `${i.machine || 'here'}|${i.id}` })) }
+      home.error = null
+      const has = new Set([...home.data.items.map((i) => i.uid), ...ASKS.flatMap(([k, key]) => (d[k] || []).map((x) => `${key}|${x.id}`))])
+      const kept = Object.entries(home.gone).filter(([k, at]) => has.has(k) && Date.now() - at < GONE_MS)
+      if (kept.length !== Object.keys(home.gone).length) home.gone = Object.fromEntries(kept)
+      told()
+    }, (e) => { if (latest()) { home.error = e.message || String(e); told() } })
   }, [every])
   useEffect(() => {
     if (!on) return
@@ -131,17 +161,25 @@ export function useHome(on = true, every = 5000) {
 const SHOWN = machineId || 'here'
 const devOf = (i) => i.machine || 'here'
 export const onShown = (i) => devOf(i) === SHOWN
-// What needs you, for the top bar, the sidebar and the tab's count: questions, permissions, failed
-// runs and tasks waiting on you, on devices that can hear an answer, and not gone quiet (unless
-// pinned). here: on the computer this window shows; elsewhere: on your others, which are said apart
-// so they don't crowd this one.
-export function needCount(data) {
+// What needs you, counted one way for every place that says how many: Home's heading (and its Now
+// tile), the top bar's chip, the sidebar's Home, the phone's Home tab, the devices menu, the window's
+// title and so the Dock's badge. Questions, permissions, failed runs and Chief of Staff's tasks that
+// wait on you and haven't gone quiet (unless pinned), on every computer; and what other apps (Bridge
+// AI as an MCP Server), the bots and devices waiting to be let in ask of you here (asks).
+export function needsOf(data) {
   const pinned = new Set((data?.pins || []).map((p) => p.id))
-  const all = (data?.items || []).filter((i) => i.group === 'needs' && i.online && (pinned.has(i.uid) || !isQuiet(i)))
-  const here = all.filter(onShown).length
-  // What other apps ask of you here (Bridge AI as an MCP Server), the Slack Bot's answers and the
-  // devices waiting to be let in, count here too.
-  return { here: here + (data?.outside?.length || 0) + (data?.slack?.length || 0) + (data?.letIn?.length || 0) + (data?.folders?.length || 0) + (data?.security?.length || 0), elsewhere: all.length - here }
+  return {
+    items: (data?.items || []).filter((i) => i.group === 'needs' && (pinned.has(i.uid) || !isQuiet(i))),
+    asks: ASKS.reduce((n, [k]) => n + (data?.[k]?.length || 0), 0),
+  }
+}
+// For the top bar, the sidebar and the tab's count. here: on the computer this window shows, with
+// what's asked of you here; elsewhere: on your others that can hear an answer, said apart so they
+// don't crowd this one.
+export function needCount(data) {
+  const { items, asks } = needsOf(data)
+  const here = items.filter(onShown).length
+  return { here: here + asks, elsewhere: items.filter((i) => !onShown(i) && i.online).length }
 }
 
 // The calendar's part of coming up: the meetings left today and tomorrow's, with the files each
@@ -318,13 +356,14 @@ function DeviceChip({ it }) {
   )
 }
 
-// The heading's count: everything that needs you on every computer (offline ones too, as Waiting on
-// You has them), with a ring like the Status menu's, filled by the share you can answer now (on a
-// computer that's on) and the rest in a quieter tone. Pointed at, reached by the keyboard or tapped,
-// what's in it: on each computer and by kind, and how many more have gone quiet (not counted).
-// Escape, a tap elsewhere or a second tap puts it away.
+// The heading's count (needsOf, as every count has it): everything that needs you on the computers
+// shown (offline ones too, as Waiting on You has them), and what's asked of you here (asks), with a
+// ring like the Status menu's, filled by the share you can answer now (on a computer that's on) and
+// the rest in a quieter tone. Pointed at, reached by the keyboard or tapped, what's in it: on each
+// computer and by kind, and how many more have gone quiet (not counted). Escape, a tap elsewhere or a
+// second tap puts it away.
 const NEED_KINDS = [['permission', tx('Permissions')], ['question', tx('Questions')], ['failed', tx('Failed')], ['task', tx('Chief of Staff tasks')]]
-function NeedCount({ list, devices, quiet = 0 }) {
+function NeedCount({ list, asks = 0, devices, quiet = 0 }) {
   const [hover, setHover] = useState(false)
   const [focus, setFocus] = useState(false)
   const [stuck, setStuck] = useState(false)
@@ -336,14 +375,14 @@ function NeedCount({ list, devices, quiet = 0 }) {
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [stuck])
-  const total = list.length
-  const now = list.filter((i) => i.online).length
+  const total = list.length + asks
+  const now = list.filter((i) => i.online).length + asks
   const title = total === 0 ? t('Nothing needs you') : total === 1 ? t('1 thing needs you') : t('{n} things need you', { n: total })
   if (!total) return <h2>{title}</h2>
   const open = hover || focus || stuck
   const away = () => { setStuck(false); setHover(false); setFocus(false) }
-  const on = devices.map((d) => ({ d, n: list.filter((i) => (i.machine || 'here') === (d.id || 'here')).length })).filter((x) => x.n)
-  const kinds = NEED_KINDS.map(([k, label]) => ({ k, label, n: list.filter((i) => (i.kind === 'task' ? 'task' : i.type) === k).length })).filter((x) => x.n)
+  const on = devices.map((d) => ({ d, n: list.filter((i) => (i.machine || 'here') === (d.id || 'here')).length + ((d.id || 'here') === SHOWN ? asks : 0) })).filter((x) => x.n)
+  const kinds = [...NEED_KINDS.map(([k, label]) => ({ k, label, n: list.filter((i) => (i.kind === 'task' ? 'task' : i.type) === k).length })), { k: 'asks', label: tx('Other requests'), n: asks }].filter((x) => x.n)
   return (
     <div className="hm-count-box" ref={box} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(false) }}>
       <h2>
@@ -762,7 +801,6 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const [picked, setDevice] = useDevicePick()
   const [awayOpen, setAwayOpen] = useState({}) // the other computers whose things are out, in Your Other Computers
   const [sort, setSort] = useSort()
-  const [gone, setGone] = useState({})
   const [note, setNote] = useState(null)
   const [openId, setOpenId] = useState(null) // the ready row whose whole text is out
   const [more, setMore] = useState(false) // the last day's finished work, all of it
@@ -799,11 +837,12 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   useEffect(() => { window.bridgeApp?.dictateStatus?.().then((st) => setFromApps(!!st?.mode), () => {}) }, [])
   // What other apps ask of you here (Bridge AI as an MCP Server), first in Needs You, and
   // the Slack Bot's answers to send or discard.
-  const outside = (data?.outside || []).filter((x) => !gone[`outside|${x.id}`])
-  const slack = (data?.slack || []).filter((x) => !gone[`slack|${x.id}`])
-  const letIn = (data?.letIn || []).filter((x) => !gone[`letin|${x.id}`])
-  const folders = (data?.folders || []).filter((x) => !gone[`folder|${x.id}`])
-  const security = (data?.security || []).filter((x) => !gone[`security|${x.id}`])
+  // (What you've just answered or cleared is out of the list already: useHome.)
+  const outside = data?.outside || []
+  const slack = data?.slack || []
+  const letIn = data?.letIn || []
+  const folders = data?.folders || []
+  const security = data?.security || []
   const pins = usePins(data, refresh, setNote)
   const lay = useLayout(data, refresh, setNote, phone)
   const wd = useWidgets(!!data)
@@ -866,7 +905,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   // The calendar is the computer this window shows (the page asks it).
   const events = cal.events.map((e) => ({ id: `cal:${e.id}`, uid: `${SHOWN}|cal:${e.id}`, kind: 'meeting', group: 'coming', event: e, machine: machineId || null, online: true, device: here?.name || devices[0]?.name, at: e.start }))
   // What needs you, is ready or is coming up, and what you pinned (a whiteboard you've opened since too).
-  const all = [...(data?.items || []), ...events].filter((i) => (i.group || pins.has(i.uid)) && !gone[i.uid])
+  const all = [...(data?.items || []), ...events].filter((i) => i.group || pins.has(i.uid))
   const onDev = (i) => device === 'all' || devOf(i) === (device === 'this' ? SHOWN : device)
   const ofKind = () => true
   // Pinned: at the top, as cards, and nowhere else, from any computer while it's this one's things
@@ -913,11 +952,14 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const doing = inOrder(tasks.filter((i) => !i.task.due && i.task.status === 'doing'))
   const todos = inOrder(tasks.filter((i) => !i.task.due && i.task.status !== 'doing'))
   // Everything that needs you now on the computers shown, on or not, of every kind (the heading
-  // counts it all, whichever kind is picked below it); not what has gone quiet, unless it's pinned.
-  const needing = all.filter((i) => onDev(i) && i.group === 'needs' && (isPinned(i) || !isQuiet(i)))
+  // counts it all, whichever kind is picked below it), as every count has it (needsOf); and what's
+  // asked of you here, when this computer is among them.
+  const counted = needsOf(data)
+  const needing = counted.items.filter(onDev)
+  const asksHere = device === 'this' || device === 'all' ? counted.asks : 0
   const quietHere = all.filter((i) => onDev(i) && i.group === 'needs' && !isPinned(i) && isQuiet(i)).length
   const onGone = (it, said) => {
-    setGone((g) => ({ ...g, [it.uid]: Date.now() }))
+    setHomeGone((g) => ({ ...g, [it.uid]: Date.now() }))
     if (said) setNote({ text: `${said} · ${it.agent?.title || it.task?.title || ''}` })
     for (const ms of [0, 1500, 4000]) setTimeout(refresh, ms)
   }
@@ -925,10 +967,10 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   // list at once, and back with a note for any its device couldn't clear.
   const clearAll = async (list) => {
     setSure(false)
-    setGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [i.uid, Date.now()])) }))
+    setHomeGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [i.uid, Date.now()])) }))
     const missed = []
     await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).catch(() => missed.push(i))))
-    if (missed.length) setGone((g) => { const n = { ...g }; for (const i of missed) delete n[i.uid]; return n })
+    if (missed.length) setHomeGone((g) => { const n = { ...g }; for (const i of missed) delete n[i.uid]; return n })
     const done = list.length - missed.length
     setNote({ text: missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done }) })
     refresh()
@@ -1033,11 +1075,11 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const bodies = {
     needs: (
       <section className="hm-sec hm-waiting" aria-label={t('Needs You')}>
-        {letIn.map((x) => <LetInItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`letin|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
-        {folders.map((x) => <FolderItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`folder|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
-        {security.map((x) => <SecurityItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`security|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
-        {slack.map((x) => <SlackItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`slack|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
-        {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
+        {letIn.map((x) => <LetInItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setHomeGone((g) => ({ ...g, [`letin|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
+        {folders.map((x) => <FolderItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setHomeGone((g) => ({ ...g, [`folder|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
+        {security.map((x) => <SecurityItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setHomeGone((g) => ({ ...g, [`security|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
+        {slack.map((x) => <SlackItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setHomeGone((g) => ({ ...g, [`slack|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
+        {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setHomeGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); setTimeout(refresh, 300) }} />)}
         {needs.length > 0 ? grouped(needs, sort, devices, cards) : outside.length || slack.length || letIn.length || folders.length || security.length ? null
           : pinnedOf('needs') ? <p className="muted small hm-none">{t('Pinned, at the top.')}</p>
             : (
@@ -1134,7 +1176,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     const open = OPENS[id] && !arranging ? () => openPlace(id) : null
     const head = (o = {}) => <TileHead id={id} menu={menuOf(id)} onOpen={open} {...o} />
     switch (id) {
-      case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
+      case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length + asksHere} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
       case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs }
       case 'ready': return { head: head({ right: counts.ready ? <span className="ht-count">{counts.ready}</span> : null }), body: bodies.ready, empty: !!data && counts.ready === 0 }
       case 'coming': return { head: head({ right: counts.coming ? <span className="ht-count">{counts.coming}</span> : null }), body: bodies.coming, empty: !!data && counts.coming === 0 }
@@ -1338,7 +1380,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             {phone && <h1 className="hm-big">{t('Home')}</h1>}
             {/* Until the list has come (or when it can't), no count: "Nothing needs you" would be a guess. */}
             {/* (On a phone, under the large Home, only when something needs you: Now and Needs You say the rest.) */}
-            {!data ? (!phone && <h2>{t('Home')}</h2>) : (!phone || needing.length > 0) && <NeedCount list={needing} devices={devices} quiet={quietHere} />}
+            {!data ? (!phone && <h2>{t('Home')}</h2>) : (!phone || needing.length + asksHere > 0) && <NeedCount list={needing} asks={asksHere} devices={devices} quiet={quietHere} />}
             {!phone && <p className="muted">{date}{data && <><span className="hm-sep"> · </span><span className="hm-where">{where}</span></>}</p>}
           </div>
           {!phone && headActs}
