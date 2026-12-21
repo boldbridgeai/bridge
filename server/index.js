@@ -80,7 +80,7 @@ import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
 import { quoteCommand } from './runtime/spawn.js'
-import { loadConfig, outOfBeta, ROOT, DATA, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
+import { loadConfig, outOfBeta, ROOT, DATA, DATA_SAID, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
 import { prepareChief } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
@@ -608,7 +608,7 @@ const launchAgent = async (o) => {
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
   const fresh = !!tree && worktrees.takeFresh(tree)
-  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: ${e.message}`); return null }) : null
+  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: its setup couldn't be read (${failures.codesLine(failures.codes(e)) || 'no code'})`); return null }) : null
   const hold = !!(cd?.found && fresh && cd.ok && cd.config.setup)
   // (Whether every agent there had Full Access: its archive script runs by itself only then.)
   if (cd?.found && kind !== 'shell') conductor.noteAccess(cd.folder, o.access === 'full')
@@ -3785,7 +3785,7 @@ app.post('/api/meetings', wrap(async (req) => {
   prompt = null
   const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
   counts.add('meetings.recorded'); counts.first('meeting')
-  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id}: ${e.message}`) }
+  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id} couldn't be started (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
   return meetings.get(m.id)
 }))
 // Before a recording starts: the meeting it would carry on, one that stopped when Bridge AI closed
@@ -6891,7 +6891,9 @@ app.post('/api/ui-error', wrap(async (req) => {
   const b = req.body || {}
   counts.add('errors.window')
   crashes.auto({ kind: 'ui', where: b.where, message: b.message, stack: b.stack }).catch(() => {})
-  const line = `${new Date().toISOString()} ${VERSION} [${String(b.where || 'view').slice(0, 60)}] ${String(b.message || '').slice(0, 500)} (${String(b.url || '').slice(0, 200)})\n${String(b.stack || '').slice(0, 6000)}\n\n`
+  // (Its first line on one line, so nothing in what it says reads as a line of its own.)
+  const one = (x, n) => String(x || '').slice(0, n).replace(/[\r\n\u2028\u2029]+/g, ' ')
+  const line = `${new Date().toISOString()} ${VERSION} [${one(b.where || 'view', 60)}] ${one(b.message, 500)} (${one(b.url, 200)})\n${String(b.stack || '').slice(0, 6000)}\n\n`
   await fs.promises.mkdir(path.dirname(UI_ERRORS), { recursive: true })
   const size = await fs.promises.stat(UI_ERRORS).then((s) => s.size, () => 0)
   if (size > 512 * 1024) await fs.promises.writeFile(UI_ERRORS, (await fs.promises.readFile(UI_ERRORS, 'utf8')).slice(-256 * 1024))
@@ -6915,7 +6917,7 @@ const crashSettings = () => ({
   port: cfg.port === 7420 ? 'default' : 'changed', reachable: /^(127\.0\.0\.1|localhost|::1)$/.test(cfg.host) ? 'this computer only' : 'from the network',
 })
 // What a crash report takes out by name: yours and your place's, this computer's and your other
-// devices', and your projects' (by name and folder, and the spaces open now).
+// devices', your projects' (by name and folder, and the spaces open now), and your bots'.
 async function personalNames() {
   const out = [[cfg.name, '<name>'], [cfg.location?.label, '<place>'], [os.hostname().replace(/\.local$/, ''), '<computer>'], [relay.thisName(), '<computer>']]
   try { out.push([os.userInfo().username, '<user>']) } catch { /* no user */ }
@@ -6926,6 +6928,10 @@ async function personalNames() {
   for (const n of remote.throughNames()) out.push([n, '<device>'])
   for (const p of await projects.list().catch(() => [])) out.push([p.name, '<project>'], [path.basename(p.path), '<project>'])
   for (const w of lastFleet?.workspaces || []) out.push([w.label, '<project>'])
+  // Your bots, by the names you gave them: not Bridge AI's own (a new bot's, the Slack bot carried
+  // over, a template's), which are Bridge AI's words in every report.
+  const own = new Set(['Bridge AI', ...listTemplates().map((x) => x.name)].map((n) => n.toLowerCase()))
+  for (const b of (() => { try { return botsStore.list() } catch { return [] } })()) if (!own.has(String(b.name || '').trim().toLowerCase())) out.push([b.name, '<bot>'])
   return out
 }
 // Crash reports to the project (crashes.js): on unless turned off (once you've been told), or one at a time with Send to
@@ -9498,12 +9504,18 @@ servePage(app, { dist, list: listed(), serveStatic: express.static })
 // sent (a window closed or reloaded) has no one to answer and isn't worth its stack in the log; one
 // too big or not JSON is told why, in JSON like every other answer here (it was a page of HTML,
 // which the app could only show as "HTTP 413").
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   // (Only that: a request read to its end counts as destroyed too, and it still needs its answer.)
   if (err?.type === 'request.aborted') return
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: `That's more than Bridge AI takes at once (${Math.round(err.limit / 1048576)} MB at most)` })
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Bridge AI couldn\'t read what was sent (it wasn\'t JSON)' })
-  next(err)
+  // Anything else (a file res.sendFile couldn't send, and the like): answered with its status, as
+  // Express would, and in the log as codes only (failures.js): Express's own writes the whole error,
+  // and its words and path can name your files (a meeting's export is named after the meeting).
+  console.log(`Couldn't answer ${req.method} ${typeof req.route?.path === 'string' ? req.route.path : 'a request'} (${failures.codesLine(failures.codes(err)) || 'no code'})`)
+  if (res.headersSent) { req.socket?.destroy(); return }
+  const status = [err?.status, err?.statusCode].find((n) => Number.isInteger(n) && n >= 400 && n < 600) || 500
+  res.status(status).type('text/plain').send(http.STATUS_CODES[status] || 'Error')
 })
 
 const server = http.createServer(app)
@@ -9527,7 +9539,7 @@ const onUpgrade = async (req, socket, head) => {
 }
 server.on('upgrade', onUpgrade)
 server.listen(cfg.port, cfg.host, () => {
-  console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${DATA})`)
+  console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes
   // (apiauth.js); a browser not let in says how to get one later.
   if (process.stdout.isTTY && !process.versions.electron) console.log(`Open it in your browser with this link (it works once, for ten minutes): ${auth.link({ base: `http://127.0.0.1:${cfg.port}`, ms: 10 * 60_000 }).url}\nLater, or in another browser: bridge-ai open`)

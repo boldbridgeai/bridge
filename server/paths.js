@@ -9,6 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const HOME = os.homedir()
 export const DATA = path.resolve(process.env.BRIDGE_HOME || path.join(HOME, '.bridge-ai'))
+// The data folder as the server's log says it: ~/.bridge-ai, or that it's a folder of its own, never
+// its path (the log's last lines go with a crash report, and where you moved it is yours).
+export const DATA_SAID = DATA === path.join(HOME, '.bridge-ai') ? '~/.bridge-ai' : 'a folder of its own (BRIDGE_HOME)'
 export const CACHE = path.join(DATA, 'cache')
 export const IS_WIN = process.platform === 'win32'
 export const IS_MAC = process.platform === 'darwin'

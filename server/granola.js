@@ -42,6 +42,7 @@ import { execFile } from 'node:child_process'
 import { DATA, IS_MAC, IS_WIN, writeFileAtomic } from './paths.js'
 import { seal, open as unseal } from './signstore.js'
 import * as meetings from './meetings.js'
+import * as failures from './failures.js'
 
 export const MCP_URL = process.env.BRIDGE_GRANOLA_MCP || 'https://mcp.granola.ai/mcp'
 const APP = 'Granola'
@@ -657,7 +658,7 @@ export async function bringIn() {
     const said = why === 'limit' ? `Granola's limit on requests was reached for now (its free plan reads 10 meetings' notes an hour).${so}`
       : why === 'auth' ? `${e.message}` : `${e.message}${so}`
     setState({ state: why === 'limit' ? 'stopped' : 'failed', endedAt: new Date().toISOString(), why, error: said, at: null })
-    console.log(`Bring In From Granola stopped (${why}): ${e.message}`)
+    console.log(`Bring In From Granola stopped (${why}; ${failures.codesLine(failures.codes(e)) || 'no code'})`)
   }).finally(() => { if (job === me) job = null })
   return status()
 }
