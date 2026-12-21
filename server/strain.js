@@ -24,18 +24,24 @@ let why = null // 'hot' or 'slowed': the last reason it was
 
 // This server's own CPU, as a share of one core, over the last minute or so: looked at as the app
 // says how the computer is (every minute, and as it changes), so nothing here ticks by itself.
-const cpu = { samples: [], last: null }
+// Its use is read at each word from the app (points); what's said is the use since the oldest point
+// of the last minute and a bit, else since the one before the newest. (Not since the server started:
+// a server that has worked hard for an hour and is quiet now isn't heating the computer now.)
+const RECENT_MS = 75_000
+const cpu = { points: [] } // [{ at, c }], oldest first, at most four
 function sample() {
-  const now = { at: Date.now(), c: process.cpuUsage() }
-  if (cpu.last) {
-    const ms = now.at - cpu.last.at
-    const used = (now.c.user - cpu.last.c.user + now.c.system - cpu.last.c.system) / 1000
-    if (ms > 0) cpu.samples.push(used / ms)
-    if (cpu.samples.length > 2) cpu.samples.shift()
-  }
-  cpu.last = now
+  cpu.points.push({ at: Date.now(), c: process.cpuUsage() })
+  if (cpu.points.length > 4) cpu.points.shift()
 }
-const own = () => (cpu.samples.length ? (cpu.samples.reduce((a, b) => a + b, 0) / cpu.samples.length) * 100 : null)
+const own = () => {
+  const p = cpu.points
+  if (p.length < 2) return null
+  const last = p[p.length - 1]
+  const from = p.slice(0, -1).find((x) => last.at - x.at <= RECENT_MS) || p[p.length - 2]
+  const ms = last.at - from.at
+  if (ms <= 0) return null
+  return ((last.c.user - from.c.user + last.c.system - from.c.system) / 1000 / ms) * 100
+}
 sample()
 
 const fresh = () => !!said && Date.now() - said.at < FORGET_MS

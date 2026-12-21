@@ -20,7 +20,7 @@ import { plainError } from '../../../shared/failures.js'
 // and what's coming or paused: a file is made and opened on the computer itself. Exactly what goes
 // and what's left out is under Advanced.
 const PLATFORM = { slack: 'Slack', discord: 'Discord', teams: 'Microsoft Teams' }
-const PARTS = () => [['bots', t('Bots')], ['connections', t('Connections')], ['routines', t('Routines')], ['chief', t('Chief of Staff')], ['mcp', t('MCP Servers')], ['agents', t('Your Own Agents')], ['settings', t('Settings')], ['signatures', t('Your Signatures')]]
+const PARTS = () => [['bots', t('Bots')], ['connections', t('Connections')], ['routines', t('Routines')], ['chief', t('Chief of Staff')], ['mcp', t('MCP Servers')], ['agents', t('Your Own Agents')], ['settings', t('Settings')], ['signatures', t('Your Signatures')], ['memory', t('Project Memory')]]
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 // What a bot's file asks for that would let it act for you or say more than it's asked, in words.
 const asksOf = (a = {}) => [
@@ -43,7 +43,7 @@ const asksOf = (a = {}) => [
 // shown with its whole command) and settings are unticked until you tick them.
 function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
   const [parts, setParts] = useState(Object.fromEntries(PARTS().map(([k]) => [k, !(plan.optIn || []).includes(k)])))
-  const has = { bots: plan.bots.length, connections: plan.connections.length, routines: plan.routines.length, chief: plan.chief.length, mcp: plan.mcp.length, agents: plan.agents?.length || 0, settings: plan.settings.keys.length + (plan.settings.words || 0), signatures: plan.signatures?.length || 0 }
+  const has = { bots: plan.bots.length, connections: plan.connections.length, routines: plan.routines.length, chief: plan.chief.length, mcp: plan.mcp.length, agents: plan.agents?.length || 0, settings: plan.settings.keys.length + (plan.settings.words || 0), signatures: plan.signatures?.length || 0, memory: (plan.memory || []).reduce((a, m) => a + m.notes + m.refused.length, 0) }
   const box = (k, label) => (has[k] ? <label className="bk-part" data-part={k}><input type="checkbox" checked={parts[k]} onChange={(e) => setParts((p) => ({ ...p, [k]: e.target.checked }))} /> <b>{label}</b>{(plan.optIn || []).includes(k) && <span className="muted small"> · {k === 'signatures' ? t('off unless you tick it') : t('off unless you tick it: it runs things on this computer')}</span>}</label> : null)
   const sub = (text, bad = false) => <span className={`bk-sub ${bad ? 'is-bad' : ''}`}>{text}</span>
   return (
@@ -93,6 +93,19 @@ function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
       )}
       {box('chief', t('Chief of Staff'))}
       {parts.chief && plan.chief.length > 0 && <p className="muted small bk-list">{plan.chief.map((c) => (c.differs ? t('{file}, replacing the one here (kept beside it)', { file: c.file }) : c.file)).join(' · ')}</p>}
+      {/* Project memory's kept notes (projmemory.js), each project's with how many, and any that won't come and why. */}
+      {box('memory', t('Project Memory'))}
+      {parts.memory && (plan.memory || []).length > 0 && (
+        <ul className="bk-list small">
+          {plan.memory.map((m) => (
+            <li key={m.scope} data-memory={m.name}>
+              {m.notes === 1 ? t('{name}: 1 kept note', { name: m.name }) : t('{name}: {n} kept notes', { name: m.name, n: m.notes })}
+              {m.titles?.length > 0 && sub(m.titles.slice(0, 6).join(' · ') + (m.notes > 6 ? ' …' : ''))}
+              {m.refused.map((x, i) => <span key={i}>{sub(t('won\'t come: {title}: {why}', { title: x.title, why: x.why }), true)}</span>)}
+            </li>
+          ))}
+        </ul>
+      )}
       {box('mcp', t('MCP Servers'))}
       {parts.mcp && plan.mcp.length > 0 && (
         <ul className="bk-list small">
@@ -144,7 +157,7 @@ function Plan({ plan, onApply, onCancel, busy, cancelLabel }) {
 function Applied({ r, from, onStart, onAgain, busy }) {
   const n = (k) => r[k]?.length || 0
   const mcpOk = r.mcp?.filter((s) => s.ok).length || 0
-  const done = [[n('bots'), t('Bots')], [n('connections'), t('Connections')], [n('routines'), t('Routines')], [n('chief'), t('Chief of Staff')], [mcpOk, t('MCP Servers')], [n('agents'), t('Your Own Agents')], [n('settings'), t('Settings')], [r.words || 0, t('Words')], [r.signatures || 0, t('Your Signatures')]].filter(([k]) => k)
+  const done = [[n('bots'), t('Bots')], [n('connections'), t('Connections')], [n('routines'), t('Routines')], [n('chief'), t('Chief of Staff')], [mcpOk, t('MCP Servers')], [n('agents'), t('Your Own Agents')], [n('settings'), t('Settings')], [r.words || 0, t('Words')], [r.signatures || 0, t('Your Signatures')], [r.memory || 0, t('Project Memory notes')]].filter(([k]) => k)
   return (
     <div className="bk-plan" role="status">
       <p className="small"><Icon name="check" size={13} /> {done.length ? t('Added: {list}', { list: done.map(([k, l]) => `${l} ${k}`).join(' · ') }) : t('Nothing was added.')}</p>

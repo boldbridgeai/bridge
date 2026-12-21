@@ -577,6 +577,11 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .mt-t-play:hover, .mt-t-play:focus-visible { color: var(--accent); text-decoration: underline; }
 .mt-line.plays { cursor: pointer; }
 .mt-line.now { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* A line a note in project memory cites (opened at its minute): marked until another is opened. */
+.mt-line.cited { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+/* What the meeting proposed to its projects' memory, under the summary. */
+.mt-memline { margin: 6px 0 0; }
+.mt-memline > svg { vertical-align: -1px; }
 .mt-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
 .mt-gallery-head { grid-column: 1 / -1; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
 .mt-thumb { display: grid; gap: 3px; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--pane-2); text-align: left; cursor: zoom-in; }

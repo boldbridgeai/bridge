@@ -21,6 +21,13 @@
 //   takes those notes over (no second copy) and Bridge AI's own saving steps aside; and each way it
 //   can fail (Bridge AI Sync off, a key turned off, Bridge AI not running, an address elsewhere, a
 //   meeting that can't be fetched) says why, in the plugin and in Bridge AI's Settings.
+//   While Obsidian is closed (BR-309), both ways round, in vaults of their own. Bridge AI first: the
+//   plugin quiet, Bridge AI writes the meetings into its folder at the plugin's paths (Settings says
+//   so); a note you changed there is held, not written over; one you moved is updated where you put
+//   it, none written where it was; the plugin, opening, takes them as its own (adopt) and writes no
+//   second copy; its status clears the list. The plugin first: it syncs and goes quiet; Bridge AI
+//   writes nothing it has already; a meeting changed is updated in place; the plugin then takes it
+//   over with nothing written twice.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -90,8 +97,10 @@ const seed = ({ data, home }) => {
   meeting(B, 'Hiring loop', '2026-11-29T12:00:00.000Z', { summary: '## Summary\n\nTwo candidates.', said: [{ src: 'you', t0: 1, t1: 3, text: 'Two to see today.' }] })
   meeting(C, 'Atlas kickoff', '2026-11-28T12:00:00.000Z', { summary: '## Summary\n\nKicked off.\n\n## Action items\n\n- [ ] Me: book the room', said: [{ src: 'you', t0: 1, t1: 3, text: 'Welcome, everyone.' }] })
   fs.writeFileSync(path.join(data, 'meetings', 'memory.json'), JSON.stringify({ terms: [{ id: 't1', term: 'Atlas', kind: 'project', heard: [], also: [], note: '', source: 'learned', seen: 1, meetings: [A], dictations: [], updatedAt: '2026-11-30T12:00:00.000Z' }] }))
-  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ keepAgents: false, home: { on: false }, name: 'Tester', setupDone: true, meetings: { folder: NOTES } }))
-  return { BRIDGE_DICTATION_NOTES_MS: '300' }
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ keepAgents: false, home: { on: false }, name: 'Tester', setupDone: true, meetings: { folder: NOTES }, obsidianSync: { closedWrite: false } }))
+  // (Bridge AI writing a closed Obsidian's vault, BR-309: off until its own part, which looks for a
+  // quiet plugin after 2 seconds instead of 15 minutes.)
+  return { BRIDGE_DICTATION_NOTES_MS: '300', BRIDGE_VAULT_QUIET_MS: '2000', BRIDGE_VAULT_WRITE_MS: '700' }
 }
 // (Meetings are deleted from the app's own window: server/index.js deletePerson.)
 const kit = await startKit('obsidian-sync', { window: true, env: seed })
@@ -368,6 +377,71 @@ try {
     await settings({ obsidianSync: { on: true } })
     const fresh = JSON.parse(read(KEYFILE) || '{}').key
     ok(fresh && fresh !== old && (await bridgeClient(kit.data).list()).meetings.length > 0, 'on again: a new key, and it syncs')
+  })
+
+  // ---------- While Obsidian is closed (BR-309) ----------
+  const metas = (dir) => notesIn(dir).filter((n) => prop(n.text, 'source') === 'bridge-ai' && !prop(n.text, 'bridge_kept'))
+  const byKey = (dir) => { const m = new Map(); for (const n of metas(dir)) { const k = keyOf(Object.fromEntries(notesync.entries(notesync.split(n.text).front).filter(([x]) => x).map(([x]) => [x, notesync.valueOf(notesync.split(n.text).front, x)]))); if (k) m.set(k, [...(m.get(k) || []), n.file]) } return m }
+  const twice = (dir) => [...byKey(dir)].filter(([, files]) => files.length > 1)
+  // Two more meetings (B and C were deleted above).
+  const MD = '2026-11-27-ddd004', ME = '2026-11-26-eee005'
+  for (const [id, title, at, summary] of [[MD, 'Hiring loop', '2026-11-27T12:00:00.000Z', '## Summary\n\nTwo candidates.'], [ME, 'Office move', '2026-11-26T12:00:00.000Z', '## Summary\n\nWe move in March.']]) {
+    const d = path.join(kit.data, 'meetings', id)
+    fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: at, endedAt: new Date(Date.parse(at) + 1800e3).toISOString(), status: 'done', seconds: 1800, kind: 'general', call: 'off', summarizedAt: at, event: null, captures: [] }))
+    fs.writeFileSync(path.join(d, 'summary.md'), `${summary}\n`)
+    fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ engine: 'test', src: 'you', t0: 1, t1: 3, text: 'Hello.' })}\n`)
+  }
+  await part('Obsidian closed: Bridge AI writes first', async () => {
+    const CLOSED = path.join(kit.home, 'Documents', 'Closed vault')
+    fs.mkdirSync(path.join(CLOSED, '.obsidian'), { recursive: true })
+    await settings({ obsidianSync: { closedWrite: true } })
+    await bridgeClient(kit.data).report({ ok: true, wrote: 0, updated: 0, held: 0, vault: CLOSED, folder: 'Bridge AI', version: '0.1.1' })
+    const wrote = await until(() => (byKey(CLOSED).size >= 4 ? byKey(CLOSED) : null), 20000, 300)
+    ok(wrote && [...wrote.keys()].some((k) => k === `meeting:${MD}:note`) && [...wrote.values()].flat().every((f) => f.startsWith(path.join(CLOSED, 'Bridge AI') + path.sep)), 'the plugin quiet: Bridge AI wrote the meetings into its folder in the vault', wrote && [...wrote.keys()])
+    const st = await api('/sync')
+    ok(st.closed?.writing === true && st.closed.vault === CLOSED, 'Settings: Obsidian is closed, Bridge AI is writing your notes into the vault', st.closed)
+    const adopt = JSON.parse(read(path.join(kit.data, 'obsidian-sync-adopt.json')) || '{}').items || []
+    ok(adopt.length >= 4 && adopt.every((x) => x.key && x.path && x.rev && !x.path.startsWith('/')), 'each kept to be adopted: its key, its path in the vault, its mark', adopt.slice(0, 2))
+    // You, meanwhile, in the vault: a change in Bridge AI's part of A's note, and B's note moved.
+    const aNote = wrote.get(`meeting:${A}:note`)[0]
+    fs.writeFileSync(aNote, read(aNote).replace('We planned the Atlas launch.', 'We planned the Atlas launch (my words).'))
+    const bNote = wrote.get(`meeting:${MD}:note`)[0]
+    const moved = path.join(CLOSED, 'Hiring', 'Hiring loop.md')
+    fs.mkdirSync(path.dirname(moved), { recursive: true })
+    fs.renameSync(bNote, moved)
+    await api(`/meetings/${A}/notes`, { text: 'A note of mine, added later.' }, 'PUT')
+    await api(`/meetings/${MD}/notes`, { text: 'Second candidate on Thursday.' }, 'PUT')
+    const after = await until(() => (/Second candidate on Thursday/.test(read(moved) || '') ? read(moved) : null), 20000, 300)
+    ok(!!after && !fs.existsSync(bNote) && twice(CLOSED).length === 0, 'a meeting changed: updated where you moved its note, none written where it was', { moved: !!after, old: fs.existsSync(bNote) })
+    const aNow = read(aNote)
+    ok(/my words/.test(aNow) && prop(aNow, 'bridge_update') === 'waiting' && !/A note of mine, added later/.test(aNow), 'your change in its part: held as you made it, marked waiting, never written over', aNow.slice(0, 400))
+    // Obsidian opens: the plugin takes them over.
+    const st2 = {}
+    const r = await run({ root: CLOSED, state: st2 })
+    ok(r.adopted >= 3 && twice(CLOSED).length === 0 && r.wrote === 0, 'the plugin, opening: Bridge AI\'s notes taken as its own, no second copy, nothing new written', { adopted: r.adopted, wrote: r.wrote, twice: twice(CLOSED) })
+    ok(st2.at[`meeting:${ME}:note`] && fs.existsSync(path.join(CLOSED, ...st2.at[`meeting:${ME}:note`].split('/'))) && st2.seen[`meeting:${ME}`], 'its state: where each is, and what it last was', Object.keys(st2.at))
+    ok(/my words/.test(read(aNote)) && fs.existsSync(moved), '(your change still held, your move kept)')
+    await bridgeClient(kit.data).report({ ok: true, wrote: r.wrote, updated: r.updated, held: r.held.length, vault: CLOSED, folder: 'Bridge AI', version: '0.1.1' })
+    ok(!(JSON.parse(read(path.join(kit.data, 'obsidian-sync-adopt.json')) || '{}').items || []).length && !(await api('/sync')).closed, 'its status clears the list, and Bridge AI steps aside')
+  })
+  await part('Obsidian closed: the plugin wrote first', async () => {
+    const QUIET = path.join(kit.home, 'Documents', 'Quiet vault')
+    fs.mkdirSync(path.join(QUIET, '.obsidian'), { recursive: true })
+    const st3 = {}
+    const r = await run({ root: QUIET, state: st3, full: true })
+    await bridgeClient(kit.data).report({ ok: true, wrote: r.wrote, updated: r.updated, held: r.held.length, vault: QUIET, folder: 'Bridge AI', version: '0.1.1' })
+    const stamp = () => Object.fromEntries(walk(QUIET).map((f) => [f, fs.statSync(f).mtimeMs]))
+    const before = stamp()
+    await until(async () => (await api('/sync')).closed?.at && Date.parse((await api('/sync')).closed.at) > Date.now() - 1500, 20000, 300)
+    await new Promise((res) => setTimeout(res, 1500))
+    ok(JSON.stringify(stamp()) === JSON.stringify(before) && twice(QUIET).length === 0, 'the plugin wrote them, then went quiet: Bridge AI writes nothing it has already', Object.keys(stamp()).length)
+    await api(`/meetings/${ME}/notes`, { text: 'Room booked for Monday.' }, 'PUT')
+    const cNote = path.join(QUIET, ...st3.at[`meeting:${ME}:note`].split('/'))
+    ok(await until(() => /Room booked for Monday/.test(read(cNote) || ''), 20000, 300), 'a meeting changed: Bridge AI updated it in place')
+    const r2 = await run({ root: QUIET, state: st3 })
+    ok(r2.adopted >= 1 && r2.wrote === 0 && twice(QUIET).length === 0 && /Room booked for Monday/.test(read(cNote)), 'the plugin, back: takes it over, nothing written twice', { adopted: r2.adopted, wrote: r2.wrote })
+    await settings({ obsidianSync: { closedWrite: false } })
   })
 } finally {
   kit.stop()

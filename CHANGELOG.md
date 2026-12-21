@@ -2,6 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.30.0 (unreleased)
+
+### Changes
+
+- **Project memory**: each project has a memory of small notes (decisions, rules, facts, open items, people, references) with a `MEMORY.md` index, in Bridge AI's data folder. Anything you didn't write yourself is a proposal until you keep it, from Bridge AI on the computer or a paired phone.
+- **Meetings propose to project memory**: a meeting tagged with a project proposes its decisions, and the action items that say who and when, to that project's memory, each citing the minute of the transcript; the meeting's page says what was proposed. Opening a cited minute shows that line of the transcript.
+- **Nightly tidy**: once a night Bridge AI proposes merging duplicate notes, retiring notes past their date and settling notes that contradict each other, as one card to keep or drop. Your own notes are never the ones changed.
+- **Notes reach the vault while Obsidian is closed**: with Bridge AI Sync on and Obsidian closed, Bridge AI writes new and changed notes into the vault at the plugin's paths, and the plugin takes them over when it opens, with no second copy.
+- **Back Up & Move carries project memory**: kept notes go with the rest, listed and checked before they're applied.
+
 ## 3.28.3
 
 Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.
