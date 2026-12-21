@@ -2,6 +2,17 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.28.3
+
+Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.
+
+### Changes
+
+- **Graphics that start again by themselves**: when macOS takes the graphics chip away for a moment (for example while switching full-screen Spaces), Bridge AI's graphics start again within a fraction of a second. Bridge AI now waits five seconds to see whether its window comes back, and says nothing when it does. When the graphics keep restarting and Bridge AI carries on without the graphics chip until it's opened again, or its window may not have drawn again, the card says so and what to do.
+- **Quitting, relaunching and updating**: the graphics or a window ending while Bridge AI quits, relaunches (for example after you turn on Screen Recording), installs an update, or while the computer shuts down, restarts or logs out, is no longer reported as a crash. A quit that's called off, such as by a page with unsaved changes, doesn't hide a crash after it.
+- **Crash reports say what Bridge AI was doing**: a crash report has a Context part, in codes only: whether Bridge AI was quitting or relaunching and who started it, how long it had been open, how many times it started in the last ten minutes, whether the graphics fell back to software, the graphics chip's model numbers, whether the window came back, and the last permission Bridge AI asked for. It never includes names, folders or window titles, and Report on GitHub shows exactly what goes.
+- **Updates that don't finish**: an update whose installer was stopped from outside, or was still running after 10 minutes, now says it didn't go through.
+
 ## 3.28.2
 
 The Windows installer ends cleanly, errors say what happened in plain words with Report this beside them, a new person lands where they expect after setup, and agents stay reachable after a restart wherever the data folder is.
