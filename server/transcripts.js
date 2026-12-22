@@ -576,14 +576,18 @@ const askedAgain = (e) => {
   if (/^\s*<(command-|local-command|system-reminder)/.test(text)) return false // /usage, /model: not a turn
   return !!text.trim() || (Array.isArray(c) && c.some((b) => b.type === 'image'))
 }
+// Whether a reply that isn't marked as an error is one all the same: a short line that starts by
+// saying so ("You've hit your weekly limit", "API Error: …"), never one that only mentions a limit or
+// a refused connection, as an answer about a server does.
+const SAYS_ERROR = /^\W*(?:(?:api|network|connection|request|stream|fatal)?\s*error\b\s*[:(·-]|\w*Error:|fetch failed\b|(?:you['’]ve|you have)\s+(?:hit|reached|exceeded|run out of)\b|(?:\w+[ -]){0,3}(?:usage|spend|rate|quota|session|weekly|daily|monthly|5-hour) limit (?:has been )?(?:reached|exceeded|hit)\s*(?:[.·|:]|$)|(?:quota exceeded|insufficient_quota|out of credits|credit balance is too low|too many requests)\b)/i
+const errorIn = (text) => (text.length < 300 && !/\n\s*\n/.test(text.trim()) && SAYS_ERROR.test(text) ? detectLimitOrOffline(text) : null)
 function claudeLimit(kept, entries) {
   for (let i = kept.length - 1; i >= 0; i--) {
     const e = kept[i]
     if (askedAgain(e)) return null
     if (e.type !== 'assistant') continue
     const full = textOfEntry(e)
-    const isErr = e.error === 'rate_limit' || !!e.error || !!e.isApiErrorMessage
-    const hit = isErr || full.length < 500 ? detectLimitOrOffline(full) : null
+    const hit = e.error || e.isApiErrorMessage || e.message?.model === '<synthetic>' ? detectLimitOrOffline(full) : errorIn(full)
     if (e.error !== 'rate_limit' && !hit) { if (!e.isApiErrorMessage) return null; continue }
     const text = full.split('\n')[0].trim()
     const m = /hit your (.+?) limit\s*[·•-]\s*resets (.+?)(?:\s*\(([^)]+)\))?\s*$/i.exec(text)
@@ -609,7 +613,7 @@ function codexLimit(entries) {
     const p = e.payload || {}
     if (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant') {
       const msg = (p.content || []).map((c) => c.text || '').join('').trim()
-      const hit = p.bridge_error || msg.length < 500 ? detectLimitOrOffline(msg) : null
+      const hit = p.bridge_error ? detectLimitOrOffline(msg) : errorIn(msg)
       if (hit) return { text: msg.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: e.timestamp || null }
       return null
     }
@@ -633,7 +637,7 @@ function otherLimit(messages) {
     if (m.role !== 'assistant') continue
     const text = String(m.text || '').trim()
     if (!text || text.length >= 500) return null
-    const hit = detectLimitOrOffline(text)
+    const hit = errorIn(text)
     if (!hit) return null
     return { text: text.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: m.ts || null }
   }
@@ -1276,14 +1280,44 @@ const codexYours = (m) => !m.parent_thread_id && (m.thread_source == null || m.t
 // since that message went in (at, ms) and not another agent's (taken), whose messages from you have
 // that one (text) at or after `at`: its conversation's id, or null. Never one without the message, so
 // a conversation that isn't this agent's is never taken for it.
+// linked: only a log Claude Code itself says it carried this conversation on in (its "derived-from"
+// entry, at the log's start: a session moved to the background goes on in a log of its own), which
+// needs no wait to be sure of.
+const HEAD = 256 * 1024
+const forkedFrom = new Map() // file -> the conversations it says it was forked from
+function forksOf(file, size) {
+  const known = forkedFrom.get(file)
+  if (known) return known
+  const buf = Buffer.alloc(Math.min(size, HEAD))
+  const fd = fs.openSync(file, 'r')
+  try { fs.readSync(fd, buf, 0, buf.length, 0) } finally { fs.closeSync(fd) }
+  const ids = new Set()
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.includes('"derived-from"')) continue
+    try { const e = JSON.parse(line); if (e.type === 'derived-from') for (const s of e.sessions || []) if (s?.via === 'fork' && s.id) ids.add(s.id) } catch { /* partial line */ }
+  }
+  // (Kept once there's no more of its start to come, or it has said.)
+  if (ids.size || size >= HEAD) { if (forkedFrom.size > 500) forkedFrom.clear(); forkedFrom.set(file, ids) }
+  return ids
+}
+// A log's entries from its end back to before `since`: a long turn can write many MB after your message.
+const LOOK_BACK = 32 * 1024 * 1024
+function entriesSince(file, since) {
+  for (let bytes = 1024 * 1024; ; bytes *= 4) {
+    const { lines, start } = readTail(file, Math.min(bytes, LOOK_BACK))
+    const entries = parseLines(lines)
+    const first = entries.find((e) => e.timestamp)
+    if (!start || bytes >= LOOK_BACK || (first && Date.parse(first.timestamp) < since)) return entries
+  }
+}
 const opener = (text) => String(text || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^Attached:/i.test(l)).join(' ').replace(/\s+/g, ' ').toLowerCase().slice(0, 48)
-export function followSession(kind, { sessionId, cwd, at, text, taken = new Set() }) {
-  if (kind !== 'codex' && kind !== 'claude') return null
+export function followSession(kind, { sessionId, cwd, at, text, taken = new Set(), linked = false }) {
+  if (kind !== 'claude' && (kind !== 'codex' || linked)) return null
   const want = opener(text)
   const since = Number(at) - 5000
   const hasIt = (file, read) => {
     let msgs = []
-    try { msgs = read(parseLines(tailLines(file, 1024 * 1024))) } catch { return false }
+    try { msgs = read(entriesSince(file, since)) } catch { return false }
     return msgs.some((m) => m.role === 'user' && (Date.parse(m.ts || '') || 0) >= since && (!want || opener(m.text).startsWith(want.slice(0, 40)) || want.startsWith(opener(m.text).slice(0, 40))))
   }
   const found = []
@@ -1317,6 +1351,7 @@ export function followSession(kind, { sessionId, cwd, at, text, taken = new Set(
       let st
       try { st = fs.statSync(f) } catch { continue }
       if (st.mtimeMs < since) continue
+      try { if (linked && !forksOf(f, st.size).has(sessionId)) continue } catch { continue }
       if (hasIt(f, (es) => claudeMessages(es.filter((e) => !e.isSidechain)))) found.push({ id, at: st.mtimeMs })
     }
   }

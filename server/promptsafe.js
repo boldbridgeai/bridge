@@ -132,6 +132,8 @@ const DRAFT = 'there\'s something typed in its box'
 // (What's there is this very text, left by a try that something covered before its Enter: cleared.)
 const ours = (left, text) => left.trim() === String(text).trim()
 export async function promptSafe(rt, paneId, text, agent, { keep = false } = {}) {
+  // (Its program gone, its terminal back at a shell: nothing is typed there, which would run it.)
+  if (agent && await rt.agentGone?.(paneId)) throw new AgentGone(adapter(agent.kind).label)
   let cleared = null
   let screen = null
   // One whose questions are read from its screen (agents.js prompt: Antigravity CLI): never pasted
@@ -203,6 +205,9 @@ const SHOW_MS = 4000 // for a pasted message to show in the box
 const LEAVE_MS = 2000 // for it to leave once Enter is pressed
 
 // Not taken: still in the box after Enter twice (left), or never shown in it.
+export class AgentGone extends Error {
+  constructor(name) { super(`${name} has stopped, so this wasn't sent. Restart it, then send again.`); this.code = 'agent_gone' }
+}
 export class NotTaken extends Error {
   constructor(name, left) {
     super(left ? `${name} didn't take the message. It's still in its box: press Enter in the Terminal tab, or Send again.` : `${name} didn't take the message: it never showed up in its box. Send again, or type it in the Terminal tab.`)
@@ -274,6 +279,9 @@ export async function typeIn(rt, paneId, text, agent) {
 // Whether Bridge AI can read this kind of agent's input box (agents.js submit.box), and whether it
 // shows now (looked at again a moment later before it's taken as covered).
 export const readsBox = (kind) => !!BOX[adapter(kind).submit?.box]
+// The same, of a screen already read (with its colours): its box is up, so what's above it is what
+// the agent said, not something waiting on you. A dialog or a menu is drawn in the box's place.
+export const boxUp = (kind, ansi) => { try { return readsBox(kind) && BOX[adapter(kind).submit.box](ansi) !== null } catch { return false } }
 async function boxShows(rt, paneId, kind) {
   const read = BOX[adapter(kind).submit?.box]
   for (const ms of [0, 150, 300]) {

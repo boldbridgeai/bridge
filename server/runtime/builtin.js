@@ -8,6 +8,7 @@
 // the rest start fresh in the same folder. If the host can't start, terminals run in this process.
 // An agent that was in the middle of something when its terminal ended is told to carry on once
 // it's back in its conversation (carryOn, below).
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -18,7 +19,7 @@ import { adapter, loginPath, newSessionId, installed, which, versionOf } from '.
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
 import { dataFile, ensureDir, DATA, DATA_SAID, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
-import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } from './spawn.js'
+import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC, userShell } from './spawn.js'
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import { firstRun, knows } from '../firstrun.js'
@@ -31,6 +32,7 @@ import * as screenTools from '../screentools.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
+import { boxUp } from '../promptsafe.js'
 import { rawIn } from '../../shared/failures.js'
 
 const { Terminal } = headless
@@ -313,7 +315,9 @@ async function wire(p, from) {
   if (p.kind !== 'shell' && p.kind !== 'chat') {
     p.term.parser.registerOscHandler(AGENT_EXIT_OSC, (data) => {
       const code = Number(String(data || '').trim())
-      if (Number.isFinite(code) && code !== 0) maybeRecoverBadModel(p, code)
+      if (Number.isFinite(code) && code !== 0 && maybeRecoverBadModel(p, code)) return true
+      p.exited = Date.now()
+      lookGone(p)
       return true
     })
   }
@@ -482,6 +486,15 @@ function screenText(p, lines = 14) {
   return out.filter((l) => l.trim()).slice(-lines).join('\n')
 }
 
+// The same screen with its colours, as read gives it (its input box is told from your messages by them).
+function screenAnsi(p) {
+  const buf = p.term.buffer.active
+  const cell = buf.getNullCell()
+  const out = []
+  for (let y = buf.baseY; y < buf.baseY + p.term.rows; y++) out.push(lineAnsi(buf.getLine(y), p.term.cols, cell))
+  return out.join('\n')
+}
+
 // The whole screen, a string per row.
 function screenRows(p) {
   const buf = p.term.buffer.active
@@ -493,8 +506,40 @@ function screenRows(p) {
 // working / blocked / done / idle, from what's on screen and how recently it changed. A new
 // agent's first-run screens (its look, sign-in, trusting the folder) count as needing you, and say
 // which one it is (p.setup), until it has done some work.
+// An agent's program over, its terminal left at a login shell (spawn.js shellCommand): what's typed
+// there would run as a command. It's gone when its terminal says so (AGENT_EXIT_OSC) and the shell is
+// what's in front since (you can start it again there by hand), or when the shell has nothing running
+// in it at all (it ended while this server was away). On Windows, once its terminal has said so.
+const ps = (args) => new Promise((resolve) => execFile('/bin/ps', args, { timeout: 3000 }, (err, out) => resolve(err ? null : String(out))))
+async function lookGone(p) {
+  const pid = p.proc?.pid
+  p.goneAt = Date.now()
+  if (p.kind === 'shell' || p.kind === 'chat') return false
+  let gone = !!p.exited
+  if (process.platform !== 'win32' && pid && (p.exited || Date.now() - p.startedAt > 20000)) {
+    const out = await ps(['-A', '-o', 'pid=,ppid=,pgid=,tpgid=,comm='])
+    const rows = (out || '').split('\n').map((l) => l.trim().split(/\s+/)).map((c) => [...c.slice(0, 4).map(Number), c.slice(4).join(' ')])
+    const own = rows.find((r) => r[0] === pid)
+    // (A shell with nothing in it: a bot's session runs its agent with no shell around it, so there
+    // the terminal's own program is the agent, however few programs it has started.)
+    const shell = !!own && ['sh', path.basename(userShell())].includes(path.basename(own[4].replace(/^-/, '')))
+    if (own) gone = shell && (!rows.some((r) => r[1] === pid) || (!!p.exited && own[2] === own[3]))
+    else if (out) gone = false // (not read: as its terminal said)
+  }
+  if (gone !== !!p.gone) { p.gone = gone; p.seq++; activity?.() }
+  return gone
+}
+export const agentGone = async (paneId) => { const p = panes.get(paneId); return p ? lookGone(p) : false }
+
 function statusOf(p) {
   if (p.kind === 'shell') return null
+  if ((p.exited || p.gone) && Date.now() - (p.goneAt || 0) > 3000) lookGone(p)
+  if (p.gone) {
+    if (p.midTask && !stopping) { p.midTask = false; save() }
+    p.setup = null
+    if (p.status !== 'idle') { p.status = 'idle'; p.seq++ }
+    return 'idle'
+  }
   const a = adapter(p.kind)
   const tail = screenText(p)
   // (One whose working line is right over its box reads only its last lines for it, so what it
@@ -521,7 +566,7 @@ function statusOf(p) {
   // stop for a plan's review, it never is: done, unless its screen asks something.)
   // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
   if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && idleFoot(screenRows(p).join('\n'))) said = 'done'
-  if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail))) s = 'blocked'
+  if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail) && !boxUp(p.kind, screenAnsi(p)))) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'
@@ -568,6 +613,7 @@ export async function fleet() {
       // (Started with its screen tools, for @screen: screentools.js.)
       ...(p.screenTools ? { screenTools: true } : {}),
       ...(p.modelFallback ? { modelFallback: p.modelFallback } : {}),
+      ...(p.gone ? { gone: true } : {}), // its program ended: Chat says so, with Restart
       setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
     }
   })

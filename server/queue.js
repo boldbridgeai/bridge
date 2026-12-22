@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { current as sentBy } from './runtime/origin.js'
+import { boxUp } from './promptsafe.js'
 
 const FILE = cacheFile('queue.json')
 let q = {}
@@ -118,7 +119,9 @@ export function edit(paneId, id, { text, editing } = {}) {
 // eslint-disable-next-line no-control-regex
 const plain = (ansi) => String(ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
 const MODAL = /(enter to (continue|confirm|select|submit)|esc to (cancel|go back|exit|close)|do you want to|\(y\/n\)|\[y\/n\]|press enter|❯\s*\d+\.|to change · |allow .* \?|trust this folder)/i
-export function looksBusy(screen) {
+export function looksBusy(screen, kind = null) {
+  // (Its input box showing: those words are its reply's, "Do you want to keep it?", not a dialog's.)
+  if (kind && boxUp(kind, screen)) return false
   const tail = plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n')
   return MODAL.test(tail)
 }
@@ -156,7 +159,7 @@ export async function deliver(agents, prompt, readScreen) {
     if (!next || next.sending || next.failed || (next.editing && Date.parse(next.editing) > Date.now())) continue
     if (!readySince.has(k)) readySince.set(k, Date.now())
     if (Date.now() - readySince.get(k) < (next.now ? 400 : 3000)) continue
-    try { if (looksBusy(await readScreen(paneId))) continue } catch { continue }
+    try { if (looksBusy(await readScreen(paneId), a.kind)) continue } catch { continue }
     // Taken out by its id once it's in, not by putting back what was there before: a message added,
     // changed or taken back while this one was being typed in stays as it is now.
     next.sending = true
@@ -172,7 +175,7 @@ export async function deliver(agents, prompt, readScreen) {
     } catch (e) {
       // Typed in, but the agent didn't take it (promptsafe.js NotTaken): held with why, not typed in
       // again and again. Anything else (its box covered, say): tried again next pass.
-      if (e.code === 'not_taken') { next.failed = e.message; changed = true }
+      if (e.code === 'not_taken' || e.code === 'agent_gone') { next.failed = e.message; changed = true }
     } finally { delete next.sending }
   }
   if (changed) save()

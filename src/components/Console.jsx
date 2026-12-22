@@ -630,6 +630,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     </div>
   )
   if (nothing && !shownPending.length && !held.length && !sentNow.length && !shownOutbox.length) {
+    if (agent.gone && !agent.cloud) return <div className="chat-empty"><GoneNote agent={agent} name={kindName} /></div>
     if (firstRun) return <div className="chat-empty firstrun-wrap">{firstRun}</div>
     if (agent.status === 'blocked') return null // its question card, below, says what's needed
     if (termMade) {
@@ -663,7 +664,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       {/* Find's bar, held at the top while the chat scrolls under it */}
       <div className="find-dock"><FindBar host={scrollRef} finder={finder.current} label={t('Find in this chat')} /></div>
       <div className="chat-col">
-        {termNote}
+        {agent.gone && !agent.cloud ? <GoneNote agent={agent} name={kindName} /> : termNote}
         {!data && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
         {error && <div className="error-text">{error}</div>}
         {more && (
@@ -845,6 +846,23 @@ export function showView(paneId, view) {
   setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view } })), 60)
 }
 export const showChat = (paneId) => showView(paneId, 'chat')
+// Its program ended (closed in its terminal, crashed, stopped by the computer): said, with Restart.
+function GoneNote({ agent, name }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const restart = async () => {
+    setBusy(true); setError(null)
+    try { await api(`/agents/${encodeURIComponent(agent.paneId)}/restart`, { method: 'POST', body: {} }) } catch (e) { setError(e.message); setBusy(false) }
+  }
+  return (
+    <div className="chat-term-note chat-gone problem" role="status">
+      <Icon name="alert" size={13} />
+      <span>{error || t('{name} has stopped. Restart it to carry on in this conversation.', { name })}</span>
+      <button type="button" className="btn small" onClick={restart} disabled={busy}>{busy ? t('Restarting…') : t('Restart')}</button>
+    </div>
+  )
+}
+
 // Carry Chat / Terminal / Files view selection when an agent restarts in place into a new paneId.
 export function carryAgentView(from, to) {
   if (!from || !to || from === to) return

@@ -144,7 +144,8 @@ jobs:
           # are five at a time, and a pull request's two minutes of macOS tests waited 36 for one
           # (19 Dec). With a runner on and free (above) for each of the run's macOS jobs, the Macs';
           # with fewer, whichever side's jobs ahead (above) clear sooner, in rounds of its machines (the
-          # Macs' runners on, GitHub's five); unset, or the Macs off: GitHub's. A run that waits on a
+          # Macs' runners on, GitHub's five). With nothing ahead on the Macs, always the Macs: on 22 Dec
+          # GitHub had no macOS machine to give for hours while both stood idle. Unset, or the Macs off: GitHub's. A run that waits on a
           # Mac that went off anyway, or lost it partway, is run again on GitHub's (mac-runner-watch.yml).
           MAC_RUNNER: ${{ vars.MAC_RUNNER }}
           MAC_ON: ${{ steps.own.outputs.on }}
@@ -193,7 +194,7 @@ jobs:
             const wk = shares(b, 4, 40)
             const num = (k) => (/^\d+$/.test(process.env[k] || "") ? Number(process.env[k]) : NaN)
             const n = (none ? 1 : 0) + wk.length, on = num("MAC_ON"), free = num("MAC_FREE"), ahead = num("MAC_AHEAD"), github = num("MAC_GITHUB"), short = num("MAC_SHORT") > 0
-            const self = process.env.MAC_RUNNER === "self" && process.env.OWN === "true" && !process.env.ALL, sooner = free >= n || (on > 0 && (short || (ahead + n) / on < (github + n) / 5))
+            const self = process.env.MAC_RUNNER === "self" && process.env.OWN === "true" && !process.env.ALL, sooner = free >= n || (on > 0 && (short || ahead === 0 || (ahead + n) / on < (github + n) / 5))
             const mac = self && sooner ? ["self-hosted", "bridge-mac"] : "macos-15"
             if (self && on > 0 && free < n && short) console.log("::notice::GitHub\u0027s macOS machines left jobs without a machine in the last three hours, so this run\u0027s macOS tests go to the owner\u0027s Macs")
             else if (self && on > 0 && free < n) console.log(sooner ? `::notice::GitHub\u0027s macOS machines have ${github} jobs ahead for five, the owner\u0027s Macs ${ahead} for ${on}, so this run\u0027s macOS tests wait for the Macs` : "::notice::The owner\u0027s Macs are busy with another run, so GitHub\u0027s machines take the macOS tests")
