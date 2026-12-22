@@ -508,7 +508,8 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 /* The transcript: a header with Fix a word and Transcribe again; lines you can edit in place. */
 .mt-transcript { position: relative; grid-template-rows: auto minmax(0, 1fr); }
 /* With who spoke how much under its header: a row of its own, the lines still the rest. */
-.mt-transcript:has(> .mt-talk) { grid-template-rows: auto auto minmax(0, 1fr); }
+.mt-transcript:has(> .mt-talk), .mt-transcript:has(> .mt-stale) { grid-template-rows: auto auto minmax(0, 1fr); }
+.mt-transcript:has(> .mt-talk):has(> .mt-stale) { grid-template-rows: auto auto auto minmax(0, 1fr); }
 .mt-thead { display: flex; align-items: center; gap: 4px; min-height: 26px; }
 /* (Not positioned: each line was a layer of its own to draw and to look through for the pointer.) */
 .mt-line { border-radius: 8px; padding: 2px 4px; margin: 0 -4px; }
@@ -931,7 +932,9 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 
 /* While it records: your notes, always in view, beside what's picked on a wide screen and above it
    on a phone, with their name and what they're for over them. */
-.mt-mynotes.pinned { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.mt-mynotes.pinned { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+.mt-unsaved { margin: 0; }
+.mt-unsaved > svg { display: inline-block; vertical-align: -2px; color: var(--warning, #b7791f); }
 .mt-mynotes.pinned .mt-mine { min-height: 180px; height: auto; align-self: stretch; resize: none; }
 .mt-mynotes-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13.5px; color: var(--ink); cursor: text; }
 .mt-mynotes-name > svg { flex: none; color: var(--accent); }

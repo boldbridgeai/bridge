@@ -3,8 +3,9 @@
 // Home, which ask for it with this device's summary (machines.js). Each item says which of the
 // three it belongs to (group), or none: Everything shows those too.
 //
-// - Needs you: the needs-you inbox's questions, permissions and failed runs (needsyou.js), and the
-//   Chief of Staff's tasks that wait on you (chieftasks.js).
+// - Needs you: the needs-you inbox's questions, permissions and failed runs (needsyou.js), the
+//   Chief of Staff's tasks that wait on you (chieftasks.js), and a meeting part of which wasn't
+//   transcribed, or whose notes couldn't be written, once it's not being tried again by itself.
 // - Ready to look at: finished work (with its pull request), a meeting's notes and the action items
 //   not handed on yet, a whiteboard an agent drew or changed since you last looked at it, a task the
 //   Chief of Staff finished with what came of it.
@@ -79,6 +80,9 @@ export function dueOf(title, added) {
   return null
 }
 
+// A meeting with something wrong (trouble), as one that needs you, since it went wrong.
+export const needing = (i) => (i.kind === 'meeting' && i.trouble ? { ...i, group: 'needs', since: i.trouble.at || i.at, active: i.trouble.at || i.at } : i)
+
 // One row per thing. Kept of the same ones: what needs you over what's coming up over the rest (a
 // task Chief of Staff is on over one it isn't), this computer's over another's, one that's online,
 // then the newest. A task is the same task by its words (a meeting's action items handed on twice,
@@ -96,7 +100,7 @@ const better = (x, y) => (RANK[x.group] ?? 3) - (RANK[y.group] ?? 3) || (STATUS[
 export function tidy(items) {
   const kept = new Map()
   for (const i of items) {
-    const it = i.kind === 'task' && i.task && i.task.due === undefined ? { ...i, task: { ...i.task, due: i.task.status === 'done' ? null : dueOf(i.task.title, i.task.added) } } : i
+    const it = i.kind === 'meeting' ? needing(i) : i.kind === 'task' && i.task && i.task.due === undefined ? { ...i, task: { ...i.task, due: i.task.status === 'done' ? null : dueOf(i.task.title, i.task.added) } } : i
     const k = keyOf(it)
     const was = kept.get(k)
     if (!was || better(it, was) < 0) kept.set(k, it)
@@ -154,10 +158,22 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
   }
 
   // The last week's meetings: notes ready (a day) or action items not handed on are worth a look.
+  // One whose transcript or notes went wrong, with something for you to do about it, needs you
+  // (trouble: meetings.js troubleOf); not while it's still being tried by itself.
   function meetingItems() {
     let list = []
     try { list = meetings.list() } catch { return [] }
-    return list.filter((m) => !m.archived && !m.parts && within(m.startedAt, 7 * DAY)).slice(0, 12).map((m) => {
+    const wrong = new Map()
+    let noModel = false
+    for (const m of list) {
+      const x = !m.parts && !m.archived ? meetings.troubleOf?.(m) || null : null
+      if (!x || !(within(m.startedAt, 7 * DAY) || within(x.at, 7 * DAY))) continue
+      // (With no model at all, every meeting's: said once, on the newest.)
+      if (x.what === 'model') { if (noModel) continue; noModel = true }
+      wrong.set(m.id, { what: x.what, why: x.why ? clip(x.why, 300) : null, again: !!x.again, at: iso(x.at) })
+    }
+    const recent = new Set(list.filter((m) => !m.archived && !m.parts && within(m.startedAt, 7 * DAY)).slice(0, 12).map((m) => m.id))
+    return list.filter((m) => recent.has(m.id) || wrong.has(m.id)).slice(0, 24).map((m) => {
       const rec = m.status === 'recording' || m.status === 'paused'
       let left = []
       if (m.hasSummary && !rec) { try { left = unsent(m.id) || [] } catch { left = [] } }
@@ -165,7 +181,9 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
       return {
         id: `meeting:${m.id}`, kind: 'meeting', group: !rec && m.hasSummary && (left.length > 0 || fresh) ? 'ready' : null,
         meeting: { id: m.id, title: clip(m.title, 120) || 'Meeting', startedAt: m.startedAt || null, status: m.status || null, summarizing: !!m.summarizing, hasSummary: !!m.hasSummary, chief: m.chief || null },
-        unsent: left.length, at: iso(m.summarizedAt || m.endedAt || m.startedAt),
+        // (The group stays as it was: another of your computers on an older Bridge AI shows it so.
+        // needing() makes it one that needs you.)
+        unsent: left.length, at: iso(m.summarizedAt || m.endedAt || m.startedAt), ...(wrong.has(m.id) ? { trouble: wrong.get(m.id) } : {}),
       }
     })
   }

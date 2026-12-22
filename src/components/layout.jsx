@@ -13,6 +13,12 @@ const keyOf = (k) => (machineId && !SHARED.has(k) ? `${k}@${machineId}` : k)
 export const store = {
   get(k, d) { try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v) } catch { return d } },
   set(k, v) { try { localStorage.setItem(keyOf(k), JSON.stringify(v)) } catch { /* private mode */ } },
+  drop(k) { try { localStorage.removeItem(keyOf(k)) } catch { /* private mode */ } },
+}
+// The names kept that start so (of the device shown).
+export function keysOf(start) {
+  const end = keyOf(start).slice(start.length)
+  try { return Object.keys(localStorage).filter((k) => k.startsWith(start) && (end ? k.endsWith(end) : !k.includes('@'))).map((k) => (end ? k.slice(0, -end.length) : k)) } catch { return [] }
 }
 
 // State that survives reloads (pane sizes, minimized flags, open sections).

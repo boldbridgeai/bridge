@@ -5,12 +5,28 @@
 //   Assist with no account left says why (the limit), never nothing;
 //   with another Claude Code account that has room (Personal), Assist and the notes carry on there;
 //   every account out: said so, all of them;
-//   notes saved before as only the limit's message are set aside and written again at the next start.
+//   notes saved before as only the limit's message are set aside and written again at the next start;
+//   when it's tried again: when the limit resets, as its message says, kept across a restart, and only
+//   on the models picked for Meeting notes; with no time said, at growing gaps for at least a day.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, TEST } from '../lib/harness.mjs'
+import { resetAt } from '../../shared/limitreset.js'
 
 const { ok, done } = checks('meetings-limit')
+
+// ---------- When a limit resets, from its words ----------
+{
+  const now = Date.parse('2026-12-22T20:00:00Z')
+  const says = [
+    ["You've hit your weekly limit · resets 4am (America/Los_Angeles)", '2026-12-23T12:00'], ['resets Jan 2, 5pm (Europe/Paris)', '2027-01-02T16:00'],
+    ['Resets Dec 30 at 5:30am (America/Los_Angeles)', '2026-12-30T13:30'], ["You've hit your usage limit. Try again in 2 hours 5 minutes.", '2026-12-22T22:05'],
+    ['Rate limited. Please try again in 6m0s.', '2026-12-22T20:06'], ['Claude AI usage limit reached|1798000000', '2026-12-23T04:26'],
+    ["You've hit your usage limit.", null], ['Try again later', null], ['resets 4am (Nowhere/Here)', null], ['resets 11:55am (America/Los_Angeles)', null], ['Please try again in 500ms', null],
+  ]
+  const wrong = says.map(([s, want]) => [s, resetAt(s, now), want]).filter(([, got, want]) => (got ? new Date(got).toISOString().slice(0, 16) : null) !== want)
+  ok(!wrong.length, 'the time a limit resets, read from its message in its time zone; none guessed when it says none', wrong)
+}
 const kit = await startKit('meetings-limit')
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const dirOf = (id) => path.join(kit.data, 'meetings', id)
@@ -73,6 +89,36 @@ try {
   const failed = await until(async () => { const m = await kit.api(`/meetings/${K.id}`); return m.summaryError || null }, 30000, 300)
   const K2 = await kit.api(`/meetings/${K.id}`)
   ok(/usage limit/.test(failed || '') && !K2.summary, "and the notes aren't written, saying why, rather than saved as the limit's message", { failed, summary: K2.summary })
+
+  // Tried again when it resets: 4am in Los Angeles, as the message says, not in a few seconds, on the
+  // model picked for Meeting notes alone, and still so after Bridge AI starts again.
+  const metaOf = () => JSON.parse(fs.readFileSync(path.join(dirOf(K.id), 'meeting.json'), 'utf8'))
+  const four = (at) => /^0?4:0[0-5]/.test(new Date(at).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles' }))
+  const when = await until(() => metaOf().summaryRetryAt, 5000)
+  ok(!!when && four(when) && Date.parse(when) - Date.now() < 864e5 + 6e4, 'tried again when the limit resets, as its message says', when)
+  ok((metaOf().summaryTried || []).every((x) => x === 'cli:claude'), 'only on the model picked for Meeting notes', metaOf().summaryTried)
+  let n0 = runs().length
+  await kit.restart()
+  await sleep(7000)
+  ok(metaOf().summaryRetryAt === when && runs().length === n0, 'after a restart it still waits for then, and asks nothing before', { at: metaOf().summaryRetryAt, asked: runs().length - n0 })
+
+  // A limit that doesn't say when: at growing gaps, well past six tries, for more than a day.
+  {
+    // (Read here with a data folder of the test's own.)
+    process.env.BRIDGE_HOME = path.join(kit.home, 'unit')
+    const { nextTry, troubleOf } = await import('../../server/meetings.js')
+    const e = Object.assign(new Error("You've hit your usage limit."), { code: 'limit' })
+    let now = Date.now(), tries = 0
+    const since = now, gaps = []
+    for (;;) { const at = nextTry(e, { tries: ++tries, since, now }); if (!at || tries > 200) break; gaps.push((at - now) / 6e4); now = at }
+    ok(gaps[0] === 10 && gaps[1] === 20 && Math.max(...gaps) === 240 && gaps.every((g, i) => !i || g >= gaps[i - 1]) && now - since > 864e5 && tries < 60, 'a limit that says no time: ten minutes, then growing gaps up to four hours, for more than a day, and then no more', { gaps, hours: (now - since) / 36e5 })
+    const soon = Object.assign(new Error('Rate limited. Please try again in 20s.'), { status: 429 })
+    ok(nextTry(soon, { tries: 5, since: now, now }) - now >= 3600e3 && !nextTry(soon, { tries: 40, since: now - 4 * 864e5, now }), '"try again in 20s", said each time: at growing gaps too, and not for ever')
+    const m = metaOf()
+    ok(!troubleOf(m) && troubleOf({ ...m, summaryRetryAt: null })?.what === 'summary', 'Home has it among what needs you only once it is not tried again by itself', troubleOf({ ...m, summaryRetryAt: null }))
+    const broken = Object.assign(new Error('The API key was turned down'), { status: 401 })
+    ok(nextTry(broken, { tries: 6, since }) && !nextTry(broken, { tries: 7, since }), 'one that no wait fixes: six tries, as before')
+  }
 
   // Notes saved before as only the limit's message: set aside, and written again once it starts.
   // (Saved while it's closed: open, it tries the failed notes again a few seconds on, and with

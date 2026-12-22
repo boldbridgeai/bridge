@@ -4603,6 +4603,8 @@ app.get('/api/meetings/:id/transcript/:format', (req, res) => {
 })
 app.post('/api/meetings/:id/transcript/:format', wrap((req) => meetings.saveTranscriptFile(req.params.id, req.params.format)))
 app.post('/api/meetings/:id/retry', wrap((req) => meetings.retry(req.params.id)))
+// Cleared on Home: what went wrong with it is fine as it is.
+app.post('/api/meetings/:id/trouble-seen', wrap((req) => { const r = meetings.seenTrouble(req.params.id); homeList.forget(); return r }))
 // What was on the screen: pictures taken while it records, or pasted into your notes.
 app.post('/api/meetings/:id/captures', express.raw({ type: () => true, limit: '16mb' }), wrap((req) => meetings.addCapture(req.params.id, req.body, { kind: String(req.query.kind || 'screen'), t: req.query.t, note: req.query.note, source: req.query.source })))
 // whole=1: as it was taken, when it's been cropped. Each crop or put back changes its v, so a page
@@ -6489,7 +6491,7 @@ const tokenWords = (n) => (!n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M toke
 const widgetRead = {
   ...widgetModel,
   fleet: async () => lastFleet || fleetView(),
-  needs: async () => (await homeList.items()).filter((i) => i.group === 'needs'),
+  needs: async () => (await homeList.items()).map(home.needing).filter((i) => i.group === 'needs'),
   meetings: async () => meetings.list().map((m) => ({ ...m, items: null })),
   calendar: async (days) => {
     const c = calendar.cached()

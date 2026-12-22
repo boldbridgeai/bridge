@@ -185,7 +185,7 @@ export async function readSource(h, source, args = {}, { fresh = false } = {}) {
     }
     case 'needs': {
       const items = await h.needs()
-      return { number: items.length, rows: items.map((i) => ({ key: i.id, title: i.text || i.task?.needs || i.task?.title, agent: i.agent?.title || (i.kind === 'task' ? 'Chief of Staff' : null), kind: i.type || i.kind, since: when(i.since || i.at) })) }
+      return { number: items.length, rows: items.map((i) => ({ key: i.id, title: i.text || i.task?.needs || i.task?.title || i.meeting?.title, agent: i.agent?.title || (i.kind === 'task' ? 'Chief of Staff' : i.kind === 'meeting' ? 'Meetings' : null), kind: i.type || i.kind, since: when(i.since || i.at) })) }
     }
     case 'meetings': {
       const n = Number(args.days || 7)
