@@ -40,12 +40,13 @@ const claude = (says, from = null) => {
   return id
 }
 const CLEAR = '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>'
-const world = (kind, panes, { unknown = false } = {}) => {
+const world = (kind, panes, { unknown = false, pid = null } = {}) => {
   const at = Object.fromEntries(panes.map((p) => [p.paneId, { ...p }]))
   const rt = {
     fleet: async () => ({ agents: Object.values(at).map((p) => ({ paneId: p.paneId, kind, cwd, status: p.status || 'idle', sessionId: p.id })) }),
     read: async (id) => at[id].screen || '', setSession: async (id, s) => { at[id].id = s },
   }
+  if (pid) rt.pidOf = () => pid
   if (!unknown) rt.whence = (id) => ({ startedAt: at[id].started || T - 60 * min, left: at[id].left || null, submittedAt: at[id].entered || 0, given: !!at[id].given })
   const whose = makeWhoseChat({ rt, sentTo: (id) => at[id].sent || [] })
   return { at, whose, look: async (...ids) => { for (const id of ids) await whose.look((await rt.fleet()).agents.find((a) => a.paneId === id), { now: true }) } }
@@ -127,6 +128,58 @@ try {
     const v = world('claude', [{ paneId: 'a', id: la, status: 'working', sent: sent.slice(0, 1) }])
     await v.look('a')
     ok(v.at.a.id === la, 'and another conversation\'s /clear isn\'t taken for its own', v.at)
+  }
+
+  for (const status of ['working', 'idle']) {
+    // Sent with Send now while it was starting: a Codex with no log yet.
+    wipe()
+    const l = codex(T - 3 * min, [[T - 3 * min + 200, 'first of all, look around']])
+    const a = { paneId: 'a', id: null, started: T - 3 * min - 5 * sec, status, sent: [said('first of all, look around', T - 3 * min - sec, { mid: true })] }
+    const w = world('codex', [a])
+    await w.look('a')
+    ok(w.at.a.id === (status === 'idle' ? l : null), `codex, its first message sent as it started, ${status} now: ${status === 'idle' ? 'its log found' : 'not told by that alone yet'}`, which(w.at.a.id, { l }))
+    if (status === 'working') continue
+    const soon = world('codex', [{ ...a, sent: [said('first of all, look around', Date.now() - 2 * sec, { mid: true })] }])
+    codex(Date.now() - sec, [[Date.now() - sec, 'first of all, look around']])
+    await soon.look('a')
+    ok(soon.at.a.id === null, 'not in the first seconds, before its own log may be there', soon.at)
+    const v = world('codex', [a])
+    await v.look('a')
+    ok(v.at.a.id === null, 'nor when another log has the same: it\'s left open', which(v.at.a.id, { l }))
+    wipe()
+    codex(T - 3 * min, [[T - 3 * min + 200, 'first of all, look around']])
+    const two = world('codex', [a, { ...a, paneId: 'b' }])
+    await two.look('a', 'b')
+    ok(two.at.a.id === null && two.at.b.id === null, 'nor when another agent here was sent the same: neither is guessed at', two.at)
+  }
+  {
+    // /clear with Send now, run long after its last line (its own hooks at the end of a turn, say).
+    wipe()
+    const la = claude([[T - 30 * min, 'big job'], [T - 5 * min, 'done', 'assistant']])
+    const next = claude([[T - 5 * min + 25 * sec, CLEAR]])
+    const names = { la, next }
+    const a = { paneId: 'a', id: la, status: 'idle', sent: [said('/clear', T - 6 * min, { mid: true })] }
+    const w = world('claude', [a])
+    await w.look('a')
+    ok(w.at.a.id === next, '/clear sent as it worked, run 25 s after its last line: followed once it has stopped', which(w.at.a.id, names))
+    const v = world('claude', [{ ...a, status: 'working' }])
+    await v.look('a')
+    ok(v.at.a.id === la, 'not while it works', which(v.at.a.id, names))
+    const two = world('claude', [a, { ...a, paneId: 'b', id: claude([[T - 30 * min, 'another job'], [T - 5 * min, 'done', 'assistant']]) }])
+    const was = two.at.b.id
+    await two.look('a', 'b')
+    ok(two.at.a.id === la && two.at.b.id === was, 'nor when it could be another agent\'s here, sent /clear too', which(two.at.a.id, names))
+    const records = path.join(base, 'home', '.claude', 'sessions')
+    fs.mkdirSync(records, { recursive: true })
+    fs.writeFileSync(path.join(records, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: next }))
+    const o = world('claude', [a], { pid: 999999 })
+    await o.look('a')
+    fs.rmSync(records, { recursive: true })
+    ok(o.at.a.id === la, 'nor when Claude Code\'s own record says it\'s a program\'s outside Bridge AI', which(o.at.a.id, names))
+    put(path.join(proj, `${la}.jsonl`), [{ type: 'user', timestamp: new Date(T - 30 * min).toISOString(), message: { role: 'user', content: 'big job' } }, { type: 'assistant', timestamp: new Date(T - min).toISOString(), message: { role: 'assistant', content: 'still on it' } }], T - min)
+    const on = world('claude', [a])
+    await on.look('a')
+    ok(on.at.a.id === la, 'nor when its own log has gone on since', which(on.at.a.id, names))
   }
 
   // ---------- a log another has already ----------

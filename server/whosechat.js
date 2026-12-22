@@ -10,7 +10,9 @@
 //   shown   or, for one typed in its terminal, words its terminal shows as yours, logged since
 //   (A message sent while it worked isn't enough by itself: its own log has it only once it's taken in,
 //   and meanwhile another conversation may be told the same ("continue"). Only with a link to the log
-//   it has, or Claude Code's own record: below.)
+//   it has, or Claude Code's own record: below. Or once the agent has stopped, when that log is the
+//   only one it could be and no other agent's: for an agent that has none, and for a /clear when
+//   nothing has been added to the one it has since: only.)
 // and the log can be that agent's at all: begun after its last one was last added to, or saying it
 // carries that one on (Claude Code's "derived-from"); an older one (picked in its /resume) only once
 // a while has gone by with nothing more in the one it has.
@@ -34,6 +36,7 @@ import { startsNew, isCommand } from '../shared/newchat.js'
 const OWN = new Set(['claude', 'codex'])
 const SLACK = 2000 // between a log's last line and the next one's first
 const TAKES = 120000 // for a message to a free agent to be in its log, on a slow computer
+const CALM = 8000 // since it went in, for one sent while its agent worked to tell its log by itself (only)
 const FEW = 12 // messages looked at for each agent
 const real = (p) => { const r = path.resolve(String(p || '')); try { return fs.realpathSync.native(r) } catch { return r } }
 // eslint-disable-next-line no-control-regex
@@ -124,14 +127,18 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
     const notes = x.id === L.id ? x.notes : x.open
     const got = notes.filter((n) => L.said.some((m) => fits(x, n, m)))
     const seen = await shown(x, L)
-    if (got.length) return { how: 'sent', at: got.at(-1).in, has: new Set([...L.said.filter((m) => got.some((n) => fits(x, n, m))), ...seen]), weak: x.id !== L.id && !seen.size && !linked(x, L) && !got.some((n) => sure(x, L, n)) }
+    if (got.length) return { how: 'sent', at: got.at(-1).in, fresh: got.some((n) => n.fresh), has: new Set([...L.said.filter((m) => got.some((n) => fits(x, n, m))), ...seen]), weak: x.id !== L.id && !seen.size && !linked(x, L) && !got.some((n) => sure(x, L, n)) }
     return seen.size ? { how: 'shown', at: x.w.submittedAt || L.began, has: seen, weak: false } : null
   }
+  // Whether a log known only by what was sent to it as it worked is its all the same (above).
+  const only = (x, weak) => weak.length === 1 && weak[0].alone && (x.a.status === 'idle' || x.a.status === 'done') && Date.now() - weak[0].g.at >= CALM
+    && (!x.id || (weak[0].g.fresh && x.written <= weak[0].L.began + SLACK))
   // Whether what tells a log is this agent's fits another as well: not when it has a message only
   // this one was sent.
   const asWell = (g, other) => !!other && ![...g.has].some((m) => !other.has.has(m))
 
-  // Which session Claude Code says each of these logs' processes is in, for the agents they run under.
+  // Which session Claude Code says each of these logs' processes is in, for the agents they run under;
+  // others: those of its processes running under none of them.
   let recordsAt = 0
   let recordsWere = null
   async function recorded(xs) {
@@ -140,7 +147,7 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
     return (recordsWere = await readRecords(xs))
   }
   async function readRecords(xs) {
-    const out = new Map()
+    const out = Object.assign(new Map(), { others: new Set() })
     const dir = path.join(os.homedir(), '.claude', 'sessions')
     let recs = []
     try { recs = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)).map((n) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) } catch { return null } }).filter((r) => r?.pid && r.sessionId) } catch { return out }
@@ -148,7 +155,12 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
     const ps = await new Promise((r) => execFile('/bin/ps', ['-A', '-o', 'pid=,ppid='], { timeout: 3000 }, (e, o) => r(e ? '' : String(o))))
     const parent = new Map(ps.split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter((c) => c.length === 2))
     const panes = new Map(xs.map((x) => [rt.pidOf(x.a.paneId), x.a.paneId]).filter(([p]) => p))
-    for (const r of recs) for (let p = Number(r.pid), i = 0; parent.has(p) && i < 12; p = parent.get(p), i++) if (panes.has(p)) { out.set(panes.get(p), r.sessionId); break }
+    for (const r of recs) {
+      if (!parent.has(Number(r.pid))) continue
+      let mine = null
+      for (let p = Number(r.pid), i = 0; !mine && parent.has(p) && i < 12; p = parent.get(p), i++) mine = panes.get(p) || null
+      if (mine) out.set(mine, r.sessionId); else out.others.add(r.sessionId)
+    }
     return out
   }
 
@@ -190,16 +202,17 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
           const g = await grade(x, L)
           if (!g || !could(x, L, g.at)) continue
           let rival = false
+          let also = false // another it could be as weakly
           for (const y of xs) {
             if (y === x) continue
             if (y.id === L.id) { if (y.w.given || asWell(g, await grade(y, L))) { rival = 'has'; break } } else if (wants(y) && could(y, L)) {
               const o = await grade(y, L)
-              if (o?.weak && y.id) continue
+              if (o?.weak && y.id) { also = true; continue }
               if (asWell(g, o)) rival ||= 'may'
               if (o && !asWell(o, g)) { rival = 'has'; break }
             }
           }
-          if (g.weak) { if (rival !== 'has') weak.push({ L, g }) } else if (!rival) mine.push({ L, g })
+          if (g.weak) { if (rival !== 'has') weak.push({ L, g, alone: !rival && !also }) } else if (!rival) mine.push({ L, g })
           else if (rival === 'may') shared.push({ L, g })
         }
         const top = Math.max(...mine.map((c) => c.g.at))
@@ -214,6 +227,7 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
             if (left.length === 1 && shared.length + best.length > 1) pick = left[0]
           }
         }
+        if (!pick && !best.length && !shared.length && only(x, weak) && !(kind === 'claude' && (records ||= await recorded(xs)).others.has(weak[0].L.id))) pick = weak[0]
         if (!pick && !x.id && x.open.some((n) => !n.fresh) && blank.some((t) => t >= x.lower)) odd.add(x.a.paneId)
         else odd.delete(x.a.paneId)
         if (!pick) { if (shared.length || best.length) unsure.add(x.a.paneId); else unsure.delete(x.a.paneId); continue }

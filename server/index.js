@@ -755,7 +755,7 @@ async function fleetView() {
   cloud.addTo(f, { isMuted: notify.isMuted })
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
-  for (const a of f.agents) a.move = moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
+  for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
   const rank = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
@@ -960,6 +960,7 @@ async function chatOf(a, ...more) {
   const is = (t, x) => { const since = whose.since(x.paneId); return { ...t, conv: convOf(x), ...(since ? { since: new Date(since).toISOString() } : {}) } }
   if (a.kind === 'chat') return withTidy(transcript(a, ...more), a)
   if (!readsLog(a.kind)) return fromTerminal(a)
+  if (a.reopening || a.cantReopen) return is(transcript(a, ...more), a) // (nothing of it runs: what it has)
   a = await whose.look(a)
   let t = transcript(a, ...more)
   const own = ownLog(a.kind)
@@ -1983,6 +1984,8 @@ const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
 // in, before its screen says so. A side question (/btw) goes in now: it's answered while it works.
 const holdFor = (paneId, agent, text) => {
+  if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
+  if (agent?.reopening) return 'working' // (it goes once it's back)
   if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
   if (agent && caps(agent.kind).btw && /^\/btw\s/.test(text)) return null
   if ((queue.all()[paneId] || []).length) return 'behind'
@@ -2222,6 +2225,7 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
     const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
+    if ((await findAgent(req.params.pane).catch(() => null))?.cantReopen) throw new Error(rt.NOT_BACK)
     const item = queue.add(req.params.pane, text, { cid })
     screenUse.hold(item.id, want)
     pushFleet()
@@ -2276,7 +2280,8 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
     const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
-      if (agent && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
+      if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
+      if (agent && !agent.reopening && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
       const item = queue.add(pane, text, { now: true, cid })
       screenUse.hold(item.id, want)
       return { agent, r: { ...item, now: true, queued: true, position: queue.placeOf(pane, item.id) } }
@@ -2582,7 +2587,11 @@ app.post('/api/sessions/resume', wrap(async (req) => {
 }))
 // An agent whose program ended (gone, runtime/builtin.js), started again in its conversation.
 app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane, async () => {
-  const a = await findAgent(req.params.pane)
+  // (Or one, or a terminal of yours, that couldn't be reopened when Bridge AI started: Try Again.)
+  const pane = req.params.pane
+  if ((await rt.fleet()).panes?.some((p) => p.paneId === pane && p.cantReopen)) { try { await rt.reopen(pane) } finally { pushFleet() } return { ok: true, paneId: pane } }
+  const a = await findAgent(pane)
+  if (a.reopening) throw new Error('It\'s being reopened already')
   if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
   const out = await restartAgent(a, a.sessionId && written(a) !== false ? {} : { fresh: true })
   pushFleet()
@@ -3037,7 +3046,7 @@ async function pollFleet() {
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => promptSafe(rt, id, t, a, { keep: !!item?.pick }))).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.title, a.seq, a.muted, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => w.label), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => w.label), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
