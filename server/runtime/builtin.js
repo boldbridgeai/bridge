@@ -780,7 +780,7 @@ export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpac
   try {
     const p = await spawnPane({ paneId, tabId: tab.tabId, workspaceId: ws.id, kind, cwd, opening, model, effort, access, dirs, account, sessionId: resume || undefined, resume: !!resume, fork, setup, env })
     // (Its first message: a person's when a person's request started it, else Bridge AI's: origin.js.)
-    if (opening) origin.submitted(paneId, origin.current())
+    if (opening) origin.submitted(paneId, origin.current(), { paneId, kind, cwd })
     // Its conversation's id, where Bridge AI gives it one (a bot's answer traces it, frontdesk.js).
     return { paneId, ...(p?.sessionId ? { sessionId: p.sessionId } : {}) }
   } catch (e) {

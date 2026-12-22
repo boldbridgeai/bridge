@@ -228,14 +228,13 @@ const SETTLE_MS = Number(process.env.BRIDGE_PLAYBOOK_SETTLE_MS) || 30_000
 const chiefPanes = new Set()
 // (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
 const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) || (!!o.chiefDir && !!agent?.cwd && path.resolve(agent.cwd) === path.resolve(o.chiefDir))
+// (Each line says which pane it went to, with that agent, or at a start with its folder: a pane that
+// isn't a Chief of Staff's is none of this, and nothing is kept for it.)
 origin.onSubmit((pane, rec, agent) => {
-  const chief = isChief(pane, agent)
-  if (!chief && agent) return
+  if (!isChief(pane, agent)) return
   if (rec.from === 'person') { if (watch?.panes.has(pane)) { watch.panes.delete(pane); if (!watch.panes.size) settle() } return }
-  if (!chief) { pendingStarts.set(pane, { at: Date.now(), n: rec.n }); return }
   begin(pane, rec)
 })
-const pendingStarts = new Map() // a pane started with a line before it was known to be a chief's
 // The playbook as it was just before a line no person sent went in to a Chief of Staff pane (the
 // Chief may change it the moment it reads the line, before that line is seen to have gone in).
 const pre = new Map() // pane -> { text, at }
@@ -253,14 +252,10 @@ function begin(pane, rec) {
   watch.panes.set(pane, { at: Date.now(), n: rec.n, seen: false })
 }
 // Each look at the fleet (index.js): a watched turn is over once its thread is no longer at work.
-export const watching = () => !!watch || pendingStarts.size > 0
+export const watching = () => !!watch
 export function observe(f) {
   const agents = f?.agents || []
   for (const a of agents) if (a.chief) chiefPanes.add(a.paneId)
-  for (const [pane, s] of pendingStarts) {
-    const a = agents.find((x) => x.paneId === pane)
-    if (a?.chief) { pendingStarts.delete(pane); const r = origin.of(pane); if (r && r.n === s.n && r.from !== 'person') begin(pane, r) } else if (Date.now() - s.at > 120_000) pendingStarts.delete(pane)
-  }
   if (!watch) return
   for (const [pane, s] of watch.panes) {
     const a = agents.find((x) => x.paneId === pane)
