@@ -462,9 +462,18 @@ export async function reopen(paneId) {
   await bringBack(p, 'restart')
   if (failed.has(paneId)) throw new Error(`It couldn't be reopened. ${p.cantReopen}`)
 }
-// How long the next one waits for the one before: they start one after another, so as not to have
-// every CLI starting at once, but one held up (macOS asking about its folder) doesn't hold the rest.
+// They start one after another, so as not to have every CLI starting at once, but any held up (macOS
+// asking about its folder) hold up the rest for NEXT_MS in all; from then on, each for AFTER_MS.
 const NEXT_MS = 15000
+const AFTER_MS = 1000
+function inTurn() {
+  const by = Date.now() + NEXT_MS
+  return async (doing) => {
+    let tm
+    await Promise.race([doing, new Promise((r) => { tm = setTimeout(r, Math.max(AFTER_MS, by - Date.now())) })])
+    clearTimeout(tm)
+  }
+}
 
 // Bring back the last saved layout: terminals still running in the host just as they are, and
 // the rest started again (after a reboot, say, or with Keep agents running off).
@@ -505,12 +514,8 @@ export async function restore({ keep = true } = {}) {
   // (Only the saved ones: a tab opened meanwhile has its agent on the way.)
   tabs = tabs.filter((t) => !had.has(t) || inUse(t.tabId))
   prune()
-  for (const p of [...saved.values()]) {
-    if (saved.get(p.paneId) !== p) continue // closed meanwhile
-    let tm
-    await Promise.race([bringBack(p, why), new Promise((r) => { tm = setTimeout(r, NEXT_MS) })])
-    clearTimeout(tm)
-  }
+  const turn = inTurn()
+  for (const p of [...saved.values()]) if (saved.get(p.paneId) === p) await turn(bringBack(p, why)) // (else closed meanwhile)
   save()
 }
 
@@ -518,6 +523,8 @@ export async function restore({ keep = true } = {}) {
 // terminals with it), or it let go of a server that stopped reading. Pick up what's still
 // running, and start the rest again, resuming their sessions.
 async function lost() {
+  // Nothing runs in these until they're back: shown as reopening, and nothing goes to them.
+  if (!stopping) for (const p of panes.values()) if (p.remote) p.ended = true
   // A beat first: when everything is being stopped at once (an update on Windows stops every
   // "Bridge AI" process), this server is next, and mustn't start a new host meanwhile.
   await new Promise((r) => setTimeout(r, 1000))
@@ -531,7 +538,8 @@ async function lost() {
   const l = await hostLink()
   const live = new Map((l ? await l.list().catch(() => []) : []).map((t) => [t.id, t]))
   const had = new Set(tabs)
-  for (const p of mine) p.ended = true // nothing runs in it until it's back: shown as reopening
+  for (const p of mine) p.ended = true
+  const turn = inTurn()
   for (const p of mine) {
     if (panes.get(p.paneId) !== p) continue
     for (const c of p.clients) c.onExit?.()
@@ -540,7 +548,7 @@ async function lost() {
       if (t && !t.exited) await adopt(t, p)
       else {
         panes.delete(p.paneId)
-        if (!t) { let tm; await Promise.race([bringBack(p, 'host'), new Promise((r) => { tm = setTimeout(r, NEXT_MS) })]); clearTimeout(tm) }
+        if (!t) await turn(bringBack(p, 'host'))
       }
     } catch { if (panes.get(p.paneId) === p) panes.delete(p.paneId) }
   }
@@ -601,6 +609,24 @@ async function lookGone(p) {
   return gone
 }
 export const agentGone = async (paneId) => { const p = panes.get(paneId); return p ? lookGone(p) : false }
+
+// Whether an agent's own program is up, looked at now, for a message about to be typed where nothing
+// shows whether it'd be taken: 'gone', 'starting' (its login shell isn't at it yet, a setup command
+// runs first, or it's a moment old and could end as it starts), or 'up'. As the terminal's own
+// process says: sh running the agent (spawn.js LAUNCH), with the agent under it.
+export async function agentUp(paneId) {
+  const p = need(paneId)
+  if (p.kind === 'shell' || p.kind === 'chat') return 'up'
+  if (await lookGone(p)) return 'gone'
+  const age = Date.now() - p.startedAt
+  if (age < 3000 || (p.setupPending && age < 15 * 60000)) return 'starting'
+  const pid = p.proc?.pid
+  if (process.platform === 'win32' || !pid) return 'up'
+  const [own, all] = await Promise.all([ps(['-ww', '-o', 'args=', '-p', String(pid)]), ps(['-A', '-o', 'ppid='])])
+  if (p.exited) return (await lookGone(p)) ? 'gone' : 'up'
+  if (own == null || all == null || !own.includes('BRIDGE_RUN')) return 'up' // (not read, or no shell around it)
+  return /^\S*sh -c eval /.test(own.trim()) && all.split('\n').some((l) => Number(l) === pid) ? 'up' : 'starting'
+}
 
 function statusOf(p) {
   if (p.kind === 'shell') return null
@@ -730,7 +756,7 @@ export async function fleet() {
 export const NOT_BACK = 'It couldn\'t be reopened after Bridge AI restarted. Choose Try Again in its chat first.'
 const need = (paneId) => {
   const p = panes.get(paneId)
-  const w = p ? null : waitingOf(paneId)
+  const w = p ? p.ended && !stopping : waitingOf(paneId)
   if (w) throw Object.assign(new Error(failed.has(paneId) ? NOT_BACK : 'Bridge AI is still reopening it. Try again in a moment.'), { code: 'reopening' })
   if (!p) throw new Error(`No pane ${paneId}`)
   return p

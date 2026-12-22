@@ -131,7 +131,7 @@ export class NotAtPrompt extends Error {
 const DRAFT = 'there\'s something typed in its box'
 // (What's there is this very text, left by a try that something covered before its Enter: cleared.)
 const ours = (left, text) => left.trim() === String(text).trim()
-export async function promptSafe(rt, paneId, text, agent, { keep = false } = {}) {
+export async function promptSafe(rt, paneId, text, agent, { keep = false, held = false } = {}) {
   // (Its program gone, its terminal back at a shell: nothing is typed there, which would run it.)
   if (agent && await rt.agentGone?.(paneId)) throw new AgentGone(adapter(agent.kind).label)
   let cleared = null
@@ -189,6 +189,13 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false } = {})
       }
     } catch (e) { if (e.code === 'not_at_prompt') throw e /* else couldn't read the screen: typeIn looks again */ }
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
+  }
+  // held: it waited for the agent, which may have ended as it started since. One whose box can't be
+  // read is typed into blind, so its program is looked at right before.
+  if (held && agent && !readsBox(agent.kind) && rt.agentUp) {
+    const up = await rt.agentUp(paneId)
+    if (up === 'gone') throw new AgentGone(adapter(agent.kind).label)
+    if (up === 'starting') throw new NotAtPrompt('it\'s still starting')
   }
   return { ...(await typeIn(rt, paneId, text, agent)), cleared }
 }

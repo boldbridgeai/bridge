@@ -5,7 +5,8 @@
 //   in the browser named by BRIDGE_TEST_BROWSER, a window and a phone: the same tabs in the same
 //     order, the split and the one in view, what was being written, and it says it's reopening; a
 //     message sent meanwhile goes in once, when it's back; one closed meanwhile goes, and stays gone;
-//   one held up doesn't hold up the rest;
+//   any held up don't hold up the rest for long; the terminal host gone while it runs is the same;
+//   a message held for one whose program ends as it starts is never typed into the shell left there;
 //   one that can't be reopened keeps its tab, says why, is kept at the next start, and opens with Try
 //     Again once it can, or goes with Close.
 import fs from 'node:fs'
@@ -21,7 +22,13 @@ const kit = await startKit('agents-reopen', { env: { NODE_OPTIONS: `--import=${p
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 for (const n of ['codex', 'claude']) kit.program(n, fs.readFileSync(path.join(TEST, 'stand-ins', `${n}.cjs`), 'utf8'))
-kit.program('mine', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+// (An agent of your own: each start of it, and what's typed to it, noted.)
+const MINE = `const fs = require('fs'), os = require('os'), path = require('path'), at = (f) => path.join(os.homedir(), f)
+fs.appendFileSync(at('mine-starts.log'), process.cwd() + '\\n'); process.stdin.setRawMode?.(true); console.log('READY')
+process.stdin.on('data', (d) => fs.appendFileSync(at('mine-got.log'), JSON.stringify(String(d)) + '\\n')); setInterval(() => {}, 1e4)`
+kit.program('mine', MINE)
+const noted = (f) => { try { return fs.readFileSync(path.join(kit.home, f), 'utf8') } catch { return '' } }
+const starts = (name) => noted('mine-starts.log').split('\n').filter((l) => path.basename(l) === name).length
 fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
 fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
 const enc = encodeURIComponent
@@ -113,6 +120,42 @@ try {
   slow({})
   ok(await back(A, 50000), 'and it, once it can be')
 
+  // ---------- three held up, two not ----------
+  const [H1, H2] = [await launch('claude', 'eta', { prompt: 'busy 1 1' }), await launch('claude', 'theta', { prompt: 'busy 1 1' })]
+  await back(H1); await back(H2)
+  const held = [A, B, M]
+  slow({ alpha: 120000, beta: 120000, mu: 120000 })
+  const startsWas = starts('mu')
+  await kit.restart()
+  const t0 = Date.now()
+  const all = async (ids, f) => { const x = (await fleet()).agents; return ids.every((id) => f(x.find((a) => a.paneId === id))) }
+  const both = await until(() => all([H1, H2], (a) => a && !a.reopening), 60000, 250)
+  const took = Math.round((Date.now() - t0) / 1000)
+  ok(both && took <= 25 && await all(held, (a) => a?.reopening), `three held up: the two after them are back all the same (${took} s after the server answered)`)
+  slow({})
+  ok((await Promise.all(held.map((id) => back(id)))).every(Boolean) && await until(() => starts('mu') > startsWas, 5000, 100), 'and the three, once they can be')
+  await sleep(1500)
+  ok(starts('mu') === startsWas + 1, 'each started once', { was: startsWas, now: starts('mu') })
+
+  // ---------- the terminal host gone while Bridge AI runs ----------
+  const before = await layout(p)
+  const agentsWas = (await fleet()).agents.length
+  slow({ alpha: 120000, mu: 120000 })
+  process.kill(JSON.parse(fs.readFileSync(path.join(kit.data, 'host', 'host.json'), 'utf8')).pid, 'SIGKILL')
+  ok(await until(() => all([A, M], (a) => a?.reopening), 5000, 50), 'the terminal host gone: its agents are being reopened')
+  const answers = {}
+  for (const [n, id] of [['alpha', A], ['mu', M]]) {
+    for (const [what, body] of [['keys', { keys: ['1', 'enter'] }], ['stop', {}]]) answers[`${n} ${what}`] = await kit.api(`/agents/${enc(id)}/${what}`, body).then(() => 'taken', (e) => e.message)
+  }
+  ok(Object.values(answers).every((x) => /still reopening/.test(x)), 'keys and Stop are refused, saying so, also for one waiting its turn', answers)
+  const gotWas = noted('mine-got.log')
+  const kept0 = await Promise.all([send(A, 'after the host'), send(M, 'typed to mu')])
+  ok(kept0.every((r) => r.queued) && same(await layout(p), before), 'messages are held, and the window keeps its tabs', kept0)
+  slow({})
+  ok((await Promise.all([A, B, M, H1, H2].map((id) => back(id)))).every(Boolean) && (await fleet()).agents.length === agentsWas, 'then each is back, and no more than there were')
+  ok(await until(async () => (await mine(A)).filter((t) => t === 'after the host').length === 1 && /typed to mu/.test(noted('mine-got.log').slice(gotWas.length)), 25000, 250), 'and what was held went in', { a: await mine(A), mu: noted('mine-got.log').slice(gotWas.length) })
+  for (const id of [H1, H2]) await kit.api(`/tabs/${enc((await fleet()).tabs.find((t) => t.panes.some((x) => x.paneId === id)).tabId)}/close`, {})
+
   // ---------- one that can't be reopened ----------
   const conf = path.join(kit.data, 'config.json')
   let kept = null
@@ -148,6 +191,34 @@ try {
   await kit.restart(() => fs.writeFileSync(conf, JSON.stringify(kept)))
   await back(A)
   ok(!(await agentOf(M)), 'and not back at the next start')
+
+  // ---------- one whose program ends as it starts, with a message held for it ----------
+  const X = await launch(own, 'nu')
+  await until(() => starts('nu') === 1, 15000, 100)
+  await back(X)
+  const marks = []
+  // (2.7 s: still up when Send now would type it, gone before it reads it.)
+  for (const [i, [life, way]] of [[200, 'prompt'], [1500, 'steer'], [2700, 'steer'], [2700, 'steer']].entries()) {
+    const file = path.join(kit.home, `ran-${i}`)
+    kit.program('mine', `setTimeout(() => process.exit(1), ${life})`)
+    slow({ nu: 120000 })
+    await kit.restart()
+    const r = await send(X, `touch ${file}`, way)
+    slow({})
+    const item = await until(async () => ((await fleet()).queue[X] || []).find((q) => q.failed), 20000, 200)
+    await sleep(1000)
+    const f = await fleet()
+    marks.push({ life, held: !!r.queued, why: item?.failed || null, ran: fs.existsSync(file), delivered: (f.delivered?.[X] || []).length })
+    for (const q of f.queue[X] || []) await kit.api(`/agents/${enc(X)}/queue/${q.id}`, null, 'DELETE').catch(() => {})
+  }
+  ok(marks.every((m) => m.held && /has stopped/.test(m.why || '') && !m.ran && !m.delivered), 'its program ended as it started: what was held isn\'t typed into the shell left there, and says why', marks)
+  kit.program('mine', MINE)
+  slow({ nu: 120000 })
+  await kit.restart()
+  const gotNu = noted('mine-got.log').length
+  await send(X, 'to a good one', 'steer')
+  slow({})
+  ok(await until(() => /to a good one/.test(noted('mine-got.log').slice(gotNu)), 20000, 200), 'and once it runs, a message held for it goes in')
   ok(!errors.length, 'no errors in the page', errors)
 } catch (e) { ok(false, 'the suite ran to its end', e.stack); console.log(kit.log().slice(-1500)) }
 await b.close()
