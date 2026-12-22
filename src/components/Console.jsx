@@ -1099,10 +1099,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const pid = encodeURIComponent(agent.paneId)
   const minimized = controls.minimized
 
-  // Sent now while it worked, and still in its input box when that was cleared for the next message
+  // Sent, and still in its input box when that was cleared for the next message
   // (Stop puts what it hadn't taken in back there): back in the message box, never lost.
   const giveBack = (cleared) => {
-    const mine = going.filter((x) => typedIn(x) && x.way === 'steer' && normMsg(cleared).includes(normMsg(x.text)))
+    const mine = going.filter((x) => typedIn(x) && normMsg(x.text) && normMsg(cleared).includes(normMsg(x.text)))
     if (!mine.length) return false
     arrived(new Set(mine.map((x) => x.cid)))
     // (Once the message box has emptied itself of the message that was just sent.)

@@ -25,8 +25,7 @@ if (IS_WIN) { skip('chat-right', 'the stand-in Codex draws and reads as a POSIX 
 
 // ---------- in this process: an agent holding another's log ----------
 {
-  const base = path.join(OUT, 'kits', 'chat-right-own')
-  fs.rmSync(base, { recursive: true, force: true })
+  const base = path.join(OUT, 'kits', `chat-right-own-${process.pid}`)
   Object.assign(process.env, { BRIDGE_HOME: path.join(base, 'data'), CODEX_HOME: path.join(base, 'codex') })
   const { makeWhoseChat } = await import('../../server/whosechat.js')
   const cwd = path.join(base, 'work')
