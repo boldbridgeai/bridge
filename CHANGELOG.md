@@ -2,6 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.2
+
+### Fixes
+
+- **Meetings say what's missing**: a meeting that was only partly transcribed says so, and why, with **Transcribe Again**, which redoes only the missing parts. Its summary says when it was written from part of the meeting.
+- **Meetings recorded while the speech model downloads** are transcribed by themselves once it's ready, also after a restart.
+- **My Notes are kept**: what you type while Bridge AI can't be reached is kept and saved when it can be.
+- **Meeting summaries at a usage limit** are tried again when the limit resets.
+- **Home** shows meetings whose transcript or summary needs you.
+
 ## 3.29.1
 
 ### Fixes
