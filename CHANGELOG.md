@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.1
+
+### Fixes
+
+- **Chat keeps up with Claude Code**: when Claude Code moves a conversation to a new session, as recent versions do when one goes to the background, Chat follows it straight away. Before, your message and the reply could be missing from Chat until the agent finished.
+
 ## 3.29.0
 
 Simpler by default: setup asks what Bridge AI is for and turns on only that, Home starts with three tiles, each screen shows its main action with the rest under its ⋯, Focus quiets everything but what needs you, Insights has its own place, a call's card asks once what to record, and Chat sits beside your terminal.
