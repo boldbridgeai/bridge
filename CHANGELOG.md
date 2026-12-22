@@ -2,6 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.28.6
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are in a Claude Code agent's model menu.
+
+### Changes
+
+- **Claude Code's model menu**:
+  - Opus 5.6 and Sonnet 5.6 are listed by name, whichever model Claude Code's own "opus" and "sonnet" stand for.
+  - "Latest Opus" and "Latest Sonnet" no longer show beside an older model than one in the list.
+
 ## 3.28.5
 
 Claude Opus 5.6 and Claude Sonnet 5.6 are in every model list, and Opus 5.6 is Anthropic's default.

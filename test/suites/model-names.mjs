@@ -39,6 +39,7 @@ const load = async (tag) => {
   agents.set('p1', { paneId: 'p1', kind: 'claude', sessionId: 's-opus', cwd, model: 'opus' })
   const v1 = await view('p1')
   ok(v1.named?.opus === 'claude-opus-5-5', 'an agent started on "opus" that replies as claude-opus-5-5: Opus is Opus 5.5', v1.named)
+  ok(v1.models.includes('claude-opus-5-6') && v1.models.includes('claude-sonnet-5-6'), 'while Opus is Opus 5.5, the menu lists Opus 5.6 and Sonnet 5.6 by name', v1.models)
 
   transcript('s-plain', [reply('claude-sonnet-5-5', 4)])
   agents.set('p2', { paneId: 'p2', kind: 'claude', sessionId: 's-plain', cwd })
@@ -58,6 +59,10 @@ const load = async (tag) => {
   transcript('s-opus', [reply('claude-opus-5-5', 5), reply('claude-opus-5-6', 1)])
   const v4 = await view('p1')
   ok(v4.named?.opus === 'claude-opus-5-6', 'a newer reply moves the name on (a Claude Code update)', v4.named)
+  ok(v4.models.includes('opus') && !v4.models.includes('claude-opus-5-6') && v4.models.includes('claude-sonnet-5-6'), 'once Opus is Opus 5.6, the menu lists it once', v4.models)
+  agents.set('p5', { paneId: 'p5', kind: 'claude', sessionId: null, cwd, model: 'claude-opus-5-6' })
+  const own = await view('p5')
+  ok(own.checked === 'claude-opus-5-6' && own.models.includes('claude-opus-5-6'), 'an agent started on it by its full name keeps its ticked line', own.models)
 
   transcript('s-old', [reply('claude-opus-5-1', 30)])
   agents.set('p4', { paneId: 'p4', kind: 'claude', sessionId: 's-old', cwd, model: 'opus' })
@@ -82,6 +87,7 @@ const load = async (tag) => {
 {
   const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'ModelChip.jsx'), 'utf8')
   ok(/BEHIND\[short\]/.test(src) && /data\.named/.test(src), 'the chip reads the names the server sends')
+  ok(/HINT\[m\] && !older\(m\)/.test(src), 'a short name on an older model than one listed isn\'t called the latest')
 }
 
 fs.rmSync(scratch, { recursive: true, force: true })

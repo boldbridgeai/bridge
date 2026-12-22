@@ -798,6 +798,8 @@
       "opus",
       "sonnet",
       "haiku",
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
       "claude-fable-5-2"
     ],
     "codex": [
