@@ -135,6 +135,8 @@ const SUITES = [
   // Each agent's Chat its own conversation, and all of it: two in one folder, /clear and /new, a
   // dropped connection, a message not taken in yet.
   { name: 'chat-right', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(whosechat|transcripts|termchat|queue|promptsafe|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/newchat\.js$/, /^src\/(sendbox|api)\.js$/, /^src\/components\/Console\.jsx$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
+  // The rules a log is told to be an agent's by, case by case, with no server.
+  { name: 'whose-chat', build: null, covers: [/^server\/(whosechat|transcripts)\.js$/, /^server\/runtime\/(spawn|herdr[\w-]*)\.js$/, /^shared\/(newchat|plaintext)\.js$/] },
   { name: 'busy-queue', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^server\/(queue|subagents|agentmap|transcripts|promptsafe|index)\.js$/, /^src\/(sendbox|api|App)\.jsx?$/, /^src\/components\/(Console|Composer|Board|AgentMap|Subagents|Rail|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/dictations\//, /^src\/(dictation|voice)\//, /^src\/components\/agentmap\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^test\/lib\/busy\.mjs$/] },
   { name: 'no-prompts', build: null, covers: [/^server\/projects\.js$/, /^scripts\/tcc-sim\.mjs$/] },
   { name: 'agents-found', build: null, covers: [/^server\/agents\.js$/, /^scripts\/tcc-sim\.mjs$/] },

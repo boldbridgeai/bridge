@@ -200,7 +200,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
 const takenIds = (kind, except) => new Set([...panes.values()].filter((x) => x !== except && x.kind === kind && x.sessionId).map((x) => x.sessionId))
 // Claude Code's and Codex's, by what was sent to each (whosechat.js, told by index.js: seek). notIts:
 // a log found for another kind that has what was sent to another agent, and nothing sent to this one.
-let finder = { seek: null, notIts: () => false }
+let finder = { seek: null, notIts: () => false, typed: null }
 export const useFinder = (f) => { finder = f }
 const sought = (p) => p.kind === 'codex' || (p.kind === 'claude' && !!p.left)
 function tryDiscover(p, force = false) {
@@ -705,6 +705,7 @@ const write = (p, data) => {
   p.proc.write(data)
   if (submits(data)) {
     p.submittedAt = Date.now()
+    if (p.kind === 'claude' || p.kind === 'codex') finder.typed?.(p.paneId)
     if (!p.sessionId) findSoon(p)
     try { submitted(p.paneId) } catch { /* only told */ }
   }

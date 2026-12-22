@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { makeWhoseChat } from './whosechat.js'
+import { makeWhoseChat, asLogged } from './whosechat.js'
 import { startsNew } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
@@ -928,20 +928,24 @@ const whose = makeWhoseChat({
     else if (a.sessionId || whose.since(a.paneId)) console.log(`${name} goes on in another conversation's log now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
   },
 })
+const typedLooks = new Map() // pane -> the look due after an Enter in it
 rt.useFinder?.({
   seek: (paneId) => { findAgent(paneId).then((a) => whose.look(a)).catch(() => { /* closed since */ }) },
   notIts: (a, others) => {
-    const mine = termChat.sentTo(a.paneId).map((n) => words(n.text)).filter(Boolean)
+    const mine = termChat.sentTo(a.paneId).flatMap((n) => [...asLogged(n)])
     if (!mine.length) return false
     const said = new Set((transcript(a).messages || []).filter((m) => m.role === 'user').map((m) => words(m.text)))
-    return !mine.some((w) => said.has(w)) && others.some((id) => termChat.sentTo(id).some((n) => said.has(words(n.text))))
+    return !mine.some((w) => said.has(w)) && others.some((id) => termChat.sentTo(id).some((n) => [...asLogged(n)].some((w) => said.has(w))))
   },
+  // Enter pressed in its terminal: a /clear typed there, say, with its Chat closed.
+  typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => whose.look(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
 })
 onTyped((paneId, text, agent, entered = Date.now()) => {
   if (!agent || agent.kind === 'chat') return
   const mid = agent.status === 'working'
   termChat.noteSent(paneId, text, { entered, mid })
-  if (startsNew(agent.kind, text) && !mid && rt.leave) {
+  // (Claude Code's /new and /reset aren't in every version: its log of the new one says it was taken.)
+  if (startsNew(agent.kind, text) && (agent.kind !== 'claude' || /^\s*\/clear/i.test(text)) && !mid && rt.leave) {
     rt.leave(paneId, entered).then(() => { for (const push of chatStreams.get(paneId) || []) push(); pushFleet() }, () => { /* closed since */ })
   }
   if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
@@ -985,10 +989,12 @@ function behind(a) {
 // with its CLI's version and what was looked at.
 const problemsSaid = new Set()
 async function chatProblem(a, t) {
-  // (After a /clear: only what was said since, and not its own Enter.)
-  const since = whose.since(a.paneId)
+  // (For one with its own log: only what that would have, not a command to it, nor its Enter; after a
+  // /clear, only since.)
+  const own = ownLog(a.kind) && !!rt.whence?.(a.paneId)
+  const since = whose.since(a.paneId) || 0
   const typed = rt.submittedAt?.(a.paneId) || 0
-  const sent = Math.max(since ? whose.last(a)?.at || 0 : termChat.lastSent(a.paneId), since && typed < since + 1500 ? 0 : typed)
+  const sent = own ? Math.max(whose.last(a)?.at || 0, typed < Math.max(since, whose.lastIn(a)) + 1500 ? 0 : typed) : Math.max(termChat.lastSent(a.paneId), typed)
   const reason = t.why === 'unreadable' ? 'unreadable' : t.why === 'stale' || t.why === 'unsure' ? t.why : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
   if (!reason) return null
   const version = await versionOf(a.kind).catch(() => null)

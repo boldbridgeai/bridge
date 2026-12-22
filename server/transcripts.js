@@ -2,6 +2,7 @@
 // Claude Code: ~/.claude/projects/<cwd slug>/<session>.jsonl
 // Codex:       $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>[_<rollout id>].jsonl
 //              (~/.codex without CODEX_HOME), packed to .jsonl.zst once a week old
+import { plainText } from '../shared/plaintext.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -1309,31 +1310,38 @@ function forksOf(file, size) {
   return ids
 }
 // Words as they're compared, whoever wrote them down: without spaces and line ends (an agent wraps
-// and trims), attachments (each agent writes those its own way) or the tags a paste comes in.
-export const words = (text) => String(text || '').replace(/\[Image (?:#\d+|: source: [^\]\n]+)\]/g, '').replace(/<\/?pasted_content\b[^>]*>/g, '').replace(/(^|\n)[ \t]*Attached:[^\n]*/gi, '').normalize('NFC').replace(/\s+/g, '').toLowerCase()
-// The command that begins a new conversation in the agent's terminal, as its log would have it.
-const FRESH_LOGGED = /<command-name>\/(?:clear|new|reset)<\/command-name>/
-// What a line of a log says you said: { t (ms), w (words), first (its first line's) }, or null.
+// and trims), attachments (each agent writes those its own way), the tags a paste comes in, or what
+// can't be seen (taken out of a message on its way to a command line: shared/plaintext.js).
+export const words = (text) => plainText(text).replace(/<\/?image\b[^>]*>/g, '').replace(/\[Image (?:#\d+|: source: [^\]\n]+)\]/g, '').replace(/<\/?pasted_content\b[^>]*>/g, '').replace(/(^|\n)[ \t]*Attached:[^\n]*/gi, '').normalize('NFC').replace(/\s+/g, '').toLowerCase()
+// A command to Claude Code, as its log has it: /clear for whichever begins a new conversation.
+const COMMAND_LOGGED = /<command-name>(\/[\w:.-]+)<\/command-name>/
+// What a line of a log says you said: { t (ms), w (words), first (its first line's) }, or null. One
+// that's only attachments has no words: raw (what it says of them) and pic (whether one's a picture).
 function saidLine(kind, line) {
   if (kind === 'claude' ? !/"type":"(?:user|queued_command)"/.test(line) || line.includes('"type":"tool_result"') : !line.includes('"role":"user"')) return null
   let e
   try { e = JSON.parse(line) } catch { return null }
   let text
+  let pic = false
   if (kind === 'claude') {
     text = queuedPrompt(e)
     if (text == null) {
       if (e.type !== 'user' || e.isSidechain || e.isCompactSummary) return null
       const c = e.message?.content
       text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text' && !/^\s*<system-reminder/.test(b.text || '')).map((b) => b.text || '').join('\n') : ''
-      if (FRESH_LOGGED.test(text)) text = '/clear'
+      pic = Array.isArray(c) && c.some((b) => b.type === 'image')
+      const command = COMMAND_LOGGED.exec(text)?.[1]
+      if (command) text = /^\/(?:clear|new|reset)$/i.test(command) ? '/clear' : command
       else if (e.isMeta || /^\s*<(?:command-|local-command|system-reminder|task-notification)/.test(text)) return null
     }
   } else {
     if (e.type !== 'response_item' || e.payload?.type !== 'message' || e.payload.role !== 'user') return null
     text = (e.payload.content || []).map((c) => c.text || '').join('').trim()
     if (CODEX_CONTEXT.test(text)) return null
+    pic = e.payload.content.some((c) => c.type === 'input_image')
   }
   const t = Date.parse(e.timestamp || '')
+  if (t && !words(text) && (pic || String(text).trim())) return { t, w: '', first: '', raw: String(text).slice(0, 2000), pic: pic || /\[Image|<image/.test(text) }
   return t && String(text).trim() ? { t, w: words(text), first: words(String(text).split('\n').find((l) => l.trim())).slice(0, 48) } : null
 }
 // What you said in a Claude Code or Codex log at or after `since`, and when it began and was last
@@ -1341,9 +1349,31 @@ function saidLine(kind, line) {
 // it carries on) }. Read back from its end only as far as `since` (32 MB at most) the first time, then
 // only what was added: a chat's stream asks often, of logs of hundreds of MB. null: it can't be read.
 const LOOK_BACK = 32 * 1024 * 1024
-const HEARD = 100
+const HEARD = 100 // logs kept (room: more, for a folder with more to look at)
+const HEARD_MOST = 1000
+let heardMost = HEARD
+export const heardRoom = (n) => { heardMost = Math.min(HEARD_MOST, Math.max(HEARD, n * 2)) }
 const heards = new Map() // file -> { ino, end, said, last, began, back (the time it was read back to) }
 const stampIn = (line) => Date.parse(/"timestamp":"([^"]{10,40})"/.exec(line)?.[1] || '') || 0
+// When a log began, and the conversations it says it carries on, from its start alone: whether it can
+// be an agent's at all, before any of the rest is read. Kept, as a log's start doesn't change.
+const starts = new Map() // file -> { ino, began, from }
+export function startOf(kind, file) {
+  let st
+  try { st = fs.statSync(file) } catch { return null }
+  let s = starts.get(file)
+  if (s?.ino === st.ino) return s
+  try {
+    const buf = Buffer.alloc(Math.min(st.size, 64 * 1024))
+    const fd = fs.openSync(file, 'r')
+    try { fs.readSync(fd, buf, 0, buf.length, 0) } finally { fs.closeSync(fd) }
+    const said = (kind === 'codex' && Date.parse(codexMeta(file)?.timestamp || '')) || stampIn(buf.toString('utf8'))
+    s = { ino: st.ino, began: said || st.birthtimeMs, from: kind === 'claude' ? forksOf(file, st.size) : new Set() }
+    // (Not kept while its start may still be being written.)
+    if (said && (kind === 'codex' || st.size >= HEAD || Date.now() - said > 60000)) { if (starts.size > 5000) starts.clear(); starts.set(file, s) }
+    return s
+  } catch { return null }
+}
 export function heardIn(kind, file, since) {
   let st
   try { st = fs.statSync(file) } catch { return null }
@@ -1398,7 +1428,7 @@ export function heardIn(kind, file, since) {
   } catch { return null } finally { fs.closeSync(fd) }
   heards.delete(file)
   heards.set(file, c)
-  while (heards.size > HEARD) heards.delete(heards.keys().next().value)
+  while (heards.size > heardMost) heards.delete(heards.keys().next().value)
   let from = new Set()
   if (kind === 'claude') { try { from = forksOf(file, st.size) } catch { /* gone meanwhile */ } }
   return { said: c.said.filter((x) => x.t >= since), began: c.began, last: c.last, from }

@@ -40,6 +40,8 @@
 //                                           entry the command (not with ~/claude-clear-unsaid there).
 //                                           With ~/claude-records there, which session it's in is in
 //                                           ~/.claude/sessions/<pid>.json, as Claude Code has it.
+//                                           With ~/claude-shows-yours there, what you said last is
+//                                           over what it says, as in Claude Code's terminal.
 //                                           With ~/claude-late there, a message is logged 1.5 s
 //                                           after it's entered, as on a slow computer.
 //                                           /bg goes on in a session of its own (2.1.354's, moved to
@@ -538,7 +540,9 @@ function busy() {
       : `Set effort level to ${a} (saved as your default for new sessions)`
     w({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${said}</local-command-stdout>` } })
   }
+  let mine = '' // the first line of what you said last
   const begin = (text, how) => {
+    mine = text.split('\n')[0]
     got(text, how)
     w({ type: 'user', message: { role: 'user', content: text } })
     working = true
@@ -602,6 +606,8 @@ function busy() {
       said = 'Cleared.'
       return
     }
+    // (A version from before these: not commands it has, so nothing's logged.)
+    if (/^\/(new|reset)$/.test(text) && !working) { said = `Unknown command: ${text}`; return }
     if (text === '/crash') process.kill(process.pid, 'SIGKILL') // ends as a crash does, nothing said
     if (text === '/bg' && !working) {
       const was = id
@@ -621,7 +627,7 @@ function busy() {
   // subagents under "⏺ main").
   function draw() {
     const secs = Math.round((Date.now() - began) / 1000)
-    const lines = [`⏺ ${said}`, '', working ? `✻ Pondering… (${secs}s · ↓ 1.2k tokens)` : '✻ Brewed for 6s', ...queued.map((q) => `  ⎿ ${q.split('\n')[0]}`), rule,
+    const lines = [...(mine && fs.existsSync(path.join(os.homedir(), 'claude-shows-yours')) ? [`❯ ${mine}`, ''] : []), `⏺ ${said}`, '', working ? `✻ Pondering… (${secs}s · ↓ 1.2k tokens)` : '✻ Brewed for 6s', ...queued.map((q) => `  ⎿ ${q.split('\n')[0]}`), rule,
       `❯ ${box ? box.split('\n').join('\r\n  ') : '\x1b[7m \x1b[27m'}`, rule, '  ⏵⏵ auto mode on']
     if (subs.size) lines.push('  ⏺ main', ...[...subs.values()].map((s) => `  ◯ general-purpose  ${s.description}   ${Math.round((Date.now() - s.began) / 1000)}s · ↓ 1.2k tokens`))
     // At the bottom of the terminal, as Claude Code draws it.

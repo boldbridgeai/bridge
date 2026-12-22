@@ -360,7 +360,7 @@ const splitAttached = (text) => {
 const IMAGE_MARK = /\[Image (?:#\d+|: source: [^\]\n]+)\]\s*/g
 // Claude Code wraps text you pasted in <pasted_content> tags; show the text alone.
 const PASTE_TAG = /<\/?pasted_content\b[^>]*>\n?/g
-const normMsg = (t) => splitAttached(String(t || '').replace(IMAGE_MARK, '').replace(PASTE_TAG, '')).body.replace(/\s+/g, ' ').trim()
+const normMsg = (t) => splitAttached(String(t || '').replace(IMAGE_MARK, '').replace(PASTE_TAG, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
 // The agent's copy can differ from what was sent: Claude rewrites attachments, and text already
 // in its input box could get merged in. Containment covers both.
 const sameMsg = (a, b) => {
@@ -666,7 +666,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   // In the chat since it went in (`at`, by your computer's clock, as the chat's times are): a message
   // the same as an earlier one ("yes") doesn't count as there before it is.
   // (Several it took in at once are one message in its chat, a line each.)
-  const inChat = (text, at) => recent.some((m) => m.role === 'user' && (sameMsg(m.text, text) || String(m.text || '').split('\n').some((l) => normMsg(l) && normMsg(l) === normMsg(text))) && (!at || !m.ts || Date.parse(m.ts) >= Date.parse(at) - 3000))
+  // (Only attachments: each agent writes those its own way, so the next one without words is it.)
+  const inChat = (text, at) => recent.some((m) => m.role === 'user' && ((!normMsg(text) && !!at && !normMsg(m.text)) || sameMsg(m.text, text) || String(m.text || '').split('\n').some((l) => normMsg(l) && normMsg(l) === normMsg(text))) && (!at || !m.ts || Date.parse(m.ts) >= Date.parse(at) - 3000))
   // Typed in now (or on the way to be): until the chat has it.
   // One sent before this conversation began (since) isn't on its way to it, nor is what began it.
   const since = data?.since ? Date.parse(data.since) : 0

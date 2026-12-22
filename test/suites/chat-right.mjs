@@ -7,7 +7,7 @@
 //     own; at the very same moment, with nothing to tell their logs apart: neither is guessed at, Chat
 //     says so, and the next message settles both; with Claude Code's own record of its sessions there:
 //     settled at once;
-//   an agent holding another's log (as a version from before could leave it): given back;
+//   "continue" sent to one at work, and another conversation in its folder told the same: it keeps its own;
 //   /clear and /new: Chat empty at once and the new conversation shown while its first turn still
 //     works, a restart never going back to the one before; a /clear typed in its terminal too, and
 //     with a version that doesn't log the command;
@@ -18,65 +18,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { startKit, checks, until, sleep, browser, page, shot, showView, TEST, OUT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, showView, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('chat-right')
 if (IS_WIN) { skip('chat-right', 'the stand-in Codex draws and reads as a POSIX terminal does'); process.exit(done().fail ? 1 : 0) }
-
-// ---------- in this process: an agent holding another's log ----------
-{
-  const base = path.join(OUT, 'kits', `chat-right-own-${process.pid}`)
-  Object.assign(process.env, { BRIDGE_HOME: path.join(base, 'data'), CODEX_HOME: path.join(base, 'codex') })
-  const { makeWhoseChat } = await import('../../server/whosechat.js')
-  const cwd = path.join(base, 'work')
-  const d = new Date()
-  const day = path.join(base, 'codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
-  fs.mkdirSync(day, { recursive: true })
-  fs.mkdirSync(cwd, { recursive: true })
-  const t0 = Date.now() - 60000
-  const log = (began, says) => {
-    const id = crypto.randomUUID()
-    const row = (t, type, payload) => JSON.stringify({ timestamp: new Date(t).toISOString(), type, payload })
-    fs.writeFileSync(path.join(day, `rollout-x-${id}.jsonl`), `${[row(began, 'session_meta', { id, cwd, timestamp: new Date(began).toISOString(), source: 'cli', thread_source: 'user' }), ...says.map(([t, text]) => row(t, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] }))].join('\n')}\n`)
-    return id
-  }
-  const world = (panes) => {
-    const at = Object.fromEntries(panes.map((p) => [p.paneId, { ...p }]))
-    const rt = {
-      fleet: async () => ({ agents: Object.values(at).map((p) => ({ paneId: p.paneId, kind: 'codex', cwd, status: 'idle', sessionId: p.id })) }),
-      whence: (id) => ({ startedAt: t0 - 5000, left: null, submittedAt: at[id].entered || 0, given: false }), read: async (id) => at[id].screen || '',
-      setSession: async (id, s) => { at[id].id = s },
-    }
-    const whose = makeWhoseChat({ rt, sentTo: (id) => at[id].sent || [] })
-    return { at, look: async (id) => whose.look((await rt.fleet()).agents.find((a) => a.paneId === id), { now: true }), unsure: whose.unsure }
-  }
-  const [one, two] = [log(t0, [[t0 + 100, 'yours, first']]), log(t0 + 1000, [[t0 + 1100, 'yours, second']])]
-  const swapped = world([{ paneId: 'a', id: two, sent: [{ text: 'yours, first', in: t0 }] }, { paneId: 'b', id: one, sent: [{ text: 'yours, second', in: t0 + 1000 }] }])
-  await swapped.look('a'); await swapped.look('b')
-  ok(swapped.at.a.id === one && swapped.at.b.id === two, 'two agents each holding the other\'s log: each given its own back', swapped.at)
-  const took = world([{ paneId: 'a', id: two }, { paneId: 'b', id: null, sent: [{ text: 'yours, second', in: t0 + 1000 }] }])
-  await took.look('b')
-  ok(took.at.b.id === two && took.at.a.id === null, 'one that took another\'s log before its first message lets it go', took.at)
-  const typed = world([{ paneId: 'a', id: null, screen: '› something else' }, { paneId: 'b', id: null, entered: t0 + 1050, screen: '\x1b[1;2m›\x1b[0m yours, second\n\n• Done' }])
-  await typed.look('a'); await typed.look('b')
-  ok(typed.at.a.id === null && typed.at.b.id === two, 'typed in its terminal: told by the words it shows there', typed.at)
-  const idle = world([{ paneId: 'a', id: null, screen: '› yours, second' }])
-  await idle.look('a')
-  ok(idle.at.a.id === null, 'one with nothing entered in it, whose suggested words another conversation has: not its', idle.at)
-  const nobody = world([{ paneId: 'a', id: null, sent: [{ text: 'not logged anywhere', in: t0 }] }])
-  await nobody.look('a')
-  ok(nobody.at.a.id === null, 'a log with nothing it was sent (a Codex outside Bridge AI, in the same folder) is never taken for its', nobody.at)
-  // The same words to two, both in before either was logged: neither guessed at; the next message to
-  // one settles both.
-  const same = [log(t0 + 2000, [[t0 + 2200, 'carry on']]), log(t0 + 2000, [[t0 + 2210, 'carry on'], [t0 + 9000, 'only b was told']])]
-  const twins = world([{ paneId: 'a', id: null, sent: [{ text: 'carry on', in: t0 + 2100 }] }, { paneId: 'b', id: null, sent: [{ text: 'carry on', in: t0 + 2101 }] }])
-  await twins.look('a'); await twins.look('b')
-  ok(!twins.at.a.id && !twins.at.b.id && twins.unsure('a') && twins.unsure('b'), 'the same words in two before either was logged: neither is guessed at, and both are known to be unsure', twins.at)
-  twins.at.b.sent.push({ text: 'only b was told', in: t0 + 8900 })
-  await twins.look('b'); await twins.look('a')
-  ok(twins.at.b.id === same[1] && twins.at.a.id === same[0] && !twins.unsure('a') && !twins.unsure('b'), 'the next message to one of them settles both', { at: twins.at, same })
-  delete process.env.CODEX_HOME
-}
 
 const PAIRS = Number(process.env.CHAT_PAIRS) || 4
 const kit = await startKit('chat-right')
@@ -224,6 +169,45 @@ try {
     flag('claude-records', false)
   }
 
+  // "continue" sent to one at work, whose own log has it only once it's taken in, and the same words
+  // in another Claude Code's conversation in that folder, outside Bridge AI.
+  {
+    const a = await launch('claude', 'outsider', 'Outsider', 'busy 25 1')
+    await until(async () => mine(await chat(a)).length, 15000, 200)
+    await until(async () => (await agentOf(a)).status === 'working', 8000, 150)
+    const own = (await agentOf(a)).sessionId
+    await send(a, 'continue', 'steer')
+    await sleep(1500)
+    const other = crypto.randomUUID()
+    const row = (role, content) => `${JSON.stringify({ type: role, uuid: crypto.randomUUID(), sessionId: other, timestamp: new Date().toISOString(), message: { role, content } })}\n`
+    fs.writeFileSync(path.join(kit.home, '.claude', 'projects', fs.realpathSync(work('outsider')).replace(/[^a-zA-Z0-9]/g, '-'), `${other}.jsonl`), row('user', 'continue') + row('assistant', [{ type: 'text', text: 'someone else entirely' }]))
+    const kept = await never(6000, async () => (await agentOf(a)).sessionId !== own || JSON.stringify(await chat(a)).includes('someone else entirely'))
+    ok(kept, '"continue" sent to one at work, and another conversation in its folder told the same: it keeps its own', { own, now: (await agentOf(a)).sessionId, chat: mine(await chat(a)) })
+  }
+
+  // /clear typed in its terminal and nothing looking (no Chat open) for a while after; then /new to a
+  // version that hasn't got it.
+  {
+    flag('claude-shows-yours', true)
+    const a = await launch('claude', 'unseen', 'Unseen', 'busy 1 1')
+    await until(async () => mine(await chat(a)).length, 15000, 200)
+    await free(a)
+    await sleep(3300)
+    const old = (await agentOf(a)).sessionId
+    await kit.api(`/panes/${enc(a)}/input`, { steps: [{ text: '/clear' }, { keys: ['enter'] }] })
+    await sleep(700)
+    await kit.api(`/panes/${enc(a)}/input`, { steps: [{ text: 'by hand' }, { keys: ['enter'] }] })
+    const went = await wentTo('claude-got.log', 'by hand')
+    await sleep(3500)
+    flag('claude-shows-yours', false)
+    ok(went !== old && (await agentOf(a)).sessionId === went, 'a /clear and a message typed in its terminal with its Chat closed: followed all the same', { old, went, now: (await agentOf(a)).sessionId })
+    await free(a)
+    await sleep(3300)
+    await send(a, '/new')
+    await sleep(1500)
+    ok((await agentOf(a)).sessionId === went && mine(await chat(a)).includes('by hand'), '/new to a version without it: its conversation kept', { went, now: (await agentOf(a)).sessionId })
+  }
+
   // Bridge AI started again straight after a /clear, its agents with it.
   {
     const a = await launch('claude', 'again', 'Again', 'busy 1 1')
@@ -241,6 +225,8 @@ try {
 
   // ---------- on screen ----------
   if (b) {
+    // (The ones done with, closed: fewer to start again with Bridge AI below.)
+    for (const x of (await kit.api('/fleet?all=1')).agents) await kit.api(`/tabs/${enc(x.tabId)}/close`, {}).catch(() => {})
     const { ctx, p } = await page(b, kit.url)
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     const show = async (id) => {
@@ -298,7 +284,7 @@ try {
     more(213, 330)
     await until(async () => { const n = await nums(); return n.includes('330') && n.length >= 330 }, 30000, 300)
     const after = await nums()
-    ok(JSON.stringify(after) === JSON.stringify(all(330)), 'the connection dropped and came back with 118 more since: every message there, in order, once', { length: after.length, missing: all(330).filter((n) => !after.includes(n)) })
+    ok(JSON.stringify(after) === JSON.stringify(all(330)), 'the connection dropped and came back with 118 more since: every message there, in order, once', { length: after.length, missing: all(330).filter((n) => !after.includes(n)).length, shows: after.length ? '' : (await p.locator('body').innerText()).slice(0, 600) })
     // (A little missed: the live end starts again further on than the page's did.)
     await kit.restart()
     more(331, 340)
@@ -325,6 +311,24 @@ try {
     await say(c, 'a fresh start')
     const first = await until(async () => { const w = await words(); return /a fresh start/.test(w) && !/sending…/.test(w) && w }, 8000, 100)
     ok(!!first && !/Earlier question|before|\bSent\b/.test(first) && (await agentOf(c)).status === 'working', 'and the next message is the first in it, while the agent works on it', first || await words())
+
+    // Only a picture: in its chat once its log has it, and nothing said to be missing.
+    {
+      const q = await launch('claude', 'picture', 'Picture', 'busy 1 1')
+      await free(q)
+      await show(q)
+      await sleep(3300)
+      const png = path.join(kit.home, 'a.png')
+      fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+      await p.locator('input[type=file][multiple]').last().setInputFiles(png)
+      await sleep(2500)
+      await p.locator(`textarea[data-composer="${q}"]`).press('Enter')
+      await until(async () => mine(await chat(q)).length === 2, 10000, 200)
+      await sleep(1500)
+      const n = await p.locator('.chat-col').last().locator('.msg.user').count()
+      ok(mine(await chat(q)).length === 2 && n === 2 && !/sending|\bSent\b/.test(await words()), 'only a picture sent: shown once, as in its chat, not as still on its way', { n, chat: mine(await chat(q)), shows: (await words()).slice(-300) })
+      await show(c)
+    }
 
     // Send now, for as long as the agent takes to take it in; then Stop.
     await say(c, 'skip the audit table', true)

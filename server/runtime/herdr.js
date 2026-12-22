@@ -10,6 +10,7 @@ import * as sock from './herdr-socket.js'
 import { answers } from './herdr-sessions.js'
 import { AGENTS, adapter, newSessionId } from '../agents.js'
 import { quoteCommand, runSetup, forCommandLine } from './spawn.js'
+import { makeSeen } from './herdr-seen.js'
 import { envFor, notePane, movePane, keepPanes, accountOf, startedOn, labelOf } from '../accounts.js'
 import { paneKey, inView } from '../scope.js'
 import { DATA, dataFile, writeFileAtomic } from '../paths.js'
@@ -54,9 +55,11 @@ export async function outdated() {
   return list
 }
 
-// Agents that continue in another session than herdr reports (Codex after an edit).
-const followed = new Map() // pane key (scope.js: per herdr session) -> sessionId
-export async function setSession(paneId, sessionId) { followed.set(paneKey(paneId), sessionId); fresh() }
+// Agents that continue in another session than herdr reports (Codex after an edit, a /clear), by
+// pane key (scope.js: per herdr session).
+const seen = makeSeen()
+export async function setSession(paneId, sessionId) { seen.set(paneKey(paneId), sessionId); fresh() }
+export const whence = (paneId) => seen.whence(paneKey(paneId))
 
 // Bridge AI's own agents (the chat with any model, agents.js CHAT): to herdr they're a program in
 // a plain pane, so Bridge AI remembers which panes they're in and lists them as agents itself.
@@ -153,7 +156,7 @@ async function readFleet() {
     a.access = kept[paneKey(a.paneId)]?.access || null
     a.free = kept[paneKey(a.paneId)] ? !!kept[paneKey(a.paneId)].free : true
     a.effort = kept[paneKey(a.paneId)]?.effort || null // (as it was started: herdr doesn't say)
-    if (followed.has(paneKey(a.paneId))) a.sessionId = followed.get(paneKey(a.paneId))
+    a.sessionId = seen.now(paneKey(a.paneId), a.sessionId)
     // herdr doesn't know which account an agent uses: the one it was started on from here.
     a.accountId = accountOf(a.kind, a.paneId, a.sessionId)
     a.accountSure = !!a.accountId && a.accountId === startedOn(a.kind, a.paneId) // not only remembered for its conversation
