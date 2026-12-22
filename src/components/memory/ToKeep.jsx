@@ -63,7 +63,7 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
         return (
           <div key={s.scope} className="mk-scope" data-scope={s.scope}>
             <h3 className="mk-scope-name">
-              <Icon name={s.kind === 'role' ? 'users' : s.kind === 'bot' ? 'bot' : s.kind === 'playbook' ? 'book' : 'shapes'} size={13} />
+              <Icon name={s.kind === 'role' ? 'users' : s.kind === 'bot' ? 'bot' : s.kind === 'playbook' ? 'book' : s.kind === 'about' ? 'user' : 'shapes'} size={13} />
               {s.kind === 'project' && onOpenProject ? <button type="button" className="link-btn" onClick={() => onOpenProject(s.scope.slice(2))}>{s.name}</button> : <span>{s.name}</span>}
             </h3>
             {s.overflow > 0 && <p className="muted small">{s.overflow === 1 ? t('One older proposal went: 200 were waiting here.') : t('{n} older proposals went: 200 were waiting here.', { n: s.overflow })}</p>}
@@ -105,7 +105,8 @@ function Proposal({ x, s, g, keep, onKeep, onDrop }) {
   const change = changeOf(x)
   const at = /@([\d:]+)$/.exec(x.source || '')?.[1]
   const run = async (fn) => { setBusy(true); try { await fn() } finally { setBusy(false) } }
-  const playbook = s.kind === 'playbook'
+  // (The Chief's playbook and About You as shared: a change to keep or drop as it is, shown line by line.)
+  const playbook = s.kind === 'playbook' || s.kind === 'about'
   const title = x.title || x.text || ''
   return (
     <article className={`mk-card${flags.length ? ' flagged' : ''}`} data-id={x.id} data-type={x.type || ''} aria-label={title}>
@@ -129,14 +130,14 @@ function Proposal({ x, s, g, keep, onKeep, onDrop }) {
         {x.act === 'edit' && x.before ? <>
           {x.before.title !== x.title && <Diff before={x.before.title} after={x.title} label={t('The title, changed')} />}
           <Diff before={x.before.body} after={x.body} label={t('What it says, changed')} />
-        </> : x.body && <p className="mk-body">{x.body}</p>}
+        </> : x.body && !playbook && <p className="mk-body">{x.body}</p>}
         {x.before && x.act !== 'edit' && (
           <div className="mk-before">
             <span className="muted small">{x.act ? t('The note as it is') : t('It would replace')}</span>
             <p><b>{x.before.title}</b>{x.before.body ? ` · ${x.before.body}` : ''}</p>
           </div>
         )}
-        {playbook && typeof x.diff === 'string' && <pre className="mk-playbook">{x.diff}</pre>}
+        {playbook && x.diff && <pre className="mk-playbook" data-diff>{typeof x.diff === 'string' ? x.diff : x.diff.filter((d) => d.op !== ' ').map((d) => `${d.op} ${d.text}`).join('\n')}</pre>}
         {x.quote && (
           <div className="mk-quote">
             <button type="button" className="link-btn small" aria-expanded={quote} onClick={() => setQuote((v) => !v)}><Icon name="quote" size={11} /> {quote ? t('Hide what was said') : t('What was said')}</button>

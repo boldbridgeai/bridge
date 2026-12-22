@@ -282,7 +282,8 @@ agentNote.configure({
   // About You, given to your agents (for-agents/about-you.md) only while Memory › About You › Share
   // with your agents is on (off unless you turn it on, by a person only: MAC_PERSON below).
   shareAbout: () => cfg.memory?.shareAboutYou === true,
-  aboutYou: () => meetMemory.persona(),
+  // (Only what you approved: agentmemory.js aboutShared, BR-326.)
+  aboutYou: () => agentMemory.aboutShared(),
   // Your vault, once Bridge AI Sync has written memory pages in it (start-here.md names it: BR-305).
   vaultOf: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault, folder: st.folder || 'Bridge AI', memory: !!st.memory } : null },
 })
@@ -312,6 +313,8 @@ agentMemory.configure({
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
+  shareAbout: () => cfg.memory?.shareAboutYou === true, persona: () => meetMemory.persona(), agentFiles: () => agentNote.writeFiles(),
 })
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
@@ -4103,6 +4106,8 @@ app.post('/api/memory/about', wrap(async (req) => {
   const b = req.body || {}
   if (outOfBeta(settings.readUser())?.memory?.shareAboutYou === true && (typeof b.text === 'string' || b.on === true) && !projMemory.canKeep(req)) throw Object.assign(new Error('About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
   const r = await memoryView.setAboutYou(b)
+  // (Yours, from the window or a kept phone: what your agents are given now, while shared. BR-326.)
+  if (projMemory.canKeep(req)) agentMemory.aboutApprove('you')
   agentNote.writeFiles()
   return r
 }))

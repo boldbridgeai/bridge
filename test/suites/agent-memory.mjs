@@ -192,6 +192,43 @@ try {
     ok(!!(await until(() => !fs.existsSync(file), 10000)), 'off again: taken away')
   })
 
+  // ---------- About You: only what you approved (BR-326) ----------
+  await part('about you, as approved', async () => {
+    const file = path.join(kit.data, 'for-agents', 'about-you.md')
+    const mem = path.join(kit.data, 'meetings', 'memory.json')
+    // (Bridge AI's draft of About You, as meetings make it: written while the server is stopped.)
+    const draft = (text) => () => { const j = JSON.parse(fs.readFileSync(mem, 'utf8')); j.aboutYou = { ...(j.aboutYou || {}), draft: text, at: new Date().toISOString() }; delete j.aboutYou.text; delete j.aboutYou.off; fs.writeFileSync(mem, JSON.stringify(j)) }
+    const aboutCard = async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'c.about')?.groups[0]?.items[0] || null
+    const said = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
+    await kit.restart(draft('Tester works on payments.'))
+    await page('/settings', { memory: { shareAboutYou: true } }, 'PATCH')
+    ok(!!(await until(() => /works on payments\./.test(said()), 10000)), 'shared: the draft as it was when sharing was turned on', said())
+    // A meeting changes the draft afterwards (and Bridge AI starts again meanwhile).
+    await kit.restart(draft('Tester works on payments and leads the billing team.'))
+    const card = await until(aboutCard, 10000)
+    ok(card && card.diff.some((d) => d.op === '-' && d.text === 'Tester works on payments.') && card.diff.some((d) => d.op === '+' && d.text === 'Tester works on payments and leads the billing team.'), 'the change waits in To Keep as a diff', card)
+    await kit.api('/agents/launch', { kind: 'claude', cwd: LOOSE, label: 'About', newSpace: 'About', prompt: '[work 1] about' })
+    await new Promise((r) => setTimeout(r, 800))
+    ok(/works on payments\./.test(said()) && !/billing team/.test(said()), 'and agents keep getting what you approved until you keep it', said())
+    const byKey = await status(() => kit.api(`/memory/review/c.about/${card.id}/keep`, {}))
+    const byCookie = await status(() => cookieOnly(`/memory/review/c.about/${card.id}/keep`, {}))
+    ok(byKey === 403 && byCookie === 403 && !/billing team/.test(said()), 'kept neither with the key nor the cookie alone', { byKey, byCookie })
+    const kept = await page(`/memory/review/c.about/${card.id}/keep`, {})
+    ok(kept.note?.state === 'kept' && !!(await until(() => /leads the billing team/.test(said()), 10000)) && !(await aboutCard()), 'kept from the app\'s window: what agents get now, and nothing left to keep', said())
+    // Another change, dropped: not asked again, and not shared.
+    await kit.restart(draft('Tester leads the billing team and works from Lisbon.'))
+    const again = await until(aboutCard, 10000)
+    await page(`/memory/review/c.about/${again.id}/drop`, {})
+    await kit.api('/memory/review')
+    ok(!(await aboutCard()) && !/Lisbon/.test(said()), 'dropped: not asked again, and agents don\'t get it', said())
+    // Off and on again, from the window: a fresh copy, as About You is then.
+    await kit.api('/settings', { memory: { shareAboutYou: false } }, 'PATCH')
+    ok(!!(await until(() => !fs.existsSync(file), 10000)) && !fs.existsSync(path.join(kit.data, 'about-you-shared.json')), 'off: the shared copy goes')
+    await page('/settings', { memory: { shareAboutYou: true } }, 'PATCH')
+    ok(!!(await until(() => /works from Lisbon/.test(said()), 10000)), 'on again: a fresh copy from the window', said())
+    await kit.api('/settings', { memory: { shareAboutYou: false } }, 'PATCH')
+  })
+
   // ---------- What each agent keeps ----------
   await part('the harness view', async () => {
     fs.writeFileSync(path.join(ATLAS, 'CLAUDE.md'), '# Atlas\n\n- Use pnpm, never npm.\n- Tests: pnpm test\n')

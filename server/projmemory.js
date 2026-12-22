@@ -96,6 +96,9 @@ const ROOT_P = () => path.join(DATA, 'projects')
 const ROOT_R = () => path.join(DATA, 'agents')
 
 // ---------- Scopes ----------
+// (Scopes listed in To Keep through addReviewSource: a bot's memory, the Chief's playbook, About You as
+// shared with your agents.)
+const OTHER_KINDS = new Set(['bot', 'playbook', 'about'])
 export function parseScope(s) {
   const t = String(s || '')
   const m = /^([prbc])\.(.{1,80})$/.exec(t)
@@ -104,6 +107,7 @@ export function parseScope(s) {
   if (m[1] === 'r' && ROLE.test(m[2]) && m[2] !== 'chief') return { kind: 'role', key: m[2], scope: t }
   if (m[1] === 'b' && /^[\w-]{1,80}$/.test(m[2])) return { kind: 'bot', key: m[2], scope: t }
   if (t === 'c.playbook') return { kind: 'playbook', key: 'playbook', scope: t }
+  if (t === 'c.about') return { kind: 'about', key: 'about', scope: t }
   return null
 }
 const dirOf = (sc) => (sc.kind === 'project' ? path.join(ROOT_P(), sc.key) : sc.kind === 'role' ? path.join(ROOT_R(), sc.key) : null)
@@ -150,7 +154,7 @@ const allProjects = () => {
   return ids.map(readProject).filter(Boolean)
 }
 const allRoles = () => { try { return fs.readdirSync(ROOT_R()).filter((x) => ROLE.test(x) && x !== 'chief') } catch { return [] } }
-const nameOfScope = (sc) => (sc.kind === 'project' ? projectOf(sc.key)?.name || 'A project' : sc.kind === 'role' ? `${sc.key} helper` : sc.kind === 'bot' ? 'A bot' : 'Chief of Staff\'s playbook')
+const nameOfScope = (sc) => (sc.kind === 'project' ? projectOf(sc.key)?.name || 'A project' : sc.kind === 'role' ? `${sc.key} helper` : sc.kind === 'bot' ? 'A bot' : sc.kind === 'about' ? 'About You' : 'Chief of Staff\'s playbook')
 
 // The project with any memory (kept or waiting): [{ id, name, path, term, kept, waiting }].
 export function projects_() {
@@ -486,7 +490,7 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
 // ---------- Keep, edit, drop, add (yours, from Bridge AI's own screens) ----------
 const FROM = new Set(['computer', 'phone'])
 const yours = (from) => { if (!FROM.has(from)) throw fail('Only you can do that, in Bridge AI', 403, 'notPage') }
-const adapters = new Map() // 'bot' | 'playbook' -> { list, keep, edit, drop }
+const adapters = new Map() // 'bot' | 'playbook' | 'about' -> { list, keep, edit, drop }
 export const addReviewSource = (kind, fns) => { adapters.set(kind, fns) }
 const adapterOf = (sc) => { const a = adapters.get(sc.kind); if (!a) throw fail('No such memory', 404); return a }
 
@@ -509,7 +513,7 @@ function edited(n, fields = {}) {
 export function keep(scope, id, { edits = null, from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).keep(scope, id, { edits, from })
+  if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).keep(scope, id, { edits, from })
   const n = findIn(sc, String(id), 'proposed')
   if (!n) throw fail('That isn\'t waiting any more', 404)
   const at = now()
@@ -580,7 +584,7 @@ export function undoGroup(token, { from } = {}) {
 export function edit(scope, id, fields = {}, { from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).edit(scope, id, fields, { from })
+  if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).edit(scope, id, fields, { from })
   const n = findIn(sc, String(id), 'kept')
   if (!n) throw fail('That note isn\'t there any more', 404)
   // (Past its date, from you: good until today and out of MEMORY.md now; Undo puts both back.)
@@ -596,7 +600,7 @@ export function edit(scope, id, fields = {}, { from } = {}) {
 export function drop(scope, id, { from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).drop(scope, id, { from })
+  if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).drop(scope, id, { from })
   const p = findIn(sc, String(id), 'proposed')
   if (p) {
     const d = dropped(sc)
@@ -689,7 +693,7 @@ const view = (n) => {
 // Notes, newest first: state kept (default), proposed or dropped (the trash); type; q, words in them.
 export function notes(scope, { state = 'kept', type, q } = {}) {
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return (adapters.get(sc.kind)?.list() || []).filter((x) => x.scope === scope)
+  if (OTHER_KINDS.has(sc.kind)) return (adapters.get(sc.kind)?.list() || []).filter((x) => x.scope === scope)
   const which = state === 'proposed' ? 'proposed' : state === 'dropped' ? 'trash' : 'kept'
   let list = readNotes(sc, which)
   if (type) list = list.filter((n) => n.type === type)

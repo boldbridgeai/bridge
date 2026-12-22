@@ -418,6 +418,35 @@ try {
   const res = await pending.request('POST', `/api/memory/review/r.research/${encodeURIComponent(nid('brand'))}/keep`, {})
   ok(res.status === 403, 'a phone paired but not kept yet can\'t keep', res)
   pending.close?.()
+
+  // ---------- About You as shared with agents: a change to it in To Keep (BR-326) ----------
+  {
+    const mem = path.join(kit.data, 'meetings', 'memory.json')
+    const draft = (text) => () => { let j = {}; try { j = JSON.parse(fs.readFileSync(mem, 'utf8')) } catch { /* none yet */ } j.aboutYou = { ...(j.aboutYou || {}), draft: text, at: new Date().toISOString() }; delete j.aboutYou.text; delete j.aboutYou.off; fs.mkdirSync(path.dirname(mem), { recursive: true }); fs.writeFileSync(mem, JSON.stringify(j)) }
+    const file = path.join(kit.data, 'for-agents', 'about-you.md')
+    const said = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
+    await kit.restart(draft('Works on payments.'))
+    await asPerson(kit)('/settings', { memory: { shareAboutYou: true } }, 'PATCH')
+    await until(() => /Works on payments\./.test(said()), 10000)
+    await kit.restart(draft('Works on payments and leads the billing team.'))
+    const w = await page(b, kit.url, { mode: 'light', width: 1440, window: kit.windowSecret })
+    pages.push(w)
+    await toMemory(w.p)
+    await w.p.locator('.mm-keep .mm-look-head').click()
+    const card = w.p.locator('.mk-view .mk-card[data-id^="ay_"]')
+    await card.waitFor({ timeout: 10000 })
+    const diff = await card.locator('[data-diff]').innerText()
+    // (The draft is Bridge AI's to make again from meetings, so what it says now is asked of the server.)
+    const item = (await api('/memory/review')).scopes.find((x) => x.scope === 'c.about')?.groups[0]?.items[0]
+    const want = (item?.diff || []).filter((d) => d.op !== ' ').map((d) => `${d.op} ${d.text}`).join('\n')
+    ok(!!item && /^- Works on payments\.$/m.test(diff) && diff.trim() === want.trim() && /About You/.test(await card.innerText()) && !(await card.locator('.mk-edit').count()), 'To Keep: About You\'s change since it was shared, as a diff, to keep or drop (no Edit)', { diff, want })
+    ok(/Works on payments\./.test(said()), 'agents still get what was approved', said())
+    await shot(w.p, `${tag}memory-projects-about-you`)
+    await card.locator('.mk-keep').click()
+    const now = String(item?.body || '').trim()
+    ok(!!(await until(async () => !(await card.count()) && (now ? said().includes(now) : !said()), 10000)), 'Keep: the card goes and agents get what was kept', { said: said(), now })
+    await asPerson(kit)('/settings', { memory: { shareAboutYou: false } }, 'PATCH')
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-2000))
