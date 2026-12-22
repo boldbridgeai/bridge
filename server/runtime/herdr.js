@@ -326,7 +326,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   if (space) { try { await cli.renameTabOfPane(out.paneId, label) } catch { /* default tab name */ } }
   notePane(out.paneId, kind, account)
   // (Its first message: a person's when a person's request started it, else Bridge AI's: origin.js.)
-  if (given) origin.submitted(out.paneId, origin.current())
+  if (given) origin.submitted(out.paneId, origin.current(), { paneId: out.paneId, kind, cwd })
   const how = { ...(effort && a.effort ? { effort } : {}), at: Date.now() }
   if (access === 'read' || access === 'change' || access === 'owner') keepAs(out.paneId, { access, ...how })
   // (Any other: whether it may work without asking first (Full Access), said in the fleet as free,
