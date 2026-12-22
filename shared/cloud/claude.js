@@ -23,7 +23,7 @@ export const info = {
   repoPlaceholder: 'owner/repo',
   github: true, // takes an optional GitHub token, for private repos and pushing
   models: true,
-  defaultModel: 'claude-opus-5-5',
+  defaultModel: 'claude-opus-5-6',
   poll: { working: 10_000, blocked: 30_000 },
 }
 

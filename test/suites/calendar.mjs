@@ -890,8 +890,11 @@ try {
     const fresh = await startKit('calendar-setup', { env: shifted })
     try {
       await fresh.api('/setup', { name: 'Tester' })
+      const was = fresh.log().length
       const unset = await fresh.api('/calendar').then(() => null, (e) => e)
       ok(unset?.j?.code === 'noIcalBuddy' && !/icalBuddy|Homebrew|\bMac\b/.test(unset.message), 'not set up: the calendar says so in words, no program named', unset?.j)
+      // (Not a failure: every new person without a calendar was counted in Top failures, 3.28.3.)
+      ok(unset?.status === 409 && !unset.j.cause && !/fail\.calendar/.test(fresh.log().slice(was)), 'and it isn\'t counted as a failure', { status: unset?.status, cause: unset?.j?.cause, log: fresh.log().slice(was).slice(-400) })
       const pg = await page(b, fresh.url, { width: 1440, height: 900, store: { 'cc-layout': LAYOUT, 'cc-today-tab': 'overview' }, before: setUp })
       pages.push(pg)
       const { p, errors } = pg

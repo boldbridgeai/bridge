@@ -11,7 +11,9 @@
 // nothing to talk to, New agent, a chat with any model once a key is in, and a key the provider
 // turns down. Home as Bridge AI starts (on): a new install's first window, setup done, opens at Home
 // on a desktop and a phone, as there's nowhere to go back to. Where setup ends: Home, or New when an
-// agent was set up in it; and New (and Home's tile) with an agent signed out: sign in first, with Sign in.
+// agent was set up in it (Today's brief not counting the Chief of Staff it started as one of yours);
+// and New (and Home's tile) with an agent signed out: sign in first, with Sign in. Setup's strip once
+// what it set up is ready, and what Enter said with nothing to talk to going once the words change.
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -334,6 +336,10 @@ try {
       const gem = p.locator('.wiz-agents li', { hasText: 'Gemini CLI' })
       const btn = await until(async () => { const x = (await gem.locator('.signin').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Install$/.test(x) && x }, 8000)
       ok(!!btn, 'then Your AI offers Gemini CLI\'s Install, not Install Node.js again', await gem.innerText().catch(() => ''))
+      // The strip under it says what was set up is ready, and where more is (3.28.1: "Set up: 1 of 1
+      // ready. The rest is in …", as though something were left).
+      const strip = await until(async () => { const x = (await p.innerText('.wiz-strip').catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Set up and ready: Node\.js\.( More to set up is in Settings › .+\.)?$/.test(x) && x }, 8000)
+      ok(!!strip, 'and the strip under it: Node.js set up and ready, in words that read as such', strip || await p.innerText('.wiz-strip').catch(() => ''))
       ok(errors.length === 0, 'Node.js in on the first step: no page errors', errors)
     } finally { await ctx.close(); k.stop() }
   }
@@ -406,6 +412,11 @@ try {
         const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.new && !f.home && f }, 10000)
         ok(!!at && /What should we work on\?/.test(await p.innerText('section.pane.home .home-title').catch(() => '')), 'and setup ends on New, ready for its first message', await front(p))
         await shot(p, `${tag}new-lands-new`)
+        // Chief of Staff, which setup started, isn't one of your agents in Today's brief (3.28.1 said
+        // "1 working" before anything was started).
+        const chief = await until(async () => (await k.api('/fleet')).agents.find((a) => a.chief && a.status === 'working'), 20000)
+        const brief = (await k.api('/brief?unit=f&primary=claude')).lines.find((l) => l.key === 'agents')?.text || ''
+        ok(!!chief && /^0 working, 0 waiting on you, 0 finished and unread\.$/.test(brief), 'Today\'s brief: Chief of Staff, started by setup and at work, isn\'t counted among your agents', { chief: chief?.status || null, brief })
         ok(errors.length === 0, 'setup ending on New: no page errors', errors)
       } finally { await ctx.close(); k.stop() }
     }
@@ -540,6 +551,10 @@ try {
     }
     ok(!(await sideways(p)), `${t}: Home: nothing wider than the screen`)
     await shot(p, `${tag}new-${t}-3b-home`)
+    // Then more words in the box, as dictation puts them there: what Enter said of the words sent
+    // goes (3.28.1 kept it under the new ones).
+    await p.locator('.home-box textarea').evaluate((el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); document.execCommand('insertText', false, ' there') })
+    ok(!!(await until(async () => (await p.locator('.home-box textarea').inputValue()) === 'hello there' && !(await p.locator('.home-err').count()), 4000)), `${t}: then the words change (dictated): the red line goes`, { box: await p.locator('.home-box textarea').inputValue(), err: await p.innerText('.home-err').catch(() => null) })
     await p.click('.home-more')
     ok(!!(await p.waitForSelector('.new-agent', { timeout: 5000 }).catch(() => null)), `${t}: More options opens New agent`)
     await p.click('.na-mode button:has-text("In a project folder")')

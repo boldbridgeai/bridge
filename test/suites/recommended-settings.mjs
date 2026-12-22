@@ -6,7 +6,8 @@
 // again when the plan changes, what's passed when an agent starts (--model, --effort), and Claude
 // Code's own settings never written. A task's effort, suggested from sample asks. In the app, in
 // the browser named by BRIDGE_TEST_BROWSER: setup's Connect your AI and Settings › Agents & Models › Agents say the
-// recommendation and Use these applies it; what it starts with is changed there; Home's box and New
+// recommendation and Use these applies it; what it starts with is changed there, and New's chips
+// name it (Opus, High effort); Home's box and New
 // have an effort chip suggested from what's typed, changed from its menu, which is what the agent
 // starts with; the agent's model menu ticks it; a switch for it saved off from before changes
 // nothing. Home's Enter (src/enter.js): the caret back in the words a new line, the hint beside
@@ -201,6 +202,22 @@ try {
     await ctx.close()
   }
 
+  // After Use these (Opus, high effort), New's chips say what it starts with, by name (3.28.1 said
+  // "Default model" and "Usual effort", so it wasn't clear the choice took).
+  await kit.api('/recommended/claude', { choice: 'use' })
+  for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight', phone: true }]) {
+    const t = look.phone ? 'phone' : look.mode
+    const { ctx, p, errors } = await page(b, kit.url, { ...look, ...(look.phone ? { store: { 'cc-mtab': 'agents' } } : {}) })
+    await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click({ timeout: 15000 })
+    await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
+    const chips = async () => [await words(p.locator('.home-box .home-chip-model .home-chip')), await words(p.locator('.home-box .eff-chip'))]
+    const said = await until(async () => { const x = await chips(); return /^Opus\b/.test(x[0]) && x[1] === 'High effort' && x }, 10000)
+    ok(!!said, `${t}: after Use these, New says what it starts with: Opus and High effort, not Default model and Usual effort`, said || (await chips()))
+    await shot(p, `${tag}recommended-new-after-use-${t}`)
+    ok(errors.length === 0, `${t}: New after Use these: no page errors`, errors)
+    await ctx.close()
+  }
+
   // Home's box and New: an effort chip, suggested from what's typed and changed from its menu.
   await kit.api('/settings', { agents: { claude: { effort: 'high' } } }, 'PATCH')
   await kit.api('/projects', { path: dir })
@@ -210,7 +227,7 @@ try {
     await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
     const chip = p.locator('.home-box .eff-chip')
-    ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && /Usual effort/.test(await words(chip)), `${t}: Home's box: an effort chip, usual until something's typed`, await chip.innerText().catch(() => ''))
+    ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && !!(await until(async () => (await words(chip)) === 'High effort', 5000)), `${t}: Home's box: an effort chip, the usual one by name (High, as set) until something's typed`, await chip.innerText().catch(() => ''))
     await p.fill('.home-box textarea', 'Refactor the billing module across all the files that call it')
     ok(!!(await until(async () => /High effort: a refactor across many files/.test(await words(chip)), 5000)), `${t}: a refactor across many files: High`, await words(chip))
     await chip.click()

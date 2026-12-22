@@ -29,7 +29,7 @@ import { diff as listDiff, diffObj, seen as seenObj } from '../shared/listdelta.
 import * as devPreview from './devpreview.js'
 import { usage } from './usage.js'
 import { usageStats } from './usagestats.js'
-import { everywhere } from './usageall.js'
+import { everywhere, costSince } from './usageall.js'
 import * as usagelog from './usagelog.js'
 import * as files from './files.js'
 import * as fileLinks from './filelinks.js'
@@ -80,7 +80,7 @@ import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
 import { quoteCommand } from './runtime/spawn.js'
-import { loadConfig, outOfBeta, ROOT, DATA, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
+import { loadConfig, outOfBeta, ROOT, DATA, DATA_SAID, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
 import { prepareChief } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
@@ -609,7 +609,7 @@ const launchAgent = async (o) => {
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
   const fresh = !!tree && worktrees.takeFresh(tree)
-  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: ${e.message}`); return null }) : null
+  const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: its setup couldn't be read (${failures.codesLine(failures.codes(e)) || 'no code'})`); return null }) : null
   const hold = !!(cd?.found && fresh && cd.ok && cd.config.setup)
   // (Whether every agent there had Full Access: its archive script runs by itself only then.)
   if (cd?.found && kind !== 'shell') conductor.noteAccess(cd.folder, o.access === 'full')
@@ -3801,7 +3801,7 @@ app.post('/api/meetings', wrap(async (req) => {
   skipped = null
   const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
   counts.add('meetings.recorded'); counts.first('meeting')
-  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id}: ${e.message}`) }
+  try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id} couldn't be started (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
   return meetings.get(m.id)
 }))
 // Before a recording starts: the meeting it would carry on, one that stopped when Bridge AI closed
@@ -5472,9 +5472,12 @@ app.get('/api/brief', wrap(async (req) => {
     lines.push({ key: 'email', text })
   }
   if (f) {
-    const needs = f.agents.filter((a) => a.status === 'blocked')
-    const done = f.agents.filter((a) => a.status === 'done')
-    const working = f.agents.filter((a) => a.status === 'working')
+    // Your agents: not Chief of Staff, which setup starts and has its own line (its tasks), as on
+    // Home's Agents tile.
+    const mine = f.agents.filter((a) => !a.chief)
+    const needs = mine.filter((a) => a.status === 'blocked')
+    const done = mine.filter((a) => a.status === 'done')
+    const working = mine.filter((a) => a.status === 'working')
     // With more than one herdr session running: which one this is, and who waits in the others.
     const others = rt.name === 'herdr' ? await herdrSessions.list({ needs: true }).then((r) => r.sessions.filter((x) => x.running && !x.current), () => []) : []
     const where = others.length && f.session ? `In ${f.session}: ` : ''
@@ -6398,13 +6401,14 @@ const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) =
 // Which tiles have something now, each adding itself to Home once: what's ready to look at, coming up
 // (a task or reminder with a day, a meeting on the calendar), Chief of Staff's tasks, your to-dos (a
 // minute apart), an issue assigned to you (looked for in the background, at most every ten minutes),
-// an agent, another computer, a meeting, what models cost.
+// an agent, another computer, a meeting, what models cost (once something this week has a cost: a
+// plan has none, so it would say only that no price is known).
 const homeHas = { issues: false, issuesAt: 0, todos: false, todosAt: 0, usage: false, usageAt: 0 }
 function tilesThatHave(items) {
   const now = Date.now()
   if (now - homeHas.issuesAt > 10 * 60e3) { homeHas.issuesAt = now; issues.list().then((r) => { homeHas.issues = (r.issues || []).some((i) => i.assigned) }, () => {}) }
   if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() > 0 } catch { /* none */ } }
-  if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; usagelog.since(new Date(now - 7 * 864e5)).then((l) => { homeHas.usage = (l || []).length > 0 }, () => {}) }
+  if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; costSince(new Date(now - 7 * 864e5)).then((x) => { homeHas.usage = x }, () => {}) }
   const agents = (lastFleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const cal = calendar.cached()
   const has = []
@@ -6416,7 +6420,7 @@ function tilesThatHave(items) {
   if (agents.length) has.push('agents')
   if (machines.list().some((m) => m.state === 'linked')) has.push('away')
   if (meetings.list().some((m) => !m.archived)) has.push('meetings')
-  if (homeHas.usage || agents.length) has.push('usage')
+  if (homeHas.usage) has.push('usage')
   return has
 }
 // The Now tile's answer (shared/now.js), from what this computer has: a meeting recording, today's and
@@ -7008,7 +7012,9 @@ app.post('/api/ui-error', wrap(async (req) => {
   const b = req.body || {}
   counts.add('errors.window')
   crashes.auto({ kind: 'ui', where: b.where, message: b.message, stack: b.stack }).catch(() => {})
-  const line = `${new Date().toISOString()} ${VERSION} [${String(b.where || 'view').slice(0, 60)}] ${String(b.message || '').slice(0, 500)} (${String(b.url || '').slice(0, 200)})\n${String(b.stack || '').slice(0, 6000)}\n\n`
+  // (Its first line on one line, so nothing in what it says reads as a line of its own.)
+  const one = (x, n) => String(x || '').slice(0, n).replace(/[\r\n\u2028\u2029]+/g, ' ')
+  const line = `${new Date().toISOString()} ${VERSION} [${one(b.where || 'view', 60)}] ${one(b.message, 500)} (${one(b.url, 200)})\n${String(b.stack || '').slice(0, 6000)}\n\n`
   await fs.promises.mkdir(path.dirname(UI_ERRORS), { recursive: true })
   const size = await fs.promises.stat(UI_ERRORS).then((s) => s.size, () => 0)
   if (size > 512 * 1024) await fs.promises.writeFile(UI_ERRORS, (await fs.promises.readFile(UI_ERRORS, 'utf8')).slice(-256 * 1024))
@@ -7032,7 +7038,7 @@ const crashSettings = () => ({
   port: cfg.port === 7420 ? 'default' : 'changed', reachable: /^(127\.0\.0\.1|localhost|::1)$/.test(cfg.host) ? 'this computer only' : 'from the network',
 })
 // What a crash report takes out by name: yours and your place's, this computer's and your other
-// devices', and your projects' (by name and folder, and the spaces open now).
+// devices', your projects' (by name and folder, and the spaces open now), and your bots'.
 async function personalNames() {
   const out = [[cfg.name, '<name>'], [cfg.location?.label, '<place>'], [os.hostname().replace(/\.local$/, ''), '<computer>'], [relay.thisName(), '<computer>']]
   try { out.push([os.userInfo().username, '<user>']) } catch { /* no user */ }
@@ -7043,6 +7049,10 @@ async function personalNames() {
   for (const n of remote.throughNames()) out.push([n, '<device>'])
   for (const p of await projects.list().catch(() => [])) out.push([p.name, '<project>'], [path.basename(p.path), '<project>'])
   for (const w of lastFleet?.workspaces || []) out.push([w.label, '<project>'])
+  // Your bots, by the names you gave them: not Bridge AI's own (a new bot's, the Slack bot carried
+  // over, a template's), which are Bridge AI's words in every report.
+  const own = new Set(['Bridge AI', ...listTemplates().map((x) => x.name)].map((n) => n.toLowerCase()))
+  for (const b of (() => { try { return botsStore.list() } catch { return [] } })()) if (!own.has(String(b.name || '').trim().toLowerCase())) out.push([b.name, '<bot>'])
   return out
 }
 // Crash reports to the project (crashes.js): on unless turned off (once you've been told), or one at a time with Send to
@@ -7122,8 +7132,9 @@ app.get('/api/config', (req, res) => res.json({
   meetingKey: MEETING_KEYS.includes(cfg.meetings?.mentionKey) ? cfg.meetings.mentionKey : '@', // Settings › Voice & Meetings
   trials: Object.fromEntries(TRIALS.map((id) => [id, trialOn(id)])), // Settings › About & Updates › Beta Features
   features: Object.fromEntries(Object.keys(FEATURES).map((id) => [id, featureOn(id)])), // the ones out of beta, each in its own place
-  // The effort each agent starts with (Settings › Agents), for a task's effort chip to say.
+  // The effort and model each agent starts with (Settings › Agents), for a task's chips to say.
   efforts: Object.fromEntries(AGENTS.filter((a) => a.effort && isEffort(cfg.agents?.[a.kind]?.effort)).map((a) => [a.kind, cfg.agents[a.kind].effort])),
+  models: Object.fromEntries(AGENTS.filter((a) => a.model && typeof cfg.agents?.[a.kind]?.model === 'string' && cfg.agents[a.kind].model).map((a) => [a.kind, cfg.agents[a.kind].model])),
   featuresAuto: featureOn('meeting-insights') && meetInsights.autoOn() ? { 'meeting-insights': meetInsights.autoOn().at } : {}, // the ones that turned themselves on, when
 }))
 // The speaker in the top bar: notifications (this computer's, a browser's, your phones') come with a
@@ -9671,12 +9682,18 @@ servePage(app, { dist, list: listed(), serveStatic: express.static })
 // sent (a window closed or reloaded) has no one to answer and isn't worth its stack in the log; one
 // too big or not JSON is told why, in JSON like every other answer here (it was a page of HTML,
 // which the app could only show as "HTTP 413").
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   // (Only that: a request read to its end counts as destroyed too, and it still needs its answer.)
   if (err?.type === 'request.aborted') return
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: `That's more than Bridge AI takes at once (${Math.round(err.limit / 1048576)} MB at most)` })
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Bridge AI couldn\'t read what was sent (it wasn\'t JSON)' })
-  next(err)
+  // Anything else (a file res.sendFile couldn't send, and the like): answered with its status, as
+  // Express would, and in the log as codes only (failures.js): Express's own writes the whole error,
+  // and its words and path can name your files (a meeting's export is named after the meeting).
+  console.log(`Couldn't answer ${req.method} ${typeof req.route?.path === 'string' ? req.route.path : 'a request'} (${failures.codesLine(failures.codes(err)) || 'no code'})`)
+  if (res.headersSent) { req.socket?.destroy(); return }
+  const status = [err?.status, err?.statusCode].find((n) => Number.isInteger(n) && n >= 400 && n < 600) || 500
+  res.status(status).type('text/plain').send(http.STATUS_CODES[status] || 'Error')
 })
 
 const server = http.createServer(app)
@@ -9700,7 +9717,7 @@ const onUpgrade = async (req, socket, head) => {
 }
 server.on('upgrade', onUpgrade)
 server.listen(cfg.port, cfg.host, () => {
-  console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${DATA})`)
+  console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes
   // (apiauth.js); a browser not let in says how to get one later.
   if (process.stdout.isTTY && !process.versions.electron) console.log(`Open it in your browser with this link (it works once, for ten minutes): ${auth.link({ base: `http://127.0.0.1:${cfg.port}`, ms: 10 * 60_000 }).url}\nLater, or in another browser: bridge-ai open`)

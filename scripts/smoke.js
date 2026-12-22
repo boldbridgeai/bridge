@@ -217,7 +217,9 @@ try {
       return `it said its own files aren't as built (${named}), and started no server and opened no keys`
     } finally {
       if (process.platform === 'darwin') spawnSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-u', copy])
-      fs.rmSync(copyDir, { recursive: true, force: true })
+      // (The copy may still be ending as its log says so: Windows holds its exe until it has, EBUSY in
+      // 3.28.5's build. Tried again for a few seconds, then left on the throwaway machine.)
+      try { fs.rmSync(copyDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) } catch { /* Windows may still hold files */ }
     }
   }
   if (!SOURCE && gui && (marked || process.env.CI)) await step('a copy of it with a byte changed in its server starts no server and opens no keys', () => changedCopy((root) => {

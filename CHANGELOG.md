@@ -2,10 +2,45 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.29.0 (unreleased)
+## 3.28.5
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are in every model list, and Opus 5.6 is Anthropic's default.
 
 ### Changes
 
+- **Claude Opus 5.6 and Sonnet 5.6**:
+  - Every list of Anthropic's models has them, at their prices ($4 and $20, and $2 and $10, per million tokens in and out).
+  - Opus 5.6 is the default for Anthropic, and for Claude cloud agents.
+  - Claude Code's model picker offers them first.
+  - Each takes the same effort levels as 5.5, medium by default.
+  - Opus 5.5 and Sonnet 5.5 stay where you picked them. A retired Opus or Sonnet now answers with the 5.6 of its kind.
+- **Windows: agents keep running through a restart**. When the last terminal host didn't answer, a new one couldn't start, so agents ran inside Bridge AI and ended when it restarted or updated.
+
+## 3.28.4
+
+A new person's first hour reads more plainly, what needs you is one count everywhere, and crash reports carry less of what's yours.
+
+### Changes
+
+- **After setup**:
+  - New shows the model and effort you picked in setup.
+  - Today's brief no longer counts the Chief of Staff as one of your agents.
+  - Today › Ideas names its file instead of showing its full path.
+  - Home's This Week tile shows once there's something to price.
+  - Setup's strip reads naturally when everything's ready.
+  - Computer Use suggests Dry-run only while Dry-run is on screen.
+  - New's "Add an API key" line goes as soon as what you typed changes.
+- **Needs you**: Home's "things need you" is the same count as the top bar, the sidebar and the phone. It now includes what's waiting on you here, such as a device to let in.
+- **Usage**:
+  - When your agents' usage can't be read, Usage says so in one line, with Try again and the reason under Details, instead of showing the command that failed.
+  - A new install's top bar no longer says "usage off". Status says so, and leads to where you turn it on.
+- **Calendar setup** says what it gives you, and that installing what it needs asks for your computer's password once. The programs' names are under More. A calendar that isn't set up yet is no longer counted as something that failed.
+- **Crash reports carry less of what's yours**:
+  - The server's log names a meeting by its date and a short code, never its title.
+  - After an error, the log says what went wrong as codes, without your files', folders' or bots' names.
+  - A crash report Bridge AI sends by itself has the error as codes only.
+  - File paths with spaces or quotes in their names are taken out whole.
+- **A meeting stopped by a full disk** stops once and stays stopped, and it's saved as soon as there's room again. Before, it could still show as recording after the disk had room.
 - **Bridge AI Sync for Obsidian**: Settings links to the plugin's page, which says how to add it to Obsidian until Obsidian lists it. The plugin (0.1.1) can sync and say how its last sync went from Obsidian's command line (`obsidian bridge-ai-sync:sync`, `obsidian bridge-ai-sync:status`).
 - **Insights has its own place**: Insights is a row in the sidebar (More › Insights on a phone, and `⌘K`) instead of a card in Today. It starts with Your Week: last week or this week so far, with sessions, hours, projects, each day, time by tool (Claude Code, Codex, Cursor and the rest) and the top projects. Share Your Week makes a picture of the week to post; project names are only on it if you tick them, and it's made on your device. On Monday, last week comes as a notification (Settings › Notifications turns it off), and Home has an Insights tile you can add.
 - **Simple by default**: setup first asks what you'll use Bridge AI for (agents, meetings, both, or everything) and turns on only that, with **My notes are in Obsidian** alongside, which turns on Bridge AI Sync with your vault. A new install's Home is three tiles (Needs You, Agents and Now, your next meeting), nothing adds itself, and the top bar starts without the weather, clock and usage; everything else is in Add. A Home from before 3.29 is offered **Make Home simpler** once, which Undo puts back.

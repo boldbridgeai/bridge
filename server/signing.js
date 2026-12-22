@@ -20,6 +20,7 @@ import * as phone from './signphone.js'
 import { probe, trackpad, limiter } from './signhelper.js'
 import { shownSize, fitImage, dateSize, dateSpot, toUser, KINDS } from '../shared/signmarks.js'
 import { placeEn } from '../shared/places.js'
+import * as failures from './failures.js'
 
 const MARKS = ['signature', 'initials'] // the two you draw
 const MAX_PDF = store.MAX_PDF
@@ -439,7 +440,7 @@ export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phone
     const r = await sign(root, q.path, req.body?.marks, { want, id })
     const rec = { id, on: nameOf(req), via: a.here ? 'window' : 'phone', how, places: r.places, at: new Date().toISOString(), copy: r.path, from: String(q.path), sha256: r.sha256, fromSha256: r.fromSha256 }
     rec.mac = await store.macOf(rec, { orig: r.from, copy: r.real }).catch(() => null)
-    await record({ original: r.from, copy: r.real, rec }).catch((e) => console.error(`signing: signed, but its versions couldn't say so: ${e.message}`))
+    await record({ original: r.from, copy: r.real, rec }).catch((e) => console.error(`signing: signed, but its versions couldn't say so (${failures.codesLine(failures.codes(e)) || 'no code'})`))
     counts.add('pdfs.signed').catch(() => {})
     const { real: _r, from: _f, ...out } = r
     return { root: q.root, ...out, record: rec }

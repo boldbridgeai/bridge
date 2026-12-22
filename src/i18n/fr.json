@@ -400,7 +400,7 @@
   "A model": "Un modèle",
   "A model answers through Bridge AI's own tools, which only read, search and list inside its folders, and its MCP servers as they allow: so it's kept to its folders, as Claude Code is. Codex reads anywhere, so its answers always wait for you.": "Un modèle répond via les propres outils de Bridge AI, qui ne font que lire, chercher et lister dans ses dossiers, et via ses serveurs MCP dans la mesure où ils le permettent : il reste donc limité à ses dossiers, comme Claude Code. Codex lit partout, donc ses réponses vous attendent toujours.",
   "A model name": "Un nom de modèle",
-  "A model name, like claude-sonnet-5-5": "Un nom de modèle, par ex. claude-sonnet-5-5",
+  "A model name, like claude-sonnet-5-6": "Un nom de modèle, par ex. claude-sonnet-5-6",
   "A model of yours uses the screen for a task": "Un de vos modèles utilise l'écran pour une tâche",
   "A model of yours uses this computer's screen for a task you give it: it looks, clicks and types, and shows each step. An agent gets it with @screen in its message.": "Un de vos modèles utilise l'écran de cet ordinateur pour une tâche que vous lui confiez : il regarde, clique et tape, et montre chaque étape. Un agent l'obtient avec @screen dans son message.",
   "A model on this computer (Ollama, LM Studio…)": "Un modèle sur cet ordinateur (Ollama, LM Studio…)",

@@ -12,9 +12,9 @@ const claudeDir = () => path.join(home(), '.claude')
 // agent, so the UI switches to the Terminal tab; 'fill' = put it in the box to finish and send.
 const CLAUDE_BUILTINS = [
   { name: 'model', description: 'Switch model', mode: 'pick', terminal: true, args: [
-    { value: 'claude-opus-5-5', label: 'Opus 5.5', description: 'Complex work and everyday tasks' },
+    { value: 'claude-opus-5-6', label: 'Opus 5.6', description: 'Complex work and everyday tasks' },
     { value: 'claude-fable-5-2', label: 'Fable 5.2', description: 'Toughest challenges' },
-    { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', description: 'Efficient for simpler tasks' },
+    { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6', description: 'Efficient for simpler tasks' },
     { value: 'claude-haiku-5-5', label: 'Haiku 5.5', description: 'Fastest for quick answers' },
     { value: '', label: 'All models…', description: 'Open the full picker in the terminal' },
   ] },

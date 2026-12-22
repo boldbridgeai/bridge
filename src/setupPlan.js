@@ -34,11 +34,13 @@ export function useSetupPlan(on = true) {
 }
 
 // This run's own items (what it set out to do), how many are ready, and what's left for you once
-// nothing's going: to allow, to try again, or not set up (a tab closed before it was done).
+// nothing's going: to allow, to try again, or not set up (a tab closed before it was done). more:
+// whether anything outside the run isn't set up either (what Settings' Set up list still offers).
 export function runProgress(plan) {
   const ids = plan?.run?.ids || []
   const mine = (plan?.items || []).filter((i) => ids.includes(i.id))
   const ready = mine.filter((i) => i.state === 'done' || i.state === 'restart').length
   const left = mine.filter((i) => !['done', 'restart', 'running'].includes(i.state))
-  return { total: mine.length, ready, left }
+  const more = (plan?.items || []).some((i) => !ids.includes(i.id) && !['done', 'restart'].includes(i.state))
+  return { total: mine.length, ready, left, ids: mine.map((i) => i.id), more }
 }

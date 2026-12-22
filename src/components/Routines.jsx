@@ -490,7 +490,8 @@ export function Ideas() {
       </ul>
       {shown.length > 8 && <button className="ghost-btn idea-more" onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show {n} more', { n: shown.length - 8 })}</button>}
       {data && !shown.length && <p className="muted small">{filter === 'done' ? t('Nothing finished yet.') : t('No ideas here yet.')}</p>}
-      {data?.file && <p className="muted small idea-file">{tn('Saved in {file}, editable in any editor.', { file: <code>{data.file.replace(/^\/Users\/[^/]+/, '~')}</code> })}</p>}
+      {/* (The file by its name: where the data folder is, in full, on hovering it.) */}
+      {data?.file && <p className="muted small idea-file">{tn('Saved in {file} in your Bridge AI data folder, editable in any editor.', { file: <code title={data.file.replace(/^\/Users\/[^/]+/, '~')}>{data.file.split(/[\\/]/).pop()}</code> })}</p>}
     </Card>
   )
 }
