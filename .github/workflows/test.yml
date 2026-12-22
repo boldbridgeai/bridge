@@ -111,6 +111,19 @@ jobs:
             echo "ahead=$((on - free + mine))" >> "$GITHUB_OUTPUT"
             echo "github=$theirs" >> "$GITHUB_OUTPUT"
           fi
+          # GitHub's macOS machines short: on 22 Dec GitHub gave up on this repo's macOS jobs after 15
+          # minutes without a machine, again and again, while both Macs sat free. A macOS job of the
+          # last three hours that ended that way (cancelled, no runner, 14 minutes or more after it was
+          # queued) counts GitHub's as unavailable, and the Macs take the run (below).
+          since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          short=0
+          # (Every run of those hours, a run started again too: its earlier tries' jobs count, filter=all.)
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?created=%3E%3D$since&per_page=30" --jq '.workflow_runs[].id' 2>/dev/null); do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            k=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=all&per_page=100" --jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "" and any(.labels[]; startswith("macos")) and (.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601) >= 840)] | length' 2>/dev/null) || k=0
+            [[ "$k" =~ ^[0-9]+$ ]] && short=$((short + k))
+          done
+          echo "short=$short" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -139,6 +152,7 @@ jobs:
           MAC_FREE: ${{ steps.own.outputs.free }}
           MAC_AHEAD: ${{ steps.own.outputs.ahead }}
           MAC_GITHUB: ${{ steps.own.outputs.github }}
+          MAC_SHORT: ${{ steps.own.outputs.short }}
           OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           if [ -n "$ASKED" ]; then base="$ASKED"
@@ -179,10 +193,11 @@ jobs:
             const m = []
             const wk = shares(b, 4, 40)
             const num = (k) => (/^\d+$/.test(process.env[k] || "") ? Number(process.env[k]) : NaN)
-            const n = (none ? 1 : 0) + wk.length, on = num("MAC_ON"), free = num("MAC_FREE"), ahead = num("MAC_AHEAD"), github = num("MAC_GITHUB")
-            const self = process.env.MAC_RUNNER === "self" && process.env.OWN === "true" && !process.env.ALL, sooner = free >= n || (on > 0 && (ahead === 0 || (ahead + n) / on < (github + n) / 5))
+            const n = (none ? 1 : 0) + wk.length, on = num("MAC_ON"), free = num("MAC_FREE"), ahead = num("MAC_AHEAD"), github = num("MAC_GITHUB"), short = num("MAC_SHORT") > 0
+            const self = process.env.MAC_RUNNER === "self" && process.env.OWN === "true" && !process.env.ALL, sooner = free >= n || (on > 0 && (short || ahead === 0 || (ahead + n) / on < (github + n) / 5))
             const mac = self && sooner ? ["self-hosted", "bridge-mac"] : "macos-15"
-            if (self && on > 0 && free < n) console.log(sooner ? `::notice::GitHub\u0027s macOS machines have ${github} jobs ahead for five, the owner\u0027s Macs ${ahead} for ${on}, so this run\u0027s macOS tests wait for the Macs` : "::notice::The owner\u0027s Macs are busy with another run, so GitHub\u0027s machines take the macOS tests")
+            if (self && on > 0 && free < n && short) console.log("::notice::GitHub\u0027s macOS machines left jobs without a machine in the last three hours, so this run\u0027s macOS tests go to the owner\u0027s Macs")
+            else if (self && on > 0 && free < n) console.log(sooner ? `::notice::GitHub\u0027s macOS machines have ${github} jobs ahead for five, the owner\u0027s Macs ${ahead} for ${on}, so this run\u0027s macOS tests wait for the Macs` : "::notice::The owner\u0027s Macs are busy with another run, so GitHub\u0027s machines take the macOS tests")
             if (none) m.push({ os: mac, name: "macOS", browser: "chromium", share: "--no-browser", optional: false })
             for (const i of wk) m.push({ os: mac, name: `macOS WebKit${of(i, wk)}`, browser: "webkit", share: `--browser-only${wk.length > 1 ? ` --shard ${i}/${wk.length}` : ""}`, optional: false })
             const lx = shares(b, 4)

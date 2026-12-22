@@ -204,6 +204,21 @@ try {
     flag('claude-records', false)
   }
 
+  // Bridge AI started again straight after a /clear, its agents with it.
+  {
+    const a = await launch('claude', 'again', 'Again', 'busy 1 1')
+    await until(async () => mine(await chat(a)).length, 15000, 200)
+    await free(a)
+    await sleep(3300)
+    const old = (await agentOf(a)).sessionId
+    await send(a, '/clear')
+    await sleep(1000)
+    await kit.restart()
+    const back = await until(() => agentOf(a), 20000, 300)
+    await sleep(2000)
+    ok(!!back && (await agentOf(a)).sessionId !== old && !mine(await chat(a)).length, 'started again after a /clear: the cleared conversation isn\'t resumed or shown', { old, now: (await agentOf(a))?.sessionId, chat: mine(await chat(a)) })
+  }
+
   // ---------- on screen ----------
   if (b) {
     const { ctx, p } = await page(b, kit.url)

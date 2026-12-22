@@ -527,16 +527,22 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const more = older.more === undefined ? data?.more : older.more
   const anchor = useRef(null) // the scroll height and place before older messages went in above
   // want: how many messages to read (Find reads bigger pages); the error, if it couldn't.
+  const loading = useRef(null) // the page of older ones being read
+  const solid = useRef(null) // the messages above the gap being filled (fill)
   const loadEarlier = async ({ want } = {}) => {
-    if (!more || older.busy || older.gap) return
+    // (Asked of the page as it is, not as last drawn: a scroll and a draw can both ask for the same one.)
+    if (!more || older.busy || loading.current || solid.current) return
+    const mine = loading.current = {}
     setOlder((o) => ({ ...o, busy: true, error: null }))
     const on = nowOn.current
     try {
       const r = await page(more, want)
-      if (r.moved || nowOn.current !== on) { if (nowOn.current === on) setOlder((o) => ({ ...o, busy: false })); return }
+      if (loading.current !== mine || nowOn.current !== on) return
+      loading.current = null
+      if (r.moved) { setOlder((o) => ({ ...o, busy: false })); return }
       anchor.current = scrollRef.current ? { height: scrollRef.current.scrollHeight, top: scrollRef.current.scrollTop } : null
-      setOlder((o) => ({ ...o, messages: [...r.messages, ...o.messages], more: r.more, busy: false, error: null }))
-    } catch (e) { if (nowOn.current !== on) return; setOlder((o) => ({ ...o, busy: false, error: e.message })); return e.message }
+      setOlder((o) => { const had = new Set(o.messages.map(keyOf)); return { ...o, messages: [...r.messages.filter((m) => !had.has(keyOf(m))), ...o.messages], more: r.more, busy: false, error: null } })
+    } catch (e) { if (loading.current !== mine || nowOn.current !== on) return; loading.current = null; setOlder((o) => ({ ...o, busy: false, error: e.message })); return e.message }
   }
   // The live end moves on under the older messages: it starts again at the last few once the page has
   // been away (its connection dropped, Bridge AI restarted), and a long log is read only so far back.
@@ -544,7 +550,6 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   // for, a page at a time, with a line saying so in its place. Another conversation (conv: /clear, a
   // new one in the same terminal) starts with nothing above it.
   const was = useRef(null) // { on, list, more }: the live end as last seen
-  const solid = useRef(null) // the messages above the gap being filled
   const fill = async (known, from) => {
     const on = nowOn.current
     const mine = solid.current = known
@@ -574,6 +579,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     was.current = { on: nowOn.current, list, more: data.more || null }
     if (!prev || prev.on !== nowOn.current) {
       solid.current = null
+      loading.current = null
       anchor.current = null
       if (prev) stick.current = true
       setOlder((o) => (o === NONE_OLDER ? o : NONE_OLDER))
@@ -592,6 +598,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     if (solid.current) { fill(solid.current, data.more); return }
     if (i > 0) { setOlder((o) => ({ ...o, messages: [...o.messages, ...prev.list.slice(0, i)], more: above })); return }
     const known = [...older.messages, ...prev.list]
+    loading.current = null // (a page on its way goes above what's there now)
     if (!data.more) { setOlder(NONE_OLDER); return }
     setOlder((o) => ({ ...o, messages: known, more: above, busy: false, gap: true }))
     fill(known, data.more)
