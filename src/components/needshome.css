@@ -239,8 +239,12 @@
 .hm-item.read .hm-item-l1 b { font-weight: 500; color: var(--ink-2); }
 .hm-item.read .hm-item-sub { color: var(--ink-3); }
 .hm-item.open .hm-item-sub { display: none; }
-.hm-item-when { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-top: 1px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.hm-dev { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-2); font-size: 11.5px; }
+.hm-item-when { flex: 0 1 auto; min-width: 0; max-width: 45%; display: inline-flex; align-items: center; gap: 8px; margin-top: 1px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hm-item-when > :not(.hm-dev) { flex: none; }
+/* A computer with a long name: it ends in "…", and when it was keeps its room. */
+.hm-dev { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--ink-2); font-size: 11.5px; }
+.hm-dev > svg { flex: none; }
+.hm-dev > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* What you'd do with it, on the row while the pointer or the keyboard is on it (a computer). */
 .hm-quick { position: absolute; top: 5px; right: 6px; display: flex; align-items: center; gap: 2px; padding-left: 28px; background: linear-gradient(to right, transparent, var(--pane-2) 26px); opacity: 0; pointer-events: none; transition: opacity .12s; }
 .hm-item:hover .hm-quick, .hm-item:focus-within .hm-quick { opacity: 1; pointer-events: auto; }
@@ -300,7 +304,7 @@
 .hm.phone .hm-item-l1 { flex-wrap: wrap; row-gap: 0; }
 .hm.phone .hm-item-l1 b, .hm.phone .hm-what { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .hm.phone .hm-item-main { min-height: 44px; padding: 10px 8px; }
-.hm.phone .hm-item-when { margin-top: 2px; }
+.hm.phone .hm-item-when { margin-top: 2px; max-width: 100%; }
 .hm.phone .hm-item-more { padding: 0 8px 10px; }
 .hm.phone .hm-time { width: 54px; }
 .hm.phone .hm-ev { flex-wrap: wrap; padding: 10px 8px; }
