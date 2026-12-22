@@ -15,6 +15,16 @@ A beta of 3.29.0 for Early Access. Simpler by default: setup asks what Bridge AI
 - **Focus**: one switch, in the top bar on the computer and the phone, in `⌘K`, the Status menu and the menu bar's menu, that quiets Home, the top bar and the counts to what needs you and a meeting that's on now, until it's turned off. Home says Focus is on, with Turn Off Focus. It's kept on the computer, so its state is the same in the window, on your phones and on your other computers.
 - **Fewer buttons**: each screen shows its main action, and the rest is under ⋯ and in `⌘K` (Search on a phone) under On This Screen. An agent's header has its views and ⋯ (Fork, Open in your terminal app, Open in its own window); the message box has +, @, the mic and the model, with attaching, slash commands, saved prompts and the keys under +; Meetings has Start recording, with Transcribe a file in ⋯; a meeting's ⋯ has saving it, Copy the transcript, Fix a word and Transcribe again; Home has Add, with Edit Home and See Everything in ⋯; the Agents board's ⋯ has Issues and Agent Map, on the computer and the phone.
 
+## 3.28.6
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are in a Claude Code agent's model menu.
+
+### Changes
+
+- **Claude Code's model menu**:
+  - Opus 5.6 and Sonnet 5.6 are listed by name, whichever model Claude Code's own "opus" and "sonnet" stand for.
+  - "Latest Opus" and "Latest Sonnet" no longer show beside an older model than one in the list.
+
 ## 3.28.5
 
 Claude Opus 5.6 and Claude Sonnet 5.6 are in every model list, and Opus 5.6 is Anthropic's default.

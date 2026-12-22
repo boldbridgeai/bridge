@@ -293,6 +293,10 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
     </button>
   )
   const models = data.models.filter((m) => m !== 'default')
+  // A short name last seen on an older model than one listed ("opus" on 5.5, beside Opus 5.6) isn't
+  // called the latest: it shows the short name itself.
+  const verOf = (id, m) => { const x = new RegExp(`^claude-${m}-(\\d+)(?:-(\\d{1,2}))?$`).exec(id || ''); return x ? Number(x[1]) * 100 + Number(x[2] || 0) : 0 }
+  const older = (m) => !!ALIAS[m] && verOf(BEHIND[m], m) > 0 && models.some((id) => verOf(id, m) > verOf(BEHIND[m], m))
   // What it's on, when it isn't in the list (a restart would only start it again on the same one).
   const current = !restart && data.current && !models.includes(data.current) && data.current !== data.checked ? data.current : null
   const typed = (other || '').trim()
@@ -347,7 +351,7 @@ function ModelMenu({ data, agent, anchor, onPick, onClose, account = null, onAcc
       ) : (
         <>
           {defaultRow || autoRow}
-          {models.map((m) => row(m, modelLabel(m, data.labels), (HINT[m] && t(HINT[m])) || (modelLabel(m, data.labels) !== m ? m : null)))}
+          {models.map((m) => row(m, modelLabel(m, data.labels), (HINT[m] && !older(m) && t(HINT[m])) || (modelLabel(m, data.labels) !== m ? m : null)))}
           {current && row(current, modelLabel(current, data.labels), modelLabel(current, data.labels) !== current ? t('{model}, on now', { model: current }) : t('on now'), `now:${current}`)}
           {pickedRow}
         </>

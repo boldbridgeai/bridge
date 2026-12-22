@@ -437,6 +437,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       ? { ...Object.fromEntries(reach.map((x) => [x.id, x.via === 'sign-in' ? `${x.label} (your sign-in)` : `${x.label} (${x.provider.replace(/, on this computer$/, '')})`])), auto: 'Auto' }
       : (live?.labels && Object.keys(live.labels).length ? live.labels : null)
     let models = reach ? reach.map((x) => x.id) : [...new Set([...(live?.models || ad.models || []), ...recent(a.kind)])]
+    // Claude Code's: a model by its full name only while no short name in the list stands for it.
+    if (a.kind === 'claude') models = models.filter((id) => id === checked || !models.some((s) => SHORT.has(s) && named[s]?.id === id))
     // Antigravity CLI's /model lists each model once, its level picked beside it ("gemini-4-neon-high"
     // is Gemini 4 Neon at High): its models by their base, the level in the level row.
     const list = models
