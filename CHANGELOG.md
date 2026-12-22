@@ -2,9 +2,9 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.29.0 (unreleased)
+## 3.29.0-beta.1
 
-Simpler by default: setup asks what Bridge AI is for and turns on only that, Home starts with three tiles, each screen shows its main action with the rest under its ⋯, Focus quiets everything but what needs you, Insights has its own place, a call's card asks once what to record, and Chat sits beside your terminal.
+A beta of 3.29.0 for Early Access. Simpler by default: setup asks what Bridge AI is for and turns on only that, Home starts with three tiles, each screen shows its main action with the rest under its ⋯, Focus quiets everything but what needs you, Insights has its own place, a call's card asks once what to record, and Chat sits beside your terminal.
 
 ### Changes
 
