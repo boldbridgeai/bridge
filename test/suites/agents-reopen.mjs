@@ -121,7 +121,7 @@ try {
   const lostOne = await until(async () => (await agentOf(M))?.cantReopen, 15000, 250)
   ok(!!lostOne && (await layout(p)).tabs.includes(M), 'one that can\'t be reopened says why, and keeps its tab', { lostOne, layout: await layout(p) })
   await open(p, M)
-  const says = await until(async () => (await note(p, M).count()) && (await note(p, M).first().innerText()), 8000, 100)
+  const says = await until(async () => { const x = (await note(p, M).count()) && (await note(p, M).first().innerText()); return /couldn't/.test(x || '') && x }, 8000, 100)
   ok(/couldn't be reopened/.test(says || '') && /Try Again/.test(says || '') && /Close/.test(says || ''), 'with Try Again and Close', says)
   await shot(p, `${tag}agents-reopen-failed`)
   const refused = await send(M, 'anyone there').then(() => null, (e) => e.message)
