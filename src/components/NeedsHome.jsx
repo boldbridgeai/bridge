@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
-import { NeedsItem, onDevice, Why, QuietFold, OutsideItem, SlackItem, LetInItem, FolderItem, SecurityItem } from './NeedsYou.jsx'
+import { NeedsItem, onDevice, Why, QuietFold, OutsideItem, SlackItem, LetInItem, FolderItem, SecurityItem, troubleWords } from './NeedsYou.jsx'
 import { useAgentMap } from './AgentMap.jsx'
 import { useCalendar, shortTitle } from './Agenda.jsx'
 import { PrepCard } from './meetings/prep.jsx'
@@ -387,7 +387,7 @@ function DeviceChip({ it }) {
 // the rest in a quieter tone. Pointed at, reached by the keyboard or tapped, what's in it: on each
 // computer and by kind, and how many more have gone quiet (not counted). Escape, a tap elsewhere or a
 // second tap puts it away.
-const NEED_KINDS = [['permission', tx('Permissions')], ['question', tx('Questions')], ['failed', tx('Failed')], ['task', tx('Chief of Staff tasks')]]
+const NEED_KINDS = [['permission', tx('Permissions')], ['question', tx('Questions')], ['failed', tx('Failed')], ['meeting', tx('Meetings')], ['task', tx('Chief of Staff tasks')]]
 function NeedCount({ list, asks = 0, devices, quiet = 0 }) {
   const [hover, setHover] = useState(false)
   const [focus, setFocus] = useState(false)
@@ -407,7 +407,7 @@ function NeedCount({ list, asks = 0, devices, quiet = 0 }) {
   const open = hover || focus || stuck
   const away = () => { setStuck(false); setHover(false); setFocus(false) }
   const on = devices.map((d) => ({ d, n: list.filter((i) => (i.machine || 'here') === (d.id || 'here')).length + ((d.id || 'here') === SHOWN ? asks : 0) })).filter((x) => x.n)
-  const kinds = [...NEED_KINDS.map(([k, label]) => ({ k, label, n: list.filter((i) => (i.kind === 'task' ? 'task' : i.type) === k).length })), { k: 'asks', label: tx('Other requests'), n: asks }].filter((x) => x.n)
+  const kinds = [...NEED_KINDS.map(([k, label]) => ({ k, label, n: list.filter((i) => (i.kind === 'task' || i.kind === 'meeting' ? i.kind : i.type) === k).length })), { k: 'asks', label: tx('Other requests'), n: asks }].filter((x) => x.n)
   return (
     <div className="hm-count-box" ref={box} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(false) }}>
       <h2>
@@ -508,6 +508,40 @@ function TaskWaiting({ it, onOpenChief, onGone, setNote, pin, top = false }) {
           <button type="submit" className="btn small primary" disabled={busy || !text.trim()}><Icon name="send" size={12} /> {t('Send')}</button>
         </form>
       )}
+    </article>
+  )
+}
+
+// A meeting part of which wasn't transcribed, or whose notes couldn't be written, once nothing more
+// happens by itself (server/meetings.js troubleOf): why, trying what it missed again, opening it, or
+// Clear, when it's fine as it is.
+function MeetingTrouble({ it, onOpenMeeting, onGone, setNote, pin, top = false }) {
+  const [busy, setBusy] = useState(false)
+  const off = !it.online
+  const m = it.meeting
+  const go = (op, said) => async () => {
+    setBusy(true)
+    try { await onDevice(it.machine, `/meetings/${encodeURIComponent(m.id)}/${op}`, {}); onGone(it, said) } catch (x) { setNote({ id: it.id, text: why(x, it.device) }) } finally { setBusy(false) }
+  }
+  return (
+    <article className={`ny-item hm-task hm-meet ${off ? 'off' : ''} ${top ? 'top' : ''}`} aria-label={t('Meeting: {title}', { title: m.title })}>
+      <div className="ny-top">
+        <StatusDot status="blocked" size={8} />
+        <span className="ny-kind">{t('Meeting')}</span>
+        {(it.since || it.at) && <span className="ny-age" title={new Date(it.since || it.at).toLocaleString(locale())}>{ago(it.since || it.at)}</span>}
+        <span className="ny-grow" />
+        <DeviceChip it={it} />
+        {pin}
+      </div>
+      {top && <Why it={it} />}
+      <p className="ny-text">{troubleWords(it)}{it.trouble.why && it.trouble.what !== 'model' ? ` ${it.trouble.why}` : ''}</p>
+      <div className="ny-meta"><Icon name="mic" size={11} /><b className="hm-clamp">{m.title}</b></div>
+      <div className="ny-acts">
+        {!off && it.trouble.again && <button type="button" className="ghost-btn" onClick={go('retry', t('Transcribing it again'))} disabled={busy}><Icon name="refresh" size={12} /> {t('Transcribe Again')}</button>}
+        {!off && <button type="button" className="ghost-btn" onClick={go('trouble-seen', null)} disabled={busy} title={t("It's fine as it is: off this list. The meeting stays as it is.")}><Icon name="check" size={12} /> {t('Clear')}</button>}
+        <span className="ny-grow" />
+        <button type="button" className="ghost-btn strong" onClick={() => onOpenMeeting(it)} disabled={off} title={openWords(it).title}><Icon name="open" size={12} /> {openWords(it).label}</button>
+      </div>
     </article>
   )
 }
@@ -992,7 +1026,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const quietHere = all.filter((i) => onDev(i) && i.group === 'needs' && !isPinned(i) && isQuiet(i)).length
   const onGone = (it, said) => {
     setHomeGone((g) => ({ ...g, [it.uid]: Date.now() }))
-    if (said) setNote({ text: `${said} · ${it.agent?.title || it.task?.title || ''}` })
+    if (said) setNote({ text: `${said} · ${it.agent?.title || it.task?.title || it.meeting?.title || ''}` })
     for (const ms of [0, 1500, 4000]) setTimeout(refresh, ms)
   }
   // Clear several (read ones, or all that are older than a day), each on its own device: off the
@@ -1024,6 +1058,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   // fold, which Clear can take off the list whatever it is.
   const card = (it, quiet = false) => (it.kind === 'widget' ? <WidgetFailed key={it.uid} it={it} onRetry={() => api(`/home-widgets/${encodeURIComponent(it.widget.id)}/refresh`, { method: 'POST' }).then(() => { wd.refresh(); refresh() }, (e) => setNote({ text: e.message }))} />
     : it.group === 'needs' && it.kind === 'task' ? <TaskWaiting key={it.uid} it={it} top={top.has(it.uid)} onOpenChief={onOpenChief} onGone={onGone} setNote={setNote} pin={pinOf(it)} />
+    : it.group === 'needs' && it.kind === 'meeting' ? <MeetingTrouble key={it.uid} it={it} top={top.has(it.uid)} onOpenMeeting={onOpenMeeting} onGone={onGone} setNote={setNote} pin={pinOf(it)} />
     : it.group === 'needs' ? <NeedsItem key={it.uid} it={{ ...it, id: it.nid || it.id }} top={top.has(it.uid)} quiet={quiet} onOpen={onOpen} onGone={(x, said) => onGone(it, said)} setNote={setNote} pin={pinOf(it)} />
       : <ItemCard key={it.uid} it={it} phone={phone} onRead={() => markRead(it.uid)} h={h} pin={pinOf(it)} />)
   const cards = (list) => <div className="hm-grid">{list.map((it) => card(it))}</div>
@@ -1593,7 +1628,7 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
   const line = (x) => {
     if (x.lane === 'agent') return { dot: x.a.status, title: [same(x.a.project, x.a.name || x.a.title) ? null : x.a.project, x.a.name || x.a.title].filter(Boolean).join(' · '), sub: whole(x.a.asking) || whole(x.a.doing?.text) || x.a.kindLabel || x.a.kind }
     if (x.lane === 'needs') return { dot: x.type === 'failed' ? 'unknown' : 'blocked', title: [same(x.agent?.project, x.agent?.title) ? null : x.agent?.project, x.agent?.title].filter(Boolean).join(' · '), sub: whole(x.text) || t('Waiting on you') }
-    if (x.lane === 'meeting') return { icon: 'mic', title: x.meeting.title, sub: x.meeting.status === 'recording' ? t('Recording') : x.unsent ? (x.unsent === 1 ? t('1 action item not handed on yet') : t('{n} action items not handed on yet', { n: x.unsent })) : x.meeting.hasSummary ? t('Notes ready') : ago(x.meeting.startedAt) }
+    if (x.lane === 'meeting') return { icon: 'mic', title: x.meeting.title, sub: x.meeting.status === 'recording' ? t('Recording') : x.trouble ? troubleWords(x) : x.unsent ? (x.unsent === 1 ? t('1 action item not handed on yet') : t('{n} action items not handed on yet', { n: x.unsent })) : x.meeting.hasSummary ? t('Notes ready') : ago(x.meeting.startedAt) }
     if (x.lane === 'board') return { icon: 'shapes', title: x.board.title, sub: x.board.changed ? t('Changed {when}, since you last looked', { when: ago(x.at) }) : t('Changed {when}', { when: ago(x.at) }) }
     return { icon: 'helm', title: x.task.title, sub: x.task.status === 'waiting' ? x.task.needs || t('Waiting on you') : x.task.status === 'done' ? outcomeOf(x.task.outcome) || t('Done') : x.task.status === 'doing' ? t('On it now') : t('To do') }
   }
