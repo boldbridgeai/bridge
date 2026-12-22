@@ -19,7 +19,7 @@ import { adapter, loginPath, newSessionId, installed, which, versionOf } from '.
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
 import { dataFile, ensureDir, DATA, DATA_SAID, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
-import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC } from './spawn.js'
+import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC, userShell } from './spawn.js'
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import { firstRun, knows } from '../firstrun.js'
@@ -516,11 +516,14 @@ async function lookGone(p) {
   if (p.kind === 'shell' || p.kind === 'chat') return false
   let gone = !!p.exited
   if (process.platform !== 'win32' && pid && (p.exited || Date.now() - p.startedAt > 20000)) {
-    const out = await ps(['-A', '-o', 'pid=,ppid=,pgid=,tpgid='])
-    const rows = (out || '').split('\n').map((l) => l.trim().split(/\s+/).map(Number))
+    const out = await ps(['-A', '-o', 'pid=,ppid=,pgid=,tpgid=,comm='])
+    const rows = (out || '').split('\n').map((l) => l.trim().split(/\s+/)).map((c) => [...c.slice(0, 4).map(Number), c.slice(4).join(' ')])
     const own = rows.find((r) => r[0] === pid)
-    if (own) gone = !rows.some((r) => r[1] === pid) || (!!p.exited && own[2] === own[3])
-    else gone = false
+    // (A shell with nothing in it: a bot's session runs its agent with no shell around it, so there
+    // the terminal's own program is the agent, however few programs it has started.)
+    const shell = !!own && ['sh', path.basename(userShell())].includes(path.basename(own[4].replace(/^-/, '')))
+    if (own) gone = shell && (!rows.some((r) => r[1] === pid) || (!!p.exited && own[2] === own[3]))
+    else if (out) gone = false // (not read: as its terminal said)
   }
   if (gone !== !!p.gone) { p.gone = gone; p.seq++; activity?.() }
   return gone
