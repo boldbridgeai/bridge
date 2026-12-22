@@ -1161,23 +1161,20 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
             </>
           ) : (
             <>
-              {/* A narrow box (a phone): attach, saved prompts and the keys under one +. */}
-              <span className="comp-more comp-narrow">
-                <button className={`comp-btn ${more ? 'on' : ''}`} onClick={() => setMore((v) => !v)} aria-label={t('Attach, saved prompts and keys')} aria-haspopup="menu" aria-expanded={more} title={t('Attach, saved prompts, keys')}><Icon name="plus" size={17} /></button>
+              {/* Slash commands, attaching, saved prompts and the keys under one +; @ beside it where
+                  there's room (a narrow box, a phone's, has it in the + too). */}
+              <span className="comp-more">
+                <button className={`comp-btn ${more ? 'on' : ''}`} onClick={() => setMore((v) => !v)} aria-label={t('Attach, saved prompts and keys')} aria-haspopup="menu" aria-expanded={more} title={t('Attach, slash commands, saved prompts, keys')}><Icon name="plus" size={17} /></button>
                 {more && <Menu align="left up" onClose={() => setMore(false)} items={[
+                  { icon: 'paperclip', label: t('Attach a photo or file'), run: () => fileRef.current?.click() },
                   commandsUrl && { icon: 'slash', label: t('Slash commands'), run: toggleSlash },
                   filesUrl && { icon: 'at', label: t('Mention: files, meetings, Computer Use'), run: mentionNow },
-                  { icon: 'paperclip', label: t('Attach a photo or file'), run: () => fileRef.current?.click() },
                   { icon: 'star', label: t('Saved prompts'), run: () => setSavedOpen(true) },
                   onToggleKeys && { icon: 'keyboard', label: keysOpen ? t('Hide the keys') : t('Keys: Esc, arrows, 1, 2, 3'), run: onToggleKeys },
                 ]} />}
               </span>
-              {commandsUrl && <button className={`comp-btn comp-wide slash-btn ${slashActive ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={toggleSlash} aria-label={t('Slash commands')} aria-expanded={slashActive} title={t('Slash commands (/)')}><Icon name="slash" size={16} /></button>}
               {filesUrl && <button className={`comp-btn comp-wide at-btn ${mentionQ != null ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={mentionNow} aria-label={t('Mention')} title={t('Mention a file, a meeting or Computer Use (@)')}><Icon name="at" size={16} /></button>}
-              <button className={`comp-btn comp-wide ${keysOpen ? 'on' : ''}`} onClick={onToggleKeys} aria-label={t('Toggle keys')} title={t('Keys (Esc, arrows, 1/2/3…)')}><Icon name="keyboard" size={16} /></button>
-              <button className="comp-btn comp-wide" onClick={() => fileRef.current?.click()} aria-label={t('Attach photo or file')} title={t('Attach a photo or file')}><Icon name="paperclip" size={16} /></button>
               <span className="saved-wrap">
-                <button className={`comp-btn comp-wide ${savedOpen ? 'on' : ''}`} onClick={() => setSavedOpen((v) => !v)} aria-label={t('Saved prompts')} title={t('Saved prompts')}><Icon name="star" size={16} /></button>
                 {savedOpen && <SavedPrompts current={draft.text} onPick={pickSaved} onClose={() => setSavedOpen(false)} />}
               </span>
               <button className={`comp-btn mic-btn ${busy ? 'busy' : ''}`} onPointerDown={micDown} onContextMenu={(e) => e.preventDefault()} disabled={busy} aria-label={t('Dictate')}

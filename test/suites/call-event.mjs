@@ -219,7 +219,7 @@ try {
   }
 
   // ---------- A call's prompt never hangs ----------
-  // Take notes with a mic that never answers: it says it's starting, and Not now still closes it,
+  // Notes and sound with a mic that never answers: it says it's starting, and Not this one still closes it,
   // at once. The mic is stood in for on MediaDevices itself too: on a CI Mac, WebKit's real one ran
   // and refused at once, so the one on navigator.mediaDevices alone wasn't always the one called.
   if (IS_WIN) skip("a call's prompt closes while Take notes is starting", 'calls are noticed on a Mac')
@@ -230,11 +230,11 @@ try {
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
     call({ input: ['com.microsoft.teams2'] })
     const prompt = p.locator('.call-prompt', { hasText: 'Teams call started' })
-    ok(!!(await until(() => prompt.isVisible(), 15000)), 'a Teams call started: the prompt asks to take notes')
-    await prompt.locator('button', { hasText: 'Take notes' }).click()
-    ok(!!(await until(async () => /Starting/.test(await prompt.innerText().catch(() => '')), 5000)), 'Take notes says it is starting', await prompt.innerText().catch(() => ''))
-    await prompt.locator('button', { hasText: 'Not now' }).click()
-    ok(!!(await until(async () => !(await prompt.count()), 1500, 100)), 'Not now closes it at once, though the mic never answered')
+    ok(!!(await until(() => prompt.isVisible(), 15000)), 'a Teams call started: the prompt asks what to capture')
+    await prompt.locator('button', { hasText: 'Notes and sound' }).click()
+    ok(!!(await until(async () => /Starting/.test(await prompt.innerText().catch(() => '')), 5000)), 'Notes and sound says it is starting', await prompt.innerText().catch(() => ''))
+    await prompt.locator('button', { hasText: 'Not this one' }).click()
+    ok(!!(await until(async () => !(await prompt.count()), 1500, 100)), 'Not this one closes it at once, though the mic never answered')
     ok(!!(await until(async () => (await api('/calls')).prompt == null, 5000)), "and the computer stops asking", (await api('/calls')).prompt)
     await ctx.close()
     call({})
@@ -268,10 +268,10 @@ try {
       const first = picked.event?.title, second = picked.others?.[0]?.title
       const said = () => prompt.locator('.call-prompt-main small').innerText().catch(() => '')
       const nth = () => prompt.locator('.mt-among-n').innerText().catch(() => '')
-      ok(picked.others?.length === 1 && (await said()).includes(`Take notes for "${first}"?`) && (await nth()) === '1 of 2' && await prompt.getByRole('button', { name: 'Previous meeting' }).count() === 1, 'two meetings on as a call starts: the prompt names the likelier one, "1 of 2", with Previous and Next by name', { picked: [first, second], said: await said(), nth: await nth() })
+      ok(picked.others?.length === 1 && (await said()).includes(`Notes for "${first}"?`) && (await nth()) === '1 of 2' && await prompt.getByRole('button', { name: 'Previous meeting' }).count() === 1, 'two meetings on as a call starts: the prompt names the likelier one, "1 of 2", with Previous and Next by name', { picked: [first, second], said: await said(), nth: await nth() })
       await prompt.getByRole('button', { name: 'Next meeting' }).click()
-      ok((await said()).includes(`Take notes for "${second}"?`) && (await nth()) === '2 of 2', 'Next: the other one', { said: await said(), nth: await nth() })
-      await prompt.locator('button', { hasText: 'Take notes' }).click()
+      ok((await said()).includes(`Notes for "${second}"?`) && (await nth()) === '2 of 2', 'Next: the other one', { said: await said(), nth: await nth() })
+      await prompt.locator('button', { hasText: 'Notes and sound' }).click()
       const rec = await until(async () => (await api('/calls')).recording, 15000)
       const m = rec && await api(`/meetings/${rec.id}`)
       ok(!!m && m.title === second && m.event?.title === second && m.event.attendees.includes(second === 'Vendor intro' ? 'Dan Ruiz' : 'Priya Shah'), 'Take notes: the recording is for the one showing, with its name and people', m && { t: m.title, event: m.event })

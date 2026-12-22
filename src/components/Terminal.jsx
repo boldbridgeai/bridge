@@ -130,7 +130,10 @@ function findRows(b, keep) {
 }
 
 // shell: a plain shell rather than an agent (no input box to find, no agent's history to explain).
-export default function Terminal({ paneId, active, focusKey, onChat, shell = false }) {
+// onAsk(text): what's selected, to the agent's message box (Ask about this), as Warp attaches a
+// block to its conversation. switchKey: the key that goes back to Chat (Console.jsx SWITCH_KEY), let
+// through to the app and said at the hint's end (not on a phone or tablet).
+export default function Terminal({ paneId, active, focusKey, onChat, onAsk, switchKey = null, shell = false }) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
   const fitRef = useRef(null)
@@ -159,6 +162,8 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
   // agents: keystrokes must go to the agent on screen now, not the one the panel first showed.
   const paneRef = useRef(paneId)
   paneRef.current = paneId
+  const switchRef = useRef(switchKey)
+  switchRef.current = switchKey
   const [focused, setFocused] = useState(false)
   const [held, setHeldState] = useState(false)
   const setHeld = (v) => { heldRef.current = v; setHeldState(v) }
@@ -232,10 +237,12 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
     fitRef.current = fit
     layout()
 
-    // Keys: let ⌘ shortcuts reach the app (⌘K, ⌘C, ⌘V); Shift+Enter is a newline in agents.
+    // Keys: let ⌘ shortcuts reach the app (⌘K, ⌘C, ⌘V), and ⌃` (back to Chat, Console.jsx); Shift+Enter
+    // is a newline in agents.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true
       if (e.metaKey) return false
+      if (switchRef.current && e.ctrlKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')) return false
       if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); send([{ keys: ['shift+enter'] }]); return false }
       return !altArrows(term, e)
     })
@@ -439,6 +446,15 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
 
   // Asked to take the keyboard (e.g. after a slash command opened a picker in the agent).
   useEffect(() => { if (focusKey && active) setTimeout(() => termRef.current?.focus(), 80) }, [focusKey, active])
+  // What's selected, for Ask about this.
+  const [picked, setPicked] = useState('')
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return undefined
+    const d = term.onSelectionChange(() => setPicked(term.hasSelection() ? term.getSelection() : ''))
+    return () => d.dispose()
+  }, [])
+  useEffect(() => { setPicked('') }, [paneId])
 
   useEffect(() => {
     lastRef.current = ''
@@ -567,8 +583,10 @@ export default function Terminal({ paneId, active, focusKey, onChat, shell = fal
           : error ? <span className="error-text">{error}</span>
           : more === 'loading' ? <span>{t('Loading earlier output…')}</span>
           : more === 'all' ? <span>{t('That\'s as far back as this terminal keeps.')}</span>
+          : onAsk && picked.trim() ? <><span>{t('{n} lines selected.', { n: picked.trim().split('\n').length })}</span><button className="link term-ask" onMouseDown={(e) => e.preventDefault()} onClick={() => { onAsk(picked); termRef.current?.clearSelection() }}><Icon name="chat" size={11} /> {t('Ask about this in Chat')}</button></>
           : focused ? <><span className="live-dot" /> {shell ? t('Typing into the terminal.') : touch ? t('Typing into the terminal. Tap a numbered option to pick it.') : t('Typing into the terminal. Esc and arrows go to the agent. Click a numbered option to pick it.')}</>
             : <>{touch ? t('Tap the terminal to type. Scroll up to read history.') : t('Click the terminal to type. Scroll up to read history.')}</>}
+        {switchKey && onChat && !noHistory && !touch && <button className="link term-switch" onClick={onChat} title={t('Back to Chat ({key})', { key: switchKey })}><kbd>{switchKey}</kbd> {t('Chat')}</button>}
       </div>
     </div>
   )

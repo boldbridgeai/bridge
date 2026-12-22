@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { t } from '../i18n/index.js'
 
@@ -54,11 +54,48 @@ function amendKeys(q, no, words) {
   return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['tab'] }, { text: words, paste: true }, { keys: ['enter'] }]
 }
 
-export default function Question({ q, send, busy }) {
+// Answered with a key, as in the terminal and Codex's app (keysIn: the agent's pane, its Chat): an
+// answer's number picks it, and Esc says no, from the empty message box or anywhere in the agent
+// but a place to type. Not while you're typing a message, nor on Home (no keysIn).
+function useAnswerKeys(keysIn, q, pick, esc) {
+  const latest = useRef(null)
+  latest.current = { q, pick, esc }
+  useEffect(() => {
+    if (!keysIn) return undefined
+    const on = (e) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      const pane = keysIn.current
+      const el = e.target
+      if (!pane || !el?.closest) return
+      const box = el.closest('.composer textarea')
+      const typing = el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest('.xterm')
+      if (box ? box.value !== '' || !pane.contains(box) : typing || !(pane.contains(el) || el === document.body)) return
+      const { q, pick, esc } = latest.current
+      if (e.key === 'Escape') {
+        if (!box || !esc) return
+        e.preventDefault(); e.stopPropagation(); esc()
+        return
+      }
+      if (!/^[1-9]$/.test(e.key)) return
+      const o = q.options.find((x) => !x.terminal && x.badge == null && String(x.n ?? (x.key ? '' : x.i + 1)) === e.key)
+      if (!o) return
+      e.preventDefault(); pick(o)
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [keysIn])
+}
+
+export default function Question({ q, send, busy, keysIn = null }) {
   const [text, setText] = useState('')
   const [instead, setInstead] = useState('')
   // (Its No with what to do instead, where its prompt takes that: tab Amend.)
   const no = q.amend && q.roles?.deny ? q.options.find((o) => o.n === q.roles.deny) : null
+  const escOpt = q.options.find((o) => o.key === 'esc')
+  // (A phone or tablet has no keys to press: the card doesn't say so there.)
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+  useAnswerKeys(keysIn, q, (o) => { if (!busy) send(pickKeys(q, o), o.label) },
+    q.kind === 'review' || no ? null : () => { if (!busy) send(escOpt ? pickKeys(q, escOpt) : [{ keys: ['esc'] }], escOpt?.label) })
   if (q.kind === 'review') {
     return (
       <div className="qcard">
@@ -92,6 +129,7 @@ export default function Question({ q, send, busy }) {
           </button>
         ))}
       </div>
+      {keysIn && !touch && !q.multi && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
       {/* (What it asks about couldn't be read for certain from its own prompt: answered there.) */}
       {q.terminal && <p className="q-note muted small" role="note"><Icon name="terminal" size={12} /> {t('Open in Terminal to answer')}</p>}
       {no && (

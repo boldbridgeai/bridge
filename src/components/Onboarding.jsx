@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import Icon from './Icon.jsx'
+import Icon, { Gi } from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { api, settingsChanged, refetch, viaRelay } from '../api.js'
 import SignInButton, { InstallAgentButton, canSignIn } from './SignIn.jsx'
@@ -13,7 +13,11 @@ import PermissionsPanel from './PermissionsPanel.jsx'
 import { desktopApp } from '../permissions.js'
 import { Failure } from './ReportThis.jsx'
 
-// First run, in three short steps: how much Bridge AI sets up by itself (just Node.js for the agents,
+// First run, in short steps. First what you'll use Bridge AI for (agents, meetings, both or
+// everything), which turns on only that and starts Home with three tiles for it (server/index.js
+// USE_PATCH, shared/homelayout.js SIMPLE), and, alongside any of them, My notes are in Obsidian,
+// which turns on Bridge AI Sync with the vault you point it at (one Obsidian knows, or a folder you
+// pick; at this computer only). Then how much Bridge AI sets up by itself (just Node.js for the agents,
 // which asks for no password and nothing to allow; everything it uses, in the background while you
 // carry on, with what needs you said where you are; or later, from Settings › General), where to set
 // up your phone (Settings › Devices, once Bridge AI's relay exists: setup asks for nothing) and
@@ -74,7 +78,58 @@ function KeyQuick() {
     </div>
   )
 }
-const STEPS = { setup: tx('Set up'), ai: tx('Your AI'), perms: tx('Permissions'), projects: tx('Your projects') }
+const STEPS = { use: tx('What for'), setup: tx('Set up'), ai: tx('Your AI'), perms: tx('Permissions'), projects: tx('Your projects') }
+// What you'll use Bridge AI for: each says what it turns on. Both is picked to start with.
+const USES = [
+  ['agents', 'terminal', 'blue', tx('Agents'), tx('Claude Code, Codex and other agents at work in your projects.')],
+  ['meetings', 'mic', 'red', tx('Meetings'), tx('Notes and a transcript of your calls, made on this computer.')],
+  ['both', 'grid', 'indigo', tx('Agents and meetings'), tx('Both of those, side by side.')],
+  ['everything', 'sparkle', 'orange', tx('Everything'), tx('Both, with Tools, Bots and Scheduled Routines turned on too.')],
+]
+
+// My notes are in Obsidian: the vault to keep them in, from the ones Obsidian knows here (its own
+// list: nothing in a vault is looked at), another folder picked in the app, or typed in a browser.
+function ObsidianPick({ notes, setNotes }) {
+  const [vaults, setVaults] = useState(null)
+  useEffect(() => { if (notes.on && !vaults) api('/sync/vaults').then((r) => setVaults(r.vaults || []), () => setVaults([])) }, [notes.on, vaults])
+  useEffect(() => { if (vaults?.length && !notes.vault) setNotes((n) => ({ ...n, vault: vaults[0].path })) }, [vaults]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickFolder = window.bridgeApp?.pickFolder
+  const other = async () => { const d = await pickFolder().catch(() => null); if (d) setNotes((n) => ({ ...n, vault: d })) }
+  const listed = (vaults || []).some((v) => v.path === notes.vault)
+  return (
+    <div className="wiz-notes">
+      <label className="wiz-awake">
+        <input type="checkbox" checked={notes.on} onChange={(e) => setNotes((n) => ({ ...n, on: e.target.checked }))} />
+        <b>{t('My notes are in Obsidian')}</b>
+        <small>{t('Your meeting notes go into your vault and stay up to date there, by the Bridge AI Sync plugin. What you write in them stays yours.')}</small>
+      </label>
+      {notes.on && (
+        <div className="wiz-vault">
+          {vaults === null ? <p className="muted small">{t('Looking for your vaults…')}</p> : (
+            <div className="wiz-key-row">
+              <Icon name="folder" size={13} />
+              {vaults.length > 0 ? (
+                <select className="wiz-select" value={listed ? notes.vault : ''} onChange={(e) => (e.target.value ? setNotes((n) => ({ ...n, vault: e.target.value })) : other())} aria-label={t('Your vault')}>
+                  {vaults.map((v) => <option key={v.path} value={v.path} title={v.path}>{v.name}</option>)}
+                  {!listed && notes.vault && <option value="">{notes.vault}</option>}
+                  {pickFolder && listed && <option value="">{t('Another folder…')}</option>}
+                </select>
+              ) : pickFolder ? (
+                <>
+                  {notes.vault ? <code className="wiz-vault-path" title={notes.vault}>{notes.vault}</code> : <span className="muted small">{t('Obsidian has no vaults on this computer yet.')}</span>}
+                  <button type="button" className="btn small" onClick={other}>{notes.vault ? t('Change…') : t('Choose your vault folder…')}</button>
+                </>
+              ) : (
+                <input className="st-input" value={notes.vault || ''} onChange={(e) => setNotes((n) => ({ ...n, vault: e.target.value }))} placeholder={t('Your vault\'s folder (optional)')} aria-label={t('Your vault')} />
+              )}
+            </div>
+          )}
+          <p className="muted small">{t('Then in Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on. It finds Bridge AI by itself.')}</p>
+        </div>
+      )}
+    </div>
+  )
+}
 // Where you were, kept for a while: a restart (one macOS asks for) comes back to this step.
 const STEP_KEY = 'cc-onb-step'
 const keptStep = () => { try { const k = JSON.parse(localStorage.getItem(STEP_KEY) || 'null'); return k && Date.now() - k.at < 15 * 60_000 ? k.step : 0 } catch { return 0 } }
@@ -130,7 +185,7 @@ export default function Onboarding({ onDone }) {
   const [err, setErr] = useState(null)
   // (Permissions only where there's something of macOS's to allow: a Mac's desktop app.)
   const mac = desktopApp()?.platform === 'darwin'
-  const steps = mac ? ['setup', 'ai', 'perms', 'projects'] : ['setup', 'ai', 'projects']
+  const steps = mac ? ['use', 'setup', 'ai', 'perms', 'projects'] : ['use', 'setup', 'ai', 'projects']
   const [step, setStepNow] = useState(() => Math.min(keptStep(), steps.length - 1))
   const setStep = (n) => { setStepNow(n); try { localStorage.setItem(STEP_KEY, JSON.stringify({ step: n, at: Date.now() })) } catch { /* this time */ } }
   const id = steps[step]
@@ -139,6 +194,9 @@ export default function Onboarding({ onDone }) {
   const [picked, setPicked] = useState(null) // Set of paths
   const [chief, setChief] = useState(undefined) // the chief of staff's agent; undefined: suggested
   const [level, setLevel] = useState('basic')
+  const [use, setUse] = useState('both') // what Bridge AI is for (the first step)
+  const [notes, setNotes] = useState({ on: false, vault: null }) // My notes are in Obsidian
+  const atComputer = !viaRelay // (Obsidian is on this computer: not offered from a phone)
   const [awake, setAwake] = useState(null) // { can, on }: keep this computer awake for your phone (server/relay.js)
   const [started, setStarted] = useState(null) // the level set going
   const [installing, setInstalling] = useState(() => new Set()) // agents installed from here: once in, their sign-in starts by itself
@@ -194,7 +252,8 @@ export default function Onboarding({ onDone }) {
       const data = d || await api('/setup').catch(() => null)
       const s = data?.suggested || {}
       const chiefKind = chiefFor(data)
-      await api('/setup', { method: 'POST', body: { name: s.name, location: s.location, defaultAgent: s.defaultAgent, chiefKind } })
+      const obsidian = atComputer && notes.on ? { vault: (notes.vault || '').trim() || null } : undefined
+      await api('/setup', { method: 'POST', body: { name: s.name, location: s.location, defaultAgent: s.defaultAgent, chiefKind, use, ...(obsidian ? { obsidian } : {}) } })
       settingsChanged()
       // Always saved, an empty list too, so a later start doesn't fill it in for you.
       await api('/projects', { method: 'POST', body: { paths: importing && picked ? [...picked] : [] } }).then(() => refetch('/projects')).catch(() => {})
@@ -222,7 +281,7 @@ export default function Onboarding({ onDone }) {
   const startSetup = async () => {
     // Only when it was changed: untouched, it follows the default (on once a phone can reach this computer).
     if (awake?.can && !awake.on) api('/relay/awake', { method: 'POST', body: { on: false } }).catch(() => {})
-    if (started || nothing || allHere) { setStarted((x) => x || 'later'); setStep(1); return }
+    if (started || nothing || allHere) { setStarted((x) => x || 'later'); setStep(steps.indexOf('setup') + 1); return }
     setErr(null)
     try { await setup.run(level); setStarted(level) } catch (e) { setErr(e) }
   }
@@ -248,7 +307,24 @@ export default function Onboarding({ onDone }) {
           ))}
         </ol>
 
-        {id === 'setup' ? (
+        {id === 'use' ? (
+          <div className="wiz-body">
+            <h2>{t('What will you use Bridge AI for?')}</h2>
+            <p className="muted">{t('Only that is turned on, and Home starts with it. Everything else is one tap away when you want it.')}</p>
+            <ul className="wiz-uses" role="radiogroup" aria-label={t('What you\'ll use Bridge AI for')}>
+              {USES.map(([uid, icon, color, label, note]) => (
+                <li key={uid} className={use === uid ? 'on' : ''}>
+                  <label>
+                    <input type="radio" name="wiz-use" value={uid} checked={use === uid} onChange={() => setUse(uid)} />
+                    <Gi icon={icon} color={color} size={15} />
+                    <span><b>{t(label)}</b><small>{t(note)}</small></span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {atComputer && <ObsidianPick notes={notes} setNotes={setNotes} />}
+          </div>
+        ) : id === 'setup' ? (
           <div className="wiz-body">
             <h2>{t('How much should Bridge AI set up?')}</h2>
             <p className="muted">{t('It can install what it uses by itself, so there are no programs to look up and install one by one.')}</p>
@@ -352,18 +428,20 @@ export default function Onboarding({ onDone }) {
           )}
 
         {err && <p className="error-text wiz-err"><Failure error={err} /></p>}
-        {step > 0 && started && started !== 'later' && progress.total > 0 && id !== 'perms' && (
+        {step > steps.indexOf('setup') && started && started !== 'later' && progress.total > 0 && id !== 'perms' && (
           <p className="wiz-strip" aria-live="polite">
             {setup.plan.running ? <span className="aa-spin" /> : <Icon name="check" size={12} />}
             {/* (Once nothing's going: what's left of it, or all of it ready, and where the rest of setup is when there's more.) */}
             {setup.plan.running ? t('Setting up in the background: {n} of {total} ready', { n: progress.ready, total: progress.total })
               : progress.left.length ? t('Set up: {n} of {total} ready. What\'s left is in {place}.', { place: where('setup'), n: progress.ready, total: progress.total })
                 : `${readyLine(progress.ids)}${progress.more ? ` ${t('More to set up is in {place}.', { place: where('setup') })}` : ''}`}
-            {WAITS[setup.plan.needsYou] && <span className="wiz-you"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs you')}</b> <button type="button" className="link-btn small" onClick={() => setStep(0)}>{t(WAITS[setup.plan.needsYou])}</button></span>}
+            {WAITS[setup.plan.needsYou] && <span className="wiz-you"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs you')}</b> <button type="button" className="link-btn small" onClick={() => setStep(steps.indexOf('setup'))}>{t(WAITS[setup.plan.needsYou])}</button></span>}
           </p>
         )}
         <footer className="wiz-foot">
-          {id === 'setup'
+          {id === 'use'
+            ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={busy}>{t('Continue')}</button></>
+            : id === 'setup'
             ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={startSetup} disabled={busy}>{started || nothing || allHere ? t('Continue') : level === 'full' ? t('Set up everything') : t('Set up Node.js')}</button></>
             : id === 'ai'
               ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={!d || busy}>{t('Continue')}</button></>

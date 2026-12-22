@@ -30,12 +30,15 @@ import { MicFix } from '../Composer.jsx'
 import { sendPicture, pictureUrl } from './screen.js'
 import { canRecordScreen } from './videorec.js'
 import { VideoChoice, VideoChip, VideoAllow, size as sizeWords } from './video.jsx'
+import { choiceName, captureWords } from './choice.jsx'
 import { VideoPane, VideoNotes } from './player.jsx'
 import { ReduceChip } from './reduce.jsx'
 import { useCropping, CropButton } from './cropping.jsx'
 import './meetings.css'
 import SpeechSetup, { MeetingsSetup } from './SpeechSetup.jsx'
-import { TranscribeButton, FilesPanel } from './TranscribeFiles.jsx'
+import { FilesPanel } from './TranscribeFiles.jsx'
+import { pick as pickToTranscribe, canPickFolder } from './transcribefiles.js'
+import { useScreenActions } from '../../screenActions.js'
 import { ActionItems, HandOn, SinceLastTime } from './work.jsx'
 import { MergePick, MergeHint, Merged } from './merge.jsx'
 import { useFeature } from '../../trials.js'
@@ -151,6 +154,8 @@ function RecordingBar({ id, data }) {
       <span className="rec-dot" aria-hidden="true" />
       <RecTime rec={r} />
       <span className="mt-recstate">{r.paused ? t('Paused') : t('Recording')}</span>
+      {/* What it captures, in words (choice.jsx): Notes and sound, or with the screen while one is watched. */}
+      <span className="mt-capture small" title={captureWords({ screen: m.screen, picking: !!m.picking, call: call === 'on' })}>{choiceName(m.screen || m.picking ? 'screen' : 'notes')}</span>
       <MicMeter label={t('You')} />
       {call === 'on' ? <Meter level={data?.levels?.them} label={t('Call')} /> : <span className="mt-nocall muted small" title={data?.callError || call || ''}>{t('Your mic only')}</span>}
       {m.screen && <span className="mt-watching small" title={t('A picture is kept each time {name} changes', { name: m.screen.label })}><Icon name="eye" size={12} /> {m.screen.label}</span>}
@@ -425,9 +430,20 @@ export function MeetingsHome({ onOpen }) {
   const [setupDone, setSetupDone] = useState(() => { try { return localStorage.getItem(SETUP) === '1' } catch { return false } })
   const first = data && !all.length && !setupDone && !m?.rec
   const doneSetup = () => { setSetupDone(true); try { localStorage.setItem(SETUP, '1') } catch { /* no storage: it shows again next time */ } }
+  const screenActs = useScreenActions('view:meetings')
   // Dictations' tabs start with Meetings, its list; Meetings' Dictations tab opens Dictations' list.
   if (dictations) return <Dictations toMeetings={() => { setKind('meetings'); setTab('list'); setPerson(null) }} />
   const toDictations = () => { store.set('cc-dict-tab', 'list'); setKind('dictations'); setPerson(null) }
+  // ⋯ (and ⌘K while Meetings is in front): Select (as it was, first), Transcribe a file (or a
+  // folder), then the rest.
+  const homeItems = [
+    tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
+    { icon: 'upload', label: t('Transcribe a file…'), run: () => pickToTranscribe() },
+    canPickFolder() && { icon: 'folder', label: t('Transcribe a folder…'), run: () => pickToTranscribe({ folder: true }) },
+    tab === 'list' && inFolder && { icon: 'edit', label: t('Rename "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'rename', folder: place }) },
+    { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) },
+  ]
+  screenActs.current = homeItems
   return (
     <div className="mt-view">
       <PaneHeader icon="mic" title={t('Meetings')} subtitle={(
@@ -445,15 +461,11 @@ export function MeetingsHome({ onOpen }) {
           ])}
         </div>
         {!m?.rec && <VideoChoice m={m} hint={false} />}
-        {!m?.rec && tab === 'list' && <TranscribeButton compact={narrow} />}
         {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})} aria-label={t('Start recording')}><Icon name="mic" size={13} /> <span className="mt-rec-word">{t('Start recording')}</span></button>}
+        {/* Start recording is the one main action; transcribing a file and the rest are under ⋯. */}
         <span className="menu-anchor">
           <button type="button" className="win-btn mt-home-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('More')}><Icon name="more" size={14} /></button>
-          {more && <Menu onClose={() => setMore(false)} items={[
-            tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
-            tab === 'list' && inFolder && { icon: 'edit', label: t('Rename "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'rename', folder: place }) },
-            { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) },
-          ]} />}
+          {more && <Menu onClose={() => setMore(false)} items={homeItems} />}
         </span>
       </PaneHeader>
     {tab === 'memory' ? <Memory from="meetings" /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
@@ -482,7 +494,7 @@ export function MeetingsHome({ onOpen }) {
         <NextStep className="mt-empty" icon="mic" title={t('Record a meeting, get notes you can act on.')}
           actions={!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})}><Icon name="mic" size={13} /> {t('Record a meeting')}</button>}>
           <p>{t("Your mic and the call's sound, turned into a transcript as you talk, then a summary with decisions and action items. Write your own notes alongside if you like; they shape the summary.")}</p>
-          <p className="muted small">{touch ? t('Or transcribe a recording on this device: tap Transcribe a file.') : t('Or transcribe a recording you have: drop audio or video here, or use Transcribe a file.')}</p>
+          <p className="muted small">{touch ? t('Or transcribe a recording on this device: tap ⋯, then Transcribe a file.') : t('Or transcribe a recording you have: drop audio or video here, or use Transcribe a file under ⋯.')}</p>
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
         </NextStep>
       )}
@@ -885,7 +897,6 @@ export function MeetingPage({ id, onBack }) {
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [menu, setMenu] = useState(false)
-  const [saveMenu, setSaveMenu] = useState(false) // the header's download button's menu
   const [fix, setFix] = useState(null) // { from } while fixing a word
   const [sel, setSel] = useState(null) // { text, top, left }: words picked in the transcript
   const [dialog, setDialog] = useState(null) // 'again' | 'calendar' | 'delete' | 'folder' | 'add' | 'merge' | 'share' | 'export'
@@ -1249,6 +1260,7 @@ export function MeetingPage({ id, onBack }) {
     ...marksNow.map((n, i) => ({ k: 'note', t: n.t, n, i })),
   ].sort((a, b) => a.t - b.t), [sectionsNow, showLeft, allLines, keptLines, capsNow, marksNow])
 
+  const screenActs = useScreenActions(`view:meeting:${id}`)
   if (errorCode === 'no_meeting') return <MeetingGone id={id} list={list} onBack={onBack} />
   if (!data) return <div className="mt-view"><div className="mt-page"><p className="muted small mt-loading">{t('Loading…')}</p></div></div>
   const done = data.status === 'done'
@@ -1441,6 +1453,36 @@ export function MeetingPage({ id, onBack }) {
   // The meetings that can join a combined one: not recording, archived, combined or in one already.
   const every = list?.meetings || []
   const addable = combined ? every.filter((x) => x.id !== id && !x.parts && !x.archived && x.status !== 'recording' && x.status !== 'paused' && !every.some((y) => y.id === x.partOf && y.parts?.includes(x.id))) : []
+  // ⋯ (and ⌘K while this meeting is in front): saving it, the transcript's fixes, and the rest.
+  const moreItems = [
+    // The transcript (a combined meeting's meetings) beside what's shown: its own head hides it.
+    wide && !recording && showing !== side && !watching && { icon: 'panel-right', label: combined ? (split ? t('Hide the meetings beside it') : t('Show the meetings beside it')) : split ? t('Hide the transcript beside it') : t('Show the transcript beside it'), run: () => setSplit(!split) },
+    // Share, on a phone: its notes, sound or video to the phone's share sheet (share.jsx).
+    canShareOut() && { icon: 'export', label: t('Share…'), run: () => setDialog('share') },
+    ...saveItems,
+    data.saved && here() && { icon: 'folder-open', label: t('Show saved notes in Finder'), run: reveal },
+    atActions(data.summary) && { icon: 'helm', label: t('Send action items to Chief of Staff'), run: toChief },
+    '-',
+    canResume && { icon: 'mic', label: t('Resume recording'), run: resumeRec },
+    done && !combined && !fromFile && { icon: 'branch', label: t('Merge with…'), run: () => setDialog('merge') },
+    combined && { icon: 'plus', label: t('Add a meeting…'), run: () => setDialog('add') },
+    !combined && { icon: 'edit', label: t('Fix a word everywhere'), run: () => setFix({ from: '' }) },
+    lines.length > 0 && { icon: 'copy', label: t('Copy the transcript'), run: () => copy(said(), t('Copied the transcript.')) },
+    done && !combined && { icon: 'refresh', label: t('Transcribe again…'), run: () => setDialog('again') },
+    done && data.cleanedAt && { icon: 'undo', label: t('Undo the cleanup'), run: uncleanAll },
+    data.pending > 0 && { icon: 'refresh', label: t('Transcribe the missed parts again'), run: () => act('retry', () => api(`/meetings/${encodeURIComponent(id)}/retry`, { method: 'POST' })) },
+    { icon: 'book', label: t('Open Memory'), run: openMemory },
+    data.versions > 0 && { icon: 'clock', label: t('History'), run: () => setHistory(true) },
+    canTell && !voiced && { icon: 'users', label: t('Tell the voices apart'), run: tellVoices },
+    '-',
+    { icon: 'folder', label: data.folder ? t('In "{folder}": move…', { folder: data.folder }) : t('Move to a folder…'), run: () => setDialog('folder') },
+    !combined && { icon: 'tag', label: t('Add a tag…'), run: () => setTagging(true) },
+    !live && data.status !== 'recording' && data.status !== 'paused' && (data.archived
+      ? { icon: 'archive', label: t('Unarchive'), run: () => archive(false) }
+      : { icon: 'archive', label: t('Archive'), run: () => archive(true) }),
+    combined ? { icon: 'split', label: t('Separate…'), danger: true, run: remove } : { icon: 'trash', label: fromFile ? t('Delete transcript…') : t('Delete meeting…'), danger: true, run: remove },
+  ]
+  screenActs.current = moreItems
   const head = (
     <PaneHeader icon="mic" title={<input className="mt-title" value={title ?? data.title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(null); e.currentTarget.blur() } }} aria-label={t('Meeting title')} title={t('Click to rename')} />}
       leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon="mic" color="red" size={14} className="pane-icon" /></>}
@@ -1456,39 +1498,10 @@ export function MeetingPage({ id, onBack }) {
           </button>
         ))}
       </div>
-      {wide && !recording && showing !== side && !watching && <button type="button" className={`win-btn${split ? ' on' : ''}`} onClick={() => setSplit(!split)} aria-pressed={split} aria-label={combined ? (split ? t('Hide the meetings beside it') : t('Show the meetings beside it')) : split ? t('Hide the transcript beside it') : t('Show the transcript beside it')} title={combined ? (split ? t('Hide the meetings beside it') : t('Show the meetings beside it')) : split ? t('Hide the transcript beside it') : t('Show the transcript beside it')}><Icon name="panel-right" size={14} /></button>}
-      <span className="menu-anchor mt-hb">
-        <button type="button" className="win-btn" onClick={() => setSaveMenu(!saveMenu)} disabled={busy === 'save' || busy === 'export'} aria-label={t('Save')} aria-haspopup="menu" aria-expanded={saveMenu} title={t('Save as Markdown, Word, PDF or subtitles')}><Icon name="download" size={14} /></button>
-        {saveMenu && <Menu onClose={() => setSaveMenu(false)} items={saveItems} />}
-      </span>
       <AiAssist className="btn small mt-ai-btn" compact={phone} on={recording && (!!data.assist || !!lb?.on)} items={assists} />
       <span className="menu-anchor">
         <button type="button" className="win-btn" onClick={() => setMenu(!menu)} aria-label={t('More actions')} title={t('More')}><Icon name="more" size={14} /></button>
-        {menu && <Menu onClose={() => setMenu(false)} items={[
-          // Share, on a phone: its notes, sound or video to the phone's share sheet (share.jsx).
-          canShareOut() && { icon: 'export', label: t('Share…'), run: () => setDialog('share') },
-          ...saveItems,
-          data.saved && here() && { icon: 'folder-open', label: t('Show saved notes in Finder'), run: reveal },
-          atActions(data.summary) && { icon: 'helm', label: t('Send action items to Chief of Staff'), run: toChief },
-          '-',
-          canResume && { icon: 'mic', label: t('Resume recording'), run: resumeRec },
-          done && !combined && !fromFile && { icon: 'branch', label: t('Merge with…'), run: () => setDialog('merge') },
-          combined && { icon: 'plus', label: t('Add a meeting…'), run: () => setDialog('add') },
-          !combined && { icon: 'edit', label: t('Fix a word everywhere'), run: () => setFix({ from: '' }) },
-          done && !combined && { icon: 'refresh', label: t('Transcribe again…'), run: () => setDialog('again') },
-          done && data.cleanedAt && { icon: 'undo', label: t('Undo the cleanup'), run: uncleanAll },
-          data.pending > 0 && { icon: 'refresh', label: t('Transcribe the missed parts again'), run: () => act('retry', () => api(`/meetings/${encodeURIComponent(id)}/retry`, { method: 'POST' })) },
-          { icon: 'book', label: t('Open Memory'), run: openMemory },
-          data.versions > 0 && { icon: 'clock', label: t('History'), run: () => setHistory(true) },
-          canTell && !voiced && { icon: 'users', label: t('Tell the voices apart'), run: tellVoices },
-          '-',
-          { icon: 'folder', label: data.folder ? t('In "{folder}": move…', { folder: data.folder }) : t('Move to a folder…'), run: () => setDialog('folder') },
-          !combined && { icon: 'tag', label: t('Add a tag…'), run: () => setTagging(true) },
-          !live && data.status !== 'recording' && data.status !== 'paused' && (data.archived
-            ? { icon: 'archive', label: t('Unarchive'), run: () => archive(false) }
-            : { icon: 'archive', label: t('Archive'), run: () => archive(true) }),
-          combined ? { icon: 'split', label: t('Separate…'), danger: true, run: remove } : { icon: 'trash', label: fromFile ? t('Delete transcript…') : t('Delete meeting…'), danger: true, run: remove },
-        ]} />}
+        {menu && <Menu onClose={() => setMenu(false)} items={moreItems} />}
       </span>
     </PaneHeader>
   )
@@ -1523,9 +1536,7 @@ export function MeetingPage({ id, onBack }) {
         <span className="mt-grow" />
         {heard && !canTell && <button type="button" className="ghost-btn" onClick={nameAll} disabled={busy === 'who'} aria-label={t('Who spoke')} title={t('Work out who said each line from the call: from names said, the screen and who was invited. Or click Them on a line to name them yourself.')}><Icon name="users" size={12} /><span className="lbl"> {t('Who spoke')}</span></button>}
         {canTell && <button type="button" className="ghost-btn mt-voices-btn" onClick={voiced ? nameAll : tellVoices} disabled={busy === 'who' || !!working} aria-label={t('Who spoke')} title={voiced ? t('Work out who each voice is: from names said and who was invited. Or click Speaker on a line to name them yourself.') : heard ? t('Tell the voices on the call apart, on this computer, then work out who each one is.') : t('Tell the voices in the room apart, on this computer, then work out who each one is.')}><Icon name="users" size={12} /><span className="lbl"> {t('Who spoke')}</span></button>}
-        {lines.length > 0 && <button type="button" className="ghost-btn" onClick={() => setFix({ from: '' })} aria-label={t('Fix a word')} title={t('Fix a misheard word or name everywhere in this meeting')}><Icon name="edit" size={12} /><span className="lbl"> {t('Fix a word')}</span></button>}
-        {done && <button type="button" className="ghost-btn" onClick={() => setDialog('again')} aria-label={t('Transcribe again')} title={t('Transcribe it again from the recording')}><Icon name="refresh" size={12} /><span className="lbl"> {t('Transcribe again')}</span></button>}
-        {lines.length > 0 && <button type="button" className="ghost-btn" onClick={() => copy(said(), t('Copied the transcript.'))} aria-label={t('Copy the transcript')} title={t('Copy the transcript')}><Icon name="copy" size={12} /><span className="lbl"> {t('Copy')}</span></button>}
+        {/* (Fix a word, Transcribe again and Copy the transcript are in the meeting's ⋯.) */}
         {beside && !watching && <button type="button" className="ghost-btn mt-thide" onClick={() => { setSplit(false); setSel(null) }} aria-label={t('Hide the transcript')} title={t('Hide the transcript (the view gets the room)')}><Icon name="panel-right" size={14} /></button>}
       </div>
       {!fromFile && <TalkTime lines={lines} me={data.me} />}

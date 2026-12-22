@@ -2,12 +2,12 @@
 // you on every channel you've set up (phone and browser push today; chat apps can plug in the same
 // way). Each channel is { name, ready(), send(note) }.
 //
-// A note is { kind: 'needs-you' | 'finished' | 'quota' | 'routine' | 'screen' | 'tool' | 'test', title, body, paneId?,
+// A note is { kind: 'needs-you' | 'finished' | 'quota' | 'routine' | 'screen' | 'tool' | 'week' | 'test', title, body, paneId?,
 // url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token }); onlyHere
 // means you're at the computer, so only its own devices get it; skip, devices left out (push.js).
 // Settings: "notify": { "needsYou": true, "finished": true, "quotaBelow": 15 (percent left; 0 = off),
 // "phoneAtComputer": false, "actions": true, "inbox": true (files landed in Bridge AI Inbox, said by
-// the desktop app: transfers.js) }.
+// the desktop app: transfers.js), "week": true (last week from Insights, on Monday: insights.js) }.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'

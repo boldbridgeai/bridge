@@ -1,0 +1,24 @@
+import { locale, tx } from '../../i18n/index.js'
+
+// The week's recap as Insights, Home's tile and the share card say it (server/insights.js recapOf:
+// { last, now }, each { from, to, sessions, hours, projects, tools, top, daily, before }).
+
+export const WEEKS = [['last', tx('Last week')], ['now', tx('This week')]]
+// The week it opens at: last week on Monday and Tuesday (its recap is news then) or while this week
+// has nothing yet, else this week so far.
+export function defaultWeek(week, now = new Date()) {
+  const d = now.getDay()
+  if (d === 1 || d === 2) return 'last'
+  return week?.now?.sessions ? 'now' : 'last'
+}
+// A YYYY-MM-DD is a local day.
+const dayOf = (d) => new Date(/^\d{4}-\d\d-\d\d$/.test(d) ? `${d}T00:00` : d)
+export const shortDay = (d) => dayOf(d).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
+// "Dec 14 – 20" (in your language's order), or "Dec 28 – Jan 3" across two months.
+export function range(w) {
+  const a = dayOf(w.from)
+  const b = dayOf(w.to)
+  const f = new Intl.DateTimeFormat(locale(), { month: 'short', day: 'numeric' })
+  try { return f.formatRange(a, b) } catch { return `${f.format(a)} – ${f.format(b)}` }
+}
+export const hrs = (h) => (h >= 10 ? Math.round(h) : h)

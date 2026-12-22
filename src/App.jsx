@@ -4,19 +4,21 @@ import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
 import Icon, { StatusDot, Gi, areaColor } from './components/Icon.jsx'
 import { useAppearance, fillFor } from './appearance.js'
-import { usePins } from './pins.js'
+import { usePins, simpleTop } from './pins.js'
+import FocusButton from './components/FocusButton.jsx'
+import { useFocus } from './focusmode.js'
 import ErrorBoundary, { Quiet } from './components/ErrorBoundary.jsx'
 import { CrashNotice } from './components/CrashReport.jsx'
 import StatsNotice from './components/StatsNotice.jsx'
 import ModelLoading from './components/ModelLoading.jsx'
 import Rail, { agentName } from './components/Rail.jsx'
 import { ConductorSpaces } from './components/Conductor.jsx'
-import Board from './components/Board.jsx'
+import Board, { AgentsActs } from './components/Board.jsx'
 import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -226,7 +228,7 @@ function useFit(onFold) {
 // of your computers).
 // With Home on (a trial): Home (what needs you, NeedsHome.jsx) and Everything. Issues: the GitHub
 // issues and pull requests of the repos your agents work in (Issues.jsx), beside them.
-const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'mic' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' } }
+const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'mic' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' } }
 // A whiteboard's place before whiteboards were in Studio (its id after it): placeNow.
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
@@ -263,7 +265,7 @@ async function placeGone(id) {
 }
 const isView = (id) => typeof id === 'string' && id.startsWith('view:')
 // The part of Bridge AI a view is, for usage stats' time in each (activeTime.js).
-const viewArea = (id) => (id === 'view:map' || id === 'view:issues' ? 'agents' : id === 'view:tools' ? 'tools' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
+const viewArea = (id) => (id === 'view:map' || id === 'view:issues' ? 'agents' : id === 'view:tools' ? 'tools' : id === 'view:insights' ? 'insights' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
 // Whiteboards are one of Studio's kinds: its Files lists them and one opens in its Preview, so they
 // have no page or tab of their own. Folders is Studio's home, every file on your computers. Whatever
 // still asks for an old place (a tab kept from before, a link, ⌘K, Home, a meeting's board, an agent)
@@ -372,7 +374,7 @@ placesMoved()
 // open in More, that place at that view; at More's list, it opens as a first open does (Home, or
 // Chief of Staff). The Terminals tab of 3.8.3 and before (herdr) is Terminals again.
 const IN_TAB = ['studio', 'bots']
-const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'usage', 'history', 'settings', 'help'])
+const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'insights', 'usage', 'history', 'settings', 'help'])
 function fromMore(v) {
   if (v === 'today' || v === 'usage' || v === 'terminals') return { tab: v }
   if (v === 'view:map') return { tab: 'map' }
@@ -455,6 +457,9 @@ function App() {
   useEffect(() => { preloadViews() }, [])
   const liveView = !!conf?.runtime?.liveView
   const simple = !!conf?.simple // the simple layout, which new installs start on
+  // Set up since setup asked what it's for (3.29): the top bar starts without its extras (src/pins.js).
+  useEffect(() => { if (conf) simpleTop(!!conf.use) }, [conf])
+  const focusMode = useFocus() // Focus: quiet but for what needs you and a meeting on now (src/focusmode.js)
   const view = liveView ? savedView : 'command'
   const [look, saveLook] = useAppearance()
   const theme = look.mode
@@ -768,6 +773,7 @@ function App() {
       if (typeof paneId === 'string' && paneId.startsWith('view:meeting')) { setMtab('meetings'); setMobileMeeting(paneId === 'view:meetings' ? null : paneId); return }
       if (typeof paneId === 'string' && paneId.startsWith('view:studio')) { setMtab('studio'); showIn('studio', paneId === 'view:studio' ? null : paneId); return }
       if (paneId === 'view:tools' || paneId === 'view:map') { setMtab(paneId === 'view:tools' ? 'tools' : 'map'); return }
+      if (paneId === 'view:insights') { setMtab('insights'); return }
       if (isBotsPlace(paneId)) { setMtab('bots'); showIn('bots', paneId); return }
       if (paneId === 'view:home' || paneId === 'view:everything') { setMtab('home'); setHomeView(paneId === 'view:home' ? 'home' : 'everything'); return }
       if (a?.chief) { setMtab('mate'); setMobileAgent(null); setMateId(paneId) } else { setMtab('agents'); setMobileAgent(paneId) }
@@ -1259,7 +1265,11 @@ function App() {
     { id: 'a:map', label: t('Agent Map'), icon: 'grid', keywords: 'what is running where devices computers machines all agents overview cloud subagents', run: openMap },
     // On a phone, every agent's terminal, live (a computer has the Herdr view, or each agent's own).
     !wide && !cloudOnly && { id: 'a:terminals', label: t('Terminals'), sub: t('Every agent\'s terminal, live'), icon: 'terminal', keywords: 'terminal terminals shell panes herdr live console', run: () => setMtab('terminals') },
+    // Insights: every session with your coding agents, your week and a picture of it to share.
+    !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('Your sessions with every coding agent, and your week'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
     !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },
+    // Focus (src/focusmode.js): one switch, the same on this computer and your phones.
+    focusMode.known && { id: 'a:focus', label: focusMode.on ? t('Turn Off Focus') : t('Turn On Focus'), sub: focusMode.on ? t('Everything shows again') : t('Only what needs you and a meeting on now'), icon: 'focus', keywords: 'focus quiet calm do not disturb dnd distraction busy simple fewer hide less only needs you', run: () => focusMode.set(!focusMode.on, 'palette').catch((e) => window.alert(t("Couldn't change Focus: {why}", { why: e.message }))) },
     { id: 'a:needs', label: t('Needs You'), icon: 'bell', keywords: 'inbox waiting approve allow permission questions answer review finished failed devices', run: () => setInbox({}) },
     { id: 'a:history', label: t('Search history and closed agents…'), icon: 'clock', keywords: 'search find transcript conversation closed archived resume old past', run: () => setHistory(true) },
     { id: 'a:cloud', label: t('New cloud agent…'), icon: 'cloud', keywords: 'cursor copilot jules claude managed remote github repo pull request', run: () => setNewAgent({ mode: 'cloud' }) },
@@ -1325,7 +1335,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
-      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
+      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
@@ -1365,7 +1375,7 @@ function App() {
   // next meeting and the weather are in the Today tab (the phone shows the time itself); setup, a
   // restart to apply and an update are a line under the bar (TopNotes). An update you haven't looked
   // at yet puts a dot on Settings, which then opens at About & Updates.
-  const setDot = !wide && !cloudOnly && upNote.dot
+  const setDot = !wide && !cloudOnly && upNote.dot && !focusMode.on
   const [folded, setFolded] = useState('') // the pinned news chips out of the bar for want of room: 'setup,update'
   const fitBar = useFit(setFolded)
   const foldedList = folded ? folded.split(',') : []
@@ -1405,10 +1415,11 @@ function App() {
           : conf && <NeedsYouChip count={needN} elsewhere={needElse} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
-            <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} /></Quiet>
+            <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
             {/* What's pinned: in the bar while there's room, and in the Status menu always. The news
-                (data-fold) is counted on the Status button while it has no room. */}
-            <div className="top-extras">
+                (data-fold) is counted on the Status button while it has no room. With Focus on, none
+                of it: it waits in Status, uncounted (src/focusmode.js). */}
+            {!focusMode.on && <div className="top-extras">
               {pins.update && <div className="top-x x-fresh" data-fold="fresh"><Quiet name="Updated"><FreshChip fresh={fresh} /></Quiet></div>}
               {pins.setup && <div className="top-x x-setup" data-fold="setup"><Quiet name="Setting up"><SetupChip /></Quiet></div>}
               {pins.update && <div className="top-x x-update" data-fold="update">{(update.data?.available || update.data?.relaunchFailed || (update.data?.held && upNote.line)) && <Quiet name="Update"><UpdateChip u={update.data} onDetails={() => setSettings('about')} onDone={upNote.hide} onRelaunchDismiss={() => updates.refresh()} /></Quiet>}</div>}
@@ -1417,12 +1428,14 @@ function App() {
               {pins.weather && <div className="top-x x-weather"><Quiet name="Weather"><WeatherChip onClick={() => showCard('sun')} /></Quiet></div>}
               {pins.clock && <div className="top-x x-clock"><Quiet name="Clock"><ClockChip /></Quiet></div>}
               {pins.sounds && <div className="top-x x-sounds"><Quiet name="Sounds"><SoundButton conf={conf} /></Quiet></div>}
-            </div>
-            <Quiet name="Status"><StatusMenu quota={quota.data} primary={primary} onPrimary={setPrimary} update={update.data} upNote={upNote} fresh={fresh} fleet={fleet} conf={conf} folded={foldedList.length} restartFolded={!pins.restart || foldedList.includes('restart')}
+            </div>}
+            {(pins.focus || focusMode.on) && <Quiet name="Focus"><FocusButton /></Quiet>}
+            <Quiet name="Status"><StatusMenu quota={quota.data} primary={primary} onPrimary={setPrimary} update={update.data} upNote={upNote} fresh={fresh} fleet={fleet} conf={conf} folded={focusMode.on ? 0 : foldedList.length} restartFolded={focusMode.on || !pins.restart || foldedList.includes('restart')}
               recording={meetings?.rec?.title || null} onUsage={() => showCard('gauge')} onAddAccount={(kind) => setAddAcct({ kind })} onWeather={() => showCard('sun')} onCalendar={() => showCard('calendar')} onUpdateDetails={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} onPins={() => setSettings('topbar')} /></Quiet>
           </>
         )}
         {toStart && <button className="win-btn" onClick={toStart} aria-label={t('Your computer')} title={t('Back to the start: pair or open a computer')}><Icon name="laptop" size={wide ? 15 : 18} /></button>}
+        {!cloudOnly && !wide && <Quiet name="Focus"><FocusButton phone size={18} via="phone" /></Quiet>}
         {!cloudOnly && !wide && <Quiet name="Sounds"><SoundButton conf={conf} size={18} /></Quiet>}
         <button className="win-btn settings-btn" data-tour="settings" onClick={() => { if (setDot) { upNote.seen(); setSettings('about') } else setSettings('all') }} aria-label={t('Settings')}
           title={setDot ? t('Bridge AI {latest} is available (you have {current})', { latest: update.data.latest, current: update.data.current }) : t('Settings (⌘,)')}>
@@ -1431,7 +1444,7 @@ function App() {
         </button>
       </div>
     </header>
-    {!wide && !cloudOnly && <TopNotes update={update.data} onUpdate={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} fleet={fleet} conf={conf} fresh={fresh} app={appTooOld} />}
+    {!wide && !cloudOnly && !focusMode.on && <TopNotes update={update.data} onUpdate={() => setSettings('about')} onRelaunchDismiss={() => updates.refresh()} fleet={fleet} conf={conf} fresh={fresh} app={appTooOld} />}
     </>
   )
   const topbar = topbarFor()
@@ -1460,6 +1473,7 @@ function App() {
         : id === 'view:map' ? <section className="pane view-pane" data-area={viewArea(id)}><AgentMap phone={!wide} onOpen={(d, a) => openOn(d.id, a.paneId, { device: d.name, title: a.name || a.title, kind: a.kind })}
           controls={wide ? { maximized: !!L.max, onMaximize: () => set({ max: L.max ? null : 'main' }) } : null} /></section>
         : id === 'view:issues' ? <section className="pane view-pane" data-area={viewArea(id)}><IssuesView phone={!wide} onOpenAgent={(p) => openAgent(p)} /></section>
+        : id === 'view:insights' ? <section className="pane view-pane" data-area={viewArea(id)}><InsightsPage phone={!wide} /></section>
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
         : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
@@ -1613,7 +1627,7 @@ function App() {
     const rawAgent = byId[mobileAgent]
     const mAgent = rawAgent?.remote ? null : rawAgent
     // Five tabs that never scroll (PhoneTabs.jsx): Home (Today while Home is turned off), Chief,
-    // Agents, Meetings and More, whose sheet has Tools, Computer Use, Studio, Devices, Bots, Usage and
+    // Agents, Meetings and More, whose sheet has Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and
     // Settings (a place turned off isn't in it; Computer Use opens its box over the page instead). Each place shows in the page; one tapped again goes to its top
     // (pickTab): an agent, a meeting, a file or a bot closed, Settings' list, Devices at Computers.
     // The rest are reached from these, a link, Search or the top bar, each lighting the tab it's
@@ -1634,13 +1648,15 @@ function App() {
       StudioHome && { id: 'studio', icon: 'layers', label: t('Studio') },
       { id: 'devices', icon: 'laptop', label: t('Devices') },
       // Bots (on unless turned off in Settings › Bots): its Connections, Bots and Sessions, as the computer's.
-      shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: needsCount(bots.list) },
+      shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: focusMode.on ? 0 : needsCount(bots.list) },
+      // Insights: every session with your coding agents, and your week (the sidebar's on a computer).
+      { id: 'insights', icon: 'sparkle', color: 'purple', label: t('Insights') },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },
       { id: 'settings', icon: 'settings', label: t('Settings') },
     ].filter(Boolean)
     const devicesShown = shownTab === 'settings' && settingsIn === 'devices' && settingsTab.via === 'devices'
-    const inMore = devicesShown ? 'devices' : ['tools', 'studio', 'bots', 'usage', 'settings'].includes(shownTab) ? shownTab : null
+    const inMore = devicesShown ? 'devices' : ['tools', 'studio', 'bots', 'insights', 'usage', 'settings'].includes(shownTab) ? shownTab : null
     const slotOf = (id) => (id === 'home' || id === 'today' ? (homeOn ? 'home' : 'today') : id === 'needs' ? (homeOn ? 'home' : 'agents')
       : ['map', 'terminals', 'history'].includes(id) ? 'agents' : id === 'mate' || id === 'agents' || id === 'meetings' ? id : 'more')
     const slot = slotOf(shownTab)
@@ -1693,7 +1709,7 @@ function App() {
                 ? <ErrorBoundary name="This terminal" resetKey={mAgent.paneId}><ShellTab key={mAgent.paneId} tab={mAgent} onBack={() => { phoneBackward(); setMobileAgent(null) }} /></ErrorBoundary>
                 : <ErrorBoundary name="This agent's view" resetKey={mAgent.paneId}><Console key={mAgent.paneId} agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} /></ErrorBoundary>
             : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent}
-              action={<span className="m-acts"><button className="btn small" onClick={openIssues} aria-label={t('Issues')} title={t('GitHub issues and pull requests of the repos your agents work in')}><Icon name="issue" size={12} /> {t('Issues')}</button><button className="btn small" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="map" size={12} /> {t('Map')}</button><button className="btn small" onClick={openNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button></span>} /></ErrorBoundary></>)}
+              action={<AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} />} /></ErrorBoundary></>)}
           {shownTab === 'meetings' && (
             <div className="m-view m-meetings">
               {/* Meetings, with Dictations a tab of it (Meetings.jsx), or a meeting. */}
@@ -1718,6 +1734,7 @@ function App() {
               {viewFor(botsIn)}
             </div>
           )}
+          {shownTab === 'insights' && <div className="m-view m-place">{viewFor('view:insights')}</div>}
           {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
           {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
           {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}

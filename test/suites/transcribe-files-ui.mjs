@@ -2,7 +2,7 @@
 // transcribehost.jsx, transcribefiles.js), with the stand-ins of the transcribe-files suite: a
 // stand-in for sherpa-onnx (a voice told by its pitch), small fake models served from this
 // computer, a stand-in for the program that reads compressed files, and a stand-in model service.
-//   Meetings' Transcribe a file (Files… or A folder…): the system's picker, then the dialog that
+//   Meetings' ⋯ › Transcribe a file… (or Transcribe a folder…): the system's picker, then the dialog that
 //   asks how (the speech model, whose download it says; the language, named by the browser, with
 //   Whisper taking a language Parakeet doesn't hear; Tell speakers apart), then the file's line
 //   with its progress, Done and Open: the transcript from the file, Speaker 1 and Speaker 2, never
@@ -10,7 +10,7 @@
 //   A file dropped anywhere in the window: the sign, then the dialog; ⌘K's Transcribe a file….
 //   A computer that can't read the kind of file (no afconvert, no ffmpeg): this window reads it
 //   itself (Web Audio: an Opus file in Chromium, an MP4 in WebKit) and sends its sound.
-//   On a phone, 375 px wide: Transcribe a file in Meetings, the dialog and the lines fit, each
+//   On a phone, 375 px wide: Transcribe a file in Meetings' ⋯, the dialog and the lines fit, each
 //   target 40 px.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -59,14 +59,14 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', store: { 'cc-meet-setup': 1 } })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 }).catch(() => {})
     await openMeetings(p)
-    const btn = p.locator('.mt-view .pane-head .tf-btn')
-    ok(!!(await until(() => btn.isVisible(), 10000)) && /Transcribe a file/.test(await btn.innerText()), 'Meetings has Transcribe a file, beside Start recording')
-    ok(/drop audio or video here, or use Transcribe a file/.test(await p.locator('.mt-empty').innerText().catch(() => '')), 'and the first time, says a recording can be dropped there')
+    const btn = p.locator('.mt-view .pane-head .mt-home-more')
+    ok(!!(await until(() => btn.isVisible(), 10000)) && (await p.locator('.mt-view .pane-head .btn.primary').innerText()).includes('Start recording'), "Meetings' one main action is Start recording, the rest under ⋯")
+    ok(/drop audio or video here, or use Transcribe a file under ⋯/.test(await p.locator('.mt-empty').innerText().catch(() => '')), 'and the first time, says a recording can be dropped there')
     await btn.click()
     const items = await p.locator('.menu .menu-item').allInnerTexts()
-    ok(items.join('|') === 'Files…|A folder…', 'its menu: files, or a folder', items)
+    ok(items.join('|').includes('Transcribe a file…|Transcribe a folder…'), 'its ⋯: Transcribe a file… and Transcribe a folder…', items)
     const chooser = p.waitForEvent('filechooser', { timeout: 5000 })
-    await p.locator('.menu .menu-item', { hasText: 'Files…' }).click()
+    await p.locator('.menu .menu-item', { hasText: 'Transcribe a file…' }).click()
     const fc = await chooser
     ok(fc.isMultiple(), 'the system\'s own picker, for several at once')
     await fc.setFiles(interview)
@@ -97,9 +97,9 @@ try {
     ok((await p.locator('.mt-from-file').innerText().catch(() => '')).includes('interview.wav'), 'it says which file it\'s from')
     ok((await p.locator('.mt-talk, .mt-talktime').count()) === 0, 'and has no talk time (nobody\'s meeting)')
     await shot(p, `${tag}transcribe-meeting`)
-    await p.locator('.mt-view .pane-head button[aria-label="Save"]').click()
+    await p.locator('.mt-view .pane-head button[aria-label="More actions"]').click()
     const saves = await p.locator('.menu .menu-item').allInnerTexts()
-    ok(['Save the transcript as text (.txt)', 'Save the transcript as Markdown (.md)', 'Save as subtitles (.srt)', 'Save as subtitles (.vtt)'].every((x) => saves.includes(x)), 'Save: as text, Markdown and subtitles too', saves)
+    ok(['Save the transcript as text (.txt)', 'Save the transcript as Markdown (.md)', 'Save as subtitles (.srt)', 'Save as subtitles (.vtt)'].every((x) => saves.includes(x)), "⋯'s Save: as text, Markdown and subtitles too", saves)
     await p.locator('.menu .menu-item', { hasText: 'Save as subtitles (.srt)' }).click()
     const said = await until(async () => { const t = await p.locator('.mt-view').innerText(); return /Saved to [^\n]*interview\.srt/.test(t) && t }, 8000)
     const srt = path.join(kit.home, 'Meeting notes')
@@ -157,9 +157,9 @@ try {
     await until(async () => (await bare.api('/speech')).local.models.find((x) => x.id === 'parakeet-v3')?.have, 15000)
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 }).catch(() => {})
     await openMeetings(p)
-    await p.locator('.mt-view .pane-head .tf-btn').click()
+    await p.locator('.mt-view .pane-head .mt-home-more').click()
     const chooser = p.waitForEvent('filechooser', { timeout: 5000 })
-    await p.locator('.menu .menu-item', { hasText: 'Files…' }).click()
+    await p.locator('.menu .menu-item', { hasText: 'Transcribe a file…' }).click()
     // Chromium reads Opus; Playwright's WebKit reads AAC in an MP4.
     const file = which === 'webkit' ? path.join(TEST, 'fixtures', 'clip.mp4') : path.join(TEST, 'fixtures', 'tone.ogg')
     await (await chooser).setFiles(file)
@@ -183,14 +183,15 @@ try {
     await p.setViewportSize({ width: 375, height: 812 })
     await p.waitForSelector('.tabbar button', { timeout: 15000 })
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
-    const btn = p.locator('.m-meetings .tf-btn, .mt-view .tf-btn').first()
-    ok(!!(await until(() => btn.isVisible(), 10000)), 'the phone\'s Meetings has Transcribe a file')
+    const btn = p.locator('.m-meetings .mt-home-more').first()
+    ok(!!(await until(() => btn.isVisible(), 10000)), 'the phone\'s Meetings has ⋯, with Transcribe a file')
     await sleep(400)
     let f = await phoneFaults(p, '.m-body')
     ok(!Object.keys(f).length, 'Meetings with its files\' lines fits the phone, each target 40 px', f)
     await shot(p, `${tag}transcribe-phone`)
-    const chooser = p.waitForEvent('filechooser', { timeout: 5000 })
     await btn.click()
+    const chooser = p.waitForEvent('filechooser', { timeout: 5000 })
+    await p.locator('.m-meetings .menu-item', { hasText: 'Transcribe a file…' }).click()
     await (await chooser).setFiles(interview)
     await until(() => p.locator('.mt-dialog').isVisible(), 5000)
     await sleep(400)

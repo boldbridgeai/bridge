@@ -9,6 +9,7 @@ import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { KIND, setAssist, markAssist, fromWords, webWords } from './assist.jsx'
 import { boardWords } from './board.jsx'
 import { useMeeting } from './meetingpoll.js'
+import { CallChoice, CaptureSwitch, choose, startWords } from './choice.jsx'
 import { PrepGlance } from './prep.jsx'
 import { useScreenAccess, useAllowCall, allowSteps, noteOpened } from './allowcall.jsx'
 import { joined } from '../Agenda.jsx'
@@ -20,11 +21,13 @@ import './meetings.css'
 // The floating card (desktop app, ?float=1): a small window over your other windows. While a
 // meeting records it's a slim bar (how long, what, Pause or Resume), and opens on hover: when it
 // ends, the last things said, how loud you and the call are and who's talked how much, a quick
-// note, Suggest what to ask and watching the shared screen (Capture), New section and Stop, and the
+// note, what it captures in words with the one control that adds or stops the screen (choice.jsx),
+// Suggest what to ask and Capture, New section and Stop, and the
 // way back to the meeting or to every meeting. The bar is the same open or closed, so the button
 // under the pointer as it opens stays where it was. Pinned, it stays open. Set to open on a click
 // instead (Settings › Voice & Meetings), a click on the bar opens and closes it. On a Mac it can move to the
-// menu bar for the meeting, out of the way of a screen you share. When a call starts: Take notes.
+// menu bar for the meeting, out of the way of a screen you share. When a call starts: one choice,
+// Notes and sound, Notes, sound and screen, or Not this one (a kept one says it's starting).
 // When it ends: Stop or keep recording. Otherwise (Settings › Voice & Meetings › Always): what needs you.
 // With AI Assist's live board on (a beta feature), a line says what's on it and opens it.
 // With AI Assist's Suggest what to ask on, its newest suggestion shows under the bar, open or not,
@@ -488,10 +491,20 @@ export default function FloatCard() {
             </div>
             <QuickNote id={r.id} className="fc-note" />
             <div className="fc-modes">
+              {/* What it captures, in words, and the one control that changes it (choice.jsx): Notes,
+                  sound and screen picks the screen to watch; Notes and sound stops watching it (or
+                  stops waiting for the picker). Only in words where the screen can't be watched here.
+                  In the chips' row it replaced, beside Suggest what to ask (its screen half named
+                  Screen there), and its line of words only when it says more than the half chosen
+                  (which screen, a kept choice, no call): a short screen's card keeps its room for
+                  what's been said. */}
+              <CaptureSwitch quiet short className="fc-capture-line" screen={screen} picking={here && !!live.picking} call={call} rule={here ? live.rec.rule : null}
+                canScreen={here && (!!screen || !!live.picking || (live.canWatch && !!app().floatWatch))}
+                onScreen={(on) => { setErr(null); if (on) watch(); else chan.current?.postMessage({ type: 'op', op: live.picking ? 'cancelPick' : 'unwatch' }) }} />
+
               <button type="button" className={`fc-chip fc-ai${m?.assist ? ' on' : ''}`} aria-pressed={!!m?.assist} onClick={() => act(() => setAssist(r.id, !m?.assist))} title={m?.assist ? t('AI Assist is suggesting what to ask or check next. Click to stop') : t('AI Assist: while it records, suggest what to ask or check next, from what\'s said and the files')}><Icon name="wand" size={12} /> {t('Suggest what to ask')}</button>
               {here && (screen
                 ? <>
-                  <button type="button" className="fc-chip on" aria-pressed="true" onClick={() => chan.current?.postMessage({ type: 'op', op: 'unwatch' })} title={t('Watching {name}. Click to stop.', { name: screen.label })}><Icon name="screen" size={12} /> {t('Watching')}</button>
                   <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked || capBusy ? 'true' : undefined} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : capBusy ? t('Taking…') : t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
                   {/* The screen as a video, apart from the meeting's sound, which records on either way:
                       its size so far, and a click stops it (what was recorded is kept); or Record screen. */}
@@ -507,7 +520,6 @@ export default function FloatCard() {
                   // watching another.
                   ? <><button type="button" className="fc-chip fc-picking" aria-disabled="true" aria-busy="true" title={t("Pick the window or screen to watch in the picker. It may be behind other windows.")}><Icon name="screen" size={12} /> {t('Picking…')}</button><button type="button" className="fc-chip" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'cancelPick' }) }} title={t('Stop waiting for the picker')}>{t('Cancel')}</button></>
                   : live.canWatch && app().floatWatch && <>
-                    <button type="button" className="fc-chip" onClick={() => watch()} title={t('Pick the window or screen being shared. A picture is kept each time it changes.')}><Icon name="screen" size={12} /> {t('Watch screen')}</button>
                     {live.canFilm && <button type="button" className="fc-chip fc-film" onClick={() => watch(true)} title={t("Pick the window or screen to record as a video, with the meeting's sound, on this computer.")}><Icon name="record" size={12} /> {t('Record screen')}</button>}
                     {/* On a call on a Mac: one picture of the call's own window (Teams' meeting window), with no picker. */}
                     {live.callShot && <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked || capBusy ? 'true' : undefined} title={t("Keep a picture of {app}'s window now, cropped to what's shared in it", { app: live.callShot })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : capBusy ? t('Taking…') : t('Capture')}{live.shots ? ` · ${live.shots}` : ''}</button>}
@@ -541,7 +553,24 @@ export default function FloatCard() {
       </>
     )
   } else if (c?.prompt) {
-    const what = c.prompt.browser ? t('A call in {app} started', { app: c.prompt.app }) : t('{app} call started', { app: c.prompt.app })
+    const p = c.prompt
+    const what = p.browser ? t('A call in {app} started', { app: p.app }) : t('{app} call started', { app: p.app })
+    const g = p.go
+    const going = g && !g.failed && !g.late
+    // One choice (choice.jsx): the notes start in the main window (it has the mic), with the screen's
+    // picker opened there at once for Notes, sound and screen; Always is kept as it starts. Not this
+    // one puts the card away (and keeps a rule saying so, with Always). A rule's choice: said as it
+    // starts; one that couldn't asks as usual, and says why.
+    const pick = (choice, always) => {
+      setErr(null)
+      if (choice === 'skip') { (always ? choose('skip', { always, event: ev }) : api('/calls/dismiss', { method: 'POST' })).catch((e) => setErr(e.message)).finally(refresh); return }
+      act(async () => {
+        const started = app().floatStart?.({ app: p.app, capture: choice, ...(evs.n > 1 ? { event: ev } : {}) })
+        if (always) await choose(choice, { always, event: ev })
+        await started
+      })
+    }
+    const said = g?.failed ? t("It didn't start by itself: {why}", { why: g.failed }) : g?.late ? t("Bridge AI's window didn't start it. Choose here.") : null
     body = (
       <>
         <div className="fc-head fc-ask">
@@ -551,22 +580,28 @@ export default function FloatCard() {
             {/* A meeting Bridge AI closed in the middle of, which these notes would carry on: Resume recording first. */}
             {c.carryOn
               ? <span className="fc-sub" title={c.carryOn.title}>{t('Recording of {title} stopped when Bridge AI closed at {time}. Carry on in that meeting, or start a new one?', { title: c.carryOn.title, time: new Date(c.carryOn.at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) })}</span>
-              : <span className="fc-sub" title={ev?.title || undefined}>{ev ? tn('Take notes for {event}?', { event: <b>{ev.title}</b> }) : `${t('Take notes?')} ${t('Your mic and the call, transcribed as you go.')}`}</span>}
+              : going ? <span className="fc-sub">{startWords(g)}</span>
+                : <span className="fc-sub" title={ev?.title || undefined}>{ev ? tn('Notes for {event}?', { event: <b>{ev.title}</b> }) : t('Take notes for this call?')}</span>}
           </span>
           {hide}
         </div>
-        <div className="fc-acts fc-end">
-          {/* Not now always works, even while Take notes is still starting. */}
-          {!c.carryOn && <Among n={evs.n} i={evs.i} onStep={evs.step} disabled={busy} what={ev ? t('These notes are for {event}', { event: ev.title }) : null} />}
-          <span className="fc-grow" />
-          <button type="button" className="btn small" onClick={() => { setErr(null); api('/calls/dismiss', { method: 'POST' }).catch((e) => setErr(e.message)).finally(refresh) }}>{t('Not now')}</button>
-          {c.carryOn
-            ? <>
-              <button type="button" className="btn small" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: c.prompt.app, fresh: true, ...(evs.n > 1 ? { event: ev } : {}) }))}>{t('New meeting')}</button>
-              <button type="button" className="btn small primary" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: c.prompt.app, resume: c.carryOn.id }))}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
-            </>
-            : <button type="button" className="btn small primary" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: c.prompt.app, ...(evs.n > 1 ? { event: ev } : {}) }))} title={t('Your mic and the call, transcribed as you go.')}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Take notes')}</button>}
-        </div>
+        {c.carryOn
+          ? (
+            <div className="fc-acts fc-end">
+              <span className="fc-grow" />
+              <button type="button" className="btn small" onClick={() => pick('skip', null)}>{t('Not this one')}</button>
+              <button type="button" className="btn small" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: p.app, fresh: true, ...(evs.n > 1 ? { event: ev } : {}) }))}>{t('New meeting')}</button>
+              <button type="button" className="btn small primary" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: p.app, resume: c.carryOn.id }))}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
+            </div>
+          )
+          : !going && (
+            <div className="fc-choose">
+              {evs.n > 1 && <div className="fc-acts"><Among n={evs.n} i={evs.i} onStep={evs.step} disabled={busy} what={ev ? t('These notes are for {event}', { event: ev.title }) : null} /></div>}
+              {/* (The screen only where the main window can watch one.) */}
+              <CallChoice app={p.app} event={ev} busy={busy ? 'notes' : false} compact screen={live?.canWatch !== false && !!app().floatWatch} onChoose={pick} />
+              {said && <p className="error-text small fc-line" role="alert">{said}</p>}
+            </div>
+          )}
       </>
     )
   } else if (soon) {

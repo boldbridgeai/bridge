@@ -226,13 +226,14 @@ function AgendaCard() {
 export const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
 
 // The top bar's meeting: the one on now, else the next one today. row: a row of the Status menu.
-export function NextMeetingChip({ onClick, recording = null, row = false }) {
+// nowOnly: Focus is on (src/focusmode.js): a meeting that's on now, never the next one.
+export function NextMeetingChip({ onClick, recording = null, row = false, nowOnly = false }) {
   const { data } = useCalendar()
   const now = useNow()
   if (!data) return null
   const today = split(data.today, now)
   const cur = today.current.find((e) => e.title !== recording)
-  const next = today.upcoming[0]
+  const next = nowOnly ? null : today.upcoming[0]
   if (!cur && !next) return null
   const soon = next && new Date(next.start) - now < 10 * 6e4
   const title = cur ? t('{title} until {time}', { title: cur.title, time: fmt(cur.end) }) : t('{title} at {time}', { title: next.title, time: fmt(next.start) })

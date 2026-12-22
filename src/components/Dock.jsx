@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { PaneHeader, store, useShared } from './layout.jsx'
 import { Brief, Quota, Weather } from './Trackers.jsx'
-import { Routines, Insights, Ideas } from './Routines.jsx'
+import { Routines, Ideas } from './Routines.jsx'
 import { Agenda, useCalendarHere } from './Agenda.jsx'
 import { Inbox } from './Inbox.jsx'
 import { CalendarView, UsageStats } from '../lazy.jsx'
@@ -11,9 +11,11 @@ import MarketsView from './MarketsView.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import { openToday, takeToday } from './today.js'
 import { usePoll } from '../api.js'
+import { useFocus } from '../focusmode.js'
 import { t, tx } from '../i18n/index.js'
 
 // Today has four tabs: an overview of cards, a full calendar, mail triage, and markets & news.
+// (Insights, a card here until 3.29, is a place of its own: the sidebar's, More's on a phone.)
 export const TABS = [
   ['overview', 'today', tx('Today')],
   ['calendar', 'calendar', tx('Calendar')],
@@ -28,7 +30,6 @@ const CARDS = [
   ['repeat', tx('Routines')],
   ['bulb', tx('Ideas')],
   ['gauge', tx('Quota')],
-  ['sparkle', tx('Insights')],
   ['sun', tx('Weather')],
 ]
 
@@ -51,6 +52,7 @@ export function TodayTabs({ tab, setTab, compact }) {
   const here = useMailHere()
   const cal = useCalendarHere()
   const mail = useMail()
+  const focused = useFocus().on // Focus (src/focusmode.js): mail's count waits
   // Unread, a reminder that's come back, or mail you sent that nobody answered by when you said.
   const needs = mail.data?.available ? mail.data.messages.filter((m) => m.bucket === 'needs' && (!m.read || m.reminded)).length + (mail.data.nudges || []).filter((n) => n.due).length : 0
   return (
@@ -58,7 +60,7 @@ export function TodayTabs({ tab, setTab, compact }) {
       {shownTabs(here, cal).map(([id, icon, label]) => (
         <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
           <Icon name={icon} size={13} /> <span>{id === 'markets' && !compact ? t('Markets & News') : t(label)}</span>
-          {id === 'mail' && needs > 0 && <span className="tab-badge">{needs}</span>}
+          {id === 'mail' && needs > 0 && !focused && <span className="tab-badge">{needs}</span>}
         </button>
       ))}
     </nav>
@@ -97,7 +99,6 @@ export function TodayBody({ wide, phone = false, onOpenAgent, tab, setTab, stack
       <Routines onOpenAgent={onOpenAgent} />
       <Ideas />
       <Quota />
-      <Insights />
       <Weather />
     </div>
   )
