@@ -282,7 +282,8 @@ agentNote.configure({
   // About You, given to your agents (for-agents/about-you.md) only while Memory › About You › Share
   // with your agents is on (off unless you turn it on, by a person only: MAC_PERSON below).
   shareAbout: () => cfg.memory?.shareAboutYou === true,
-  aboutYou: () => meetMemory.persona(),
+  // (Only what you approved: agentmemory.js aboutShared, BR-326.)
+  aboutYou: () => agentMemory.aboutShared(),
   // Your vault, once Bridge AI Sync has written memory pages in it (start-here.md names it: BR-305).
   vaultOf: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault, folder: st.folder || 'Bridge AI', memory: !!st.memory } : null },
 })
@@ -295,7 +296,14 @@ projMemory.configure(cfg, {
   chief: CHIEF_DIR,
   changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
   computer: (req) => atComputer(req),
+  // Only a person keeps, edits or drops: the app's own window here (not while an agent has this
+  // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
+  // proving it. Never a browser tab's cookie alone, which any program holding the key can make.
+  person: (req) => ((windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) ? 'computer' : signPhoneOf(req) ? 'phone' : null),
 })
+// A person's line to an agent (runtime/origin.js) is one from where a person keeps memory: the app's
+// window here or a kept phone, never the cookie alone (BR-303).
+origin.usePerson((req) => !!projMemory.canKeep(req))
 memTidy.configure(cfg, { ask: (prompt, o) => meetings.askNotes(prompt, o) })
 // Who proposes to it and how they're told apart, what agents are shown, the harness view, the
 // playbook guard and Let your agents use Obsidian (agentmemory.js).
@@ -305,6 +313,8 @@ agentMemory.configure({
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
+  shareAbout: () => cfg.memory?.shareAboutYou === true, persona: () => meetMemory.persona(), agentFiles: () => agentNote.writeFiles(),
 })
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
@@ -574,9 +584,10 @@ app.use((req, res, next) => {
   if (named.some((r) => String(r || '').startsWith('botfiles:'))) return res.status(403).json({ error: 'A bot\'s files are only to open and send on from here', code: 'readOnly' })
   next()
 })
-// A person's line to an agent or to Chief of Staff (runtime/origin.js): from Bridge AI's own page
-// only, marked so through to when it goes in (held in the queue or not), so a Chief of Staff turn
-// no person sent is told apart from one you sent (project memory's rules, the playbook guard).
+// A person's line to an agent or to Chief of Staff (runtime/origin.js): from the app's own window
+// or a kept phone only (origin.usePerson), marked so through to when it goes in (held in the queue
+// or not), so a Chief of Staff turn no person sent is told apart from one you sent (project
+// memory's rules, the playbook guard).
 // (Not an ask from another app: what it carries was copied from outside, so it isn't attended.)
 const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks)$/
 app.use((req, res, next) => (req.method === 'POST' && PERSON_SENDS.test(req.path) ? origin.asPerson(req, next) : next()))
@@ -4083,11 +4094,23 @@ app.patch('/api/meetings/memory/:tid', wrap((req) => meetMemory.update(req.param
 app.delete('/api/meetings/memory/:tid', wrap((req) => meetMemory.remove(req.params.tid)))
 // Memory as a page (memoryview.js): its collections, what looks the same (merged or kept apart),
 // what looks like it adds little (taken out or kept, as you pick), and About you.
-app.get('/api/memory', wrap(() => memoryView.view()))
+// (With project memory's counts, To Keep's and the last tidy, and whether this screen may keep: BR-299.)
+app.get('/api/memory', wrap(async (req) => ({ ...(await memoryView.view()), ...memoryView.projectsView(), keep: projMemory.canKeep(req) })))
 app.post('/api/memory/merge', wrap((req) => meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || ''))))
 app.post('/api/memory/apart', wrap((req) => meetMemory.apart(String(req.body?.a || ''), String(req.body?.b || ''))))
 app.post('/api/memory/tidy', wrap((req) => ({ ...meetMemory.removeMany([].concat(req.body?.remove || []).slice(0, 2000)), ...meetMemory.keep([].concat(req.body?.keep || []).slice(0, 2000)) })))
-app.post('/api/memory/about', wrap(async (req) => { const r = await memoryView.setAboutYou(req.body || {}); agentNote.writeFiles(); return r }))
+// (While About You is shared with your agents, every agent you start reads it: what it says, and
+// turning it back on, are then a person's to change, as Share with your agents is (shareKept): the
+// app's window here or a kept phone, never a program with the key or the cookie made from it. BR-303.)
+app.post('/api/memory/about', wrap(async (req) => {
+  const b = req.body || {}
+  if (outOfBeta(settings.readUser())?.memory?.shareAboutYou === true && (typeof b.text === 'string' || b.on === true) && !projMemory.canKeep(req)) throw Object.assign(new Error('About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
+  const r = await memoryView.setAboutYou(b)
+  // (Yours, from the window or a kept phone: what your agents are given now, while shared. BR-326.)
+  if (projMemory.canKeep(req)) agentMemory.aboutApprove('you')
+  agentNote.writeFiles()
+  return r
+}))
 // Memory › Pointers: what you mean by "that" (pointers.js), for you on any of your devices, and what
 // Chief of Staff and your agents add and find (bin/bridge pointer). Bridge AI's manual, searched
 // (bin/bridge manual).
@@ -4133,6 +4156,8 @@ app.get('/api/sync/dictations/:date', syncWrap((req) => {
   return dictNotes.day(req.params.date)
 }))
 app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, { folder: meetings.folder() })))
+// Memory in your vault (BR-304): kept notes and pages, and your changes back as proposals.
+obsidian.memoryRoutes(app, syncWrap)
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
@@ -6317,6 +6342,8 @@ app.get('/api/needs-you', wrap(async (req) => {
     // What Post-Quantum Check found isn't quantum-secure any more, after a macOS or SSH update
     // (tools/pqlocal.js), with Open and Put Away.
     security: pqLocal.needs(),
+    // What's waiting in Memory's To Keep: one quiet item with the count, never one per proposal.
+    memory: needsYou.memoryItem(projMemory.review().count),
   }
 }))
 // What Needs You shows of an ask: the change itself, cut to what fits on its card.
@@ -6485,6 +6512,8 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
     folders: await desk.foldersWaiting().catch(() => []),
     letIn: atThisComputer(req) ? remote.waiting() : [],
     security: pqLocal.needs(),
+    // What's waiting in Memory's To Keep: one quiet item with the count, never one per proposal.
+    memory: needsYou.memoryItem(projMemory.review().count),
   }
 }))
 // Pin one to the top of Home, or unpin it: kept here, for every page and phone this computer serves.
@@ -7155,8 +7184,12 @@ const remoteTrialKept = (req, next) => { if (remoteTrialOf(next) !== remoteTrial
 // at this computer only, by either way of changing the settings (turned off from anywhere).
 const mcpKept = (req, next) => { if (next?.mcpServer?.on === true && settings.readUser().mcpServer?.on !== true) remoteHere(req) }
 // Bridge AI Sync for Obsidian lets a program on this computer read your meetings' notes with its key
-// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere).
-const syncKept = (req, next) => { if (next?.obsidianSync?.on === true && settings.readUser().obsidianSync?.on !== true) remoteHere(req) }
+// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere); and
+// so is Memory in Your Vault, turned back on after it was off (BR-304).
+const syncKept = (req, next) => {
+  const was = settings.readUser().obsidianSync || {}
+  if ((next?.obsidianSync?.on === true && was.on !== true) || (next?.obsidianSync?.memory === true && was.memory === false)) remoteHere(req)
+}
 // The screen (Settings › Meetings & Voice › Screen: off unless turned on): watching the call's window
 // turned on, or Screen recording from Off to a size, only by a person, as Reduce Size is started
 // (personOf: this computer's own window, or a phone paired with it), never a program with the key,
@@ -7173,11 +7206,12 @@ const screenKept = (req, next) => {
 // (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
 const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
 // Memory › About You › Share with your agents (memory.shareAboutYou: what you wrote about yourself
-// given to every agent you start, agentnote.js): turned on only from Bridge AI's own page (a window, a
-// browser tab let in, a paired phone: req.viaPage), never by a program with a key, the Chief of
-// Staff's included. Turned off by anyone.
+// given to every agent you start, agentnote.js): turned on only by a person at Bridge AI's own screen
+// (the app's window here, its MAC on the request, or a paired phone kept and let in: projmemory.js
+// canKeep), never by a program with the key or the cookie made from it, the Chief of Staff's
+// included, nor a browser tab, which can't be told from one. Turned off by anyone.
 const shareKept = (req, next) => {
-  if (next?.memory?.shareAboutYou === true && outOfBeta(settings.readUser())?.memory?.shareAboutYou !== true && !req.viaPage) throw Object.assign(new Error('Sharing About You with your agents is turned on in Bridge AI itself, not by a program or an agent.'), { status: 403 })
+  if (next?.memory?.shareAboutYou === true && outOfBeta(settings.readUser())?.memory?.shareAboutYou !== true && !projMemory.canKeep(req)) throw Object.assign(new Error('Sharing About You with your agents is turned on in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())

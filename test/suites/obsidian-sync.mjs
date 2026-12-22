@@ -28,10 +28,19 @@
 //   second copy; its status clears the list. The plugin first: it syncs and goes quiet; Bridge AI
 //   writes nothing it has already; a meeting changed is updated in place; the plugin then takes it
 //   over with nothing written twice.
+//   Memory in your vault (BR-304), in a vault of its own: a project's kept notes, its page (notes as
+//   [[links]], open items as tasks, the notepad), People, Organizations and Decisions.base written;
+//   nothing for a project with only a proposal; said once where the copy is; a second sync writes
+//   nothing. An edit inside a note's fence comes back once as a proposal (by: vault, the note it
+//   would change beside it), and Keep settles the note; one dropped leaves it waiting, and Take
+//   Bridge AI's version keeps yours beside it; a ticked open item on the page, and a ticked action
+//   item in a meeting's note, each become Mark done; a note dropped in Bridge AI is marked; the
+//   switch off stops it. The plugin's key reaches only the three memory routes, never keeps, and
+//   the 51st item of a sync is refused.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { startKit, checks, until, rawFetch, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, rawFetch, IS_WIN, windowHeader } from '../lib/harness.mjs'
 import * as notesync from '../../shared/notesync.js'
 import { sync, take, keyOf } from '../../obsidian-plugin/src/engine.js'
 import { client as bridgeClient, access } from '../../obsidian-plugin/src/client.js'
@@ -441,7 +450,135 @@ try {
     ok(await until(() => /Room booked for Monday/.test(read(cNote) || ''), 20000, 300), 'a meeting changed: Bridge AI updated it in place')
     const r2 = await run({ root: QUIET, state: st3 })
     ok(r2.adopted >= 1 && r2.wrote === 0 && twice(QUIET).length === 0 && /Room booked for Monday/.test(read(cNote)), 'the plugin, back: takes it over, nothing written twice', { adopted: r2.adopted, wrote: r2.wrote })
+  })
+  await part('Obsidian closed: only into a vault', async () => {
+    // (Where the vault is comes from the plugin's key: a folder that isn't a vault, a repository's,
+    // gets nothing, and Settings says why. BR-303.)
+    const REPO = path.join(kit.home, 'code', 'not-a-vault')
+    fs.mkdirSync(REPO, { recursive: true })
+    await bridgeClient(kit.data).report({ ok: true, wrote: 0, updated: 0, held: 0, vault: REPO, folder: '.claude/commands', version: '0.1.1' })
+    const said = await until(async () => { const c = (await api('/sync')).closed; return c?.error && /isn't an Obsidian vault/.test(c.error) ? c : null }, 20000, 300)
+    ok(said && walk(REPO).length === 0, 'reported as the vault, a folder with no .obsidian in it: nothing written there, and Settings says why', { error: said?.error, files: walk(REPO) })
     await settings({ obsidianSync: { closedWrite: false } })
+    // (The plugin's vault as it was, for what follows.)
+    await bridgeClient(kit.data).report({ ok: true, wrote: 0, updated: 0, held: 0, vault: path.join(kit.home, 'Documents', 'Quiet vault'), folder: 'Bridge AI', version: '0.1.1' })
+  })
+
+  // ---------- Memory in your vault (BR-304) ----------
+  await part('memory in the vault', async () => {
+    const MEMV = path.join(kit.home, 'Documents', 'Memory vault')
+    fs.mkdirSync(path.join(MEMV, '.obsidian'), { recursive: true })
+    // Two projects: Atlas with kept notes, Empty with a proposal only.
+    const P1 = 'prj_atlasabc', P2 = 'prj_emptyabc'
+    for (const [id, name] of [[P1, 'Atlas'], [P2, 'Empty one']]) {
+      fs.mkdirSync(path.join(kit.data, 'projects', id), { recursive: true })
+      fs.writeFileSync(path.join(kit.data, 'projects', id, 'project.json'), JSON.stringify({ id, name, also: [], path: null, term: null, createdAt: new Date().toISOString() }))
+    }
+    // As Bridge AI's own window (its cookie and its header): only it keeps, edits and drops.
+    const page = async (p, body, method) => {
+      const url = `${kit.url}/api${p}`
+      const m = method || (body ? 'POST' : 'GET')
+      const text = body ? JSON.stringify(body) : null
+      const c = kit.cookie
+      const r = await rawFetch(url, { method: m, headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, 'x-bridge-window': windowHeader(kit.windowSecret, m, url, text) }, body: text ?? undefined })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
+      return j
+    }
+    await api('/meetings/memory', { term: 'Priya Shah', kind: 'person' })
+    await api('/meetings/memory', { term: 'Northwind', kind: 'org' })
+    const S1 = `p.${P1}`
+    const d1 = (await page(`/memory/projects/${P1}/notes`, { type: 'decision', title: 'Ship the export in January', body: 'Priya Shah ships it after billing lands.', owner: 'Priya Shah', due: '2027-01-09' })).note
+    const f1 = (await page(`/memory/projects/${P1}/notes`, { type: 'fact', title: 'Northwind is the first customer', body: 'Northwind signed in December.' })).note
+    const o1 = (await page(`/memory/projects/${P1}/notes`, { type: 'open', title: 'fix the login bug', body: 'Dan: fix the login bug', owner: 'Dan Ruiz', source: `meeting:${A}` })).note
+    const o2 = (await page(`/memory/projects/${P1}/notes`, { type: 'open', title: 'Book the venue', body: 'Book the venue for the launch.', owner: 'Dan Ruiz', due: '2027-02-01' })).note
+    await page(`/memory/projects/${P1}/notes`, { notepad: 'Launch checklist lives here.' })
+    await page('/memory/propose', { scope: `p.${P2}`, type: 'fact', title: 'Only waiting here', body: 'Nothing kept yet.' })
+    const j = JSON.parse(read(KEYFILE) || '{}')
+    const as = (p, init = {}) => rawFetch(`${kit.url}/api${p}`, { ...init, headers: { authorization: `Bearer ${j.key}`, ...(init.body ? { 'content-type': 'application/json' } : {}) } })
+
+    const ms = {}
+    const mrun = (o = {}) => sync({ client: bridgeClient(kit.data), vault: fsVault(MEMV), state: ms, settings: { folder: 'Bridge AI' }, full: !!o.full })
+    const MEM = path.join(MEMV, 'Bridge AI', 'Memory')
+    const r = await mrun()
+    const pageFile = path.join(MEM, 'Projects', 'Atlas', 'Atlas.md')
+    const d1File = path.join(MEM, 'Projects', 'Atlas', 'Ship the export in January.md')
+    const pg = read(pageFile), dn = read(d1File)
+    ok(!r.failed.length && pg && dn && fs.existsSync(path.join(MEM, 'Projects', 'Atlas', 'Northwind is the first customer.md')), 'kept notes written, one file each, under Memory/Projects/<Project>/', { failed: r.failed, memory: r.memory, files: walk(MEM) })
+    ok(prop(dn, 'type') === 'memory' && prop(dn, 'memory_type') === 'decision' && prop(dn, 'bridge_id') === d1.id && prop(dn, 'memory_owner') === 'Priya Shah' && prop(dn, 'memory_due') === '2027-01-09'
+      && prop(dn, 'memory_project') === '[[Bridge AI/Memory/Projects/Atlas/Atlas|Atlas]]' && !!prop(dn, 'bridge_rev') && dn.includes(`${notesync.START}\n# Ship the export in January\n\nPriya Shah ships it after billing lands.`),
+    'a note: prefixed properties (its kind, project as a link, owner, due), and its title and words between the markers', dn)
+    ok(pg.includes('## Decisions\n- [[Bridge AI/Memory/Projects/Atlas/Ship the export in January|Ship the export in January]]') && pg.includes('- [ ] [[Bridge AI/Memory/Projects/Atlas/Book the venue|Book the venue]] (Dan Ruiz, due 2027-02-01)') && pg.includes('## Notepad\nLaunch checklist lives here.') && prop(pg, 'memory_page') === 'project',
+      'the project\'s page: its notes as [[links]], open items as tasks, the notepad', pg)
+    const priya = read(path.join(MEM, 'People', 'Priya Shah.md')), nw = read(path.join(MEM, 'Organizations', 'Northwind.md'))
+    ok(priya?.includes('## Owns') && priya.includes('Ship the export in January') && nw?.includes('## Named in') && nw.includes('Northwind is the first customer'), 'People and Organizations: from meeting memory, with the notes that are theirs or name them', { priya, nw })
+    const base = read(path.join(MEM, 'Decisions.base'))
+    ok(base?.includes('memory_type == "decision"') && base.includes('memory_due'), 'Decisions.base: every decision, by project, date, owner and due', base)
+    ok(!fs.existsSync(path.join(MEM, 'Projects', 'Empty one')) && !walk(MEM).some((f) => read(f)?.includes('Only waiting here')), 'nothing for a project with only a proposal, and no proposal copied anywhere')
+    ok(/Your memory is copied into .*Bridge AI\/Memory\. If this vault syncs \(iCloud, Obsidian Sync, git\), the copy goes with it\./.test(r.memory?.notice || '') && /Bridge AI\/Memory/.test((await api('/sync')).memoryNotice || ''), 'said once where the copy is, in the plugin and in Settings', { notice: r.memory?.notice })
+    const r2 = await mrun()
+    ok(r2.memory && r2.memory.wrote === 0 && !r2.memory.notice && r2.wrote === 0 && r2.updated === 0, 'a second sync writes nothing, and doesn\'t say it again', r2.memory)
+
+    // The plugin's key: these three memory routes, nothing else of memory, and never a keep.
+    const reach = await Promise.all([['/sync/memory'], [`/sync/memory/${S1}/${d1.id}`], [`/sync/memory/projects/${P1}/page`], ['/sync/proposals', { method: 'POST', body: '{"items":[]}' }]].map(([p, i]) => as(p, i).then((x) => x.status)))
+    const not = await Promise.all([['/memory'], ['/memory/review'], ['/memory/projects'], [`/memory/projects/${P1}`], ['/memory/review/keep-group', { method: 'POST', body: JSON.stringify({ scope: S1, source: 'you' }) }], [`/memory/review/${S1}/${d1.id}/keep`, { method: 'POST', body: '{}' }],
+      [`/memory/notes/${S1}/${d1.id}`, { method: 'PATCH', body: '{"title":"x"}' }], [`/memory/notes/${S1}/${d1.id}`, { method: 'DELETE' }], ['/memory/propose', { method: 'POST', body: '{"title":"x"}' }], [`/memory/projects/${P1}/notes`, { method: 'POST', body: '{"title":"x"}' }]].map(([p, i]) => as(p, i).then((x) => x.status)))
+    ok(reach.every((x) => x === 200) && not.every((x) => x === 401), 'the plugin\'s key reaches the memory list, a note, a page and proposals, and no other memory route', { reach, not })
+    const many = await as('/sync/proposals', { method: 'POST', body: JSON.stringify({ items: [], ticks: Array.from({ length: 51 }, (_, i) => ({ key: `memory:${S1}:page`, item: `Item ${i}` })) }) })
+    ok(many.status === 413 && /At most 50/.test((await many.json()).error), 'the 51st item of a sync is refused', many.status)
+
+    // An edit inside the fence: back once as a proposal, kept, and the note settles.
+    fs.writeFileSync(d1File, read(d1File).replace('ships it after billing lands.', 'ships it after billing and tax land.'))
+    const r3 = await mrun()
+    ok(r3.memory.proposed === 1 && prop(read(d1File), 'bridge_update') === 'proposed' && read(d1File).includes('billing and tax'), 'an edit inside the fence: sent as a proposal, the note marked proposed and left as you made it', r3.memory)
+    const rv = await api('/memory/review')
+    const prop1 = rv.scopes.find((x) => x.scope === S1)?.groups.flatMap((g) => g.items).find((x) => x.act === 'edit' && x.target === d1.id)
+    ok(prop1 && prop1.by === 'vault' && prop1.body.includes('billing and tax') && prop1.before?.body === 'Priya Shah ships it after billing lands.' && /^vault:/.test(prop1.source), 'in To Keep: by your vault, with the note as it is now beside it', prop1)
+    const r4 = await mrun()
+    ok(r4.memory.proposed === 0 && (await api('/memory/review')).scopes.find((x) => x.scope === S1).groups.flatMap((g) => g.items).filter((x) => x.act === 'edit').length === 1, 'sent once: the next sync doesn\'t send it again', r4.memory)
+    await page(`/memory/review/${S1}/${prop1.id}/keep`, {})
+    const kept = await api(`/memory/projects/${P1}`)
+    ok(kept.notes.decision.find((x) => x.id === d1.id)?.body === 'Priya Shah ships it after billing and tax land.', 'Keep: your words are the note\'s, its id the same')
+    const r5 = await mrun()
+    const settled = read(d1File)
+    ok(!r5.failed.length && !prop(settled, 'bridge_update') && prop(settled, 'bridge_rev') === notesync.revOf(notesync.parts(notesync.split(settled).body).block) && settled.includes('billing and tax') && !r5.held.length, 'and at the next sync the note settles as Bridge AI\'s again', { settled, held: r5.held })
+
+    // Dropped: the note waits, and Take Bridge AI's version keeps yours beside it.
+    const f1File = path.join(MEM, 'Projects', 'Atlas', 'Northwind is the first customer.md')
+    fs.writeFileSync(f1File, read(f1File).replace('Northwind signed in December.', 'Northwind signed in November.'))
+    await mrun()
+    const p2 = (await api('/memory/review')).scopes.find((x) => x.scope === S1).groups.flatMap((g) => g.items).find((x) => x.act === 'edit' && x.target === f1.id)
+    await page(`/memory/review/${S1}/${p2.id}/drop`, {})
+    const r6 = await mrun()
+    const waitingNote = read(f1File)
+    ok(prop(waitingNote, 'bridge_update') === 'waiting' && waitingNote.includes('November') && r6.held.some((h) => h.endsWith('Northwind is the first customer.md')), 'Drop: the note is left as you made it, marked waiting', { held: r6.held })
+    const copy = await take({ client: bridgeClient(kit.data), vault: fsVault(MEMV), state: ms, file: 'Bridge AI/Memory/Projects/Atlas/Northwind is the first customer.md' })
+    ok(copy && read(path.join(MEMV, ...copy.split('/'))).includes('November') && read(f1File).includes('December') && !prop(read(f1File), 'bridge_update'), 'Take Bridge AI\'s version: Bridge AI\'s back, yours kept beside it', copy)
+
+    // Ticks: an open item on the project's page, an action item in a meeting's note: Mark done.
+    fs.writeFileSync(pageFile, read(pageFile).replace('- [ ] [[Bridge AI/Memory/Projects/Atlas/Book the venue', '- [x] [[Bridge AI/Memory/Projects/Atlas/Book the venue'))
+    const aNote = notesIn(MEMV).find((x) => prop(x.text, 'meeting_id') === A && prop(x.text, 'type') === 'note')
+    ok(aNote && aNote.text.includes('- [ ] Dan: fix the login bug'), '(the meeting\'s note, with its action item, in the vault)', aNote?.file)
+    fs.writeFileSync(aNote.file, aNote.text.replace('- [ ] Dan: fix the login bug', '- [x] Dan: fix the login bug'))
+    const r7 = await mrun()
+    const done = (await api('/memory/review')).scopes.find((x) => x.scope === S1).groups.flatMap((g) => g.items).filter((x) => x.act === 'done')
+    ok(r7.memory.ticked === 2 && done.some((x) => x.target === o2.id) && done.some((x) => x.target === o1.id), 'a ticked open item on the page, and a ticked action item in a meeting\'s note: each a Mark done proposal for its open item', { memory: r7.memory, done })
+    const r8 = await mrun()
+    ok(r8.memory.ticked === 0, 'each tick sent once', r8.memory)
+    await page(`/memory/review/${S1}/${done.find((x) => x.target === o2.id).id}/keep`, {})
+    ok((await api(`/memory/projects/${P1}`)).notes.open.find((x) => x.id === o2.id)?.valid_until === new Date().toISOString().slice(0, 10), 'kept: the open item is good until today')
+
+    // A note dropped in Bridge AI: marked in the vault, never deleted.
+    await page(`/memory/notes/${S1}/${o1.id}`, null, 'DELETE')
+    await mrun()
+    const o1File = path.join(MEM, 'Projects', 'Atlas', 'fix the login bug.md')
+    ok(fs.existsSync(o1File) && prop(read(o1File), 'bridge_deleted'), 'a note dropped in Bridge AI: kept in the vault, marked', read(o1File)?.slice(0, 300))
+
+    // The switch off: nothing more of memory.
+    await settings({ obsidianSync: { memory: false } })
+    const off = await mrun()
+    ok(off.memory?.off === true && (await as(`/sync/memory/${S1}/${d1.id}`)).status === 403 && (await api('/sync')).memory === false, 'Memory in your vault off: the plugin gets none of it, and says so', off.memory)
+    await settings({ obsidianSync: { memory: true } })
   })
 } finally {
   kit.stop()

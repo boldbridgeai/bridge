@@ -17,7 +17,7 @@
 // MEMORY.md; Tidy now runs it again from the page (and not with Bridge AI's key), finding nothing new.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, OUT, rawFetch, testClock } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, OUT, rawFetch, testClock, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('memory-tidy')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -82,14 +82,8 @@ function seed(data) {
 // ---------- A server at 03:10, with the stand-in model ----------
 const model = await startModel('memory-tidy')
 const clock = testClock('03:10')
-const kit = await startKit('memory-tidy', { env: ({ data }) => { seed(data); return { ...clock.env, BRIDGE_MEMTIDY_FIRST_MS: '4000', BRIDGE_MEMTIDY_EVERY_MS: '2000' } } })
-const asPage = async (p, body, method) => {
-  const c = kit.cookie
-  const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
-  return j
-}
+const kit = await startKit('memory-tidy', { window: true, env: ({ data }) => { seed(data); return { ...clock.env, BRIDGE_MEMTIDY_FIRST_MS: '4000', BRIDGE_MEMTIDY_EVERY_MS: '2000' } } })
+const asPage = asPerson(kit, { testHeader: true })
 try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')

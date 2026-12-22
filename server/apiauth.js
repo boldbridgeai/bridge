@@ -20,8 +20,9 @@
 //     takes no other key, not even this server's own;
 //   - Bridge AI Sync's key (obsidian.js), for the Obsidian plugin on this computer: only reading your
 //     meetings' notes, their pictures and a day's dictations, and saying how a sync went (GET
-//     /api/sync/meetings…, GET /api/sync/dictations/<day>, POST /api/sync/status), the request
-//     marked as the plugin's (req.bySync);
+//     /api/sync/meetings…, GET /api/sync/dictations/<day>, POST /api/sync/status), and with Memory
+//     in Your Vault reading kept memory and proposing changes to it (GET /api/sync/memory…, POST
+//     /api/sync/proposals), the request marked as the plugin's (req.bySync);
 //   - the cookie made from the key: a window of the desktop app (its main process sets it before
 //     any window opens), or a browser tab let in by a one-time link (below), your phone's through
 //     Tailscale too (Use on your phone: the code Settings shows holds one).
@@ -108,8 +109,11 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
   const HELPERS = { 'POST /api/memory/propose': true, 'GET /api/memory/find': true }
   const helper = (req) => { if (!helperKey || HELPERS[`${req.method} ${req.path}`] !== true) return null; const k = bearer(req); return k ? helperKey(k) : null }
   // Bridge AI Sync's key (obsidian.js): reading meetings' notes and a day's dictations, and saying how a sync went.
-  const SYNC_READ = /^\/api\/sync\/(meetings(\/[\w-]+(\/pictures\/[^/]+)?)?|dictations\/\d{4}-\d{2}-\d{2})$/
-  const sync = (req) => !!syncKey && ((req.method === 'GET' && SYNC_READ.test(req.path)) || (req.method === 'POST' && req.path === '/api/sync/status')) && syncKey(bearer(req))
+  // (And with Memory in your vault, BR-304: reading kept memory notes and pages, and proposing your
+  // changes to them from the vault: never keeping, and no other memory route.)
+  const SYNC_READ = /^\/api\/sync\/(meetings(\/[\w-]+(\/pictures\/[^/]+)?)?|dictations\/\d{4}-\d{2}-\d{2}|memory(\/(people|orgs)\/[\w-]{1,80}|\/projects\/[\w-]{1,40}\/page|\/p\.[\w-]{1,40}\/n_[a-z2-7]{10})?)$/
+  const SYNC_POST = new Set(['/api/sync/status', '/api/sync/proposals'])
+  const sync = (req) => !!syncKey && ((req.method === 'GET' && SYNC_READ.test(req.path)) || (req.method === 'POST' && SYNC_POST.has(req.path))) && syncKey(bearer(req))
   const siteKey = (pane) => crypto.createHmac('sha256', token()).update(`site\n${pane}`).digest('base64url').slice(0, 32)
   const frameKey = () => crypto.createHmac('sha256', token()).update('frames').digest('base64url').slice(0, 32)
 

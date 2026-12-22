@@ -16,6 +16,14 @@
 //   GET  /api/sync/dictations/:date              a day's dictations as a note (dictnotes.js)
 //   POST /api/sync/status                        how a sync went: when, what it wrote, why it
 //                                                failed, and the vault
+// and, with Memory in your vault on (on with Bridge AI Sync unless turned off: memvault.js, BR-304):
+//   GET  /api/sync/memory                        each project's page, kept note, person and
+//                                                organization page with its mark (rev), those gone,
+//                                                the decisions' base, and what to adopt
+//   GET  /api/sync/memory/...                    one of them as Markdown (<scope>/<note id>,
+//                                                projects/<id>/page, people/<term>, orgs/<term>)
+//   POST /api/sync/proposals                     your changes to a note's Bridge AI part, and ticked
+//                                                items: proposals only, kept or dropped in To Keep
 // What it said last is kept (obsidian-sync-status.json) for Settings to show, and while it writes
 // meetings into a vault, Bridge AI's own saving steps aside for that vault (notesSynced).
 //
@@ -36,14 +44,17 @@ import { same } from './apitoken.js'
 import * as counts from './counts.js'
 import * as notesync from '../shared/notesync.js'
 import * as power from './power.js'
+import * as memVault from './memvault.js'
 
 export const FILE = dataFile('obsidian-sync.json')
 const STATUS = dataFile('obsidian-sync-status.json')
-const ABOUT = 'Bridge AI Sync for Obsidian reads this file to reach Bridge AI on this computer. The key in it only reads your meetings\' notes. Turn Bridge AI Sync off in Bridge AI\'s Settings and this file goes.'
+const ABOUT = 'Bridge AI Sync for Obsidian reads this file to reach Bridge AI on this computer. The key in it only reads your meetings\' notes and your kept project memory, and can propose changes to that memory, never keep them. Turn Bridge AI Sync off in Bridge AI\'s Settings and this file goes.'
 let cfg = {}
 let key = null
 export const on = () => cfg.obsidianSync?.on === true
 export const withDictations = () => on() && cfg.obsidianSync?.dictations === true
+// Memory in your vault (BR-304): on with Bridge AI Sync, unless turned off.
+export const withMemory = () => on() && cfg.obsidianSync?.memory !== false
 
 const readFile = () => { try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); return j && typeof j.key === 'string' && /^[\w-]{32,100}$/.test(j.key) ? j : null } catch { return null } }
 // Settings as they are now (index.js applyConfig): on, the file with a key and this server's address
@@ -81,6 +92,7 @@ export function report(body = {}, { folder } = {}) {
   adopted()
   if (r.ok) counts.add('obsidian.synced'); else counts.add('obsidian.failed')
   if (r.wrote + r.updated) counts.add('obsidian.notes', r.wrote + r.updated)
+  memVault.wrote(num(body.memory))
   return { ok: true, sameVault: folder ? !!notesSynced(folder) : false }
 }
 const fold = (p) => (IS_MAC || IS_WIN ? p.toLowerCase() : p)
@@ -98,7 +110,8 @@ export function notesSynced(dir) {
 export function view({ folder } = {}) {
   const c = closedNow()
   const a = readAdopt()
-  return { on: on(), dictations: withDictations(), ready: on() && !!readFile(), file: FILE, last: status(), sameVault: folder ? notesSynced(folder) : null, closed: c ? { writing: true, vault: c.vault, at: a.at || null, wrote: a.wrote || 0, error: a.error || null } : null }
+  const s = status()
+  return { on: on(), dictations: withDictations(), memory: withMemory(), memoryNotice: withMemory() ? memVault.notice(s?.vault, s?.folder) : null, ready: on() && !!readFile(), file: FILE, last: s, sameVault: folder ? notesSynced(folder) : null, closed: c ? { writing: true, vault: c.vault, at: a.at || null, wrote: a.wrote || 0, error: a.error || null } : null }
 }
 
 // ---------- While Obsidian is closed (BR-309) ----------
@@ -208,6 +221,12 @@ async function writeNow() {
   try { if (!fs.statSync(vault).isDirectory()) throw new Error('not a folder') } catch {
     const a = readAdopt(); saveAdopt({ ...a, at: new Date().toISOString(), error: `The vault isn't there: ${vault}` }); return null
   }
+  // (Only a folder Obsidian keeps as a vault, its .obsidian folder in it: where to write comes from
+  // the plugin's key, which mustn't steer Bridge AI's writing into any other folder, a repository's
+  // .claude/ for one: BR-303.)
+  try { if (!fs.statSync(path.join(vault, '.obsidian')).isDirectory()) throw new Error('not a vault') } catch {
+    const a = readAdopt(); saveAdopt({ ...a, at: new Date().toISOString(), error: `That folder isn't an Obsidian vault (it has no .obsidian folder), so Bridge AI didn't write in it: ${vault}` }); return null
+  }
   const a = readAdopt()
   // What there is, and its marks: when everything is as last written, the vault isn't looked at at
   // all (no walk through its files every few minutes while nothing changes).
@@ -275,7 +294,7 @@ async function writeNow() {
       try {
         for (const it of items) {
           if (a.seen[it.key] === it.rev && index.has(it.key)) continue
-          const note = await src.note(it)
+          const note = await src.note(it, { root })
           if (!note) continue
           put(it.key, index.get(it.key) || `${joinRel(root, note.sub, note.name)}.md`, { front: note.front, block: note.block }, { rev: it.rev, seen: it.seen || it.key })
           a.seen[it.key] = it.rev
@@ -302,4 +321,23 @@ export function nudge(ms = 3000) {
   clearTimeout(soon)
   soon = setTimeout(() => { writeClosed().catch(() => {}) }, ms)
   soon.unref?.()
+}
+
+// ---------- Memory in your vault (BR-304: memvault.js) ----------
+// The plugin's three memory routes (apiauth.js lets its key reach these and no other memory route),
+// and memory's notes for Bridge AI's own writing while Obsidian is closed.
+const memoryOff = () => Object.assign(new Error('Memory in your vault is off in Bridge AI\'s Settings (Bridge AI Sync for Obsidian).'), { status: 403 })
+addVaultSource('memory', { list: () => (withMemory() ? memVault.vaultSource.list() : []), note: memVault.vaultSource.note, keyOf: memVault.vaultSource.keyOf })
+export function memoryRoutes(app, wrap) {
+  app.get('/api/sync/memory', wrap(() => {
+    if (!withMemory()) return { version: 1, off: true, items: [], gone: [], adopt: [] }
+    const s = status()
+    return { version: 1, ...memVault.list({ vault: s?.vault || null, folder: s?.folder || 'Bridge AI' }), tickable: memVault.tickable(), adopt: adoptList().filter((a) => String(a.key).startsWith('memory:')) }
+  }))
+  const one = (key) => { if (!withMemory()) throw memoryOff(); return memVault.note(key) }
+  app.get('/api/sync/memory/people/:term', wrap((req) => one(`memory:people:${req.params.term}`)))
+  app.get('/api/sync/memory/orgs/:term', wrap((req) => one(`memory:orgs:${req.params.term}`)))
+  app.get('/api/sync/memory/projects/:pid/page', wrap((req) => one(`memory:p.${req.params.pid}:page`)))
+  app.get('/api/sync/memory/:scope/:id', wrap((req) => one(`memory:${req.params.scope}:${req.params.id}`)))
+  app.post('/api/sync/proposals', wrap((req) => { if (!withMemory()) throw memoryOff(); return memVault.proposals(req.body || {}) }))
 }

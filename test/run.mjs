@@ -89,6 +89,8 @@ const SUITES = [
   { name: 'agent-memory', build: null, covers: [/^server\/(agentmemory|agentnote|apiauth|apitoken|projmemory|transcripts|index)\.js$/, /^server\/agentcli\.mjs$/, /^server\/runtime\/(builtin|herdr|origin)\.js$/, /^server\/skills\//, /^test\/stand-ins\/helper-claude\.cjs$/] },
   { name: 'project-memory', build: null, covers: [/^server\/(projmemory|projects|meetmemory|apiauth|backup|pointers|meetitems|botattach|index)\.js$/] },
   { name: 'meeting-memory', build: 'dist', browser: true, covers: [/^server\/(projmemory|meetings|meetwork|projects|index)\.js$/, /^src\/components\/meetings\/(Meetings|recording)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/components\/memory\/open\.js$/, /^test\/stand-ins\/model\.mjs$/] },
+  // Project memory on the page and the phone: To Keep, a project's notes, Used N memories, Needs You.
+  { name: 'memory-projects', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(projmemory|memoryview|memtidy|needsyou|chatagent|projects|apiauth|windowkey|index)\.js$/, /^src\/components\/memory\//, /^src\/components\/(NeedsYou|Console|Rail)\.jsx$/, /^src\/components\/needsyou\.css$/, /^src\/api\.js$/, /^test\/lib\/harness\.mjs$/] },
   { name: 'memory-tidy', build: null, covers: [/^server\/(memtidy|projmemory|meetings|power|index)\.js$/, /^test\/stand-ins\/(model|clock)\.mjs$/] },
   { name: 'bots-pointers', build: null, minutes: 8, covers: [/^server\/(pointers|manual|frontdesk|agentnote|delegate)\.js$/, /^shared\/(manual\.md|manualparse\.js)$/, /^test\/stand-ins\/helper-claude\.cjs$/, /^test\/lib\/bots\.mjs$/] },
   // Long sessions tidied while you're idle: Chief of Staff's, a helper's, a bot's.

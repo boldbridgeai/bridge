@@ -30,10 +30,13 @@ const linkTo = (p) => `[[${String(p).replace(/\.md$/i, '')}]]`
 const embed = (p, alt) => `![[${p}${alt ? `|${String(alt).replace(/[|[\]]/g, '').trim()}` : ''}]]`
 const dayOf = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
-// Which note it is, by its properties: meeting:<id>:note, meeting:<id>:transcript, dictations:<day>.
+// Which note it is, by its properties: meeting:<id>:note, meeting:<id>:transcript, dictations:<day>,
+// and project memory's (notesync.memoryKeyOf): memory:<scope>:<note id>, memory:<scope>:page,
+// memory:people:<term>, memory:orgs:<term>.
 // A copy of yours kept beside one (bridge_kept) is none of them.
 export function keyOf(front) {
   if (!front || String(front.source) !== 'bridge-ai' || front.bridge_kept) return null
+  if (String(front.type) === 'memory') return notesync.memoryKeyOf(front)
   if (String(front.type) === 'dictations' && front.date) return `dictations:${String(front.date).slice(0, 10)}`
   if (front.meeting_id) return `meeting:${front.meeting_id}:${String(front.type) === 'transcript' ? 'transcript' : 'note'}`
   return null
@@ -177,12 +180,158 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
       delete state.seen[key]
     }
   }
+
+  // Project memory (Memory in your vault), after the meetings: their action items may be ticked.
+  try { await memoryPass({ client, vault, state, s, out, index, placeOf, put, full }) } catch (e) { out.failed.push({ id: 'memory', title: 'Project memory', why: e.message }) }
   return out
+}
+
+// ---------- Project memory (BR-304) ----------
+// Bridge AI's kept notes, each project's page, People, Organizations and Decisions.base, under
+// <folder>/Memory, written and moved as meeting notes are. Your changes come back, once each:
+//   - Bridge AI's part of a note changed: posted as a proposal, the note marked bridge_update:
+//     proposed (not posted again) and left as you made it. Kept in Bridge AI, it settles as Bridge
+//     AI's again; dropped, it's marked waiting, as a meeting note you changed is (Take Bridge AI's
+//     version keeps yours beside it).
+//   - An open item ticked on a project's page, or an action item ticked in a meeting's note: posted
+//     as a tick, which proposes marking it done. A tick already there when a note is first looked
+//     at, or one Bridge AI wrote, isn't posted.
+// A new note you make in the vault isn't read. state.mem: ticks (each note's ticked items, as
+// last seen).
+const MEMTOKEN = /\[\[bridge-ai:memory\/([^\]|]+)(?:\|([^\]]*))?\]\]/g
+const TICKED = /^\s*[-*+]\s+\[[xX]\]\s+(.+)$/
+const tickKey = (s) => String(s).replace(/\s+✅\s*\d{4}-\d{2}-\d{2}\s*$/, '').replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+const tickedIn = (text) => {
+  const out = new Map()
+  for (const line of notesync.parts(notesync.split(text).body).block.split('\n')) { const m = TICKED.exec(line); if (m) out.set(tickKey(m[1]), m[1].trim()) }
+  return out
+}
+const frontOf = (text) => { const { front } = notesync.split(text); return front == null ? null : front }
+async function memoryPass({ client, vault, state, s, out, index, placeOf, put, full }) {
+  out.memory = null
+  if (!client.memory) return
+  const ml = await client.memory()
+  if (!ml || ml.off) { out.memory = ml?.off ? { off: true } : null; return }
+  state.mem ||= {}
+  state.mem.ticks ||= {}
+  const m = { wrote: 0, proposed: 0, ticked: 0, refused: [], notice: ml.notice || null }
+  out.memory = m
+  for (const a of Array.isArray(ml.adopt) ? ml.adopt : []) {
+    if (!a || typeof a.key !== 'string' || typeof a.path !== 'string' || index.get(a.key) !== a.path) continue
+    state.at[a.key] = a.path
+    if (typeof a.rev === 'string') state.seen[a.seen || a.key] = a.rev
+    out.adopted++
+  }
+  const items = (ml.items || []).filter((x) => x && typeof x.key === 'string' && typeof x.rev === 'string')
+  const want = (x) => `${join(s.folder, x.sub, x.name)}.md`
+  const where = (k) => index.get(k) || (items.find((x) => x.key === k) ? want(items.find((x) => x.key === k)) : null)
+  const linked = (text) => String(text ?? '').replace(MEMTOKEN, (all, k, label) => { const p = where(k); return p ? `[[${p.replace(/\.md$/i, '')}${label ? `|${label}` : ''}]]` : label || '' })
+
+  // What you changed and ticked, posted once (50 a sync; the rest the next time).
+  const posts = { items: [], ticks: [] }
+  for (const x of items.filter((i) => i.kind === 'note')) {
+    const file = index.get(x.key)
+    if (!file || vault.busy?.(file)) continue
+    const text = await vault.read(file)
+    const front = text != null && frontOf(text)
+    if (!front || notesync.valueOf(front, 'bridge_update')) continue
+    const known = notesync.valueOf(front, 'bridge_rev')
+    const block = notesync.parts(notesync.split(text).body).block
+    if (known && notesync.revOf(block) !== known) posts.items.push({ key: x.key, base_rev: known, block, path: file, file })
+  }
+  const tickable = new Set(Array.isArray(ml.tickable) ? ml.tickable : [])
+  for (const key of tickable) {
+    const file = index.get(key)
+    if (!file || vault.busy?.(file)) continue
+    const text = await vault.read(file)
+    if (text == null) continue
+    const now = tickedIn(text)
+    const seen = state.mem.ticks[key]
+    if (!seen) { state.mem.ticks[key] = [...now.keys()]; continue }
+    for (const [k, line] of now) if (!seen.includes(k)) posts.ticks.push({ key, item: line, k })
+  }
+  const sent = [...posts.items.slice(0, 50), ...posts.ticks.slice(0, Math.max(0, 50 - posts.items.length))]
+  const waiting = new Set()
+  if (sent.length) {
+    const its = sent.filter((x) => x.block != null), tks = sent.filter((x) => x.block == null)
+    const r = await client.propose({ items: its.map(({ key, base_rev, block, path }) => ({ key, base_rev, block, path })), ticks: tks.map(({ key, item }) => ({ key, item })) })
+    for (const a of r.items || []) {
+      const x = its.find((i) => i.key === a.key)
+      if (!x) continue
+      const text = await vault.read(x.file)
+      if (a.proposed) { m.proposed++; waiting.add(x.key) } else if (a.refused) m.refused.push({ file: x.file, why: a.refused })
+      if (a.same) continue
+      const marked = text != null && notesync.mark(text, [['bridge_update', a.proposed ? 'proposed' : 'waiting']])
+      if (marked && marked !== text) await vault.write(x.file, marked)
+    }
+    for (const a of r.ticks || []) {
+      const x = tks.find((i) => i.key === a.key && i.item === a.item) || tks.find((i) => i.key === a.key)
+      if (!x) continue
+      state.mem.ticks[x.key] = [...new Set([...(state.mem.ticks[x.key] || []), x.k])]
+      if (a.proposed) m.ticked++; else if (a.refused) m.refused.push({ file: index.get(x.key), why: `"${x.item}": ${a.refused}` })
+    }
+  }
+
+  // Bridge AI's notes and pages, written or updated.
+  for (const x of items) {
+    const has = index.get(x.key)
+    const state_ = waiting.has(x.key) ? 'waiting' : x.proposal
+    if (state_ === 'waiting') continue
+    if (!full && state.seen[x.key] === x.rev && has && !state_) continue
+    try {
+      const file = await placeOf(x.key, want(x))
+      if (vault.busy?.(file)) { out.later++; continue }
+      const cur = await vault.read(file)
+      const front = cur != null ? frontOf(cur) : null
+      const md = await client.memoryNote(x.key)
+      const next = { front: (md.front || []).map(([k, v]) => [k, linked(v)]), block: linked(md.block) }
+      // Your change kept in Bridge AI: its version is yours now, written in. Changed there since in
+      // another way: written in, yours kept beside it. Dropped: left waiting (settle marks it).
+      const proposed = front && notesync.valueOf(front, 'bridge_update') === 'proposed'
+      if (proposed && (state_ === 'kept' || state_ === 'changed')) {
+        const r = notesync.settle(cur, next, { marked: true, force: true })
+        if (state_ === 'changed' && r.copy != null) { const copy = await notesync.keptName(file, (p) => vault.exists(p)); await vault.write(copy, notesync.asKept(r.copy, dayOf(Date.now()))) }
+        if (r.text !== cur) { await vault.write(file, r.text); out.updated++; m.wrote++ }
+        index.set(x.key, file)
+      } else {
+        const r = await put(x.key, file, next)
+        if (r === 'later') continue
+        if (r === 'new' || r === 'updated') m.wrote++
+      }
+      state.seen[x.key] = x.rev
+      // (The ticks now in it, Bridge AI's own among them, are the ones already seen.)
+      if (tickable.has(x.key)) { const t = await vault.read(file); if (t != null) state.mem.ticks[x.key] = [...tickedIn(t).keys()] }
+    } catch (e) { out.failed.push({ id: x.key, title: x.name || 'A memory note', why: e.message }) }
+  }
+  // A meeting's note just written: its ticks as they are now are seen.
+  for (const key of tickable) if (key.startsWith('meeting:') && !state.mem.ticks[key] && index.get(key)) { const t = await vault.read(index.get(key)); if (t != null) state.mem.ticks[key] = [...tickedIn(t).keys()] }
+
+  // Gone from Bridge AI's memory (dropped, or the project has none kept now): marked, never deleted.
+  for (const g of ml.gone || []) {
+    if (!g || typeof g.key !== 'string' || state.gone[g.key]) continue
+    const file = index.get(g.key)
+    if (file && !vault.busy?.(file)) {
+      const text = await vault.read(file)
+      const marked = text != null && notesync.mark(text, [['bridge_deleted', dayOf(g.at || Date.now())], ['bridge_update', null]])
+      if (marked && marked !== text) { await vault.write(file, marked); out.marked++ }
+    }
+    state.gone[g.key] = true
+  }
+  for (const x of items) delete state.gone[x.key]
+
+  // Decisions.base: written when it isn't there, and kept up to date while it's as written.
+  if (ml.base && typeof ml.base.text === 'string') {
+    const file = `${join(s.folder, ml.base.sub || 'Memory', ml.base.name || 'Decisions')}.base`
+    const cur = await vault.read(file)
+    const mine = cur != null && notesync.hashOf(cur) !== state.seen['memory:decisions']
+    if (cur == null || (!mine && cur !== ml.base.text)) { await vault.write(file, ml.base.text); m.wrote++ }
+    if (cur == null || !mine) state.seen['memory:decisions'] = notesync.hashOf(ml.base.text)
+  }
 }
 
 // Take Bridge AI's version of a note you changed (the plugin's command and its Settings): yours kept
 // beside it first ("… (your edits).md", marked bridge_kept), then Bridge AI's part written, what
-// you wrote outside it kept. The path of the copy, or null when there was nothing of yours to keep.
+// you wrote outside it kept. A memory note's too (one whose change Bridge AI didn't keep). The path of the copy, or null when there was nothing of yours to keep.
 export async function take({ client, vault, state, settings = DEFAULTS, file }) {
   const s = { ...DEFAULTS, ...settings }
   const cur = await vault.read(file)
@@ -192,7 +341,13 @@ export async function take({ client, vault, state, settings = DEFAULTS, file }) 
   const key = keyOf(f)
   if (!key) throw new Error('This isn\'t a note Bridge AI keeps up to date.')
   let next
-  if (key.startsWith('dictations:')) {
+  if (key.startsWith('memory:')) {
+    const index = new Map()
+    for (const x of await vault.list()) { const k = keyOf(x.front); if (k && !index.has(k)) index.set(k, x.path) }
+    const md = await client.memoryNote(key)
+    const linked = (text) => String(text ?? '').replace(MEMTOKEN, (all, k, label) => { const p = index.get(k); return p ? `[[${p.replace(/\.md$/i, '')}${label ? `|${label}` : ''}]]` : label || '' })
+    next = { front: (md.front || []).map(([k, v]) => [k, linked(v)]), block: linked(md.block) }
+  } else if (key.startsWith('dictations:')) {
     const note = await client.day(key.slice(11))
     next = { front: needed(note.front, [['type', ' dictations'], ['date', ` ${note.date}`], ['source', ' bridge-ai']]), block: note.block }
   } else {

@@ -67,12 +67,26 @@ let cfg = {}
 let chiefDir = null
 let onChange = () => {}
 let atComputer = () => true
-export function configure(c, { chief, changed, computer } = {}) {
+// Who's at Bridge AI's own screen (index.js): 'computer' (the app's own window here, its MAC on the
+// request: windowkey.js), 'phone' (a paired phone, kept and let in, the relay proving it), or null.
+// The page's cookie alone isn't enough: any program that can read the key can make it.
+let personOf = null
+export function configure(c, { chief, changed, computer, person } = {}) {
   cfg = c || {}
   if (chief) chiefDir = chief
   if (changed) onChange = changed
   if (computer) atComputer = computer
+  if (person) personOf = person
 }
+// Where a person keeps, edits or drops from: 'computer' or 'phone'; else refused, saying where.
+export function personAt(req) {
+  if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
+  if (!personOf) return req.headers['x-bridge-relay'] ? 'phone' : 'computer'
+  const at = personOf(req)
+  if (at === 'computer' || at === 'phone') return at
+  throw fail('Keep, edit and drop memory in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
+}
+export const canKeep = (req) => { try { return personAt(req) } catch { return null } }
 const you = () => String(cfg.name || '').trim() || 'the user'
 const now = () => new Date().toISOString()
 const today = () => now().slice(0, 10)
@@ -82,6 +96,9 @@ const ROOT_P = () => path.join(DATA, 'projects')
 const ROOT_R = () => path.join(DATA, 'agents')
 
 // ---------- Scopes ----------
+// (Scopes listed in To Keep through addReviewSource: a bot's memory, the Chief's playbook, About You as
+// shared with your agents.)
+const OTHER_KINDS = new Set(['bot', 'playbook', 'about'])
 export function parseScope(s) {
   const t = String(s || '')
   const m = /^([prbc])\.(.{1,80})$/.exec(t)
@@ -90,6 +107,7 @@ export function parseScope(s) {
   if (m[1] === 'r' && ROLE.test(m[2]) && m[2] !== 'chief') return { kind: 'role', key: m[2], scope: t }
   if (m[1] === 'b' && /^[\w-]{1,80}$/.test(m[2])) return { kind: 'bot', key: m[2], scope: t }
   if (t === 'c.playbook') return { kind: 'playbook', key: 'playbook', scope: t }
+  if (t === 'c.about') return { kind: 'about', key: 'about', scope: t }
   return null
 }
 const dirOf = (sc) => (sc.kind === 'project' ? path.join(ROOT_P(), sc.key) : sc.kind === 'role' ? path.join(ROOT_R(), sc.key) : null)
@@ -136,7 +154,7 @@ const allProjects = () => {
   return ids.map(readProject).filter(Boolean)
 }
 const allRoles = () => { try { return fs.readdirSync(ROOT_R()).filter((x) => ROLE.test(x) && x !== 'chief') } catch { return [] } }
-const nameOfScope = (sc) => (sc.kind === 'project' ? projectOf(sc.key)?.name || 'A project' : sc.kind === 'role' ? `${sc.key} helper` : sc.kind === 'bot' ? 'A bot' : 'Chief of Staff\'s playbook')
+const nameOfScope = (sc) => (sc.kind === 'project' ? projectOf(sc.key)?.name || 'A project' : sc.kind === 'role' ? `${sc.key} helper` : sc.kind === 'bot' ? 'A bot' : sc.kind === 'about' ? 'About You' : 'Chief of Staff\'s playbook')
 
 // The project with any memory (kept or waiting): [{ id, name, path, term, kept, waiting }].
 export function projects_() {
@@ -414,7 +432,8 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
   const ty = TYPES.includes(type) ? type : 'fact'
   const unattended = UNATTENDED.has(kind) || (kind === 'chief' && !attended)
   if (ty === 'rule' && unattended && !act) return refused(kind === 'chief' ? 'A rule is proposed only on a turn someone sent: propose it as a fact, and it can be made a rule as it\'s kept' : 'Work no person asked for can\'t propose a rule: propose it as a fact, and it can be made a rule as it\'s kept', 'rule')
-  if (unattended && !act && aboutYou(`${title}\n${body}`, { strict: ty === 'decision' || ty === 'open' })) return refused('Work no person asked for can\'t write facts about you', 'about_you')
+  // (A vault's edit of a note, act 'edit', is new words: checked as a new note is.)
+  if (unattended && (!act || act === 'edit') && aboutYou(`${title}\n${body}`, { strict: ty === 'decision' || ty === 'open' })) return refused('Work no person asked for can\'t write facts about you', 'about_you')
   // 3. Secrets.
   if (secretInText(`${title}\n${body}\n${quote || ''}`)) return refused('Memory is given to agents: don\'t keep secrets in it', 'secret')
   // 4. Shape.
@@ -471,7 +490,7 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
 // ---------- Keep, edit, drop, add (yours, from Bridge AI's own screens) ----------
 const FROM = new Set(['computer', 'phone'])
 const yours = (from) => { if (!FROM.has(from)) throw fail('Only you can do that, in Bridge AI', 403, 'notPage') }
-const adapters = new Map() // 'bot' | 'playbook' -> { list, keep, edit, drop }
+const adapters = new Map() // 'bot' | 'playbook' | 'about' -> { list, keep, edit, drop }
 export const addReviewSource = (kind, fns) => { adapters.set(kind, fns) }
 const adapterOf = (sc) => { const a = adapters.get(sc.kind); if (!a) throw fail('No such memory', 404); return a }
 
@@ -494,7 +513,7 @@ function edited(n, fields = {}) {
 export function keep(scope, id, { edits = null, from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).keep(scope, id, { edits, from })
+  if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).keep(scope, id, { edits, from })
   const n = findIn(sc, String(id), 'proposed')
   if (!n) throw fail('That isn\'t waiting any more', 404)
   const at = now()
@@ -502,7 +521,10 @@ export function keep(scope, id, { edits = null, from } = {}) {
     const t = findIn(sc, n.target, 'kept')
     if (!t) { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail('The note it would change isn\'t there any more', 409) }
     const before = { ...t }
-    const change = n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : n.act === 'replace' ? { replaced_by: n.replaces } : {}
+    // (edit: your words from the vault, BR-304, made the note's own, in place, its id kept, so the
+    // vault's copy settles; edited further in To Keep first, if you did.)
+    const ed = n.act === 'edit' ? (edits && Object.keys(edits).length ? edited(n, { title: edits.title, body: edits.body }) : n) : null
+    const change = n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : n.act === 'replace' ? { replaced_by: n.replaces } : ed ? { title: ed.title, body: ed.body, edited: 'you' } : {}
     if (n.act === 'replace' && !findIn(sc, String(n.replaces || ''), 'kept')) { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail('The note it would be replaced by isn\'t there any more', 409) }
     writeNote(sc, 'kept', { ...t, ...change, modified: at })
     fs.rmSync(n.file, { force: true })
@@ -562,7 +584,7 @@ export function undoGroup(token, { from } = {}) {
 export function edit(scope, id, fields = {}, { from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).edit(scope, id, fields, { from })
+  if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).edit(scope, id, fields, { from })
   const n = findIn(sc, String(id), 'kept')
   if (!n) throw fail('That note isn\'t there any more', 404)
   // (Past its date, from you: good until today and out of MEMORY.md now; Undo puts both back.)
@@ -578,7 +600,7 @@ export function edit(scope, id, fields = {}, { from } = {}) {
 export function drop(scope, id, { from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return adapterOf(sc).drop(scope, id, { from })
+  if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).drop(scope, id, { from })
   const p = findIn(sc, String(id), 'proposed')
   if (p) {
     const d = dropped(sc)
@@ -671,7 +693,7 @@ const view = (n) => {
 // Notes, newest first: state kept (default), proposed or dropped (the trash); type; q, words in them.
 export function notes(scope, { state = 'kept', type, q } = {}) {
   const sc = scopeOrThrow(scope)
-  if (sc.kind === 'bot' || sc.kind === 'playbook') return (adapters.get(sc.kind)?.list() || []).filter((x) => x.scope === scope)
+  if (OTHER_KINDS.has(sc.kind)) return (adapters.get(sc.kind)?.list() || []).filter((x) => x.scope === scope)
   const which = state === 'proposed' ? 'proposed' : state === 'dropped' ? 'trash' : 'kept'
   let list = readNotes(sc, which)
   if (type) list = list.filter((n) => n.type === type)
@@ -856,7 +878,13 @@ export function noteUsed({ pane, thread } = {}, refs = []) {
 }
 export function used({ pane, thread } = {}) {
   const k = pane ? `pane:${pane}` : thread ? `thread:${thread}` : null
-  const refs = k ? readJson(USED(), {})?.[k]?.refs || [] : []
+  let refs = k ? readJson(USED(), {})?.[k]?.refs || [] : []
+  // (A Chat, chatagent.js, a process of its own, keeps what it was given beside its log: BR-299.)
+  if (thread && /^[\w-]{8,64}$/.test(String(thread))) {
+    const j = readJson(dataFile('chat-logs', `${thread}.memory.json`), null)
+    const had = new Set(refs.map((r) => `${r.scope}/${r.id}`))
+    if (Array.isArray(j?.refs)) refs = [...refs, ...j.refs.filter((r) => parseScope(r?.scope) && NOTE_ID.test(String(r?.id)) && !had.has(`${r.scope}/${r.id}`))].slice(0, 50)
+  }
   return refs.map((r) => { try { return get(r.scope, r.id) } catch { return null } }).filter(Boolean)
 }
 
@@ -1026,7 +1054,8 @@ export function importKept(list) {
         by: BY.includes(raw.by) ? raw.by : 'you', by_name: raw.by_name ? clean(raw.by_name, 80) : null, source: sourceOk(raw.source) ? raw.source : 'you',
         created: typeof raw.created === 'string' && !Number.isNaN(Date.parse(raw.created)) ? raw.created : at, modified: at, kept: at, kept_from: 'computer',
         owner: raw.owner ? clean(raw.owner, 80) : null, due: dateOk(raw.due) ? raw.due || null : null, valid_until: dateOk(raw.valid_until) ? raw.valid_until || null : null,
-        flags: ['from_backup'],
+        // (Words that read like an instruction are flagged, as a meeting's are: spec 6.3, 5.)
+        flags: ['from_backup', ...(looksLikeOrders(noLinks(`${s.title}\n${s.body}`)) ? ['reads_like_instruction'] : [])],
       })
       have.add(fingerprintOf(s.title, s.body))
       n++
@@ -1072,10 +1101,11 @@ export function projectView(pid) {
   for (const [k, fn] of viewParts) { try { out[k] = fn(out.project) } catch { /* left out */ } }
   return out
 }
-// The page and its phone ask these. What changes memory only from Bridge AI's own screens (viaPage);
-// linking a folder only at this computer.
+// The page and its phone ask these. What changes memory only from Bridge AI's own screens (personAt:
+// the app's window here or a paired phone, never the cookie alone or a key); linking a folder only at
+// this computer.
 export function routes(app, wrap) {
-  const page = (req) => { if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage'); return req.headers['x-bridge-relay'] ? 'phone' : 'computer' }
+  const page = (req) => personAt(req)
   const here = (req) => { if (!atComputer(req)) throw fail('Do this in Bridge AI on your computer', 403) }
   app.get('/api/memory/projects', wrap(() => ({ projects: projects_() })))
   app.get('/api/memory/projects/:pid', wrap((req) => projectView(String(req.params.pid))))
@@ -1100,7 +1130,13 @@ export function routes(app, wrap) {
     const b = req.body || {}
     const c = callerOf(req, b)
     if (c.refused) return { refused: c.refused }
-    const r = propose({ ...b, scope: c.scope, by: c.by, attended: c.attended })
+    // (Only what a caller may say of its own note: never act, target, why, term or a quote and where
+    // it's from, which only Bridge AI's own parts give (the vault, the tidy, meetings), so a proposal
+    // can't pass as the vault's edit of a rule, a tidy's merge, or a meeting's words. An agent or a
+    // helper cites a file or a link, never a meeting or a chat: BR-303.)
+    const said = Object.fromEntries(['type', 'title', 'body', 'owner', 'due', 'valid_until', 'source', 'replaces'].filter((k) => b[k] !== undefined).map((k) => [k, b[k]]))
+    if ((c.by?.kind === 'agent' || c.by?.kind === 'helper') && said.source != null && !/^(file|link):/.test(String(said.source))) delete said.source
+    const r = propose({ ...said, scope: c.scope, by: c.by, attended: c.attended })
     if (r.refused) throw Object.assign(fail(r.refused, 422, r.code), { data: { refused: r.refused } })
     return { ...r, project: parseScope(c.scope)?.kind === 'project' ? projectOf(parseScope(c.scope).key)?.name : null, you: you() }
   }))
@@ -1128,7 +1164,7 @@ let callerOf = (req, b) => {
   if (!scope && b.project) { const p = projectFor({ tag: String(b.project) }, { make: false }) || projectFor({ id: String(b.project) }); scope = p ? `p.${p.id}` : null }
   if (!scope && b.where) { const p = projectFor({ cwd: String(b.where) }, { make: true }); scope = p ? `p.${p.id}` : null }
   if (!scope) return { refused: 'Say which project it\'s for' }
-  if (req.viaPage) return { scope, by: { kind: 'you', name: you() }, attended: true }
+  if (canKeep(req)) return { scope, by: { kind: 'you', name: you() }, attended: true }
   return { scope, by: { kind: 'chief', name: 'Chief of Staff', where: b.where || null }, attended: false }
 }
 export const setCaller = (fn) => { const was = callerOf; callerOf = (req, b) => fn(req, b, was) }

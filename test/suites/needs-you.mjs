@@ -7,7 +7,8 @@
 // answers each on its own device; an answer for a question that has moved on is refused and nothing
 // is typed; Yes goes in once; finished work follows, and Clear takes it off until it has something
 // new. In the app: the top bar's chip counts both devices and opens the inbox; Yes, More answers…
-// and Yes to all answer agents on the other device; on a phone it's the Needs You tab, the body between
+// and Yes to all answer agents on the other device; memory waiting in To Keep is one item with its
+// count, none at zero (no notification: memory-projects shows it in the inbox); on a phone it's the Needs You tab, the body between
 // the top bar and the tabs, nothing wider than the phone; and a phone notification's link opens it at
 // its agent. Last, when you were
 // last on an agent (its chat opened, not a reconnect; a message typed to another in its project), and
@@ -67,6 +68,8 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(ny.order(stale).map((i) => i.id).join() === [pick.id, review.id, 'old@1'].join(), 'a permission nobody has been near for four days goes after finished work from minutes ago; a question waiting a day that you were on 5 min ago leads', ny.order(stale).map((i) => [i.type, i.since, i.active]))
   const old = ny.fromAgents([{ paneId: 'a', status: 'blocked', title: 'Docs', kind: 'claude' }, { paneId: 'b', status: 'working', title: 'API' }, { paneId: 'c', status: 'done', title: 'Site' }])
   ok(old.length === 2 && old[0].type === 'question' && !old[0].answers && old[1].type === 'review', 'a device on an older Bridge AI: who waits on you and what finished, with nothing to answer from here', old)
+  // What's proposed to memory, waiting in To Keep: one quiet item with the count, none at zero.
+  ok(ny.memoryItem(0) === null && ny.memoryItem(undefined) === null && JSON.stringify(ny.memoryItem(6)) === JSON.stringify({ id: 'memory', type: 'memory', count: 6 }), 'memory to keep: one item with the count (never one per proposal), none at zero', ny.memoryItem(6))
   // A needs-you notification: it opens the inbox at its agent, and says what else waits.
   ok(new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('inbox') === '1' && new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('agent') === 'w1:p3', "a needs-you notification's link opens the inbox at its agent (and the agent, in an app too old for the inbox)", notify.linkTo('w1:p3'))
   const fleet = [agent({ paneId: 'x1' }), agent({ paneId: 'x2' }), agent({ paneId: 'x3', status: 'working' }), agent({ paneId: 'x4' })]

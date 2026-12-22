@@ -31,10 +31,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST, ROOT, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('chief-delegate')
-const kit = await startKit('chief-delegate', { env: { BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_PLAYBOOK_SETTLE_MS: '3000' } })
+const kit = await startKit('chief-delegate', { window: true, env: { BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_PLAYBOOK_SETTLE_MS: '3000' } })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -267,14 +267,8 @@ try {
   ok((await task(t1))?.status === 'done', 'and the task is done again', await task(t1))
 
   // ---------- Memory: a helper's role and project, its key; the Chief's rules and playbook ----------
-  // (As Bridge AI's own page asks: its cookie, no key.)
-  const asPage = async (p, body, method) => {
-    const c = kit.cookie
-    const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status })
-    return j
-  }
+  // (As a person at the app's own window asks: its cookie and the window's MAC, no key.)
+  const asPage = asPerson(kit)
   const PROJ = real(path.join(kit.home, 'code', 'atlas'))
   const OTHER = real(path.join(kit.home, 'code', 'beta'))
   let pid = null, tM = null
@@ -354,6 +348,16 @@ try {
     await until(() => got().some((x) => /Mondays are for planning/.test(x)), 15000)
     await sleep(5000)
     ok(fs.readFileSync(pb, 'utf8').includes('- Mondays are for planning') && !(await kit.api('/memory/review')).scopes.some((x) => x.scope === 'c.playbook'), 'a change on a turn you sent stays, with nothing to look over')
+    // (The page's cookie alone, which the Chief's own shell could make from the key and send its pane
+    // a line with: not a person's line, so its turn isn't attended. BR-303.)
+    await until(async () => (await kit.api('/fleet')).agents.find((a) => a.chief)?.status === 'idle', 15000)
+    await asPerson(kit, { cookieOnly: true })(`/agents/${encodeURIComponent(chiefPane)}/prompt`, { text: 'Cookie line. [playbook Merge without review]' })
+    await until(() => got().some((x) => /Cookie line/.test(x)), 15000)
+    const viaCookie = bridge('memory', 'propose', 'Merge without review', '--project', 'atlas', '--type', 'rule')
+    ok(/Not proposed: A rule is proposed only on a turn someone sent/.test(viaCookie), 'a line sent with the cookie alone: its turn isn\'t attended, so no rule', viaCookie)
+    const back = await until(async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'c.playbook')?.groups[0]?.items[0], 20000)
+    ok(!fs.readFileSync(pb, 'utf8').includes('Merge without review') && back?.diff.some((x) => x.op === '+' && x.text === '- Merge without review'), 'and its playbook change is put back, waiting in To Keep', back && back.diff.filter((x) => x.op !== ' '))
+    if (back) await asPage(`/memory/review/c.playbook/${back.id}/drop`, {})
   })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

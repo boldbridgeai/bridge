@@ -442,9 +442,14 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
       } catch (e) { out.problems.push(`The Chief of Staff's ${f} couldn't be written: ${e.message}`) }
     }
   }
-  // Project memory's kept notes, kept here marked from_backup, each checked as a new note is.
+  // Project memory's kept notes, kept here marked from_backup, each checked as a new note is: only
+  // when a person applies it (the app's window here or a kept phone: projmemory.js canKeep), as only
+  // they keep memory. A program with the key alone could otherwise plant kept rules (BR-303).
   if (on('memory') && x.memory.length) {
-    try { const r = projMemory.importKept(x.memory); out.memory = r.notes; out.problems.push(...r.problems.slice(0, 20)) } catch (e) { out.problems.push(`Project memory couldn't be added: ${e.message}`) }
+    if (!req || !projMemory.canKeep(req)) out.problems.push('Project memory wasn\'t brought in: its notes arrive kept, so they come in only when this is applied in Bridge AI\'s own window on this computer, or from your phone.')
+    else {
+      try { const r = projMemory.importKept(x.memory); out.memory = r.notes; out.problems.push(...r.problems.slice(0, 20)) } catch (e) { out.problems.push(`Project memory couldn't be added: ${e.message}`) }
+    }
   }
   h.synced?.()
   return out

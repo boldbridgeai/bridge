@@ -8,9 +8,10 @@ import ObsidianSkills from '../memory/ObsidianSkills.jsx'
 // Settings › Meetings & Voice › Meetings: how saving notes has gone (SavingState, under Save every
 // meeting as Markdown), and Bridge AI Sync for Obsidian (server/obsidian.js): off until you turn it
 // on, here at this computer; on, the plugin in Obsidian reads your meetings' notes (and your
-// dictations, if you say so) with a key of its own and keeps them in your vault. When it last synced,
-// into which vault, and why it didn't, said in place. Nothing goes back: what you change in Obsidian
-// stays there.
+// dictations, if you say so) with a key of its own and keeps them in your vault, and your projects'
+// kept memory too (Memory in your vault, on with it: server/memvault.js). When it last synced, into
+// which vault, and why it didn't, said in place. Only memory comes back: a change to a memory note,
+// or a ticked open item, as a proposal in To Keep.
 const when = (iso) => (iso ? new Date(iso).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+|^\/home\/[^/]+|^[A-Z]:\\Users\\[^\\]+/, '~')
 
@@ -39,12 +40,14 @@ export default function ObsidianSync({ s, save, saving }) {
   const sync = usePoll('/sync', 30_000).data
   const [on, setOn] = useSwitch(s?.effective?.obsidianSync?.on === true, (v) => save({ obsidianSync: { on: v } }))
   const [dict, setDict] = useSwitch(s?.effective?.obsidianSync?.dictations === true, (v) => save({ obsidianSync: { dictations: v } }))
+  // Memory in your vault (BR-304): on with Bridge AI Sync unless turned off.
+  const [mem, setMem] = useSwitch(s?.effective?.obsidianSync?.memory !== false, (v) => save({ obsidianSync: { memory: v } }))
   const last = sync?.last
   return (
     <section className="st-sec" data-setting="obsidian-sync">
       <label className="st-check">
         <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
-        <span><b>{t('Bridge AI Sync for Obsidian')}</b> <span className="muted small">{t('The Bridge AI Sync plugin keeps your meetings in your Obsidian vault.')} <More>{t("Turn this on, then in Obsidian open Settings › Community plugins, browse for Bridge AI Sync and turn it on. It finds Bridge AI on this computer by itself, with a key that only reads your meetings' notes, and talks to nothing else. New and changed meetings arrive as they're made. What you write or tick in Obsidian stays in Obsidian: Bridge AI doesn't read your notes back. A note whose Bridge AI part you changed is left as you made it, until you take Bridge AI's version, which keeps yours beside it.")}</More></span></span>
+        <span><b>{t('Bridge AI Sync for Obsidian')}</b> <span className="muted small">{t('The Bridge AI Sync plugin keeps your meetings in your Obsidian vault.')} <More>{t("Turn this on, then in Obsidian open Settings › Community plugins, browse for Bridge AI Sync and turn it on. It finds Bridge AI on this computer by itself, with a key that only reads your meetings' notes, and talks to nothing else. New and changed meetings arrive as they're made. What you write or tick in your meetings' notes stays in Obsidian. A note whose Bridge AI part you changed is left as you made it, until you take Bridge AI's version, which keeps yours beside it.")}</More></span></span>
       </label>
       {on && (
         <>
@@ -52,6 +55,11 @@ export default function ObsidianSync({ s, save, saving }) {
             <input type="checkbox" checked={dict} onChange={(e) => setDict(e.target.checked)} />
             <span><b>{t('Your dictations too')}</b> <span className="muted small">{t('A note a day, beside your meetings.')}</span></span>
           </label>
+          <label className="st-check" data-setting="obsidian-memory">
+            <input type="checkbox" checked={mem} onChange={(e) => setMem(e.target.checked)} />
+            <span><b>{t('Memory in your vault')}</b> <span className="muted small">{t('Your projects\' kept notes, people and decisions, in a Memory folder.')} <More>{t('Only notes you kept, for projects that have some: never what waits in To Keep. Change a note there, or tick an open item, and the change comes back to Bridge AI once, for you to keep or drop in To Keep. Your agents still read the copy in Bridge AI\'s data folder.')}</More></span></span>
+          </label>
+          {mem && sync?.memoryNotice && <p className="muted small" data-sync-memory-notice><Icon name="info" size={13} /> {sync.memoryNotice}</p>}
           {sync && !sync.ready && <p className="st-note warn"><Icon name="alert" size={13} /> {t("Bridge AI couldn't write the plugin's key to its data folder, so the plugin can't reach it. Turn this off and on again.")}</p>}
           {sync?.ready && !last && <p className="muted small" data-sync-none>{t("Not synced yet. In Obsidian, turn on Bridge AI Sync in Settings › Community plugins, and it syncs by itself.")}</p>}
           {last?.ok && <p className="muted small" data-sync-last>{t('Last synced {when} into {vault}.', { when: when(last.at), vault: tilde(last.vault) || t('your vault') })}{last.wrote + last.updated > 0 ? ` ${t('{n} notes written or updated.', { n: last.wrote + last.updated })}` : ''}{last.held > 0 ? ` ${t("{n} left as you changed them.", { n: last.held })}` : ''}</p>}

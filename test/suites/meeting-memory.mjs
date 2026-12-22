@@ -18,13 +18,13 @@
 // transcript shows with that line marked.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, browser, page, shot, listening, noServiceWorker, rawFetch } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, listening, noServiceWorker, rawFetch, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('meeting-memory')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const term = (o) => ({ id: Math.random().toString(16).slice(2, 10), heard: [], also: [], note: '', source: 'you', seen: 1, meetings: [], updatedAt: new Date().toISOString(), ...o })
 const model = await startModel('meeting-memory')
-const kit = await startKit('meeting-memory', {
+const kit = await startKit('meeting-memory', { window: true,
   env: ({ data }) => {
     fs.mkdirSync(path.join(data, 'meetings'), { recursive: true })
     fs.writeFileSync(path.join(data, 'meetings', 'memory.json'), JSON.stringify({ terms: [
@@ -36,13 +36,7 @@ const kit = await startKit('meeting-memory', {
 })
 const dirOf = (id) => path.join(kit.data, 'meetings', id)
 const said = (id, rows) => fs.appendFileSync(path.join(dirOf(id), 'transcript.jsonl'), rows.map(([t0, text]) => JSON.stringify({ src: 'them', t0, t1: t0 + 3, text, engine: 'test' })).join('\n') + '\n')
-const asPage = async (p, body, method) => {
-  const c = kit.cookie
-  const r = await rawFetch(`${kit.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie: `${c.name}=${c.value}` }, body: body ? JSON.stringify(body) : undefined })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
-  return j
-}
+const asPage = asPerson(kit)
 // Its notes written (after: a summary before it), and what they proposed to memory with them.
 const summarized = (id, after = '') => until(async () => { const x = await kit.api(`/meetings/${id}`); return x.status === 'done' && x.summary && !x.summarizing && x.summarizedAt > after && (x.memory === null || (x.memory && x.memory.at >= x.summarizedAt)) ? x : null }, 40000)
 // A meeting recorded and ended, its notes written by the stand-in with these decisions and items.

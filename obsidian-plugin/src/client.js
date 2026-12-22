@@ -65,6 +65,16 @@ function ask(a, method, p, { body = null, raw = false, ms = 30_000 } = {}) {
   })
 }
 
+// Where one memory note or page is read: memory:<scope>:<note id>, memory:<scope>:page,
+// memory:people:<term>, memory:orgs:<term>.
+export function memoryPath(key) {
+  const enc = encodeURIComponent
+  const [, a, b] = String(key).split(':')
+  if (a === 'people' || a === 'orgs') return `/api/sync/memory/${a}/${enc(b)}`
+  if (b === 'page') return `/api/sync/memory/projects/${enc(a.replace(/^p\./, ''))}/page`
+  return `/api/sync/memory/${enc(a)}/${enc(b)}`
+}
+
 // What the engine (engine.js) asks of Bridge AI, the access read once for the sync.
 export function client(dataFolder = '') {
   const a = access(dataFolder)
@@ -75,5 +85,10 @@ export function client(dataFolder = '') {
     picture: (id, file) => ask(a, 'GET', `/api/sync/meetings/${enc(id)}/pictures/${enc(file)}`, { raw: true }),
     day: (date) => ask(a, 'GET', `/api/sync/dictations/${enc(date)}`),
     report: (status) => ask(a, 'POST', '/api/sync/status', { body: status, ms: 5000 }),
+    // Project memory (Memory in your vault): the list, one note or page by its key, and your changes
+    // back as proposals. An older Bridge AI has none of it (memory: null).
+    memory: () => ask(a, 'GET', '/api/sync/memory').catch((e) => { if (e.kind === 'gone') return null; throw e }),
+    memoryNote: (key) => ask(a, 'GET', memoryPath(key)),
+    propose: (body) => ask(a, 'POST', '/api/sync/proposals', { body }),
   }
 }

@@ -71,7 +71,7 @@ projMemory.setCaller((req, b, was) => {
     if (b.scope && b.scope !== `p.${p.id}`) return { refused: 'An agent proposes only to the project of the folder it works in' }
     return { scope: `p.${p.id}`, by: { kind: 'agent', name: clean(b?.agent || 'An agent', 40), where, session: clean(b?.session || '', 80) || null, scopes: [`p.${p.id}`] }, attended: false }
   }
-  if (req.viaPage) return was(req, b)
+  if (projMemory.canKeep(req)) return was(req, b)
   // (Bridge AI's key without the page: the Chief of Staff's bin/bridge. Its turn as the runtime saw it.)
   const r = was(req, b)
   if (r.refused) return r
@@ -114,21 +114,22 @@ export function routes(app, wrap) {
     if (!req.query.pane) return next()
     readUsed(String(req.query.pane)).catch(() => {}).finally(() => next())
   })
+  // (Only a person at this computer's own window: projmemory.js personAt, not the cookie alone.)
+  const here = (req) => { if (projMemory.personAt(req) !== 'computer' || !o.computer(req)) throw fail('Do this in Bridge AI on your computer', 403, 'window') }
   app.get('/api/memory/projects/:pid/harness', wrap(async (req) => {
-    if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
-    if (!o.computer(req)) throw fail('Do this in Bridge AI on your computer', 403)
+    here(req)
     return harness(String(req.params.pid))
   }))
   app.get('/api/memory/playbook/:id', wrap((req) => playbookProposal(String(req.params.id))))
   // Let your agents use Obsidian (BR-305): what would be written, then written, or taken away.
   app.get('/api/memory/obsidian-skills', wrap(() => skillsView()))
   app.post('/api/memory/obsidian-skills', wrap((req) => {
-    if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
-    if (!o.computer(req)) throw fail('Do this in Bridge AI on your computer', 403)
+    here(req)
     return installSkills()
   }))
   app.delete('/api/memory/obsidian-skills', wrap((req) => {
-    if (!req.viaPage) throw fail('Only you can do that, in Bridge AI', 403, 'notPage')
+    // (Taking them away: from the window here or your phone.)
+    projMemory.personAt(req)
     return removeSkills()
   }))
 }
@@ -442,3 +443,80 @@ function listAll(dir, base = '') {
   return out
 }
 export const _test = { chiefTurnOf, IS_WIN }
+
+// ---------- About You, as shared with your agents (BR-326, the security review's 5b) ----------
+// While Share with your agents is on (memory.shareAboutYou), agents get only what you approved: About
+// You as it was the moment sharing was turned on (your own words if you saved some, else the draft
+// Bridge AI made from your meetings and dictations), or what you saved since in Bridge AI's own
+// window or from your phone. When the draft changes after that (a meeting adds to it), the change
+// waits in To Keep (c.about) as a diff, and agents keep the copy you approved until you keep it.
+// Dropped, that same change isn't asked again; a later one is. Turned off, the copy goes; turned on
+// again, a fresh one is taken. Kept in about-you-shared.json, readable by you only.
+// o.shareAbout(): sharing is on; o.persona(): About You's text as it is now.
+const ABOUT_FILE = () => dataFile('about-you-shared.json')
+const hashOf = (t) => crypto.createHash('sha256').update(String(t)).digest('hex').slice(0, 16)
+const readAbout = () => { try { const j = JSON.parse(fs.readFileSync(ABOUT_FILE(), 'utf8')); return j && typeof j.text === 'string' ? j : null } catch { return null } }
+const saveAbout = (j) => writeFileAtomic(ABOUT_FILE(), JSON.stringify(j, null, 2), { mode: 0o600 })
+const persona = () => { try { return String(o.persona?.() || '').trim() } catch { return '' } }
+const shareOn = () => { try { return o.shareAbout?.() === true } catch { return false } }
+// The copy agents get, taken when sharing is on and there's none; gone when it's off.
+function aboutSync() {
+  // (Not yet told how to tell: nothing shared, nothing changed. A copy from before a restart stays.)
+  if (typeof o.shareAbout !== 'function' || typeof o.persona !== 'function') return null
+  let j = readAbout()
+  if (!shareOn()) { if (j) { try { fs.rmSync(ABOUT_FILE(), { force: true }) } catch { /* gone */ } o.changed('c.about') } return null }
+  if (!j) { j = { text: persona(), at: new Date().toISOString(), by: 'on', proposal: null, declined: null }; saveAbout(j) }
+  return j
+}
+// A change to About You since the copy was approved: one proposal, the newest; none when it's the same
+// again, or the one you dropped.
+function aboutCheck() {
+  const j = aboutSync()
+  if (!j) return null
+  const now = persona()
+  const want = now === j.text || hashOf(now) === j.declined ? null : now
+  if ((j.proposal?.after ?? null) !== want) {
+    j.proposal = want == null ? null : { id: `ay_${crypto.randomBytes(6).toString('hex')}`, at: new Date().toISOString(), after: want }
+    saveAbout(j)
+    o.changed('c.about')
+  }
+  return j
+}
+// What agents are given (agentnote.js about()): the approved copy, or nothing while sharing is off.
+export function aboutShared() { const j = aboutCheck(); return j ? j.text : '' }
+// You changed About You in Bridge AI's own window or from your phone (index.js, POST /api/memory/about,
+// which takes words while shared only from there): that's what's shared now.
+export function aboutApprove(by = 'you') {
+  const j = aboutSync()
+  if (!j) return
+  saveAbout({ ...j, text: persona(), at: new Date().toISOString(), by, proposal: null, declined: null })
+  o.changed('c.about')
+  o.agentFiles?.()
+}
+const aboutItem = (j) => ({
+  scope: 'c.about', id: j.proposal.id, state: 'proposed', type: null, title: 'About You changed since you shared it',
+  body: j.proposal.after, diff: diffLines(j.text, j.proposal.after), by: 'meeting', by_name: 'About You', created: j.proposal.at, flags: [],
+  why: 'Bridge AI\'s draft of About You changed after you shared it with your agents. They keep getting what you approved until you keep this.',
+  scopeName: 'About You', sourceLabel: 'Shared with your agents', group: 'about',
+})
+projMemory.addReviewSource('about', {
+  list: () => { const j = aboutCheck(); return j?.proposal ? [aboutItem(j)] : [] },
+  keep(scope, id) {
+    const j = aboutCheck()
+    if (!j?.proposal) throw fail('That isn\'t waiting any more', 404)
+    if (j.proposal.id !== id) throw Object.assign(fail('About You has changed again since: look at the newest change', 409, 'changed'), { data: { now: j.proposal.after } })
+    const kept = aboutItem(j)
+    saveAbout({ ...j, text: j.proposal.after, at: new Date().toISOString(), by: 'kept', proposal: null, declined: null })
+    o.changed('c.about')
+    o.agentFiles?.()
+    return { note: { ...kept, state: 'kept' } }
+  },
+  edit() { throw fail('Change About You itself, in Memory › About You') },
+  drop(scope, id) {
+    const j = aboutCheck()
+    if (!j?.proposal || j.proposal.id !== id) throw fail('That isn\'t waiting any more', 404)
+    saveAbout({ ...j, proposal: null, declined: hashOf(j.proposal.after) })
+    o.changed('c.about')
+    return { dropped: true }
+  },
+})

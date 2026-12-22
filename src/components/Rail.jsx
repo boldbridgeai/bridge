@@ -18,6 +18,7 @@ import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { openComputerUse } from './remote/remote.js'
+import { openProjectMemory } from './memory/open.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -222,6 +223,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const rowsOf = (g) => g.rows.filter((r) => !isChiefRow(r))
   const listed = (g) => !g.rows.length || g.rows.some((r) => !isChiefRow(r))
   const places = usePoll('/places', 15000, { quiet: 60000 })
+  // A space's way into project memory (BR-299): when its agents work in a project with kept notes,
+  // its ⋯ has Project memory. (The list is told again as memory changes: api.js, event memory.)
+  const memProjects = usePoll('/memory/projects', 120_000, { quiet: 600_000 }).data?.projects || []
+  const within = (dir, root) => !!dir && !!root && (dir === root || dir.startsWith(root.endsWith('/') || root.endsWith('\\') ? root : `${root}${root.includes('\\') ? '\\' : '/'}`))
+  const memoryOf = (g) => memProjects.filter((p) => p.kept > 0 && p.path).find((p) => g.rows.some((r) => within(rowTree(r)?.repo || rowCwd(r), p.path))) || null
   const previews = usePoll('/previews', 10000, { enabled: collapsed })
   const git = (cwd) => places.data?.[cwd] || null
   // An agent on its own branch shows it from the start, before the folder's git status is in.
@@ -521,6 +527,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                     <Menu onClose={() => setMenu(null)} items={[
                       { icon: 'plus', label: t('New agent here'), run: () => onNewAgent?.({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) }) },
                       onNewTerminal && { icon: 'terminal', label: t('New terminal here'), run: () => onNewTerminal({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) || undefined }) },
+                      memoryOf(g) && { icon: 'book', label: t('Project memory'), run: () => openProjectMemory(memoryOf(g).id) },
                       { icon: 'edit', label: t('Rename space'), run: () => setRenaming({ kind: 'ws', id: g.id }) },
                       g.number > 1 && { icon: 'chevron', label: t('Move up'), run: () => moveWs(g.id, g.number - 2) },
                       g.number < groups.length && { icon: 'chevron', label: t('Move down'), run: () => moveWs(g.id, g.number + 1) },
