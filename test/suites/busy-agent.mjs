@@ -50,7 +50,8 @@ try {
     const at = `${w} px ${mode}`
     const x = await until(async () => { const t = await card(p).locator('.tile-subs').innerText().catch(() => ''); return /1 subagent running/.test(t) && /Watch the build/.test(t) && t }, 15000, 200)
     ok(!!x, `${at}: done with its turn, its card still shows the subagent at work in the background`, x || await card(p).innerText().catch(() => ''))
-    await p.locator('.m-acts button', { hasText: 'Map' }).click()
+    await p.locator('.m-acts .m-acts-more').click()
+    await p.locator('.m-acts .menu-item', { hasText: 'Agent Map' }).click()
     const row = p.locator('.am-row', { hasText: 'Invoices' }).first()
     const map = await until(async () => { const t = await row.locator('.am-subs').innerText().catch(() => ''); return /Watch the build/.test(t) && t }, 20000, 300)
     ok(!!map, `${at}: and so does the agent map`, map || await row.innerText().catch(() => ''))

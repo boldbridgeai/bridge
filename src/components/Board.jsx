@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { PaneHeader, NextStep, usePersisted } from './layout.jsx'
+import { Menu } from './Rail.jsx'
 import { api, usePoll, fmtRelative } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
@@ -99,6 +100,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const [rawGroup, setGroup] = usePersisted(compact ? 'cc-board-group-phone' : 'cc-board-group', compact ? 'status' : 'none')
   const [rawSort, setSort] = usePersisted('cc-board-sort', 'needs')
   const [addingSpace, setAddingSpace] = useState(false)
+  const [more, setMore] = useState(false) // ⋯: Issues and the Agent Map
   const [newSpaceName, setNewSpaceName] = useState('')
   const [savingSpace, setSavingSpace] = useState(false)
   const [spaceErr, setSpaceErr] = useState('')
@@ -241,8 +243,16 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
             })}
           </div>
         )}
-        {onIssues && !compact && <button type="button" className="ghost-btn board-issues" onClick={onIssues} title={t('GitHub issues and pull requests of the repos your agents work in')}><Icon name="issue" size={12} /> {t('Issues')}</button>}
-        {onMap && !compact && <button type="button" className="ghost-btn board-map" onClick={onMap} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /> {t('Map')}</button>}
+        {/* Issues and the Agent Map under ⋯ (in ⌘K too): the filters are what's needed here. */}
+        {!minimized && !compact && (onIssues || onMap) && (
+          <span className="menu-anchor">
+            <button type="button" className="win-btn board-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
+            {more && <Menu onClose={() => setMore(false)} items={[
+              onIssues && { icon: 'issue', label: t('Issues'), run: onIssues },
+              onMap && { icon: 'grid', label: t('Agent Map'), run: onMap },
+            ]} />}
+          </span>
+        )}
         {action}
       </PaneHeader>
       {/* Spaces strip on phone (where there is no desktop sidebar) so users can browse, filter, and create Spaces. */}
@@ -347,4 +357,21 @@ function summary(c) {
   if (c.done) parts.push(t('{n} done', { n: c.done }))
   if (c.idle) parts.push(t('{n} idle', { n: c.idle }))
   return parts.join(' · ') || t('none running')
+}
+
+// The phone's Agents tab: New, its one main action, and Issues and the Agent Map under ⋯ (in ⌘K too).
+export function AgentsActs({ onIssues, onMap, onNew }) {
+  const [more, setMore] = useState(false)
+  return (
+    <span className="m-acts">
+      <button type="button" className="btn small" onClick={onNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button>
+      <span className="menu-anchor">
+        <button type="button" className="btn small m-acts-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
+        {more && <Menu align="left" onClose={() => setMore(false)} items={[
+          { icon: 'issue', label: t('Issues'), run: onIssues },
+          { icon: 'map', label: t('Agent Map'), run: onMap },
+        ]} />}
+      </span>
+    </span>
+  )
 }

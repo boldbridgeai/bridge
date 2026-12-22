@@ -57,6 +57,12 @@
 //                                           if none), the way Claude Code does: 1 or 2 goes ahead,
 //                                           3 or Esc doesn't; the key is noted in ~/claude-answers.log
 //                                           (with the command), then it works a moment and is done
+//   claude --session-id <id> "fix"       a fix, done as Claude Code logs one: your message, its plan
+//                                           (TodoWrite), a search, a read, the tests run and failing,
+//                                           an edit to billing/ledger.py (its patch in the result), the
+//                                           tests passing and its reply, four minutes after you asked.
+//                                           "fix working": the same, stopped at the second step of its
+//                                           plan, at work
 //   claude --session-id <id> "title <words>"  names its session in the terminal's title, as Claude
 //                                           Code does ("✳ <words>")
 //   claude --session-id <id> "shell title"  its terminal's title a shell's own, as a Windows terminal's
@@ -334,6 +340,7 @@ if (process.env.CLAUDE_STAND_IN === 'fresh') {
 
 const project = path.join(os.homedir(), '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))
 if (/^busy\b/.test(message)) return busy()
+if (/^fix\b/.test(message)) return fixRun()
 const tasks = path.join(os.homedir(), 'claude-tmp', 'tasks')
 fs.mkdirSync(path.join(project, id, 'subagents'), { recursive: true })
 fs.mkdirSync(tasks, { recursive: true })
@@ -628,4 +635,42 @@ function busy() {
   // The conversation so far in its terminal too, as Claude Code shows it (a screen of 1,500 lines).
   for (let i = 1; i <= HISTORY; i++) process.stdout.write(`\x1b[1m>\x1b[22m Earlier question ${i}: look at the invoices from batch ${i}\r\n\r\n\x1b[38;5;174m⏺\x1b[39m Batch ${i}: ${'Invoices 1042, 1057 and 1101 round the line tax and then the total. '.repeat(3)}\r\n\r\n`)
   begin(message, 'turn')
+}
+
+// "fix": a fix done, or (fix working) at work on it, with its plan (see the top).
+function fixRun() {
+  const working = /working/.test(message)
+  fs.mkdirSync(project, { recursive: true })
+  const file = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
+  const t0 = Date.now() - 6 * 60000
+  const at = (s) => new Date(t0 + s * 1000).toISOString()
+  const w = (o) => fs.writeSync(file, JSON.stringify({ sessionId: id, cwd: process.cwd(), ...o }) + '\n')
+  const use = (s, blocks) => w({ type: 'assistant', timestamp: at(s), message: { role: 'assistant', content: blocks } })
+  const result = (s, tid, content, toolUseResult) => w({ type: 'user', timestamp: at(s), toolUseResult, message: { role: 'user', content: [{ tool_use_id: tid, type: 'tool_result', content }] } })
+  const plan = (s, tid, done) => {
+    const steps = [['Find where the total is rounded', 'Finding where the total is rounded'], ['Round once, at the end', 'Rounding once, at the end'], ['Run the billing tests', 'Running the billing tests']]
+    use(s, [{ type: 'tool_use', id: tid, name: 'TodoWrite', input: { todos: steps.map(([content, activeForm], i) => ({ content, activeForm, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending' })) } }])
+    result(s, tid, 'Todos have been modified successfully.')
+  }
+  w({ type: 'user', timestamp: at(0), message: { role: 'user', content: 'The invoice total is a cent off. Fix it and run the tests.' } })
+  plan(4, 'toolu_P1', 0)
+  use(8, [{ type: 'tool_use', id: 'toolu_G1', name: 'Grep', input: { pattern: 'round\\(' } }])
+  result(9, 'toolu_G1', 'billing/ledger.py:4')
+  use(12, [{ type: 'tool_use', id: 'toolu_R1', name: 'Read', input: { file_path: path.join(process.cwd(), 'billing', 'ledger.py') } }])
+  result(13, 'toolu_R1', 'def total(lines):\n    return sum(round(x, 2) for x in lines)')
+  use(20, [{ type: 'tool_use', id: 'toolu_B1', name: 'Bash', input: { command: 'pytest billing', description: 'Run the billing tests' } }])
+  result(31, 'toolu_B1', '1 failed, 11 passed')
+  use(36, [{ type: 'text', text: 'Each line is rounded before they are added up, so the total drifts. Rounding once, at the end.' }])
+  plan(38, 'toolu_P2', 1)
+  if (!working) {
+    use(60, [{ type: 'tool_use', id: 'toolu_E1', name: 'Edit', input: { file_path: path.join(process.cwd(), 'billing', 'ledger.py'), old_string: '    return sum(round(x, 2) for x in lines)', new_string: '    return round(sum(lines), 2)' } }])
+    result(61, 'toolu_E1', 'The file has been updated.', { filePath: path.join(process.cwd(), 'billing', 'ledger.py'), structuredPatch: [{ oldStart: 3, oldLines: 2, newStart: 3, newLines: 2, lines: [' def total(lines):', '-    return sum(round(x, 2) for x in lines)', '+    return round(sum(lines), 2)'] }] })
+    plan(64, 'toolu_P3', 2)
+    use(70, [{ type: 'tool_use', id: 'toolu_B2', name: 'Bash', input: { command: 'pytest billing', description: 'Run the billing tests' } }])
+    result(82, 'toolu_B2', '12 passed')
+    plan(84, 'toolu_P4', 3)
+    use(130, [{ type: 'text', text: 'Fixed. `billing/ledger.py` now adds the lines up first and rounds the total once, so it matches the invoice. All 12 billing tests pass.' }])
+  }
+  fs.closeSync(file)
+  draw(working)
 }

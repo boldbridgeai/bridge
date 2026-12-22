@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { Menu } from '../Rail.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { t, locale } from '../../i18n/index.js'
 import { store } from '../layout.jsx'
 import { where } from '../settings/search.js'
 import { Dialog } from './tools.jsx'
 import { openMeeting, openMeetings } from './recording.jsx'
-import { isMedia, pick, transcribe, stop, holds, readHere, canPickFolder } from './transcribefiles.js'
+import { isMedia, transcribe, stop, holds, readHere } from './transcribefiles.js'
 import './meetings.css'
 
 // Transcribe a file or a folder (server/meetfiles.js, transcribefiles.js): the button in Meetings,
@@ -122,25 +121,6 @@ export function TranscribeDialog({ files, folder, onClose }) {
         </div>
       </form>
     </Dialog>
-  )
-}
-
-// Meetings' button: a file (or a folder, where one can be picked), from this device.
-export function TranscribeButton({ compact = false }) {
-  const [menu, setMenu] = useState(false)
-  const folders = canPickFolder()
-  const label = t('Transcribe a file')
-  return (
-    <span className="menu-anchor">
-      <button type="button" className="btn small tf-btn" onClick={() => (folders ? setMenu(!menu) : pick())} aria-haspopup={folders ? 'menu' : undefined} aria-expanded={folders ? menu : undefined}
-        aria-label={label} title={t('Audio or video from this device, as a transcript with who spoke and when. Or drop one anywhere in the window.')}>
-        <Icon name="upload" size={13} />{!compact && <span> {label}</span>}
-      </button>
-      {menu && <Menu onClose={() => setMenu(false)} items={[
-        { icon: 'file', label: t('Files…'), run: () => pick() },
-        { icon: 'folder', label: t('A folder…'), run: () => pick({ folder: true }) },
-      ]} />}
-    </span>
   )
 }
 

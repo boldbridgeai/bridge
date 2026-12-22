@@ -13,7 +13,7 @@
 //   Insights (server/insights.js), by the same rule: each account's conversations and Not known
 //     for the ones nothing records (never your usual login's), a conversation that moved counted
 //     on each account it ran on; the write-up's digest says the same; the Usage tab's By account
-//     tokens are the bars' to the token; the Insights card's By account has Not known too.
+//     tokens are the bars' to the token; Insights' By account has Not known too.
 //   Live: an agent Bridge AI starts on Work and sees running goes to Work; a one-off answer
 //     (a question asked through Claude Code) is noted on the account it ran on.
 //   Colors: each account has its own by default (in the order added), the same in every list; one
@@ -388,11 +388,11 @@ try {
       const unknownRow = byAcct.locator(`li[data-acct="?"]`)
       ok(/Not known/.test(await unknownRow.innerText().catch(() => '')) && await bg(unknownRow.locator('.us-sw')) === grey, `${t}: and Not known, in grey`, await byAcct.innerText().catch(() => ''))
       await shot(p, `${tag}usage-accounts-stats`)
-      // The Today panel's Insights card: By account, with Not known.
-      await p.locator('.today-tabs button', { hasText: 'Today' }).first().click()
-      const insBy = p.locator('#card-sparkle .ins-split', { has: p.locator('h4', { hasText: /^By account$/ }) })
+      // Insights (the sidebar's row): By account, with Not known.
+      await p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').click()
+      const insBy = p.locator('.ip .ins-split', { has: p.locator('h4', { hasText: /^By account$/ }) })
       await insBy.waitFor({ timeout: 20000 })
-      ok(!!(await until(async () => /Not known/.test(await insBy.innerText()) && /Main/.test(await insBy.innerText()), 10000)), `${t}: the Insights card's By account has Not known too`, await insBy.innerText().catch(() => ''))
+      ok(!!(await until(async () => /Not known/.test(await insBy.innerText()) && /Main/.test(await insBy.innerText()), 10000)), `${t}: Insights' By account has Not known too`, await insBy.innerText().catch(() => ''))
       await insBy.scrollIntoViewIfNeeded()
       await sleep(300)
       await shot(p, `${tag}usage-accounts-insights`)

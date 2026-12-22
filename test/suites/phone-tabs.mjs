@@ -1,6 +1,6 @@
 // The phone's tabs (src/components/PhoneTabs.jsx), in the browser named by BRIDGE_TEST_BROWSER: five
 // slots along the bottom that never scroll (Home, or Today with Home turned off; Chief; Agents;
-// Meetings; More), More's sheet holding Tools, Computer Use, Studio, Devices, Bots, Usage and Settings
+// Meetings; More), More's sheet holding Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and Settings
 // (Computer Use opens its box over the page: no place of its own).
 //
 // The five are real tabs (role tab, icon and name, 44 px or more, the body their tab panel), each the
@@ -28,17 +28,17 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const NAMES = { home: 'Home', today: 'Today', mate: 'Chief', agents: 'Agents', meetings: 'Meetings', more: 'More' }
 const BAR = ['today', 'mate', 'agents', 'meetings', 'more']
-const MORE = ['tools', 'studio', 'devices', 'bots', 'usage', 'settings']
+const MORE = ['tools', 'studio', 'devices', 'bots', 'insights', 'usage', 'settings']
 // The sheet: More's places, and Computer Use (its box over the page) after Tools.
 const SHEET = ['tools', 'computer-use', ...MORE.slice(1)]
-const MORE_NAMES = { tools: 'Tools', 'computer-use': 'Computer Use', studio: 'Studio', devices: 'Devices', bots: 'Bots', usage: 'Usage', settings: 'Settings' }
+const MORE_NAMES = { tools: 'Tools', 'computer-use': 'Computer Use', studio: 'Studio', devices: 'Devices', bots: 'Bots', insights: 'Insights', usage: 'Usage', settings: 'Settings' }
 // Each place's colour, as the sidebar and Settings have it.
-const COLORS = { tools: 'teal', 'computer-use': 'indigo', studio: 'orange', devices: 'green', bots: 'purple', usage: 'indigo', settings: 'gray' }
+const COLORS = { tools: 'teal', 'computer-use': 'indigo', studio: 'orange', devices: 'green', bots: 'purple', insights: 'purple', usage: 'indigo', settings: 'gray' }
 // What each place shows in the page.
 const SHOWS = {
   home: '.m-body .hm', mate: '.m-body :is(.mate-hero, .console)', agents: '.m-body .pane.board', meetings: '.m-body .m-meetings', today: '.m-body .m-today',
   needs: '.m-body > .ny-panel.in-tab', studio: '.m-body .m-place .sd-home', tools: '.m-body .m-place .tl-page', terminals: '.m-body .m-place .terms', map: '.m-body .m-place .am',
-  bots: '.m-body .m-place .bh', usage: '.m-body .m-place .ustats', history: '.m-body > .modal.history.in-tab', settings: '.m-body > .modal.settings.in-tab .st-list', help: '.m-body > .modal.manual.in-tab',
+  bots: '.m-body .m-place .bh', insights: '.m-body .m-place .ip .ip-body', usage: '.m-body .m-place .ustats', history: '.m-body > .modal.history.in-tab', settings: '.m-body > .modal.settings.in-tab .st-list', help: '.m-body > .modal.manual.in-tab',
   devices: '.m-body > .modal.settings.in-tab .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]',
 }
 // Another computer's two waits, and a bot with three answers waiting.
@@ -129,7 +129,7 @@ try {
     await openMore(p)
     let s = await sheet(p)
     ok(s.role === 'dialog' && s.modal === 'true' && s.label === 'More' && (await bar(p)).tabs.find((x) => x.id === 'more').expanded === 'true', 'More opens its sheet, a dialog named More', s)
-    ok(s.items.map((x) => x.id).join() === SHEET.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Computer Use, Studio, Devices, Bots, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
+    ok(s.items.map((x) => x.id).join() === SHEET.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
     ok(s.items.find((x) => x.id === 'bots')?.badge === '3' && s.items.filter((x) => x.badge).length === 1, 'Bots\' count on its squircle', s.items.map((x) => [x.id, x.badge]))
     ok(s.items.every((x) => x.h >= 44 && x.w >= 44 && !x.cut) && s.box.b <= 844 + 1 && s.box.t > 844 / 2, 'each a whole target with its name whole, the sheet from the bottom', s)
     ok(s.focus === 'tools', 'the focus on its first place', s.focus)
@@ -403,7 +403,7 @@ try {
     await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return s.items.length === 5 }, 10000, 300)
     await openMore(p)
     const s = await sheet(p)
-    ok(s.items.map((x) => x.id).join() === 'computer-use,studio,devices,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
+    ok(s.items.map((x) => x.id).join() === 'computer-use,studio,devices,insights,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
     await shot(p, `${tag}phone-tabs-more-fewer`)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()

@@ -218,8 +218,9 @@ try {
   await s.p.locator('.am-head button[aria-label="Exit full size"]').click()
   ok(!!(await until(async () => /Agent Map/.test(await s.p.locator('.ws-tab.main').innerText().catch(() => '')) && await s.p.locator('.work.maxed').count() === 0, 8000)), 'Exit full size: the map in its tab, beside the agents', await s.p.locator('.ws-tabs').innerText().catch(() => ''))
   await s.p.keyboard.press('Escape')
-  await s.p.locator('.board .board-map').click()
-  ok(!!(await until(async () => (await s.p.locator('.work.maxed .am').count()) === 1, 8000)), "and the agents board's Map")
+  await s.p.locator('.board .board-more').click()
+  await s.p.locator('.board .menu-item', { hasText: 'Agent Map' }).click()
+  ok(!!(await until(async () => (await s.p.locator('.work.maxed .am').count()) === 1, 8000)), "and the agents board's ⋯ › Agent Map")
   await s.p.keyboard.press('Escape')
   // Tab Groups: the tabs kept together as the sidebar has them, the views first,
   // then this computer's spaces, then Desk's agent at the end under Desk's name; Desk's group folds
@@ -305,25 +306,26 @@ try {
         note()
         const t0 = performance.now()
         const look = () => {
-          const b = [...document.querySelectorAll('.m-acts button')].find((x) => /Map/.test(x.textContent))
+          const b = document.querySelector('.m-acts .m-acts-more')
           const y = b && getComputedStyle(b).visibility === 'visible' ? Math.round(b.getBoundingClientRect().top) : null
           if (y != null && window.__mapAt.at(-1) !== y) window.__mapAt.push(y)
           if (window.__mapAt.length < 10 && performance.now() - t0 < 30000) requestAnimationFrame(look)
         }
         requestAnimationFrame(look)
       })
-      // From the phone's Agents tab, whose head has room for Map and New.
+      // From the phone's Agents tab, whose head has New and ⋯ (Issues and Map).
       await v.p.locator('.tabbar button', { hasText: 'Agents' }).click()
-      const btn = v.p.locator('.m-acts button', { hasText: 'Map' })
+      const btn = v.p.locator('.m-acts .m-acts-more')
       await btn.waitFor({ timeout: 10000 })
       await v.p.locator('.ask-banner .new-device').first().waitFor({ timeout: 15000 })
       await sleep(300)
       const mapAt = await v.p.evaluate(() => window.__mapAt)
       ok(await v.p.evaluate(() => window.__withPage) === true, `${w} px phone: the banner asking to keep Desk and Laptop is there the moment the page shows, not a draw after`)
-      ok(mapAt.length === 1,`${w} px phone: the banner asking to keep Desk and Laptop comes with the page, and Map stays where it was first seen (it moved down under your finger as the banner came)`, mapAt)
+      ok(mapAt.length === 1,`${w} px phone: the banner asking to keep Desk and Laptop comes with the page, and ⋯ (Issues and Map) stays where it was first seen (it moved down under your finger as the banner came)`, mapAt)
       const head = await v.p.evaluate(() => { const h = document.querySelector('.board .pane-head'); return { over: h.scrollWidth - h.clientWidth, right: Math.max(...[...h.querySelectorAll('button')].map((x) => x.getBoundingClientRect().right)), vw: window.innerWidth } })
-      ok(head.over <= 1 && head.right <= head.vw, `${w} px phone: the Agents tab's Map and New fit its head`, head)
+      ok(head.over <= 1 && head.right <= head.vw, `${w} px phone: the Agents tab's ⋯ and New fit its head`, head)
       await btn.click()
+      await v.p.locator('.m-acts .menu-item', { hasText: 'Agent Map' }).click()
     }
     await m.waitFor({ timeout: 15000 })
     await until(async () => (await m.locator('.am-row').count()) >= total, 10000)

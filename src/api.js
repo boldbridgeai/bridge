@@ -355,8 +355,10 @@ export function useFleet() {
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('loading', (e) => { try { loadingHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
+      // A call's prompt on the computer changed (recording.jsx CallPrompt, away from it, asks then).
+      es.addEventListener('calls', () => window.dispatchEvent(new Event('bridge-calls')))
       // Back after it dropped: a part of the app waiting for its code is asked for again now.
-      es.onopen = () => { if (dropped) askAgainNow(); dropped = false }
+      es.onopen = () => { if (dropped) { askAgainNow(); window.dispatchEvent(new Event('bridge-calls')) } dropped = false }
       es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); dropped = true; timer = setTimeout(connect, 3000) }
     }
     let dropped = false

@@ -124,6 +124,7 @@ import * as projects from './projects.js'
 import { grants as appGrants, via as screenPipeVia } from './screenhelper.js'
 import * as calls from './calls.js'
 import * as callEvent from './callevent.js'
+import * as capture from '../shared/capture.js'
 import * as perf from './perf.js'
 import * as strain from './strain.js'
 import * as footprint from './footprint.js'
@@ -214,7 +215,7 @@ import * as engagedJs from './engaged.js'
 import { blocking, isQuiet, compare as needsOrder } from '../shared/focus.js'
 import { nowOf } from '../shared/now.js'
 import { parse as parseSchedule } from '../shared/schedule.js'
-import { isTile } from '../shared/homelayout.js'
+import { isTile, USES } from '../shared/homelayout.js'
 import { whatItDoes, clean as cleanWidget } from '../shared/widgets.js'
 import * as widgets from './widgets.js'
 import { costOf } from './prices.js'
@@ -2772,6 +2773,20 @@ app.get('/api/insights', wrap(async (req) => {
   return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null })
 }))
 app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || '')) }))
+// The week's recap alone (Home's Insights tile): last week and this week so far.
+app.get('/api/insights/week', wrap(() => insights.recap()))
+// On Monday, last week in a line (insights.weekNote): to your phones and, through the app's feed,
+// this computer's own notifications (event: week), quietly; it opens Insights. Settings ›
+// Notifications › Your week, on Monday turns it off.
+const weekTold = async () => {
+  if (cfg.notify?.week === false) return
+  const note = await insights.weekNote().catch(() => null)
+  if (!note) return
+  counts.add('insights.week.told')
+  tellApp('week', note)
+  notify.send({ kind: 'week', ...note, url: '/?insights=week', tag: 'insights-week', silent: true, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }) }).catch(() => {})
+}
+setTimeout(() => { weekTold(); setInterval(weekTold, 30 * 60 * 1000).unref() }, 90 * 1000).unref()
 app.get('/api/insights/report', async (req, res) => {
   const file = await routines.insightsFile()
   if (!file) return res.status(404).json({ error: 'No insights report yet; run /insights in Claude Code' })
@@ -3783,6 +3798,7 @@ app.get('/api/meetings', wrap((req) => {
 // one its name picks), come with it (meetnotes.js begin).
 app.post('/api/meetings', wrap(async (req) => {
   prompt = null
+  skipped = null
   const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
   counts.add('meetings.recorded'); counts.first('meeting')
   try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id} couldn't be started (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
@@ -4070,19 +4086,56 @@ app.get('/api/sync/dictations/:date', syncWrap((req) => {
 }))
 app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, { folder: meetings.folder() })))
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
+// The vaults Obsidian knows here, for setup's My notes are in Obsidian (at this computer only).
+app.get('/api/sync/vaults', wrap((req) => { remoteHere(req); return { vaults: obsidian.vaults() } }))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
 // Calls on this computer (calls.js): what the app and the floating card show. prompt: a call that
-// started with nothing recording ("Zoom call started. Take notes?") until you answer or it ends.
+// started with nothing recording until you answer or it ends: one choice (shared/capture.js), Notes
+// and sound, Notes, sound and screen, or Not this one. A rule made with Always for (Settings ›
+// Meetings lists them) answers it by itself: Not this one sets it aside as skipped (said in the
+// app's window, with Take notes, never a card); the others are go, which the app's window on this
+// computer takes (POST /api/calls/go) and starts, as a choice made on a phone is. go: { n, choice,
+// event, by ('rule' or 'phone'), rule, at, taken, failed }.
 let prompt = null
-const syncCalls = () => { if (cfg.meetings?.detect === false) { calls.stop(); prompt = null } else calls.start() }
+let skipped = null // { app, at, browser, rule, event }: a call a rule said Not this one for
+let goN = 0
+const syncCalls = () => { if (cfg.meetings?.detect === false) { calls.stop(); prompt = null; skipped = null } else calls.start() }
+const captureRules = () => capture.cleanRules(cfg.meetings?.captureRules)
+// The calendar event a call is for and the rule that fits it, looked at as it starts (only with a
+// rule kept): Not this one, or the choice to start with.
+async function ruleOnCall(p) {
+  if (!captureRules().length) return
+  const d = await calendar().catch(() => null)
+  const events = [...(d?.today || []), ...(d?.tomorrow || [])]
+  const call = calls.now().calls.find((c) => c.app === p.app) || { app: p.app, browser: p.browser }
+  const titles = call.since ? await calls.windowTitles(call.app).catch(() => []) : []
+  const event = callEvent.pick(events, { call, titles }).event
+  const rule = capture.ruleFor(captureRules(), { app: p.app, event })
+  if (prompt !== p || !rule || meetings.recording()) return
+  if (rule.choice === 'skip') {
+    skipped = { app: p.app, at: p.at, browser: p.browser, rule, event: event ? { id: event.id, title: event.title } : null }
+    prompt = null
+    console.log(`A ${p.app} call started: not taking notes, as a rule says (${rule.by}).`)
+  } else {
+    p.go = { n: ++goN, choice: rule.choice, event, by: 'rule', rule, at: Date.now(), taken: false, failed: null }
+    console.log(`A ${p.app} call started: taking notes (${rule.choice}), as a rule says (${rule.by}).`)
+  }
+  tellCalls(true)
+}
 calls.on((e) => {
   if (e.type === 'start') {
     meetings.callStarted(e.app)
-    if (!meetings.recording()) prompt = { app: e.app, at: e.at, browser: calls.BROWSERS.has(e.app) }
+    if (!meetings.recording()) {
+      const p = { app: e.app, at: e.at, browser: calls.BROWSERS.has(e.app) }
+      prompt = p
+      skipped = null
+      ruleOnCall(p).catch((x) => console.log(`A call's rule: ${x.message}`))
+    }
   } else {
     meetings.callEnded(e.app, calls.now().calls.map((c) => c.app))
     if (prompt?.app === e.app) prompt = null
+    if (skipped?.app === e.app) skipped = null
   }
   tellCalls()
 })
@@ -4091,7 +4144,18 @@ calls.on((e) => {
 // a phone; Take notes answered), so the app asks /api/calls every two seconds only while something's
 // going on, not all day.
 let callsSaid = ''
+// A phone (or another device's window) hears over its live feed when a call's prompt changes (a call
+// started with nothing recording, its choice starting, set aside, answered, or a recording started
+// or stopped): it asks /api/calls then, never on a timer (CallPrompt, recording.jsx), so a slow link
+// isn't asked a request more a minute for a call that may never come.
+let promptSaid = ''
+const promptKey = () => { const r = meetings.recording(); return JSON.stringify([prompt?.at || null, prompt?.go?.n || null, !!prompt?.go?.taken, prompt?.go?.failed || null, skipped?.at || null, r?.id || null]) }
 function tellCalls(again = false) {
+  const pk = promptKey()
+  if (pk !== promptSaid) {
+    promptSaid = pk
+    for (const c of clients) if (c.fleetDeltas) c.write('event: calls\ndata: {}\n\n')
+  }
   if (!appFeeds.size) return
   const r = meetings.recording()
   const k = JSON.stringify([calls.now().calls.map((c) => c.app), prompt?.app || null, r?.id || null, r?.status || null])
@@ -4110,7 +4174,13 @@ app.get('/api/calls', wrap(() => {
     // Bridge AI looking at the call's window for its names now (calls.js shot): not a share.
     capturing: calls.capturing(),
     ...calls.now(), detect: cfg.meetings?.detect !== false, float: cfg.meetings?.floatCard || 'meetings', floatHover: cfg.meetings?.floatHover !== false, floatHide: ['always', 'never'].includes(cfg.meetings?.floatHide) ? cfg.meetings.floatHide : 'sharing',
-    prompt: rec ? null : prompt,
+    // (go: late once the app's window hasn't taken it in 15 seconds, so the card asks instead.)
+    prompt: rec || !prompt ? null : { ...prompt, ...(prompt.go ? { go: { ...prompt.go, late: !prompt.go.taken && !prompt.go.failed && Date.now() - prompt.go.at > 15_000 } } : {}) },
+    skipped: rec ? null : skipped,
+    // Where the call is (a phone says so: "on Studio Mac"), and whether the desktop app is open there
+    // (a phone offers the screen only then: it's picked on the computer).
+    computer: relay.thisName(),
+    appOpen: appFeeds.size > 0,
     // A call's notes would carry on a meeting that stopped when Bridge AI closed: Resume recording first.
     carryOn: !rec && prompt ? meetings.carryOn() : null,
     // Bridge AI in the menu bar all day (desktop/menubar.js; Settings › You, on unless turned off),
@@ -4118,6 +4188,8 @@ app.get('/api/calls', wrap(() => {
     // as the app last read it (meetprep.js upcoming), and how that stands (calendar.js state). None
     // elsewhere, where there's no calendar to read.
     menuBar: cfg.desktop?.menuBar !== false,
+    // Focus (BR-215): the menu's switch, and what it leaves out while on (desktop/menubar.js).
+    focus: cfg.focus?.on === true,
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
     // set; heard: whether the app has said what came of them since this server started. pilotPicked:
     // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
@@ -4168,7 +4240,49 @@ letGo.onChange((list) => { const line = `event: loading\ndata: ${JSON.stringify(
 // Speech to text loaded while you talk (a dictation, a voice note), so the words don't wait for it
 // after: answers once it's in (the pill says "Loading the model…" meanwhile).
 app.post('/api/voice/warm', wrap(async () => ({ warm: await speech.warmVoice(cfg).catch((e) => ({ error: e.message })) })))
-app.post('/api/calls/dismiss', wrap(() => { prompt = null; return { ok: true } }))
+app.post('/api/calls/dismiss', wrap(() => { prompt = null; skipped = null; return { ok: true } }))
+// The call's choice (shared/capture.js), from its card in the app, the menu bar or a phone: choice,
+// and always ({ by, value }: kept as a rule, Settings › Meetings). Not this one puts the call's
+// prompt away. start: the choice is made somewhere that can't record the call itself (a phone), so
+// the app's window on this computer starts it (go). A rule that records, or a start, only by a
+// person (this computer's own window, or a phone paired with it): never a program, an agent or a
+// browser tab, which could then have every call recorded. Not this one, from anywhere.
+app.post('/api/calls/choose', wrap((req) => {
+  const choice = String(req.body?.choice || '')
+  if (!capture.CHOICES.includes(choice)) throw Object.assign(new Error('Notes and sound, Notes, sound and screen, or Not this one?'), { status: 400 })
+  const always = req.body?.always && typeof req.body.always === 'object' ? req.body.always : null
+  const start = req.body?.start === true && choice !== 'skip'
+  if ((always && choice !== 'skip') || start) {
+    if (!personOf(req)) throw Object.assign(new Error(`Choose in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not from a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  }
+  let rule = null
+  if (always) {
+    const list = capture.withRule(cfg.meetings?.captureRules, { by: always.by, value: always.value, choice })
+    rule = list[0]
+    afterChange(settings.patch({ meetings: { captureRules: list } }))
+  }
+  if (choice === 'skip') { prompt = null; skipped = null }
+  else if (start) {
+    if (meetings.recording()) throw Object.assign(new Error(`"${meetings.recording().title}" is recording. Stop it first.`), { status: 409 })
+    if (!prompt) throw Object.assign(new Error('The call ended, or its notes were started or put away already.'), { status: 409 })
+    const event = req.body?.event && typeof req.body.event === 'object' && typeof req.body.event.title === 'string' ? req.body.event : null
+    prompt.go = { n: ++goN, choice, event, by: 'phone', rule, at: Date.now(), taken: false, failed: null }
+  }
+  tellCalls(true)
+  return { ok: true, rule }
+}))
+// The app's window on this computer taking a go (n) to start it, once: ok only for the first. With
+// the desktop app open, only its window takes it (app: true), not a browser tab. failed: why it
+// couldn't start, so the card asks instead and says so.
+app.post('/api/calls/go', wrap((req) => {
+  const g = prompt?.go
+  const n = Number(req.body?.n)
+  if (!g || g.n !== n) return { ok: false }
+  if (typeof req.body?.failed === 'string') { g.failed = req.body.failed.slice(0, 300) || 'It didn\'t start.'; tellCalls(true); return { ok: true } }
+  if (g.taken || (appFeeds.size && req.body?.app !== true)) return { ok: false }
+  g.taken = true
+  return { ok: true, go: g }
+}))
 // The floating card's reminder before a meeting, put off until it's about to start (meetprep.js).
 app.post('/api/calls/snooze', wrap((req) => meetPrep.snooze(String(req.body?.id || '').slice(0, 400))))
 // Its ×: that meeting's reminder isn't shown again; another due at the same time still is.
@@ -6280,7 +6394,9 @@ app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
 const homeTasks = { list: () => { const l = meetItems.shown(chiefTasks.list()); return { ...l, items: l.items.map((x) => (x.shown ? { ...x, title: x.shown } : x)) } } }
 // (Whether this computer had been used when Home became tiles: meetings or tasks here.)
 const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) => meetWork.unsent(id), boards, chief: async () => mainChief(await fleetView())?.paneId || null, engaged, reminders: remindMe,
-  used: () => meetings.list().length > 0 || (chiefTasks.list().items || []).length > 0 })
+  used: () => meetings.list().length > 0 || (chiefTasks.list().items || []).length > 0, use: () => cfg.use || null,
+  // (Make Home simpler offered to a Home from before 3.29: not in the tests, which have one of their own.)
+  offer: () => process.env.BRIDGE_TEST_NO_SIMPLER !== '1' })
 // ---------- Home's tiles (shared/homelayout.js), its Now tile (shared/now.js) and widgets (widgets.js) ----------
 // Which tiles have something now, each adding itself to Home once: what's ready to look at, coming up
 // (a task or reminder with a day, a meeting on the calendar), Chief of Staff's tasks, your to-dos (a
@@ -6432,7 +6548,8 @@ app.post('/api/home-layout', featureOff('home'), wrap((req) => {
   const device = req.headers['x-bridge-relay'] || null
   const ws = widgets.forLayout()
   const was = homeList.layouts({ device, widgets: ws })[b.for] || null
-  const out = homeList.layout(b.for, { tiles: b.tiles, size: b.size, hidden: b.hidden, sidebar: b.sidebar, reset: b.reset === true }, { device, widgets: ws })
+  const out = homeList.layout(b.for, { tiles: b.tiles, size: b.size, hidden: b.hidden, sidebar: b.sidebar, reset: b.reset === true, ...(b.simpler !== undefined ? { simpler: b.simpler } : {}) }, { device, widgets: ws })
+  if (['make', 'undo', 'no'].includes(b.simpler)) counts.add(`home.simpler.${b.simpler}`).catch(() => {})
   const now = out.layouts[b.for]
   if (was && now) {
     const names = []
@@ -7001,12 +7118,16 @@ app.get('/api/config', (req, res) => res.json({
   name: cfg.name || '', location: cfg.location?.label || null, hasMortgage: !!cfg.mortgage,
   runtime: { name: rt.name, ...rt.caps, attach: !!rt.attach, ...(rt.name === 'herdr' ? { session: herdrSession() } : { keep: cfg.keepAgents !== false }), ...(fellBack() ? { fellBack: fellBack() } : {}) }, platform: process.platform, mail: IS_MAC, calendar: IS_MAC, accounts: account.available(),
   defaultAgent: cfg.defaultAgent || 'claude', chiefKind: cfg.chief?.kind || 'claude', setupDone: !!cfg.setupDone, simple: !!cfg.simple,
+  // What setup was told Bridge AI is for here (3.29: agents, meetings, both or everything), or null
+  // when it was set up before it asked: the top bar starts without its extras when it was asked.
+  use: USES.includes(cfg.use) ? cfg.use : null,
   // Settings › Meetings & Voice › Dictation, Tidy What I Say as it is here (its default where unset).
   dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup') },
   // Settings › Meetings & Voice › Ask From Any App (askapp.js): its keys, and Mail's switch.
   ask: cfg.ask || {},
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
+  focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones
   enterKey: ['always', 'mod'].includes(cfg.enterKey) ? cfg.enterKey : 'smart', // Settings › You › Enter Key (src/enter.js)
   meetingKey: MEETING_KEYS.includes(cfg.meetings?.mentionKey) ? cfg.meetings.mentionKey : '@', // Settings › Voice & Meetings
   trials: Object.fromEntries(TRIALS.map((id) => [id, trialOn(id)])), // Settings › About & Updates › Beta Features
@@ -7024,6 +7145,26 @@ app.post('/api/alerts/sound', wrap((req) => {
   afterChange(settings.patch({ alertSounds: on ? null : false }))
   if (!req.body?.here) machines.soundsEverywhere(on, onBehalf(req)).catch(() => {})
   return { on }
+}))
+
+// Focus (BR-215): one switch that quiets Home, the top bar and the counts to what needs you and a
+// meeting that's on now, until it's turned off. Kept on the computer (focus in its settings: { on,
+// at }), so every window of it, a phone's too (they show this computer's), says the same at once
+// (the live feed: SHOWN_BY), and the menu bar's menu has it (/api/calls focus, told at once:
+// afterChange's tellCalls). Your other computers are told too, as the speaker is, unless one of them
+// is the one telling (here). via: where it was switched, counted (never anything else).
+const FOCUS_VIA = ['top', 'status', 'palette', 'menu', 'phone', 'home']
+const focusOf = () => (cfg.focus?.on === true ? { on: true, at: typeof cfg.focus.at === 'string' ? cfg.focus.at : null } : { on: false })
+app.get('/api/focus', (req, res) => res.json(focusOf()))
+app.post('/api/focus', wrap((req) => {
+  const on = req.body?.on === true
+  if (on !== (cfg.focus?.on === true)) {
+    afterChange(settings.setKey('focus', on ? { on: true, at: new Date().toISOString() } : null))
+    counts.add(on ? 'focus.on' : 'focus.off').catch(() => {})
+    if (FOCUS_VIA.includes(req.body?.via)) counts.add(`focus.via.${req.body.via}`).catch(() => {})
+  }
+  if (!req.body?.here) machines.focusEverywhere(on, onBehalf(req)).catch(() => {})
+  return focusOf()
 }))
 
 // ---------- Settings, first-run setup and plain chats ----------
@@ -7066,7 +7207,7 @@ const configChanged = () => { for (const c of clients) c.write('event: config\nd
 llm.fits().then((v) => { tidyFits = v; if (v && cfg.dictation?.tidy === undefined) configChanged() }).catch(() => {})
 // The settings a window shows or hides things by: Beta Features, and the features out of beta (and
 // Tools).
-const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools', 'bots']
+const SHOWN_BY = ['trials', 'home', 'routines', 'meetings', 'dictation', 'mcpServer', 'usage', 'remoteScreen', 'shareLinks', 'tools', 'bots', 'focus']
 const afterChange = (changed) => {
   applyConfig()
   // One of those on or off, or the Enter Key changed: every open window (a phone's too) shows or
@@ -7108,6 +7249,13 @@ const screenKept = (req, next) => {
   const now = next?.meetings || {}
   const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  // A rule that has calls recorded by themselves (meetings.captureRules, shared/capture.js), added
+  // or changed to record: by a person too. Taken out, or made Not this one, by anyone.
+  if ('captureRules' in now) {
+    const before = new Map(capture.cleanRules(was.captureRules).map((r) => [`${r.by}:${r.value.toLowerCase()}`, r.choice]))
+    const records = capture.cleanRules(now.captureRules).some((r) => r.choice !== 'skip' && before.get(`${r.by}:${r.value.toLowerCase()}`) !== r.choice)
+    if (records && !personOf(req)) throw Object.assign(new Error(`A rule that takes notes by itself is made in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  }
 }
 // On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
 // Dock icon): turned on, or changed, only by a person (personOf), by either way of changing the
@@ -7319,9 +7467,34 @@ app.get('/api/setup', wrap(async () => {
     agents, usable, mail: IS_MAC, calendar: IS_MAC,
   }
 }))
+// What you'll use Bridge AI for (setup's first question): only that is turned on. Agents alone: no
+// Take notes? when a call starts and no meeting prep. Agents, meetings or both: Tools, Bots and
+// Scheduled Routines off until you turn them on (each says so where it would be, with its switch).
+// Everything: each as it is by default. Home starts with three tiles for it whichever (home.js).
+const USE_PATCH = {
+  agents: { meetings: { detect: false, prep: false }, tools: { on: false }, bots: { on: false }, routines: { on: false } },
+  meetings: { tools: { on: false }, bots: { on: false }, routines: { on: false } },
+  both: { tools: { on: false }, bots: { on: false }, routines: { on: false } },
+  everything: {},
+}
 app.post('/api/setup', wrap(async (req) => {
   const b = req.body || {}
   const p = { setupDone: true, simple: b.simple !== false } // new installs start on the simple layout
+  // Asked once, at the first setup: a later run of setup (or an older page) changes none of it.
+  const first = !settings.readUser().setupDone
+  if (USES.includes(b.use) && first && !cfg.use) {
+    p.use = b.use
+    for (const [k, v] of Object.entries(USE_PATCH[b.use])) p[k] = v
+    counts.add(`setup.use.${b.use}`)
+  }
+  // My notes are in Obsidian: Bridge AI Sync on (at this computer only, as in Settings), with the
+  // vault it was pointed at, if it was.
+  if (b.obsidian && typeof b.obsidian === 'object') {
+    remoteHere(req)
+    const vault = typeof b.obsidian.vault === 'string' && path.isAbsolute(b.obsidian.vault.trim()) ? b.obsidian.vault.trim().slice(0, 1000) : null
+    p.obsidianSync = { on: true, ...(vault ? { vault } : {}) }
+    counts.add('setup.obsidian')
+  }
   if (typeof b.name === 'string') p.name = b.name.trim().slice(0, 60)
   if (b.location === null || (b.location && typeof b.location.lat === 'number')) p.location = b.location && { label: String(b.location.label || 'Here').slice(0, 60), lat: b.location.lat, lon: b.location.lon, timezone: b.location.timezone || TZ }
   if (b.defaultAgent) p.defaultAgent = String(b.defaultAgent)

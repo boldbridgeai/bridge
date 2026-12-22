@@ -21,6 +21,7 @@ const LOADERS = {
   Dictations: () => import('./components/dictations/Dictations.jsx'),
   BotPage: () => import('./components/bots/BotPage.jsx'),
   Issues: () => import('./components/Issues.jsx'),
+  Insights: () => import('./components/insights/Insights.jsx'),
 }
 
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
@@ -64,6 +65,8 @@ export const BotsHome = wrap(LOADERS.BotPage, 'BotsHome')
 export const SessionView = wrap(LOADERS.BotPage, 'SessionView')
 // From an issue to merged: the GitHub issues and pull requests beside your agents.
 export const IssuesView = wrap(LOADERS.Issues)
+// Insights: every session with your coding agents, the week's recap and its share card.
+export const InsightsPage = wrap(LOADERS.Insights)
 
 // Whiteboards load only when one is opened, never ahead (Excalidraw is the biggest part of the app),
 // and aren't in the demo or the phone apps' Cloud agents.
