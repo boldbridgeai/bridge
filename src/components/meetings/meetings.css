@@ -131,7 +131,7 @@ span.rec-dot { animation: none; }
 .mt-notes { overflow: auto; grid-auto-rows: max-content; }
 .mt-mine { min-height: 260px; height: 100%; resize: vertical; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: 14px/1.6 var(--font); outline: none; }
 .mt-mine:focus { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
-.mt-summary { padding: 4px 4px 8px; font-size: 14px; line-height: 1.6; }
+.mt-summary { padding: 4px 4px 8px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .mt-summary h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 4px; }
 .mt-summary ul { margin: 4px 0; padding-left: 20px; }
 .mt-summary input[type="checkbox"] { margin-right: 6px; }
@@ -1582,7 +1582,9 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mi-person-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .mi-person-bar .mi-picker { max-width: 300px; }
 .mi-phead { display: flex; align-items: center; gap: 12px; }
-.mi-phead h3 { margin: 0; font-size: 19px; }
+/* Their whole name, wrapped where it has to be, never wider than the page. */
+.mi-phead > div { min-width: 0; }
+.mi-phead h3 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
 .mi-phead p { margin: 2px 0 0; }
 .mi-pseries { display: flex; align-items: center; gap: 5px; color: var(--ink-2); }
 .mi-months { height: 110px; }
@@ -1599,7 +1601,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mi-items-part h5 .muted { font-weight: 500; margin-left: 3px; }
 .mi-items-part > p { margin: 0; }
 .mi-items, .mi-written { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.mi-items li { display: grid; gap: 2px; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+.mi-items li { display: grid; gap: 2px; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .mi-items li:first-child { border-top: 0; padding-top: 0; }
 .mi-item-from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--ink-3); }
 .mi-from { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 1px 6px; margin-left: -6px; border-radius: 6px; color: var(--ink-2); text-align: left; overflow-wrap: anywhere; }
