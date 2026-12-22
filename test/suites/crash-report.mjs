@@ -523,7 +523,9 @@ try {
     await ctx.close()
     await send.api('/ui-error', { where: 'Board', message: 'TypeError: y is null', stack: 'TypeError: y is null\n    at Board (/x.js:1:1)' })
     await send.api('/ui-error', { where: 'Board', message: 'TypeError: y is null', stack: 'TypeError: y is null\n    at Board (/x.js:1:1)' })
-    ok(await until(() => got.length === 2, 8000) && (await new Promise((r) => setTimeout(r, 800)), got.length === 2) && /y is null/.test(got[1]?.body || ''), 'on: a crash sends itself, and the same crash only once', got.length)
+    const r2 = got[1] ? JSON.parse(got[1].body) : {}
+    ok(await until(() => got.length === 2, 8000) && (await new Promise((r) => setTimeout(r, 800)), got.length === 2) && /^The window hit an error: TypeError\b/.test(r2.title || ''), 'on: a crash sends itself, and the same crash only once', got.length)
+    ok(!/y is null/.test(got[1]?.body || '') && /^Error: TypeError\b/m.test(r2.details || ''), 'sent by itself, its error is codes only, never its words', r2)
     // Settings › About & Updates › Privacy.
     const { ctx: c2, p: p2 } = await page(b, send.url)
     await p2.locator('.topbar .search-btn').waitFor({ timeout: 15000 }).catch(() => {})
@@ -540,7 +542,7 @@ try {
     ok(await box.isChecked().catch(() => false) && /Kept for 90 days/.test(text) && new RegExp(`127\\.0\\.0\\.1:${port}`).test(text) && !before && /On unless you turn it off/.test(all) && /update channel/.test(all), 'Settings › About & Updates › Privacy: Crash reports, on, saying where they go and for how long, and under More what they carry (the update channel too) and that they\'re off unless turned on', [text.slice(-700), all])
     await part.locator('.link-btn').first().click()
     const doc = await until(async () => { const x = await part.locator('.counts-doc').innerText().catch(() => ''); return /"kind": "ui"/.test(x) && x }, 5000)
-    ok(!!doc && /y is null/.test(doc), 'each report sent can be read there, as it went', doc)
+    ok(!!doc && /The window hit an error: TypeError/.test(doc), 'each report sent can be read there, as it went', doc)
     await box.click()
     ok(await until(async () => (await send.api('/crashes/sending')).send === false, 5000), 'and turned off there')
     await c2.close()

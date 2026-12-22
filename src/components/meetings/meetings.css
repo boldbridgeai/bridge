@@ -260,6 +260,43 @@ span.rec-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .call-prompt { animation: none; } }
 @media (max-width: 640px) { .call-prompt { top: 62px; } }
 
+/* The call's one choice (choice.jsx): Notes and sound, Notes, sound and screen, Not this one, and
+   which calls it's for from now on under them. On a phone, each button a whole row's width. */
+.cc-choice { display: grid; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.cc-choice-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-choice-btns .btn { white-space: nowrap; }
+.cc-choice .cc-skip { margin-left: auto; }
+.cc-always { justify-self: start; max-width: 100%; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font: 12px var(--font); }
+.cc-choice.compact .cc-choice-btns { gap: 5px; }
+.cc-choice.compact .cc-always { height: 26px; font-size: 11.5px; }
+.call-prompt.cc-skipped .call-prompt-main small, .call-prompt.cc-going .call-prompt-main small { color: var(--ink-3, var(--ink-2)); }
+@media (max-width: 640px) {
+  .cc-choice-btns { display: grid; grid-template-columns: 1fr; }
+  .cc-choice-btns .btn { justify-content: center; min-height: 40px; }
+  .cc-choice .cc-skip { margin-left: 0; }
+  .cc-always { justify-self: stretch; height: 40px; font-size: 16px; } /* (WebKit leaves a select's min-height be) */
+}
+/* While it records: what's captured, and the one control that changes it (CaptureSwitch). */
+.mt-recbar .mt-capture { color: var(--ink-2); white-space: nowrap; }
+.cc-capture { display: grid; gap: 4px; min-width: 0; }
+.fc-modes > .cc-capture { flex: 0 1 auto; max-width: 100%; }
+/* Short (the floating card): each half as wide as its name, so it shares the chips' row. */
+.cc-capture.short .cc-capture-seg { display: inline-grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content; justify-self: start; max-width: 100%; }
+.cc-capture.short .cc-capture-seg button { min-height: 22px; padding: 2px 9px; white-space: nowrap; }
+/* Two halves the card's width: a longer name wraps inside its half rather than running past the card. */
+.cc-capture-seg { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; padding: 2px; gap: 2px; border-radius: 9px; background: var(--pane-2); border: 1px solid var(--line); }
+.cc-capture-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 26px; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font: 500 12px/1.25 var(--font); text-align: center; overflow-wrap: anywhere; }
+.cc-capture-seg button > .icon { flex: none; }
+.cc-capture-seg button.on { background: var(--pane); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / .06); }
+.cc-capture-seg button.on > .icon { color: var(--accent); }
+.cc-capture-name { font-size: 12px; }
+.cc-capture-words { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+/* Settings › Meetings › When a Call Starts: each kept choice on a row. */
+.cc-rules { display: grid; gap: 6px; }
+.cc-rule { display: flex; align-items: center; gap: 8px; }
+.cc-rule-for { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cc-rule .cc-rule-choice { flex: 0 1 220px; width: 220px; min-width: 0; }
+
 /* The floating card (FloatCard.jsx, ?float=1): the window is transparent; the card is what shows,
    and dragging it anywhere but its buttons and boxes moves the window (desktop app). */
 html.is-float, html.is-float body, html.is-float #root { background: transparent !important; overflow: hidden; }
@@ -677,7 +714,6 @@ span.mt-when { cursor: default; }
 .mt-file.gone .mt-file-name { text-decoration: line-through; color: var(--ink-3); }
 .mt-file.gone .mt-file-where { color: var(--critical); font-family: var(--font); }
 @container (max-width: 560px) {
-  .mt-view .pane-head .mt-hb { display: none; }
   .mt-view .pane-sub .mt-people { flex: 0 1 auto; min-width: 0; }
   .mt-people-in { width: 160px; }
 }
@@ -703,7 +739,6 @@ span.mt-when { cursor: default; }
 .tf-names { display: grid; gap: 2px; margin: 0; padding: 0 0 0 16px; color: var(--ink-2); overflow-wrap: anywhere; }
 .app.narrow .tf-item { min-height: 44px; }
 .app.narrow .tf-item .ghost-btn, .app.narrow .tf-item .btn { min-width: 40px; min-height: 40px; }
-.app.narrow .tf-btn { min-width: 40px; justify-content: center; }
 .app.narrow .tf-panel > header .link-btn { min-width: 40px; min-height: 40px; padding: 0 6px; }
 /* (The dialog is on the page itself, outside .app.narrow.) */
 @media (pointer: coarse), (max-width: 560px) { .tf-ask .st-check { min-height: 40px; align-items: center; } .tf-ask select { height: 40px; } }

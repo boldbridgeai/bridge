@@ -667,7 +667,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
           </ol>
         ) : !session && (
           <div className="sp-empty">
-            <p>{t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen. Try Dry-run first to see its plan.')}</p>
+            {/* (Dry-run named only where its mode shows: not while the list or a task's wait is there instead.) */}
+            <p>{!keyWait && !showSetup ? t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen. Try Dry-run first to see its plan.') : t('Say what you want done. It looks at the screen, works step by step, and shows each one here and on the screen.')}</p>
             {here && setup?.key && <p className="sp-agents" data-key={setup.key}>{t('From any app: hold {key} and say it, or tap it for this box.', { key: keyMarks(setup.key) })}</p>}
             <p className="sp-agents">{t('An agent gets Computer Use too: @screen in its message.')}</p>
           </div>

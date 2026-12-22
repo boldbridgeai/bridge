@@ -21,6 +21,7 @@ import { HEADER as PROOF, proofOf } from './relayproof.js'
 import { parseScreen, sameQuestion } from '../src/components/questionParse.js'
 import { openNote, sealNote, unb64u, NOTE_DAYS } from '../relay/web/link.js'
 import { placeEn } from '../shared/places.js'
+import * as failures from './failures.js'
 
 const FILE = dataFile('relay-inbox.json')
 const DAY = 24 * 3600 * 1000
@@ -95,7 +96,7 @@ async function once(id, note, device, plain, base) {
   seen[id] = { at: note.at, device: device.id, done: false }
   save()
   const p = deliver(plain, device, base).catch((e) => fail('error', e.message)).then((r) => {
-    console.log(`relay: a message from ${device.name || 'a phone'} ${r.ok ? 'was delivered' : `wasn't delivered: ${r.text}`}`)
+    console.log(`relay: a message from ${device.name || 'a phone'} ${r.ok ? 'was delivered' : `wasn't delivered (${failures.codesLine(failures.codes(r.text)) || 'no code'})`}`)
     seen[id] = { ...seen[id], ...r, done: true }
     save()
     inflight.delete(id)

@@ -1261,7 +1261,7 @@ try {
     const box = v.p.locator(`textarea[data-composer="${A.pane}"]`)
     await box.waitFor({ timeout: 20000 })
     // + has Mention, for someone who doesn't know to type @.
-    await v.p.locator('.comp-more.comp-narrow .comp-btn').tap()
+    await v.p.locator('.comp-more .comp-btn').tap()
     await v.p.locator('.menu .menu-item', { hasText: 'Mention: files, meetings, Computer Use' }).tap()
     ok(!!(await until(async () => (await box.inputValue()) === '@', 3000, 50)), 'on a phone, + › Mention puts @ in', await box.inputValue())
     const row = v.p.locator('.mention-menu .slash-item.k-screen')

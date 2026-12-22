@@ -644,4 +644,10 @@ try {
   try { fs.chmodSync(TMP, 0o700) } catch { /* gone */ }
   for (const d of [BASE, TMP]) fs.rmSync(d, { recursive: true, force: true })
 }
+// On Windows (named pipes, no SIGUSR2, no process.getuid): a host that doesn't answer is never
+// taken for one whose socket was taken, which named the folder by a user id Windows doesn't give
+// and so threw (3.28.2 to 3.28.4: no terminal host when the last one didn't answer; 3.28.4's fresh
+// install on Windows).
+const hl = fs.readFileSync(path.join(ROOT, 'server', 'runtime', 'hostlink.js'), 'utf8')
+ok(/^const unreachable = async \(info\) => !IS_WIN && /m.test(hl), 'on Windows, a host that doesn\'t answer is never one whose socket was taken (nothing there asks for a user id)', hl.match(/^const unreachable = .*$/m)?.[0])
 process.exit(done().fail ? 1 : 0)

@@ -66,7 +66,12 @@ const fileKey = (f) => { try { const s = fs.statSync(f); return `${s.ino}:${s.bi
 // screen watched it grows by each picture's words: read each time, that was most of what a long
 // meeting cost. What's kept is only read here (readMeta); meta() hands out a copy to change.
 const metas = new Map() // id -> { key, m }
+// A meeting stopped with no room left to write meeting.json (stop): kept here as it stopped and read
+// in its place, so it isn't taken for one still recording and stopped again at every look while the
+// disk stays full. Written, and its notes carried on, once there's room (keepUnsaved).
+const unsaved = new Map() // id -> the meeting as it stopped
 function readMeta(id) {
+  if (unsaved.has(id)) { if (fs.existsSync(dirOf(id))) return unsaved.get(id); unsaved.delete(id) } // (one deleted meanwhile: gone)
   const f = path.join(dirOf(id), 'meeting.json')
   const key = fileKey(f)
   if (!key) { metas.delete(id); return null }
@@ -99,6 +104,7 @@ function saveMeta(m) {
   const f = path.join(dirOf(m.id), 'meeting.json')
   writeFileAtomic(f, JSON.stringify(m, null, 2))
   metas.delete(m.id)
+  unsaved.delete(m.id)
   if (active) { if (m.status === 'recording' || m.status === 'paused') active.add(m.id); else active.delete(m.id) }
   if (m.status === 'recording' || m.status === 'paused') wakeLooks()
   return m
@@ -637,7 +643,7 @@ const waiting = (id) => [...queue, ...running].filter((j) => j.id === id).length
 function settle(id) {
   let m = null
   try { m = readMeta(id) } catch { /* not a meeting */ }
-  if (!m || m.status !== 'transcribing' || waiting(id) || decoding.has(id)) return
+  if (!m || m.status !== 'transcribing' || waiting(id) || decoding.has(id) || unsaved.has(id)) return
   // Recovered (recoverCut): how many more lines it heard.
   const cut = m.interrupted?.recovering && !m.interrupted.recovered ? { interrupted: { ...m.interrupted, recovered: { at: new Date().toISOString(), lines: Math.max(0, lines(id).length - (m.interrupted.before || 0)) } } } : {}
   saveMeta({ ...m, status: 'done', ...(m.again ? { again: { ...m.again, done: new Date().toISOString() } } : {}), ...(m.file && !m.endedAt ? { endedAt: new Date().toISOString() } : {}), ...cut })
@@ -875,7 +881,8 @@ export function callQuiet(id) {
 export function pause(id) { return patchMeta(id, { status: meta(id).status === 'recording' ? 'paused' : meta(id).status }) }
 export function resume(id) { return patchMeta(id, meta(id).status === 'paused' ? { status: 'recording', keptAt: new Date().toISOString() } : {}) }
 
-export async function stop(id) {
+// more: what to keep on it as it stops, when that couldn't be saved before (diskFull).
+export async function stop(id, more = null) {
   const m = meta(id)
   if (m.status !== 'recording' && m.status !== 'paused') return m
   unlisten(id)
@@ -890,9 +897,10 @@ export async function stop(id) {
   // start finds it cut short, with all of it there).
   for (const s of Object.values(l?.sources || {})) { s.ended = true; s.finder.flush(); Promise.resolve(s.out).then((o) => o?.end()).catch(() => {}) }
   // More was recorded since its summary was written (reopen): it says so until it's written again.
+  const next = { ...m, ...more, status: 'transcribing', endedAt: new Date().toISOString(), seconds: Math.round(seconds || 0), ...(m.resumedAt && fs.existsSync(path.join(dirOf(id), 'summary.md')) ? { summaryStale: 'recorded' } : {}) }
   try {
-    saveMeta({ ...m, status: 'transcribing', endedAt: new Date().toISOString(), seconds: Math.round(seconds || 0), ...(m.resumedAt && fs.existsSync(path.join(dirOf(id), 'summary.md')) ? { summaryStale: 'recorded' } : {}) })
-  } catch (e) { if (!diskroom.noRoom(e)) throw e; console.log(`"${m.title}" stopped with no room left to say so in meeting.json; its sound is kept.`) }
+    saveMeta(next)
+  } catch (e) { if (!diskroom.noRoom(e)) throw e; console.log(`Meeting ${id} stopped with no room left to say so in meeting.json; its sound is kept.`); keepUnsaved(id, next) }
   // Usage stats' hours recorded: what this stretch added (one recorded again starts from before).
   counts.amount('time.meetings', Math.max(0, (seconds || 0) - (m.resumedAt ? m.resumedFrom || 0 : 0)) / 60).catch(() => {})
   if (m.partOf) recount(m.partOf)
@@ -1137,9 +1145,9 @@ function carryOnHere(id) {
   cutHere.delete(id)
   const m = meta(id)
   // (The call's sound again only where it was being recorded.)
-  try { reopen(id, { call: m.call === 'on', callApps: m.callApps || [] }) } catch (e) { console.log(`"${m.title}" couldn't carry on by itself: ${e.message}`); return id }
+  try { reopen(id, { call: m.call === 'on', callApps: m.callApps || [] }) } catch (e) { console.log(`Meeting ${id} couldn't carry on by itself (${failures.codesLine(failures.codes(e)) || 'no code'})`); return id }
   patchMeta(id, { carriedOn: { at: iso(), cut: m.interrupted.at } })
-  console.log(`"${m.title}" was cut short when Bridge AI's server stopped; the page recording it carried it on.`)
+  console.log(`Meeting ${id} was cut short when Bridge AI's server stopped; the page recording it carried it on.`)
   return id
 }
 
@@ -1220,7 +1228,7 @@ function asleep(at) {
     if ((m.sleeps || []).some((x) => Date.parse(x.from) <= at + 1000 && Date.parse(x.to) >= at)) continue
     for (const s of Object.values(live.get(m.id)?.sources || {})) s.finder.flush()
     patchMeta(m.id, { status: 'paused', slept: { from: iso(at), to: null, resumed: false, by: 'app' } })
-    console.log(`"${m.title}" paused: the computer is going to sleep.`)
+    console.log(`Meeting ${m.id} paused: the computer is going to sleep.`)
   }
 }
 function awoke(at) {
@@ -1231,7 +1239,7 @@ function awoke(at) {
     const nap = { ...m.slept, to: iso(at), resumed: goOn }
     patchMeta(m.id, { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20), ...(goOn ? { status: 'recording', keptAt: iso(at) } : {}) })
     napLooks.set(m.id, Date.now())
-    console.log(`"${m.title}": the computer woke; ${goOn ? 'recording again' : 'it stays paused, as it slept a long while'}.`)
+    console.log(`Meeting ${m.id}: the computer woke; ${goOn ? 'recording again' : 'it stays paused, as it slept a long while'}.`)
   }
 }
 const napLooks = new Map() // id -> the last look, while it records
@@ -1246,7 +1254,7 @@ function lookForSleep(now = Date.now()) {
     if ((m.sleeps || []).some((x) => Math.min(Date.parse(x.to), now) - Math.max(Date.parse(x.from), was) >= (now - was) / 2)) continue
     const nap = { from: iso(was), to: iso(now), resumed: true, by: 'gap' }
     patchMeta(m.id, { slept: nap, sleeps: [...(m.sleeps || []), nap].slice(-20) })
-    console.log(`"${m.title}": nothing was heard of this computer from ${nap.from} to ${nap.to} (asleep); it carried on as it woke.`)
+    console.log(`Meeting ${m.id}: nothing was heard of this computer from ${nap.from} to ${nap.to} (asleep); it carried on as it woke.`)
   }
 }
 duringRecording(() => { try { lookForSleep() } catch { /* a meeting gone */ } }, Number(process.env.BRIDGE_SLEEP_CHECK_MS || 5000))
@@ -1276,10 +1284,28 @@ async function diskFull(id, free = null) {
   try {
     if (!isLive(meta(id))) return
     if (free == null) free = await diskroom.free(DATA).catch(() => null)
-    try { patchMeta(id, { diskStop: { at: iso(), free }, disk: null }) } catch { /* no room to say so: the log does */ }
+    // (No room to say so: it's kept with the meeting as it stops, until it can be written.)
+    const said = { diskStop: { at: iso(), free }, disk: null }
+    let kept = null
+    try { patchMeta(id, said) } catch { kept = said }
     console.log(`Meeting ${id} stopped: the disk is nearly full (${diskroom.size(free) || 'no room'} left). Everything recorded until now is kept.`)
-    await stop(id)
+    await stop(id, kept)
   } catch { /* gone */ } finally { fulls.delete(id) }
+}
+// Stopped with no room to write meeting.json: read as stopped from here (unsaved), and written again
+// as often as the disk is looked at until there's room, then its notes carried on as they would have
+// been. Said once in the log, as it's written.
+function keepUnsaved(id, m) {
+  unsaved.set(id, m)
+  active?.delete(id)
+  const t = setInterval(() => {
+    if (readMeta(id) && unsaved.has(id)) {
+      try { saveMeta(unsaved.get(id)); console.log(`Meeting ${id}: meeting.json written, now there's room.`) } catch (e) { if (diskroom.noRoom(e)) return; unsaved.delete(id) }
+    }
+    clearInterval(t)
+    settle(id)
+  }, DISK_EVERY)
+  t.unref?.()
 }
 // A recording about to start: refused when there's no room (saying how little), else what to say.
 function roomToRecord() {
@@ -3552,7 +3578,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const inOne = meta(id).partOf
     if (inOne) recount(inOne, { stale: true })
     // Its action items handed on by themselves, when that's on (meetitems.js): not waited for.
-    try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: ${e.message}`) }
+    try { helpers.summarized?.(id, { first }) } catch (e) { console.log(`After the notes of ${id}: it failed (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
     return { summary: out, model: r.model, parts }
   })().catch((e) => { failures.fail(e, 'fail.meeting.summary'); try { patchMeta(id, { summarizing: false, summaryProgress: null, summaryError: plainError(e), summaryCode: e.code === 'no_model' ? 'no_model' : null, summaryCause: e.failure || null, summaryTried: e.tried || null }); tryLater(id, e) } catch { /* gone */ } throw e }).finally(() => summarizing.delete(id))
   summarizing.set(id, p)

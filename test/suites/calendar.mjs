@@ -23,7 +23,9 @@
 // or off a Mac); the prep with no model (all the rest,
 // and how to add one), then with the stand-in
 // model: what it's sent and what's shown, kept, Again, by itself shortly before, and on the floating
-// card. The calendar helper is only ever asked to read. Screenshots at 1440 and on a 390 phone,
+// card. Not set up yet (no helper, icalBuddy or Homebrew): what it gives you and that it asks for the
+// computer's password once, the programs named only behind More. The calendar helper is only ever
+// asked to read. Screenshots at 1440 and on a 390 phone,
 // light and dark. It holds on any day at any time: BRIDGE_TEST_CLOCK=HH:MM (or "Fri 16:05", that day
 // this week) runs the server (stand-ins/clock.mjs) and every page then, to try one.
 import fs from 'node:fs'
@@ -876,6 +878,45 @@ try {
     ok(/Failed \(fail\.calendar\.read\): GET \/api\/calendar, exit 3/.test(logged) && !/holidays|Birthdays|bridgecal events|Command failed/.test(`${said.error}\n${logged}`), 'and in the server\'s log as its codes: no calendar\'s name, no command line', logged.slice(-600))
     fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: EVENTS }))
     ok(!!(await api('/calendar?refresh=1')).today, 'and read again once it can be')
+  }
+
+  // ---------- Not set up yet ----------
+  // A computer with no calendar helper, no icalBuddy and no Homebrew (Bridge AI run from a browser):
+  // Today's Schedule says what it gives you and that it asks for the computer's password once, in
+  // words for someone new to it, with the programs' names behind More (3.28.3 led with icalBuddy,
+  // Homebrew and "this Mac"). Install starts Homebrew in a terminal tab, saying so; once Homebrew is
+  // here, the second step says so, with no password.
+  if (IS_MAC) {
+    const fresh = await startKit('calendar-setup', { env: shifted })
+    try {
+      await fresh.api('/setup', { name: 'Tester' })
+      const was = fresh.log().length
+      const unset = await fresh.api('/calendar').then(() => null, (e) => e)
+      ok(unset?.j?.code === 'noIcalBuddy' && !/icalBuddy|Homebrew|\bMac\b/.test(unset.message), 'not set up: the calendar says so in words, no program named', unset?.j)
+      // (Not a failure: every new person without a calendar was counted in Top failures, 3.28.3.)
+      ok(unset?.status === 409 && !unset.j.cause && !/fail\.calendar/.test(fresh.log().slice(was)), 'and it isn\'t counted as a failure', { status: unset?.status, cause: unset?.j?.cause, log: fresh.log().slice(was).slice(-400) })
+      const pg = await page(b, fresh.url, { width: 1440, height: 900, store: { 'cc-layout': LAYOUT, 'cc-today-tab': 'overview' }, before: setUp })
+      pages.push(pg)
+      const { p, errors } = pg
+      const box = p.locator('.agenda .perm-fix')
+      await box.waitFor({ timeout: 20000 })
+      const named = /icalBuddy|Homebrew|brew\.sh|\bMac\b|macOS/
+      const lead = async () => (await box.locator('p').first().innerText()).replace(/\s+/g, ' ').trim()
+      ok(!!(await until(async () => /computer's password once/.test(await lead()), 10000)) && /^See your meetings here, read from your computer's calendar\. It takes a small free program; installing it asks for your computer's password once\. More$/.test(await lead()) && !named.test(await lead()), "Today's Schedule, not set up: what it gives you and that it asks for the computer's password once, no program named", await lead())
+      const install = box.locator('.perm-acts .btn.primary')
+      ok((await install.innerText()).trim() === 'Install', 'one Install button, not named after a program', await install.innerText())
+      await box.locator('button', { hasText: 'More' }).click()
+      const moreText = await box.locator('p.muted').first().innerText().catch(() => '')
+      ok(/The program is icalBuddy, which reads macOS Calendar\. It's installed with Homebrew \(brew\.sh\), which isn't on this computer yet/.test(moreText) && (await box.locator('a[href="https://brew.sh"]').count()) === 1 && (await box.locator('button', { hasText: 'Less' }).count()) === 1, "More names the programs, Homebrew's site linked", moreText)
+      await install.click()
+      const going = box.locator('p.muted', { hasText: 'Installing' })
+      ok(!!(await until(() => going.isVisible(), 10000)) && /^Installing in a terminal tab\. It asks for your computer's password there, once\. Show it$/.test((await going.innerText()).trim()), 'Install: Homebrew goes in, in a terminal tab, said to ask for the password there, once', await going.innerText().catch(() => ''))
+      fresh.program('brew', '// Homebrew, here now.\n')
+      ok(!!(await until(async () => /^The first part is in\. Install once more to finish, with no password this time\.$/.test((await box.innerText()).split('\n').find((l) => /first part/.test(l))?.trim() || '') && /^See your meetings here, read from your computer's calendar\. It takes a small free program, installed once\. (More|Less)$/.test(await lead()), 20000)), 'Homebrew here: the second step says so, with no password, and Install is the program itself', await box.innerText().catch(() => ''))
+      await shot(p, `${tag}calendar-not-set-up`)
+      ok(real(errors).length === 0, 'not set up: no page errors', errors)
+      await p.context().close()
+    } finally { fresh.stop() }
   }
 
   // ---------- Through icalBuddy ----------

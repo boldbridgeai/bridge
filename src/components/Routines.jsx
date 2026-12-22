@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { Card, Updated } from './Trackers.jsx'
-import AgentMark from './settings/agentMark.jsx'
-import { api, usePoll, fmtRelative, refetch, BASE } from '../api.js'
+import { api, usePoll, fmtRelative, refetch } from '../api.js'
 import { useFeature } from '../trials.js'
 import { parse, tidy, toText, describe, next, EXAMPLE } from '../../shared/schedule.js'
 import { makeRoutine, nameFrom, shortDir } from './routineDraft.js'
@@ -411,135 +410,6 @@ export function Routines({ onOpenAgent }) {
   )
 }
 
-// ---------- Insights (every agent and account: server/insights.js) ----------
-
-const WRITER = 'bridge-insights-writer'
-const SECTIONS = [['working', tx("What's working")], ['friction', tx("What's in your way")], ['tryNext', tx('Try next')]]
-const shortDay = (d) => new Date(/^\d{4}-\d\d-\d\d$/.test(d) ? `${d}T00:00` : d).toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) // a YYYY-MM-DD is a local day
-const hrs = (h) => (h >= 10 ? Math.round(h) : h)
-
-// Rows with a bar for each one's share of the hours.
-function Split({ title, rows }) {
-  const top = Math.max(...rows.map((r) => r.hours), 0.1)
-  return (
-    <div className="ins-split">
-      <h4>{title}</h4>
-      <ul>
-        {rows.map((r) => (
-          <li key={r.key} className={r.kind ? '' : 'noicon'}>
-            {r.kind && <AgentMark kind={r.kind} label={r.name} size={16} />}
-            <span className="ins-name" title={r.hint || r.name}>{r.name}</span>
-            <span className="ins-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, (r.hours / top) * 100)}%` }} /></span>
-            <span className="ins-num">{r.sessions === 1 ? t('{hours} h · {n} session', { hours: hrs(r.hours), n: r.sessions }) : t('{hours} h · {n} sessions', { hours: hrs(r.hours), n: r.sessions })}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-export function Insights() {
-  const [fast, setFast] = useState(false)
-  const { data, error, refresh } = usePoll('/insights', fast ? 4000 : 10 * 60 * 1000)
-  const [open, setOpen] = useState(null)
-  const [flash, setFlash] = useFlash()
-  const [who, setWho] = useState(() => { try { return localStorage.getItem(WRITER) || '' } catch { return '' } })
-  useEffect(() => { if (data) setFast(!!data.running) }, [data])
-  const s = data?.stats
-  const r = data?.report
-  const writers = data?.writers || []
-  const pick = writers.some((w) => w.id === who) ? who : writers.some((w) => w.id === r?.who) ? r.who : writers[0]?.id || ''
-  const ageDays = r ? (Date.now() - new Date(r.generatedAt)) / 864e5 : null
-  const choose = (id) => { setWho(id); try { localStorage.setItem(WRITER, id) } catch { /* private window */ } }
-  const write = async () => {
-    try { await api('/insights/run', { method: 'POST', body: { who: pick } }); setFast(true); refresh() } catch (e) { setFlash(e.message) }
-  }
-  const empty = s && !s.totals.sessions
-  const top = s ? Math.max(...s.daily.map((d) => d.hours), 0.1) : 1
-  return (
-    <Card icon="sparkle" title={t('Insights')} summary={s && !empty ? t('{n} sessions, {hours} h in {days} days', { n: s.totals.sessions, hours: hrs(s.totals.hours), days: s.days }) : ''}
-      right={s && <span className="updated">{t('Last {n} days', { n: s.days })}</span>}>
-      {!data && !error && <Loading />}
-      {error && <p className="error-text">{error}</p>}
-      {empty && <p className="muted small">{t('No sessions with your agents in the last {n} days yet. This fills in as you work with them, whichever agent and account you use.', { n: s.days })}</p>}
-      {s && !empty && (
-        <>
-          <div className="ins-stats">
-            <div><b>{s.totals.sessions}</b><span>{t('Sessions')}</span></div>
-            <div><b>{hrs(s.totals.hours)}</b><span>{t('Hours working')}</span></div>
-            <div><b>{s.totals.projects}</b><span>{t('Projects')}</span></div>
-            {s.totals.waitingHours != null && <div title={t('Time agents spent waiting for you to answer')}><b>{hrs(s.totals.waitingHours)} h</b><span>{t('Waited on you')}</span></div>}
-          </div>
-          <div className="ins-days" role="img" aria-label={t('Hours working each day, {from} to {to}', { from: shortDay(s.from), to: shortDay(s.to) })}>
-            {s.daily.map((d) => <i key={d.date} title={`${shortDay(d.date)}: ${d.hours} h`} style={{ height: `${d.hours ? Math.max(8, (d.hours / top) * 100) : 0}%` }} />)}
-          </div>
-          <Split title={t('By agent')} rows={s.agents.map((a) => ({ key: a.kind, kind: a.kind, name: a.label, hint: a.fromBridge ? t('{agent}: counted while Bridge AI ran it', { agent: a.label }) : a.label, sessions: a.sessions, hours: a.hours }))} />
-          {s.accounts.length > 0 && <Split title={t('By account')} rows={s.accounts.map((a) => { const name = a.id === '?' ? t('Not known') : a.account; return { key: `${a.kind}:${a.id || a.account}`, kind: a.kind, name, hint: a.id === '?' ? t('{agent}: conversations nothing ties to one account', { agent: a.agent }) : `${a.agent}: ${name}`, sessions: a.sessions, hours: a.hours } })} />}
-          <Split title={t('Projects')} rows={s.projects.slice(0, 5).map((p) => ({ key: p.name, name: p.name, hint: `${p.name}: ${p.agents.join(', ')}`, sessions: p.sessions, hours: p.hours }))} />
-        </>
-      )}
-      {r && (
-        <div className="ins-report">
-          <p className="ins-by muted small">{t('Written by {name}, {date}', { name: r.by, date: shortDay(r.generatedAt) })}</p>
-          {r.summary && <p className="ins-summary">{r.summary}</p>}
-          {SECTIONS.filter(([k]) => r[k]?.length).map(([k, label]) => (
-            <div key={k}>
-              <h4>{t(label)}</h4>
-              <ul className="ins-glance">
-                {r[k].map((g, i) => {
-                  const id = `${k}${i}`
-                  return (
-                    <li key={id} className={open === id ? 'open' : ''}>
-                      <button onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}>
-                        <Icon name="chevron" size={11} className={`caret ${open === id ? 'rot90' : ''}`} />
-                        <b>{g.title}</b>
-                      </button>
-                      <p>{g.detail}</p>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          ))}
-          {r.agents?.length > 0 && (
-            <div>
-              <h4>{t('Your agents')}</h4>
-              <ul className="ins-notes">{r.agents.map((a) => <li key={a.agent}><b>{a.agent}</b> {a.note}</li>)}</ul>
-            </div>
-          )}
-        </div>
-      )}
-      {s && !empty && !r && !data.running && <p className="muted small ins-lead">{t("The numbers above cost nothing. For what's working and what to try next, one of your agents reads them and writes it up.")}</p>}
-      {data?.error && !data.running && <p className="error-text">{data.error}</p>}
-      {flash && <p className="r-flash">{flash}</p>}
-      {data && !empty && (
-        writers.length
-          ? (
-            <div className="ins-actions">
-              {data.running
-                ? <p className="ins-running muted small"><Icon name="refresh" size={11} className="spin" /> {t('{name} is writing it. Usually a minute or two; you can close this.', { name: data.running.label })}</p>
-                : <>
-                  {writers.length > 1 && (
-                    <label className="ins-who"><span>{t('Write with')}</span>
-                      <select value={pick} onChange={(e) => choose(e.target.value)}>{writers.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select>
-                    </label>
-                  )}
-                  <button className={`btn ${!r || ageDays > 7 ? 'primary' : ''}`} onClick={write}><Icon name="sparkle" size={12} /> {!r ? (writers.length > 1 ? t('Write insights') : t('Write with {name}', { name: writers[0].label })) : ageDays > 7 ? t('Refresh ({n}d old)', { n: Math.round(ageDays) }) : t('Write again')}</button>
-                </>}
-            </div>
-          )
-          : (
-            <div className="ins-actions">
-              <p className="muted small">{t('To get a write-up, sign in to an agent or add an API key for any provider.')}</p>
-              <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'providers' } }))}><Icon name="layers" size={12} /> {t('Model Providers')}</button>
-            </div>
-          )
-      )}
-      {data?.claudeReport && <a className="ins-claude" href={`${BASE}/api/insights/report`} target="_blank" rel="noreferrer">{t("Claude Code's own /insights report, {date}", { date: shortDay(data.claudeReport.generatedAt) })} <Icon name="external" size={10} /></a>}
-    </Card>
-  )
-}
-
 // ---------- Ideas backlog ----------
 
 function IdeaRow({ it, onChanged, setFlash }) {
@@ -620,7 +490,8 @@ export function Ideas() {
       </ul>
       {shown.length > 8 && <button className="ghost-btn idea-more" onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show {n} more', { n: shown.length - 8 })}</button>}
       {data && !shown.length && <p className="muted small">{filter === 'done' ? t('Nothing finished yet.') : t('No ideas here yet.')}</p>}
-      {data?.file && <p className="muted small idea-file">{tn('Saved in {file}, editable in any editor.', { file: <code>{data.file.replace(/^\/Users\/[^/]+/, '~')}</code> })}</p>}
+      {/* (The file by its name: where the data folder is, in full, on hovering it.) */}
+      {data?.file && <p className="muted small idea-file">{tn('Saved in {file} in your Bridge AI data folder, editable in any editor.', { file: <code title={data.file.replace(/^\/Users\/[^/]+/, '~')}>{data.file.split(/[\\/]/).pop()}</code> })}</p>}
     </Card>
   )
 }

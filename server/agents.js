@@ -192,7 +192,7 @@ export function writeKeptSettings() {
 // An agent's fallback models from shared/model-catalog.json (live CLIs like agy, gemini and
 // opencode also report their current list through modelsFor).
 const cliCat = modelCatalog().cliFallbacks || {}
-const CLAUDE_MODELS = [...(cliCat.claude || ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'])]
+const CLAUDE_MODELS = [...(cliCat.claude || ['opus', 'sonnet', 'haiku', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2'])]
 const CODEX_MODELS = [...(cliCat.codex || ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'])]
 const GEMINI_MODELS = [...(cliCat.gemini || ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'])]
 const AGY_MODEL_LIST = (cliCat.agy || []).map((x) => (Array.isArray(x) ? x : [x, x]))

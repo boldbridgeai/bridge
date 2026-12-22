@@ -6,7 +6,7 @@
 // PhoneTabs.jsx, or a place reached from one, or Search) and add it here. Each path is then followed
 // on a phone, 375 and 430 px wide: every tap is there, and the place opens. The tabs are Today (Home
 // turned off; Home with it on), Chief, Agents, Meetings and More, and More's sheet has Tools, Computer
-// Use, Studio, Devices, Usage and Settings (and Bots with it on); Computer Use opens its box over the
+// Use, Studio, Devices, Insights, Usage and Settings (and Bots with it on); Computer Use opens its box over the
 // page, so it's tapped once. Usage opens from More straight away, not through
 // Today, and ⌘K's Show usage and Usage stats and history open it on a phone. Then Whiteboards on the
 // phone, in Studio (no Whiteboards place, nor a Dictations one: Dictations is a tab of Meetings; nor
@@ -40,27 +40,29 @@ const { ok, done } = checks('phone-parity')
 const PATHS = {
   // The views in tabs (App.jsx VIEWS).
   'view:home': { phone: 'Home', shows: '.hm', trial: 'home' },
-  'view:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
+  'view:everything': { phone: 'Home › ⋯ › See everything', shows: '.ey', trial: 'home' },
   'view:new': { phone: 'Agents › New', shows: '.home-title' },
   // Meetings, with Dictations a tab of it.
   'view:meetings': { phone: 'Meetings', shows: '.m-meetings' },
   // Studio, its home every file on your computers (Folders until 3.19).
   'view:studio': { phone: 'More › Studio', shows: '.sd-home' },
-  'view:map': { phone: 'Agents › Map', shows: '.am' },
+  'view:map': { phone: 'Agents › ⋯ › Map', shows: '.am' },
   // Tools (on unless turned off in Settings › You or its tile's menu on Home): its page, from More.
   'view:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   // Issues: the GitHub issues and pull requests of the repos your agents work in, beside them.
-  'view:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
+  'view:issues': { phone: 'Agents › ⋯ › Issues', shows: '.issues.phone' },
+  // Insights: every session with your coding agents and your week, from More.
+  'view:insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   // ⌘K's actions (App.jsx paletteActions).
   'a:homeview': { phone: 'Home', shows: '.hm', trial: 'home' },
-  'a:everything': { phone: 'Home › See everything', shows: '.ey', trial: 'home' },
+  'a:everything': { phone: 'Home › ⋯ › See everything', shows: '.ey', trial: 'home' },
   'a:edithome': { phone: 'Search › Edit Home', trial: 'home' },
   'a:home': { phone: 'Agents › New', shows: '.home-title' },
   'a:new': { phone: 'Agents › New › More options', shows: '.modal.new-agent' },
   'a:record': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
   'a:meetings': { phone: 'Meetings', shows: '.m-meetings' },
-  // Transcribe a file: Meetings' own button, which opens the phone's picker (several files at once).
-  'a:transcribe': { phone: 'Meetings', shows: '.m-meetings .tf-btn' },
+  // Transcribe a file: in Meetings' ⋯, which opens the phone's picker (several files at once).
+  'a:transcribe': { phone: 'Meetings › ⋯', shows: '.m-meetings .menu-item:has-text("Transcribe a file")' },
   'a:transcribe-folder': { none: 'A phone picks files, not folders: Meetings › Transcribe a file takes several at once' },
   'a:insights': { phone: 'Meetings › Insights', shows: '.m-meetings :is(.mi, .mi-empty)' },
   'a:people': { phone: 'Meetings › People', shows: '.m-meetings .mi-people' },
@@ -68,14 +70,17 @@ const PATHS = {
   'a:memory': { phone: 'Meetings › Memory', shows: '.m-meetings .mt-view .mm-page' },
   // Whiteboards are in Studio (its Files, at Whiteboards).
   'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
+  'a:coding-insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
-  'a:map': { phone: 'Agents › Map', shows: '.am' },
+  'a:map': { phone: 'Agents › ⋯ › Map', shows: '.am' },
   // On a phone only: every agent's terminal, live.
   'a:terminals': { phone: 'Search › Terminals', shows: '.m-place .terms' },
-  'a:issues': { phone: 'Agents › Issues', shows: '.issues.phone' },
+  'a:issues': { phone: 'Agents › ⋯ › Issues', shows: '.issues.phone' },
   // (And the top bar's chip, while something waits on you.)
   'a:needs': { phone: 'Search › Needs You', shows: '.m-body > .ny-panel.in-tab' },
+  // Focus: the phone's top bar has its button too (focus-mode).
+  'a:focus': { phone: 'Search › Turn On Focus' },
   'a:history': { phone: 'Search › Search history and closed agents', shows: '.m-body > .modal.history.in-tab' },
   'a:cloud': { phone: 'Search › New cloud agent' },
   'a:chat': { phone: 'Search › New chat' },
@@ -156,6 +161,7 @@ const PATHS = {
   'rail:Studio': { phone: 'More › Studio', shows: '.sd-home' },
   'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'rail:Computer Use': { phone: 'More › Computer Use', shows: '.sp-panel' },
+  'rail:Insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   // More's Devices: Settings at Devices & Access, at Computers.
   'rail:Devices': { phone: 'More › Devices', shows: '.modal.settings .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]' },
   'rail:New space': { phone: 'Search › New agent with all the options' },
@@ -228,7 +234,7 @@ try {
 
   // ---------- each path, followed on a phone ----------
   const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
-  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Usage', 'Settings']
+  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Insights', 'Usage', 'Settings']
   // (Opened over the page, not a place: tapped once, as a second tap would land on its box.)
   const OVER = new Set(['Computer Use'])
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -284,7 +290,8 @@ try {
       return (await at(p, rest[0], 4000)) ? null : `Settings doesn't open at "${rest[0]}" with ‹ Settings`
     }
     for (const name of rest) {
-      const btn = p.locator(`.m-body button:visible, .m-body a:visible`, { hasText: name })
+      // ⋯: the screen's own More, what isn't its main action is under it (a menu's items then).
+      const btn = name === '⋯' ? p.locator('.m-body button[aria-haspopup="menu"][aria-label="More"]:visible') : p.locator(`.m-body button:visible, .m-body a:visible`, { hasText: name })
       if (!(await btn.first().waitFor({ timeout: 4000 }).then(() => true, () => false))) return `no "${name}" to tap`
       await btn.first().click()
     }
@@ -297,7 +304,7 @@ try {
     const tabs = await tabNames(ph.p)
     ok(tabs.join('|') === TABS.join('|'), `${width}: five tabs, Today (Home turned off), Chief, Agents, Meetings and More`, tabs)
     const more = await moreNames(ph.p)
-    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Usage and Settings`, more)
+    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and Settings`, more)
     const routes = [...new Map(Object.values(PATHS).filter((x) => x.phone && !x.trial && !x.accounts && (!x.mac || IS_MAC)).map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {

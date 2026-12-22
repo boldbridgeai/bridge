@@ -26,12 +26,15 @@
 // pinned to the top of Home (by its id there: its device's and its own), so it stays there on every
 // page and phone this computer serves, and how you arranged Home's tiles (Edit Home), one for this
 // computer's window and one for each phone (shared/homelayout.js); and whether this computer had been
-// used when Home became tiles (start), which picks the Home it starts with.
+// used when Home became tiles (start), which picks the Home it starts with: a used computer's, or a
+// new one's, which from 3.29 is the simple Home, three tiles for what setup was told it's for (a new
+// one set up before setup asked keeps the six tiles it had); and how each Home from before that
+// answered its one offer to be made simpler (offers: made, undone, no, or kept once made and OK'd).
 import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { latest } from '../shared/focus.js'
-import { whole, FOR } from '../shared/homelayout.js'
+import { whole, simpler, FOR } from '../shared/homelayout.js'
 
 const FILE = cacheFile('home.json')
 const DAY = 86400e3
@@ -107,8 +110,10 @@ export function tidy(items) {
 // Staff's main pane, or null when it isn't running (a reply to a task goes there); engaged:
 // engaged.js's, for when you last replied to a task here; reminders: remindme.js's.
 // used(): whether this computer has been used (meetings, tasks), asked once, when nothing says yet.
-export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null, reminders = null, used = () => false }) {
-  let kept = { boards: {}, pins: {}, layouts: {}, start: null }
+// use(): what setup was told Bridge AI is for here (cfg.use: agents, meetings, both, everything), or
+// null when it was set up before setup asked. offer(): whether Make Home simpler is offered at all.
+export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged = null, reminders = null, used = () => false, use = () => null, offer = () => true }) {
+  let kept = { boards: {}, pins: {}, layouts: {}, offers: {}, start: null }
   let had = false
   try {
     const d = JSON.parse(fs.readFileSync(FILE, 'utf8'))
@@ -116,6 +121,7 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     if (d?.boards && typeof d.boards === 'object') kept.boards = d.boards
     if (d?.pins && typeof d.pins === 'object') kept.pins = d.pins
     if (d?.layouts && typeof d.layouts === 'object') kept.layouts = d.layouts
+    if (d?.offers && typeof d.offers === 'object') kept.offers = d.offers
     if (d?.start === 'used' || d?.start === 'new') kept.start = d.start
   } catch { /* none yet */ }
   let timer = null
@@ -214,44 +220,79 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
   // How Home's tiles are arranged, for this computer's window and for phones: each whole (the default
   // when it was never arranged, or was put back; one from before tiles carried over). Each phone keeps
   // its own (device: the phone asking, by its id), starting from the one phones shared before. A
-  // computer that had been used when Home became tiles starts with the used Home, a new one with a
-  // new install's (decided once, and kept). has: the tiles that have something now, each adding
-  // itself once (and kept so); widgets: the ones you made, by their Home id.
-  function fresh() {
+  // computer that had been used when Home became tiles starts with the used Home (decided once, and
+  // kept); a new one with the simple Home for what setup was told it's for, or, set up before setup
+  // asked (3.26 to 3.28), a new install's six tiles. has: the tiles that have something now, each
+  // adding itself once (and kept so) but never on a simple Home; widgets: the ones you made, by their
+  // Home id.
+  function startOf() {
     if (!kept.start) {
       let u = had || Object.keys(kept.layouts).length > 0
       if (!u) { try { u = !!used() } catch { u = false } }
       kept.start = u ? 'used' : 'new'
       save()
     }
-    return kept.start === 'new'
+    return kept.start
   }
+  const useOf = () => { try { return use() || null } catch { return null } }
+  const how = () => { const st = startOf(); const u = useOf(); return { fresh: st === 'new', simple: st === 'new' && u ? u : null } }
+  const offering = () => { try { return !!offer() } catch { return false } }
   const keyOf = (which, device) => (which === 'phone' && device ? `phone:${String(device).slice(0, 80)}` : which)
   const keptOf = (which, device) => kept.layouts[keyOf(which, device)] || (which === 'phone' ? kept.layouts.phone : null) || null
-  const view = (a) => ({ tiles: a.tiles, size: a.size, hidden: a.hidden, sidebar: a.sidebar })
+  const view = (a) => ({ tiles: a.tiles, size: a.size, hidden: a.hidden, sidebar: a.sidebar, ...(a.still ? { still: true } : {}) })
+  // Its one offer to be made simpler, on a Home from before 3.29 with more than three tiles, until
+  // it's answered (offer); and once made simpler, Undo, until it's put back or said OK to (made).
+  const offerOf = (k, a) => {
+    const o = kept.offers[k]
+    if (o === 'made') return kept.layouts[k]?.before ? 'made' : null
+    return !o && offering() && !how().simple && a.tiles.length > 3 ? 'offer' : null
+  }
   function layouts({ device = null, has = [], widgets = {} } = {}) {
-    const isNew = fresh()
+    const opts = how()
     const out = {}
     for (const which of FOR) {
+      const k = keyOf(which, device)
       const was = keptOf(which, device)
-      const a = whole(was, { fresh: isNew, has, widgets })
+      const a = whole(was, { ...opts, has, widgets })
       // One that added itself, or one carried over from before tiles: kept so.
-      if (a.added.length || (was && !Array.isArray(was.tiles))) { kept.layouts[keyOf(which, device)] = { ...view(a), ...(was?.sidebarChosen ? { sidebarChosen: true } : {}), at: Date.now() }; save() }
-      out[which] = view(a)
+      if (a.added.length || (was && !Array.isArray(was.tiles))) { kept.layouts[k] = { ...view(a), ...(was?.sidebarChosen ? { sidebarChosen: true } : {}), ...(was?.before ? { before: was.before } : {}), at: Date.now() }; save() }
+      const simplerNow = offerOf(k, a)
+      out[which] = { ...view(a), ...(simplerNow ? { simpler: simplerNow } : {}) }
     }
     return out
   }
   // Arranged on a computer or a phone: the tiles in order, their sizes, the ones hidden and the
   // places pinned to the sidebar, each kept whole. reset: back to the Home it started with.
-  function layout(which, { tiles, size, hidden, sidebar, reset } = {}, { device = null, widgets = {} } = {}) {
+  // simpler: its offer answered: make (the simple Home, what it had kept to put back), undo (that put
+  // back), no (left as it is), ok (made simpler, and that's that: Undo goes).
+  function layout(which, { tiles, size, hidden, sidebar, reset, simpler: answer } = {}, { device = null, widgets = {} } = {}) {
     if (!FOR.includes(which)) throw new Error('Say which Home to arrange: computer or phone')
     const k = keyOf(which, device)
-    const isNew = fresh()
+    const opts = how()
     const prev = keptOf(which, device)
-    const was = whole(prev, { fresh: isNew, widgets })
+    const was = whole(prev, { ...opts, widgets })
+    if (answer !== undefined) {
+      if (!['make', 'undo', 'no', 'ok'].includes(answer)) throw new Error('Say make, undo, no or ok')
+      if (answer === 'make') {
+        kept.layouts[k] = { ...simpler(was, useOf() || 'both'), ...(prev?.sidebarChosen ? { sidebarChosen: true } : {}), before: { ...view(was), ...(prev?.sidebarChosen ? { sidebarChosen: true } : {}) }, at: Date.now() }
+        kept.offers[k] = 'made'
+      } else if (answer === 'undo') {
+        const before = kept.layouts[k]?.before
+        if (!before || kept.offers[k] !== 'made') throw new Error('There\'s no Home from before it was made simpler to put back')
+        kept.layouts[k] = { ...before, at: Date.now() }
+        kept.offers[k] = 'undone'
+      } else if (answer === 'no') {
+        kept.offers[k] = 'no'
+      } else {
+        if (kept.layouts[k]?.before) { const { before, ...rest } = kept.layouts[k]; kept.layouts[k] = rest }
+        kept.offers[k] = 'kept'
+      }
+      save()
+      return { layouts: layouts({ device, widgets }) }
+    }
     const chosen = (!reset && Array.isArray(sidebar)) || prev?.sidebarChosen === true
-    const a = reset ? whole(null, { fresh: isNew, widgets }) : whole({ tiles: Array.isArray(tiles) ? tiles : was.tiles, size: size && typeof size === 'object' ? size : was.size, hidden: Array.isArray(hidden) ? hidden : was.hidden, sidebar: Array.isArray(sidebar) ? sidebar : was.sidebar, sidebarChosen: chosen }, { fresh: isNew, widgets })
-    kept.layouts[k] = { ...view(a), ...(reset ? { sidebar: was.sidebar } : {}), ...(chosen ? { sidebarChosen: true } : {}), at: Date.now() }
+    const a = reset ? whole(null, { ...opts, widgets }) : whole({ tiles: Array.isArray(tiles) ? tiles : was.tiles, size: size && typeof size === 'object' ? size : was.size, hidden: Array.isArray(hidden) ? hidden : was.hidden, sidebar: Array.isArray(sidebar) ? sidebar : was.sidebar, sidebarChosen: chosen, still: was.still }, { ...opts, widgets })
+    kept.layouts[k] = { ...view(a), ...(reset ? { sidebar: was.sidebar } : {}), ...(chosen ? { sidebarChosen: true } : {}), ...(!reset && prev?.before ? { before: prev.before } : {}), at: Date.now() }
     save()
     return { layouts: layouts({ device, widgets }) }
   }

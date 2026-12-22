@@ -49,7 +49,7 @@ const RUNTIME_IN = /\b(Node\.js|Electron) (v\d{1,3}\.\d{1,3}\.\d{1,3})\b/
 // there), line and column. The function's name is left out.
 const FRAME_IN = /^\s{0,8}at\s+(?:async\s+)?(?:(?:new\s+)?[\w$.<>[\]]{1,80}\s+\()?([^()\n]{1,600}?):(\d{1,6}):(\d{1,6})\)?\s*$/
 const OWN = /^(?:server|shared|desktop|bin|src)\/[\w./-]{1,160}\.(?:m?js|cjs|jsx)$/
-function frameOf(line) {
+export function frameOf(line) {
   const m = FRAME_IN.exec(String(line).slice(0, 700))
   if (!m) return null
   let file = m[1]

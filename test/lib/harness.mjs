@@ -264,6 +264,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // REPLIES), so a test of what a thread's replies do needn't mention the bot in each; a test of
     // that setting sets it (its settings, or this '').
     BRIDGE_TEST_BOT_REPLIES: 'thread',
+    // And with no offer to Make Home simpler on a Home from before 3.29 (home.js), which every kit
+    // set up without setup's first question would be; a test of the offer gives this ''.
+    BRIDGE_TEST_NO_SIMPLER: '1',
     BRIDGE_SUMMARY_RETRY_MS: '4000', BRIDGE_MODEL_RETRY_MS: '200',
     // No test ever runs a real installer or downloads Node.js: a stand-in installer runs instead
     // (stand-ins/installer.cjs, its commands in bin/installs.log), and nodejs.org is nowhere unless
@@ -729,6 +732,16 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
     throw e
   }
   return { ctx, p, errors }
+}
+// Setup's first step (3.29): what Bridge AI is for. Picks one (use: agents, meetings, both or
+// everything; left as it is, Both) and goes on, so a test of the steps after it starts where they
+// start. Waits for setup to be up first; a page already past it is left as it is.
+export async function pastUse(p, use = null, { timeout = 20000 } = {}) {
+  await p.waitForSelector('.wiz-uses, .wiz-levels, .sa-all', { timeout })
+  if (!(await p.locator('.wiz-uses').count())) return
+  if (use) await p.click(`.wiz-uses label:has(input[value="${use}"])`)
+  await p.click('.wiz-foot .btn.primary')
+  await p.waitForSelector('.wiz-levels, .sa-all', { timeout })
 }
 // Windows: this computer's TCP connections by state, and the range of ports it hands out.
 function socketsNow() {

@@ -40,6 +40,11 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 const machine = await import('../../server/tools/machine.js')
 const sp = await import('../../server/tools/space.js')
 const IS_WIN = process.platform === 'win32'
+// What it writes to the server's log (console.warn), whose last lines go with a crash report: kept
+// here to check it never names a file or a folder of yours.
+const warned = []
+const warn = console.warn
+console.warn = (...a) => { warned.push(a.join(' ')); warn(...a) }
 
 const DIR = path.join(OUT, 'tools-space')
 fs.rmSync(DIR, { recursive: true, force: true })
@@ -576,6 +581,11 @@ await part('the Recycle Bin and the trash programs (read from the code: Windows 
   const src = fs.readFileSync(path.join(TEST, '..', 'server', 'files.js'), 'utf8')
   ok(/NukeOnDelete -eq 1\) \{ exit 3 \}/.test(src) && /MaxCapacity/.test(src) && /DriveType -ne 3\) \{ exit 5 \}/.test(src) && /\$env:BRIDGE_TRASH_PATH/.test(src) && !/DeleteFile\(\$\{/.test(src), 'Windows: the Recycle Bin asked first (off for the drive, too small for it, a drive with none: left as it is, said why), the path in the environment')
   ok(/finder: '\/usr\/bin\/osascript'/.test(src) && /gio: \['\/usr\/bin\/gio', '\/bin\/gio'\]/.test(src) && !/run\('osascript'|run\('gio'/.test(src), 'osascript and gio by where the system keeps them, never found on PATH')
+})
+
+await part('the server\'s log: never a file\'s name or its folder', async () => {
+  const said = warned.filter((l) => l.startsWith('What\'s Using Space:'))
+  ok(said.length >= 3 && !said.some((l) => /Old Installer|App-[a-z]\b|Left-b|DerivedData|Downloads|Library|~/.test(l)), 'what couldn\'t go to the Trash or back is in the log without its name or folder (Recommendations says where it is)', said)
 })
 
 process.exit(done().fail ? 1 : 0)

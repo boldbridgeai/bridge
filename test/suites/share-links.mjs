@@ -39,6 +39,7 @@
 //     the secret, or anywhere but its own address; a page of it never opened outside its frame;
 //     before its password a page costs the account nothing.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { spawn, execFileSync } from 'node:child_process'
@@ -909,18 +910,24 @@ try {
     await sleep(1500)
     ok((await reach?.locator('#cap').innerText()) === 'not captured', 'reaching into the page around it, it never gets the port to the link\'s page')
     ok(new URL(p.url()).host === v1.host && !!(await p.locator('#view').count()), 'and never takes the tab anywhere, with a click or without', p.url())
-    // Back through the tab's history, without a click: the link's page stays.
-    const pb = await ctx.newPage()
-    await pb.goto(`${EX}/before`)
-    await pb.goto(s.link)
-    await pb.locator('#password-input').waitFor({ timeout: 15000 })
-    await pb.fill('#password-input', 'site-pass-1')
-    await pb.click('#password-go')
-    const bf = await until(async () => { const f = pb.frames().find((x) => /\/_c\//.test(x.url())); return f && (await f.locator('#h').count()) ? f : null }, 20000, 200)
-    await bf.evaluate(() => { let n = 0; const t = setInterval(() => { history.back(); if (++n >= 4) clearInterval(t) }, 250) }).catch(() => {})
-    await sleep(2500)
-    ok(new URL(pb.url()).host === v1.host && !!(await pb.locator('#view').count()), 'what\'s shown going back through the tab\'s history leaves the link\'s page where it is', pb.url())
-    await pb.close()
+    // Back through the tab's history, without a click: the link's page stays. (Playwright 1.65's
+    // WebKit on macOS 27, the owner's Macs, stops the whole suite at a tab going from another site
+    // to the link: two provisional pages at once, an assertion of its own. GitHub's macOS 15 and
+    // Chromium have it.)
+    if (which === 'webkit' && process.platform === 'darwin' && Number(os.release().split('.')[0]) >= 27) skip('what\'s shown going back through the tab\'s history leaves the link\'s page where it is', 'Playwright\'s WebKit on macOS 27 stops at a tab going from one site to another')
+    else {
+      const pb = await ctx.newPage()
+      await pb.goto(`${EX}/before`)
+      await pb.goto(s.link)
+      await pb.locator('#password-input').waitFor({ timeout: 15000 })
+      await pb.fill('#password-input', 'site-pass-1')
+      await pb.click('#password-go')
+      const bf = await until(async () => { const f = pb.frames().find((x) => /\/_c\//.test(x.url())); return f && (await f.locator('#h').count()) ? f : null }, 20000, 200)
+      await bf.evaluate(() => { let n = 0; const t = setInterval(() => { history.back(); if (++n >= 4) clearInterval(t) }, 250) }).catch(() => {})
+      await sleep(2500)
+      ok(new URL(pb.url()).host === v1.host && !!(await pb.locator('#view').count()), 'what\'s shown going back through the tab\'s history leaves the link\'s page where it is', pb.url())
+      await pb.close()
+    }
     // (WebKit reports each navigation of the tab it stopped as an error of the page.)
     ok(!errors.filter((e) => !/sandboxed/.test(e)).length, 'no page errors', errors)
     await shot(p, `${tag}share-site`)

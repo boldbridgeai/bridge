@@ -205,8 +205,8 @@ try {
     await card.goto(`${kit.url}/?float=1`)
     await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
     await card.hover('.float-card .fc-head')
-    const chip = card.locator('.fc-modes .fc-chip', { hasText: 'Watch screen' })
-    ok(!!(await until(() => chip.isVisible(), 10000)), "the card's Watch screen")
+    const chip = card.locator('.fc-capture-line [role=radio][data-choice="screen"]')
+    ok(!!(await until(() => chip.isVisible(), 10000)), "the card's Notes, sound and screen")
     const cardErr = card.locator('.float-card > .error-text')
     await chip.click()
     ok(!!(await until(async () => /^The window recording this meeting didn't answer\. Open the meeting and click Watch a screen there\.$/.test(await cardErr.innerText().catch(() => '')), 9000)), "a click on the card that no window answers: said on the card, not nothing", await cardErr.innerText().catch(() => ''))
@@ -220,7 +220,7 @@ try {
     ok(!!(await until(() => card.locator('.fc-modes .fc-chip', { hasText: 'Picking…' }).isVisible(), 5000)), "the card while macOS's picker is up: Picking…")
     await q.evaluate(() => window.__screenGive())
     await card3
-    ok(!!(await until(() => card.locator('.fc-modes .fc-chip', { hasText: 'Watching' }).isVisible(), 6000)) && (await cardErr.count()) === 0, 'and once a screen is picked, Watching', await card.locator('.float-card').innerText({ timeout: 1000 }).catch(() => ''))
+    ok(!!(await until(() => card.locator('.fc-capture-line[data-state="screen"]').isVisible(), 6000)) && (await cardErr.count()) === 0, 'and once a screen is picked, Watching', await card.locator('.float-card').innerText({ timeout: 1000 }).catch(() => ''))
 
     // ---------- macOS's own picker, as Electron 45 has it on macOS 15 and later ----------
     // The app's handler isn't asked there (desktop/screenpick.js install: screen-watch), so it has
@@ -265,7 +265,7 @@ try {
     const sentBefore = sent
     const answered = await q.evaluate(() => window.__pickerPick())
     await Promise.all([p1, p2])
-    ok(answered === 1 && !!(await until(() => card.locator('.fc-modes .fc-chip', { hasText: 'Watching' }).isVisible(), 6000)) && (await q.evaluate(() => window.__pickerGiven[0].getVideoTracks()[0].readyState)) === 'live', 'picked: watched', await q.evaluate(() => window.__pickerGiven.map((s) => s.getVideoTracks()[0].readyState)))
+    ok(answered === 1 && !!(await until(() => card.locator('.fc-capture-line[data-state="screen"]').isVisible(), 6000)) && (await q.evaluate(() => window.__pickerGiven[0].getVideoTracks()[0].readyState)) === 'live', 'picked: watched', await q.evaluate(() => window.__pickerGiven.map((s) => s.getVideoTracks()[0].readyState)))
     // (The first picture waits for a few looks, two seconds apart: changes.js WARM.)
     const first = await logged(/from the floating card via macOS's picker \(taking over the ask still open from #\d+\): picked a [^;]* after [\d.]+ s; first look [\d.]+ s later, first picture [\d.]+ s later$/, 25000)
     ok(!!first && !!(await until(() => sent > sentBefore, 5000)), "its pictures come, sent to the meeting, and its line says it took over the ask still open, and when its first look and first picture came", { line: first, sent, lines: lines().slice(-3) })
@@ -571,7 +571,9 @@ try {
     const chip = card.locator('.fc-modes .fc-capture')
     const cardErr = card.locator('.float-card > .error-text')
     const thumb = card.locator('.fc-shot')
-    ok(!!(await until(() => chip.isVisible(), 10000)), 'the card on a Teams call: Capture beside Watch screen', await card.locator('.fc-modes').innerText().catch(() => ''))
+    // (Hovered again while it waits: the card closes as the recording it shows first comes in, so a
+    // hover before the card's first look at the calls is undone.)
+    ok(!!(await until(async () => { if (!(await chip.isVisible())) await card.hover('.float-card .fc-head').catch(() => {}); return chip.isVisible() }, 10000)), 'the card on a Teams call: Capture beside Notes, sound and screen', await card.locator('.fc-modes').innerText().catch(() => ''))
     await chip.click()
     const two = await until(async () => { const c = await caps(); return c.length === 2 && c }, 10000)
     ok(!!two && !!(await until(() => thumb.isVisible(), 5000)) && await thumb.locator('img').isVisible() && await thumb.locator('button', { hasText: 'Undo' }).isVisible() && !!(await until(async () => /Capture · 2/.test(await chip.innerText().catch(() => '')), 6000)), "Capture on the card: Teams' window kept and counted, the picture shown with Undo", await card.locator('.fc-more').innerText().catch(() => ''))

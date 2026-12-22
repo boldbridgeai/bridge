@@ -301,14 +301,16 @@ const KINDS = ['ui', 'server', 'window', 'gpu', 'problem']
 const offCrashes = async (env) => stopped((await settingsOf(env)).crashesOff ?? env.CRASHES_OFF, 'crash reports')
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 // What a crash is, whoever had it: its kind, the error's first line with numbers and names taken
-// out, and the first frames of its stack in Bridge AI's own code, without line numbers. Reports
-// with the same fingerprint are the same crash.
+// out, and the first frames of its stack in Bridge AI's own code, without line numbers; but a frame
+// in the window's built code (<app>/assets/…, one file for all of it) keeps its line and column,
+// which are where in it. Reports with the same fingerprint are the same crash.
 // A problem's is its cause: every report of the same failure is one group.
 export async function fingerprint(kind, title, details, cause = null) {
   if (kind === 'problem') return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`problem\n${cause}`))).slice(0, 16)
   const plain = (s) => String(s || '').replace(/<[^>]+>/g, '<>').replace(/\b0x[0-9a-f]+\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim()
   const error = /^Error: (.*)$/m.exec(details)?.[1] || title
-  const frames = String(details || '').split('\n').filter((l) => /^\s*at /.test(l)).slice(0, 4).map((l) => plain(l.replace(/:\d+:\d+\)?$/, '')))
+  const built = (l) => /^\s*at <app>\/assets\/([\w.-]{1,100}\.m?js:\d{1,7}:\d{1,7})\s*$/.exec(l)?.[1]
+  const frames = String(details || '').split('\n').filter((l) => /^\s*at /.test(l)).slice(0, 4).map((l) => (built(l) ? `<app>/assets/${built(l)}` : plain(l.replace(/:\d+:\d+\)?$/, ''))))
   return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode([kind, plain(error).slice(0, 160), ...frames].join('\n')))).slice(0, 16)
 }
 export function checkCrash(r) {

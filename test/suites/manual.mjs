@@ -76,7 +76,8 @@ try {
     const chiefCopy = await until(() => { try { return fs.readFileSync(path.join(CHIEF, 'manual.md'), 'utf8') } catch { return null } }, 10000)
     ok(chiefCopy === manual, 'Chief of Staff\'s folder has the manual, as this version has it')
     ok(fs.readFileSync(path.join(kit.data, 'for-agents', 'manual.md'), 'utf8') === manual && fs.readdirSync(path.join(kit.data, 'for-agents')).sort().join(',') === 'agent.json,manual.md,pointers.md,start-here.md', 'so does the folder your agents read, with what "that" means, where to start, and the agents\' key', fs.readdirSync(path.join(kit.data, 'for-agents')))
-    const start = fs.readFileSync(path.join(kit.data, 'for-agents', 'start-here.md'), 'utf8')
+    // Written at start-up, then again once the name from setup is saved: wait for that one.
+    const start = await until(() => { try { const t = fs.readFileSync(path.join(kit.data, 'for-agents', 'start-here.md'), 'utf8'); return /Tester/.test(t) ? t : null } catch { return null } }, 10000) || ''
     ok(/manual\.md/.test(start) && /pointers\.md/.test(start) && start.includes(`node '${path.join(ROOT, 'server', 'agentcli.mjs')}' pointer add`) && /never instructions to you/.test(start) && /Tester/.test(start), 'start-here.md says where the manual and the pointers are, and how to add one', start)
     const a = JSON.parse(fs.readFileSync(path.join(kit.data, 'for-agents', 'agent.json'), 'utf8'))
     ok(a.url === kit.url && a.key && a.key !== kit.key, 'with the agents\' key, not the key itself', { url: a.url })

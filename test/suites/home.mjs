@@ -461,9 +461,9 @@ try {
     await p.locator('.rail-nav-btn.rail-home').click()
     await until(() => p.locator('.work.maxed .hm').isVisible(), 5000)
     // Everything: a lane per computer, or per kind.
-    await hm.locator('.hm-every').click()
+    await hm.locator('.hm-menu-btn').click(); await hm.locator('.hm-acts .menu-item', { hasText: 'See Everything' }).click()
     const ey = p.locator('.ey')
-    ok(!!(await until(() => ey.isVisible(), 8000)), 'See everything opens Everything')
+    ok(!!(await until(() => ey.isVisible(), 8000)), '⋯ › See Everything opens Everything')
     const lanes = await until(async () => { const n = await ey.locator('.ey-lane-head b').allInnerTexts(); return n.length === 2 && n }, 10000)
     ok(lanes && lanes[0] === 'Studio' && lanes[1] === 'Desk', 'a lane per computer, this one first', lanes)
     const count = await ey.locator('.ey-head p').innerText()
@@ -495,6 +495,30 @@ try {
     fail = false
     await e.locator('button', { hasText: 'Try again' }).click()
     ok(!!(await until(async () => !(await p.locator('.hm-err').count()) && /need you|needs you/.test(await p.locator('.hm-title h2').innerText().catch(() => '')), 8000)), 'and Try again brings it')
+    await ctx.close()
+  }
+
+  // One count of what needs you: what's asked of you here besides the list's items (a device waiting
+  // to be let in, as Needs You shows it) is in Home's heading as it is in the top bar's chip, the
+  // sidebar's Home and the window's title (3.28.3's heading left it out, one fewer than the chip).
+  {
+    const waits = { id: 'dev-new', name: 'Spare iPad', kind: 'phone', paired: new Date().toISOString() }
+    const { ctx, p, errors } = await pageAt(b, a.url, { width: 1440, before: async (c2) => { await noServiceWorker(c2); await changeAnswer(c2, /\/api\/home(\?|$)/, (real) => ({ ...real, letIn: [waits] })) } })
+    const hm = p.locator('.hm')
+    const num = (re, x) => { const m = re.exec(String(x || '').trim()); return m ? Number(m[1]) : -1 }
+    const counts = async () => ({
+      home: num(/^(\d+) things? needs? you/, await hm.locator('.hm-title h2').innerText().catch(() => '')),
+      chip: num(/^(\d+)/, await p.locator('.topbar .needs-chip').innerText().catch(() => '')),
+      side: num(/^(\d+)$/, await p.locator('.rail-home .mc-needs').innerText().catch(() => '')),
+      elsewhere: Math.max(0, num(/^(\d+)$/, await p.locator('.mc-chip .mc-needs').innerText().catch(() => ''))),
+      title: Math.max(0, num(/^\((\d+)\)/, await p.title())),
+    })
+    await until(() => hm.locator('.ny-item.t-letin').isVisible(), 15000)
+    const agree = await until(async () => { const x = await counts(); return x.home > 0 && x.home === x.chip && x.chip === x.side && x.title === x.home + x.elsewhere && x }, 15000)
+    ok(!!agree, "a device waiting to be let in: Home's heading counts it, as the top bar's chip, the sidebar's Home and the window's title do", await counts())
+    await hm.locator('.hm-count').hover()
+    ok(!!(await until(async () => /Other requests\s*1/.test(await p.locator('#hm-count-tip').innerText().catch(() => '')), 4000)), 'and its details say what it is, on this computer', await p.locator('#hm-count-tip').innerText().catch(() => ''))
+    ok(withoutCutOff(errors).length === 0, 'a device waiting: no page errors', errors)
     await ctx.close()
   }
 
@@ -1073,7 +1097,7 @@ try {
       await shot(p, `${tag}home-mixed-inbox-1440`)
       await p.keyboard.press('Escape')
       // Everything has the quiet ones too, said to be quiet.
-      await hm.locator('.hm-every').click()
+      await hm.locator('.hm-menu-btn').click(); await hm.locator('.hm-acts .menu-item', { hasText: 'See Everything' }).click()
       const ey = p.locator('.ey')
       await until(async () => (await ey.locator('.ey-quiet').count()) > 0, 10000)
       ok((await ey.locator('.ey-item.needs .ey-quiet').count()) === 0 && (await ey.locator('.ey-quiet').count()) >= 4, 'Everything lists the quiet ones too, said to be quiet and not marked as needing you', await ey.locator('.ey-quiet').count())
@@ -1159,7 +1183,7 @@ try {
     let f = await phoneFaults(p, '.hm')
     ok(!Object.keys(f).length, `phone ${width}: Home fits the phone (nothing wider, past its edge or cut off; every control a whole 40 px target)`, f)
     await shot(p, `${tag}home-phone-${width}`)
-    await hm.locator('.hm-every').click()
+    await hm.locator('.hm-menu-btn').click(); await hm.locator('.hm-acts .menu-item', { hasText: 'See Everything' }).click()
     const ey = p.locator('.ey')
     await ey.waitFor({ timeout: 8000 }).catch(() => {})
     await until(async () => (await ey.locator('.ey-lane').count()) >= 2, 8000)

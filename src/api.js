@@ -363,8 +363,10 @@ export function useFleet() {
         for (const p of ['/memory', '/memory/review', '/memory/projects', ...(scope?.startsWith('p.') ? [`/memory/projects/${encodeURIComponent(scope.slice(2))}`] : [])]) refetch(p)
         window.dispatchEvent(new CustomEvent('bridge-memory', { detail: { scope } }))
       })
+      // A call's prompt on the computer changed (recording.jsx CallPrompt, away from it, asks then).
+      es.addEventListener('calls', () => window.dispatchEvent(new Event('bridge-calls')))
       // Back after it dropped: a part of the app waiting for its code is asked for again now.
-      es.onopen = () => { if (dropped) askAgainNow(); dropped = false }
+      es.onopen = () => { if (dropped) { askAgainNow(); window.dispatchEvent(new Event('bridge-calls')) } dropped = false }
       es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); dropped = true; timer = setTimeout(connect, 3000) }
     }
     let dropped = false

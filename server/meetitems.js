@@ -37,6 +37,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import * as failures from './failures.js'
 
 const MAX = 12 // action items one meeting hands on by itself
 const DAY_MAX = Number(process.env.BRIDGE_HANDOFF_DAY_MAX) || 30 // ...and all of them in a day
@@ -229,7 +230,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
     try { m = meetings.get(id) } catch { return }
     if (m.parts || m.handoff || m.status !== 'done') return
     if (Date.now() - Date.parse(m.endedAt || m.startedAt) > RECENT_MS) return
-    run(id, { by: 'auto' }).catch((e) => console.log(`Action items from ${m.id} not handed on: ${e.message}`))
+    run(id, { by: 'auto' }).catch((e) => console.log(`Action items from ${m.id} not handed on (${failures.codesLine(failures.codes(e)) || 'no code'})`))
   }
 
   let lastRun = null // { id, at }: the newest run, for status()

@@ -39,7 +39,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { dataFile, writeFileAtomic, IS_MAC, IS_WIN } from './paths.js'
+import { dataFile, writeFileAtomic, IS_MAC, IS_WIN, HOME } from './paths.js'
 import { same } from './apitoken.js'
 import * as counts from './counts.js'
 import * as notesync from '../shared/notesync.js'
@@ -106,12 +106,13 @@ export function notesSynced(dir) {
   const v = fold(path.resolve(s.vault)), d = fold(path.resolve(dir))
   return d === v || d.startsWith(v.endsWith(path.sep) ? v : `${v}${path.sep}`) ? s.vault : null
 }
-// For Settings: on or off, dictations too, whether the plugin can find its key, and its last sync.
+// For Settings: on or off, dictations too, whether the plugin can find its key, and its last sync;
+// and the vault setup was pointed at (My notes are in Obsidian), if it was.
 export function view({ folder } = {}) {
   const c = closedNow()
   const a = readAdopt()
   const s = status()
-  return { on: on(), dictations: withDictations(), memory: withMemory(), memoryNotice: withMemory() ? memVault.notice(s?.vault, s?.folder) : null, ready: on() && !!readFile(), file: FILE, last: s, sameVault: folder ? notesSynced(folder) : null, closed: c ? { writing: true, vault: c.vault, at: a.at || null, wrote: a.wrote || 0, error: a.error || null } : null }
+  return { on: on(), dictations: withDictations(), memory: withMemory(), memoryNotice: withMemory() ? memVault.notice(s?.vault, s?.folder) : null, ready: on() && !!readFile(), file: FILE, last: s, sameVault: folder ? notesSynced(folder) : null, closed: c ? { writing: true, vault: c.vault, at: a.at || null, wrote: a.wrote || 0, error: a.error || null } : null, vault: linked() }
 }
 
 // ---------- While Obsidian is closed (BR-309) ----------
@@ -340,4 +341,21 @@ export function memoryRoutes(app, wrap) {
   app.get('/api/sync/memory/projects/:pid/page', wrap((req) => one(`memory:p.${req.params.pid}:page`)))
   app.get('/api/sync/memory/:scope/:id', wrap((req) => one(`memory:${req.params.scope}:${req.params.id}`)))
   app.post('/api/sync/proposals', wrap((req) => { if (!withMemory()) throw memoryOff(); return memVault.proposals(req.body || {}) }))
+}
+export const linked = () => (typeof cfg.obsidianSync?.vault === 'string' && cfg.obsidianSync.vault ? cfg.obsidianSync.vault : null)
+
+// The vaults Obsidian knows on this computer, for setup's My notes are in Obsidian: read from
+// Obsidian's own list (obsidian.json in its settings folder), only each vault's folder and whether
+// it's the one open, newest first. Nothing inside a vault is looked at (a vault in Documents would
+// have macOS ask first), and nothing is written.
+export const vaultsFile = (home = HOME) => (IS_MAC ? path.join(home, 'Library', 'Application Support', 'obsidian', 'obsidian.json')
+  : IS_WIN ? path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'obsidian', 'obsidian.json')
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'obsidian', 'obsidian.json'))
+export function vaults(file = vaultsFile()) {
+  let j = null
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return [] }
+  const list = j?.vaults && typeof j.vaults === 'object' ? Object.values(j.vaults) : []
+  return list.filter((v) => v && typeof v.path === 'string' && path.isAbsolute(v.path))
+    .map((v) => ({ path: v.path.slice(0, 1000), name: path.basename(v.path), open: v.open === true, ts: Number(v.ts) || 0 }))
+    .sort((a, b) => b.open - a.open || b.ts - a.ts).slice(0, 20).map(({ ts, ...v }) => v)
 }

@@ -18,6 +18,10 @@
 //     your devices, and the last few passed; and the tools' jobs as they move (event: tools: jobs()).
 // The meeting's time ticks once a second only while it records up there, as before.
 //
+// Focus (src/focusmode.js; /api/calls focus): a switch in the menu, the same one as the app's and
+// your phones'. While it's on, the menu keeps what needs you and a meeting that's on now (or
+// recording), and leaves out the meetings after it, Pass to Your Devices and what's to review.
+//
 // create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, quiet, showCard, showApp,
 // quit, settingsAt, trayHost, icons, appName, notify, look }):
 //   api(path, { method, body })  the app's own server (main.js: its key), the answer's JSON; throws
@@ -121,6 +125,7 @@ function template(s, act, now = Date.now()) {
   const items = []
   const sep = () => { if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' }) }
   const c = s.calls || {}
+  const focus = c.focus === true
   const r = c.recording || null
   const paused = r?.status === 'paused'
   const title = (t) => clip(t || 'Meeting', 48)
@@ -143,8 +148,14 @@ function template(s, act, now = Date.now()) {
     }
   } else if (s.bar && c.prompt) {
     items.push({ label: `${c.prompt.browser ? `A call in ${c.prompt.app}` : `${c.prompt.app} call`} started`, enabled: false })
-    items.push({ label: 'Take notes', click: () => act.takeNotesForCall(c.prompt.app), ref: c.prompt.app })
-    items.push({ label: 'Not now', click: () => act.meeting('dismiss', null) })
+    // The call card's one choice (src/components/meetings/choice.jsx), its Always kept to the card.
+    // A rule's choice starting: said instead.
+    if (c.prompt.go && !c.prompt.go.failed && !c.prompt.go.late) items.push({ label: c.prompt.go.choice === 'screen' ? 'Starting notes, sound and screen…' : 'Starting notes and sound…', enabled: false })
+    else {
+      items.push({ label: 'Notes and sound', click: () => act.takeNotesForCall(c.prompt.app, 'notes'), ref: c.prompt.app })
+      items.push({ label: 'Notes, sound and screen', click: () => act.takeNotesForCall(c.prompt.app, 'screen'), ref: c.prompt.app })
+      items.push({ label: 'Not this one', click: () => act.meeting('dismiss', null) })
+    }
   }
   if (!s.allDay) return items
 
@@ -164,9 +175,10 @@ function template(s, act, now = Date.now()) {
   // Your next meetings (on a Mac, from its calendar as Bridge AI last read it). calendar: null where
   // there's no calendar to read (Windows, Linux), and nothing's said of one.
   sep()
-  const next = Array.isArray(c.next) ? c.next : []
+  const next = (Array.isArray(c.next) ? c.next : []).filter((m) => !focus || m.now)
   const cal = c.calendar || null
-  if (next.length || cal === 'ok') {
+  // (Focus: only a meeting on now; nothing said of the rest, or of the calendar.)
+  if (next.length || (cal === 'ok' && !focus)) {
     if (!next.length) items.push({ label: 'No meetings coming up', enabled: false })
     for (const m of next) {
       items.push({ label: meetingLine(m, now), enabled: false })
@@ -174,7 +186,7 @@ function template(s, act, now = Date.now()) {
       // (While one records, Stop and the meeting are in this menu or on the card.)
       if (!r) items.push({ label: 'Take notes', click: () => act.takeNotes(m), ref: [m.id, m.title, m.start] })
     }
-  } else if (['access', 'setup', 'error'].includes(cal)) {
+  } else if (!focus && ['access', 'setup', 'error'].includes(cal)) {
     items.push({ label: cal === 'error' ? "Couldn't read your calendar" : "Your calendar isn't connected", enabled: false })
     items.push({ label: cal === 'error' ? 'Open the calendar' : 'Connect your calendar…', click: () => act.calendar() })
   }
@@ -190,11 +202,14 @@ function template(s, act, now = Date.now()) {
     items.push({ label: n.count ? `${n.count} ${n.count === 1 ? 'needs' : 'need'} you` : 'Nothing needs you', enabled: false })
     for (const a of n.asks) items.push({ label: askLine(a), click: () => act.needs(a), ref: [a.paneId, a.machine] })
     if (n.more + n.other) items.push({ label: `${n.more + n.other} more in Needs You`, click: () => act.needs(null) })
-    if (n.review) items.push({ label: `${n.review} to review`, click: () => act.needs(null) })
+    if (n.review && !focus) items.push({ label: `${n.review} to review`, click: () => act.needs(null) })
   }
+  // Focus: one switch, the app's and your phones' too.
+  sep()
+  items.push({ label: 'Focus', type: 'checkbox', checked: focus, click: () => act.focus(!focus), ref: ['focus', focus] })
 
   // Pass to Your Devices (server/passit.js): what you copied, to one of them, on a click.
-  if (s.pass) {
+  if (s.pass && !focus) {
     sep()
     items.push({ label: 'Pass to Your Devices', enabled: false })
     for (const d of s.pass.targets) items.push({ label: s.pass.can ? `Send What I Copied to ${clip(d.name, 32)}` : `Pass to ${clip(d.name, 32)}…`, click: () => act.pass(d, s.pass.can), ref: ['pass', d.id, s.pass.can] })
@@ -342,7 +357,7 @@ function create(o = {}) {
     stop: (id) => { count('stop'); quietly(event('bridge-meeting-op', { op: 'stop', id })) },
     openMeeting: (detail) => { count('meeting'); show(event('bridge-open-meeting', detail)) },
     showCard: (forShare) => { count('meeting'); st.bar = false; o.showCard?.(forShare); ensure() },
-    takeNotesForCall: (app) => { count('takeNotes'); start({ app }) },
+    takeNotesForCall: (app, capture = 'notes') => { count('takeNotes'); start({ app, capture }) },
     // The meeting's whole calendar event, for its name, people and invite (the menu has only its
     // name and times), as Bridge AI has it now.
     takeNotes: async (m) => {
@@ -380,6 +395,15 @@ function create(o = {}) {
       refresh()
     },
     passed: () => show(event('bridge-open-settings', { section: 'passit' })),
+    // Focus on or off, here and everywhere (server/index.js /api/focus); the menu as it says next.
+    focus: async (on) => {
+      try { await api('/focus', { method: 'POST', body: { on, via: 'menu' } }) } catch (e) {
+        return say({ type: 'warning', message: `Couldn't turn ${on ? 'on' : 'off'} Focus`, detail: e?.message || `${name} isn't answering`, buttons: ['OK'] })
+      }
+      if (st.calls) st.calls = { ...st.calls, focus: on }
+      build()
+      o.look?.()
+    },
     showApp: () => { count('openApp'); o.showApp?.() },
     // The Dock icon back (Menu Bar Only off: anyone may turn it off), looked at again at once.
     showDock: async () => {

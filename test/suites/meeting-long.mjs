@@ -317,8 +317,11 @@ try {
       pm.emit('thermal-state-change', { state: 'serious' })
       const text = async (x) => (await x.innerText().catch(() => '')).trim() || null
       const hot = await until(() => text(note), 8000, 200)
-      ok(/^This computer is running hot\. Bridge AI's recording is already light, so there's nothing to turn down\. Your sound is recorded as usual\. Bridge AI is using \d+% of one core, so most of the heat is from other apps\.$/.test(hot || ''), "macOS says it's hot: the recording bar says so, what Bridge AI is doing about it, and (using little of the computer itself) that the heat is from other apps", hot)
       const g = await kit.api(`/meetings/${B.id}`)
+      // (Bridge AI's share is the stood-in windows' and this test server's own, which a busy machine
+      // can take past 30%, where the line leaves it out: said only under 30, and said when it's low.)
+      const cpu = /^This computer is running hot\. Bridge AI's recording is already light, so there's nothing to turn down\. Your sound is recorded as usual\.(?: Bridge AI is using (\d+)% of one core, so most of the heat is from other apps\.)?$/.exec(hot || '')
+      ok(!!cpu && (cpu[1] != null ? Number(cpu[1]) < 30 : !(g.strain?.ours < 20)), "macOS says it's hot: the recording bar says so, what Bridge AI is doing about it, and (using little of the computer itself) that the heat is from other apps", { hot, ours: g.strain?.ours })
       ok(g.strain?.hot && g.strain.why === 'hot' && g.strain.thermal === 'serious' && Array.isArray(g.strain.lowered) && !g.strain.lowered.length, 'the meeting says so too, with what was lowered for it (nothing, here)', g.strain)
       const cardSaid = await until(async () => (await card.locator('.fc-strain-x').getAttribute('title').catch(() => null))?.trim(), 8000, 200)
       ok(cardSaid === hot, 'the floating card says so on its bar', cardSaid)

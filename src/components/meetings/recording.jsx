@@ -5,7 +5,7 @@ import { record, microphone } from './recorder.js'
 import { micRefused, micBlocked } from '../../audio/pcm.js'
 import { watch as watchShare, sendPicture, sendGlance } from './screen.js'
 import { recordVideo, canRecordScreen, sizeOf, sizeAsked, filmSizeOf, SIZES } from './videorec.js'
-import { VideoChoice, RECORD_SCREEN } from './video.jsx'
+import { RECORD_SCREEN } from './video.jsx'
 import { store } from '../layout.jsx'
 import { useScreenAccess, useAllowCall, allowSteps } from './allowcall.jsx'
 import { helperStream } from '../remote/helperStream.js'
@@ -17,6 +17,8 @@ import './meetings.css'
 import { callEvent } from './callevent.js'
 import { plainError } from '../../../shared/failures.js'
 import { failed as countFailed } from '../../counts.js'
+import { ruleFor, cleanRules } from '../../../shared/capture.js'
+import { CallChoice, Skipped, choose, startWords } from './choice.jsx'
 
 // The top bar's pill says a long title in short, not cut off by the pill (the whole is in its tooltip).
 const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
@@ -294,10 +296,13 @@ export function MeetingsProvider({ children }) {
   const [size, setSize] = useState('off')
   const sizeNow = useRef(size)
   sizeNow.current = size
+  // The rules made with Always for on a call's card (shared/capture.js), as Settings has them: a
+  // meeting started anywhere records as the one that fits it says.
+  const rules = useRef([])
   useEffect(() => {
     // (Off: this device's Record the screen too is let go too, so a size picked again later starts
     // with it unticked.)
-    const look = () => api('/settings').then((x) => { const k = sizeOf(x?.effective?.meetings?.screenVideo); setSize(k); if (k === 'off' && store.get(RECORD_SCREEN, false) === true) recordScreen(false) }, () => {})
+    const look = () => api('/settings').then((x) => { rules.current = cleanRules(x?.effective?.meetings?.captureRules); const k = sizeOf(x?.effective?.meetings?.screenVideo); setSize(k); if (k === 'off' && store.get(RECORD_SCREEN, false) === true) recordScreen(false) }, () => {})
     look()
     window.addEventListener('bridge-settings', look)
     return () => window.removeEventListener('bridge-settings', look)
@@ -448,7 +453,14 @@ export function MeetingsProvider({ children }) {
   // before anything is waited on: a browser shows its picker only straight after a click. fresh:
   // a new meeting, picked over carrying on one that stopped when Bridge AI closed.
   const start = (o) => once((run) => startOne({ ...o, run }))
-  const startOne = async ({ title, event, kind, picking, fresh = false, run = null } = {}) => {
+  // capture: what it records (shared/capture.js), 'notes' or 'screen' (the screen picked as it
+  // starts, and watched); none given, as the rule that fits it says (a Not this one rule leaves a
+  // Take notes you pressed as notes and sound), else notes and sound. rule: the rule it's from.
+  const startOne = async ({ title, event, kind, picking, fresh = false, run = null, capture, rule = null } = {}) => {
+    if (capture !== 'notes' && capture !== 'screen') {
+      rule = ruled({ event })
+      capture = rule?.choice || 'notes'
+    }
     if (handle.current) {
       // Stopped somewhere else a moment ago, before this window noticed (the server says so): that
       // one is let go here, and this is a meeting of its own. Otherwise it's the one recording.
@@ -457,7 +469,7 @@ export function MeetingsProvider({ children }) {
       if (handle.current && held.current === id && (!c || c.recording?.id === id)) { letGo(picking); openMeeting(id); return id }
       if (handle.current && held.current === id) await stop()
     }
-    if (picking === undefined) picking = pickFirst()
+    if (picking === undefined) picking = pickFor(capture)
     if (!fresh && import.meta.env.MODE !== 'demo') {
       const c = await api('/meetings/carry-on', { method: 'POST', body: { event: event || null } }).then((r) => r.meeting, () => null)
       const how = c ? await askCarry(c) : 'new'
@@ -470,7 +482,7 @@ export function MeetingsProvider({ children }) {
       // The call's sound is recorded by the server (on a Mac); this page records your mic.
       m = await api('/meetings', { method: 'POST', body: { title: title || `Meeting, ${when()}`, event, kind } })
     } catch (e) { mic?.getTracks().forEach((x) => x.stop()); letGo(picking); throw e }
-    if (await recordIt(m, mic, 0, run)) screenFrom(m, picking)
+    if (await recordIt(m, mic, 0, run)) { setRec((r) => (r?.id === m.id ? { ...r, capture, rule } : r)); screenFrom(m, picking) }
     else letGo(picking)
     return m.id
   }
@@ -692,6 +704,18 @@ export function MeetingsProvider({ children }) {
     return () => { try { off?.() } catch { /* gone */ } }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const pickFirst = () => (video && canFilm() ? pick({ video: true, from: 'start' }) : null)
+  // The screen picked as a meeting starts: chosen with Notes, sound and screen (watched, and a video
+  // too as Record the screen too says, as Watch screen on the card does), else as Record the screen
+  // too says. (film: whether a video of it is made, for screenFrom.)
+  const pickFor = (capture) => {
+    if (capture !== 'screen') return pickFirst()
+    const f = video && canFilm()
+    const p = pick({ video: f, from: 'start' })
+    p.film = f
+    return p
+  }
+  // The rule that fits a meeting starting now (app: its call's), unless it's Not this one.
+  const ruled = ({ app = null, event = null } = {}) => { const r = ruleFor(rules.current, { app, event }); return r && r.choice !== 'skip' ? r : null }
   const letGo = (picking) => { picking?.then((r) => { if (!r.stream) return; r.stream.getTracks().forEach((x) => x.stop()); tell(r.attempt, { end: 'dropped', why: 'not needed: no recording to watch it for', ms: r.attempt?.ms }) }) }
   // The screen picked as recording started: watched and recorded, or why not, said on the meeting.
   const screenFrom = async (m, picking) => {
@@ -706,7 +730,7 @@ export function MeetingsProvider({ children }) {
       return
     }
     if (!handle.current) { letGo(picking); return }
-    await watchScreen({ id: m.id, stream: r.stream, video: true, call: m.call === 'on', attempt: r.attempt }).catch(setScreenNote)
+    await watchScreen({ id: m.id, stream: r.stream, video: picking.film ?? true, call: m.call === 'on', attempt: r.attempt }).catch(setScreenNote)
   }
   // Watch a screen (the window someone shares slides in): a picture each time it changes, and
   // Capture for one now. Asks which screen or window, in the browser's or macOS's own picker. With
@@ -916,18 +940,42 @@ export function MeetingsProvider({ children }) {
   }
   // Notes for a call that just started: named after the calendar event on now, if there is one
   // (picked: the one chosen in its prompt, with more than one on).
-  const startForCall = (app, picked, { fresh = false } = {}) => once(async (run) => {
-    const picking = pickFirst()
+  // capture: chosen on its card ('notes' or 'screen'); none, as the rule that fits it says. rule:
+  // the rule it was chosen by (a call a rule started).
+  const startForCall = (app, picked, { fresh = false, capture = null, rule = null } = {}) => once(async (run) => {
+    let picking = capture ? pickFor(capture) : pickFirst()
     const event = picked?.title ? picked : await eventNow(app)
-    return startOne({ title: event?.title || `${app} call, ${when()}`, event, picking, fresh, run })
+    if (!capture) {
+      rule = ruled({ app, event })
+      capture = rule?.choice || 'notes'
+      if (capture === 'screen' && !picking?.film) { letGo(picking); picking = pickFor('screen') }
+    }
+    return startOne({ title: event?.title || `${app} call, ${when()}`, event, picking, fresh, run, capture, rule })
   })
   // Recording now, from the sidebar: for the calendar event on now (its name and people), if there
   // is one.
   const startNow = () => once(async (run) => {
-    const picking = pickFirst()
+    let picking = pickFirst()
     const event = await eventNow()
-    return startOne(event ? { title: event.title, event, picking, run } : { picking, run })
+    const rule = ruled({ event })
+    if (rule?.choice === 'screen') { letGo(picking); picking = pickFor('screen') }
+    return startOne(event ? { title: event.title, event, picking, run, capture: rule?.choice || 'notes', rule } : { picking, run, capture: rule?.choice || 'notes', rule })
   })
+  // A call's choice made by a rule, or on a phone (the server's go, /api/calls): this window starts
+  // it, once it has it (POST /api/calls/go: only one window does, the desktop app's when it's
+  // open). Why it couldn't is said back, and the card asks instead.
+  const goSeen = useRef(0)
+  useEffect(() => {
+    const p = calls?.prompt
+    const g = p?.go
+    if (!g || g.taken || g.failed || g.late || goSeen.current === g.n || machineId || handle.current || taking.current) return
+    goSeen.current = g.n
+    api('/calls/go', { method: 'POST', body: { n: g.n, app: !!window.bridgeApp } }).then((r) => {
+      if (!r?.ok) return
+      return startForCall(p.app, g.event?.title ? g.event : null, { capture: g.choice, rule: g.rule || null })
+        .catch((e) => api('/calls/go', { method: 'POST', body: { n: g.n, failed: e.message } }).catch(() => {}))
+    }).catch(() => {}).finally(() => refreshCalls())
+  }, [calls]) // eslint-disable-line react-hooks/exhaustive-deps
   // A new section from here (a lap).
   const section = async (title) => {
     if (!rec) throw new Error(t('Start recording first'))
@@ -983,7 +1031,9 @@ export function MeetingsProvider({ children }) {
     const onStart = (e) => {
       const d = e.detail || {}
       const said = typeof d.done === 'function' ? d.done : () => {}
-      const go = typeof d.resume === 'string' ? fns.current.recordAgain(d.resume) : d.app ? fns.current.startForCall(d.app, d.event, { fresh: !!d.fresh }) : fns.current.start(d)
+      // (capture: chosen on the card or in the menu bar, 'notes' or 'screen'.)
+      const capture = ['notes', 'screen'].includes(d.capture) ? d.capture : null
+      const go = typeof d.resume === 'string' ? fns.current.recordAgain(d.resume) : d.app ? fns.current.startForCall(d.app, d.event, { fresh: !!d.fresh, capture }) : fns.current.start({ ...d, capture })
       go.then(() => said(null), (err) => { said(String(err?.message || err)); ch.postMessage({ type: 'error', text: err.message }) })
     }
     // Watch a screen from the floating card (the desktop app sends it here, as a click), or Record
@@ -1051,7 +1101,8 @@ export function MeetingsProvider({ children }) {
     // too, for that meeting.)
     // (callShot: the call app whose window Capture takes with no screen watched, and shots: how many
     // it has kept in this meeting.)
-    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia, canFilm: canRecordScreen(), size, callShot: window.bridgeApp?.callShot ? callNow()?.app || null : null, shots })
+    // (capture and rule: what it was started to record, and the rule that said so, for the card's words.)
+    const say = () => chan.current?.postMessage({ type: 'state', rec: rec && { id: rec.id, title: rec.title, paused: rec.paused, section: rec.section || null, capture: rec.capture || 'notes', rule: rec.rule || null }, elapsed: elapsedOf(rec), you: levelsNow.you || 0, screen, picking, canWatch: !!navigator.mediaDevices?.getDisplayMedia, canFilm: canRecordScreen(), size, callShot: window.bridgeApp?.callShot ? callNow()?.app || null : null, shots })
     say()
     if (!rec || rec.paused) return
     const t = setInterval(say, 1000)
@@ -1319,37 +1370,74 @@ function Stopped({ m }) {
   )
 }
 
-// When a call starts with nothing recording ("Zoom call started. Take notes?") and when the call a
-// meeting was on ends ("Stop recording?"), at the top of the window. The floating card asks too.
-// Not now always closes it, at once, even while Take notes is still starting (and then what was
-// starting stops again). A call's notes that would carry on a meeting Bridge AI closed in the middle
-// of offer Resume recording first (carryOn), and New meeting. With nothing else to ask: a recording
-// that stopped when Bridge AI closed (Stopped).
+// When a call starts with nothing recording ("Zoom call started.") and when the call a meeting was on
+// ends ("Stop recording?"), at the top of the window. The floating card asks too. When a call
+// starts: one choice (choice.jsx), Notes and sound, Notes, sound and screen, or Not this one, with
+// Just this call or Always for its calendar, its app or people outside your company. Not this one
+// always closes it, at once, even while notes are still starting (and then what was starting stops
+// again). A call's notes that would carry on a meeting Bridge AI closed in the middle of offer
+// Resume recording first (carryOn), and New meeting. A rule's choice says it's starting (the window
+// starts it, above); one that couldn't asks as usual and says why. A call a rule said Not this one
+// for: said quietly, with Take notes. On a phone (away from the computer): the computer's call, and
+// the choice made there starts it on the computer. With nothing else to ask: a recording that
+// stopped when Bridge AI closed (Stopped).
+function useFarCalls(on) {
+  const [data, setData] = useState(null)
+  const look = useRef(() => {})
+  look.current = () => api('/calls').then(setData, () => {})
+  useEffect(() => {
+    if (!on) return undefined
+    look.current()
+    const heard = () => look.current()
+    // (Back in front, or the feed back after it dropped: asked again, as what changed meanwhile wasn't heard.)
+    const shown = () => { if (!document.hidden) look.current() }
+    window.addEventListener('bridge-calls', heard)
+    document.addEventListener('visibilitychange', shown)
+    return () => { window.removeEventListener('bridge-calls', heard); document.removeEventListener('visibilitychange', shown) }
+  }, [on])
+  return { data: on ? data : null, refresh: () => look.current() }
+}
 export function CallPrompt() {
   const m = useMeetings()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const [gone, setGone] = useState(null) // the call (its start) Not now was pressed for
-  const goneRef = useRef(null) // the same, for a Take notes still starting
-  const { calls: c, refreshCalls } = useCalls()
+  const [gone, setGone] = useState(null) // the call (its start) Not this one was pressed for
+  const goneRef = useRef(null) // the same, for notes still starting
+  const { calls: mine, refreshCalls: refreshMine } = useCalls()
+  // Away from the computer (a phone): its calls, asked as this opens and again only when the live
+  // feed says its call's prompt changed (bridge-calls, server tellCalls), never on a timer: a slow
+  // link has a request budget. (Not in the demo, which has no computer behind it.)
+  const far = useFarCalls(!here() && import.meta.env.MODE !== 'demo')
+  const c = here() ? mine : far.data
+  const refreshCalls = here() ? refreshMine : far.refresh
   const evs = useCallEvents(c?.prompt && !m?.rec ? c.prompt.at : null, c?.prompt?.app)
   const ev = evs.ev
   if (m?.carry) return <CarryOn c={m.carry} />
   if (!c) return <Stopped m={m} />
   const r = c.recording
-  const act = async (fn) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false); refreshCalls() } }
+  const act = async (fn, what = true) => { setBusy(what); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false); refreshCalls() } }
   const notNow = () => {
     const at = c.prompt?.at
     goneRef.current = at
     setGone(at); setErr(null)
     api('/calls/dismiss', { method: 'POST' }).catch(() => {}).finally(() => refreshCalls())
   }
-  const takeNotes = ({ fresh = false } = {}) => act(async () => {
+  // The choice made here. On the computer the notes start in this window (the screen's picker
+  // opened at once, from the click); Always is kept as it starts. Away from it, the computer starts it.
+  const pick = (choice, always) => {
+    if (choice === 'skip') { if (always) choose('skip', { always, event: ev }).catch((e) => setErr(e.message)); notNow(); return }
+    // (The event only when one of several was picked here: else the computer works it out, whole.)
+    if (!here()) { act(async () => { if (always) await choose(choice, { always, event: ev }); await choose(choice, { event: evs.n > 1 ? ev : null, start: true }) }, choice); return }
     const at = c.prompt.at
-    const id = await m.startForCall(c.prompt.app, evs.n > 1 ? ev : null, { fresh })
-    if (goneRef.current === at) { await m.stop(); return }
-    if (id) openMeeting(id)
-  })
+    act(async () => {
+      const going = m.startForCall(c.prompt.app, evs.n > 1 ? ev : null, { capture: choice })
+      const kept = always ? choose(choice, { always, event: ev }) : null
+      const id = await going
+      await kept
+      if (goneRef.current === at) { await m.stop(); return }
+      if (id) openMeeting(id)
+    }, choice)
+  }
   const carryOn = () => act(async () => {
     const at = c.prompt.at
     const id = await m.recordAgain(c.carryOn.id)
@@ -1368,32 +1456,50 @@ export function CallPrompt() {
       </div>
     )
   }
-  if (c.prompt && !m.rec && gone !== c.prompt.at && c.carryOn) {
+  // (A phone recording a meeting of its own has nothing to choose for the computer's call.)
+  if (c.skipped && !m.rec && !r && gone !== `skip:${c.skipped.at}`) {
+    const sk = c.skipped
+    const close = () => { setGone(`skip:${sk.at}`); api('/calls/dismiss', { method: 'POST' }).catch(() => {}).finally(() => refreshCalls()) }
+    const take = here() ? () => act(async () => { const id = await m.startForCall(sk.app, null, { capture: 'notes' }); if (id) openMeeting(id) }) : null
+    return <Skipped s={sk} busy={!!busy} onTake={take} onClose={close} />
+  }
+  if (c.prompt && !m.rec && !r && gone !== c.prompt.at && c.carryOn && here()) {
     const what = c.prompt.browser ? t('A call in {app} started.', { app: c.prompt.app }) : t('{app} call started.', { app: c.prompt.app })
     return (
       <div className="call-prompt" role="alertdialog" aria-label={t('A call started')}>
         <Icon name="mic" size={15} />
         <span className="call-prompt-main"><b>{what}</b><small>{t('Recording of {title} stopped when Bridge AI closed at {time}. Carry on in that meeting, or start a new one?', { title: c.carryOn.title, time: stoppedAt(c.carryOn.at) })}</small></span>
-        <VideoChoice m={m} />
-        <button type="button" className="btn small primary" disabled={busy} onClick={carryOn}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
-        <button type="button" className="btn small" disabled={busy} onClick={() => takeNotes({ fresh: true })}>{t('New meeting')}</button>
-        <button type="button" className="ghost-btn" onClick={notNow}>{t('Not now')}</button>
+        <button type="button" className="btn small primary" disabled={!!busy} onClick={carryOn}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
+        <button type="button" className="btn small" disabled={!!busy} onClick={() => act(async () => { const id = await m.startForCall(c.prompt.app, evs.n > 1 ? ev : null, { fresh: true }); if (id) openMeeting(id) })}>{t('New meeting')}</button>
+        <button type="button" className="ghost-btn" onClick={notNow}>{t('Not this one')}</button>
         {err && <span className="error-text small">{err}</span>}
       </div>
     )
   }
-  if (c.prompt && !m.rec && gone !== c.prompt.at) {
-    const what = c.prompt.browser ? t('A call in {app} started.', { app: c.prompt.app }) : t('{app} call started.', { app: c.prompt.app })
+  if (c.prompt && !m.rec && !r && gone !== c.prompt.at) {
+    const p = c.prompt
+    const what = p.browser ? t('A call in {app} started.', { app: p.app }) : t('{app} call started.', { app: p.app })
+    const g = p.go
+    // A rule's (or a phone's) choice, starting: said, with nothing to press meanwhile.
+    if (g && !g.failed && !g.late) {
+      return (
+        <div className="call-prompt cc-going" role="status">
+          <Icon name="mic" size={15} />
+          <span className="call-prompt-main"><b>{what}</b><small>{startWords(g)}</small></span>
+        </div>
+      )
+    }
+    const away = here() ? '' : ` ${t('On {computer}.', { computer: c.computer || t('your computer') })}`
+    const said = g?.failed ? t("It didn't start by itself: {why}", { why: g.failed }) : g?.late ? t("Bridge AI's window on the computer didn't start it. Choose here, or open Bridge AI there.") : null
     return (
-      <div className="call-prompt" role="alertdialog" aria-label={t('A call started')}>
+      <div className="call-prompt cc-prompt" role="alertdialog" aria-label={t('A call started')}>
         <Icon name="mic" size={15} />
-        <span className="call-prompt-main"><b>{what}</b><small>{ev ? t('Take notes for "{title}"?', { title: ev.title }) : t('Take notes?')} {t('Your mic and the call, transcribed as you go.')}</small></span>
+        <span className="call-prompt-main"><b>{what}</b><small>{ev ? t('Notes for "{title}"?', { title: ev.title }) : t('Take notes for this call?')}{away}</small></span>
         {/* More than one meeting on: which one the notes are for. */}
-        <Among n={evs.n} i={evs.i} onStep={evs.step} disabled={busy} what={ev ? t('These notes are for {event}', { event: ev.title }) : null} />
-        <VideoChoice m={m} />
-        <button type="button" className="btn small primary" disabled={busy} onClick={() => takeNotes()}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Take notes')}</button>
-        <button type="button" className="ghost-btn" onClick={notNow}>{t('Not now')}</button>
-        {err && <span className="error-text small">{err}</span>}
+        <Among n={evs.n} i={evs.i} onStep={evs.step} disabled={!!busy} what={ev ? t('These notes are for {event}', { event: ev.title }) : null} />
+        <CallChoice app={p.app} event={ev} busy={busy} screen={here() ? !!navigator.mediaDevices?.getDisplayMedia : !!c.appOpen} onChoose={pick} />
+        {said && <span className="error-text small" role="alert">{said}</span>}
+        {err && <span className="error-text small" role="alert">{err}</span>}
       </div>
     )
   }

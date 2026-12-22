@@ -25,6 +25,7 @@ import WebSocket, { WebSocketServer } from 'ws'
 import { cacheFile, dataFile, ensureDir, ROOT, writeFileAtomic } from './paths.js'
 import * as relay from './relay.js'
 import * as power from './power.js'
+import * as failures from './failures.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
@@ -644,6 +645,13 @@ export async function soundsEverywhere(on, by = []) {
   await Promise.all(conf.machines.filter((m) => m.state === 'linked' && links.get(m.id)?.session).map((m) => links.get(m.id).call('POST', '/api/alerts/sound', { on, here: true }, 8000, by).catch(() => {})))
 }
 
+// Focus on or off (BR-215: the top bar, ⌘K, the menu bar or a phone, on any of your devices) on the
+// others too, those online, as the sounds are: each is told once, and doesn't pass it on. One
+// offline, or on a Bridge AI from before Focus, keeps its own.
+export async function focusEverywhere(on, by = []) {
+  await Promise.all(conf.machines.filter((m) => m.state === 'linked' && links.get(m.id)?.session).map((m) => links.get(m.id).call('POST', '/api/focus', { on, here: true }, 8000, by).catch(() => {})))
+}
+
 // A pairing link (https://<relay>/#pair=XXXX-…), or its address and code typed in (with or without
 // https://, the code with or without its dashes), or an address alone to ask.
 export function parseLink(text) {
@@ -988,7 +996,7 @@ async function reachOf(m) {
   const said = l?.session ? await l.call('GET', '/api/machines', undefined, 12000).catch(() => null) : null
   const it = (said?.machines || []).find((x) => x?.relay === me && x.state === 'linked')
   const error = it && !it.online ? String(it.error || `${relay.thisName()} is offline`).slice(0, 600).trim().replace(/[^.!?…]$/, '$&.') : null
-  if (error && error !== was.error) console.log(`machines: ${m.name} can't reach this computer, and says: ${error}`)
+  if (error && error !== was.error) console.log(`machines: ${m.name} can't reach this computer, it says (${failures.codesLine(failures.codes(error)) || 'no code'})`)
   if (reachSaid.get(m.id) === was) was.error = error
 }
 // (Every 45 s on battery: power.js.)

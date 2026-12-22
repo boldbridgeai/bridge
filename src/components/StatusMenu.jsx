@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
-import AccountMenu, { listed, setDefault, lapsed, asList, nameOf as accountName, AcctDot, limitsOf, limitWords, statusText, providerName, poolGroupsOf } from './AccountMenu.jsx'
+import AccountMenu, { listed, setDefault, lapsed, asList, several, nameOf as accountName, AcctDot, limitsOf, limitWords, statusText, providerName, poolGroupsOf } from './AccountMenu.jsx'
 import { addAccount } from './AddAccount.jsx'
 import { AgentIcon } from './settings/ProviderIcon.jsx'
 import UpdateChip from './UpdateChip.jsx'
 import RestartChip from './RestartChip.jsx'
 import SetupChip from './SetupChip.jsx'
 import SoundButton from './SoundButton.jsx'
+import FocusButton from './FocusButton.jsx'
 import { FreshChip } from './TopNotes.jsx'
 import { NextMeetingChip } from './Agenda.jsx'
 import { Quiet } from './ErrorBoundary.jsx'
@@ -92,6 +93,12 @@ function usageSays(u) {
 }
 // What a click does, for the end of the hover.
 const clickSays = (menu) => (menu ? t('Click to switch account or see each limit') : t('Click for usage details'))
+// Plan usage is off and there's no account to pick between (a new install, or one login per agent):
+// the menu would have nothing to say, so Usage opens Today › Usage, which says what's off and why,
+// with Turn on. The top bar leaves it out (UsageChip).
+const offAlone = (u) => !!u?.off && !several(u.groups)
+// The menu's way to Today › Usage: there, while plan usage is off, it says why and has Turn on.
+const usageItem = (u, onUsage) => ({ icon: 'gauge', label: u.off ? t('Plan usage is off: turn it on…') : t('Usage details'), run: onUsage })
 const Ring = ({ u }) => (u.off || !u.p ? <Icon name="gauge" size={14} /> : <span className={`mini-ring r-${level(u.ring?.pct)}`} style={{ '--p': u.ring?.pct ?? 0 }} />)
 // A limit's figure, colored once it's low (styles.css keeps the colors readable on the chip).
 const Pct = ({ l }) => <b className={level(l.pct) === 'good' ? 'u-pct' : `u-pct t-${level(l.pct)}`}>{l.pct}%</b>
@@ -145,15 +152,17 @@ function Tight({ u }) {
 }
 
 // Usage pinned to the bar, kept small: the provider's mark, the account new agents start on and the
-// one figure that matters most (Tight). Every limit, when each resets and the other accounts are in
-// the menu it opens (or Today's Usage card, with one account) and on hover. As the bar gives way
-// (useFit in App.jsx) the account's name goes first (pin-word, its color stays), then which limit
-// the figure is (pin-long).
+// one figure that matters most (Tight). Nothing while plan usage is off with no account to pick
+// between: there's nothing to show yet, so a new install's bar doesn't open on "usage off" (the
+// Status menu's row says it's off, and leads to Turn on). Every limit, when each resets and the
+// other accounts are in the menu it opens (or Today's Usage card, with one account) and on hover. As
+// the bar gives way (useFit in App.jsx) the account's name goes first (pin-word, its color stays),
+// then which limit the figure is (pin-long).
 export function UsageChip({ quota, primary, onPrimary, onUsage, onAddAccount }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef(null)
   const u = usageOf(quota, primary)
-  if (!u) return null
+  if (!u || offAlone(u)) return null
   const shownBase = listed(u.groups, u.primary)
   const shown = shownBase.length ? shownBase : u.groups.slice(0, 1)
   const others = otherProvidersOf(quota, shown, u.primary)
@@ -175,7 +184,7 @@ export function UsageChip({ quota, primary, onPrimary, onUsage, onAddAccount }) 
       </button>
       {open && (
         <AccountMenu groups={shown} providers={others} primary={u.primary} onPrimary={onPrimary} anchor={wrap} className="top" off={!!quota?.off} onClose={() => setOpen(false)} onPick={pick}
-          onAdd={onAddAccount} extra={[{ icon: 'gauge', label: t('Usage details'), run: onUsage }]} />
+          onAdd={onAddAccount} extra={[usageItem(u, onUsage)]} />
       )}
     </div>
   )
@@ -361,7 +370,7 @@ export default function StatusMenu({ quota, primary, onPrimary, update, upNote, 
   const shownBase = u ? listed(u.groups, u.primary) : []
   const shown = u ? (shownBase.length ? shownBase : u.groups.slice(0, 1)) : []
   const others = u ? otherProvidersOf(quota, shown, u.primary) : []
-  const usageMenu = !!u && (u.groups.length > 0 || others.length > 0)
+  const usageMenu = !!u && !offAlone(u) && (u.groups.length > 0 || others.length > 0)
   const pick = (kind, id) => {
     if (kind && onPrimary && u && kind !== u.primary) onPrimary(kind)
     return setDefault(u.groups, kind, id)
@@ -381,6 +390,8 @@ export default function StatusMenu({ quota, primary, onPrimary, update, upNote, 
         <div className="status-pop" role="dialog" aria-label={t('Status')}>
           <Now onWeather={close(onWeather)} />
           <div className="status-list">
+            {/* Focus first: while it's on, the rest here is what it quiets in the bar. */}
+            {conf && 'focus' in conf && <Pinned id="focus"><FocusButton row via="status" /></Pinned>}
             <Pinned id="update"><Quiet name="Updated"><FreshChip fresh={fresh} row /></Quiet></Pinned>
             <Pinned id="setup"><Quiet name="Setting up"><SetupChip line /></Quiet></Pinned>
             {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} onRelaunchDismiss={onRelaunchDismiss} /></Quiet></Pinned>}
@@ -398,7 +409,7 @@ export default function StatusMenu({ quota, primary, onPrimary, update, upNote, 
       )}
       {open === 'accounts' && (
         <AccountMenu groups={shown} providers={others} primary={u.primary} onPrimary={onPrimary} anchor={wrap} className="top" off={!!quota?.off} onClose={() => setOpen(null)} onPick={pick}
-          onAdd={onAddAccount} extra={[{ icon: 'gauge', label: t('Usage details'), run: onUsage }]} />
+          onAdd={onAddAccount} extra={[usageItem(u, onUsage)]} />
       )}
     </div>
   )

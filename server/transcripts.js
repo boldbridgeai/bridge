@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import zlib from 'node:zlib'
-import { CLAUDE_EDITS, claudeEdit, codexPatch, codexFailed } from './edits.js'
+import { CLAUDE_EDITS, claudeEdit, codexPatch, codexFailed, stepPlan, stepTask } from './edits.js'
 import { dataFile } from './paths.js'
 import { OTHER } from './otherlogs.js'
 import { readAdded } from './logread.js'
@@ -334,7 +334,9 @@ function toolLabel(block) {
   const isPath = !input.description && !input.command && (raw === input.file_path || raw === input.path)
   const shown = isPath ? shortenHome(line) : line
   const hint = shown.length <= 140 ? shown : isPath ? `…${shown.slice(-139)}` : shown.slice(0, 140)
-  return { tool: block.name, hint, ...(file ? { file: file.split('\n')[0].slice(0, 2000) } : {}) }
+  const plan = stepPlan(block.name, input)
+  const task = !plan && stepTask(block.name, input)
+  return { tool: block.name, hint, ...(file ? { file: file.split('\n')[0].slice(0, 2000) } : {}), ...(plan && { plan }), ...(task && { task }) }
 }
 
 // Only the conversation as it stands. Claude never deletes from its log: after a rewind (an
@@ -549,7 +551,9 @@ function codexMessages(entries) {
       const patch = codexPatch(p)
       let hint = patch ? patch.map((f) => f.path).join(', ') : typeof p.input === 'string' ? p.input.split('\n')[0] : ''
       if (!patch && p.type === 'function_call') { try { const a = JSON.parse(p.arguments); hint = Array.isArray(a.command) ? a.command.join(' ') : a.command || '' } catch { /* keep empty */ } }
-      out.push({ role: 'tool', tool: p.name, hint: String(hint).slice(0, 140), ...(patch?.length && { call: p.call_id, changes: changesOf(patch) }), ts: e.timestamp })
+      let plan = null
+      if (p.name === 'update_plan') { try { plan = stepPlan(p.name, JSON.parse(p.arguments || '{}')) } catch { /* not JSON */ } }
+      out.push({ role: 'tool', tool: p.name, hint: String(hint).slice(0, 140), ...(patch?.length && { call: p.call_id, changes: changesOf(patch) }), ...(plan && { plan }), ts: e.timestamp })
       if (patch?.length) calls.set(p.call_id, out.at(-1))
     } else if (e.type === 'response_item' && (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') && calls.has(p.call_id) && codexFailed(p.output)) {
       calls.get(p.call_id).changes = [] // the patch didn't apply

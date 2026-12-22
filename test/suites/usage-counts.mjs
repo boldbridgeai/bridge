@@ -206,7 +206,8 @@ try {
   {
     const BOTH = { BRIDGE_COUNTS_URL: URL_, BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/report` }
     const crash = (k, message) => k.api('/ui-error', { where: 'Board', message, stack: `TypeError: ${message}\n    at Board (/x.js:1:1)`, url: '/' })
-    const reported = (message) => got.some((g) => { try { return g.path === '/v1/report' && JSON.parse(g.body).title.includes(message) } catch { return false } })
+    // (Sent by itself, a crash's error is codes only: known by its kind, never its words.)
+    const reported = () => got.some((g) => { try { return g.path === '/v1/report' && /^The window hit an error: TypeError\b/.test(JSON.parse(g.body).title) } catch { return false } })
     const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
     const within = await kitWith('headless-day', BOTH, { setupDone: true, counts: { since: ago(1) } })
     await crash(within, 'crashed within the day')
@@ -217,7 +218,7 @@ try {
     within.stop()
     const headless = await kitWith('headless', BOTH, { setupDone: true, counts: { since: ago(48) } })
     await crash(headless, 'crashed on a server no window looks at')
-    const went = await until(() => reported('crashed on a server no window looks at') && got.some((g) => g.path === '/v1/first'), 6000)
+    const went = await until(() => reported() && got.some((g) => g.path === '/v1/first'), 6000)
     const h = await headless.api('/counts')
     ok(!!went && h.told === true && h.notice === true && !/Nothing is sent until/.test(headless.log()), 'a day after it first had them on, with no window: a crash\'s report and its first report go, its log has nothing more to say, and a window opening would still show the card until you choose', { got: got.map((g) => g.path), h })
     headless.stop()

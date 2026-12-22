@@ -4,12 +4,16 @@ Your [Bridge AI](https://boldbridge.ai) meetings in your Obsidian vault: the sum
 
 Desktop only (macOS, Windows and Linux), with Bridge AI on the same computer.
 
-## Set it up
+## Install
 
 1. In Bridge AI, turn on **Settings › Meetings & Voice › Meetings › Bridge AI Sync for Obsidian**. Turn on **Your dictations too** there if you want them.
-2. In Obsidian, open **Settings › Community plugins**, browse for **Bridge AI Sync**, install it and turn it on.
+2. Add the plugin to Obsidian. Once Obsidian lists it: **Settings › Community plugins › Browse**, search for **Bridge AI Sync**, install it and turn it on. Until then, either way takes a minute:
+   - **By hand:** from the [latest release](https://github.com/boldbridgeai/bridge-ai-sync/releases/latest), download `main.js` and `manifest.json` into a folder named `bridge-ai-sync` in your vault's `.obsidian/plugins/` folder (make the folders if they aren't there). In Obsidian, open **Settings › Community plugins**, turn community plugins on if they're off, and turn on **Bridge AI Sync** (choose the refresh button if it isn't listed yet).
+   - **With BRAT:** install the BRAT plugin from Community plugins, choose **Add beta plugin**, enter `boldbridgeai/bridge-ai-sync`, then turn on **Bridge AI Sync**. BRAT keeps it up to date.
 
 That's all: it finds Bridge AI by itself and syncs when Obsidian starts, every 5 minutes, when you come back to Obsidian, and when you choose **Sync now** (the ribbon's sync button, or the command). The status bar says when it last synced; click it to see what it did, or why it didn't.
+
+With Obsidian's command line (Obsidian 1.12.2 or later), `obsidian bridge-ai-sync:sync` syncs and says how it went, and `obsidian bridge-ai-sync:status` says how the last sync went: handy for an agent that's about to read your meeting notes.
 
 ## What you get
 

@@ -17,8 +17,10 @@ const SEP_PROP = '¦' // ¦
 const DEFAULT_EXCLUDE = ['United States holidays', 'Birthdays', 'Tasks', 'Reminders']
 
 // code on the error: what the app can offer to fix (noIcalBuddy: install it; calendarAccess: allow
-// Bridge AI in System Settings › Privacy & Security › Calendars).
-const fail = (message, code) => Object.assign(new Error(message), code ? { code } : {})
+// Bridge AI in System Settings › Privacy & Security › Calendars). Not set up yet isn't a failure:
+// answered 409, not the 502 that counts as fail.calendar.other (every new person without a
+// calendar added to Top failures, 3.28.3).
+const fail = (message, code) => Object.assign(new Error(message), { status: 409 }, code ? { code } : {})
 // The calendar couldn't be read (its helper or icalBuddy failed): said in words with what to do,
 // counted as fail.calendar.read. What the program said stays out, the log included: its command
 // line names your calendars (failures.js keeps codes only: its exit code or signal).
@@ -27,12 +29,12 @@ async function run(args) {
   if (process.platform !== 'darwin') throw fail('The calendar reads macOS Calendar. It isn\'t available on this platform yet.')
   // Found where Homebrew puts it too: opened at login, the app's own PATH has no Homebrew folders.
   const bin = await tool('icalBuddy')
-  if (!bin) throw fail('The calendar needs icalBuddy, a small free tool from Homebrew.', 'noIcalBuddy')
+  if (!bin) throw fail('Seeing it here takes a small free program, installed once.', 'noIcalBuddy')
   return new Promise((resolve, reject) => {
     execFile(bin, args, { timeout: 20000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } }, (err, out, errOut) => {
       // macOS hasn't let it see your calendars (you said no, or turned it off).
       if (/^\s*error: No calendars/im.test(`${out}\n${errOut}`)) return reject(fail('Bridge AI isn\'t allowed to see your calendars yet.', 'calendarAccess'))
-      if (err?.code === 'ENOENT') return reject(fail('The calendar needs icalBuddy, a small free tool from Homebrew.', 'noIcalBuddy'))
+      if (err?.code === 'ENOENT') return reject(fail('Seeing it here takes a small free program, installed once.', 'noIcalBuddy'))
       if (err) return reject(unread('icalBuddy couldn\'t read macOS Calendar just now.', err))
       resolve(out)
     })

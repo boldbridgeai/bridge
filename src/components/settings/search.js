@@ -109,6 +109,7 @@ export const SETTINGS = [
     ['meeting-remind', tx('Remind me before meetings'), 'remind reminder before meeting snooze later floating card join turn off', { when: 'desktop', near: 'calls' }],
     ['call-audio', tx('Record the other side of calls'), 'system audio zoom meet teams them', { near: 'calls' }],
     ['crop-shots', tx("Crop pictures of a call to what's shared"), 'crop pictures screenshots slide shared', { near: 'calls' }],
+    ['call-rules', tx('When a Call Starts'), 'call starts choice always remember rule notes sound screen not this one calendar app outside company skip', { near: 'calls' }],
     ['screen-video', tx('Screen recording'), 'screen recording video size small medium full quality storage space record screen too off'],
     ['screen-watch', tx("Watch the call's window by itself"), 'screen watch call window names who is talking faces screen recording permission prompt off', { near: 'screen-video' }],
     ['reduce-videos', tx('Reduce all videos'), 'reduce size shrink compress videos smaller screen recording storage space room disk ffmpeg', { near: 'screen-video' }],
@@ -199,6 +200,7 @@ export const SETTINGS = [
   ...at('notifications', [
     ['this-device', tx('Notifications on this device'), 'notifications push turn on test'],
     ['notify', tx('What to notify about'), 'notify needs you finished usage low files arrive bridge ai inbox phone'],
+    ['notify-week', tx('Your week, on Monday: last week\'s sessions and hours from Insights'), 'week weekly monday insights recap sessions hours', { near: 'notify' }],
     ['notify-sounds', tx('Notification sounds'), 'sound sounds silent mute speaker'],
     ['remote-notify', tx('Screen Sharing Notifications'), 'screen sharing notifications notify phone told stop block remote'],
     ['notify-more', tx('Answer buttons for simple questions (yes or no, or two short choices)'), 'answer buttons phone at computer muted unmute', { near: 'notify' }],

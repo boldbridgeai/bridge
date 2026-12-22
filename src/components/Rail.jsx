@@ -19,6 +19,7 @@ import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { openComputerUse } from './remote/remote.js'
 import { openProjectMemory } from './memory/open.js'
+import { useFocus } from '../focusmode.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -99,7 +100,7 @@ export function Menu({ items, onClose, align = 'right' }) {
   return (
     <div className={`menu ${align}`} ref={ref} role="menu">
       {items.filter(Boolean).map((it, i) => it === '-' ? <div key={i} className="menu-sep" /> : (
-        <button key={it.label} role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} onClick={() => { onClose(); it.run() }}>
+        <button key={it.label} role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
           <Icon name={it.icon} size={13} /> {it.label}
         </button>
       ))}
@@ -154,6 +155,7 @@ function HoverCard({ row, rect, git, preview }) {
 // spaces, and the rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place
 // has its row.
 export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0, pinned = null }) {
+  const focused = useFocus().on // Focus (src/focusmode.js): only what needs you is counted
   const sideHas = (id) => !pinned || pinned.includes(id)
   // Studio, where there's a computer to keep files on (not the demo or the phone apps' Cloud agents):
   // its home is every file on your computers. Whiteboards are one of Studio's kinds and Folders its
@@ -165,6 +167,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // Computer Use: its box (ScreenPilot.jsx), one row under Tools, always there as Meetings is (not in
   // the phone apps' Cloud agents). Where this screen can't be used, the box says why.
   const computerUse = !cloudOnly
+  // Insights: every session with your coding agents and your week, one row under Computer Use, always
+  // there (not in the phone apps' Cloud agents, which have no logs of yours to read).
+  const insights = !cloudOnly
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
   const [closedWs, setClosedWs] = usePersisted('cc-rail-closed', {})
@@ -334,6 +339,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><NavIcon icon="layers" /></button>}
         {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
         {computerUse && <button className="mini-nav" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} aria-label={t('Computer Use')} title={t('Computer Use')}><NavIcon icon="pointer" /></button>}
+        {insights && <button className={`mini-nav ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} aria-label={t('Insights')} title={t('Insights')}><NavIcon icon="sparkle" color="purple" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
@@ -442,6 +448,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               <button className="rail-nav-btn" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} title={t('A model of yours uses the screen for a task')}><NavIcon icon="pointer" /> {t('Computer Use')}</button>
             </div>
           )}
+          {insights && (
+            <div className="rail-nav-row">
+              <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
+            </div>
+          )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}
           {/* Bots, always here as Meetings is (unless turned off in Settings › Bots): its row, opening
               its Connections, Bots and Sessions, + for a new one, and your bots listed under it. */}
@@ -453,7 +464,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             <span className="rail-label">{t('Spaces')}</span>
           </button>
           {/* Folded: how many need you in them, else how many there are. */}
-          {!spacesOpen && spaceCount > 0 && <span className="ws-count" title={spaceNeeds ? (spaceNeeds === 1 ? t('{n} needs you', { n: spaceNeeds }) : t('{n} need you', { n: spaceNeeds })) : undefined}>{spaceNeeds ? <b className="needs">{spaceNeeds}</b> : spaceCount}</span>}
+          {!spacesOpen && spaceCount > 0 && (!focused || spaceNeeds > 0) && <span className="ws-count" title={spaceNeeds ? (spaceNeeds === 1 ? t('{n} needs you', { n: spaceNeeds }) : t('{n} need you', { n: spaceNeeds })) : undefined}>{spaceNeeds ? <b className="needs">{spaceNeeds}</b> : spaceCount}</span>}
           <span className={`live-dot ${live ? 'on' : ''}`} title={live ? t('Live updates') : t('Reconnecting')} />
           <span className="rail-tools">
             <button className="rail-tool" onClick={() => { setSpacesOpen(true); setNaming(true) }} aria-label={t('New space')} title={t('New space (group agents by folder or topic)')}><Icon name="plus" size={14} /></button>
@@ -517,7 +528,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                     ? <InlineRename value={g.label} onDone={rename} />
                     : <span className="ws-label" onDoubleClick={() => !g.cloud && setRenaming({ kind: 'ws', id: g.id })} title={g.cloud ? t("Agents running in a provider's cloud") : g.label}>{g.cloud && <Icon name="cloud" size={12} />}{g.label}</span>}
                   {g.crew && <span className="crew-tag">{t('crew')}</span>}
-                  {closed && <span className="ws-count" title={`${rows.length === 1 ? t('{n} tab', { n: rows.length }) : t('{n} tabs', { n: rows.length })}${needs ? `, ${needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}` : ''}`}>{needs ? <b className="needs">{needs}</b> : rows.length}</span>}
+                  {closed && (!focused || needs > 0) && <span className="ws-count" title={`${rows.length === 1 ? t('{n} tab', { n: rows.length }) : t('{n} tabs', { n: rows.length })}${needs ? `, ${needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}` : ''}`}>{needs ? <b className="needs">{needs}</b> : rows.length}</span>}
                   <span className="ws-acts">
                     <button className="tab-act" onClick={() => onNewAgent?.(g.cloud ? { mode: 'cloud' } : { workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) })} aria-label={g.cloud ? t('New cloud agent') : t('New agent in {name}', { name: g.label })} title={g.cloud ? t('New cloud agent') : t('New agent here')}><Icon name="plus" size={12} /></button>
                     <button className="tab-act" onClick={() => setMenu(menu === `ws:${g.id}` ? null : `ws:${g.id}`)} aria-label={t('{name} actions', { name: g.label })} title={t('More')}><Icon name="more" size={13} /></button>
@@ -566,8 +577,8 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                             {r.kind === 'agent' && r.agent.chief && <Icon name="helm" size={12} className="tab-badge" />}
                             {r.kind === 'agent' && r.agent.account && <span className="acct-tag" title={t('On the {name} account', { name: r.agent.account })}>{r.agent.account}</span>}
                             {r.kind === 'agent' && r.agent.muted && <Icon name="bell-off" size={11} className="muted" />}
-                            {r.kind === 'agent' && r.agent.subagents?.running > 0 && <span className="tab-subs" title={r.agent.subagents.items.map((i) => i.title).join('\n')} aria-label={r.agent.subagents.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: r.agent.subagents.running })}><Icon name="layers" size={10} />{r.agent.subagents.running}</span>}
-                            {r.kind === 'shell' && tab.panes.length > 1 && <span className="tab-count">{tab.panes.length}</span>}
+                            {r.kind === 'agent' && r.agent.subagents?.running > 0 && !focused && <span className="tab-subs" title={r.agent.subagents.items.map((i) => i.title).join('\n')} aria-label={r.agent.subagents.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: r.agent.subagents.running })}><Icon name="layers" size={10} />{r.agent.subagents.running}</span>}
+                            {r.kind === 'shell' && tab.panes.length > 1 && !focused && <span className="tab-count">{tab.panes.length}</span>}
                           </span>
                           {r.agent?.cloud
                             ? <span className="tab-path"><span className="tp-dir cloud-where"><CloudMark provider={r.agent.cloud.provider} label={r.agent.cloud.label} size={12} />{r.agent.cloud.repo ? r.agent.cloud.repo.split('/').pop() : r.agent.cloud.label}</span>{r.agent.cloud.branch && <span className="git-bit own" title={t('Branch {name}', { name: r.agent.cloud.branch })}><Icon name="branch" size={10} /><span className="gb-name">{r.agent.cloud.branch}</span></span>}</span>

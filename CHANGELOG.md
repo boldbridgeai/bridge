@@ -23,6 +23,71 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
 - **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
 
+## 3.29.0
+
+Simpler by default: setup asks what Bridge AI is for and turns on only that, Home starts with three tiles, each screen shows its main action with the rest under its ⋯, Focus quiets everything but what needs you, Insights has its own place, a call's card asks once what to record, and Chat sits beside your terminal.
+
+### Changes
+
+- **Insights has its own place**: Insights is a row in the sidebar (More › Insights on a phone, and `⌘K`) instead of a card in Today. It starts with Your Week: last week or this week so far, with sessions, hours, projects, each day, time by tool (Claude Code, Codex, Cursor and the rest) and the top projects. Share Your Week makes a picture of the week to post; project names are only on it if you tick them, and it's made on your device. On Monday, last week comes as a notification (Settings › Notifications turns it off), and Home has an Insights tile you can add.
+- **Simple by default**: setup first asks what you'll use Bridge AI for (agents, meetings, both, or everything) and turns on only that, with **My notes are in Obsidian** alongside, which turns on Bridge AI Sync with your vault. A new install's Home is three tiles (Needs You, Agents and Now, your next meeting), nothing adds itself, and the top bar starts without the weather, clock and usage; everything else is in Add. A Home from before 3.29 is offered **Make Home simpler** once, which Undo puts back.
+- **Chat and your terminal**: `` ⌃` `` (`` Ctrl+` `` on Windows and Linux) switches an agent between Chat and Terminal, from the message box or the terminal itself, and typing goes to the one you land on; from Files, Changes or Preview it goes to Terminal and back. Text selected in Terminal goes to the message box with Ask about this in Chat. Steps say what was done ("Searched · Read a file · Ran 2 commands") instead of the tools' names, a reply that took steps says how long it worked, and while an agent works on a plan (Claude Code, Codex, Gemini CLI, Antigravity CLI) Chat shows it with the step under way. A permission question in Chat is answered with its number, or Esc for no, from the empty message box, and a reply's changed files have Review in Changes.
+- **One choice when a call starts**: the call's card, the menu bar and a phone ask once: Notes and sound, Notes, sound and screen, or Not this one, with Always for the call's calendar, its app or people outside your company. A kept choice starts later calls by itself and says so; Take notes records as it says. While a meeting records, its floating card says in words what's captured, with one control to add or stop the screen. Settings › Meetings › When a Call Starts lists what you kept, to change or remove.
+- **Focus**: one switch, in the top bar on the computer and the phone, in `⌘K`, the Status menu and the menu bar's menu, that quiets Home, the top bar and the counts to what needs you and a meeting that's on now, until it's turned off. Home says Focus is on, with Turn Off Focus. It's kept on the computer, so its state is the same in the window, on your phones and on your other computers.
+- **Fewer buttons**: each screen shows its main action, and the rest is under ⋯ and in `⌘K` (Search on a phone) under On This Screen. An agent's header has its views and ⋯ (Fork, Open in your terminal app, Open in its own window); the message box has +, @, the mic and the model, with attaching, slash commands, saved prompts and the keys under +; Meetings has Start recording, with Transcribe a file in ⋯; a meeting's ⋯ has saving it, Copy the transcript, Fix a word and Transcribe again; Home has Add, with Edit Home and See Everything in ⋯; the Agents board's ⋯ has Issues and Agent Map, on the computer and the phone.
+- **Language**: every new 3.29.0 screen is in all of Bridge AI's languages, and a call's card in German keeps its nouns' capitals.
+
+## 3.28.6
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are in a Claude Code agent's model menu.
+
+### Changes
+
+- **Claude Code's model menu**:
+  - Opus 5.6 and Sonnet 5.6 are listed by name, whichever model Claude Code's own "opus" and "sonnet" stand for.
+  - "Latest Opus" and "Latest Sonnet" no longer show beside an older model than one in the list.
+
+## 3.28.5
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are in every model list, and Opus 5.6 is Anthropic's default.
+
+### Changes
+
+- **Claude Opus 5.6 and Sonnet 5.6**:
+  - Every list of Anthropic's models has them, at their prices ($4 and $20, and $2 and $10, per million tokens in and out).
+  - Opus 5.6 is the default for Anthropic, and for Claude cloud agents.
+  - Claude Code's model picker offers them first.
+  - Each takes the same effort levels as 5.5, medium by default.
+  - Opus 5.5 and Sonnet 5.5 stay where you picked them. A retired Opus or Sonnet now answers with the 5.6 of its kind.
+- **Windows: agents keep running through a restart**. When the last terminal host didn't answer, a new one couldn't start, so agents ran inside Bridge AI and ended when it restarted or updated.
+
+## 3.28.4
+
+A new person's first hour reads more plainly, what needs you is one count everywhere, and crash reports carry less of what's yours.
+
+### Changes
+
+- **After setup**:
+  - New shows the model and effort you picked in setup.
+  - Today's brief no longer counts the Chief of Staff as one of your agents.
+  - Today › Ideas names its file instead of showing its full path.
+  - Home's This Week tile shows once there's something to price.
+  - Setup's strip reads naturally when everything's ready.
+  - Computer Use suggests Dry-run only while Dry-run is on screen.
+  - New's "Add an API key" line goes as soon as what you typed changes.
+- **Needs you**: Home's "things need you" is the same count as the top bar, the sidebar and the phone. It now includes what's waiting on you here, such as a device to let in.
+- **Usage**:
+  - When your agents' usage can't be read, Usage says so in one line, with Try again and the reason under Details, instead of showing the command that failed.
+  - A new install's top bar no longer says "usage off". Status says so, and leads to where you turn it on.
+- **Calendar setup** says what it gives you, and that installing what it needs asks for your computer's password once. The programs' names are under More. A calendar that isn't set up yet is no longer counted as something that failed.
+- **Crash reports carry less of what's yours**:
+  - The server's log names a meeting by its date and a short code, never its title.
+  - After an error, the log says what went wrong as codes, without your files', folders' or bots' names.
+  - A crash report Bridge AI sends by itself has the error as codes only.
+  - File paths with spaces or quotes in their names are taken out whole.
+- **A meeting stopped by a full disk** stops once and stays stopped, and it's saved as soon as there's room again. Before, it could still show as recording after the disk had room.
+- **Bridge AI Sync for Obsidian**: Settings links to the plugin's page, which says how to add it to Obsidian until Obsidian lists it. The plugin (0.1.1) can sync and say how its last sync went from Obsidian's command line (`obsidian bridge-ai-sync:sync`, `obsidian bridge-ai-sync:status`).
+
 ## 3.28.3
 
 Bridge AI's graphics starting again by themselves no longer shows a crash card when the window comes back, nothing that ends as Bridge AI quits, relaunches or updates counts as a crash, and crash reports say what Bridge AI was doing at the time.

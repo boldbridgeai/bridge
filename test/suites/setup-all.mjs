@@ -23,7 +23,7 @@
 // carries on. Last, a Mac that has the developer tools: they aren't offered.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSpeechModels, checks, until, browser, page, shot, IS_MAC, devToolsStandIn, installDevTools } from '../lib/harness.mjs'
+import { startKit, startSpeechModels, checks, until, browser, page, shot, IS_MAC, devToolsStandIn, installDevTools, pastUse } from '../lib/harness.mjs'
 
 const { ok, done } = checks('setup-all')
 const kit = await startKit('setup-all', { env: ({ bin }) => { if (IS_MAC) devToolsStandIn(bin); return {} } })
@@ -45,6 +45,7 @@ try {
   ok(!before.run && !before.needsYou, 'nothing going, nothing waiting for you yet', before)
 
   const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+  await pastUse(p)
   await p.waitForSelector('.wiz-levels', { timeout: 15000 })
   if (IS_MAC) {
     const full = await until(async () => { const x = await p.locator('.wiz-levels li', { hasText: 'Everything' }).innerText(); return /developer tools/.test(x) && x }, 10000)
@@ -67,6 +68,12 @@ try {
   const names = await p.$$eval('.sa-item b', (l) => l.map((x) => x.innerText))
   ok(names.join('|') === (IS_MAC ? `Node.js|Developer tools|Homebrew|Meeting notes|Voice notes|Your calendar${mailHere ? '' : '|Mail'}` : 'Node.js|Meeting notes|Voice notes'), 'Set up everything: the list of what it sets up, Node.js first', names)
   if (mailHere) ok((await p.innerText('.sa-kept').catch(() => '')) === 'Already set up, so left as it is: Mail', 'what\'s set up already isn\'t listed, just named', await p.innerText('.sa-kept').catch(() => ''))
+  // The calendar's two rows say what they're for in plain words: the computer's password once, no
+  // program behind them named, and "computer", not "Mac" (Settings › Agents & Models › Set up too).
+  if (IS_MAC) {
+    const about = async (id) => (await p.locator(`.sa-item[data-id="${id}"] small`).first().innerText()).trim()
+    ok(await about('homebrew') === "Installs the small program the calendar needs. It asks for your computer's password once, typed here." && await about('calendar') === "Your meetings in Bridge AI: a small program reads your computer's calendar, then Bridge AI asks to see it.", "the calendar's rows say what they're for, and that the computer's password is asked once, naming no program", [await about('homebrew'), await about('calendar')])
+  }
   const started = await kit.api('/setup/plan')
   ok(started.run?.level === 'full' && started.run.ids.join('|') === names.map((n) => ({ 'Node.js': 'node', 'Developer tools': 'devtools', Homebrew: 'homebrew', 'Meeting notes': 'meetings', 'Voice notes': 'voice', 'Your calendar': 'calendar', Mail: 'mail' })[n]).join('|'), 'the run remembers what it set out to do (the top bar counts those)', started.run)
 
@@ -191,6 +198,7 @@ try {
     for (const [n, body] of Object.entries(models.files)) fs.writeFileSync(path.join(had.data, 'models', 'parakeet-v3', n), body)
     const hadInstalls = () => logOf(had, 'installs.log')
     const h = await page(b, had.url, { mode: 'light', theme: 'sky' })
+    await pastUse(h.p)
     // Once the plan is in: before it, setup shows its levels, then puts what's here in their place.
     ok(!!(await until(async () => (await h.p.locator('.wiz-body .sa-kept, .wiz-body .sa-all').count()) > 0, 15000)), 'setup looks at what\'s here first')
     if (IS_MAC) {

@@ -441,7 +441,28 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .tool-summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-summary:hover { color: var(--ink-2); background: var(--pane-2); }
 .tool-list { margin: 6px 0 0 14px; padding: 0 0 0 12px; border-left: 1px solid var(--line-2); list-style: none; font-size: 12px; color: var(--ink-2); display: grid; gap: 3px; }
-.tool-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-list li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tool-list li > svg { flex: none; color: var(--ink-3); }
+.tool-list li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-list li.tl-plan { display: block; padding-left: 17px; }
+/* A command it ran, in the terminal's type (src/steps.js). */
+.step-cmd { font-family: var(--font-mono); font-size: 11.5px; }
+/* How long a reply worked, over its last words (Console.jsx replyTook). */
+.msg-took { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-3); }
+/* An agent's plan: in its steps, and live while it works (LivePlan). */
+.plan-list { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
+.plan-list li { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; white-space: normal; }
+.pl-mark { flex: none; width: 14px; height: 14px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; }
+.pl-done { color: var(--ink-3); }
+.pl-done > span:last-child { text-decoration: line-through; text-decoration-color: var(--line-2); }
+.pl-done .pl-mark { border-color: transparent; background: var(--pane-3); color: var(--good); }
+.pl-active { color: var(--ink); font-weight: 550; }
+.pl-active .pl-mark { border-color: var(--working); box-shadow: inset 0 0 0 3px var(--pane); background: var(--working); }
+.chat-plan { align-self: stretch; display: grid; gap: 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--pane-2); }
+.cp-head { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-3); }
+.cp-head svg { color: var(--working); }
+.cp-head b { color: var(--ink-2); font-weight: 600; }
+.chat-plan .pl-active .pl-mark { box-shadow: inset 0 0 0 3px var(--pane-2); }
 .typing { display: flex; gap: 5px; padding: 6px 2px; }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--working); animation: bounce 1.2s infinite; }
 .typing span:nth-child(2) { animation-delay: .15s; }
@@ -1488,6 +1509,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .menu-item { display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px; border-radius: 7px; font-size: 12.5px; color: var(--ink); text-align: left; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--pane-3); }
 .menu-item.danger { color: var(--critical); }
+.menu-item:disabled { opacity: .5; cursor: default; background: none; }
 .menu-item.danger:hover { background: color-mix(in srgb, var(--critical) 10%, transparent); }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .rail-flash { margin: 0 8px 6px; padding: 7px 10px; border-radius: 8px; background: var(--pane); border: 1px solid var(--line-2); font-size: 12px; color: var(--ink-2); }
@@ -2087,6 +2109,10 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .live-term .xterm .xterm-dim, .term-wrap .xterm .xterm-dim { opacity: .78 !important; }
 .term-hint { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; padding: 6px 14px 8px; min-height: 28px; font-size: 12px; line-height: 1.4; color: color-mix(in srgb, var(--term-fg) 76%, var(--term-bg)); background: var(--term-bg); border-top: 1px solid color-mix(in srgb, var(--term-fg) 10%, transparent); }
 .term-hint .live-dot { flex: none; }
+/* Ask about this (a selection, to Chat) and ⌃` Chat, at the hint's end. */
+.term-hint .term-ask { display: inline-flex; align-items: center; gap: 4px; }
+.term-hint .term-switch { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: inherit; }
+.term-hint .term-switch kbd { font: 10.5px var(--font-mono); padding: 0 4px; border-radius: 4px; color: inherit; background: transparent; box-shadow: none; border: 1px solid color-mix(in srgb, var(--term-fg) 24%, transparent); }
 .live-term.focused .term-hint .live-dot { background: var(--good); }
 .term-jump { position: absolute; right: 22px; bottom: 40px; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--accent-fill); color: var(--on-accent); font-size: 12px; font-weight: 600; box-shadow: var(--shadow-lg); z-index: 5; }
 /* The font is sized so the agent's columns fit; only a very narrow pane at the smallest size
@@ -2737,6 +2763,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-other input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--pane); color: var(--ink); }
 .q-other input:focus { outline: none; border-color: var(--accent); }
 .q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.q-keys { margin: 0; }
 /* Continue, under a reply that asks whether to carry on (Console.jsx asksToGoOn). */
 .chat-carry { align-self: flex-start; }
 /* A question Codex asked while it works (AskCard.jsx), and its line over the Terminal tab's keys */
@@ -3531,8 +3558,8 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .reply-changes { align-self: stretch; min-width: 0; margin-top: -6px; }
 .rc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .rc-bar .tool-summary .chg-n { overflow: visible; }
-.rc-bar .rc-undo { margin-left: 2px; }
-.reply-changes:hover .rc-undo { opacity: 1; }
+.rc-bar .rc-undo, .rc-bar .rc-review { margin-left: 2px; }
+.reply-changes:hover .rc-undo, .reply-changes:hover .rc-review { opacity: 1; }
 .rc-undo:disabled { opacity: 1; cursor: default; }
 .rc-files { margin: 6px 0 0 14px; padding-left: 12px; border-left: 1px solid var(--line-2); display: grid; gap: 10px; min-width: 0; }
 .rc-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
@@ -4140,6 +4167,23 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .wiz-expect ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .wiz-expect li { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .wiz-expect li svg { flex: none; margin-top: 3px; color: var(--ink-3); }
+/* Setup's first step: what Bridge AI is for, four cards (two across where there's room), then My notes are in Obsidian. */
+.wiz-uses { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 480px) { .wiz-uses { grid-template-columns: minmax(0, 1fr); } }
+.wiz-uses label { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; height: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); cursor: pointer; }
+.wiz-uses label:hover { background: var(--pane-2); }
+.wiz-uses input { position: absolute; opacity: 0; pointer-events: none; }
+.wiz-uses label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiz-uses span:last-child { display: grid; gap: 2px; }
+.wiz-uses b { font: 600 14px var(--font); }
+.wiz-uses small { color: var(--ink-3); font-size: 12.5px; line-height: 1.45; }
+.wiz-uses li.on label { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.wiz-notes { display: grid; gap: 8px; margin-top: 6px; }
+.wiz-notes .wiz-awake { margin: 0; }
+.wiz-vault { display: grid; gap: 6px; padding: 0 14px 0 37px; }
+.wiz-vault p { margin: 0; }
+.wiz-vault .wiz-select { height: 30px; border: 1px solid var(--line-2); border-radius: 8px; padding: 0 8px; background: var(--pane); max-width: 100%; }
+.wiz-vault-path { font: 11.5px var(--font-mono); color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiz-awake { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 12px 0 0; padding: 0 14px; cursor: pointer; }
 .wiz-awake input { grid-row: span 2; margin-top: 3px; accent-color: var(--accent); }
 .wiz-awake b { font: 600 13.5px var(--font); }
@@ -4250,9 +4294,8 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .wiz-ok { display: flex; align-items: center; gap: 6px; color: var(--good); margin: 0; }
 
 /* The message box on a phone (Composer.jsx): attach, saved prompts and the keys under one +. */
-.comp-narrow { display: none; }
 .comp-more { position: relative; }
-@container (max-width: 560px) { .comp-wide { display: none; } .comp-narrow { display: inline-flex; } }
+@container (max-width: 560px) { .comp-wide { display: none; } }
 .menu.left { left: 0; right: auto; }
 .menu.up { top: auto; bottom: calc(100% + 6px); }
 /* On a phone every control in and around it is a whole 40px target. The row under what you write
