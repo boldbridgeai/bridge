@@ -576,14 +576,18 @@ const askedAgain = (e) => {
   if (/^\s*<(command-|local-command|system-reminder)/.test(text)) return false // /usage, /model: not a turn
   return !!text.trim() || (Array.isArray(c) && c.some((b) => b.type === 'image'))
 }
+// Whether a reply that isn't marked as an error is one all the same: a short line that starts by
+// saying so ("You've hit your weekly limit", "API Error: …"), never one that only mentions a limit or
+// a refused connection, as an answer about a server does.
+const SAYS_ERROR = /^\W*(?:(?:api|network|connection|request|stream|fatal)?\s*error\b\s*[:(·-]|\w*Error:|fetch failed\b|(?:you['’]ve|you have)\s+(?:hit|reached|exceeded|run out of)\b|(?:\w+[ -]){0,3}(?:usage|spend|rate|quota|session|weekly|daily|monthly|5-hour) limit (?:has been )?(?:reached|exceeded|hit)\s*(?:[.·|:]|$)|(?:quota exceeded|insufficient_quota|out of credits|credit balance is too low|too many requests)\b)/i
+const errorIn = (text) => (text.length < 300 && !/\n\s*\n/.test(text.trim()) && SAYS_ERROR.test(text) ? detectLimitOrOffline(text) : null)
 function claudeLimit(kept, entries) {
   for (let i = kept.length - 1; i >= 0; i--) {
     const e = kept[i]
     if (askedAgain(e)) return null
     if (e.type !== 'assistant') continue
     const full = textOfEntry(e)
-    const isErr = e.error === 'rate_limit' || !!e.error || !!e.isApiErrorMessage
-    const hit = isErr || full.length < 500 ? detectLimitOrOffline(full) : null
+    const hit = e.error || e.isApiErrorMessage || e.message?.model === '<synthetic>' ? detectLimitOrOffline(full) : errorIn(full)
     if (e.error !== 'rate_limit' && !hit) { if (!e.isApiErrorMessage) return null; continue }
     const text = full.split('\n')[0].trim()
     const m = /hit your (.+?) limit\s*[·•-]\s*resets (.+?)(?:\s*\(([^)]+)\))?\s*$/i.exec(text)
@@ -609,7 +613,7 @@ function codexLimit(entries) {
     const p = e.payload || {}
     if (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant') {
       const msg = (p.content || []).map((c) => c.text || '').join('').trim()
-      const hit = p.bridge_error || msg.length < 500 ? detectLimitOrOffline(msg) : null
+      const hit = p.bridge_error ? detectLimitOrOffline(msg) : errorIn(msg)
       if (hit) return { text: msg.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: e.timestamp || null }
       return null
     }
@@ -633,7 +637,7 @@ function otherLimit(messages) {
     if (m.role !== 'assistant') continue
     const text = String(m.text || '').trim()
     if (!text || text.length >= 500) return null
-    const hit = detectLimitOrOffline(text)
+    const hit = errorIn(text)
     if (!hit) return null
     return { text: text.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: m.ts || null }
   }

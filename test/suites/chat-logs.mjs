@@ -287,6 +287,46 @@ try {
   const bgDone = await until(async () => { const t = await chat(bg.paneId); return texts(t).at(-1) === 'assistant: Done with turn 2.' && t }, 15000, 200) || await chat(bg.paneId)
   ok(texts(bgDone).at(-1) === 'assistant: Done with turn 2.', 'and its reply is the last message', texts(bgDone))
 
+  // ---------- a reply's own words aren't a question, nor a limit ----------
+  const wdir = path.join(kit.home, 'work', 'claude-words')
+  fs.mkdirSync(wdir, { recursive: true })
+  const wa = await kit.api('/agents/launch', { kind: 'claude', cwd: wdir, label: 'claude-words', newSpace: 'claude-words', prompt: 'busy 5 1' })
+  await until(async () => (await agentOf(wa.paneId))?.status === 'working', 15000, 200)
+  fs.writeFileSync(path.join(kit.home, 'claude-says'), 'Do you want to keep the old endpoint as well?')
+  await send(wa.paneId, 'and then the tests')
+  const statuses = new Set()
+  const went = await until(async () => { statuses.add((await agentOf(wa.paneId))?.status); return texts(await chat(wa.paneId)).includes('user: and then the tests') }, 25000, 150)
+  ok(!!went && !statuses.has('blocked'), 'a reply that asks "Do you want to…" over its input box: not shown as needing you, and what was queued goes', { went, statuses: [...statuses], chat: texts(await chat(wa.paneId)) })
+  await until(async () => ['idle', 'done'].includes((await agentOf(wa.paneId))?.status), 15000, 200)
+  fs.writeFileSync(path.join(kit.home, 'claude-says'), 'Two tests failed: connect ECONNREFUSED 127.0.0.1:5432. Start Postgres first. Users who hit the usage limit now see a banner.')
+  await send(wa.paneId, 'run the tests')
+  const lim = await until(async () => { const t = await chat(wa.paneId); return /ECONNREFUSED/.test(texts(t).at(-1) || '') && t }, 15000, 200)
+  ok(!!lim && !lim.limit, 'a reply that mentions a refused connection and a usage limit isn\'t one', { limit: lim?.limit, chat: texts(lim || {}) })
+
+  // ---------- its program gone: nothing is typed into the shell it leaves ----------
+  await until(async () => ['idle', 'done'].includes((await agentOf(wa.paneId))?.status), 15000, 200)
+  const wid = (await agentOf(wa.paneId))?.sessionId
+  await kit.api(`/panes/${enc(wa.paneId)}/input`, { steps: [{ text: '/crash' }, { keys: ['enter'] }] }).catch(() => {})
+  const goneNow = await until(async () => (await agentOf(wa.paneId))?.gone, 10000, 200)
+  const refused = await kit.api(`/agents/${enc(wa.paneId)}/prompt`, { text: 'touch made-by-message', cid: `c-${++cids}` }).then((r) => ({ r }), (e) => ({ e: e.message }))
+  await sleep(1500)
+  ok(!!goneNow && /has stopped/.test(refused.e || refused.r?.error || '') && !fs.existsSync(path.join(wdir, 'made-by-message')), 'its program killed: a message isn\'t run by the shell left there, and it says it has stopped', { goneNow, refused })
+  if (b) {
+    const { ctx: gctx, p } = await page(b, kit.url)
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), wa.paneId)
+    await p.locator(`textarea[data-composer="${wa.paneId}"]`).waitFor({ timeout: 20000 })
+    await showView(p, wa.paneId, 'chat')
+    const note = await p.waitForSelector('.chat-gone', { timeout: 15000 }).catch(() => null)
+    ok(!!note && /has stopped/.test(await note.innerText()), 'Chat says it has stopped, with Restart')
+    await shot(p, `${tag}chat-gone`)
+    await p.click('.chat-gone .btn').catch(() => {})
+    await sleep(1500)
+    await gctx.close()
+  } else await kit.api(`/agents/${enc(wa.paneId)}/restart`, {})
+  const backUp = await until(async () => ((await kit.api('/fleet?all=1')).agents || []).find((x) => x.sessionId === wid && !x.gone && x.paneId !== wa.paneId), 20000, 300)
+  ok(!!backUp, 'Restart starts it again in its conversation', { backUp: backUp?.paneId, was: wa.paneId, wid })
+
   // ---------- 0.160's log still read ----------
   flag('codex-old-format', true)
   const old = await launch('old-codex', 'Start the old one')

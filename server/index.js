@@ -1966,6 +1966,7 @@ const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
 // in, before its screen says so. A side question (/btw) goes in now: it's answered while it works.
 const holdFor = (paneId, agent, text) => {
+  if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
   if (agent && caps(agent.kind).btw && /^\/btw\s/.test(text)) return null
   if ((queue.all()[paneId] || []).length) return 'behind'
   return agent?.status === 'working' || Date.now() - (wentIn.get(paneId) || 0) < 3000 ? 'working' : null
@@ -2562,6 +2563,14 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   pushFleet()
   return fresh ? { ...out, fresh: true } : out
 }))
+// An agent whose program ended (gone, runtime/builtin.js), started again in its conversation.
+app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane, async () => {
+  const a = await findAgent(req.params.pane)
+  if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
+  const out = await restartAgent(a, a.sessionId && written(a) !== false ? {} : { fresh: true })
+  pushFleet()
+  return { ok: true, paneId: out?.paneId || null }
+})))
 // A copy of an agent's conversation in a new tab next to it, to try another way.
 app.post('/api/agents/:pane/fork', wrap(async (req) => {
   const a = await findAgent(req.params.pane)

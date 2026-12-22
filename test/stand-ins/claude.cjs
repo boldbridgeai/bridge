@@ -550,7 +550,10 @@ function busy() {
       w({ type: 'attachment', attachment: { type: 'queued_command', prompt: t, commandMode: 'prompt', origin: { kind: 'human' } } })
     }
     const end = () => {
+      // (~/claude-says: its next reply, once.)
+      const says = path.join(os.homedir(), 'claude-says')
       said = `Done with turn ${n}.`
+      try { said = fs.readFileSync(says, 'utf8').trim() || said; fs.rmSync(says, { force: true }) } catch { /* none */ }
       w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } })
       working = false
       for (const c of held.splice(0)) local(c)
@@ -589,6 +592,7 @@ function busy() {
       said = 'Cleared.'
       return
     }
+    if (text === '/crash') process.kill(process.pid, 'SIGKILL') // ends as a crash does, nothing said
     if (text === '/bg' && !working) {
       const was = id
       fs.closeSync(log)
