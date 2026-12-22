@@ -3,6 +3,7 @@ import { usePoll } from '../../api.js'
 import { useSwitch } from './General.jsx'
 import { More } from './Advanced.jsx'
 import { t, locale } from '../../i18n/index.js'
+import ObsidianSkills from '../memory/ObsidianSkills.jsx'
 
 // Settings › Meetings & Voice › Meetings: how saving notes has gone (SavingState, under Save every
 // meeting as Markdown), and Bridge AI Sync for Obsidian (server/obsidian.js): off until you turn it
@@ -55,6 +56,8 @@ export default function ObsidianSync({ s, save, saving }) {
           {sync?.ready && !last && <p className="muted small" data-sync-none>{t("Not synced yet. In Obsidian, turn on Bridge AI Sync in Settings › Community plugins, and it syncs by itself.")}</p>}
           {last?.ok && <p className="muted small" data-sync-last>{t('Last synced {when} into {vault}.', { when: when(last.at), vault: tilde(last.vault) || t('your vault') })}{last.wrote + last.updated > 0 ? ` ${t('{n} notes written or updated.', { n: last.wrote + last.updated })}` : ''}{last.held > 0 ? ` ${t("{n} left as you changed them.", { n: last.held })}` : ''}</p>}
           {sync?.closed?.writing && <p className="muted small" data-sync-closed><Icon name="info" size={13} /> {t('Obsidian is closed: Bridge AI is writing your notes into the vault until it opens.')}{sync.closed.error ? ` ${sync.closed.error}` : ''}</p>}
+          {/* (Once a vault is reported: Let your agents use Obsidian, BR-305.) */}
+          {last?.vault && <ObsidianSkills />}
           {last && !last.ok && <p className="st-note warn" data-sync-failed><Icon name="alert" size={13} /> {t("Its last sync, {when}, didn't work: {error}", { when: when(last.at), error: last.error })}</p>}
           {sync?.sameVault && saving?.auto && <p className="st-note" data-sync-same><Icon name="info" size={13} /> {t('Bridge AI Sync keeps your meetings in {vault}, where Save every meeting as Markdown saves them too, so Bridge AI leaves saving them there to the plugin.', { vault: tilde(sync.sameVault) })}</p>}
         </>

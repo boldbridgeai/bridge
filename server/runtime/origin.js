@@ -1,0 +1,51 @@
+// Where the last line an agent was given came from (3.30.0, BR-300): a person (typed or sent from a
+// window of Bridge AI's or the paired phone) or Bridge AI's own queue (a helper's report, a
+// meeting's item, a routine, a bot, anything else no person sent). Kept per pane, in memory only.
+//
+// What a person sends is marked so by its route (asPerson, only for a request from Bridge AI's own
+// page: req.viaPage, never a program holding a key, the Chief of Staff's included), and carried
+// through to when the line goes in, held in the queue or not (queue.js keeps it on the item). A
+// line whose origin isn't known is taken as Bridge AI's: unattended unless a person is shown to
+// have sent it. Project memory asks it whether a Chief of Staff's turn was attended (a rule may be
+// proposed only then), and the playbook guard is told as each line goes in (onSubmit).
+import { AsyncLocalStorage } from 'node:async_hooks'
+
+const store = new AsyncLocalStorage()
+const last = new Map() // paneId -> { from: 'person' | 'bridge', at, n }
+const listeners = new Set()
+let n = 0
+
+// What's being sent now, inside a person's request: 'person', else null.
+export const current = () => store.getStore() || null
+// Run fn as a person's sending, when the request is one from Bridge AI's own page.
+export function asPerson(req, fn) {
+  if (!req?.viaPage) return fn()
+  return store.run('person', fn)
+}
+// A line went in to this pane: from a person, or (anything else) Bridge AI's.
+export function submitted(paneId, from, agent = null) {
+  if (!paneId) return
+  const rec = { from: from === 'person' ? 'person' : 'bridge', at: Date.now(), n: ++n }
+  last.set(String(paneId), rec)
+  if (last.size > 500) last.delete(last.keys().next().value)
+  for (const fn of listeners) { try { fn(String(paneId), rec, agent) } catch { /* a listener's problem */ } }
+}
+// A person typing in a pane's terminal from Bridge AI's page and pressing Enter: their line.
+export function typed(req, paneId, steps = []) {
+  if (!req?.viaPage) return
+  const enter = steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => String(k).toLowerCase() === 'enter')) || (typeof s?.text === 'string' && /\r/.test(s.text)))
+  if (enter) submitted(paneId, 'person')
+}
+// A line about to go in (before it's typed: so what it starts can be told from what was there).
+const befores = new Set()
+export function before(paneId, from, agent = null) {
+  if (!paneId) return
+  for (const fn of befores) { try { fn(String(paneId), from === 'person' ? 'person' : 'bridge', agent) } catch { /* a listener's problem */ } }
+}
+export const onBefore = (fn) => { befores.add(fn); return () => befores.delete(fn) }
+// The last line's origin for a pane: { from, at, n } or null (nothing seen since Bridge AI started).
+export const of = (paneId) => last.get(String(paneId)) || null
+export const attended = (paneId) => of(paneId)?.from === 'person'
+export const onSubmit = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
+// (Tests and a pane that went: forgotten.)
+export const forget = (paneId) => { last.delete(String(paneId)) }

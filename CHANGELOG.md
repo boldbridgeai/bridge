@@ -11,6 +11,11 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Nightly tidy**: once a night Bridge AI proposes merging duplicate notes, retiring notes past their date and settling notes that contradict each other, as one card to keep or drop. Your own notes are never the ones changed.
 - **Notes reach the vault while Obsidian is closed**: with Bridge AI Sync on and Obsidian closed, Bridge AI writes new and changed notes into the vault at the plugin's paths, and the plugin takes them over when it opens, with no second copy.
 - **Back Up & Move carries project memory**: kept notes go with the rest, listed and checked before they're applied.
+- **Agents read project memory and propose to it**: Claude Code started in a project with kept notes is told where its `MEMORY.md` is and may read that project's notes. Any agent can propose a note with `memory propose`, find notes with `memory find` and see the index with `memory show`; a proposal from an agent is never a rule, never a fact about you, never a secret, and waits for you. Memory shows, for each project, what your agents already keep in its folder (`CLAUDE.md`, `AGENTS.md`, Kiro's steering, Claude Code's own memory), with Keep in project memory on each line.
+- **Helpers keep memory per role**: each of Chief of Staff's helpers starts with its role's memory and its project's, as information before its brief, and proposes to them with a key of its own that works only while it's at work. Chief of Staff proposes a rule only on a turn you sent it, and a change to its playbook on a turn no person sent is put back and waits for you as a change to keep or drop.
+- **Bots' memory in To Keep**: what a bot proposes to remember waits in Memory's To Keep too, and keeping it there is keeping it in Settings › Bots › Memory.
+- **About You for your agents**: with Share with your agents on (off unless you turn it on), your agents can read About You.
+- **Let your agents use Obsidian**: once Bridge AI Sync has a vault, one click copies Obsidian's own agent skills, from Bridge AI, into Claude Code's and Codex's skills folders, showing what it writes first; Remove takes them away. Agents are told where the vault and each project's page are, to read, and to write there only when asked.
 
 ## 3.28.3
 
