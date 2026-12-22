@@ -7,6 +7,9 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 ### Fixes
 
 - **Chat keeps up with Claude Code**: when Claude Code moves a conversation to a new session, as recent versions do when one goes to the background, Chat follows it straight away. Before, your message and the reply could be missing from Chat until the agent finished.
+- **An agent that stopped says so**: when an agent's program ends, Chat says it has stopped, with **Restart** to carry on in the same conversation. Messages are no longer typed into the shell it leaves, where they could run as a command.
+- **Queued messages go**: a Claude Code or Codex reply with words like "Do you want to…" no longer shows the agent as needing you or holds up what you queued.
+- **Usage limits**: a reply that only mentions a limit or a connection error no longer shows as a usage limit.
 
 ## 3.29.0
 
