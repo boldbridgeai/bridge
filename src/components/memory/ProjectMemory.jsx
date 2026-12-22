@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { t } from '../../i18n/index.js'
@@ -13,8 +13,8 @@ import { TYPES, TYPE, whoBesides, ownerLine, shortPath, flagWords, dayOf, Source
 // Keep. A project with no folder (one your meetings talk about) can be linked to one, on this
 // computer. Its MEMORY.md changed by hand is said once; notes that couldn't be read are said.
 // keep: 'computer' (all of it), 'phone' (to read), or null (a browser tab: to read, saying where to
-// change it).
-export default function ProjectMemory({ id, keep, onToKeep }) {
+// change it). note: a note's id to go to and mark once it's shown (Insights' What You Learned).
+export default function ProjectMemory({ id, note = null, keep, onToKeep }) {
   const path = `/memory/projects/${encodeURIComponent(id)}`
   const { data, error, refresh } = usePoll(path, 60_000)
   const [err, setErr] = useState(null)
@@ -26,6 +26,9 @@ export default function ProjectMemory({ id, keep, onToKeep }) {
   const after = () => { refresh(); refetch('/memory'); refetch('/memory/projects') }
   const act = async (fn) => { setErr(null); try { return await fn() } catch (e) { setErr(e.message); return null } finally { after() } }
   const scope = `p.${id}`
+  const view = useRef(null)
+  const [lit, setLit] = useState(note)
+  useEffect(() => { setLit(note) }, [note])
   const noteUrl = (n) => `/memory/notes/${encodeURIComponent(scope)}/${encodeURIComponent(n.id)}`
   const ops = {
     save: (n, fields) => act(() => api(noteUrl(n), { method: 'PATCH', body: fields })),
@@ -48,6 +51,16 @@ export default function ProjectMemory({ id, keep, onToKeep }) {
   const handKey = data?.handEdited ? `cc-mem-hand-${id}-${data.handEdited}` : null
   const [handSeen, setHandSeen] = useState(false)
   useEffect(() => { try { setHandSeen(!!handKey && localStorage.getItem(handKey) === '1') } catch { setHandSeen(false) } }, [handKey])
+  // The note asked for: brought into view and marked a moment, once its notes are in.
+  useEffect(() => {
+    if (!lit || !data) return
+    const el = view.current?.querySelector(`[data-id="${CSS.escape(lit)}"]`)
+    setLit(null)
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add('lit')
+    setTimeout(() => el.classList.remove('lit'), 2400)
+  }, [lit, data])
   const tidyNow = () => act(async () => {
     setTidy({ busy: true })
     const r = await api('/memory/tidy/run', { method: 'POST', body: { scope } })
@@ -55,7 +68,7 @@ export default function ProjectMemory({ id, keep, onToKeep }) {
     setTidy({ text: l.why || l.result || t('Tidied: nothing to propose.') })
   }).finally(() => setTidy((x) => (x?.busy ? null : x)))
   return (
-    <section className="mp-view" data-project={id} aria-label={p ? t('{name}\'s memory', { name: p.name }) : t('Project memory')}>
+    <section className="mp-view" ref={view} data-project={id} aria-label={p ? t('{name}\'s memory', { name: p.name }) : t('Project memory')}>
       <div className="mp-head">
         <h2><Icon name="shapes" size={16} /> {p?.name || t('Project memory')}</h2>
         {edit && p && (
@@ -103,7 +116,7 @@ export default function ProjectMemory({ id, keep, onToKeep }) {
         )
       })}
       {data && (data.notepad || edit) && <Notepad id={id} note={data.notepad} edit={edit} onSaved={after} />}
-      {old.length > 0 && <PastAndReplaced list={old} project={p} />}
+      {old.length > 0 && <PastAndReplaced list={old} project={p} openAt={old.some((n) => n.id === note)} />}
       {/* What your agents already keep for it, and Obsidian's skills for them (lane B's): on this computer. */}
       {edit && p?.folder && <Harness pid={id} />}
       {edit && <ObsidianSkills />}
@@ -217,8 +230,8 @@ function LinkFolder({ id, onDone, onCancel }) {
 }
 
 // Notes past their date and replaced ones: kept, out of what agents read, folded at the end.
-function PastAndReplaced({ list, project }) {
-  const [open, setOpen] = useState(false)
+function PastAndReplaced({ list, project, openAt = false }) {
+  const [open, setOpen] = useState(openAt)
   return (
     <div className="mp-type mp-old">
       <button type="button" className="ghost-btn mp-old-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>

@@ -68,11 +68,12 @@ export const SWITCHES = {
   ],
   dictation: [{ id: 'dictation-cleanup', label: tx('Tidy What I Say'), patch: (on) => ({ dictation: { tidy: on } }), apps: true }],
 }
-// Where each opens: a view (view:…), Meetings at a tab, Calendar, Everything, or a place in Settings.
+// Where each opens: a view (view:…), Meetings at a tab, Insights at a section (Meeting Insights:
+// its Meetings section, since 3.31), Calendar, Everything, or a place in Settings.
 export const OPENS = {
   tools: { view: 'view:tools' }, meetings: { view: 'view:meetings' }, studio: { view: 'view:studio' }, dictation: { view: 'view:dictations' },
   links: { settings: 'sharing' }, phone: { settings: 'phone' }, remote: { settings: 'remote' }, bots: { view: 'view:bots:bots' },
-  insights: { tab: 'insights' }, routines: { settings: 'scheduled-routines' }, backup: { settings: 'backup' }, mcp: { settings: 'mcp-server' },
+  insights: { insights: 'meetings' }, routines: { settings: 'scheduled-routines' }, backup: { settings: 'backup' }, mcp: { settings: 'mcp-server' },
   mail: { settings: 'mail' }, pdf: { view: 'view:tools', group: 'pdf' }, pictures: { view: 'view:tools', group: 'pictures' }, text: { view: 'view:tools', group: 'text' },
   issues: { view: 'view:issues' }, usage: { settings: 'usage-everywhere' }, recap: { view: 'view:insights' }, agents: { view: 'view:map' }, chief: { chief: true },
   away: { settings: 'machines' }, todos: { view: 'view:meetings' }, coming: { calendar: true }, ready: { everything: true },

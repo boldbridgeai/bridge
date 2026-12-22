@@ -64,6 +64,7 @@ import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
 import { makeMailAssist, meetHint } from './mailassist.js'
+import { scheduleOf } from './freetimes.js'
 import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
@@ -2822,14 +2823,26 @@ app.post('/api/command-history/suggestions/:key/dismiss', wrap((req) => cmdHisto
 app.delete('/api/command-history/:id', wrap((req) => cmdHistory.remove(req.params.id)))
 setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 // Insights over every agent and account (insights.js), and Claude Code's own /insights report
-// when you've run one, as a link.
-insights.setup({ chiefDir: CHIEF_DIR })
+// when you've run one, as a link. With Meeting Insights on, the meetings too, as numbers only
+// (meetinsights.js spans), against your working week (Settings › Mail & Calendar, Find a Time).
+insights.setup({
+  chiefDir: CHIEF_DIR,
+  meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
+  workWeek: () => { const w = scheduleOf(cfg); return (w.days.length * (w.end - w.start)) / 60 },
+})
 app.get('/api/insights', wrap(async (req) => {
   if (req.query.refresh) await insights.scan({ force: true })
   const file = await routines.insightsFile()
   return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null })
 }))
 app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || '')) }))
+// A Try next item of the write-up proposed to one of your projects' memory: from Bridge AI's own
+// page only (a person pressed it), and kept or dropped in To Keep as any proposal is.
+app.post('/api/insights/propose', wrap((req) => {
+  if (!req.viaPage) throw Object.assign(new Error('Only you can do that, in Bridge AI'), { status: 403 })
+  counts.add('insights.propose')
+  return insights.propose(req.body?.item, req.body?.to)
+}))
 // The week's recap alone (Home's Insights tile): last week and this week so far.
 app.get('/api/insights/week', wrap(() => insights.recap()))
 // On Monday, last week in a line (insights.weekNote): to your phones and, through the app's feed,

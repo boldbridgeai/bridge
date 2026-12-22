@@ -39,7 +39,8 @@ import * as meetMemory from './meetmemory.js'
 import * as counts from './counts.js'
 
 export const TYPES = ['decision', 'rule', 'fact', 'open', 'person', 'reference']
-const BY = ['you', 'chief', 'helper', 'agent', 'meeting', 'bot', 'vault', 'tidy']
+// (insights: Insights' write-up, one of its Try next items you pressed Propose to memory on.)
+const BY = ['you', 'chief', 'helper', 'agent', 'meeting', 'bot', 'vault', 'tidy', 'insights']
 // Work no person sent: never a rule, never a fact about you.
 const UNATTENDED = new Set(['meeting', 'helper', 'agent', 'bot', 'vault', 'tidy'])
 const SECTIONS = [['rule', 'Rules'], ['open', 'Open items'], ['decision', 'Decisions'], ['fact', 'Facts'], ['person', 'People'], ['reference', 'References'], ['notepad', 'Notepad']]
@@ -332,7 +333,7 @@ function sourceOk(s) {
   if (t === 'you') return true
   let m = /^meeting:([\w-]{1,80})(?:@(\d{1,2}(?::\d{2}){1,2}))?$/.exec(t)
   if (m) return fs.existsSync(path.join(DATA, 'meetings', m[1], 'meeting.json'))
-  if (/^chat:[\w.:-]{1,120}$/.test(t) || /^agent:[\w-]{1,40}:[\w.:-]{1,120}$/.test(t) || /^helper:[\w-]{1,80}$/.test(t) || /^bot:[\w-]{1,80}:[\w.:-]{1,200}$/.test(t) || /^tidy:\d{4}-\d{2}-\d{2}$/.test(t)) return true
+  if (/^chat:[\w.:-]{1,120}$/.test(t) || /^agent:[\w-]{1,40}:[\w.:-]{1,120}$/.test(t) || /^helper:[\w-]{1,80}$/.test(t) || /^bot:[\w-]{1,80}:[\w.:-]{1,200}$/.test(t) || /^(tidy|insights):\d{4}-\d{2}-\d{2}$/.test(t)) return true
   m = /^file:(.{1,1000}?)(?:#L(\d{1,7}))?$/.exec(t)
   if (m) return !/[\n\r]/.test(m[1])
   m = /^vault:(.{1,1000})$/.exec(t)
@@ -400,6 +401,7 @@ export function groupOf(n) {
   const s = String(n.source || '')
   if (n.by === 'meeting' && s.startsWith('meeting:')) return s.replace(/@.*$/, '')
   if (n.by === 'tidy') return s || 'tidy'
+  if (n.by === 'insights') return s || 'insights'
   if (n.by === 'helper') return s || `helper:${n.by_name || ''}`
   if (n.by === 'agent') return `agent:${n.by_name || ''}:${n.where || ''}`
   return n.by || 'you'
@@ -728,6 +730,7 @@ const whereFrom = (n) => {
   if (n.by === 'chief') return 'Chief of Staff'
   if (n.by === 'vault') return 'your vault'
   if (n.by === 'tidy') return 'nightly tidy'
+  if (n.by === 'insights') return 'Insights'
   return n.by_name || n.by
 }
 const oneLine = (s, n) => { const t = String(s || '').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('>')).join(' ').replace(/\s+/g, ' '); const a = Array.from(t); return a.length > n ? `${a.slice(0, n - 1).join('').trimEnd()}…` : t }
@@ -812,6 +815,7 @@ const sourceLabel = (n) => {
   const day = dayText(n.created).replace(/ \d{4}$/, '')
   if (n.by === 'meeting') return `${n.by_name || 'A meeting'}, ${day}`
   if (n.by === 'tidy') return `Nightly tidy, ${day}`
+  if (n.by === 'insights') return `Insights, ${day}`
   if (n.by === 'helper') return `${n.by_name || 'A'} helper`
   if (n.by === 'agent') return `${n.by_name || 'An agent'}${n.where ? ` in ${path.basename(n.where)}` : ''}`
   if (n.by === 'vault') return 'Your vault'
@@ -993,6 +997,31 @@ export async function fromMeeting(id) {
   meetings.setMemory?.(id, said)
   if (changedAny) for (const r of out) changed(`p.${r.id}`)
   return said
+}
+
+// ---------- What You Learned (Insights, BR-335) ----------
+// A week's kept notes, by project: the decisions kept, the open items closed and the rules added in
+// those days (from, to: this computer's days, YYYY-MM-DD). Kept notes only, never a proposal. An
+// open item is closed when it was marked done (from To Keep or your vault) or past its date: both
+// set its date to that day as it changes, which a date it was given ahead (its due date and 14 days)
+// never does. -> [{ id, name, decisions, closed, rules }], each list [{ id, title, at }], most first.
+const localDay = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-CA') : '' }
+const closedAt = (n) => (n.type === 'open' && n.modified && (n.retired || (n.valid_until && n.valid_until === String(n.modified).slice(0, 10))) ? n.modified : null)
+export function learned(from, to) {
+  const within = (iso) => { const d = localDay(iso); return !!d && d >= from && d <= to }
+  const item = (n, at) => ({ id: n.id, title: n.title, at })
+  const out = []
+  for (const p of allProjects()) {
+    const kept = readNotes({ kind: 'project', key: p.id, scope: `p.${p.id}` }, 'kept')
+    const decisions = kept.filter((n) => n.type === 'decision' && within(n.kept)).map((n) => item(n, n.kept))
+    const rules = kept.filter((n) => n.type === 'rule' && within(n.kept)).map((n) => item(n, n.kept))
+    const closed = kept.filter((n) => closedAt(n) && within(closedAt(n))).map((n) => item(n, closedAt(n)))
+    const n = decisions.length + rules.length + closed.length
+    if (n) out.push({ id: p.id, name: p.name, n, decisions, closed, rules })
+  }
+  const newest = (a, b) => String(b.at).localeCompare(String(a.at))
+  for (const p of out) for (const k of ['decisions', 'closed', 'rules']) p[k].sort(newest)
+  return out.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
 }
 
 // ---------- Back Up & Move (backup.js) ----------

@@ -21,6 +21,7 @@ import { Gi, TileHead, switchItems, NowBody, TodosBody, IssuesBody, WeekBody, Ag
 import { useTools, useOffered, GROUPS, groupName, offerTools } from './tools/toolsapi.js'
 import { useWidgets, WidgetBody, widgetMenu, AddDrawer } from './tiles/Widgets.jsx'
 import { RecapBody } from './insights/RecapTile.jsx'
+import { openInsights } from './insights/open.js'
 import { Menu } from './Rail.jsx'
 import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep, store } from './layout.jsx'
@@ -1078,6 +1079,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     if (o.chief) onOpenChief({ machine: null, online: true })
     else if (o.calendar) { if (calendar) onCalendar(); else onView('view:meetings') }
     else if (o.everything) onEverything()
+    else if (o.insights) openInsights(o.insights)
     else if (o.tab) onMeetingsTab(o.tab)
     else if (o.view) onView(o.view)
     else if (o.settings) openSettings(o.settings)
