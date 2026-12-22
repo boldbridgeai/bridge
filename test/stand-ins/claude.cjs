@@ -37,6 +37,9 @@
 //                                           /clear begins a new session, as Claude Code's does (its
 //                                           SessionStart's source "clear"): a new id, its log a new
 //                                           file beside the old, which stays as it was.
+//                                           /bg goes on in a session of its own (2.1.354's, moved to
+//                                           the background): a new id, its log starting with an entry
+//                                           that says which it was forked from, then all of the old one.
 //                                           With blink, each repaint clears the screen and draws it
 //                                           again 400 ms later, as a terminal on Windows (ConPTY) can
 //                                           hand one over in pieces. With history <n> (last), n
@@ -547,7 +550,10 @@ function busy() {
       w({ type: 'attachment', attachment: { type: 'queued_command', prompt: t, commandMode: 'prompt', origin: { kind: 'human' } } })
     }
     const end = () => {
+      // (~/claude-says: its next reply, once.)
+      const says = path.join(os.homedir(), 'claude-says')
       said = `Done with turn ${n}.`
+      try { said = fs.readFileSync(says, 'utf8').trim() || said; fs.rmSync(says, { force: true }) } catch { /* none */ }
       w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } })
       working = false
       for (const c of held.splice(0)) local(c)
@@ -584,6 +590,17 @@ function busy() {
       log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
       prev = null
       said = 'Cleared.'
+      return
+    }
+    if (text === '/crash') process.kill(process.pid, 'SIGKILL') // ends as a crash does, nothing said
+    if (text === '/bg' && !working) {
+      const was = id
+      fs.closeSync(log)
+      const before = fs.readFileSync(path.join(project, `${was}.jsonl`), 'utf8')
+      id = require('node:crypto').randomUUID()
+      log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
+      fs.writeSync(log, JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: [{ type: 'claude_code_session', id: was, via: 'fork' }, { type: 'unknown', id: null, via: 'launch' }] }) + '\n' + before.replaceAll(was, id))
+      said = 'Moved to the background.'
       return
     }
     if (/^\/(model|effort)\s+\S/.test(text)) { if (working) held.push(text); else local(text); return }

@@ -913,6 +913,8 @@ onTyped((paneId, text, agent) => {
   if (!agent || agent.kind === 'chat') return
   termChat.noteSent(paneId, text)
   if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
+  // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
+  if (agent.kind === 'claude') for (const s of [3, 10, 30]) setTimeout(async () => { try { await carriedOn(await findAgent(paneId)) } catch { /* closed since */ } }, s * 1000).unref()
 })
 const LOG_LATE = Number(process.env.BRIDGE_TEST_LOG_LATE) || 20000
 const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n), o)
@@ -923,6 +925,10 @@ async function chatOf(a, ...more) {
   const own = ownLog(a.kind)
   // (Claude Code's or Codex's log found, but without the message last sent to it: followed to where
   // its conversation went on, else said, rather than a chat that stops with nothing said.)
+  // Claude Code moving it to a log that says it carries this one on is followed at once, even while
+  // it works: waiting for it to finish hid a whole turn, your message and its reply.
+  const on = await carriedOn(a, t)
+  if (on) { a = { ...a, sessionId: on }; t = transcript(a, ...more) }
   if (own && t.supported && !t.why && behind(a, t)) {
     const id = await follow(a)
     if (id) { a = { ...a, sessionId: id }; t = transcript(a, ...more) }
@@ -941,25 +947,31 @@ async function chatOf(a, ...more) {
 // log not written to since: its conversation goes on somewhere else. Not for a command to it (/new,
 // /model, !ls), which isn't a message of yours in its log, nor for its first message, given as it
 // started (a log not found for that one is said as before: chatProblem's no-log).
+const carriedOn = async (a, t = transcript(a, 2000, { tail: 60 })) => (a.kind === 'claude' && t.supported && !t.why && unseen(a, t) ? follow(a, true) : null)
+function unseen(a, t) {
+  const last = termChat.lastNoted(a.paneId)
+  if (!last?.at || last.opening || /^[/!]/.test(last.text.trim())) return false
+  return !(t.messages || []).some((m) => m.role === 'user' && (Date.parse(m.ts || '') || 0) >= last.at - 5000)
+}
 function behind(a, t) {
   const last = termChat.lastNoted(a.paneId)
-  if (!last?.at || last.opening || Date.now() - last.at < LOG_LATE || a.status === 'working' || a.status === 'blocked') return false
-  if (/^[/!]/.test(last.text.trim())) return false
-  if ((t.messages || []).some((m) => m.role === 'user' && (Date.parse(m.ts || '') || 0) >= last.at - 5000)) return false
+  if (!unseen(a, t) || Date.now() - last.at < LOG_LATE || a.status === 'working' || a.status === 'blocked') return false
   try { return fs.statSync(locate(a.kind, a.sessionId, a.cwd)).mtimeMs < last.at } catch { return false }
 }
 // Where it went on (transcripts.js followSession): the log in its folder with that message in it, not
 // another agent's, looked for at most every 5 s for each agent. Found, the agent goes on with it
 // (runtime setSession: Chat, its tile, a restart's resume), and server.log says so once.
 const followed = new Map() // pane -> when it was last looked for
-async function follow(a) {
-  if (Date.now() - (followed.get(a.paneId) || 0) < 5000) return null
-  followed.set(a.paneId, Date.now())
+// linked: only to a log that says it carries this one on (looked for more often, being sure).
+async function follow(a, linked = false) {
+  const key = linked ? `${a.paneId}|linked` : a.paneId
+  if (Date.now() - (followed.get(key) || 0) < (linked ? 1500 : 5000)) return null
+  followed.set(key, Date.now())
   if (followed.size > 500) followed.delete(followed.keys().next().value)
   const last = termChat.lastNoted(a.paneId)
   const taken = new Set(((await rt.fleet().catch(() => null))?.agents || []).filter((x) => x.paneId !== a.paneId && x.kind === a.kind && x.sessionId).map((x) => x.sessionId))
   let id = null
-  try { id = followSession(a.kind, { sessionId: a.sessionId, cwd: a.cwd, at: last.at, text: last.text, taken }) } catch { /* looked for again in 5 s */ }
+  try { id = followSession(a.kind, { sessionId: a.sessionId, cwd: a.cwd, at: last.at, text: last.text, taken, linked }) } catch { /* looked for again in 5 s */ }
   if (!id || id === a.sessionId || !rt.setSession) return null
   await rt.setSession(a.paneId, id)
   const version = await versionOf(a.kind).catch(() => null)
@@ -1954,6 +1966,7 @@ const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
 // in, before its screen says so. A side question (/btw) goes in now: it's answered while it works.
 const holdFor = (paneId, agent, text) => {
+  if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
   if (agent && caps(agent.kind).btw && /^\/btw\s/.test(text)) return null
   if ((queue.all()[paneId] || []).length) return 'behind'
   return agent?.status === 'working' || Date.now() - (wentIn.get(paneId) || 0) < 3000 ? 'working' : null
@@ -2550,6 +2563,14 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   pushFleet()
   return fresh ? { ...out, fresh: true } : out
 }))
+// An agent whose program ended (gone, runtime/builtin.js), started again in its conversation.
+app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane, async () => {
+  const a = await findAgent(req.params.pane)
+  if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
+  const out = await restartAgent(a, a.sessionId && written(a) !== false ? {} : { fresh: true })
+  pushFleet()
+  return { ok: true, paneId: out?.paneId || null }
+})))
 // A copy of an agent's conversation in a new tab next to it, to try another way.
 app.post('/api/agents/:pane/fork', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
