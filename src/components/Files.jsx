@@ -660,7 +660,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
             {tabs.map((p) => (
               <div key={p} role="tab" aria-selected={p === selected} className={`file-tab ${p === selected ? 'on' : ''}`} title={p}
                 onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(p) } }}>
-                <button type="button" className="file-tab-name" onClick={() => setSelected(p)}><Icon name={iconFor(nameOf(p))} size={12} /> {nameOf(p)}</button>
+                <button type="button" className="file-tab-name" onClick={() => setSelected(p)} title={nameOf(p)}><Icon name={iconFor(nameOf(p))} size={12} /> <span>{nameOf(p)}</span></button>
                 <button type="button" className="file-tab-x" onClick={() => closeTab(p)} aria-label={t('Close {name}', { name: nameOf(p) })}><Icon name="x" size={11} /></button>
               </div>
             ))}
