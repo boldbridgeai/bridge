@@ -494,10 +494,11 @@ export default function FloatCard() {
               {/* What it captures, in words, and the one control that changes it (choice.jsx): Notes,
                   sound and screen picks the screen to watch; Notes and sound stops watching it (or
                   stops waiting for the picker). Only in words where the screen can't be watched here.
-                  In the chips' row it replaced, a whole row of its own, and its line of words only
-                  when it says more than the half chosen (which screen, a kept choice, no call), so a
-                  short screen's card keeps its room for what's been said. */}
-              <CaptureSwitch quiet className="fc-capture-line" screen={screen} picking={here && !!live.picking} call={call} rule={here ? live.rec.rule : null}
+                  In the chips' row it replaced, beside Suggest what to ask (its screen half named
+                  Screen there), and its line of words only when it says more than the half chosen
+                  (which screen, a kept choice, no call): a short screen's card keeps its room for
+                  what's been said. */}
+              <CaptureSwitch quiet short className="fc-capture-line" screen={screen} picking={here && !!live.picking} call={call} rule={here ? live.rec.rule : null}
                 canScreen={here && (!!screen || !!live.picking || (live.canWatch && !!app().floatWatch))}
                 onScreen={(on) => { setErr(null); if (on) watch(); else chan.current?.postMessage({ type: 'op', op: live.picking ? 'cancelPick' : 'unwatch' }) }} />
 

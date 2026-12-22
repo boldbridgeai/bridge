@@ -75,17 +75,19 @@ export function captureWords({ screen = null, picking = false, call = true }) {
 // onScreen(true or false). rule: the rule it started by, said once.
 // quiet: its line of words only when it says more than the half chosen does (which screen, a kept
 // choice, your mic alone), the whole of it on hover either way: the floating card, short of room.
-export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule = null, quiet = false, className = '' }) {
+// short: the screen's half named Screen (its whole name, Notes, sound and screen, said to a screen
+// reader and on hover), so it shares a row with the card's chips.
+export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule = null, quiet = false, short = false, className = '' }) {
   const on = !!screen || !!picking
   const words = `${captureWords({ screen, picking, call })}${rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}`
   const say = !quiet || !canScreen || on || !!rule || !call
   return (
-    <div className={`cc-capture ${className}`} data-state={screen ? 'screen' : picking ? 'picking' : 'notes'} title={say ? undefined : words}>
+    <div className={`cc-capture${short ? ' short' : ''} ${className}`} data-state={screen ? 'screen' : picking ? 'picking' : 'notes'} title={say ? undefined : words}>
       {canScreen
         ? (
           <div className="cc-capture-seg" role="radiogroup" aria-label={t('What this meeting captures')}>
-            <button type="button" role="radio" aria-checked={!on} className={!on ? 'on' : ''} onClick={() => on && onScreen(false)}><Icon name="mic" size={11} /> {t('Notes and sound')}</button>
-            <button type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => !on && onScreen(true)}><Icon name="screen" size={11} /> {t('Notes, sound and screen')}</button>
+            <button type="button" role="radio" data-choice="notes" aria-checked={!on} className={!on ? 'on' : ''} onClick={() => on && onScreen(false)}><Icon name="mic" size={11} /> {t('Notes and sound')}</button>
+            <button type="button" role="radio" data-choice="screen" aria-checked={on} className={on ? 'on' : ''} onClick={() => !on && onScreen(true)} {...(short ? { 'aria-label': t('Notes, sound and screen'), title: t('Notes, sound and screen') } : {})}><Icon name="screen" size={11} /> {short ? t('Screen') : t('Notes, sound and screen')}</button>
           </div>
         )
         : <b className="cc-capture-name">{choiceName(on ? 'screen' : 'notes')}</b>}

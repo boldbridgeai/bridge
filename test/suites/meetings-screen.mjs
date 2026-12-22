@@ -205,7 +205,7 @@ try {
     await card.goto(`${kit.url}/?float=1`)
     await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
     await card.hover('.float-card .fc-head')
-    const chip = card.locator('.fc-capture-line [role=radio]', { hasText: 'Notes, sound and screen' })
+    const chip = card.locator('.fc-capture-line [role=radio][data-choice="screen"]')
     ok(!!(await until(() => chip.isVisible(), 10000)), "the card's Notes, sound and screen")
     const cardErr = card.locator('.float-card > .error-text')
     await chip.click()
