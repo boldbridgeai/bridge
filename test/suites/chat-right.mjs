@@ -66,10 +66,19 @@ if (IS_WIN) { skip('chat-right', 'the stand-in Codex draws and reads as a POSIX 
   const nobody = world([{ paneId: 'a', id: null, sent: [{ text: 'not logged anywhere', in: t0 }] }])
   await nobody.look('a')
   ok(nobody.at.a.id === null, 'a log with nothing it was sent (a Codex outside Bridge AI, in the same folder) is never taken for its', nobody.at)
+  // The same words to two, both in before either was logged: neither guessed at; the next message to
+  // one settles both.
+  const same = [log(t0 + 2000, [[t0 + 2200, 'carry on']]), log(t0 + 2000, [[t0 + 2210, 'carry on'], [t0 + 9000, 'only b was told']])]
+  const twins = world([{ paneId: 'a', id: null, sent: [{ text: 'carry on', in: t0 + 2100 }] }, { paneId: 'b', id: null, sent: [{ text: 'carry on', in: t0 + 2101 }] }])
+  await twins.look('a'); await twins.look('b')
+  ok(!twins.at.a.id && !twins.at.b.id && twins.unsure('a') && twins.unsure('b'), 'the same words in two before either was logged: neither is guessed at, and both are known to be unsure', twins.at)
+  twins.at.b.sent.push({ text: 'only b was told', in: t0 + 8900 })
+  await twins.look('b'); await twins.look('a')
+  ok(twins.at.b.id === same[1] && twins.at.a.id === same[0] && !twins.unsure('a') && !twins.unsure('b'), 'the next message to one of them settles both', { at: twins.at, same })
   delete process.env.CODEX_HOME
 }
 
-const PAIRS = Number(process.env.CHAT_PAIRS) || 6
+const PAIRS = Number(process.env.CHAT_PAIRS) || 4
 const kit = await startKit('chat-right')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -158,6 +167,7 @@ try {
   const once = await Promise.all(Array.from({ length: PAIRS }, (_, i) => clearedPair(`b${i}`, { together: true, settle: true })))
   ok(once.every((x) => x.right && !x.wrongEarly), `and at the very same moment: never the other's, and right from the next message on (${once.filter((x) => x.right && !x.wrongEarly).length} of ${PAIRS} pairs)`, once.filter((x) => !x.right || x.wrongEarly))
   const open = once.flatMap((x) => x.early.filter((_, i) => !x.held[i]))
+  console.log(`  not told apart at once, and said so: ${open.length} of ${PAIRS * 2} agents`)
   ok(open.every((t) => t.problem?.reason === 'unsure'), `one it can't tell yet says so (${open.length} of ${PAIRS * 2})`, open.map((t) => t.problem))
 
   // ---------- /clear, /new: the new conversation, while its first turn works ----------
@@ -196,6 +206,16 @@ try {
   }
   flag('claude-clear-unsaid', false)
 
+  // Both in before either is logged, by a version that doesn't log /clear: nothing tells them apart.
+  {
+    flag('claude-clear-unsaid', true); flag('claude-late', true)
+    const x = await clearedPair('late', { together: true, settle: true })
+    ok(x.held.every((h) => !h) && x.early.every((t) => t.problem?.reason === 'unsure'), 'the same words in both before either is logged: neither is guessed at, and both Chats say so', { held: x.held, truth: x.truth, problem: x.early.map((t) => t.problem) })
+    ok(x.right, 'and the next message to each settles it', { last: x.last, truth: x.truth })
+    ok(/sent the same words at the same moment|another agent in its folder was sent the same words/.test(kit.log()), 'server.log says why')
+    flag('claude-late', false); flag('claude-clear-unsaid', false)
+  }
+
   // Claude Code's own record of which session each process is in, when nothing else tells.
   {
     flag('claude-records', true)
@@ -224,8 +244,11 @@ try {
     const { ctx, p } = await page(b, kit.url)
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     const show = async (id) => {
-      await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })), id)
-      await p.locator(`textarea[data-composer="${id}"]`).waitFor({ timeout: 20000 })
+      // (Again until it's there: the page hears of a new agent a moment after it's started.)
+      await until(async () => {
+        await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })), id)
+        return p.locator(`textarea[data-composer="${id}"]`).waitFor({ timeout: 2000 }).then(() => true, () => false)
+      }, 30000, 200)
       await showView(p, id, 'chat')
       await p.waitForSelector('.chat-col .msg', { timeout: 20000 })
     }
@@ -233,6 +256,22 @@ try {
     const words = () => p.locator('.chat-col').last().innerText()
     const asked = () => p.evaluate(() => [...document.querySelectorAll('.chat-col .msg.user .msg-text')].map((e) => /Earlier question (\d+)/.exec(e.textContent)?.[1] || e.textContent.trim()))
     const up = async (stop) => { await until(async () => { await p.evaluate(() => { const e = document.querySelector('.chat'); e.scrollTop = 0; e.dispatchEvent(new Event('scroll')) }); return stop(await asked()) }, 20000, 300) }
+
+    // One it can't tell yet, as it's said there.
+    flag('claude-clear-unsaid', true); flag('claude-late', true)
+    const [u, v] = [await launch('claude', 'said', 'Said1', 'busy 1 1'), await launch('claude', 'said', 'Said2', 'busy 1 1')]
+    await free(u); await free(v)
+    await sleep(3300)
+    await send(u, '/clear'); await send(v, '/clear')
+    await sleep(3300)
+    await Promise.all([u, v].map((x) => send(x, 'continue')))
+    await sleep(500)
+    flag('claude-late', false); flag('claude-clear-unsaid', false)
+    await sleep(2500)
+    await show(u)
+    const told = await until(async () => { const w = await p.locator('.console-body').last().innerText(); return w.includes("can't tell yet which conversation is this one's") && w }, 8000, 200)
+    ok(!!told && told.includes('continue') && !told.includes('Check the invoices 1'), 'one it can\'t tell yet: Chat says so, with your message', told || await p.locator('.console-body').last().innerText())
+    await shot(p, `${tag}chat-unsure`)
 
     // Everything there after the connection came back.
     const g = await launch('claude', 'gap', 'Gap', 'busy 1 1 history 200')

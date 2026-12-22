@@ -40,6 +40,8 @@
 //                                           entry the command (not with ~/claude-clear-unsaid there).
 //                                           With ~/claude-records there, which session it's in is in
 //                                           ~/.claude/sessions/<pid>.json, as Claude Code has it.
+//                                           With ~/claude-late there, a message is logged 1.5 s
+//                                           after it's entered, as on a slow computer.
 //                                           /bg goes on in a session of its own (2.1.354's, moved to
 //                                           the background): a new id, its log starting with an entry
 //                                           that says which it was forked from, then all of the old one.
@@ -612,7 +614,7 @@ function busy() {
       return
     }
     if (/^\/(model|effort)\s+\S/.test(text)) { if (working) held.push(text); else local(text); return }
-    if (working) { queued.push(text); w({ type: 'queue-operation', operation: 'enqueue', content: text }, true) } else begin(text, 'turn')
+    if (working) { queued.push(text); w({ type: 'queue-operation', operation: 'enqueue', content: text }, true) } else if (fs.existsSync(path.join(os.homedir(), 'claude-late'))) setTimeout(() => begin(text, 'turn'), 1500); else begin(text, 'turn')
   }
 
   // Its screen: what it said last, its working line, what's queued, its box, its footer (its

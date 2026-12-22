@@ -1394,7 +1394,7 @@ export function heardIn(kind, file, since) {
         c.end += nl + 1
       }
     }
-    if (!c.began && c.end) c.began = (kind === 'codex' && Date.parse(codexMeta(file)?.timestamp || '')) || stampIn(part(0, Math.min(c.end, 64 * 1024)).toString('utf8'))
+    if (!c.began && c.end) c.began = (kind === 'codex' && Date.parse(codexMeta(file)?.timestamp || '')) || stampIn(part(0, Math.min(c.end, 64 * 1024)).toString('utf8')) || st.birthtimeMs
   } catch { return null } finally { fs.closeSync(fd) }
   heards.delete(file)
   heards.set(file, c)

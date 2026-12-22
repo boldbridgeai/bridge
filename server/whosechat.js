@@ -179,7 +179,9 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
   }
   // One at a time: two agents looked for at once would both be free to take the same log.
   let line = Promise.resolve()
-  const settle = (kind, cwd) => { const p = line.then(() => settleNow(kind, cwd)); line = p.catch(() => {}); return p }
+  let going = 0
+  const settle = (kind, cwd) => { going++; const p = line.then(() => settleNow(kind, cwd)); line = p.catch(() => {}).then(() => { going-- }); return p }
+  const asNow = async (a) => { const y = ((await rt.fleet().catch(() => null))?.agents || []).find((z) => z.paneId === a.paneId); return y ? { ...a, sessionId: y.sessionId } : a }
 
   // The agent with its conversation as it is now: looked for when it has to be, soon after something
   // went in and less often after that. now: whatever was looked for a moment ago.
@@ -188,12 +190,16 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
     const x = facts(a)
     if (!wants(x)) { unsure.delete(a.paneId); return a }
     const at = Date.now()
-    if (!now && at - (tried.get(a.paneId) || 0) < (at - input(x) < 60000 ? 700 : 5000)) return a
+    if (!now && at - (tried.get(a.paneId) || 0) < (at - input(x) < 60000 ? 700 : 5000)) {
+      // (One is under way: what it finds, not what was so before it.)
+      if (!going) return a
+      await line
+      return asNow(a)
+    }
     if (tried.size > 500) tried.clear()
     tried.set(a.paneId, at)
     try { await settle(a.kind, a.cwd) } catch { return a } // looked for again
-    const y = ((await rt.fleet().catch(() => null))?.agents || []).find((z) => z.paneId === a.paneId)
-    return y ? { ...a, sessionId: y.sessionId } : a
+    return asNow(a)
   }
   return {
     look,
