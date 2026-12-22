@@ -289,6 +289,8 @@ try {
     await reply(pg).locator('.path-link', { hasText: 'Launch_Film_Northwind' }).click()
     const none = pg.locator('.find-file[role=alert]')
     await none.waitFor({ timeout: 15000 }).catch(() => {})
+    // (Files lays itself out for a phone once it has measured its width: wait for that.)
+    await pg.locator('.files-view.narrow .viewer-head').first().waitFor({ timeout: 5000 }).catch(() => {})
     const fit = await pg.evaluate(() => {
       const w = window.innerWidth
       const out = [...document.querySelectorAll('.find-file[role=alert], .find-file[role=alert] *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > w + 1) }).map((e) => `${e.tagName.toLowerCase()}.${e.className}`)
