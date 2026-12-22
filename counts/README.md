@@ -15,7 +15,7 @@ project. Each Bridge AI with sharing on sends it one report per week, once the w
   ranges, is dropped. Something unknown about the install (an operating system, a version that
   isn't `x.y.z` or a pre-release of one, `x.y.z-beta.n`) is kept as `other`, or `unknown` when the report doesn't say. A report that isn't
   JSON, has no nonce, or isn't for one of the last ten weeks is turned away (400), and so is one over
-  16 KB (413).
+  32 KB (413).
 - **Counts it once.** Its nonce (random, new for each report) is kept for ten weeks; the same nonce
   again is answered `{ ok: true, duplicate: true }` so Bridge AI stops sending it, and nothing is
   added. Bridge AI tries a week for up to eight weeks, so ten covers every retry.

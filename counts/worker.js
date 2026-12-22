@@ -47,7 +47,8 @@ const ONE_OF = {
   activeTime: SCHEMA.timeRanges,
   openTime: SCHEMA.timeRanges,
 }
-const MAX_BYTES = 16 * 1024
+// (Room for every name on the list at once, twice over: 599 names in 3.30.0 come to about 17 KB.)
+const MAX_BYTES = 32 * 1024
 const KEEP_NONCES_DAYS = 70 // Bridge AI gives up on a week after eight
 const KEEP_CRASHES_DAYS = 90 // unless the admin view says otherwise (settings, crashDays)
 const DAY = 24 * 3600 * 1000
