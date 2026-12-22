@@ -20,7 +20,9 @@ export const ruleWords = (r) => (!r ? '' : r.by === 'calendar' ? t('your {calend
 // away with Not this one, and with start, started by the app on the computer (a phone's choice).
 export const choose = (choice, { always = null, event = null, start = false } = {}) => api('/calls/choose', { method: 'POST', body: { choice, always, event: event ? { id: event.id, title: event.title, start: event.start, end: event.end, calendar: event.calendar || null, attendees: event.attendees || [] } : null, start } })
 // What a meeting a rule or a phone is starting records, said as it starts.
-export const startWords = (g) => (g.rule ? t('Starting {what}, as you chose for {rule}.', { what: choiceName(g.choice).toLowerCase(), rule: ruleWords(g.rule) }) : t('Starting {what}, as chosen on your phone.', { what: choiceName(g.choice).toLowerCase() }))
+// The choice in the middle of a sentence: words of their own, as German keeps its nouns' capitals.
+const choiceMid = (c) => (c === 'screen' ? t('notes, sound and screen') : t('notes and sound'))
+export const startWords = (g) => (g.rule ? t('Starting {what}, as you chose for {rule}.', { what: choiceMid(g.choice), rule: ruleWords(g.rule) }) : t('Starting {what}, as chosen on your phone.', { what: choiceMid(g.choice) }))
 
 // The choice: its three buttons and, where it can be kept, which calls it's for from now on.
 // app, event: the call's (its calendar and people say what Always can be for). screen: whether the
