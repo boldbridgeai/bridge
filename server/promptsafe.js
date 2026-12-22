@@ -193,11 +193,11 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false } = {})
   return { ...(await typeIn(rt, paneId, text, agent)), cleared }
 }
 
-// Told of each message once it's typed in and sent (termchat.js keeps them, for the agents whose
-// Chat is made from their terminal).
+// Told of each message once it's typed in and sent, and when its Enter was pressed (entered).
+// termchat.js keeps them, for Chat made from a terminal, and whosechat.js tells logs apart by them.
 let typed = () => {}
 export const onTyped = (fn) => { typed = fn }
-const told = (paneId, text, agent) => { try { typed(paneId, text, agent) } catch { /* only told */ } }
+const told = (paneId, text, agent, entered) => { try { typed(paneId, text, agent, entered) } catch { /* only told */ } }
 
 // Readers of an agent's input box, by its submit.box (agents.js).
 const BOX = { draft: draftIn, codex: codexBox }
@@ -239,15 +239,17 @@ export async function typeIn(rt, paneId, text, agent) {
     let s = null
     try { s = await rt.read(paneId, 60) } catch { /* couldn't read it: as before */ }
     if (s != null && promptUp(s)) throw new NotAtPrompt('a question came up for your answer')
+    const entered = Date.now()
     await rt.input(paneId, [{ keys: ['enter'] }])
-    told(paneId, text, agent)
+    told(paneId, text, agent, entered)
     return { ok: true }
   }
   // (No reader: sent as it is. A box that can be read and isn't showing: held, never sent blind.)
-  if (!read) { await rt.prompt(paneId, text, how); told(paneId, text, agent); return { ok: true } }
+  if (!read) { const entered = Date.now(); await rt.prompt(paneId, text, how); told(paneId, text, agent, entered); return { ok: true } }
   if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
   const name = adapter(agent.kind).label
   const at = Date.now()
+  let entered = at // (before its Enter, never after: its log can have it at once)
   const r = await rt.prompt(paneId, text, { ...how, enter: !how.shown })
   let seen = null
   if (!r?.entered) {
@@ -259,6 +261,7 @@ export async function typeIn(rt, paneId, text, agent) {
     await sleep(Math.max(0, (how.enterAfter ?? 120) - (Date.now() - at)))
     // Looked at once more just before Enter: one that came up in that wait would take it.
     if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
+    entered = Date.now()
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
   for (let again = false; ; again = true) {
@@ -270,7 +273,7 @@ export async function typeIn(rt, paneId, text, agent) {
       covered = left === null ? covered || Date.now() : 0
       if (left === '' || (covered && Date.now() - covered >= 600)) break
     }
-    if (!left) { told(paneId, text, agent); return seen ? { ok: true, taken: true } : { ok: true } }
+    if (!left) { told(paneId, text, agent, entered); return seen ? { ok: true, taken: true } : { ok: true } }
     if (again) throw new NotTaken(name, true)
     await rt.input(paneId, [{ keys: ['enter'] }])
   }

@@ -84,7 +84,7 @@ function save() {
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...[...reopening.values()].filter((p) => !panes.has(p.paneId))].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}) })),
+    panes: [...panes.values(), ...[...reopening.values()].filter((p) => !panes.has(p.paneId))].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -96,7 +96,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
@@ -172,7 +172,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(),
-    reopened, continuedAt: continuedAt || null, screenTools: screen,
+    reopened, continuedAt: continuedAt || null, screenTools: screen, given: !!sessionId, left: left || null,
     bootOut: '', modelFallbackTried: !!modelFallbackTried,
     modelFallback: modelFallbackFrom ? { from: modelFallbackFrom, at: new Date().toISOString() } : null,
     launchOpts: { opening, resume: !!resume, fork },
@@ -198,13 +198,26 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
 // transcript folder after launch, after a first message is submitted, and while polling if still
 // unset, skipping any session id already claimed by another live pane of the same kind.
 const takenIds = (kind, except) => new Set([...panes.values()].filter((x) => x !== except && x.kind === kind && x.sessionId).map((x) => x.sessionId))
+// Claude Code's and Codex's, by what was sent to each (whosechat.js, told by index.js: seek). notIts:
+// a log found for another kind that has what was sent to another agent, and nothing sent to this one.
+let finder = { seek: null, notIts: () => false }
+export const useFinder = (f) => { finder = f }
+const sought = (p) => p.kind === 'codex' || (p.kind === 'claude' && !!p.left)
 function tryDiscover(p, force = false) {
-  if (p.sessionId || adapter(p.kind).sessionId !== 'discover' || panes.get(p.paneId) !== p) return
+  if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p)) || panes.get(p.paneId) !== p) return
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
+  if (sought(p)) { finder.seek?.(p.paneId); return }
   const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && x.launchOpts?.opening)
-  const sid = discoverSession(p.kind, p.cwd, p.startedAt, takenIds(p.kind, p), { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
+  const taken = takenIds(p.kind, p)
+  let sid = null
+  for (let i = 0; i < 8; i++) {
+    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
+    if (!sid || !finder.notIts({ paneId: p.paneId, kind: p.kind, cwd: p.cwd, sessionId: sid }, [...panes.values()].filter((x) => x !== p && x.kind === p.kind).map((x) => x.paneId))) break
+    taken.add(sid)
+    sid = null
+  }
   if (sid) { p.sessionId = sid; p.seq++; save() }
 }
 function findSession(p, setup, at = [1000, 3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {
@@ -252,7 +265,7 @@ function maybeRecoverBadModel(p, exitCode) {
     sessionId: p.sessionId, resume: opts.resume, fork: opts.fork, opening: opts.opening,
     model: null, effort: p.effort, access: p.access, dirs: p.dirs, account: p.account,
     env: p.env, continuedAt: p.continuedAt,
-    modelFallbackTried: true, modelFallbackFrom: bad,
+    modelFallbackTried: true, modelFallbackFrom: bad, left: p.left,
   })).then((back) => {
     save()
     try { modelFallbackFn?.(back, bad) } catch { /* listener error */ }
@@ -351,7 +364,7 @@ async function adopt(t, s) {
   proc.pid = t.pid
   const kind = s.kind || 'shell'
   const p = {
-    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true,
+    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, left: s.left || null, given: s.given === true,
     title: t.title || '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
   }
@@ -734,8 +747,27 @@ export async function prompt(paneId, t, { enterAfter = 120, bracketed = false, e
   return { ok: true, entered: true }
 }
 export async function focusAgent(paneId) { need(paneId).seen = true }
-// The agent now continues in another session (Codex after an edit): resume that one from here on.
-export async function setSession(paneId, sessionId) { need(paneId).sessionId = sessionId; save() }
+// The agent now continues in another session (Codex after an edit): resume that one from here on. null:
+// the one it had isn't its. since: when that conversation began, if it isn't the one before going on (ms).
+export async function setSession(paneId, sessionId, { since = null } = {}) {
+  const p = need(paneId)
+  if (since && p.sessionId !== sessionId) p.left = { id: p.sessionId || p.left?.id || null, at: since }
+  Object.assign(p, { sessionId, given: false })
+  p.seq++
+  save()
+}
+// It began a new conversation in its terminal at `at` (/clear, /new), whose log isn't known yet: the
+// one before isn't its any more, for Chat or for a restart to resume.
+export async function leave(paneId, at) {
+  const p = need(paneId)
+  p.left = { id: p.sessionId || p.left?.id || null, at }
+  Object.assign(p, { sessionId: null, given: false })
+  p.seq++
+  save()
+}
+// What tells its conversation from another's: when it started, the one it left and when, when Enter
+// was last pressed in it, and whether its session is one Bridge AI gave it as it started.
+export const whence = (paneId) => { const p = panes.get(paneId); return p ? { startedAt: p.startedAt, left: p.left || null, submittedAt: p.submittedAt || 0, given: !!p.given } : null }
 // It switched model (from the message box): reopen it on that one after a restart (null: its default).
 export async function setModel(paneId, model) { need(paneId).model = model || null; save() }
 // How hard it thinks now (changed while it runs: models.js), so a restart starts it the same.

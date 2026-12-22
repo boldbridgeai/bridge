@@ -25,7 +25,8 @@ import { tildePath, Menu } from './Rail.jsx'
 import { useScreenActions } from '../screenActions.js'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
-import { send as sendMessage, useSending, landed } from '../sendbox.js'
+import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
+import { startsNew } from '../../shared/newchat.js'
 import AskOutLoud from '../voice/AskOutLoud.jsx'
 import FindBar from './FindBar.jsx'
 import { pageFinder, openFind } from '../find.js'
@@ -498,6 +499,14 @@ const asksToGoOn = (m) => {
   return CARRY_ON.test(String(last.at(-1) || '').trim()) && !RISKY.test(last.join('\n'))
 }
 
+// A message as itself from one look to the next: its id, or (Codex's have none) when and what.
+const keyOf = (m) => m.id || `${m.ts}|${m.role}|${m.tool || ''}|${String(m.text || m.hint || '').slice(0, 80)}`
+const NONE_OLDER = { messages: [], more: undefined, busy: false, error: null, gap: false }
+// Typed into the agent and answered (not held for it): in its hands, whether or not its chat has it.
+const typedIn = (x) => !!x.answer && x.way !== 'queue' && !x.answer.queued
+// On its way to be held for the agent, or held.
+const toBeHeld = (x) => (x.way !== 'prompt' || !!x.answer?.queued) && !typedIn(x)
+
 function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, onReview, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
@@ -510,20 +519,83 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const scrolledTo = useRef(0) // where it was last scrolled to
   // Older messages, loaded on request: Chat starts with the end of the agent's log, which after
   // long work and a few /compacts holds only the latest part of the conversation.
-  const [older, setOlder] = useState({ messages: [], more: undefined, busy: false, error: null })
-  useEffect(() => { setOlder({ messages: [], more: undefined, busy: false, error: null }) }, [agent.paneId])
+  const [older, setOlder] = useState(NONE_OLDER)
+  const conv = data?.conv || null
+  const nowOn = useRef('')
+  nowOn.current = `${agent.paneId}|${conv}`
+  const page = (at, want) => api(`/agents/${encodeURIComponent(agent.paneId)}/transcript/earlier?before=${at.before}${at.after ? `&after=${encodeURIComponent(at.after)}` : ''}${conv ? `&conv=${encodeURIComponent(conv)}` : ''}${want ? `&want=${want}` : ''}`)
   const more = older.more === undefined ? data?.more : older.more
   const anchor = useRef(null) // the scroll height and place before older messages went in above
   // want: how many messages to read (Find reads bigger pages); the error, if it couldn't.
   const loadEarlier = async ({ want } = {}) => {
-    if (!more || older.busy) return
+    if (!more || older.busy || older.gap) return
     setOlder((o) => ({ ...o, busy: true, error: null }))
+    const on = nowOn.current
     try {
-      const r = await api(`/agents/${encodeURIComponent(agent.paneId)}/transcript/earlier?before=${more.before}${more.after ? `&after=${encodeURIComponent(more.after)}` : ''}${want ? `&want=${want}` : ''}`)
+      const r = await page(more, want)
+      if (r.moved || nowOn.current !== on) { if (nowOn.current === on) setOlder((o) => ({ ...o, busy: false })); return }
       anchor.current = scrollRef.current ? { height: scrollRef.current.scrollHeight, top: scrollRef.current.scrollTop } : null
-      setOlder((o) => ({ messages: [...r.messages, ...o.messages], more: r.more, busy: false, error: null }))
-    } catch (e) { setOlder((o) => ({ ...o, busy: false, error: e.message })); return e.message }
+      setOlder((o) => ({ ...o, messages: [...r.messages, ...o.messages], more: r.more, busy: false, error: null }))
+    } catch (e) { if (nowOn.current !== on) return; setOlder((o) => ({ ...o, busy: false, error: e.message })); return e.message }
   }
+  // The live end moves on under the older messages: it starts again at the last few once the page has
+  // been away (its connection dropped, Bridge AI restarted), and a long log is read only so far back.
+  // What it no longer has goes above with the rest; what came meanwhile and isn't in either is asked
+  // for, a page at a time, with a line saying so in its place. Another conversation (conv: /clear, a
+  // new one in the same terminal) starts with nothing above it.
+  const was = useRef(null) // { on, list, more }: the live end as last seen
+  const solid = useRef(null) // the messages above the gap being filled
+  const fill = async (known, from) => {
+    const on = nowOn.current
+    const mine = solid.current = known
+    const place = new Map(known.map((m, i) => [keyOf(m), i]))
+    let got = []
+    let at = from
+    let whole = false
+    try {
+      for (let i = 0; i < 15 && at; i++) {
+        const r = await page(at, 200)
+        if (r.moved || nowOn.current !== on || solid.current !== mine) return
+        const k = r.messages.findLastIndex((m) => place.has(keyOf(m)))
+        if (k >= 0) { got = [...known.slice(0, place.get(keyOf(r.messages[k])) + 1), ...r.messages.slice(k + 1), ...got]; whole = true; break }
+        got = [...r.messages, ...got]
+        at = r.more
+      }
+    } catch { /* what came of it, and the rest from there */ }
+    if (nowOn.current !== on || solid.current !== mine) return
+    solid.current = null
+    // (Not joined up: only what follows on is kept, and Show earlier messages goes on from there.)
+    setOlder((o) => ({ ...o, messages: got, more: whole ? o.more : at || null, gap: false }))
+  }
+  useLayoutEffect(() => {
+    if (!data) return
+    const prev = was.current
+    const list = data.messages || []
+    was.current = { on: nowOn.current, list, more: data.more || null }
+    if (!prev || prev.on !== nowOn.current) {
+      solid.current = null
+      anchor.current = null
+      if (prev) stick.current = true
+      setOlder((o) => (o === NONE_OLDER ? o : NONE_OLDER))
+      return
+    }
+    if (!list.length || !prev.list.length) return
+    const first = keyOf(list[0])
+    const i = prev.list.findIndex((m) => keyOf(m) === first)
+    if (i === 0) return
+    // (Gone back to before it, by an edit or an undo: what's above ends there.)
+    const j = older.messages.findIndex((m) => keyOf(m) === first)
+    if (i < 0 && j >= 0) { solid.current = null; setOlder((o) => ({ ...o, messages: o.messages.slice(0, j), gap: false })); return }
+    // (At its end with nothing older loaded: what's above is asked for as it's scrolled to.)
+    if (older.more === undefined && stick.current) return
+    const above = older.more === undefined ? prev.more : older.more
+    if (solid.current) { fill(solid.current, data.more); return }
+    if (i > 0) { setOlder((o) => ({ ...o, messages: [...o.messages, ...prev.list.slice(0, i)], more: above })); return }
+    const known = [...older.messages, ...prev.list]
+    if (!data.more) { setOlder(NONE_OLDER); return }
+    setOlder((o) => ({ ...o, messages: known, more: above, busy: false, gap: true }))
+    fill(known, data.more)
+  }, [data, agent.paneId]) // eslint-disable-line react-hooks/exhaustive-deps
   // What's above, once you've scrolled up near it: the earlier messages, a page at a time, as Show
   // earlier messages does (and again while it's still near once they're in). Not while Find is on a
   // match, which reads them in itself as it needs them.
@@ -539,8 +611,10 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const finder = useRef(null)
   if (!finder.current) finder.current = pageFinder({ root: () => scrollRef.current?.querySelector('.chat-col'), scroller: () => scrollRef.current, history: () => history.current })
   const recent = data?.messages || []
-  const recentIds = new Set(recent.map((m) => m.id).filter(Boolean))
-  const all = [...older.messages.filter((m) => !m.id || !recentIds.has(m.id)), ...recent]
+  const recentKeys = new Set(recent.map(keyOf))
+  // (Not another conversation's, in the moment before they're let go of.)
+  const above = was.current && was.current.on !== nowOn.current ? [] : older.messages
+  const all = [...above.filter((m) => !recentKeys.has(keyOf(m))), ...(older.gap && above.length ? [{ role: 'event', id: 'gap', status: '', text: t('Loading the messages in between…') }] : []), ...recent]
   const messages = groupMessages(all)
   // Edit goes back through the agent's own rewind, which reaches only since its last /compact.
   const editFrom = messages.findLastIndex((m) => m.summary != null) + 1
@@ -584,14 +658,22 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
 
   // In the chat since it went in (`at`, by your computer's clock, as the chat's times are): a message
   // the same as an earlier one ("yes") doesn't count as there before it is.
-  const inChat = (text, at) => recent.some((m) => m.role === 'user' && sameMsg(m.text, text) && (!at || !m.ts || Date.parse(m.ts) >= Date.parse(at) - 3000))
+  // (Several it took in at once are one message in its chat, a line each.)
+  const inChat = (text, at) => recent.some((m) => m.role === 'user' && (sameMsg(m.text, text) || String(m.text || '').split('\n').some((l) => normMsg(l) && normMsg(l) === normMsg(text))) && (!at || !m.ts || Date.parse(m.ts) >= Date.parse(at) - 3000))
   // Typed in now (or on the way to be): until the chat has it.
-  const shownPending = going.filter((x) => x.way === 'prompt' && !x.answer?.queued && !(x.answer && inChat(x.text, x.answer.at)))
+  // One sent before this conversation began (since) isn't on its way to it, nor is what began it.
+  const since = data?.since ? Date.parse(data.since) : 0
+  const past = (text, at) => startsNew(agent.kind, text) || (!!since && !!at && Date.parse(at) < since)
+  const oldest = data?.more ? Date.parse(recent[0]?.ts || '') || 0 : 0
+  const over = (x) => typedIn(x) && (inChat(x.text, x.answer.at) || past(x.text, x.answer.at) || Date.parse(x.answer.at) < oldest)
+  const shownPending = going.filter((x) => !toBeHeld(x) && !over(x))
+  const overIds = data ? going.filter(over).map((x) => x.cid).join(' ') : ''
+  useEffect(() => { if (overIds) arrived(new Set(overIds.split(' '))) }, [overIds])
   // Held by your computer, and the ones on their way to be.
   const known = new Set([...queued, ...delivered].flatMap((q) => [q.id, q.cid]).filter(Boolean))
-  const toHold = going.filter((x) => (x.way !== 'prompt' || x.answer?.queued) && !known.has(x.cid) && !known.has(x.answer?.id))
+  const toHold = going.filter((x) => toBeHeld(x) && !known.has(x.cid) && !known.has(x.answer?.id))
   const held = [...queued, ...toHold.map((x) => ({ id: x.cid, cid: x.cid, text: x.text, local: true, waiting: x.waiting }))]
-  const sentNow = delivered.filter((d) => !inChat(d.text, d.at))
+  const sentNow = delivered.filter((d) => !past(d.text, d.at) && !inChat(d.text, d.at))
   // Sent from the phone while your computer was offline: once delivered and in the chat, the
   // message there says so instead.
   const outIn = (o) => o.kind === 'say' && o.state === 'delivered' && inChat(o.text)
@@ -617,6 +699,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     : agent.caps?.chat ? t('Replies show in the terminal until Bridge AI finds {name}\'s own log of this conversation.', { name: kindName }) : t('Replies show in the terminal.')
   const termWhy = problem
     ? `${problem.reason === 'unreadable' ? t('Bridge AI can\'t read the log this version of {name} writes{version}.', { name: kindName, version: problem.version ? ` (${problem.version})` : '' })
+      : problem.reason === 'unsure' ? t('Another {name} in this folder was sent the same words at the same moment, so Bridge AI can\'t tell yet which conversation is this one\'s. The next message to either settles it.', { name: kindName })
       : problem.reason === 'stale' ? t('What you sent lately isn\'t in the log Bridge AI found for {name}, so it may be writing this conversation somewhere else.', { name: kindName })
       : t('Bridge AI hasn\'t found {name}\'s log of this conversation.', { name: kindName })} ${fromScreen ? t('Below is what its terminal shows last.') : t('This chat has your messages and what its terminal showed after each.')}`
     : agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
@@ -714,6 +797,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div key={p.cid} className="msg user pending">
             <div className="msg-text"><UserText text={p.text} paneId={agent.paneId} /></div>
             <div className="msg-time">{p.waiting ? t('Waiting for the connection to your computer…')
+              : typedIn(p) && isWorking(agent) && (p.way === 'steer' || Date.now() - p.at > 10000) ? t('Sent. It shows here once the agent takes it in.')
+              : typedIn(p) && Date.now() - p.at > 30000 ? <span className="warn-text">{t("Sent, but not in the agent's chat yet. Check the Terminal tab before you send it again.")}</span>
               : Date.now() - p.at > 30000 ? <span className="warn-text">{t("Not in the agent's chat yet. Check the Terminal tab; ↑ in the message box brings it back to resend.")}</span>
               : t('sending…')}</div>
           </div>
@@ -899,6 +984,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // What your computer holds or has sent: shown from there from now on (sendbox.js landed).
   const heldIds = [...queued, ...delivered].map((q) => q.cid).filter(Boolean).join(' ')
   useEffect(() => { if (heldIds) landed(new Set(heldIds.split(' '))) }, [heldIds])
+  // One of those from the queue made room in its box.
+  const giveBackRef = useRef(null)
+  const roomMade = delivered.filter((q) => q.cleared).at(-1)
+  useEffect(() => { if (roomMade) giveBackRef.current?.(roomMade.cleared) }, [roomMade?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const [flash, setFlash] = useState(null)
   const [opening, setOpening] = useState(false) // Open in your terminal app, waiting to hear it did
   const [atLimit, setAtLimit] = useState(false) // stopped at its usage limit (its chat says, from its log)
@@ -1010,6 +1099,19 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const pid = encodeURIComponent(agent.paneId)
   const minimized = controls.minimized
 
+  // Sent now while it worked, and still in its input box when that was cleared for the next message
+  // (Stop puts what it hadn't taken in back there): back in the message box, never lost.
+  const giveBack = (cleared) => {
+    const mine = going.filter((x) => typedIn(x) && x.way === 'steer' && normMsg(cleared).includes(normMsg(x.text)))
+    if (!mine.length) return false
+    arrived(new Set(mine.map((x) => x.cid)))
+    // (Once the message box has emptied itself of the message that was just sent.)
+    setTimeout(() => setPrefill({ text: cleared, append: true, add: true, n: Date.now() }), 150)
+    setFlash(t('{name} hadn\'t taken in "{text}", so it\'s back in the message box', { name: agent.kindLabel || agent.kind, text: cleared.length > 60 ? `${cleared.slice(0, 60)}…` : cleared }))
+    return true
+  }
+  giveBackRef.current = giveBack
+
   // review: a review from the Changes tab, always a new message (never the edit you have open).
   const send = async (text, { now = false, review = false } = {}) => {
     if (steer) return steer.send(text)
@@ -1043,7 +1145,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     // (typeAhead) has it typed in at once, any other has it first in line, sent the moment it's free
     // (server/index.js steer). Otherwise it's typed in now, unless the computer finds it busy after
     // all and holds it.
-    const behind = queued.length > 0 || going.some((x) => x.way !== 'prompt' || x.answer?.queued)
+    const behind = queued.length > 0 || going.some(toBeHeld)
     const way = now && agent.status === 'working' ? 'steer' : isWorking(agent) || behind ? 'queue' : 'prompt'
     const { sent } = sendMessage(agent.paneId, way, text, undefined, { typed: review ? null : 'message', screenNonce: screen.nonce })
     // Typed in the Terminal tab's input line as you wrote (mirrored), but held: cleared there.
@@ -1055,7 +1157,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
       if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
-      if (r?.cleared && r.cleared !== wasMirrored.trim()) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
+      if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
       return r || true
     } catch (e) {
@@ -1102,7 +1204,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       }
     },
   }
-  const heldCount = queued.length + going.filter((x) => (x.way !== 'prompt' || x.answer?.queued) && !queued.some((q) => q.cid === x.cid || q.id === x.answer?.id) && !delivered.some((d) => d.id === x.answer?.id)).length
+  const heldCount = queued.length + going.filter((x) => toBeHeld(x) && !queued.some((q) => q.cid === x.cid || q.id === x.answer?.id) && !delivered.some((d) => d.id === x.answer?.id)).length
   const stop = async () => {
     if (steer) { await steer.stop(); return }
     // (Each agent's own keys for it, server/agents.js stop: Esc, Esc twice, or Ctrl+C.)

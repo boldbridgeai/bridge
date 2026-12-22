@@ -36,7 +36,10 @@
 //                                           ({ session, text, how: 'turn' or 'mid' }), as it got it.
 //                                           /clear begins a new session, as Claude Code's does (its
 //                                           SessionStart's source "clear"): a new id, its log a new
-//                                           file beside the old, which stays as it was.
+//                                           file beside the old, which stays as it was, its first
+//                                           entry the command (not with ~/claude-clear-unsaid there).
+//                                           With ~/claude-records there, which session it's in is in
+//                                           ~/.claude/sessions/<pid>.json, as Claude Code has it.
 //                                           /bg goes on in a session of its own (2.1.354's, moved to
 //                                           the background): a new id, its log starting with an entry
 //                                           that says which it was forked from, then all of the old one.
@@ -467,6 +470,9 @@ function busy() {
   const TURNS = (m[1] || '6').trim().split(/\s+/).map((x) => (x === 'hold' ? Infinity : Number(x) * 1000))
   const BG = m[2] ? Number(m[2]) * 1000 : 0
   let id = startedAs
+  // Which session this process is in, as Claude Code records it (with ~/claude-records there).
+  const record = () => { if (!fs.existsSync(path.join(os.homedir(), 'claude-records'))) return; const d = path.join(os.homedir(), '.claude', 'sessions'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd: process.cwd() })) }
+  record()
   const subDir = path.join(project, id, 'subagents')
   fs.mkdirSync(subDir, { recursive: true })
   let log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
@@ -589,6 +595,8 @@ function busy() {
       id = require('node:crypto').randomUUID()
       log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
       prev = null
+      if (!fs.existsSync(path.join(os.homedir(), 'claude-clear-unsaid'))) w({ type: 'user', message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>' } })
+      record()
       said = 'Cleared.'
       return
     }
