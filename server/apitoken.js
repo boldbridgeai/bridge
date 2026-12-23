@@ -52,8 +52,15 @@ export const localKey = () => mine || (mine = ensureToken())
 export const cookieName = (port) => `bridge-ai-${port}`
 export const cookieValue = (token) => crypto.createHmac('sha256', String(token)).update('bridge-ai browser').digest('base64url')
 // The agents' key (agentnote.js, agentcli.mjs): made from the key, and good only for what an agent
-// you start may do with Bridge AI: add a pointer, find pointers, search the manual (apiauth.js).
+// you start may do with Bridge AI: add a pointer, find pointers, search the manual, and (3.30.0)
+// propose a note to the project memory of the folder it works in and find that project's kept notes
+// (apiauth.js). It can never keep, edit or drop one. (Its label stays as it was, so the key in
+// for-agents/agent.json doesn't change.)
 export const agentKeyOf = (token) => crypto.createHmac('sha256', String(token)).update('bridge-ai agents: pointers and the manual').digest('base64url')
+// A helper's own key (delegate.js, BRIDGE_MEMORY_KEY in its environment): made from the key and the
+// helper's id, good only for proposing to its role's memory or its project's and finding notes
+// there, and only while that helper is at work (apiauth.js helperKey, recomputed for live ones).
+export const helperKeyOf = (token, helperId) => crypto.createHmac('sha256', String(token)).update(`bridge-ai helper memory\n${helperId}`).digest('base64url')
 
 // Equal, taking as long whatever they hold.
 export function same(a, b) {

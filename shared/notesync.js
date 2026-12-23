@@ -23,7 +23,22 @@ export const START = '%% bridge-ai %%'
 export const END = '%% /bridge-ai %%'
 // The properties Bridge AI writes and keeps up to date. Others are yours and never touched; tags
 // are both: Bridge AI's are added to yours.
-export const OWN = new Set(['meeting_id', 'title', 'type', 'created', 'updated', 'date', 'duration', 'kind', 'attendees', 'people', 'projects', 'source', 'transcript', 'note', 'count', 'bridge_rev', 'bridge_update', 'bridge_deleted', 'bridge_merged', 'bridge_kept'])
+export const OWN = new Set(['meeting_id', 'title', 'type', 'created', 'updated', 'date', 'duration', 'kind', 'attendees', 'people', 'projects', 'source', 'transcript', 'note', 'count', 'bridge_rev', 'bridge_update', 'bridge_deleted', 'bridge_merged', 'bridge_kept',
+  // Project memory's notes and pages (3.30.0, BR-304), prefixed so they never clash with yours.
+  'bridge_id', 'memory_type', 'memory_page', 'memory_scope', 'memory_project', 'memory_by', 'memory_source', 'memory_owner', 'memory_due', 'memory_valid_until', 'memory_replaced_by'])
+
+// Which memory note or page it is, by its properties (type: memory): memory:<scope>:<note id> a kept
+// note, memory:<scope>:page a project's page, memory:people:<term> and memory:orgs:<term> a person's
+// and an organization's page. null for anything else.
+export function memoryKeyOf(f) {
+  if (!f || String(f.source) !== 'bridge-ai' || f.bridge_kept || String(f.type) !== 'memory') return null
+  const id = String(f.bridge_id || ''), scope = String(f.memory_scope || ''), page = String(f.memory_page || '')
+  if (page === 'person' && /^[\w-]{1,80}$/.test(id)) return `memory:people:${id}`
+  if (page === 'organization' && /^[\w-]{1,80}$/.test(id)) return `memory:orgs:${id}`
+  if (!/^p\.[\w-]{1,40}$/.test(scope)) return null
+  if (page === 'project') return `memory:${scope}:page`
+  return /^n_[a-z2-7]{10}$/.test(id) ? `memory:${scope}:${id}` : null
+}
 
 // A short hash of a text (cyrb53), as letters and digits starting with a letter, so YAML and
 // Obsidian's properties keep it as text.
@@ -162,7 +177,8 @@ export function settle(current, next, { marked = false, was = null, untouched = 
   const p = parts(body)
   const known = valueOf(front, 'bridge_rev') || was || null
   const mine = revOf(p.block)
-  const edited = known ? mine !== known : !(mine === rev || untouched?.(current))
+  // (Your part as Bridge AI's new version has it already, a change of yours it took: settled.)
+  const edited = known ? mine !== known && mine !== rev : !(mine === rev || untouched?.(current))
   if (edited && !force) {
     const waiting = front != null && valueOf(front, 'bridge_update') !== 'waiting' ? mark(current, [['bridge_update', 'waiting']]) : null
     return { text: waiting || current, state: 'held', rev: known }

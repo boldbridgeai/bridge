@@ -7,6 +7,7 @@
 // days, which is what T3 Code ticks too. Left out: your home folder, temporary folders, Downloads,
 // apps' own folders in Library, Bridge AI's own, and copies an agent made to work on its own branch.
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { fork } from 'node:child_process'
@@ -235,7 +236,7 @@ export async function list() {
   const seen = new Map((cache.found || []).map((x) => [x.path, x]))
   return load().filter((p) => cache.info[p.path]?.exists !== false).map((p) => {
     const s = seen.get(p.path), i = cache.info[p.path]
-    return { path: p.path, name: s?.name || i?.name || p.name || path.basename(p.path), short: p.path.replace(HOME, '~'), git: s?.git ?? i?.git ?? false, count: s?.count || 0, last: Math.max(s?.last || 0, p.used || 0), kinds: s?.kinds || {} }
+    return { path: p.path, ...(p.id ? { id: p.id } : {}), name: s?.name || i?.name || p.name || path.basename(p.path), short: p.path.replace(HOME, '~'), git: s?.git ?? i?.git ?? false, count: s?.count || 0, last: Math.max(s?.last || 0, p.used || 0), kinds: s?.kinds || {} }
   }).sort((a, b) => (b.last - a.last) || a.name.localeCompare(b.name))
 }
 
@@ -271,4 +272,83 @@ export async function used(dir) {
   if (x) x.used = Date.now()
   else { have.push({ path: p, addedAt: new Date().toISOString(), used: Date.now() }); work({ paths: [p] }).catch(() => {}) }
   try { save(have) } catch { /* read-only disk */ }
+}
+
+// ---------- A project's id, for its memory (projmemory.js) ----------
+// Each project gets a stable id the first time something needs one (its memory): prj_ and 8
+// lowercase base32 characters, kept in projects.json with the folder. It never changes: a folder
+// renamed or moved keeps it when it's linked again (setId), or when its git remote matches one that
+// had it before (projmemory.js passes those as `remotes`).
+const B32 = 'abcdefghijklmnopqrstuvwxyz234567'
+export const newId = () => `prj_${Array.from(crypto.randomBytes(8), (b) => B32[b & 31]).join('')}`
+export const ID = /^prj_[a-z2-7]{8}$/
+// The entry for a folder (exactly that path), or null.
+export const entryOf = (p) => { const r = path.resolve(expand(String(p || ''))); return load().find((x) => x.path === r) || null }
+export const entryById = (id) => load().find((x) => x.id === id) || null
+// Every entry as kept ({ path, name, id?, ... }), without looking at a folder.
+export const listNow = () => load()
+// The id of the project at this folder, given now if it has none (and the folder becomes one of your
+// projects if it wasn't: work started there, as used() does). taken(remote): the id a project with
+// that git remote had, whose folder isn't there any more. null for a folder that can't be a project
+// (your home folder, a temporary one, Bridge AI's own).
+export function idOf(dir, { remote = null, taken = () => null } = {}) {
+  const p = path.resolve(expand(String(dir || '')))
+  if (!dir || skip(p)) return null
+  const have = load()
+  let x = have.find((y) => y.path === p)
+  if (x?.id) return x.id
+  if (!x) { x = { path: p, name: path.basename(p), addedAt: new Date().toISOString() }; have.push(x) }
+  const again = remote ? taken(remote) : null
+  x.id = again && !have.some((y) => y.id === again) ? again : newId()
+  try { save(have) } catch { /* read-only disk: the id is given again next time */ }
+  return x.id
+}
+// A project's id given to a folder you linked it to (Memory › a project › Link a folder): the entry
+// for that folder (made if it isn't one of your projects yet) takes it, and any other entry with it
+// lets it go, so one id is one folder.
+export function setId(dir, id) {
+  const p = path.resolve(expand(String(dir || '')))
+  if (skip(p)) throw Object.assign(new Error('That folder can\'t be a project (your home folder, a temporary one, or Bridge AI\'s own)'), { status: 400 })
+  const have = load()
+  for (const y of have) if (y.id === id && y.path !== p) delete y.id
+  let x = have.find((y) => y.path === p)
+  if (!x) { x = { path: p, name: path.basename(p), addedAt: new Date().toISOString() }; have.push(x) }
+  x.id = id
+  save(have)
+  return x
+}
+// Its git remote's name ("owner/name"), or null: only for a folder that may be looked into without
+// macOS asking (mayLook), and only its .git/config.
+export const remoteOf = (dir) => { try { return mayLook(dir) ? gitOf(path.resolve(dir)).name || null : null } catch { return null } }
+// The folder a git worktree belongs to: one Bridge AI made (worktrees.json), else any other whose
+// .git is a file pointing into a repository's .git/worktrees.
+function repoOfTree(p) {
+  try {
+    const trees = JSON.parse(fs.readFileSync(dataFile('worktrees.json'), 'utf8')).trees || {}
+    const f = Object.keys(trees).find((t) => p === t || p.startsWith(t + path.sep))
+    if (f && trees[f]?.repo) return path.resolve(trees[f].repo)
+  } catch { /* none made */ }
+  if (!mayLook(p)) return null
+  for (let d = p; d !== path.dirname(d) && d !== HOME; d = path.dirname(d)) {
+    const g = path.join(d, '.git')
+    let st
+    try { st = fs.statSync(g) } catch { continue }
+    if (!st.isFile()) return null
+    try {
+      const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(g, 'utf8'))
+      const at = m && path.resolve(d, m[1].trim())
+      const i = at ? at.lastIndexOf(`${path.sep}.git${path.sep}worktrees${path.sep}`) : -1
+      return i > 0 ? at.slice(0, i) : null
+    } catch { return null }
+  }
+  return null
+}
+// The project a folder is in: the longest of your projects' paths that holds it, a worktree counted
+// as its repository. The entry ({ path, name, id? }), or null.
+export function projectOfDir(cwd) {
+  if (!cwd) return null
+  const raw = path.resolve(expand(String(cwd)))
+  const holding = (p) => load().filter((x) => p === x.path || p.startsWith(x.path.endsWith(path.sep) ? x.path : x.path + path.sep)).sort((a, b) => b.path.length - a.path.length)[0] || null
+  const repo = repoOfTree(raw)
+  return (repo && holding(repo)) || holding(raw)
 }

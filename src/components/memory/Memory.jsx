@@ -4,8 +4,10 @@ import { usePersisted, NextStep } from '../layout.jsx'
 import { api, usePoll, refetch, machineId } from '../../api.js'
 import { t, tx } from '../../i18n/index.js'
 import { Fold, MEM_BY, memGroups, shortDay } from '../meetings/tools.jsx'
-import { memoryAll, setMemoryAll } from './open.js'
+import { memoryAll, setMemoryAll, takeToKeep, takeProject, memoryFocus, setMemoryFocus } from './open.js'
 import Pointers from './Pointers.jsx'
+import ToKeep from './ToKeep.jsx'
+import ProjectMemory from './ProjectMemory.jsx'
 import { openMeeting } from '../meetings/recording.jsx'
 import { openDictations } from '../dictations/shared.jsx'
 import { useMachines } from '../Machines.jsx'
@@ -24,6 +26,11 @@ import './memory.css'
 // "that", which Chief of Staff, your agents and your bots read: Pointers.jsx) and what there is to look over,
 // what looks the same (merged, or kept apart) and what looks like it adds little. In a window that
 // shows another of your computers, it's that computer's memory, and it says so.
+//
+// Project memory (3.30.0, BR-299; server/projmemory.js) shows here only once it has something: in
+// Projects & Products, each project with notes kept or waiting, with how many, opening its notes
+// (ProjectMemory.jsx); and To Keep, a line at the top of what there is to look over while anything
+// is proposed, opening the list (ToKeep.jsx). Either opens in the page's place, with ‹ Memory back.
 const COLLECTIONS = [['all', tx('All'), 'book'], ['person', tx('People'), 'users'], ['org', tx('Organizations'), 'layers'], ['project', tx('Projects & Products'), 'shapes'], ['term', tx('Terms'), 'quote']]
 const KINDS = [['person', tx('Person')], ['org', tx('Organization')], ['project', tx('Project or product')], ['term', tx('Term')]]
 const KIND = Object.fromEntries(KINDS)
@@ -59,6 +66,19 @@ export default function Memory({ from = 'meetings' }) {
     return () => window.removeEventListener('bridge-memory-all', on)
   }, [from])
   const showAll = (v) => setMemoryAll(from, v)
+  // To Keep or a project's notes, in the page's place: { kind: 'keep', scope } | { kind: 'project', id }.
+  // (Asked for from elsewhere, it's Meetings' Memory that opens at it, kept while the app is open:
+  // open.js memoryFocus. Dictations' Memory keeps its own.)
+  const [focus, setOwnFocus] = useState(() => (from === 'meetings' ? memoryFocus() : null))
+  const setFocus = (f) => { if (from === 'meetings') setMemoryFocus(f); else setOwnFocus(f) }
+  useEffect(() => {
+    if (from !== 'meetings') return undefined
+    takeToKeep(); takeProject()
+    setOwnFocus(memoryFocus())
+    const on = (e) => { takeToKeep(); takeProject(); setOwnFocus(e.detail || null) }
+    window.addEventListener('bridge-memory-focus', on)
+    return () => window.removeEventListener('bridge-memory-focus', on)
+  }, [from])
   const [open, setOpen] = useState({})
   const [full, setFull] = useState({})
   const [adding, setAdding] = useState(false)
@@ -93,6 +113,26 @@ export default function Memory({ from = 'meetings' }) {
   const at = HERE[from] || HERE.meetings
   const names = here.length === terms.length ? (terms.length === 1 ? t('{n} name', { n: 1 }) : t('{n} names', { n: terms.length })) : t('{n} of {total} names', { n: here.length, total: terms.length })
   const how = t('What Bridge AI has learned from your meetings and dictations: who and what comes up, how it\'s spelled and misheard, and what it is. Speech to text listens for these, and your notes know who and what they are. It grows as meetings are summarized and as you fix words.')
+  // Project memory: the projects with anything kept or waiting, and what waits in To Keep.
+  const projects = data?.projects || []
+  const waiting = data?.review?.count || 0
+  const keepFrom = data?.keep || null
+  const projOf = (x) => x.kind === 'project' && (projects.find((p) => p.term && p.term === x.id) || projects.find((p) => p.name.toLowerCase() === x.term.toLowerCase()))
+  if (focus) {
+    return (
+      <div className="mm-view" data-from={from}>
+        <div className="mm-page mm-focus">
+          <div className="mm-back-row">
+            <button type="button" className="ghost-btn mm-back" onClick={() => setFocus(null)}><Icon name="back" size={14} /> {t('Memory')}</button>
+            {elsewhere && <span className="muted small">{t('On {name}', { name: elsewhere })}</span>}
+          </div>
+          {focus.kind === 'keep'
+            ? <ToKeep keep={keepFrom} scope={focus.scope} onShowAll={() => setFocus({ kind: 'keep', scope: null })} onOpenProject={(id) => setFocus({ kind: 'project', id })} />
+            : <ProjectMemory id={focus.id} keep={keepFrom} onToKeep={(scope) => setFocus({ kind: 'keep', scope })} />}
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="mm-view" data-from={from}>
       <div className={`mm-page${s ? ' finding' : ''}${data ? '' : ' solo'}`}>
@@ -136,7 +176,7 @@ export default function Memory({ from = 'meetings' }) {
           )}
           {error && data && <p className="mm-note muted small" role="status"><Icon name="alert" size={13} /> {t('Couldn\'t look at memory again just now ({error}), so this is how it was.', { error })}</p>}
           {!data && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
-          {data && !any && (
+          {data && !any && !projects.length && (
             <NextStep className="mm-empty" icon="book" title={t('Nothing in memory yet.')}
               actions={!adding && <button type="button" className="btn small primary" onClick={() => setAdding(true)}><Icon name="plus" size={12} /> {t('Add a name')}</button>}>
               <p>{how}</p>
@@ -156,6 +196,7 @@ export default function Memory({ from = 'meetings' }) {
               {beyond > 0 && <> {beyond === 1 ? t('All memory has one.') : t('All memory has {n}.', { n: beyond })} <button type="button" className="link-btn" onClick={() => showAll(true)}>{t('Show all memory')}</button></>}
             </p>
           )}
+          {data && projects.length > 0 && (coll === 'project' || !any) && !s && <ProjectList projects={projects} onOpen={(id) => setFocus({ kind: 'project', id })} />}
           {groups.length > 0 && (
             <div className="mt-mem-list mm-list">
               {groups.map((g, i) => (
@@ -163,7 +204,7 @@ export default function Memory({ from = 'meetings' }) {
                   label={<>{by === 'series' && !g.key.startsWith(':') && <Icon name="repeat" size={11} className="muted" />}{g.label}</>}
                   extra={g.meetings.length > 0 && (g.meetings.length === 1 ? t('in {n} meeting', { n: 1 }) : t('in {n} meetings', { n: g.meetings.length }))}>
                   <div className="mt-mem-group">
-                    {(full[g.key] || every ? g.items : g.items.slice(0, OPEN)).map((x) => <Item key={x.id} x={x} seen={seen} dicts={data.dictations} onSave={save} onRemove={remove} />)}
+                    {(full[g.key] || every ? g.items : g.items.slice(0, OPEN)).map((x) => <Item key={x.id} x={x} seen={seen} dicts={data.dictations} onSave={save} onRemove={remove} project={projOf(x)} onProject={(id) => setFocus({ kind: 'project', id })} />)}
                     {!every && g.items.length > OPEN && <button type="button" className="ghost-btn mt-mem-more" onClick={() => setFull((f) => ({ ...f, [g.key]: !f[g.key] }))}>{full[g.key] ? t('Show fewer') : t('Show all {n}', { n: g.items.length })} <Icon name={full[g.key] ? 'up' : 'down'} size={11} /></button>}
                   </div>
                 </Fold>
@@ -175,13 +216,17 @@ export default function Memory({ from = 'meetings' }) {
         {data && (
           <div className="mm-side">
             <AboutYou a={data.aboutYou} me={data.me} elsewhere={elsewhere} scoped={!all} onChange={refresh} />
-            <Pointers elsewhere={elsewhere} />
-            {(same.length > 0 || little.length > 0) && (
+            {(waiting > 0 || same.length > 0 || little.length > 0) && (
               <div className="mm-looks">
+                {waiting > 0 && <KeepLine n={waiting} onOpen={() => setFocus({ kind: 'keep', scope: null })} />}
                 {same.length > 0 && <Same pairs={same} byId={byId} act={act} />}
                 {little.length > 0 && <Tidy list={little} byId={byId} act={act} />}
               </div>
             )}
+            {/* Under what there is to look over: it's asked for by itself and grows when it comes,
+                which moved To Keep out from under a press. */}
+            <Pointers elsewhere={elsewhere} />
+            {projects.length > 0 && data.tidy && <TidyLast tidy={data.tidy} />}
             {any && <p className="muted small mm-how">{how}</p>}
           </div>
         )}
@@ -193,7 +238,7 @@ export default function Memory({ from = 'meetings' }) {
 // One name: what it is, how it's misheard and written otherwise, its note, its kind (a guess until
 // you or a summary say), yours or learned, and the meetings and dictations it came up in (each
 // opens). Edit puts its fields in place of it.
-function Item({ x, seen, dicts, onSave, onRemove }) {
+function Item({ x, seen, dicts, onSave, onRemove, project = null, onProject }) {
   const [edit, setEdit] = useState(false)
   const [shown, setShown] = useState(false)
   const ms = (x.meetings || []).map((id) => seen[id] && { id, ...seen[id] }).filter(Boolean).sort(newest)
@@ -231,6 +276,7 @@ function Item({ x, seen, dicts, onSave, onRemove }) {
           <span className={`mm-kind k-${x.kind}${x.guessed ? ' guess' : ''}`} title={x.guessed ? t('A guess, from its note and your meetings. Edit it to say what it is.') : undefined}>{t(KIND[x.kind])}</span>
           <span className={`mt-mem-src ${x.source}`}>{x.source === 'you' ? t('yours') : t('learned')}</span>
           {from && <button type="button" className="ghost-btn mm-from small" aria-expanded={shown} onClick={() => setShown((v) => !v)}>{from}</button>}
+          {project && <button type="button" className="ghost-btn mm-from small mm-proj-notes" onClick={() => onProject(project.id)} title={t('Open {name}\'s memory', { name: project.name })}><Icon name="book" size={11} /> {project.kept === 1 ? t('1 note') : t('{n} notes', { n: project.kept })}</button>}
         </span>
         <button type="button" className="ghost-btn mm-pen" onClick={() => setEdit(true)} aria-label={t('Edit {name}', { name: x.term })} title={t('Edit')}><Icon name="edit" size={13} /></button>
       </div>
@@ -319,6 +365,47 @@ function AboutYou({ a, me, elsewhere, scoped, onChange }) {
       </div>
     </section>
   )
+}
+
+// Project memory in Projects & Products: each project with notes kept or waiting, how many, opening
+// its notes. Nothing for a project with neither.
+function ProjectList({ projects, onOpen }) {
+  return (
+    <section className="mm-projects" aria-label={t('Project Memory')}>
+      <h3>{t('Project Memory')}</h3>
+      {projects.map((p) => (
+        <button key={p.id} type="button" className="mm-proj" data-project={p.id} onClick={() => onOpen(p.id)}>
+          <Icon name="shapes" size={13} />
+          <span className="mm-proj-name"><b>{p.name}</b>{!p.folder && <span className="muted small"> · {t('no folder')}</span>}</span>
+          <span className="muted small mm-proj-n">
+            {p.kept === 1 ? t('1 note') : t('{n} notes', { n: p.kept })}
+            {p.waiting > 0 && ` · ${p.waiting === 1 ? t('1 to keep') : t('{n} to keep', { n: p.waiting })}`}
+          </span>
+          <Icon name="chevron" size={11} className="muted" />
+        </button>
+      ))}
+    </section>
+  )
+}
+
+// To Keep, among what there is to look over: how many wait, opening the list.
+function KeepLine({ n, onOpen }) {
+  return (
+    <section className="mm-card mm-look mm-keep" aria-label={t('To Keep')}>
+      <button type="button" className="mm-look-head" onClick={onOpen}>
+        <Icon name="check" size={14} />
+        <span className="mm-look-what"><b>{t('To keep: {n}', { n })}</b> <span className="mm-look-go">{t('Review')}</span></span>
+        <Icon name="chevron" size={11} className="mm-look-chev" />
+      </button>
+    </section>
+  )
+}
+
+// The nightly tidy's last run: when, and what it found or why it didn't run.
+function TidyLast({ tidy }) {
+  const what = tidy.why || tidy.result
+  if (!what && !tidy.at) return null
+  return <p className="muted small mm-tidy-last" role="status"><Icon name="sparkle" size={12} /> {tidy.at ? t('Nightly tidy, {date}: {what}', { date: shortDay(tidy.at), what: what || t('done') }) : t('Nightly tidy: {what}', { what })}</p>
 }
 
 // A name of your own: what it is, how it gets misheard, a note.

@@ -10,6 +10,11 @@
 //                                            with a summary naming it
 //     [hold <name>]                          works until ~/release-<name> is there, then as above
 //     [ask]                                  first asks for permission to write the file; 1 goes ahead
+//     [propose <text>], [propose-role <text>]   proposes it to project (or its role's) memory with
+//                                            Bridge AI's agent command, its output in ~/proposals.log
+//     [read-note <path>]                     a Read of that file in its conversation
+//   (The Chief of Staff, sent a message with [playbook <line>] in it: that line added to its
+//   state/playbook.md as it starts on it.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -654,8 +659,26 @@ function answerTurn(text) {
   }, wait * 1000)
 }
 
+// Project memory, as an agent uses it (agent-memory, chief-delegate): [propose <text>] and
+// [propose-role <text>] run Bridge AI's agent command (agentcli.mjs memory propose, with --to role)
+// with its own environment, what it printed in ~/proposals.log; [read-note <path>] is a Read of that
+// file in its conversation, as Claude Code logs one.
+function memoryActs() {
+  if (!message || /----- question from/.test(message)) return
+  for (const m of message.matchAll(/\[read-note ([^\]]+)\]/g)) tool('Read', { file_path: m[1] })
+  const acts = [...message.matchAll(/\[propose(-role)? ([^\]]+)\]/g)]
+  if (!acts.length) return
+  let cli = null
+  try { cli = /node '([^']+agentcli\.mjs)'/.exec(fs.readFileSync(path.join(process.env.BRIDGE_HOME || path.join(home, '.bridge-ai'), 'for-agents', 'start-here.md'), 'utf8'))?.[1] || null } catch { /* none */ }
+  for (const m of acts) {
+    const r = cli ? require('node:child_process').spawnSync(process.execPath, [cli, 'memory', 'propose', m[2], ...(m[1] ? ['--to', 'role'] : [])], { encoding: 'utf8', env: process.env, cwd: process.cwd() }) : null
+    note('proposals.log', { text: m[2], role: !!m[1], out: r ? `${r.stdout || ''}${r.stderr || ''}`.trim() : 'no agent command found', key: !!process.env.BRIDGE_MEMORY_KEY })
+  }
+}
+
 function begin() {
   sessionStart()
+  memoryActs()
   if (message && /----- question from/.test(message) && /\[signin\]/.test(message)) { state = 'signin'; draw() }
   else if (message && /----- question from/.test(message) && /\[stuck\]/.test(message)) { user(message); state = 'asking'; draw() }
   else if (message && /----- question from/.test(message)) answerTurn(message)
@@ -734,6 +757,10 @@ process.stdin.on('data', (d) => {
         if (!text) continue
         if (/^\/compact(\s|$)/.test(text) && state === 'idle') { compact(text); continue }
         if (!message) note('chief-got.log', { session: id, text })
+        // (The Chief of Staff told to note something in its playbook: [playbook <line>], written in
+        // state/playbook.md as it starts on it, as the Chief edits its playbook in the moment.)
+        const pb = !message && /\[playbook ([^\]]+)\]/.exec(text)
+        if (pb) { try { fs.appendFileSync(path.join(process.cwd(), 'state', 'playbook.md'), `- ${pb[1]}\n`) } catch { /* no playbook here */ } }
         // (A bot's session's next turn, or one pointed to in a file: answered as its brief was.)
         const next = /^Your next message is in (.+?\.md)\. Read it first/.exec(text)
         if (next) { try { if ([process.cwd(), ...added].some((d) => path.resolve(next[1]).startsWith(path.resolve(d) + path.sep))) text = fs.readFileSync(next[1], 'utf8') } catch { /* not there */ } }

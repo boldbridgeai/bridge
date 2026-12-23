@@ -10,6 +10,14 @@ import { sync, take, DEFAULTS } from './engine.js'
 import { client, DATA } from './client.js'
 
 const DAY = 864e5
+// What a sync sent back to Bridge AI's project memory, in a few words.
+const memorySaid = (m) => {
+  if (!m) return ''
+  const sent = (m.proposed || 0) + (m.ticked || 0)
+  const out = sent ? `${sent} ${sent === 1 ? 'change' : 'changes'} to your memory sent to Bridge AI, to keep or drop there.` : ''
+  const no = (m.refused || []).length
+  return [out, no ? `${no} not taken: ${m.refused[0].why}` : ''].filter(Boolean).join(' ')
+}
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 
 export default class BridgeAISync extends Plugin {
@@ -107,14 +115,17 @@ export default class BridgeAISync extends Plugin {
       const every = full || Date.now() - (Date.parse(this.state.full || '') || 0) > DAY
       r = await sync({ client: bridge, vault: this.vault(), state: this.state, settings: this.settings, full: every })
       if (every) this.state.full = new Date().toISOString()
-      this.last = { at: new Date().toISOString(), ok: !r.failed.length, error: r.failed.length ? `${r.failed[0].title}: ${r.failed[0].why}` : null, wrote: r.wrote, updated: r.updated, held: r.held, marked: r.marked, failed: r.failed.slice(0, 20), dictations: r.dictations }
+      this.last = { at: new Date().toISOString(), ok: !r.failed.length, error: r.failed.length ? `${r.failed[0].title}: ${r.failed[0].why}` : null, wrote: r.wrote, updated: r.updated, held: r.held, marked: r.marked, failed: r.failed.slice(0, 20), dictations: r.dictations, memory: r.memory ? { wrote: r.memory.wrote || 0, proposed: r.memory.proposed || 0, ticked: r.memory.ticked || 0, refused: (r.memory.refused || []).slice(0, 10), off: !!r.memory.off } : null }
+      // (The first time your memory is copied here, said once: where it is, and that it goes where
+      // this vault syncs.)
+      if (r.memory?.notice) { this.last.notice = r.memory.notice; new Notice(r.memory.notice, 12000) }
     } catch (e) {
       this.last = { ...(this.last || {}), at: new Date().toISOString(), ok: false, error: e.message, kind: e.kind || null, wrote: 0, updated: 0, failed: [] }
     }
     // Bridge AI is told how it went (it shows it in its Settings and, while this vault gets your
     // meetings from here, leaves saving them here to this plugin).
     if (bridge) {
-      const back = await bridge.report({ ok: this.last.ok, error: this.last.error, wrote: this.last.wrote, updated: this.last.updated, held: (this.last.held || []).length, marked: this.last.marked || 0, vault: this.vaultPath(), folder: this.settings.folder, version: this.manifest.version }).catch(() => null)
+      const back = await bridge.report({ ok: this.last.ok, error: this.last.error, wrote: this.last.wrote, updated: this.last.updated, held: (this.last.held || []).length, marked: this.last.marked || 0, memory: this.last.memory?.wrote || 0, vault: this.vaultPath(), folder: this.settings.folder, version: this.manifest.version }).catch(() => null)
       if (back) this.last.sameVault = !!back.sameVault
     }
     await this.saveAll()
@@ -138,7 +149,8 @@ export default class BridgeAISync extends Plugin {
     const n = (l.wrote || 0) + (l.updated || 0)
     const held = (l.held || []).length
     return [`Synced with Bridge AI ${when(l.at)}.`, n ? `${n} ${n === 1 ? 'note' : 'notes'} written or updated.` : 'Everything was up to date.',
-      held ? `${held} ${held === 1 ? 'note was' : 'notes were'} left as you changed ${held === 1 ? 'it' : 'them'}: use "Take Bridge AI's version" on one to update it (yours is kept beside it).` : ''].filter(Boolean).join(' ')
+      held ? `${held} ${held === 1 ? 'note was' : 'notes were'} left as you changed ${held === 1 ? 'it' : 'them'}: use "Take Bridge AI's version" on one to update it (yours is kept beside it).` : '',
+      memorySaid(l.memory), l.notice || ''].filter(Boolean).join(' ')
   }
 
   async takeVersion(path) {
@@ -185,7 +197,8 @@ class SyncSettings extends PluginSettingTab {
       .addToggle((t) => t.setValue(s.pictures).onChange(async (v) => { s.pictures = v; await save() }))
     new Setting(el).setName('Dictations').setDesc(l?.dictations === false ? 'Bridge AI doesn\'t share your dictations with this plugin. To have them, turn on Your dictations too under Bridge AI Sync for Obsidian in Bridge AI\'s Settings.' : 'A note a day, in a Dictations folder.')
       .addToggle((t) => t.setValue(s.dictations).onChange(async (v) => { s.dictations = v; await save() }))
-    el.createEl('p', { cls: 'setting-item-description', text: 'What you write or tick in these notes stays in Obsidian: Bridge AI doesn\'t read your notes back. Write outside the lines marked bridge-ai and nothing you write is touched. A note whose Bridge AI part you changed waits for you, and taking Bridge AI\'s version keeps yours beside it. Nothing is ever deleted: a meeting deleted in Bridge AI leaves its note, marked.' })
+    el.createEl('p', { cls: 'setting-item-description', text: 'What you write or tick in meeting notes stays in Obsidian. Write outside the lines marked bridge-ai and nothing you write is touched. A note whose Bridge AI part you changed waits for you, and taking Bridge AI\'s version keeps yours beside it. Nothing is ever deleted: a meeting deleted in Bridge AI leaves its note, marked.' })
+    el.createEl('p', { cls: 'setting-item-description', text: 'Your project memory is in the Memory folder. A change you make in a memory note\'s Bridge AI part, or an open item you tick (on a project\'s page or in a meeting\'s note), goes back to Bridge AI once, as a proposal you keep or drop there. A new note you make here isn\'t read.' })
     new Setting(el).setName('Bridge AI\'s data folder').setDesc(`Only if Bridge AI keeps its data somewhere else (BRIDGE_HOME). The plugin reads obsidian-sync.json there, and nothing else. Empty: ${DATA}.`)
       .addText((t) => t.setPlaceholder(DATA).setValue(s.dataFolder).onChange(async (v) => { s.dataFolder = v.trim(); await save() }))
   }

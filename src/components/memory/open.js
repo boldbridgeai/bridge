@@ -39,3 +39,34 @@ export function openPerson(id) {
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 }
 export const takePerson = () => { const p = pendingPerson; pendingPerson = null; return p }
+// Memory's To Keep (BR-299 shows it), from a meeting's line saying what it proposed: Memory, with
+// To Keep open at that project (takeToKeep, as openPerson's person is taken).
+let pendingKeep = null
+// What Meetings' Memory shows in its place (BR-299): To Keep ({ kind: 'keep', scope }), a project's
+// notes ({ kind: 'project', id }), or null, the page itself. Kept while the app is open, as memAll
+// is, so Memory drawn again (a tab switched, a phone's Meetings opened) is still there.
+let memFocus = null
+export const memoryFocus = () => memFocus
+export function setMemoryFocus(f) {
+  memFocus = f || null
+  window.dispatchEvent(new CustomEvent('bridge-memory-focus', { detail: memFocus }))
+}
+export function openToKeep(scope = null) {
+  pendingKeep = { scope }
+  setMemoryFocus({ kind: 'keep', scope: scope || null })
+  memoryTab({ all: true })
+  window.dispatchEvent(new CustomEvent('bridge-memory-to-keep', { detail: { scope } }))
+  window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
+}
+export const takeToKeep = () => { const p = pendingKeep; pendingKeep = null; return p }
+// A project's memory (BR-299), from a space's ⋯ (Project memory) or a used note: Memory, at that
+// project (takeProject, as To Keep is taken).
+let pendingProject = null
+export function openProjectMemory(id) {
+  pendingProject = id
+  setMemoryFocus({ kind: 'project', id })
+  memoryTab({ all: true })
+  window.dispatchEvent(new CustomEvent('bridge-memory-project', { detail: { id } }))
+  window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
+}
+export const takeProject = () => { const p = pendingProject; pendingProject = null; return p }
