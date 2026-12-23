@@ -18,7 +18,8 @@
 //   one answering something typed isn't. A helper's report while you talk is marked to be said
 //   aloud, and isn't with spoken reports off.
 //   In the browser: Talk in the top bar held: the card over what's on screen, your words, its answer
-//   read aloud (light and dark); then it listens for a follow-up with no press, and with nothing said
+//   read aloud (light and dark); in the Chief of Staff's chat, your words marked as said, without the
+//   snapshot; then it listens for a follow-up with no press, and with nothing said
 //   it ends; a follow-up said goes to the same Chief of Staff; "thanks" ends it. Sentences read as
 //   they're written, never before they're finished, with what it's doing meanwhile. A send held
 //   while you talk: said, shown with Stop and Send now (and in another window), stopped by Stop or
@@ -348,6 +349,9 @@ try {
     await holdOn(p, p.locator('.ask-bar .talk-btn'))
     await p.evaluate(() => window.__talking(false))
     await until(() => chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) What is blocked.')), 15000, 200)
+    // In its chat: your words, marked as said, never what was copied for it (its pane ids among it).
+    const bubble = await until(async () => { const x = await p.locator('.msg.user').last().innerText().catch(() => ''); return /What is blocked/.test(x) ? x : null }, 15000, 200)
+    ok(!!bubble && /Said out loud/.test(bubble) && !/copied-|Agents by space|\[w\d+:/.test(bubble), 'in the Chief of Staff\'s chat: your words, marked as said, not the snapshot', bubble)
     await until(async () => /Listening for a follow-up/.test(await lineOf(p)), 10000, 100)
     // Someone talks, then stops: what they said goes, with nothing pressed.
     said.push('and the billing one')

@@ -373,12 +373,18 @@ const sameMsg = (a, b) => {
 // A user message with its attachments shown as chips instead of raw markers and paths.
 const IMG = /\.(png|jpe?g|gif|webp)$/i
 const uploadUrl = (p) => `${BASE}/api/upload/raw?path=${encodeURIComponent(p)}`
+// Said to the Chief of Staff with Talk (voice/talk.js, server/talk.js): your words, marked as said,
+// without what Bridge AI copied for it to answer from (its pane ids among it); and a report to be
+// said aloud without its mark.
+const SAID = /^\(Said out loud\) ([\s\S]*?)(?:\n\nWhat Bridge AI shows now, copied by Bridge AI[\s\S]*)?$/
+const REPORTED = /^\(Spoken report\) /
 // Your message, with what you attached still there to look at: images as thumbnails that open
 // full size (pasted into the agent, read back from its transcript; or attached here), other
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  const split = splitAttached(String(text).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
+  const said = SAID.exec(String(text))
+  const split = splitAttached((said ? said[1] : String(text).replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
   const body = split.body.trim()
   const pics = [
     ...images.map((im) => ({ src: `${BASE}/api/agents/${encodeURIComponent(paneId)}/image?uuid=${encodeURIComponent(im.uuid)}&i=${im.i}`, name: t('Pasted image') })),
@@ -389,6 +395,7 @@ function UserText({ text, images = [], paneId }) {
   const others = split.files.filter((f) => !IMG.test(f))
   return (
     <>
+      {said && <span className="msg-said"><Icon name="mic" size={11} /> {t('Said out loud')}</span>}
       {body && <RichText text={body} />}
       {pics.length > 0 && (
         <div className="msg-pics">
