@@ -140,6 +140,9 @@ const projectOf = (pid) => {
   const e = projects.entryById(pid)
   return e ? { id: pid, name: e.name || path.basename(e.path), also: [], path: e.path, term: null } : null
 }
+// A scope's project: its folder (null: none, or no project), and its name.
+export const pathOf = (scope) => { const sc = parseScope(scope); return (sc?.kind === 'project' && projectOf(sc.key)?.path) || null }
+export const nameOf = (scope) => { const sc = parseScope(scope); return sc ? nameOfScope(sc) : '' }
 function ensureProject(pid) {
   if (readProject(pid)) return
   const p = projectOf(pid)

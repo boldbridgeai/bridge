@@ -3796,10 +3796,12 @@ export function setMemory(id, said) {
 }
 // A question for the model for meeting notes (Settings › Models for Each Task, with its fallbacks),
 // not about one meeting, with no tools: the nightly memory tidy (memtidy.js). { text, model }
-export async function askNotes(prompt, { system } = {}) {
+// stay(id): whether that model is the only one that may answer it (memtidy.js: a space's own account).
+export async function askNotes(prompt, { system, stay = null } = {}) {
   const pick = await choose(null, null, 'notes', prompt)
   if (!pick.id) throw noModel()
-  const r = await replyAny(pick.id, [{ role: 'user', text: prompt }], { system, noTools: true, ...how(pick) })
+  const only = stay?.(pick.id) ? (id) => id === pick.id : null
+  const r = await replyAny(pick.id, [{ role: 'user', text: prompt }], { system, noTools: true, ...how(pick), ...(only ? { only } : {}) }).catch((e) => { throw only ? Object.assign(e, { stayed: true }) : e })
   const text = String(r.text || '').trim()
   if (!text) throw new Error('The model sent back nothing')
   if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })

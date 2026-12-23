@@ -184,7 +184,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const startEnv = kept
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
     : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...typed, ...env })
-  const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...runEnv } }, meta)
+  const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta) // (BRIDGE_PANE: which it is, for `bridge ask`)
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,

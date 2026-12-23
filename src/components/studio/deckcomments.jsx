@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { stoodLine } from '../../stoodin.jsx'
 import { t } from '../../i18n/index.js'
 import { api } from '../../api.js'
 import { threadsOf, AI_AUTHOR } from './wordcomments.js'
@@ -102,7 +103,7 @@ export function useDeckThreads({ doc, on, author, file, dirty, deck }) {
       const sg = r.slide ? { kind: 'add', md: r.slide, slide: s.key } : r.change && shapeWords ? { kind: 'text', text: r.change, was: shapeWords, slide: s.key, shape: root.shape } : r.change ? { kind: 'replace', md: r.change, was: md, slide: s.key } : null
       setSug(rootId, sg)
       reply(rootId, `${r.reply}${r.by ? `\n\n${t('AI Assist · {model}', { model: r.by })}` : ''}`, AI_AUTHOR)
-      setJob(rootId, null)
+      setJob(rootId, r.stoodIn ? { note: stoodLine(r) } : null)
     } catch (e) {
       if (ctl.signal.aborted) return
       setJob(rootId, { error: e.message, code: e.code || null })

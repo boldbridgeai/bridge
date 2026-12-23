@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { stoodLine } from '../../stoodin.jsx'
 import Icon from '../Icon.jsx'
 import { api, usePoll } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
@@ -240,7 +241,7 @@ export function AddDrawer({ open, onClose, on, offered, widgets, mcp, makeOn, ed
     try {
       const r = await api('/home-widgets/make', { method: 'POST', body: { words: v, base } })
       setDraft({ widget: r.widget, sample: r.sample, model: r.model })
-      setStatus({ text: t('Made by {model} from your words, with sample data. On Home it reads your own.', { model: r.model?.label || r.model?.id || t('your model') }) })
+      setStatus({ text: t('Made by {model} from your words, with sample data. On Home it reads your own.', { model: r.model?.label || r.model?.id || t('your model') }) + (r.stoodIn ? ` ${stoodLine(r)}` : '') })
     } catch (e) {
       const noModel = /no model|add an api key|no key|can't run|none in its list/i.test(e.message)
       setStatus({ error: true, text: t("It couldn't be made: {why}", { why: e.message }), fix: noModel ? 'providers' : null })

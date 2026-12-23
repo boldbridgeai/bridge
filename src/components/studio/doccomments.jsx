@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { stoodLine } from '../../stoodin.jsx'
 import Icon from '../Icon.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { api, usePoll } from '../../api.js'
@@ -214,7 +215,7 @@ export function useThreads({ editor, model, on, author, dirty, file = null, name
       const changed = r.change ? suggest(rootId, r.change) : false
       const by = r.by ? `\n\n${t('AI Assist · {model}', { model: r.by })}` : ''
       reply(rootId, `${r.reply}${r.change && !changed ? `\n\n${t('Its change couldn\'t be put on the words: they changed while it worked.')}` : ''}${by}`, AI_AUTHOR)
-      setJob(rootId, null)
+      setJob(rootId, r.stoodIn ? { note: stoodLine(r) } : null)
     } catch (e) {
       if (ctl.signal.aborted) return
       setJob(rootId, { error: e.message, code: e.code || null })
@@ -379,6 +380,15 @@ function Assist({ th, threads }) {
           {ask && job.code !== 'no-request' && <button type="button" className="btn small" onClick={() => threads.ask(th.id, ask)}><Icon name="refresh" size={12} /> {t('Try again')}</button>}
           <button type="button" className="ghost-btn" onClick={() => threads.stop(th.id)}>{t('Close')}</button>
         </div>
+      </div>
+    )
+  }
+  // (Another model answered than the one asked: which, and why.)
+  if (job?.note) {
+    return (
+      <div className="sd-thread-ai wait" role="status" onClick={stop}>
+        <Icon name="wand" size={12} className="sd-thread-wand" /><span>{job.note}</span>
+        <div className="sd-thread-ai-acts"><button type="button" className="ghost-btn" onClick={() => threads.stop(th.id)}>{t('Close')}</button></div>
       </div>
     )
   }

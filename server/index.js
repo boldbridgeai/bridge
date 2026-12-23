@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { startsNew } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
@@ -309,7 +310,13 @@ projMemory.configure(cfg, {
 // A person's line to an agent (runtime/origin.js) is one from where a person keeps memory: the app's
 // window here or a kept phone, never the cookie alone (BR-303).
 origin.usePerson((req) => !!projMemory.canKeep(req))
-memTidy.configure(cfg, { ask: (prompt, o) => meetings.askNotes(prompt, o) })
+// (Its contradictions, about one project's notes: on the account of the spaces that project is open
+// in, and no other, nor another model, when that one can't: skipped, and why.)
+memTidy.configure(cfg, { ask: async (prompt, { dir = null, ...o } = {}) => {
+  const own = dir ? await ownFor([{ dir, under: true }]) : null
+  if (!own) return meetings.askNotes(prompt, o)
+  return accounts.withAccounts(own, () => meetings.askNotes(prompt, { ...o, stay: (id) => !!own[String(id).split(':')[1]] && String(id).startsWith('cli:') }))
+} })
 // Who proposes to it and how they're told apart, what agents are shown, the harness view, the
 // playbook guard and Let your agents use Obsidian (agentmemory.js).
 agentMemory.configure({
@@ -594,6 +601,17 @@ app.use((req, res, next) => {
   if (named.some((r) => String(r || '').startsWith('botfiles:'))) return res.status(403).json({ error: 'A bot\'s files are only to open and send on from here', code: 'readOnly' })
   next()
 })
+// Another model than the one asked for wrote it (your own list's next, or one on this computer when
+// offline: replyFor): said with what it wrote, wherever that's shown (src/stoodin.jsx). stoodIn: {
+// model, why, by }.
+const stoodFor = new AsyncLocalStorage()
+app.use((req, res, next) => {
+  if (req.method !== 'POST' || !req.path.startsWith('/api/')) return next()
+  const said = {}
+  const json = res.json.bind(res)
+  res.json = (b) => json(said.model && res.statusCode < 400 && b && typeof b === 'object' && !Array.isArray(b) ? { ...b, stoodIn: { ...said } } : b)
+  stoodFor.run(said, next)
+})
 // A person's line to an agent or to Chief of Staff (runtime/origin.js): from the app's own window
 // or a kept phone only (origin.usePerson), marked so through to when it goes in (held in the queue
 // or not), so a Chief of Staff turn no person sent is told apart from one you sent (project
@@ -655,7 +673,7 @@ const ownLog = (kind) => kind === 'claude' || kind === 'codex' || kind === 'chat
 // The space a launch goes in: { id, label }, or its label alone when it's about to be made.
 async function spaceOf({ workspaceId, newSpace, label } = {}) {
   const f = await rt.fleet().catch(() => null)
-  if (f && !f.down) spaceAccounts.look(f.workspaces)
+  if (f) spaceAccounts.look(f)
   const made = String(newSpace || '').trim()
   const w = made ? null : (f?.workspaces || []).find((x) => x.id === workspaceId)
   return w ? { id: w.id, label: w.label } : { id: null, label: made || label || null }
@@ -663,46 +681,82 @@ async function spaceOf({ workspaceId, newSpace, label } = {}) {
 // Something Bridge AI writes from an agent's conversation, its work or a file of its (a pull request's
 // words, AI Assist in Studio, a second opinion): on the account its space has, and no other, at a
 // usage limit too, or on the one the agent runs on itself while the space has its own.
-// ties: what it's about, the first that says a space first: { pane } or a file's or folder's
-// { root, path }, by the agent it was opened from (root: its pane), else the agents and terminals
-// open in the nearest folder over it. None: as anything else (your default, then your others).
-async function onAccountOf(ties, fn) {
-  const list = (Array.isArray(ties) ? ties : [{ pane: ties }]).filter((t) => t && (t.pane || t.root || t.dir))
-  const f = list.length ? await rt.fleet().catch(() => null) : null
-  if (!f || f.down) return fn()
-  spaceAccounts.look(f.workspaces)
-  for (const t of list) {
-    const own = await ownAt(f, t)
-    if (own) return accounts.withAccounts(own, fn)
-  }
-  return fn()
+// ties: what it's about, the first that says a space first. { pane } or a file's or folder's
+// { root, path }: by the agent or terminal it's from (root: its pane), whose space decides, else
+// { dir, under }: the agents and terminals open in the nearest folder over it (under: in it, or below
+// it, first: a project's). { spaces: [{ id, label }], dirs }: what a board was drawn from (boards.js).
+// { all }: every tie of it counts, not the first alone. None: as anything else (your default, then
+// your others).
+async function onAccountOf(ties, fn, { all = false } = {}) {
+  const own = await ownFor(ties, { all })
+  return own ? accounts.withAccounts(own, fn) : fn()
 }
-async function ownAt(f, t) {
+async function ownFor(ties, { all = false } = {}) {
+  const list = (Array.isArray(ties) ? ties : [{ pane: ties }]).filter((t) => t && (t.pane || t.root || t.dir || t.spaces?.length || t.dirs?.length))
+  const f = list.length ? await rt.fleet().catch(() => null) : null
+  if (!f || f.down) return null
+  spaceAccounts.look(f)
+  const every = []
+  for (const t of list) {
+    const x = await tiedTo(f, t)
+    if (all) every.push(...x)
+    else { const own = together(x); if (own) return own }
+  }
+  return all ? together(every, 'This whiteboard is') : null
+}
+// What it's tied to: [{ name, own }], a space's own accounts (null: none, your default), by the name
+// it goes by when they don't agree.
+async function tiedTo(f, t) {
   const pane = [t.pane, t.root].map((x) => x && (f.panes || []).find((p) => p.paneId === String(x))).find(Boolean)
   const labelOf = (id) => (f.workspaces || []).find((w) => w.id === id)?.label || null
+  const spaceOwn = (id) => spaceAccounts.of({ id, label: labelOf(id) })
   if (pane) {
     const a = f.agents.find((x) => x.paneId === pane.paneId)
-    const own = spaceAccounts.of({ id: pane.workspaceId, label: labelOf(pane.workspaceId) })
+    const own = spaceOwn(pane.workspaceId)
     if (a && own?.[a.kind] && a.accountId) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
-    return own
+    return [{ name: labelOf(pane.workspaceId), own }]
   }
-  const real = (p) => fs.promises.realpath(p).catch(() => path.resolve(p))
+  const out = []
+  for (const w of t.spaces || []) {
+    // (Its number may be another's by now, in herdr: then by the name it had.)
+    const there = (f.workspaces || []).find((x) => x.id === w.id)
+    const own = there && (rt.name !== 'herdr' || there.label === w.label) ? spaceOwn(w.id) : spaceAccounts.of({ label: w.label }) || (there ? spaceOwn(w.id) : null)
+    out.push({ name: there?.label || w.label, own })
+  }
+  for (const d of t.dirs || []) for (const id of await spacesIn(f, d, true)) out.push({ name: path.basename(d), own: spaceOwn(id) })
   const dir = t.dir ? path.resolve(String(t.dir)) : t.root ? await rootOf(String(t.root)).then((r) => path.resolve(r, String(t.path || '').replace(/^[\\/]+/, '')), () => null) : null
-  if (!dir) return null
+  if (dir) for (const id of await spacesIn(f, dir, !!t.under)) out.push({ name: path.basename(dir), own: spaceOwn(id) })
+  return out
+}
+// The spaces with an agent or a terminal in the nearest folder over dir; under: in it or below it (an
+// agent's own branch counts as its repository), if there are any.
+async function spacesIn(f, dir, under = false) {
+  const real = (p) => fs.promises.realpath(p).catch(() => path.resolve(p))
+  const inside = (x, d) => x === d || x.startsWith(d.endsWith(path.sep) ? d : d + path.sep)
   const at = await real(dir)
   let near = [], deep = 0
+  const below = []
   for (const p of f.panes || []) {
     const cwd = p.cwd && await real(p.cwd)
-    if (!cwd || cwd === os.homedir() || cwd === path.parse(cwd).root || (at !== cwd && !at.startsWith(cwd + path.sep))) continue
+    if (!cwd) continue
+    if (under) { const repo = worktrees.describe(p.cwd)?.repo; if (inside(cwd, at) || (repo && inside(await real(repo), at))) below.push(p.workspaceId) }
+    if (cwd === os.homedir() || cwd === path.parse(cwd).root || !inside(at, cwd)) continue
     if (cwd.length > deep) { near = []; deep = cwd.length }
     if (cwd.length === deep) near.push(p.workspaceId)
   }
+  return [...new Set(below.length ? below : near)]
+}
+// One set of accounts for all of them, for the agents any of them has one for. A space with none goes
+// by your default, which counts as an account: where they don't agree, none is used, and it says so.
+function together(ties, what = null) {
   const out = {}
-  for (const id of new Set(near)) {
-    for (const [kind, x] of Object.entries(spaceAccounts.of({ id, label: labelOf(id) }) || {})) {
-      const had = out[kind]
-      out[kind] = !had || had.id === x.id ? x : { ...had, problem: `${path.basename(at)} is open in spaces with different ${adapter(kind).label} accounts (${had.label} and ${x.label}), so none was used. Open it from its agent's Files to say which.` }
-    }
+  for (const kind of new Set(ties.flatMap((x) => Object.keys(x.own || {})))) {
+    const each = ties.map((x) => x.own?.[kind] || { id: accounts.defaultAccount(kind), label: null })
+    const first = each.find((x) => x.label)
+    const other = each.find((x) => x.id !== first.id)
+    const name = (x) => (x.label ? x.label : 'your default')
+    out[kind] = !other ? each.find((x) => x.problem) || first
+      : { ...first, problem: `${what ? `${what} from` : `${ties[0].name} is open in`} spaces with different ${adapter(kind).label} accounts (${name(first)} and ${name(other)}), so none was used. ${what ? 'Choose the same account for both, or draw on a new board.' : 'Ask from an agent in the space you mean, or choose the same account for both.'}` }
   }
   return Object.keys(out).length ? out : null
 }
@@ -712,7 +766,7 @@ async function spaceWithOwn(root) {
   const p = (f?.panes || []).find((x) => x.paneId === String(root))
   const w = p && f.workspaces.find((x) => x.id === p.workspaceId)
   if (!w) return null
-  spaceAccounts.look(f.workspaces)
+  spaceAccounts.look(f)
   return spaceAccounts.of(w) ? w.id : null
 }
 // Start an agent with your default model for that kind (Settings › General).
@@ -750,12 +804,14 @@ const launchAgent = async (o) => {
   // (Not in the middle of a renewal of its sign-in, which works once, nor one starting before it's up:
   // accounts.js.)
   const up = await accounts.starting(terminalOn ? Object.values(terminalOn) : accounts.supports(kind) ? [account || `${kind}-default`] : [])
-  return rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account }).finally(up)
+  return Promise.resolve().then(() => rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account })).finally(up)
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
     .then((out) => {
-      // (On another account than its space's, picked by hand: it stays there when it's started again.)
-      // (Any other: nothing, whatever an earlier one with this pane's id had, as herdr gives them out again.)
-      if (out?.paneId && !out.existing) accounts.notePick(out.paneId, kind, !spaceHas || spaceHas.problem || account === spaceHas.id || (o.asBefore && !accounts.pickOf(kind, { paneId: o.asBefore })) ? null : account)
+      // (Picked by hand: it stays there when it's started again, whatever its space has, or gets, or
+      // lost. None picked, or its space's own picked for it (Restart on): it goes by its space.)
+      // (Null too, whatever an earlier one with this pane's id had, as herdr gives them out again.)
+      const now = asked && !(o.asBefore && !accounts.pickOf(kind, { paneId: o.asBefore })) && (asked !== 'auto' || (spaceHas && !spaceHas.problem)) ? account : byHand
+      if (out?.paneId && !out.existing) accounts.notePick(out.paneId, kind, asked && spaceHas && !spaceHas.problem && account === spaceHas.id ? null : now || null)
       insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt)
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
@@ -872,7 +928,7 @@ async function fleetView() {
   }
   // Each space's own accounts, and the agents in it on another one (started before it was chosen, or
   // picked by hand).
-  if (!f.down) spaceAccounts.look(f.workspaces)
+  spaceAccounts.look(f)
   for (const w of f.workspaces || []) {
     const own = spaceAccounts.of(w)
     if (!own) continue
@@ -2477,7 +2533,7 @@ makeModels({
 }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 // (A space with its own account stays on it: spaceaccounts.js.)
-const spaceAccountsOf = async (a) => { spaceAccounts.look((await rt.fleet()).workspaces); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) }
+const spaceAccountsOf = async (a) => { spaceAccounts.look(await rt.fleet()); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) }
 const handoff = makeHandoff({ spaceOf: spaceAccountsOf, rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
 // Autonomous agent handoff sequence (autohandoff.js): when an agent hits a usage/spend/rate limit
@@ -2664,7 +2720,7 @@ app.post('/api/tabs/:tab/close', wrap(async (req) => {
 // to offer them a restart on it (POST /api/agents/:pane/continue, which keeps the conversation).
 app.post('/api/workspaces/:ws/account', wrap(async (req) => {
   const f = await rt.fleet()
-  spaceAccounts.look(f.workspaces)
+  spaceAccounts.look(f)
   const w = f.workspaces.find((x) => x.id === req.params.ws)
   if (!w) throw new Error('That space isn\'t there any more')
   const kind = String(req.body?.kind || '')
@@ -2673,7 +2729,13 @@ app.post('/api/workspaces/:ws/account', wrap(async (req) => {
   pushFleet()
   return { ok: true, accounts: own, others: id ? f.agents.filter((a) => a.workspaceId === w.id && a.kind === kind && (a.accountId || `${kind}-default`) !== id).map((a) => a.paneId) : [] }
 }))
-app.post('/api/workspaces/:ws/rename', wrap(async (req) => { await rt.renameWorkspace(req.params.ws, String(req.body?.label || '').trim()); pushFleet(); return { ok: true } }))
+app.post('/api/workspaces/:ws/rename', wrap(async (req) => {
+  const label = String(req.body?.label || '').trim()
+  const not = spaceAccounts.renaming(req.params.ws, label) // (the same space, by its new name: its accounts stay)
+  try { await rt.renameWorkspace(req.params.ws, label) } catch (e) { not(); throw e }
+  pushFleet()
+  return { ok: true }
+}))
 // Reorder: index is the position of the item to drop in front of (the list length = last).
 app.post('/api/workspaces/:ws/move', wrap(async (req) => {
   const index = Number(req.body?.index)
@@ -3773,6 +3835,8 @@ function replyFor(job) {
         modelJobs.ran(job, { model: r.model, passed: [...before, failed, ...r.passed] })
         reply.used = r.model
         const usedOfflineLocal = offline && modelList.isLocal(r.model) && (offlineLocalAdded || !modelList.isLocal(id))
+        const said = stoodFor.getStore()
+        if (said) Object.assign(said, { model: await byName(id), why: first.message, by: await byName(r.model) })
         return { ...r, fellBack: id, why: first.message, ...(usedOfflineLocal ? { offlineLocal: true } : {}) }
       } catch (e) {
         if (offline && !localOnly && !modelList.isLocal(id)) await noteOfflineLocalHint(first, own)
@@ -8259,7 +8323,8 @@ app.post('/api/panes/:pane/terminal', wrap(async (req) => {
 // ---------- Consult another model (second opinions, live news, long documents) ----------
 consult.configure(cfg) // the model on this computer picked in Settings › Model Providers (localModel)
 app.get('/api/consult', wrap(() => consult.options()))
-// (pane, or the folder it's asked from (`bridge ask`): on the account of the space that's in.)
+// (On the account of the space it's asked from: its pane's, `bridge ask` saying which it runs in, else
+// the ones its folder is open in.)
 app.post('/api/consult', wrap((req) => {
   const { pane, cwd, ...ask } = req.body || {}
   return onAccountOf([{ pane, dir: typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : null }], () => consult.ask({ ...ask, env: undefined, feature: 'consult' }, cfg))
@@ -9980,11 +10045,12 @@ app.use('/api/boards', (req, res, next) => {
 boards.setHelpers({
   reply: replyFor('diagrams'), pickModel: () => pickModelFor('diagrams'), models: () => chatModels.models(), canSee: (id) => chatModels.canSee(id),
   contextOf: (id) => chatModels.contextOf(id), agentWork: async (pane) => transcript(await findAgent(pane)),
-  onAccount: (from, fn) => onAccountOf([{ pane: from?.agent, dir: from?.project }], fn),
+  onAccount: (from, was, fn) => onAccountOf([{ pane: from?.agent, dir: from?.project, under: true }, was], fn, { all: true }),
+  spaceOf: async (pane) => { const f = await rt.fleet().catch(() => null); const p = f?.panes?.find((x) => x.paneId === String(pane)); const w = p && f.workspaces.find((x) => x.id === p.workspaceId); return w ? { id: w.id, label: w.label } : null },
 })
 // @bridge in a comment on a board (Comments and @bridge): Change it on what the comment is on.
 app.post('/api/boards/comment', async (req, res) => {
-  try { res.json(await boards.comment(req.body || {})) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
+  try { res.json(await boards.commentOn(req.body || {})) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
 boards.routes(app, { wrap, onComputer, counted: (name) => counts.add(name) })
 // A meeting's live board (meetboard.js), from meetings.js: what's on it, new notes for it, and the

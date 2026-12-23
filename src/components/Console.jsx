@@ -53,6 +53,7 @@ const keysFor = (kind) => (kind === 'agy'
 // Paths in chat open in the Files view of the same agent: found where they are first
 // (FileLinks.jsx), since an agent names them from wherever it was working.
 const PathCtx = createContext(null)
+const PaneCtx = createContext(null) // the agent whose chat it is
 
 function CodeSpan({ text }) {
   const openPath = useContext(PathCtx)
@@ -152,8 +153,9 @@ function RichText({ text }) {
 
 // A diagram in Mermaid, opened as a whiteboard of shapes to move and edit.
 function MermaidBoard({ text }) {
+  const pane = useContext(PaneCtx)
   const [busy, setBusy] = useState(false)
-  return <button type="button" className="btn small wb-open-mermaid" disabled={busy} onClick={() => { setBusy(true); boardFromMermaid(text, t('Diagram from a chat')).catch((e) => window.alert(e.message)).finally(() => setBusy(false)) }}><Icon name="shapes" size={12} /> {t('Open as a whiteboard')}</button>
+  return <button type="button" className="btn small wb-open-mermaid" disabled={busy} onClick={() => { setBusy(true); boardFromMermaid(text, t('Diagram from a chat'), pane).catch((e) => window.alert(e.message)).finally(() => setBusy(false)) }}><Icon name="shapes" size={12} /> {t('Open as a whiteboard')}</button>
 }
 
 // Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
@@ -1360,13 +1362,13 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           {agent.chief && agents && onThread && <ChiefThreads agent={agent} agents={agents} onSwitch={onThread} onNote={setFlash} />}
           {isAway(agent) && <AwayNote pane={agent} tabId={agent.tabId} name={title} canClose={!agent.chief && !steer} />}
           <div className="console-body">
-            <PathCtx.Provider value={openFromChat}>
+            <PaneCtx.Provider value={agent.paneId}><PathCtx.Provider value={openFromChat}>
               {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
                 onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
                 onContinue={agent.caps?.carryOn ? () => send('Continue') : null} onCarryOn={() => send('Continue')} />}
-            </PathCtx.Provider>
+            </PathCtx.Provider></PaneCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}

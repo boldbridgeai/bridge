@@ -17,7 +17,7 @@
 // MEMORY.md; Tidy now runs it again from the page (and not with Bridge AI's key), finding nothing new.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, OUT, rawFetch, testClock, asPerson } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, OUT, TEST, rawFetch, testClock, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('memory-tidy')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -116,4 +116,40 @@ try {
   kit.stop()
   model.stop?.()
 }
+
+// ---------- Its contradictions, on the account of the project's space ----------
+const kit2 = await startKit('memory-tidy-space', { window: true, env: ({ data, home }) => {
+  seed(data)
+  const dir = path.join(home, 'code', 'atlas')
+  fs.mkdirSync(dir, { recursive: true })
+  const f = path.join(data, 'projects', PID, 'project.json')
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), path: dir }))
+  // (Its usual login signed in, as the stand-in takes it.)
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"stand-in":true}')
+  return { BRIDGE_MEMTIDY_FIRST_MS: '3600000' }
+} })
+kit2.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+try {
+  await part('a project in a space with its own account', async () => {
+    const run = () => asPerson(kit2, { testHeader: true })('/memory/tidy/run', { scope: `p.${PID}` })
+    const ran = () => { try { return fs.readFileSync(path.join(kit2.home, 'claude-print.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => /^You compare two notes|^Do these two/.test(x.began)) } catch { return [] } }
+    await kit2.api('/setup', { name: 'Tester' })
+    await kit2.api('/agents/catalog')
+    await kit2.api('/settings', { meetings: { model: 'cli:claude' } }, 'PATCH')
+    const work = await kit2.api('/accounts', { kind: 'claude', label: 'Work' })
+    const dir = path.join(kit2.home, 'code', 'atlas')
+    const spaceOf = async (l) => (await kit2.api('/fleet')).workspaces.find((w) => w.label === l)
+    await kit2.api('/agents/launch', { kind: 'shell', cwd: dir, label: 'T', newSpace: 'Office' })
+    await until(async () => (await spaceOf('Office')) && (await kit2.api('/fleet')).panes?.length, 10000)
+    await kit2.api(`/workspaces/${encodeURIComponent((await spaceOf('Office')).id)}/account`, { kind: 'claude', account: work.id })
+    await run()
+    ok(ran().length > 0 && ran().every((x) => x.dir?.endsWith(work.id)), 'its notes are compared on its space\'s account', ran())
+    const n = ran().length
+    await kit2.api('/agents/launch', { kind: 'shell', cwd: dir, label: 'T2', newSpace: 'House' })
+    await until(async () => (await spaceOf('House')) && (await kit2.api('/fleet')).panes?.length > 1, 10000)
+    const r = await run()
+    ok(ran().length === n && /^Contradictions weren't checked: .*different Claude Code accounts \(Work and your default\)/.test(r.last?.why || ''), 'open in two spaces that don\'t agree: not asked at all, and why', { ran: ran().length - n, why: r.last?.why })
+  })
+} finally { kit2.stop() }
 process.exit(done().fail ? 1 : 0)

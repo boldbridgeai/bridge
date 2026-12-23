@@ -8,8 +8,9 @@
 //
 // Which space is which. Bridge AI's own runtime numbers a space once and keeps the number across
 // restarts, so its id says. herdr numbers its spaces per session (each has a w1), and gives a closed
-// one's number out again, so there the id counts only with the name the space had; a rename seen as
-// it happens is followed. Either way a space that went (its last tab closed) and is newly made by the
+// one's number out again, so there the id counts only with the name the space had. A rename is
+// followed when it's made here (renaming), or when a conversation that was in the space still is;
+// any other could be a new space with a closed one's number, so it's asked about. Either way a space that went (its last tab closed) and is newly made by the
 // same name has its account again: that's what a restart of its last agent, or Resume in History,
 // does. Only a new one: a space that's renamed keeps what it had, your default too, whatever the
 // name it's given was once used for. Two of the same name that herdr may have renumbered are asked
@@ -44,6 +45,9 @@ export const idsLast = (yes) => { lasting = !!yes }
 const seenAs = new Set() // keys: this server has seen that space by the name kept for it
 const views = new Map() // herdr session (paneKey('')) -> Map(key -> name) of its spaces at the last look
 const live = () => views.get(paneKey('')) || new Map()
+const talks = new Map() // herdr session -> Map(key -> Set of its agents' conversations) at the last look
+const held = new Map() // herdr session -> its last look with any spaces, while there are none
+const named = new Map() // key -> { name, at }: a rename made from here, till it's seen
 const doubts = new Map() // key -> Map(agent -> { id, label }): an account that's this space's, or another's of its name
 
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
@@ -59,14 +63,39 @@ function letGo(e) {
   e.key = key
 }
 
-// The spaces as they are now: renames followed, one that went let go of, and one newly made by its
-// name given its account back.
-export function look(workspaces) {
+// A space renamed from Bridge AI, told just before it is: the same space by its new name.
+export function renaming(id, label) {
+  const key = paneKey(id)
+  named.set(key, { name: label, at: Date.now() })
+  return () => named.delete(key) // (it wasn't, after all)
+}
+const RENAME_MS = 60_000
+
+// The spaces as they are now (fleet: the runtime's { workspaces, agents }): renames followed, one that
+// went let go of, and one newly made by its name given its account back. A runtime that can't be
+// reached says nothing about them: every space keeps what it had.
+export function look(fleet) {
+  const workspaces = Array.isArray(fleet) ? fleet : fleet?.workspaces
+  if (!Array.isArray(workspaces) || fleet.down) return
   load()
   const here = paneKey('')
-  const now = new Map((workspaces || []).filter((w) => w.id !== 'cloud').map((w) => [paneKey(w.id), w.label]))
-  const was = views.get(here) || null // null: this server's first look at them
+  const now = new Map(workspaces.filter((w) => w.id !== 'cloud').map((w) => [paneKey(w.id), w.label]))
+  const was = held.get(here) || views.get(here) || null // null: this server's first look at them
   views.set(here, now)
+  // (None at all, all at once: who's gone is settled at the next look with any, so the same spaces back
+  // after a moment with none are still themselves.)
+  if (!now.size && was?.size) { held.set(here, was); return }
+  held.delete(here)
+  const spoke = talks.get(here) || new Map()
+  const speaks = new Map()
+  for (const a of fleet.agents || []) if (a.sessionId && a.workspaceId) { const k = paneKey(a.workspaceId); speaks.set(k, (speaks.get(k) || new Set()).add(a.sessionId)) }
+  talks.set(here, speaks)
+  // Its name changed: still that space?
+  const sameSpace = (key, name) => {
+    const n = named.get(key)
+    if (n && n.name === name && Date.now() - n.at < RENAME_MS) return true
+    return [...(speaks.get(key) || [])].some((s) => spoke.get(key)?.has(s))
+  }
   for (const k of doubts.keys()) if (scopeOf(k) === here && !now.has(k)) doubts.delete(k)
   if (!kept.length) return
   let changed = false
@@ -74,7 +103,7 @@ export function look(workspaces) {
     if (!now.has(e.key)) { if (was?.has(e.key)) { letGo(e); changed = true } continue }
     const name = now.get(e.key)
     if (name === e.name) seenAs.add(e.key)
-    else if (lasting || seenAs.has(e.key)) { e.name = name; changed = true }
+    else if (lasting || (seenAs.has(e.key) && sameSpace(e.key, name))) { e.name = name; changed = true } else seenAs.delete(e.key)
   }
   for (const [key, name] of now) {
     // (Its first look, with ids that last: every space there was one before, its choice under its id.)
@@ -89,6 +118,7 @@ export function look(workspaces) {
     seenAs.add(key)
     changed = true
   }
+  for (const [k, n] of named) if (now.get(k) === n.name || Date.now() - n.at > RENAME_MS) named.delete(k)
   if (!was && !lasting) doubt(now)
   if (changed) save()
 }

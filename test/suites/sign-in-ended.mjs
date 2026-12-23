@@ -137,6 +137,10 @@ w({ begins: true }); setTimeout(() => { w({ ends: true }); process.exit(0) }, 70
       const meanwhile = await accounts.renew(a.id, { force: true })
       console.log(JSON.stringify({ starting: meanwhile, ran: fs.readFileSync(${JSON.stringify(log)}, 'utf8').length > m }))
       up()
+      // One that couldn't be started at all (a character no program can be given) is counted out again.
+      const consult = await import('./server/consult.js')
+      const e = await accounts.withAccounts({ claude: { id: a.id, label: 'Work', problem: null } }, () => Promise.race([consult.oneShot('claude', 'a\\0b'), new Promise((_, no) => setTimeout(() => no(new Error('never came back')), 4000))])).catch((x) => x)
+      console.log(JSON.stringify({ threw: e?.message, after: await accounts.renew(a.id, { force: true }) }))
       const { makeQuota } = await import('./server/feeds.js')
       const read = await makeQuota({ quota: { read: true } })(true).catch(() => ({}))
       console.log(JSON.stringify({ grok: (read.providers || []).find((p) => p.provider === 'grok')?.usable }))
@@ -147,6 +151,7 @@ w({ begins: true }); setTimeout(() => { w({ ends: true }); process.exit(0) }, 70
     ok(at('doctor', 'ends') <= at('agent', 'begins'), 'an agent starting while its account\'s sign-in is being renewed waits for that, so the two never renew at once', { lines, out: r.stdout, err: r.stderr?.slice(-300), log: r.stdout })
     ok(/"busy":false,"ran":false/.test(r.stdout), 'and nothing renews it while something of Bridge AI\'s is on that account', r.stdout)
     ok(/"starting":false,"ran":false/.test(r.stdout), 'nor between an agent\'s start and its being up', r.stdout)
+    ok(/"threw":"(?!never)[^"]+","after":true/.test(r.stdout), 'one that couldn\'t start leaves its account free, so its sign-in is still renewed', r.stdout)
     // One that hangs: waited for once, 20 s from when it began, then left alone. (Time runs 40 times as fast.)
     fs.writeFileSync(path.join(base, 'hang.mjs'), `
       const t0 = Date.now(), real = Date.now.bind(Date), st = setTimeout

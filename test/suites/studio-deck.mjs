@@ -30,7 +30,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT, listening } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, changeAnswer, sleep, browser, page, shot, phoneFaults, noServiceWorker, ROOT, listening } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const JSZip = require('jszip')
@@ -316,7 +316,7 @@ for (const [k, v] of Object.entries(${JSON.stringify(Object.fromEntries(Object.e
   ok(/Say what the deck is about/.test((await err('/studio/deck/ai', { root, path: 'pitch.md', mode: 'deck', prompt: ' ' }))?.message || ''), 'a deck asked for with nothing to go on: it says what it needs')
 
   // ---------- The page ----------
-  const w = await page(b, kit.url, { width: 1440, height: 900 })
+  const w = await page(b, kit.url, { width: 1440, height: 900, before: noServiceWorker })
   pages.push(w)
   const p = w.p
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
@@ -478,10 +478,13 @@ for (const [k, v] of Object.entries(${JSON.stringify(Object.fromEntries(Object.e
   await p.keyboard.press('Escape')
   ok(await p.locator('.sd-pill .sd-pill-ai').count() === 2, 'on the slide, inline: the wand with Rewrite and Add a slide after')
   await p.locator('.sd-pill button', { hasText: 'Rewrite' }).click()
+  await changeAnswer(p, '**/api/studio/deck/ai', (r) => ({ ...r, stoodIn: { model: 'Claude Opus 5.5', why: 'at its usage limit', by: 'gpt-5' } }))
   await p.locator('.sd-ai textarea').fill('as big numbers')
   await p.locator('.sd-ai button', { hasText: 'Rewrite it' }).click()
   await p.locator('.sd-ai-result .sd-slide').first().waitFor({ timeout: 15000 })
   ok(/1 slide, not in the deck yet/.test(await p.locator('.sd-ai-result').innerText()) && !/Rewritten/.test(file()), 'AI: the rewritten slide shown, not yet in the deck')
+  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await p.locator('.sd-ai').innerText()), 5000, 100)), 'a slide AI Assist wrote says another model wrote it, and why', await p.locator('.sd-ai').innerText())
+  await p.unroute('**/api/studio/deck/ai')
   await shot(p, `${tag}deck-ai-slide`)
   await p.locator('.sd-ai button', { hasText: 'Keep it' }).click()
   md = await saved()

@@ -345,7 +345,7 @@ const cmds = {
     let prompt = rest.join(' ')
     if (prompt === '-' || (!prompt && !process.stdin.isTTY)) prompt = fs.readFileSync(0, 'utf8')
     if (!who || !prompt.trim()) throw new Error('Usage: bridge ask <who> "question"   (bridge ask --list shows who you can ask)')
-    const r = await api('/consult', { method: 'POST', body: { who, prompt, model, via, cwd: process.cwd() } })
+    const r = await api('/consult', { method: 'POST', body: { who, prompt, model, via, cwd: process.cwd(), pane: process.env.BRIDGE_PANE || process.env.HERDR_PANE_ID || null } })
     console.log(`[${r.who} via ${r.route}${r.model ? `, ${r.model}` : ''}, ${Math.round(r.ms / 1000)}s]\n${r.text}`)
   },
 
@@ -459,12 +459,14 @@ const cmds = {
     const kind = spec ? 'spec' : /\.excalidraw(\.json)?$/i.test(file || '') || /^\s*\{/.test(text) ? 'excalidraw' : /\.(drawio|dio|xml)$/i.test(file || '') || /^\s*</.test(text) ? 'drawio' : 'mermaid'
     const source = text.trim() ? { kind, text } : undefined
     const who = WHO === 'the' ? 'The user' : WHO.replace(/'s$/, '')
+    const pane = process.env.BRIDGE_PANE || process.env.HERDR_PANE_ID
+    const from = pane ? { agent: pane } : undefined // (its space's account goes on being used for the board)
     if (sub === 'new') {
-      const b = await api('/boards', { method: 'POST', body: { title: name, source } })
+      const b = await api('/boards', { method: 'POST', body: { title: name, source, from } })
       return console.log(`Made the whiteboard "${b.id}"${source ? ` from ${kind === 'drawio' ? 'draw.io' : kind === 'excalidraw' ? 'an Excalidraw file' : kind === 'spec' ? 'a diagram spec' : 'Mermaid'}` : ''}. ${who} finds it in Bridge AI › Whiteboards.`)
     }
     if (!source) throw new Error('Give the new version: --file diagram.mmd, or - and the diagram on stdin')
-    const b = await api(`/boards/${id(name)}/update`, { method: 'POST', body: { source, mode: add ? 'add' : 'replace' } })
+    const b = await api(`/boards/${id(name)}/update`, { method: 'POST', body: { source, from, mode: add ? 'add' : 'replace' } })
     console.log(add ? `Added to "${b.id}", beside what's there.` : `"${b.id}" has the new version. While it's open, undo on the board brings back the one before.`)
   },
 

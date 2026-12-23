@@ -1,4 +1,5 @@
 import { Children, cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import StoodIn from '../../stoodin.jsx'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { api } from '../../api.js'
@@ -532,7 +533,7 @@ export function AskInPlace({ editor, file, selection, apply, scroller, hook, onC
     setJob(base)
     try {
       const r = await api('/studio/rewrite', { method: 'POST', body: { root: file?.root, path: file?.path, text: s.text, instruction, before: s.before, after: s.after, name: file?.name || '' }, signal: c.signal })
-      if (!c.signal.aborted) setJob({ ...base, busy: false, out: r.text, by: r.by })
+      if (!c.signal.aborted) setJob({ ...base, busy: false, out: r.text, by: r.by, stoodIn: r.stoodIn })
     } catch (e) {
       if (!c.signal.aborted) setJob({ ...base, busy: false, error: e.message, code: e.code || e.data?.code || null })
     }
@@ -580,6 +581,7 @@ export function AskInPlace({ editor, file, selection, apply, scroller, hook, onC
       {job && (
         <div className="sd-ask-card" role="dialog" aria-label={t('Suggested change')}>
           <div className="sd-ask-card-head"><Icon name="wand" size={13} className="sd-ask-wand" /><b>{job.label}</b><span className="sd-grow" />{job.by && <small className="muted" title={t('The model that wrote it')}>{job.by}</small>}</div>
+          <StoodIn r={job} />
           {job.busy && <p className="sd-ask-busy muted small" role="status"><Icon name="refresh" size={12} className="spin" /> {t('Writing…')}</p>}
           {job.error && (
             <div className="sd-ask-err" role="alert">

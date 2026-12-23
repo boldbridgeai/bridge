@@ -79,7 +79,7 @@ export function SpaceAccounts({ workspaceId, kind: first, fleet, onClose }) {
     <Dialog title={space ? t('Accounts for {name}', { name: space.label }) : t('Accounts')} onClose={onClose}>
       <div className="spa-body">
         {!space ? <p className="muted">{t('That space was closed.')}</p> : <>
-          <p className="muted small">{t('New agents and terminals in this space start on the account you choose here, and stay on it.')}</p>
+          <p className="muted small">{t('New agents and terminals in this space start on the account you choose here, and stay on it.')} {t('Meeting notes and summaries aren\'t part of a space: they use your default account.')}</p>
           {!quota && <p className="muted small">{failed || t('Loading your accounts…')}</p>}
           {groups.map((g) => {
             const own = space.accounts?.[g.kind] || null

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { stoodLine } from '../../stoodin.jsx'
 import { t } from '../../i18n/index.js'
 import { api } from '../../api.js'
 import { threadsOf, AI_AUTHOR } from '../studio/wordcomments.js'
@@ -30,7 +31,7 @@ const short = (s, n = 60) => { const x = String(s || '').replace(/\s+/g, ' ').tr
 const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`)
 
 // board: { X, api }; look: the board's look (for what @bridge adds); author: your name.
-export function useBoardThreads({ board, on, author, look = 'clean', onOpen }) {
+export function useBoardThreads({ board, boardId = null, on, author, look = 'clean', onOpen }) {
   const { X, api: ex } = board
   const [pins, setPins] = useState([]) // [{ el, thread }]
   const [picked, setPicked] = useState(null)
@@ -151,7 +152,7 @@ export function useBoardThreads({ board, on, author, look = 'clean', onOpen }) {
     const thread = all.slice(0, Math.max(0, all.findIndex((x) => x.id === c.id))).map((x) => ({ who: x.author, text: x.text }))
     const live = ex.getSceneElements().filter((e) => !pinOf(e))
     try {
-      const r = await api('/boards/comment', { method: 'POST', signal: ctl.signal, body: { request, scene: describe(live, ids.length ? new Set(ids) : null), selected: ids.length > 0, thread } })
+      const r = await api('/boards/comment', { method: 'POST', signal: ctl.signal, body: { board: boardId, request, scene: describe(live, ids.length ? new Set(ids) : null), selected: ids.length > 0, thread } })
       if (ctl.signal.aborted) return
       if (!pinFor(rootId)) { setJob(rootId, null); return }
       const n = r.ops.update.length + r.ops.add.length + r.ops.connect.length + r.ops.remove.length
@@ -168,7 +169,7 @@ export function useBoardThreads({ board, on, author, look = 'clean', onOpen }) {
       }
       const words = n ? t('Made {n} changes here, as a suggestion: dashed on the board, to keep or discard there or here.', { n }) : t('Found nothing to change.')
       reply(rootId, `${words}${r.by ? `\n\n${t('AI Assist · {model}', { model: r.by })}` : ''}`, AI_AUTHOR, sug ? { sug } : {})
-      setJob(rootId, null)
+      setJob(rootId, r.stoodIn ? { note: stoodLine(r) } : null)
     } catch (e) {
       if (ctl.signal.aborted) return
       setJob(rootId, { error: e.message, code: e.code === 'noModel' ? 'no-model' : e.code || null })

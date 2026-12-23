@@ -243,6 +243,8 @@ export function forRun(kind) {
   const room = ids.filter((id) => { const r = readings.get(id); return !(r?.usable && r.percentRemaining === 0) })
   return room.length ? room : ids
 }
+// Your default as it's set: an account's id, or null for Auto (whichever has the most left).
+export const defaultAccount = (kind) => { const s = KINDS[kind] ? choice(kind, load()).setting : null; return s === 'auto' ? null : s }
 // Which account a new agent of this kind starts with.
 export function activeId(kind) {
   return KINDS[kind] ? choice(kind, load()).active : null

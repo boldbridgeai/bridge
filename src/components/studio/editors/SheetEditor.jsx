@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import StoodIn from '../../../stoodin.jsx'
 import { createUniver, LocaleType, mergeLocales } from '@univerjs/presets'
 import { UniverSheetsCorePreset, IconManager, SheetsUIMenuSchema } from '@univerjs/preset-sheets-core'
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort'
@@ -500,7 +501,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
     try {
       const r = await call('/studio/sheet/ai', { method: 'POST', body: { ...f, instruction: text, selection: p.selection, where: p.where, sheet: p.name, sheets: p.sheets, used: p.used } })
       if (!live.current) return
-      if (show(r.proposal, { name: r.by, sheet: p.name })) setText('')
+      if (show(r.proposal, { name: r.by, sheet: p.name, stoodIn: r.stoodIn })) setText('')
     } catch (x) { if (live.current) setErr({ message: x.message, noModel: x.code === 'noModel' }) } finally { if (live.current) setBusy(false) }
   }
 
@@ -534,13 +535,13 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
       const s = putChange(univer.current, p, asked.sheet)
       if (!s) {
         if (!p.answer) throw new Error(t('it has nothing to show'))
-        setAnswer({ by: asked.name, summary: p.summary ? String(p.summary) : null, text: String(p.answer) })
+        setAnswer({ by: asked.name, stoodIn: asked.stoodIn, summary: p.summary ? String(p.summary) : null, text: String(p.answer) })
         onShow()
         return true
       }
       lit.current.set(s.id, s)
       if (s.before.length) onDirty(true)
-      setList((l) => [...l, Object.assign(s, { by: asked.name })])
+      setList((l) => [...l, Object.assign(s, { by: asked.name, stoodIn: asked.stoodIn })])
       onShow()
       return true
     } catch (x) { setErr({ message: t("Couldn't show {name}'s change: {error}", { name: asked.name, error: x.message }) }); return false }
@@ -623,6 +624,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
         {answer && (
           <div className="sh-change sh-answer-card">
             <small className="muted sh-by"><Icon name="wand" size={11} /> {t('By {name}', { name: answer.by })}</small>
+            <StoodIn r={answer} />
             {answer.summary && <b className="sh-sum">{answer.summary}</b>}
             <p className="sh-answer">{answer.text}</p>
             <div className="sh-acts"><CopyButton text={answer.text} className="btn small" /><button type="button" className="ghost-btn" onClick={() => setAnswer(null)}>{t('Done')}</button></div>
@@ -640,6 +642,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
           return (
             <div key={s.id} className="sh-change sh-suggestion">
               <small className="muted sh-by"><Icon name="wand" size={11} /> {t('Suggested by {name}, not kept yet', { name: s.by })}</small>
+              <StoodIn r={s} />
               {p.summary && <b className="sh-sum">{String(p.summary)}</b>}
               {p.answer && <p className="sh-answer">{String(p.answer)}</p>}
               {s.before.length > 0 && (
@@ -823,7 +826,7 @@ function MakePanel({ hidden, preset, file, univer, onDirty, onMade, onShow, onCl
       const r = await call('/studio/sheet/ai', { method: 'POST', body: { root: file.root, path: file.path, mode: 'book', instruction: said } })
       if (!live.current) return
       const m = putBook(univer.current, r.book)
-      setMade({ by: r.by, summary: r.book.summary, made: m })
+      setMade({ by: r.by, stoodIn: r.stoodIn, summary: r.book.summary, made: m })
       onDirty(true)
       onShow()
     } catch (x) { if (live.current) setErr({ message: x.message, noModel: x.code === 'noModel' }) } finally { if (live.current) setBusy(false) }
@@ -856,6 +859,7 @@ function MakePanel({ hidden, preset, file, univer, onDirty, onMade, onShow, onCl
         {made && (
           <div className="sh-change sh-suggestion sh-made">
             <small className="muted sh-by"><Icon name="wand" size={11} /> {t('Suggested by {name}, not kept yet', { name: made.by })}</small>
+            <StoodIn r={made} />
             {made.summary && <b className="sh-sum">{made.summary}</b>}
             <small className="muted">{made.made.sheets === 1 ? t('1 sheet, {n} cells, outlined', { n: made.made.cells }) : t('{s} sheets, {n} cells, outlined', { s: made.made.sheets, n: made.made.cells })}</small>
             <div className="sh-acts"><button type="button" className="btn small primary" onClick={keep}><Icon name="check" size={12} /> {t('Keep')}</button><button type="button" className="btn small" onClick={discard}>{t('Discard')}</button></div>
