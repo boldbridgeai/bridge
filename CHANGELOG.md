@@ -11,16 +11,12 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Agents in the same folder** keep to their own conversations in Chat. When Bridge AI can't tell which is whose, Chat says so.
 - **Long chats**: messages missed while the connection was down are loaded back in.
 - **Send now**: the message stays in Chat until the agent takes it in, and comes back to the message box if it didn't.
-
-## 3.29.2
-
-### Fixes
-
 - **Meetings say what's missing**: a meeting that was only partly transcribed says so, and why, with **Transcribe Again**, which redoes only the missing parts. Its summary says when it was written from part of the meeting.
 - **Meetings recorded while the speech model downloads** are transcribed by themselves once it's ready, also after a restart.
 - **My Notes are kept**: what you type while Bridge AI can't be reached is kept and saved when it can be.
 - **Meeting summaries at a usage limit** are tried again when the limit resets.
 - **Home** shows meetings whose transcript or summary needs you.
+- **Phone**: long file, agent and meeting names stay on the screen.
 
 ## 3.29.1
 
