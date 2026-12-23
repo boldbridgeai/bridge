@@ -58,6 +58,13 @@ const panes = new Map() // paneId -> live pane
 // Saved ones restore hasn't reopened yet (as saved): still saved meanwhile, so a stop before they're
 // back (the server answers after 3 s whether or not they are) doesn't forget them.
 let reopening = new Map()
+// Saved ones that couldn't be reopened (cantReopen: why): still in the fleet, saying so, and still
+// saved, so each is tried again when you say so (reopen) or at the next start, until it's closed.
+const failed = new Map()
+// Either: in the fleet and among the tabs like any agent, with nothing running in its terminal.
+const waiting = () => [...reopening.values(), ...failed.values()].filter((p) => !panes.has(p.paneId))
+const waitingOf = (paneId) => (panes.has(paneId) ? null : reopening.get(paneId) || failed.get(paneId) || null)
+const inUse = (tabId) => [...panes.values(), ...reopening.values(), ...failed.values()].some((p) => p.tabId === tabId)
 let nextId = 1
 let stopping = false
 const id = () => nextId++
@@ -85,7 +92,7 @@ function save() {
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...[...reopening.values()].filter((p) => !panes.has(p.paneId))].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}) })),
+    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -97,7 +104,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
@@ -173,7 +180,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(),
-    reopened, continuedAt: continuedAt || null, screenTools: screen,
+    reopened, continuedAt: continuedAt || null, screenTools: screen, given: !!sessionId, left: left || null,
     bootOut: '', modelFallbackTried: !!modelFallbackTried,
     modelFallback: modelFallbackFrom ? { from: modelFallbackFrom, at: new Date().toISOString() } : null,
     launchOpts: { opening, resume: !!resume, fork },
@@ -198,14 +205,27 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
 // Agents that name their own session (Codex, Gemini, Antigravity, etc.): find it in their
 // transcript folder after launch, after a first message is submitted, and while polling if still
 // unset, skipping any session id already claimed by another live pane of the same kind.
-const takenIds = (kind, except) => new Set([...panes.values()].filter((x) => x !== except && x.kind === kind && x.sessionId).map((x) => x.sessionId))
+const takenIds = (kind, except) => new Set([...panes.values(), ...waiting()].filter((x) => x !== except && x.kind === kind && x.sessionId).map((x) => x.sessionId))
+// Claude Code's and Codex's, by what was sent to each (whosechat.js, told by index.js: seek). notIts:
+// a log found for another kind that has what was sent to another agent, and nothing sent to this one.
+let finder = { seek: null, notIts: () => false, typed: null }
+export const useFinder = (f) => { finder = f }
+const sought = (p) => p.kind === 'codex' || (p.kind === 'claude' && !!p.left)
 function tryDiscover(p, force = false) {
-  if (p.sessionId || adapter(p.kind).sessionId !== 'discover' || panes.get(p.paneId) !== p) return
+  if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p)) || panes.get(p.paneId) !== p) return
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
+  if (sought(p)) { finder.seek?.(p.paneId); return }
   const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && x.launchOpts?.opening)
-  const sid = discoverSession(p.kind, p.cwd, p.startedAt, takenIds(p.kind, p), { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
+  const taken = takenIds(p.kind, p)
+  let sid = null
+  for (let i = 0; i < 8; i++) {
+    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
+    if (!sid || !finder.notIts({ paneId: p.paneId, kind: p.kind, cwd: p.cwd, sessionId: sid }, [...panes.values()].filter((x) => x !== p && x.kind === p.kind).map((x) => x.paneId))) break
+    taken.add(sid)
+    sid = null
+  }
   if (sid) { p.sessionId = sid; p.seq++; save() }
 }
 function findSession(p, setup, at = [1000, 3000, 8000, 20000, 45000, ...(setup ? [90000, 180000, 300000, 600000] : [])]) {
@@ -253,7 +273,7 @@ function maybeRecoverBadModel(p, exitCode) {
     sessionId: p.sessionId, resume: opts.resume, fork: opts.fork, opening: opts.opening,
     model: null, effort: p.effort, access: p.access, dirs: p.dirs, account: p.account,
     env: p.env, continuedAt: p.continuedAt,
-    modelFallbackTried: true, modelFallbackFrom: bad,
+    modelFallbackTried: true, modelFallbackFrom: bad, left: p.left,
   })).then((back) => {
     save()
     try { modelFallbackFn?.(back, bad) } catch { /* listener error */ }
@@ -261,7 +281,7 @@ function maybeRecoverBadModel(p, exitCode) {
     console.log(`${p.kind} (${p.paneId}) default-model retry failed: ${e.message}`)
     if (panes.get(p.paneId) === p) {
       panes.delete(p.paneId)
-      tabs = tabs.filter((t) => t.tabId !== p.tabId || [...panes.values()].some((x) => x.tabId === p.tabId))
+      tabs = tabs.filter((t) => t.tabId !== p.tabId || inUse(p.tabId))
       save()
     }
   })
@@ -340,7 +360,7 @@ async function wire(p, from) {
     for (const c of p.clients) c.onExit?.()
     if (panes.get(p.paneId) !== p) return
     if (stopping) { p.ended = true; return } // the computer is shutting down: kept, to reopen
-    panes.delete(p.paneId); tabs = tabs.filter((t) => t.tabId !== p.tabId || [...panes.values()].some((x) => x.tabId === p.tabId)); save()
+    panes.delete(p.paneId); tabs = tabs.filter((t) => t.tabId !== p.tabId || inUse(p.tabId)); save()
   })
   panes.set(p.paneId, p)
 }
@@ -352,7 +372,7 @@ async function adopt(t, s) {
   proc.pid = t.pid
   const kind = s.kind || 'shell'
   const p = {
-    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true,
+    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, left: s.left || null, given: s.given === true,
     title: t.title || '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
   }
@@ -403,9 +423,57 @@ function thaw() {
   if (!link || link.closed) return lost().catch((e) => console.log(`Terminal host: it failed (${failures.codesLine(failures.codes(e)) || 'no code'})`))
   for (const p of [...panes.values()].filter((x) => x.ended)) {
     panes.delete(p.paneId)
-    spawnPane({ ...p, resume: true }).then((back) => { if (p.midTask) carryOn(back, 'host') }, () => {})
+    bringBack(p, 'host')
   }
   save()
+}
+
+// Start one again in its conversation. Closed meanwhile (reopening no longer has it), it isn't kept;
+// moved to another space, it's there. One that can't start stays, saying why.
+async function bringBack(p, why) {
+  const { paneId } = p
+  failed.delete(paneId)
+  reopening.set(paneId, p)
+  const still = () => reopening.get(paneId) === p
+  try {
+    const back = await spawnPane({ ...p, resume: true })
+    if (!still()) { try { back.proc.kill() } catch { /* gone */ } if (panes.get(paneId) === back) panes.delete(paneId) } else {
+      back.workspaceId = tabs.find((t) => t.tabId === p.tabId)?.workspaceId || back.workspaceId
+      if (p.midTask) carryOn(back, why)
+    }
+  } catch (e) {
+    if (still()) {
+      if (panes.get(paneId) === p) panes.delete(paneId)
+      // (Not a bot's own, which nobody sees in a tab: its next question starts it again.)
+      if (!['read', 'change', 'owner'].includes(p.access)) failed.set(paneId, p)
+      // (In words of Bridge AI's own only: a system's are the log's.)
+      p.cantReopen = adapter(p.kind).gone ? 'Its agent was taken out of your agents in Settings.' : 'Its terminal didn\'t start.'
+      console.log(`${paneId} (${p.kind}) couldn't be reopened: ${failures.codesLine(failures.codes(e)) || p.cantReopen}`)
+    }
+  }
+  if (still()) reopening.delete(paneId)
+  if (!inUse(p.tabId)) { tabs = tabs.filter((t) => t.tabId !== p.tabId); prune() } // (it ended as it started)
+  save()
+  activity?.()
+}
+// Try Again, on one that couldn't be reopened.
+export async function reopen(paneId) {
+  const p = !panes.has(paneId) && failed.get(paneId)
+  if (!p) throw new Error(reopening.has(paneId) ? 'It\'s being reopened already' : `No pane ${paneId}`)
+  await bringBack(p, 'restart')
+  if (failed.has(paneId)) throw new Error(`It couldn't be reopened. ${p.cantReopen}`)
+}
+// They start one after another, so as not to have every CLI starting at once, but any held up (macOS
+// asking about its folder) hold up the rest for NEXT_MS in all; from then on, each for AFTER_MS.
+const NEXT_MS = 15000
+const AFTER_MS = 1000
+function inTurn() {
+  const by = Date.now() + NEXT_MS
+  return async (doing) => {
+    let tm
+    await Promise.race([doing, new Promise((r) => { tm = setTimeout(r, Math.max(AFTER_MS, by - Date.now())) })])
+    clearTimeout(tm)
+  }
 }
 
 // Bring back the last saved layout: terminals still running in the host just as they are, and
@@ -419,6 +487,7 @@ export async function restore({ keep = true } = {}) {
   nextId = s.nextId || 1
   const saved = new Map((s.panes || []).map((p) => [p.paneId, p]))
   reopening = saved
+  const had = new Set(tabs)
   // Why the ones that have to start again ended: an update, the computer restarting, or Bridge AI
   // stopping (a crash, or quitting with Keep agents running off).
   const booted = Date.now() - os.uptime() * 1000
@@ -428,23 +497,26 @@ export async function restore({ keep = true } = {}) {
     // Never hand out an id the host already uses.
     for (const n of String(t.id).match(/\d+/g) || []) nextId = Math.max(nextId, Number(n) + 1)
     const m = { ...(t.meta || {}), ...(saved.get(t.id) || {}) }
-    saved.delete(t.id)
-    if (t.exited) continue // it ended while Bridge AI was away, like any agent that exits
+    if (t.exited) { saved.delete(t.id); continue } // it ended while Bridge AI was away, like any agent that exits
+    const known = saved.has(t.id)
     // Started just before the last server stopped, so not in the saved layout: put its tab back.
     if (!m.workspaceId || !m.tabId) { m.workspaceId ||= `w${id()}`; m.tabId = `${m.workspaceId}:t${id()}` }
     if (!spaces.some((w) => w.id === m.workspaceId)) spaces.push({ id: m.workspaceId, label: String(m.space || 'Space').slice(0, 80) })
     if (!tabs.some((x) => x.tabId === m.tabId)) tabs.push({ tabId: m.tabId, workspaceId: m.workspaceId, label: String(m.tab || m.kind || 'shell').slice(0, 80) })
-    try { await adopt(t, m) } catch (e) {
+    try {
+      const p = await adopt(t, m)
+      if (known && !saved.has(t.id)) { try { p.proc.kill() } catch { /* gone */ } panes.delete(t.id) } // closed meanwhile
+    } catch (e) {
       // Never leave one running that nobody can see.
       if (e.code !== 'gone') { console.log(`Couldn't pick up ${t.id} (${e.message}); stopping it`); l.send({ t: 'kill', id: t.id }) }
     }
+    saved.delete(t.id)
   }
-  for (const p of saved.values()) {
-    try { const back = await spawnPane({ ...p, resume: true }); if (p.midTask) carryOn(back, why) } catch { /* agent no longer installed */ }
-    saved.delete(p.paneId)
-  }
-  tabs = tabs.filter((t) => [...panes.values()].some((p) => p.tabId === t.tabId))
+  // (Only the saved ones: a tab opened meanwhile has its agent on the way.)
+  tabs = tabs.filter((t) => !had.has(t) || inUse(t.tabId))
   prune()
+  const turn = inTurn()
+  for (const p of [...saved.values()]) if (saved.get(p.paneId) === p) await turn(bringBack(p, why)) // (else closed meanwhile)
   save()
 }
 
@@ -452,6 +524,8 @@ export async function restore({ keep = true } = {}) {
 // terminals with it), or it let go of a server that stopped reading. Pick up what's still
 // running, and start the rest again, resuming their sessions.
 async function lost() {
+  // Nothing runs in these until they're back: shown as reopening, and nothing goes to them.
+  if (!stopping) for (const p of panes.values()) if (p.remote) p.ended = true
   // A beat first: when everything is being stopped at once (an update on Windows stops every
   // "Bridge AI" process), this server is next, and mustn't start a new host meanwhile.
   await new Promise((r) => setTimeout(r, 1000))
@@ -464,16 +538,22 @@ async function lost() {
   console.log(`Lost the terminal host; picking up ${mine.length} terminal(s) again`)
   const l = await hostLink()
   const live = new Map((l ? await l.list().catch(() => []) : []).map((t) => [t.id, t]))
+  const had = new Set(tabs)
+  for (const p of mine) p.ended = true
+  const turn = inTurn()
   for (const p of mine) {
     if (panes.get(p.paneId) !== p) continue
     for (const c of p.clients) c.onExit?.()
     const t = live.get(p.paneId)
     try {
       if (t && !t.exited) await adopt(t, p)
-      else if (!t) { const back = await spawnPane({ ...p, resume: true }); if (p.midTask) carryOn(back, 'host') } else panes.delete(p.paneId)
+      else {
+        panes.delete(p.paneId)
+        if (!t) await turn(bringBack(p, 'host'))
+      }
     } catch { if (panes.get(p.paneId) === p) panes.delete(p.paneId) }
   }
-  tabs = tabs.filter((t) => [...panes.values()].some((p) => p.tabId === t.tabId))
+  tabs = tabs.filter((t) => !had.has(t) || inUse(t.tabId))
   prune()
   save()
 }
@@ -531,8 +611,27 @@ async function lookGone(p) {
 }
 export const agentGone = async (paneId) => { const p = panes.get(paneId); return p ? lookGone(p) : false }
 
+// Whether an agent's own program is up, looked at now, for a message about to be typed where nothing
+// shows whether it'd be taken: 'gone', 'starting' (its login shell isn't at it yet, a setup command
+// runs first, or it's a moment old and could end as it starts), or 'up'. As the terminal's own
+// process says: sh running the agent (spawn.js LAUNCH), with the agent under it.
+export async function agentUp(paneId) {
+  const p = need(paneId)
+  if (p.kind === 'shell' || p.kind === 'chat') return 'up'
+  if (await lookGone(p)) return 'gone'
+  const age = Date.now() - p.startedAt
+  if (age < 3000 || (p.setupPending && age < 15 * 60000)) return 'starting'
+  const pid = p.proc?.pid
+  if (process.platform === 'win32' || !pid) return 'up'
+  const [own, all] = await Promise.all([ps(['-ww', '-o', 'args=', '-p', String(pid)]), ps(['-A', '-o', 'ppid='])])
+  if (p.exited) return (await lookGone(p)) ? 'gone' : 'up'
+  if (own == null || all == null || !own.includes('BRIDGE_RUN')) return 'up' // (not read, or no shell around it)
+  return /^\S*sh -c eval /.test(own.trim()) && all.split('\n').some((l) => Number(l) === pid) ? 'up' : 'starting'
+}
+
 function statusOf(p) {
   if (p.kind === 'shell') return null
+  if (p.ended && !stopping) return 'unknown'
   if ((p.exited || p.gone) && Date.now() - (p.goneAt || 0) > 3000) lookGone(p)
   if (p.gone) {
     if (p.midTask && !stopping) { p.midTask = false; save() }
@@ -590,8 +689,8 @@ export const processes = () => [...panes.values()].filter((p) => p.proc?.pid).ma
 export const pidOf = (paneId) => panes.get(paneId)?.proc?.pid || null
 // What a pane was started with besides (a chief of staff thread's id), and how much it may do
 // without asking (edits, full), for starting it again so.
-export const envOf = (paneId) => panes.get(paneId)?.env || null
-export const accessOf = (paneId) => { const p = panes.get(paneId); return p?.access || (p?.startedFull ? 'full' : null) }
+export const envOf = (paneId) => (panes.get(paneId) || waitingOf(paneId))?.env || null
+export const accessOf = (paneId) => { const p = panes.get(paneId) || waitingOf(paneId); return p?.access || (p?.startedFull ? 'full' : null) }
 
 export async function fleet() {
   const order = (wsId) => spaces.findIndex((w) => w.id === wsId)
@@ -613,15 +712,32 @@ export async function fleet() {
       // (Started with its screen tools, for @screen: screentools.js.)
       ...(p.screenTools ? { screenTools: true } : {}),
       ...(p.modelFallback ? { modelFallback: p.modelFallback } : {}),
+      ...(p.ended && !stopping ? { reopening: true } : {}),
       ...(p.gone ? { gone: true } : {}), // its program ended: Chat says so, with Restart
       setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
     }
   })
+  // Not back yet, or not able to be (above): nobody's agent has gone while they are, so each is here
+  // as it was, neither idle nor at work, and nothing is sent to it till it's back.
+  const away = waiting()
+  const how = (p) => (failed.has(p.paneId) ? { cantReopen: p.cantReopen } : { reopening: true })
+  for (const p of away) {
+    if (p.kind === 'shell') continue
+    agents.push({
+      paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, workspace: wsLabel(p.workspaceId), tab: tabOf(p.tabId)?.label || '',
+      kind: p.kind, status: 'unknown', title: p.title || '', cwd: p.cwd, account: accounts.labelOf(p.account), accountId: p.account || null, accountSure: false,
+      sessionId: p.sessionId || null, model: p.model || null, effort: p.effort || null, focused: false, seq: 0,
+      access: p.access === 'read' || p.access === 'change' || p.access === 'owner' ? p.access : null, free: p.access === 'full',
+      ...how(p), setup: null, setupUrl: null, setupKeys: null, setupCode: null,
+    })
+  }
+  const box = { x: 0, y: 0, width: COLS, height: ROWS }
   const tabList = tabs.map((t) => ({
     tabId: t.tabId, workspaceId: t.workspaceId, workspace: wsLabel(t.workspaceId), label: t.label,
     number: tabs.filter((x) => x.workspaceId === t.workspaceId).indexOf(t) + 1,
     area: { x: 0, y: 0, width: live.find((p) => p.tabId === t.tabId)?.term.cols || COLS, height: live.find((p) => p.tabId === t.tabId)?.term.rows || ROWS }, zoomed: false,
-    panes: live.filter((p) => p.tabId === t.tabId).map((p) => ({ paneId: p.paneId, agent: p.kind !== 'shell', cwd: p.cwd, title: p.title, rect: { x: 0, y: 0, width: p.term.cols, height: p.term.rows } })),
+    panes: live.filter((p) => p.tabId === t.tabId).map((p) => ({ paneId: p.paneId, agent: p.kind !== 'shell', cwd: p.cwd, title: p.title, rect: { x: 0, y: 0, width: p.term.cols, height: p.term.rows }, ...(p.ended && !stopping ? { reopening: true } : {}) }))
+      .concat(away.filter((p) => p.tabId === t.tabId).map((p) => ({ paneId: p.paneId, agent: p.kind !== 'shell', cwd: p.cwd, title: '', rect: box, ...how(p) }))),
   })).sort((a, b) => order(a.workspaceId) - order(b.workspaceId))
   const workspaces = spaces.map((w) => {
     const st = agents.filter((a) => a.workspaceId === w.id).map((a) => a.status)
@@ -631,12 +747,18 @@ export async function fleet() {
     paneId: p.paneId, workspaceId: p.workspaceId, tabId: p.tabId, workspace: wsLabel(p.workspaceId), number: order(p.workspaceId) + 1,
     tab: tabOf(p.tabId)?.label || '', agent: p.kind === 'shell' ? null : p.kind, status: p.kind === 'shell' ? null : p.status,
     title: p.title, cwd: p.cwd, cols: p.term.cols, rows: p.term.rows,
-  }))
+  })).concat(away.map((p) => ({
+    paneId: p.paneId, workspaceId: p.workspaceId, tabId: p.tabId, workspace: wsLabel(p.workspaceId), number: order(p.workspaceId) + 1,
+    tab: tabOf(p.tabId)?.label || '', agent: p.kind === 'shell' ? null : p.kind, status: p.kind === 'shell' ? null : 'unknown', title: '', cwd: p.cwd, cols: COLS, rows: ROWS, ...how(p),
+  })))
   return { agents, tabs: tabList, workspaces, panes: paneList }
 }
 
+export const NOT_BACK = 'It couldn\'t be reopened after Bridge AI restarted. Choose Try Again in its chat first.'
 const need = (paneId) => {
   const p = panes.get(paneId)
+  const w = p ? p.ended && !stopping : waitingOf(paneId)
+  if (w) throw Object.assign(new Error(failed.has(paneId) ? NOT_BACK : 'Bridge AI is still reopening it. Try again in a moment.'), { code: 'reopening' })
   if (!p) throw new Error(`No pane ${paneId}`)
   return p
 }
@@ -693,6 +815,7 @@ const write = (p, data) => {
   p.proc.write(data)
   if (submits(data)) {
     p.submittedAt = Date.now()
+    if (p.kind === 'claude' || p.kind === 'codex') finder.typed?.(p.paneId)
     if (!p.sessionId) findSoon(p)
     try { submitted(p.paneId) } catch { /* only told */ }
   }
@@ -735,8 +858,27 @@ export async function prompt(paneId, t, { enterAfter = 120, bracketed = false, e
   return { ok: true, entered: true }
 }
 export async function focusAgent(paneId) { need(paneId).seen = true }
-// The agent now continues in another session (Codex after an edit): resume that one from here on.
-export async function setSession(paneId, sessionId) { need(paneId).sessionId = sessionId; save() }
+// The agent now continues in another session (Codex after an edit): resume that one from here on. null:
+// the one it had isn't its. since: when that conversation began, if it isn't the one before going on (ms).
+export async function setSession(paneId, sessionId, { since = null } = {}) {
+  const p = need(paneId)
+  if (since && p.sessionId !== sessionId) p.left = { id: p.sessionId || p.left?.id || null, at: since }
+  Object.assign(p, { sessionId, given: false })
+  p.seq++
+  save()
+}
+// It began a new conversation in its terminal at `at` (/clear, /new), whose log isn't known yet: the
+// one before isn't its any more, for Chat or for a restart to resume.
+export async function leave(paneId, at) {
+  const p = need(paneId)
+  p.left = { id: p.sessionId || p.left?.id || null, at }
+  Object.assign(p, { sessionId: null, given: false })
+  p.seq++
+  save()
+}
+// What tells its conversation from another's: when it started, the one it left and when, when Enter
+// was last pressed in it, and whether its session is one Bridge AI gave it as it started.
+export const whence = (paneId) => { const p = panes.get(paneId); return p ? { startedAt: p.startedAt, left: p.left || null, submittedAt: p.submittedAt || 0, given: !!p.given } : waitingOf(paneId) ? { unknown: true, left: waitingOf(paneId).left || null, given: true } : null }
 // It switched model (from the message box): reopen it on that one after a restart (null: its default).
 export async function setModel(paneId, model) { need(paneId).model = model || null; save() }
 // How hard it thinks now (changed while it runs: models.js), so a restart starts it the same.
@@ -757,6 +899,7 @@ export const renameTab = (tabId, label) => renameIn(tabs, 'tabId', tabId, label)
 export const renameWorkspace = (wsId, label) => renameIn(spaces, 'id', wsId, label)
 export async function closeTab(tabId) {
   for (const p of [...panes.values()]) if (p.tabId === tabId) { try { p.proc.kill() } catch { /* gone */ } panes.delete(p.paneId) }
+  for (const m of [reopening, failed]) for (const p of [...m.values()]) if (p.tabId === tabId) m.delete(p.paneId)
   tabs = tabs.filter((t) => t.tabId !== tabId)
   prune()
   save()
@@ -793,6 +936,7 @@ export async function moveTabToSpace(tabId, { workspaceId, newSpace, index } = {
   if (!ws) { ws = { id: `w${id()}`, label: String(newSpace).slice(0, 80) }; spaces.push(ws) }
   delete ws.fresh
   const moved = {}
+  for (const p of waiting()) if (p.tabId === tabId) { p.workspaceId = ws.id; moved[p.paneId] = p.paneId }
   for (const p of panes.values()) if (p.tabId === tabId) { p.workspaceId = ws.id; moved[p.paneId] = p.paneId }
   tabs = tabs.filter((x) => x !== t)
   t.workspaceId = ws.id

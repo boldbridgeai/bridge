@@ -36,7 +36,14 @@
 //                                           ({ session, text, how: 'turn' or 'mid' }), as it got it.
 //                                           /clear begins a new session, as Claude Code's does (its
 //                                           SessionStart's source "clear"): a new id, its log a new
-//                                           file beside the old, which stays as it was.
+//                                           file beside the old, which stays as it was, its first
+//                                           entry the command (not with ~/claude-clear-unsaid there).
+//                                           With ~/claude-records there, which session it's in is in
+//                                           ~/.claude/sessions/<pid>.json, as Claude Code has it.
+//                                           With ~/claude-shows-yours there, what you said last is
+//                                           over what it says, as in Claude Code's terminal.
+//                                           With ~/claude-late there, a message is logged 1.5 s
+//                                           after it's entered, as on a slow computer.
 //                                           /bg goes on in a session of its own (2.1.354's, moved to
 //                                           the background): a new id, its log starting with an entry
 //                                           that says which it was forked from, then all of the old one.
@@ -467,6 +474,9 @@ function busy() {
   const TURNS = (m[1] || '6').trim().split(/\s+/).map((x) => (x === 'hold' ? Infinity : Number(x) * 1000))
   const BG = m[2] ? Number(m[2]) * 1000 : 0
   let id = startedAs
+  // Which session this process is in, as Claude Code records it (with ~/claude-records there).
+  const record = () => { if (!fs.existsSync(path.join(os.homedir(), 'claude-records'))) return; const d = path.join(os.homedir(), '.claude', 'sessions'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd: process.cwd() })) }
+  record()
   const subDir = path.join(project, id, 'subagents')
   fs.mkdirSync(subDir, { recursive: true })
   let log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
@@ -530,7 +540,9 @@ function busy() {
       : `Set effort level to ${a} (saved as your default for new sessions)`
     w({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${said}</local-command-stdout>` } })
   }
+  let mine = '' // the first line of what you said last
   const begin = (text, how) => {
+    mine = text.split('\n')[0]
     got(text, how)
     w({ type: 'user', message: { role: 'user', content: text } })
     working = true
@@ -589,9 +601,13 @@ function busy() {
       id = require('node:crypto').randomUUID()
       log = fs.openSync(path.join(project, `${id}.jsonl`), 'w')
       prev = null
+      if (!fs.existsSync(path.join(os.homedir(), 'claude-clear-unsaid'))) w({ type: 'user', message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>' } })
+      record()
       said = 'Cleared.'
       return
     }
+    // (A version from before these: not commands it has, so nothing's logged.)
+    if (/^\/(new|reset)$/.test(text) && !working) { said = `Unknown command: ${text}`; return }
     if (text === '/crash') process.kill(process.pid, 'SIGKILL') // ends as a crash does, nothing said
     if (text === '/bg' && !working) {
       const was = id
@@ -604,14 +620,14 @@ function busy() {
       return
     }
     if (/^\/(model|effort)\s+\S/.test(text)) { if (working) held.push(text); else local(text); return }
-    if (working) { queued.push(text); w({ type: 'queue-operation', operation: 'enqueue', content: text }, true) } else begin(text, 'turn')
+    if (working) { queued.push(text); w({ type: 'queue-operation', operation: 'enqueue', content: text }, true) } else if (fs.existsSync(path.join(os.homedir(), 'claude-late'))) setTimeout(() => begin(text, 'turn'), 1500); else begin(text, 'turn')
   }
 
   // Its screen: what it said last, its working line, what's queued, its box, its footer (its
   // subagents under "⏺ main").
   function draw() {
     const secs = Math.round((Date.now() - began) / 1000)
-    const lines = [`⏺ ${said}`, '', working ? `✻ Pondering… (${secs}s · ↓ 1.2k tokens)` : '✻ Brewed for 6s', ...queued.map((q) => `  ⎿ ${q.split('\n')[0]}`), rule,
+    const lines = [...(mine && fs.existsSync(path.join(os.homedir(), 'claude-shows-yours')) ? [`❯ ${mine}`, ''] : []), `⏺ ${said}`, '', working ? `✻ Pondering… (${secs}s · ↓ 1.2k tokens)` : '✻ Brewed for 6s', ...queued.map((q) => `  ⎿ ${q.split('\n')[0]}`), rule,
       `❯ ${box ? box.split('\n').join('\r\n  ') : '\x1b[7m \x1b[27m'}`, rule, '  ⏵⏵ auto mode on']
     if (subs.size) lines.push('  ⏺ main', ...[...subs.values()].map((s) => `  ◯ general-purpose  ${s.description}   ${Math.round((Date.now() - s.began) / 1000)}s · ↓ 1.2k tokens`))
     // At the bottom of the terminal, as Claude Code draws it.
