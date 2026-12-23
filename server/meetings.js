@@ -3787,6 +3787,25 @@ export async function decide(id, prompt) {
   return { text, model: r.model }
 }
 
+// What a meeting's tagged projects were proposed from its notes (projmemory.js fromMeeting): { at,
+// noTranscript, projects: [{ id, name, decisions, owners, refused, error }] }, or null for none. Its
+// page says so under the summary.
+export function setMemory(id, said) {
+  try { meta(id) } catch { return }
+  patchMeta(id, { memory: said || null })
+}
+// A question for the model for meeting notes (Settings › Models for Each Task, with its fallbacks),
+// not about one meeting, with no tools: the nightly memory tidy (memtidy.js). { text, model }
+export async function askNotes(prompt, { system } = {}) {
+  const pick = await choose(null, null, 'notes', prompt)
+  if (!pick.id) throw noModel()
+  const r = await replyAny(pick.id, [{ role: 'user', text: prompt }], { system, noTools: true, ...how(pick) })
+  const text = String(r.text || '').trim()
+  if (!text) throw new Error('The model sent back nothing')
+  if (isLimit(text)) throw Object.assign(new Error(`${r.model} is at its usage limit: ${text.split('\n')[0].slice(0, 200)}`), { code: 'limit' })
+  return { text, model: r.model }
+}
+
 // Something else written from a meeting by the model for its notes, with no tools (meetnotes.js:
 // your notes filled in, the follow-up email): as replyAny goes on to another model when one can't
 // answer. build(room): the prompt, given how many characters of the transcript fit (a model on this
@@ -4179,7 +4198,10 @@ export function sameThing(a, b) {
   return n / Math.min(x.size, y.size) >= 0.8
 }
 // When in the meeting something was said: the line of those given with the most of its words.
-function saidAt(text, lines) {
+// least: that many of its words at the least (fewer if it has fewer), else null; with none asked
+// for, the first line when no line has any (the board's way). Project memory cites the minute with
+// it (projmemory.js fromMeeting).
+export function saidAt(text, lines, { least = 0 } = {}) {
   const want = gist(text)
   let best = null, most = 0
   for (const l of lines) {
@@ -4188,6 +4210,7 @@ function saidAt(text, lines) {
     for (const w of want) if (have.has(w)) n++
     if (n > most) { most = n; best = l }
   }
+  if (least) return most >= Math.min(least, Math.max(1, want.size)) ? best?.t0 ?? null : null
   return (best || lines[0])?.t0 ?? null
 }
 // Called as each line comes in (and once more when it's all in, last): a look once it's time.

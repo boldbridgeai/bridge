@@ -107,6 +107,10 @@ export function fromAgents(agents) {
     : null)).filter(Boolean)
 }
 
+// Memory's To Keep (projmemory.js review): one quiet item with how many wait, low urgency, folded
+// with what has gone quiet, opening To Keep; never one per proposal, and never a notification.
+export const memoryItem = (count) => (Number(count) > 0 ? { id: 'memory', type: 'memory', count: Number(count) } : null)
+
 // engaged: engaged.js's, for when you were last on each agent (none: nothing known).
 export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   let kept = { cleared: [], since: {} }

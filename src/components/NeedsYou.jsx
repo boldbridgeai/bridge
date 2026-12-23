@@ -15,6 +15,7 @@ import { plainOf, whole } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
 import { signInTo } from './SpaceAccounts.jsx'
 import { openTool } from './tools/toolsapi.js'
+import { openToKeep } from './memory/open.js'
 import './needsyou.css'
 import { plainError } from '../../shared/failures.js'
 
@@ -1016,7 +1017,20 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
           })
           : list(items)}
         {quietFold}
+        {data?.memory?.count > 0 && <MemoryItem it={data.memory} onClose={onClose} />}
       </div>
+    </div>
+  )
+}
+
+// What's proposed to memory and waiting in To Keep (server/needsyou.js memoryItem): one quiet line,
+// never one per proposal and never counted with what needs you now, opening To Keep.
+export function MemoryItem({ it, onClose }) {
+  return (
+    <div className="ny-memory" data-memory={it.count}>
+      <Icon name="book" size={12} />
+      <span className="ny-memory-what">{t('Memory: {n} to keep', { n: it.count })}</span>
+      <button type="button" className="btn small" onClick={() => { onClose?.(); openToKeep() }}>{t('Look over')}</button>
     </div>
   )
 }

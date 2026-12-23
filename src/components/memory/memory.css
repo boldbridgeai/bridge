@@ -147,8 +147,8 @@
   .mm-main > .mm-add { order: 0; margin-top: 0; }
   .mm-main > .mm-tools { order: 1; position: static; padding: 0; box-shadow: none; }
   .mm-side > .mm-you { order: 2; }
-  .mm-side > .mm-points { order: 2; }
-  .mm-side > .mm-looks { order: 3; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+  .mm-side > .mm-points { order: 3; }
+  .mm-side > .mm-looks { order: 2; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
   .mm-look-go { margin-left: auto; }
   .mm-side > .mm-how { order: 9; margin-top: 8px; }
   .mm-you-text.clamp { -webkit-line-clamp: 3; }
@@ -182,3 +182,141 @@
 /* A meeting's whole name, on as many lines as it takes, rather than cut off. */
 .app.narrow .mm-view :is(.mt-fold-name, .mt-mem-meeting > span:first-of-type) { white-space: normal; overflow-wrap: anywhere; }
 .app.narrow .mm-view .mm-tidy-row { align-items: center; }
+
+/* ---------- Project memory (BR-299, BR-301) ---------- */
+/* To Keep or a project's notes, in the page's place, with ‹ Memory back. */
+.mm-page.mm-focus { grid-template-columns: minmax(0, 1fr); max-width: 860px; gap: 14px; }
+.mm-back-row { display: flex; align-items: center; gap: 10px; padding-top: 12px; }
+.mm-back { gap: 4px; padding-left: 4px; }
+/* Projects & Products: each project with notes kept or waiting. */
+.mm-projects { display: grid; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.mm-projects h3 { margin: 4px 0; font: 600 13px var(--font); }
+.mm-proj { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px; border-radius: 8px; text-align: left; color: var(--ink); font: 13px var(--font); }
+.mm-proj:hover, .mm-proj:focus-visible { background: var(--pane-2); outline: none; }
+.mm-proj > svg:first-child { flex: none; color: var(--ink-3); }
+.mm-proj-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mm-proj-name b { font-weight: 600; }
+.mm-proj-n { flex: none; }
+.mm-keep .mm-look-head > svg:first-child { color: var(--accent); }
+.mm-tidy-last { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0 2px; line-height: 1.45; }
+.mm-tidy-last svg { flex: none; margin-top: 2px; }
+
+/* What's shared: a source to open, a note's fields, a diff, a ⋯ and what was just done. */
+.mn-src { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: baseline; }
+.mn-src svg { flex: none; color: var(--ink-3); }
+.mn-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; padding: 10px; border-radius: 10px; background: var(--pane); border: 1px solid var(--line); }
+.mn-fields label { display: grid; gap: 4px; min-width: 0; font-size: 11.5px; color: var(--ink-3); }
+.mn-fields .mn-wide { grid-column: 1 / -1; }
+.mn-fields :is(input, select, textarea) { min-width: 0; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13px/1.45 var(--font); outline: none; }
+.mn-fields :is(input, select) { height: 34px; }
+.mn-fields textarea { padding: 8px 10px; resize: vertical; min-height: 84px; }
+.mn-fields :is(input, select, textarea):focus { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
+.mn-fields-acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
+.mn-diff { margin: 0; line-height: 1.55; font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mn-diff del { color: var(--ink-3); text-decoration: line-through; }
+.mn-diff ins { text-decoration: none; background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 3px; }
+.mn-more { flex: none; }
+.mn-more .menu { min-width: 170px; }
+.mn-more-btn { color: var(--ink-3); }
+.mn-done { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--pane-2); font-size: 12.5px; }
+
+/* To Keep: by project or role, then by where it came from; a card each. */
+.mk-view { display: grid; gap: 12px; min-width: 0; container-type: inline-size; }
+.mk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.mk-head h2, .mp-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 17px var(--font); }
+.mk-head h2 svg, .mp-head h2 svg { color: var(--ink-3); }
+.mk-count { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--pane-3); color: var(--ink-2); }
+.mk-how { margin: 0; line-height: 1.5; max-width: 640px; }
+.mk-empty { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 18px 14px; border-radius: 12px; border: 1px dashed var(--line-2); }
+.mk-empty svg { color: var(--success, var(--accent)); }
+.mk-scope { display: grid; gap: 10px; }
+.mk-scope-name { display: flex; align-items: center; gap: 7px; margin: 6px 0 0; font: 600 14px var(--font); }
+.mk-scope-name svg { color: var(--ink-3); }
+.mk-group { display: grid; gap: 8px; }
+.mk-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; }
+.mk-group-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; }
+.mk-card { display: grid; gap: 7px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
+.mk-card p, .mk-card h4 { margin: 0; }
+.mk-where { display: none; }
+.mk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mk-change { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); }
+.mk-change svg { color: var(--ink-3); }
+.mk-title { font: 600 14px/1.4 var(--font); overflow-wrap: anywhere; }
+.mk-body, .mp-body { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mk-before { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--pane); font-size: 12.5px; }
+.mk-before p { overflow-wrap: anywhere; color: var(--ink-2); }
+.mk-playbook { margin: 0; max-height: 260px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--pane); font: 12px/1.45 var(--mono, ui-monospace, monospace); white-space: pre-wrap; }
+.mk-quote blockquote { margin: 6px 0 0; padding: 4px 0 4px 10px; border-left: 2px solid var(--line-2); font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.mk-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; line-height: 1.45; }
+.mk-why { line-height: 1.45; }
+.mk-flag { display: flex; align-items: flex-start; gap: 6px; color: var(--ink-2); line-height: 1.45; }
+.mk-flag svg { flex: none; margin-top: 2px; color: var(--warning, #c58a00); }
+.mk-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+/* A phone's edit: a sheet from the bottom. */
+.mk-sheet-back { position: fixed; inset: 0; z-index: 300; display: flex; align-items: flex-end; background: rgb(0 0 0 / .32); }
+.mk-sheet { width: 100%; max-height: 92vh; overflow: auto; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; background: var(--pane); }
+.mk-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.mk-sheet header .ghost-btn { min-width: 44px; min-height: 44px; justify-content: center; }
+.mk-sheet .mn-fields { grid-template-columns: minmax(0, 1fr); border: 0; padding: 0; background: none; }
+.mk-sheet .mn-fields :is(input, select, textarea) { font-size: 16px; }
+.mk-sheet .mn-fields :is(input, select) { height: 44px; }
+.mk-sheet .mn-fields-acts .btn, .mk-sheet .mn-fields-acts .ghost-btn { min-height: 44px; flex: 1; justify-content: center; }
+/* On a phone (or a narrow pane): a card across, its project and source on top, large buttons. */
+@container (max-width: 560px) {
+  .mk-where { display: block; }
+  .mk-card { padding: 14px; }
+  .mk-acts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+  .mk-acts .btn { min-height: 44px; justify-content: center; }
+  .mk-group-head .btn { min-height: 40px; }
+  .mn-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A project's notes by kind. */
+.mp-view { display: grid; gap: 12px; min-width: 0; container-type: inline-size; }
+.mp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mp-head h2 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mp-head-acts { display: inline-flex; align-items: center; gap: 6px; }
+.mp-where { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: -6px 0 0; }
+.mp-path { overflow-wrap: anywhere; }
+.mp-told { margin: 0; }
+.mp-hand { flex-wrap: wrap; }
+.mp-hand span { flex: 1; min-width: 0; }
+.mp-none { margin: 4px 0; }
+.mp-type { display: grid; gap: 6px; }
+.mp-type h3 { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 2px; font: 600 13.5px var(--font); }
+.mp-note { display: grid; gap: 5px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
+.mp-note p, .mp-note h4 { margin: 0; }
+.mp-note.past { opacity: .72; }
+.mp-note.editing { padding: 0; border: 0; background: none; }
+.mp-note-line { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.mp-note-line h4 { flex: 1; min-width: 0; font: 600 13.5px/1.4 var(--font); overflow-wrap: anywhere; }
+.mp-owner { color: var(--ink-2); }
+.mp-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; line-height: 1.45; }
+.mp-notepad textarea { width: 100%; min-height: 110px; resize: vertical; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13px/1.5 var(--font); outline: none; }
+.mp-notepad textarea:focus { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
+.mp-add, .mp-link { gap: 8px; }
+.mp-link input { height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px var(--font); outline: none; min-width: 0; }
+.mp-old-head { justify-self: start; gap: 6px; }
+@container (max-width: 560px) {
+  .mp-head-acts { width: 100%; }
+  .mp-head-acts .btn { flex: 1; justify-content: center; min-height: 40px; }
+}
+
+/* Used N memories, under a conversation's replies (UsedMemories.jsx). */
+.mu-used { display: grid; gap: 6px; margin: 2px 0 6px; }
+.mu-line { justify-self: start; gap: 6px; color: var(--ink-2); }
+.mu-line svg { color: var(--ink-3); }
+.mu-list { display: grid; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); }
+.mu-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 4px; min-width: 0; }
+.mu-note.past { opacity: .72; }
+.mu-note .mn-fields { flex: 1 1 100%; }
+.mu-what { flex: 1 1 220px; display: grid; gap: 2px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.mu-acts { display: inline-flex; gap: 4px; }
+.mu-drop { color: var(--critical); }
+
+/* On a phone: whole targets, fields that don't zoom. */
+.app.narrow :is(.mk-view, .mp-view, .mu-used) :is(.btn, .ghost-btn, .link-btn, .mm-proj) { min-height: 40px; }
+.app.narrow :is(.mk-view, .mp-view, .mu-used) .mn-fields :is(input, select, textarea) { font-size: 16px; }
+.app.narrow :is(.mk-view, .mp-view, .mu-used) .mn-fields :is(input, select) { height: 44px; }
+.app.narrow .mm-view .mm-proj { min-height: 44px; }
+.app.narrow .mn-more-btn { min-width: 44px; justify-content: center; }

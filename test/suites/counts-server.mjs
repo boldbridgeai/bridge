@@ -148,7 +148,7 @@ try {
       const a = await answer(await post(env, body))
       ok(a.status === status && a.body?.ok === false, `${what}: turned away (${status})`, a)
     }
-    const big = await answer(await post(env, report({ counts: { pad: 'x'.repeat(20000) } })))
+    const big = await answer(await post(env, report({ counts: { pad: 'x'.repeat(40000) } })))
     ok(big.status === 413, 'something bigger than any report could be: turned away (413)', big)
     const form = await answer(await worker.fetch(new Request('https://counts.boldbridge.ai/v1/week', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(report()) }), env))
     ok(form.status === 415, 'not sent as JSON: turned away (415)', form)

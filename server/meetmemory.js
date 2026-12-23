@@ -149,6 +149,9 @@ export function keep(ids) {
   return { kept: n }
 }
 
+// Told when two become one (projmemory.js retarget: a project's link and person notes follow).
+const merged = []
+export const whenMerged = (fn) => { merged.push(fn) }
 // Two that are the same: the second goes into the first, its spelling kept as another way it's
 // written (not a mishearing), with its mishearings, note (when the first has none), kind, meetings
 // and dictations.
@@ -170,6 +173,7 @@ export function merge(into, from) {
   terms = load().filter((t) => t !== b)
   rest.apart = rest.apart.filter((p) => !p.includes(b.id))
   store()
+  for (const fn of merged) { try { fn(b.id, a.id) } catch (e) { console.log(`After merging ${b.term} into ${a.term}: ${e.message}`) } }
   return a
 }
 // Two that look alike but aren't the same: never offered as the same again.

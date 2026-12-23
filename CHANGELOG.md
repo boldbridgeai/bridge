@@ -2,6 +2,27 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.30.0 (unreleased)
+
+### Changes
+
+- **Project memory**: each project has a memory of small notes (decisions, rules, facts, open items, people, references) with a `MEMORY.md` index, in Bridge AI's data folder. Anything you didn't write yourself is a proposal until you keep it, from Bridge AI on the computer or a paired phone.
+- **Meetings propose to project memory**: a meeting tagged with a project proposes its decisions, and the action items that say who and when, to that project's memory, each citing the minute of the transcript; the meeting's page says what was proposed. Opening a cited minute shows that line of the transcript.
+- **Nightly tidy**: once a night Bridge AI proposes merging duplicate notes, retiring notes past their date and settling notes that contradict each other, as one card to keep or drop. Your own notes are never the ones changed.
+- **Notes reach the vault while Obsidian is closed**: with Bridge AI Sync on and Obsidian closed, Bridge AI writes new and changed notes into the vault at the plugin's paths, and the plugin takes them over when it opens, with no second copy.
+- **Back Up & Move carries project memory**: kept notes go with the rest, listed and checked before they're applied.
+- **Agents read project memory and propose to it**: Claude Code started in a project with kept notes is told where its `MEMORY.md` is and may read that project's notes. Any agent can propose a note with `memory propose`, find notes with `memory find` and see the index with `memory show`; a proposal from an agent is never a rule, never a fact about you, never a secret, and waits for you. Memory shows, for each project, what your agents already keep in its folder (`CLAUDE.md`, `AGENTS.md`, Kiro's steering, Claude Code's own memory), with Keep in project memory on each line.
+- **Helpers keep memory per role**: each of Chief of Staff's helpers starts with its role's memory and its project's, as information before its brief, and proposes to them with a key of its own that works only while it's at work. Chief of Staff proposes a rule only on a turn you sent it, and a change to its playbook on a turn no person sent is put back and waits for you as a change to keep or drop.
+- **Bots' memory in To Keep**: what a bot proposes to remember waits in Memory's To Keep too, and keeping it there is keeping it in Settings › Bots › Memory.
+- **About You for your agents**: with Share with your agents on (off unless you turn it on), your agents can read About You as it was when you turned sharing on, or as you last saved it. When Bridge AI's draft of it changes after that, the change waits in To Keep, and your agents get it only once you keep it.
+- **Let your agents use Obsidian**: once Bridge AI Sync has a vault, one click copies Obsidian's own agent skills, from Bridge AI, into Claude Code's and Codex's skills folders, showing what it writes first; Remove takes them away. Agents are told where the vault and each project's page are, to read, and to write there only when asked.
+- **Project memory in Memory**: Projects & Products lists each project with notes kept or waiting, and opens its notes by kind (Rules, Open Items, Decisions, Facts, People, References), each with its source to open (a meeting at the cited minute, a file, a web page), who it came from and when. Add a note, edit the notepad in place, and mark a note past its date or drop it, with Undo.
+- **To Keep**: everything proposed to memory waits in one list in Memory, by project and then by where it came from, with Keep, Edit then Keep, Drop, and Keep all for a group (with Undo for 10 seconds). Keeping, editing and dropping are taken only from Bridge AI's own window on the computer or a phone paired with it, never from a browser tab or a program with Bridge AI's key.
+- **Used N memories**: under an agent's or Chat's replies, a line says which project notes the conversation used, with Wrong and Past its date. A Chat started in a project's folder is given that project's kept notes as information.
+- **Memory on the phone**: To Keep as one card per proposal with Keep, Drop and Edit; a project's notes to read; Needs You shows one line, "Memory: N to keep".
+- **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
+- **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
+
 ## 3.29.3
 
 ### Fixes

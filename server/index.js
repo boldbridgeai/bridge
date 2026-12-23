@@ -21,7 +21,7 @@ import { ttyHandler } from './tty.js'
 import { attachHandler } from './attach.js'
 import { makeGuard } from './guard.js'
 import { makeAuth } from './apiauth.js'
-import { localKey, agentKeyOf } from './apitoken.js'
+import { localKey, agentKeyOf, helperKeyOf } from './apitoken.js'
 import * as machinePages from './machinepages.js'
 import { makeRemote } from './remote.js'
 import { makeLetIn } from './letin.js'
@@ -225,8 +225,12 @@ import * as widgets from './widgets.js'
 import { costOf } from './prices.js'
 import { placeEn } from '../shared/places.js'
 import * as pointers from './pointers.js'
+import * as projMemory from './projmemory.js'
+import * as memTidy from './memtidy.js'
 import * as manual from './manual.js'
 import * as agentNote from './agentnote.js'
+import * as origin from './runtime/origin.js'
+import * as agentMemory from './agentmemory.js'
 import * as screenTools from './screentools.js'
 import { makeScreenUse, hasScreen } from './screenuse.js'
 import { makeScreenPilot } from './screenpilot.js'
@@ -280,8 +284,43 @@ agentNote.configure({
   reach: () => ({ url: `http://127.0.0.1:${cfg.port || 7420}`, key: agentKeyOf(localKey()) }),
   // (Each start: the copies as Bridge AI made them, whatever an agent did to them.)
   refresh: () => { manual.writeCopies(CHIEF_OWN).catch(() => {}); pointers.files().catch(() => {}) },
+  // About You, given to your agents (for-agents/about-you.md) only while Memory › About You › Share
+  // with your agents is on (off unless you turn it on, by a person only: MAC_PERSON below).
+  shareAbout: () => cfg.memory?.shareAboutYou === true,
+  // (Only what you approved: agentmemory.js aboutShared, BR-326.)
+  aboutYou: () => agentMemory.aboutShared(),
+  // Your vault, once Bridge AI Sync has written memory pages in it (start-here.md names it: BR-305).
+  vaultOf: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault, folder: st.folder || 'Bridge AI', memory: !!st.memory } : null },
 })
 pointers.useCli(agentNote.CLI)
+// Project memory (projmemory.js): each project's kept notes and what's proposed to them, kept or
+// dropped only from Bridge AI's own screens; every window told as it changes (event: memory), so
+// To Keep's count, the phone's cards and Needs You follow at once. The nightly tidy (memtidy.js)
+// proposes merging, retiring and settling them.
+projMemory.configure(cfg, {
+  chief: CHIEF_DIR,
+  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  computer: (req) => atComputer(req),
+  // Only a person keeps, edits or drops: the app's own window here (not while an agent has this
+  // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
+  // proving it. Never a browser tab's cookie alone, which any program holding the key can make.
+  person: (req) => ((windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) ? 'computer' : signPhoneOf(req) ? 'phone' : null),
+})
+// A person's line to an agent (runtime/origin.js) is one from where a person keeps memory: the app's
+// window here or a kept phone, never the cookie alone (BR-303).
+origin.usePerson((req) => !!projMemory.canKeep(req))
+memTidy.configure(cfg, { ask: (prompt, o) => meetings.askNotes(prompt, o) })
+// Who proposes to it and how they're told apart, what agents are shown, the harness view, the
+// playbook guard and Let your agents use Obsidian (agentmemory.js).
+agentMemory.configure({
+  cfg, chiefDir: CHIEF_DIR, you: () => String(cfg.name || '').trim() || 'the user',
+  fleet: () => fleetView(), agentOf: (pane) => findAgent(pane), computer: (req) => atComputer(req),
+  skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
+  vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
+  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
+  shareAbout: () => cfg.memory?.shareAboutYou === true, persona: () => meetMemory.persona(), agentFiles: () => agentNote.writeFiles(),
+})
 // The screen tools your agents are started with (screentools.js), for @screen: each pane's with a key
 // of its own, made from the key, which can only ask for what those tools do, for that pane. (Read
 // from the settings themselves: agents are reopened before the rest of this file has run.)
@@ -291,6 +330,7 @@ screenTools.resetKeys()
 cuAgent.sweep()
 manual.writeCopies(CHIEF_OWN).catch(() => {})
 pointers.start().catch(() => {})
+memTidy.start() // the nightly memory tidy: the first look after 03:00 (memtidy.js)
 agentNote.writeFiles()
 // Long sessions tidied while you're idle (compact.js, made once the bots' desk is): Chief of Staff's
 // threads, helpers and bots' sessions. What they do while it's under way isn't news, nor a turn.
@@ -316,6 +356,8 @@ const delegate = makeDelegate({
   press: (paneId, keys) => rt.keys(paneId, keys),
   labelOf: (k) => adapter(k).label || k,
   paused: (paneId) => !!tidy?.busy(paneId),
+  // Each of its helpers' own key for proposing to memory (BR-300: apitoken.js helperKeyOf).
+  memoryKey: (id) => helperKeyOf(localKey(), id),
 })
 // Bridge AI's own Claude Code settings for a bot's runs (agents.js keptFlags), there before any run
 // it starts again now finds them missing.
@@ -348,7 +390,9 @@ localKey()
 // Bridge AI Sync's key for the Obsidian plugin, when it's on (obsidian.js): made or taken away as
 // Settings say, before any request comes.
 obsidian.apply(cfg, { port: cfg.port })
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk })
+// (A paired phone's own session through the relay, proven, counts as Bridge AI's page: req.viaPage.)
+const phoneSession = (req) => { const id = provenDevice(req); const d = id ? relay.deviceOf(id) : null; return !!d && d.kind !== 'computer' }
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk, pageDevice: phoneSession, helperKey: (k) => delegate.byKey(k) })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
@@ -550,6 +594,13 @@ app.use((req, res, next) => {
   if (named.some((r) => String(r || '').startsWith('botfiles:'))) return res.status(403).json({ error: 'A bot\'s files are only to open and send on from here', code: 'readOnly' })
   next()
 })
+// A person's line to an agent or to Chief of Staff (runtime/origin.js): from the app's own window
+// or a kept phone only (origin.usePerson), marked so through to when it goes in (held in the queue
+// or not), so a Chief of Staff turn no person sent is told apart from one you sent (project
+// memory's rules, the playbook guard).
+// (Not an ask from another app: what it carries was copied from outside, so it isn't attended.)
+const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks)$/
+app.use((req, res, next) => (req.method === 'POST' && PERSON_SENDS.test(req.path) ? origin.asPerson(req, next) : next()))
 
 // A phone's request held to your OK for each AI provider it would send to (aiconsent.js): kept in
 // your settings (aiConsent), refused with 409 (code 'consent') until allowed. isPhone is below.
@@ -983,6 +1034,8 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
   await rt.input(req.params.pane, steps)
+  // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
+  if (!req.body?.setup) origin.typed(req, req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps) }
@@ -2056,7 +2109,9 @@ function onPane(paneId, fn) {
 async function sendPrompt(paneId, text, agent, cid = null, want = null) {
   try {
     const at = new Date().toISOString()
+    origin.before(paneId, origin.current(), agent)
     const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, text), agent)
+    origin.submitted(paneId, origin.current(), agent)
     screenUse.begin(paneId, agent, want, text)
     wentIn.set(paneId, Date.now())
     drafts.sent(paneId)
@@ -2289,9 +2344,9 @@ async function launchHelper({ kind, cwd, own, label, space, prompt, access, dirs
   }
   // (A read-only one, a bot's answer, is started as it is: its folders were checked, and it isn't
   // work of yours to remember the folder for.)
-  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access })), session: f.session || '' }
+  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env })), session: f.session || '' }
   if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
-  const out = await launchAgent({ kind, cwd, label, workspaceId: ws?.id || null, newSpace: ws ? undefined : space, prompt, access, dirs: botRun ? dirs : undefined, fork, ...(resume && botRun ? { resume } : {}), effort: 'suggest', ...(model ? { model, pinModel: true } : {}), ...(botRun && env ? { env } : {}) })
+  const out = await launchAgent({ kind, cwd, label, workspaceId: ws?.id || null, newSpace: ws ? undefined : space, prompt, access, dirs: botRun ? dirs : undefined, fork, ...(resume && botRun ? { resume } : {}), effort: 'suggest', ...(model ? { model, pinModel: true } : {}), ...(env ? { env } : {}) })
   pushFleet()
   return { ...out, session: f.session || '' }
 }
@@ -2530,7 +2585,9 @@ app.post('/api/agents/launch', wrap(async (req) => {
 }))
 // New agent's choices (also a meeting's action item, meetwork.js): which agent, in which folder,
 // where in the sidebar, on its own branch or not, and its first message.
-async function launchFrom(body) {
+// env: variables it starts with, from Bridge AI itself only (a chief's helper's memory key,
+// delegate.js), never from a request's body.
+async function launchFrom(body, { env = null } = {}) {
   const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
   // (One picked and since removed: said, rather than started on another. Your usual login taken off the
   // list isn't removed: an older window that asks for it starts on the space's, or your default.)
@@ -2555,7 +2612,7 @@ async function launchFrom(body) {
   // access: how much it may do without asking (agents.js access()); its default, asking, otherwise.
   // read: only read (a bot's answers).
   const level = ['edits', 'full', 'read'].includes(access) ? access : undefined
-  const start = (o, tree) => launchAgent({ ...o, access: level, cwd: tree?.cwd || dir, setup: tree?.setup || undefined }).catch(async (e) => { if (tree) await worktrees.tidy(tree.folder); throw e })
+  const start = (o, tree) => launchAgent({ ...o, ...(env && kind !== 'chat' ? { env: { ...env, ...(o.env || {}) } } : {}), access: level, cwd: tree?.cwd || dir, setup: tree?.setup || undefined }).catch(async (e) => { if (tree) await worktrees.tidy(tree.folder); throw e })
   // New space: the workspace takes the space name and its first tab the agent's name.
   if (kind !== 'shell' && dir !== path.join(DATA, 'chats')) projects.used(dir).catch(() => {})
   // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor).
@@ -3171,12 +3228,12 @@ async function pollFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || screenUse.active() || cfg.handoffFlow?.enabled) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || screenUse.active() || cfg.handoffFlow?.enabled) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }))).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
@@ -3187,6 +3244,8 @@ async function pollFleet() {
         runs.observe(f.agents)
         routines.observe(f.agents, { said: routineSaid })
         delegate.observe(f).catch((e) => console.log(`Watching the helpers: ${e.message}`))
+        // (Chief of Staff's playbook on turns no person sent: agentmemory.js.)
+        if (!f.down) agentMemory.observe(f)
         if (!f.down) autoHandoff.observe(f).catch((e) => console.log(`Auto-handoff: ${e.message}`))
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
@@ -3199,7 +3258,7 @@ async function pollFleet() {
       }
     } catch { /* runtime briefly unavailable */ }
   }
-  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
+  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
   fleetSlow = !quick
   fleetTimer = setTimeout(pollFleet, quick ? 1500 : power.every(15_000))
 }
@@ -3932,6 +3991,10 @@ const meetItems = makeMeetItems({
 // yes to that (todos.js). notesSynced: the vault Bridge AI Sync writes a folder's notes in (obsidian.js).
 meetings.setHelpers({
   summarized: (id, o) => {
+    // Its decisions, owners and dates proposed to the projects it's tagged with (projmemory.js):
+    // not waited for, and what went wrong said on the meeting.
+    obsidian.nudge() // (Obsidian closed: its notes into the vault soon, BR-309.)
+    projMemory.fromMeeting(id).catch((e) => { console.log(`Project memory from ${id}: ${e.message}`); try { meetings.setMemory(id, { at: new Date().toISOString(), error: e.message, projects: [] }) } catch { /* gone */ } })
     meetItems.summarized(id, o)
     meetNotes.afterSummary(id)
     todos.summarized(id, o).catch(() => {})
@@ -4226,15 +4289,33 @@ app.patch('/api/meetings/memory/:tid', wrap((req) => meetMemory.update(req.param
 app.delete('/api/meetings/memory/:tid', wrap((req) => meetMemory.remove(req.params.tid)))
 // Memory as a page (memoryview.js): its collections, what looks the same (merged or kept apart),
 // what looks like it adds little (taken out or kept, as you pick), and About you.
-app.get('/api/memory', wrap(() => memoryView.view()))
+// (With project memory's counts, To Keep's and the last tidy, and whether this screen may keep: BR-299.)
+app.get('/api/memory', wrap(async (req) => ({ ...(await memoryView.view()), ...memoryView.projectsView(), keep: projMemory.canKeep(req) })))
 app.post('/api/memory/merge', wrap((req) => meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || ''))))
 app.post('/api/memory/apart', wrap((req) => meetMemory.apart(String(req.body?.a || ''), String(req.body?.b || ''))))
 app.post('/api/memory/tidy', wrap((req) => ({ ...meetMemory.removeMany([].concat(req.body?.remove || []).slice(0, 2000)), ...meetMemory.keep([].concat(req.body?.keep || []).slice(0, 2000)) })))
-app.post('/api/memory/about', wrap((req) => memoryView.setAboutYou(req.body || {})))
+// (While About You is shared with your agents, every agent you start reads it: what it says, and
+// turning it back on, are then a person's to change, as Share with your agents is (shareKept): the
+// app's window here or a kept phone, never a program with the key or the cookie made from it. BR-303.)
+app.post('/api/memory/about', wrap(async (req) => {
+  const b = req.body || {}
+  if (outOfBeta(settings.readUser())?.memory?.shareAboutYou === true && (typeof b.text === 'string' || b.on === true) && !projMemory.canKeep(req)) throw Object.assign(new Error('About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
+  const r = await memoryView.setAboutYou(b)
+  // (Yours, from the window or a kept phone: what your agents are given now, while shared. BR-326.)
+  if (projMemory.canKeep(req)) agentMemory.aboutApprove('you')
+  agentNote.writeFiles()
+  return r
+}))
 // Memory › Pointers: what you mean by "that" (pointers.js), for you on any of your devices, and what
 // Chief of Staff and your agents add and find (bin/bridge pointer). Bridge AI's manual, searched
 // (bin/bridge manual).
 pointers.routes(app, wrap)
+// Project memory: who's proposing, memory show, what was used, the harness view, Let your agents use
+// Obsidian (agentmemory.js, before projmemory.js's own routes, which it hands on to); a project's
+// notes, To Keep, and proposing (projmemory.js); the nightly tidy (memtidy.js).
+agentMemory.routes(app, wrap)
+projMemory.routes(app, wrap)
+memTidy.routes(app, wrap)
 manual.routes(app, wrap)
 app.post('/api/memory/people/keep', wrap((req) => memoryView.keepPerson(String(req.body?.id || ''))))
 // Where notes are saved (Settings › Voice & Meetings), the example it shows, meetings saved elsewhere,
@@ -4251,7 +4332,13 @@ app.get('/api/meetings/saving', wrap(() => {
 const syncWrap = (fn) => async (req, res) => {
   try { res.json(await fn(req, res)) } catch (e) { res.status(e.code === 'no_meeting' ? 404 : e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message }) }
 }
-app.get('/api/sync/meetings', syncWrap(async () => ({ version: 1, ...meetings.syncList(), dictations: obsidian.withDictations() ? await dictNotes.syncDays() : null, saving: { folder: meetings.folder(), auto: cfg.meetings?.autoSave !== false } })))
+// (adopt: the notes Bridge AI wrote into the vault while Obsidian was closed, for the plugin to take
+// as its own: obsidian.js, BR-309.)
+app.get('/api/sync/meetings', syncWrap(async () => ({ version: 1, ...meetings.syncList(), dictations: obsidian.withDictations() ? await dictNotes.syncDays() : null, saving: { folder: meetings.folder(), auto: cfg.meetings?.autoSave !== false }, adopt: obsidian.adoptList() })))
+// Bridge AI writing your notes into the vault while Obsidian is closed (obsidian.js closedNow): what
+// it writes, and when.
+obsidian.useSources({ meetings: { list: () => meetings.syncList(), note: (id) => meetings.markdown(id) }, dictations: { list: () => dictNotes.syncDays(), day: (d) => dictNotes.day(d) } })
+obsidian.startClosed()
 app.get('/api/sync/meetings/:id', syncWrap((req) => meetings.markdown(req.params.id)))
 app.get('/api/sync/meetings/:id/pictures/:file', (req, res) => {
   try {
@@ -4264,6 +4351,8 @@ app.get('/api/sync/dictations/:date', syncWrap((req) => {
   return dictNotes.day(req.params.date)
 }))
 app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, { folder: meetings.folder() })))
+// Memory in your vault (BR-304): kept notes and pages, and your changes back as proposals.
+obsidian.memoryRoutes(app, syncWrap)
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
 // The vaults Obsidian knows here, for setup's My notes are in Obsidian (at this computer only).
 app.get('/api/sync/vaults', wrap((req) => { remoteHere(req); return { vaults: obsidian.vaults() } }))
@@ -4598,7 +4687,9 @@ app.post('/api/meetings/:id/merge-hint', wrap((req) => meetings.notRestOf(req.pa
 app.post('/api/meetings/:id/interrupted', wrap((req) => meetings.seenInterrupted(req.params.id)))
 // Recover a meeting cut short: what was recorded after its last line transcribed, then its notes.
 app.post('/api/meetings/:id/recover', wrap((req) => meetings.recoverCut(req.params.id)))
-app.patch('/api/meetings/:id', wrap((req) => {
+app.patch('/api/meetings/:id', wrap(async (req) => {
+  const projectTags = () => { try { return JSON.stringify((meetings.get(req.params.id).tags || []).filter((x) => x.kind === 'project').map((x) => x.name.toLowerCase()).sort()) } catch { return '' } }
+  const tagsBefore = req.body?.tags ? projectTags() : null
   if (req.body?.archived != null) meetings.archive(req.params.id, !!req.body.archived)
   if (req.body?.folder !== undefined) meetings.setFolder(req.params.id, req.body.folder)
   if (req.body?.title != null) meetings.rename(req.params.id, req.body.title)
@@ -4607,6 +4698,9 @@ app.patch('/api/meetings/:id', wrap((req) => {
   if (Array.isArray(req.body?.people)) meetings.setPeople(req.params.id, req.body.people)
   // Its tags, yours: { add: [names], remove: [names] } (meetings.js setTags).
   if (req.body?.tags && typeof req.body.tags === 'object') meetings.setTags(req.params.id, { add: [].concat(req.body.tags.add || []).map(String).slice(0, 12), remove: [].concat(req.body.tags.remove || []).map(String).slice(0, 50) })
+  // Its projects changed after its notes were written: proposed to a project tagged now, and what
+  // was waiting in one taken off goes with it (projmemory.js).
+  if (tagsBefore != null && tagsBefore !== projectTags() && meetings.get(req.params.id).summarizedAt) await projMemory.fromMeeting(req.params.id).catch((e) => console.log(`Project memory from ${req.params.id}: ${e.message}`))
   return meetings.get(req.params.id)
 }))
 app.put('/api/meetings/:id/notes', wrap((req) => meetings.setNotes(req.params.id, req.body?.text, req.body?.base)))
@@ -6548,6 +6642,8 @@ app.get('/api/needs-you', wrap(async (req) => {
     // What Post-Quantum Check found isn't quantum-secure any more, after a macOS or SSH update
     // (tools/pqlocal.js), with Open and Put Away.
     security: pqLocal.needs(),
+    // What's waiting in Memory's To Keep: one quiet item with the count, never one per proposal.
+    memory: needsYou.memoryItem(projMemory.review().count),
   }
 }))
 // What Needs You shows of an ask: the change itself, cut to what fits on its card.
@@ -6719,6 +6815,8 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
     folders: await desk.foldersWaiting().catch(() => []),
     letIn: atThisComputer(req) ? remote.waiting() : [],
     security: pqLocal.needs(),
+    // What's waiting in Memory's To Keep: one quiet item with the count, never one per proposal.
+    memory: needsYou.memoryItem(projMemory.review().count),
   }
 }))
 // Pin one to the top of Home, or unpin it: kept here, for every page and phone this computer serves.
@@ -7421,8 +7519,12 @@ const remoteTrialKept = (req, next) => { if (remoteTrialOf(next) !== remoteTrial
 // at this computer only, by either way of changing the settings (turned off from anywhere).
 const mcpKept = (req, next) => { if (next?.mcpServer?.on === true && settings.readUser().mcpServer?.on !== true) remoteHere(req) }
 // Bridge AI Sync for Obsidian lets a program on this computer read your meetings' notes with its key
-// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere).
-const syncKept = (req, next) => { if (next?.obsidianSync?.on === true && settings.readUser().obsidianSync?.on !== true) remoteHere(req) }
+// (obsidian.js): turned on at this computer only, as the MCP server is (turned off from anywhere); and
+// so is Memory in Your Vault, turned back on after it was off (BR-304).
+const syncKept = (req, next) => {
+  const was = settings.readUser().obsidianSync || {}
+  if ((next?.obsidianSync?.on === true && was.on !== true) || (next?.obsidianSync?.memory === true && was.memory === false)) remoteHere(req)
+}
 // The screen (Settings › Meetings & Voice › Screen: off unless turned on): watching the call's window
 // turned on, or Screen recording from Off to a size, only by a person, as Reduce Size is started
 // (personOf: this computer's own window, or a phone paired with it), never a program with the key,
@@ -7445,6 +7547,14 @@ const screenKept = (req, next) => {
 // settings, as their own routes are (/api/mac/*). Turned off by anyone.
 // (Computer Use opened here, computerUse.here, which gives agents started after it the screen tools, too.)
 const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop', 'pilotKey'], ['desktop', 'dockHidden'], ['computerUse', 'here']]
+// Memory › About You › Share with your agents (memory.shareAboutYou: what you wrote about yourself
+// given to every agent you start, agentnote.js): turned on only by a person at Bridge AI's own screen
+// (the app's window here, its MAC on the request, or a paired phone kept and let in: projmemory.js
+// canKeep), never by a program with the key or the cookie made from it, the Chief of Staff's
+// included, nor a browser tab, which can't be told from one. Turned off by anyone.
+const shareKept = (req, next) => {
+  if (next?.memory?.shareAboutYou === true && outOfBeta(settings.readUser())?.memory?.shareAboutYou !== true && !projMemory.canKeep(req)) throw Object.assign(new Error('Sharing About You with your agents is turned on in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
+}
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -7490,6 +7600,7 @@ app.patch('/api/settings', async (req, res) => {
       syncKept(req, next)
       screenKept(req, next)
       macKept(req, next)
+      shareKept(req, next)
       // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
       // an agent has this screen: with someone at it.)
       const was = settings.readUser()
@@ -7519,7 +7630,7 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next) } catch (e) { if (e.status) throw e }
+    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next); shareKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
@@ -8368,6 +8479,9 @@ const desk = makeFrontDesk({
   // (A session being tidied while it's idle: its next turn waits for that, compact.js.)
   tidy: { busy: (paneId) => !!tidy?.busy(paneId), settled: (paneId) => tidy?.settled(paneId) || Promise.resolve() },
 })
+// Each bot's proposed memory in Memory's To Keep too, kept there as Settings › Bots › Memory keeps it
+// (botmemory.js reviewAdapter, through agentmemory.js).
+agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner' })
 tidy = makeTidy({
   rt, fleet: fleetView, locate: (a) => locate(a.kind, a.sessionId, a.cwd),
   onPane, typeIn: (paneId, text, agent) => typeIn(rt, paneId, text, agent), draftIn,
