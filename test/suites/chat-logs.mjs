@@ -11,7 +11,8 @@
 //     (.jsonl.zst); Gemini CLI's $patch, Qwen Code's entries in parts, Copilot CLI's events kept twice
 //     after a rotation: read in this process;
 //   a new conversation begun in the same terminal (Codex's /new, Claude Code's /clear, each a new log
-//     of its own): Chat follows it there, and server.log says so; a log found that stops having what's
+//     of its own; Claude Code moved to the background, followed while it works): Chat follows it
+//     there, and server.log says so; a log found that stops having what's
 //     sent (Codex writing it somewhere Bridge AI doesn't read), 3 s on: said, as below, never a chat
 //     that stops with nothing said;
 //   no log found BRIDGE_TEST_LOG_LATE (3 s here) after a message went in: Chat says Codex's replies
@@ -35,7 +36,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.rmSync(base, { recursive: true, force: true })
   process.env.BRIDGE_HOME = path.join(base, 'data')
   process.env.CODEX_HOME = path.join(base, 'codex')
-  const { transcript, preview, opening, discoverSession } = await import('../../server/transcripts.js')
+  const { transcript, preview, opening, logsNear, heardIn, words } = await import('../../server/transcripts.js')
   const { OTHER } = await import('../../server/otherlogs.js')
   const day = path.join(process.env.CODEX_HOME, 'sessions', '2026', '12', '01')
   fs.mkdirSync(day, { recursive: true })
@@ -45,6 +46,24 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   const meta = (id, more = {}) => ln('session_meta', { session_id: id, id, timestamp: '2026-12-01T09:00:00.000Z', cwd, cli_version: '0.174.0', source: 'cli', thread_source: 'user', base_instructions: { text: 'x'.repeat(12000) }, history_mode: 'paginated', ...more })
   const say = (role, text) => ln('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
   const texts = (t) => (t.messages || []).map((m) => `${m.role}: ${m.text}`)
+
+  // A message sent before a turn that wrote more than 1 MB after it: still found in the log it went on in.
+  {
+    const [was, now] = [crypto.randomUUID(), crypto.randomUUID()]
+    const at = Date.now() - 600e3
+    const d = new Date()
+    const today = path.join(process.env.CODEX_HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+    fs.mkdirSync(today, { recursive: true })
+    fs.writeFileSync(path.join(today, `rollout-2026-12-01T08-00-00-${was}.jsonl`), meta(was) + say('user', 'old'))
+    const lines = [ln('session_meta', { id: now, cwd, source: 'cli', thread_source: 'user' }), `${JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'a long job' }] } })}\n`]
+    for (let i = 0; i < 30; i++) lines.push(`${JSON.stringify({ timestamp: new Date(at + 1000 + i).toISOString(), type: 'response_item', payload: { type: 'function_call_output', call_id: `c${i}`, output: 'x'.repeat(100000) } })}\n`)
+    const f = path.join(today, `rollout-2026-12-01T08-05-00-${now}.jsonl`)
+    fs.writeFileSync(f, lines.join(''))
+    const near = logsNear('codex', cwd, at - 50).find((l) => l.id === now)
+    ok(near && heardIn('codex', near.file, at - 50).said.some((m) => m.t === at && m.w === words('a long job')), 'a message is found in a log that has 3 MB after it')
+    fs.rmSync(f)
+    fs.rmSync(path.join(today, `rollout-2026-12-01T08-00-00-${was}.jsonl`))
+  }
 
   // Rewound to its second message (thread/revert): a new log goes on from the first part of the old.
   const T = crypto.randomUUID()
@@ -80,7 +99,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
     const A = crypto.randomUUID()
     const since = Date.now() - 2000
     fs.writeFileSync(path.join(dir, `rollout-${ahead.getFullYear()}-${two(ahead.getMonth() + 1)}-${two(ahead.getDate())}T01-00-00-${A}.jsonl`), ln('session_meta', { session_id: A, id: A, timestamp: new Date().toISOString(), cwd, cli_version: '0.174.0', source: 'vscode', thread_source: 'user', originator: 'codex-tui', base_instructions: { text: 'x'.repeat(12000) }, history_mode: 'paginated' }) + say('user', 'filed under tomorrow') + say('assistant', 'found anyway'))
-    const got = discoverSession('codex', cwd, since)
+    const got = logsNear('codex', cwd, since).find((l) => l.id === A)?.id
     ok(got === A && JSON.stringify(texts(transcript({ kind: 'codex', sessionId: A, cwd }))) === JSON.stringify(['user: filed under tomorrow', 'assistant: found anyway']), 'Codex\'s background server filed today\'s log under tomorrow\'s date (its own time zone): found, and read', { got, A })
   }
 
@@ -244,6 +263,71 @@ try {
   const clNow = (await agentOf(cl.paneId))?.sessionId
   ok(!!first && !!clNow && clNow !== first && !texts(clChat).includes('user: busy 1') && !clChat.problem, 'Claude Code began a new session (/clear): Chat follows it there, and the agent goes on with it', { first, clNow, chat: texts(clChat), problem: clChat.problem })
 
+  // Moved to the background, it goes on in a log that says it's forked from the one Chat has. Followed
+  // while it works: the message, and what it says, were hidden until the turn was over.
+  const bdir = path.join(kit.home, 'work', 'claude-bg')
+  fs.mkdirSync(bdir, { recursive: true })
+  const bg = await kit.api('/agents/launch', { kind: 'claude', cwd: bdir, label: 'claude-bg', newSpace: 'claude-bg', prompt: 'busy 1 hold' })
+  const bgWas = await until(async () => { const y = await agentOf(bg.paneId); return ['idle', 'done'].includes(y?.status) && texts(await chat(bg.paneId)).includes('assistant: Done with turn 1.') && y.sessionId }, 20000, 300)
+  // (Another fork of it, made elsewhere, which doesn't have what's sent here: never taken for it.)
+  const logs = path.join(kit.home, '.claude', 'projects', fs.realpathSync(bdir).replace(/[^a-zA-Z0-9]/g, '-'))
+  const other = crypto.randomUUID()
+  await send(bg.paneId, '/bg')
+  await sleep(800)
+  const sentAt = Date.now()
+  await send(bg.paneId, 'after the move')
+  fs.writeFileSync(path.join(logs, `${other}.jsonl`), [{ type: 'derived-from', v: 1, sessionId: other, sessions: [{ type: 'claude_code_session', id: bgWas, via: 'fork' }] },
+    { type: 'user', sessionId: other, uuid: 'o1', parentUuid: null, timestamp: new Date().toISOString(), message: { role: 'user', content: 'something else' } }].map((x) => JSON.stringify(x)).join('\n') + '\n')
+  const unopened = await until(async () => { const y = await agentOf(bg.paneId); return y?.sessionId !== bgWas && y }, 12000, 200)
+  ok(!!unopened && unopened.sessionId !== other && unopened.status === 'working', 'Claude Code moved to the background: the agent goes on with its new session with Chat closed', { was: bgWas, now: unopened?.sessionId, other, status: unopened?.status })
+  const bgChat = await until(async () => { const t = await chat(bg.paneId); return texts(t).includes('user: after the move') && t }, 12000, 200) || await chat(bg.paneId)
+  const bgNow = await agentOf(bg.paneId)
+  ok(!!bgWas && bgNow?.sessionId !== bgWas && bgNow?.sessionId !== other && bgNow?.status === 'working' && texts(bgChat).includes('assistant: Done with turn 1.') && texts(bgChat).includes('user: after the move') && !bgChat.problem && !bgChat.terminal,
+    'and Chat shows it while it works, with what came before', { after: Date.now() - sentAt, status: bgNow?.status, was: bgWas, now: bgNow?.sessionId, other, chat: texts(bgChat), problem: bgChat.problem })
+  fs.writeFileSync(path.join(kit.home, `claude-go-${bgNow?.sessionId}`), '')
+  const bgDone = await until(async () => { const t = await chat(bg.paneId); return texts(t).at(-1) === 'assistant: Done with turn 2.' && t }, 15000, 200) || await chat(bg.paneId)
+  ok(texts(bgDone).at(-1) === 'assistant: Done with turn 2.', 'and its reply is the last message', texts(bgDone))
+
+  // ---------- a reply's own words aren't a question, nor a limit ----------
+  const wdir = path.join(kit.home, 'work', 'claude-words')
+  fs.mkdirSync(wdir, { recursive: true })
+  const wa = await kit.api('/agents/launch', { kind: 'claude', cwd: wdir, label: 'claude-words', newSpace: 'claude-words', prompt: 'busy 5 1' })
+  await until(async () => (await agentOf(wa.paneId))?.status === 'working', 15000, 200)
+  fs.writeFileSync(path.join(kit.home, 'claude-says'), 'Do you want to keep the old endpoint as well?')
+  await send(wa.paneId, 'and then the tests')
+  const statuses = new Set()
+  const went = await until(async () => { statuses.add((await agentOf(wa.paneId))?.status); return texts(await chat(wa.paneId)).includes('user: and then the tests') }, 25000, 150)
+  ok(!!went && !statuses.has('blocked'), 'a reply that asks "Do you want to…" over its input box: not shown as needing you, and what was queued goes', { went, statuses: [...statuses], chat: texts(await chat(wa.paneId)) })
+  await until(async () => ['idle', 'done'].includes((await agentOf(wa.paneId))?.status), 15000, 200)
+  fs.writeFileSync(path.join(kit.home, 'claude-says'), 'Two tests failed: connect ECONNREFUSED 127.0.0.1:5432. Start Postgres first. Users who hit the usage limit now see a banner.')
+  await send(wa.paneId, 'run the tests')
+  const lim = await until(async () => { const t = await chat(wa.paneId); return /ECONNREFUSED/.test(texts(t).at(-1) || '') && t }, 15000, 200)
+  ok(!!lim && !lim.limit, 'a reply that mentions a refused connection and a usage limit isn\'t one', { limit: lim?.limit, chat: texts(lim || {}) })
+
+  // ---------- its program gone: nothing is typed into the shell it leaves ----------
+  await until(async () => ['idle', 'done'].includes((await agentOf(wa.paneId))?.status), 15000, 200)
+  const wid = (await agentOf(wa.paneId))?.sessionId
+  await kit.api(`/panes/${enc(wa.paneId)}/input`, { steps: [{ text: '/crash' }, { keys: ['enter'] }] }).catch(() => {})
+  const goneNow = await until(async () => (await agentOf(wa.paneId))?.gone, 10000, 200)
+  const refused = await kit.api(`/agents/${enc(wa.paneId)}/prompt`, { text: 'touch made-by-message', cid: `c-${++cids}` }).then((r) => ({ r }), (e) => ({ e: e.message }))
+  await sleep(1500)
+  ok(!!goneNow && /has stopped/.test(refused.e || refused.r?.error || '') && !fs.existsSync(path.join(wdir, 'made-by-message')), 'its program killed: a message isn\'t run by the shell left there, and it says it has stopped', { goneNow, refused })
+  if (b) {
+    const { ctx: gctx, p } = await page(b, kit.url)
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), wa.paneId)
+    await p.locator(`textarea[data-composer="${wa.paneId}"]`).waitFor({ timeout: 20000 })
+    await showView(p, wa.paneId, 'chat')
+    const note = await p.waitForSelector('.chat-gone', { timeout: 15000 }).catch(() => null)
+    ok(!!note && /has stopped/.test(await note.innerText()), 'Chat says it has stopped, with Restart')
+    await shot(p, `${tag}chat-gone`)
+    await p.click('.chat-gone .btn').catch(() => {})
+    await sleep(1500)
+    await gctx.close()
+  } else await kit.api(`/agents/${enc(wa.paneId)}/restart`, {})
+  const backUp = await until(async () => ((await kit.api('/fleet?all=1')).agents || []).find((x) => x.sessionId === wid && !x.gone && x.paneId !== wa.paneId), 20000, 300)
+  ok(!!backUp, 'Restart starts it again in its conversation', { backUp: backUp?.paneId, was: wa.paneId, wid })
+
   // ---------- 0.160's log still read ----------
   flag('codex-old-format', true)
   const old = await launch('old-codex', 'Start the old one')
@@ -263,7 +347,7 @@ try {
     'no log found 3 s after a message: Chat says so (with Codex\'s version), your message and what its terminal showed after it', said)
   for (let i = 0; i < 3; i++) await chat(lost.paneId)
   const lines = () => kit.log().split('\n').filter((l) => l.startsWith('chat: Codex') && l.includes(lost.paneId))
-  ok(lines().length === 1 && /^chat: Codex 0\.174\.0 \(.+\) shows replies from its terminal: no conversation found \d+ s after a message went in \((no log written in ~?\S*sessions since it started|\d+ logs? written in ~?\S*sessions since it started: [^)]*begun before it started[^)]*)\)$/.test(lines()[0]), 'server.log says why once, with Codex\'s version and where it looked', lines())
+  ok(lines().length === 1 && /^chat: Codex 0\.174\.0 \(.+\) shows replies from its terminal: no conversation found \d+ s after a message went in \((no log written in ~?\S*sessions since it started|\d+ logs? written in ~?\S*sessions since it started: [^)]+)\)$/.test(lines()[0]), 'server.log says why once, with Codex\'s version and where it looked', lines())
 
   // Typed in its terminal (nothing through Bridge AI): what its terminal shows last.
   const typed = await launch('typed')

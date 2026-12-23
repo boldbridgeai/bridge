@@ -11,7 +11,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, followSession, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { makeWhoseChat, asLogged } from './whosechat.js'
+import { startsNew } from '../shared/newchat.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -641,7 +643,7 @@ const exists = (p) => fs.promises.access(p).then(() => true, () => false)
 // last message on its tile. Claude Code, Codex and Bridge AI's own chat have their own log, and
 // Chat from their terminal only while theirs isn't found or can't be read (chatOf).
 const termChat = makeTermChat()
-previewFrom((a) => termChat.preview(a.paneId))
+previewFrom((a) => termChat.preview(a.paneId, rt.whence?.(a.paneId)?.left?.at))
 const ownLog = (kind) => kind === 'claude' || kind === 'codex' || kind === 'chat'
 
 // Start an agent with your default model for that kind (Settings › General).
@@ -656,6 +658,7 @@ const modelFor = (kind) => cfg.agents?.[kind]?.model || null
 // scripts are OK'd, the setup script runs first, its first message held until it's done and the
 // agent told if it failed (conductorSetup).
 const launchAgent = async (o) => {
+  const begun = Date.now()
   const kind = o.kind || cfg.defaultAgent || 'claude'
   const picked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : accounts.accountOf(kind, null, o.resume || o.fork)
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
@@ -673,7 +676,7 @@ const launchAgent = async (o) => {
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
       // up. One held for Conductor's setup is noted as it goes in, after it.)
-      if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt, { opening: true })
+      if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt, { opening: true, entered: begun })
       if (cd?.found && out) {
         out.conductor = { files: cd.config.files, port: Number(cd.vars.CONDUCTOR_PORT), needsOk: !!cd.needsOk, problems: cd.config.problems.length, setup: hold ? 'running' : null }
         if (hold) conductorSetup(out.paneId, cd.folder, { prompt: o.prompt })
@@ -804,7 +807,7 @@ async function fleetView() {
   cloud.addTo(f, { isMuted: notify.isMuted })
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
-  for (const a of f.agents) a.move = moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
+  for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
   const rank = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
@@ -963,63 +966,77 @@ const withTidy = (t, a) => (tidy && a?.sessionId ? tidy.withNotes(t, a.sessionId
 // Never a silent blank: an agent whose log can't be read, or isn't found a while after a message
 // went in (LOG_LATE), has Chat say so (problem: { reason: 'unreadable' | 'no-log', version }, its
 // CLI's), with what its terminal showed instead, and server.log say why once for that conversation.
-onTyped((paneId, text, agent) => {
-  if (!agent || agent.kind === 'chat') return
-  termChat.noteSent(paneId, text)
-  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
-})
+// Which log is each Claude Code's and Codex's: whosechat.js. A new conversation begun in its terminal
+// (/clear, /new) is its from then on, empty until its first message; one typed ahead while it works
+// isn't yet: the turn under way goes on in the one it has.
 const LOG_LATE = Number(process.env.BRIDGE_TEST_LOG_LATE) || 20000
-const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n), o)
+const chatStreams = new Map() // pane -> its open Chats' push, told as its conversation changes
+const whose = makeWhoseChat({
+  rt, sentTo: termChat.sentTo, late: LOG_LATE,
+  moved: async (a, id, ago) => {
+    for (const push of chatStreams.get(a.paneId) || []) push()
+    pushFleet()
+    const version = await versionOf(a.kind).catch(() => null)
+    const name = `chat: ${adapter(a.kind).label}${version ? ` ${version}` : ''} (${a.paneId})`
+    if (!id) console.log(`${name} had another agent's log: let go`)
+    else if (a.sessionId || whose.since(a.paneId)) console.log(`${name} goes on in another conversation's log now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
+  },
+})
+const typedLooks = new Map() // pane -> the look due after an Enter in it
+rt.useFinder?.({
+  seek: (paneId) => { findAgent(paneId).then((a) => whose.look(a)).catch(() => { /* closed since */ }) },
+  notIts: (a, others) => {
+    const mine = termChat.sentTo(a.paneId).flatMap((n) => [...asLogged(n)])
+    if (!mine.length) return false
+    const said = new Set((transcript(a).messages || []).filter((m) => m.role === 'user').map((m) => words(m.text)))
+    return !mine.some((w) => said.has(w)) && others.some((id) => termChat.sentTo(id).some((n) => [...asLogged(n)].some((w) => said.has(w))))
+  },
+  // Enter pressed in its terminal: a /clear typed there, say, with its Chat closed.
+  typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => whose.look(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
+})
+onTyped((paneId, text, agent, entered = Date.now()) => {
+  if (!agent || agent.kind === 'chat') return
+  const mid = agent.status === 'working'
+  termChat.noteSent(paneId, text, { entered, mid })
+  // (Claude Code's /new and /reset aren't in every version: its log of the new one says it was taken.)
+  if (startsNew(agent.kind, text) && (agent.kind !== 'claude' || /^\s*\/clear/i.test(text)) && !mid && rt.leave) {
+    rt.leave(paneId, entered).then(() => { for (const push of chatStreams.get(paneId) || []) push(); pushFleet() }, () => { /* closed since */ })
+  }
+  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
+  // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
+  if (ownLog(agent.kind)) for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await whose.look(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
+})
+const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n), { ...o, since: whose.since(a.paneId) || 0 })
+// conv: which conversation this is, and since: when it began, if one was before it in its terminal, so
+// a page never keeps one's messages over another's.
+const convOf = (a) => a.sessionId || (whose.since(a.paneId) ? `new-${whose.since(a.paneId)}` : null)
 async function chatOf(a, ...more) {
+  const is = (t, x) => { const since = whose.since(x.paneId); return { ...t, conv: convOf(x), ...(since ? { since: new Date(since).toISOString() } : {}) } }
   if (a.kind === 'chat') return withTidy(transcript(a, ...more), a)
   if (!readsLog(a.kind)) return fromTerminal(a)
+  if (a.reopening || a.cantReopen) return is(transcript(a, ...more), a) // (nothing of it runs: what it has)
+  a = await whose.look(a)
   let t = transcript(a, ...more)
   const own = ownLog(a.kind)
-  // (Claude Code's or Codex's log found, but without the message last sent to it: followed to where
-  // its conversation went on, else said, rather than a chat that stops with nothing said.)
-  if (own && t.supported && !t.why && behind(a, t)) {
-    const id = await follow(a)
-    if (id) { a = { ...a, sessionId: id }; t = transcript(a, ...more) }
-    if (behind(a, t)) t = { ...t, why: 'stale' }
-  }
-  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))))) return withTidy(t, a)
+  if (own && t.supported && !t.why && behind(a)) t = { ...t, why: 'stale' }
+  if (own && !a.sessionId && whose.unsure(a.paneId)) t = { ...t, why: 'unsure' }
+  else if (own && !a.sessionId && whose.unreadable(a.paneId)) t = { ...t, why: 'unreadable' }
+  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))))) return is(withTidy(t, a), a)
   const problem = await chatProblem(a, t)
   // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
-  if (own && !problem) return t
+  if (own && !problem) return is(t, a)
   const tc = await fromTerminal(a, { screen: !!problem })
-  return problem ? { ...tc, problem } : tc
+  return is(problem ? { ...tc, problem } : tc, a)
 }
 // The message Bridge AI last sent an agent whose own log it reads isn't in the log it has for it,
 // LOG_LATE after it went in, with the agent not working (one it takes in at its next step, as Codex
 // and Claude Code do a message sent while they work, is in the log only once it's taken), and the
-// log not written to since: its conversation goes on somewhere else. Not for a command to it (/new,
-// /model, !ls), which isn't a message of yours in its log, nor for its first message, given as it
-// started (a log not found for that one is said as before: chatProblem's no-log).
-function behind(a, t) {
-  const last = termChat.lastNoted(a.paneId)
-  if (!last?.at || last.opening || Date.now() - last.at < LOG_LATE || a.status === 'working' || a.status === 'blocked') return false
-  if (/^[/!]/.test(last.text.trim())) return false
-  if ((t.messages || []).some((m) => m.role === 'user' && (Date.parse(m.ts || '') || 0) >= last.at - 5000)) return false
-  try { return fs.statSync(locate(a.kind, a.sessionId, a.cwd)).mtimeMs < last.at } catch { return false }
-}
-// Where it went on (transcripts.js followSession): the log in its folder with that message in it, not
-// another agent's, looked for at most every 5 s for each agent. Found, the agent goes on with it
-// (runtime setSession: Chat, its tile, a restart's resume), and server.log says so once.
-const followed = new Map() // pane -> when it was last looked for
-async function follow(a) {
-  if (Date.now() - (followed.get(a.paneId) || 0) < 5000) return null
-  followed.set(a.paneId, Date.now())
-  if (followed.size > 500) followed.delete(followed.keys().next().value)
-  const last = termChat.lastNoted(a.paneId)
-  const taken = new Set(((await rt.fleet().catch(() => null))?.agents || []).filter((x) => x.paneId !== a.paneId && x.kind === a.kind && x.sessionId).map((x) => x.sessionId))
-  let id = null
-  try { id = followSession(a.kind, { sessionId: a.sessionId, cwd: a.cwd, at: last.at, text: last.text, taken }) } catch { /* looked for again in 5 s */ }
-  if (!id || id === a.sessionId || !rt.setSession) return null
-  await rt.setSession(a.paneId, id)
-  const version = await versionOf(a.kind).catch(() => null)
-  console.log(`chat: ${adapter(a.kind).label}${version ? ` ${version}` : ''} (${a.paneId}) goes on in another conversation's log now: what was sent ${Math.round((Date.now() - last.at) / 1000)} s ago wasn't in the one it had`)
-  pushFleet()
-  return id
+// log not written to since: its conversation goes on somewhere whosechat.js can't find. Not for a
+// command to it (/model, !ls), which isn't a message of yours in its log, nor for its first message,
+// given as it started (a log not found for that one is said as before: chatProblem's no-log).
+function behind(a) {
+  const last = whose.last(a)
+  return !!last && !last.there && !last.opening && Date.now() - last.at >= LOG_LATE && a.status !== 'working' && a.status !== 'blocked' && last.written < last.at
 }
 // Why an agent's Chat isn't from its log, once it should be: its log there but unreadable, none
 // found LOG_LATE after a message went in (from Bridge AI or typed in its terminal), or one found
@@ -1027,8 +1044,13 @@ async function follow(a) {
 // with its CLI's version and what was looked at.
 const problemsSaid = new Set()
 async function chatProblem(a, t) {
-  const sent = Math.max(termChat.lastSent(a.paneId), rt.submittedAt?.(a.paneId) || 0)
-  const reason = t.why === 'unreadable' ? 'unreadable' : t.why === 'stale' ? 'stale' : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
+  // (For one with its own log: only what that would have, not a command to it, nor its Enter; after a
+  // /clear, only since.)
+  const own = ownLog(a.kind) && !!rt.whence?.(a.paneId)
+  const since = whose.since(a.paneId) || 0
+  const typed = rt.submittedAt?.(a.paneId) || 0
+  const sent = own ? Math.max(whose.last(a)?.at || 0, typed < Math.max(since, whose.lastIn(a)) + 1500 ? 0 : typed) : Math.max(termChat.lastSent(a.paneId), typed)
+  const reason = t.why === 'unreadable' ? 'unreadable' : t.why === 'stale' || t.why === 'unsure' ? t.why : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
   if (!reason) return null
   const version = await versionOf(a.kind).catch(() => null)
   const key = `${a.paneId}|${a.sessionId || ''}|${reason}`
@@ -1037,7 +1059,8 @@ async function chatProblem(a, t) {
     problemsSaid.add(key)
     const label = `${adapter(a.kind).label}${version ? ` ${version}` : ''}`
     const ago = `${Math.round((Date.now() - sent) / 1000)} s after a message went in`
-    const why = reason === 'unreadable' ? `its log ${t.problem ? `couldn't be read (${t.problem})` : 'has no message Bridge AI can read'}`
+    const why = reason === 'unsure' ? 'another agent in its folder was sent the same words at the same moment, so its log can\'t be told from that one\'s'
+      : reason === 'unreadable' ? `its log ${t.problem ? `couldn't be read (${t.problem})` : 'has no message Bridge AI can read'}`
       : reason === 'stale' ? `the message that went in ${Math.round((Date.now() - sent) / 1000)} s ago isn't in the log found for it (${String(locate(a.kind, a.sessionId, a.cwd) || '').replace(os.homedir(), '~')}), nor in another log of its folder`
       : t.supported ? `the log found for it has none of what was sent ${ago}` : t.why === 'not-found' ? `no log found for its conversation ${ago}`
         : `no conversation found ${ago} (${whyNoSession(a.kind, a.cwd) || 'none of its logs began in its folder after it started'})`
@@ -1046,7 +1069,12 @@ async function chatProblem(a, t) {
   return { reason, version }
 }
 app.get('/api/agents/:pane/transcript', wrap(async (req) => chatOf(await findAgent(req.params.pane))))
-app.get('/api/agents/:pane/transcript/earlier', wrap(async (req) => earlier(await findAgent(req.params.pane), Number(req.query.before), String(req.query.after || '') || null, Math.min(200, Number(req.query.want) || 60))))
+// conv: the conversation the page is on; a place in one's log is nothing in another's.
+app.get('/api/agents/:pane/transcript/earlier', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  if (req.query.conv && req.query.conv !== convOf(a)) return { messages: [], more: null, moved: true }
+  return earlier(a, Number(req.query.before), String(req.query.after || '') || null, Math.min(200, Number(req.query.want) || 60))
+}))
 // One reply's own file changes as diffs, by the ids of its edit calls (Chat's "Changed 3 files").
 app.get('/api/agents/:pane/transcript/diffs', wrap(async (req) => replyDiffs(await findAgent(req.params.pane), String(req.query.calls || '').split(',').filter(Boolean))))
 // The same, live: pushed the moment the agent writes to its transcript file, so a reply shows up
@@ -1095,12 +1123,14 @@ app.get('/api/agents/:pane/transcript/live', (req, res) => {
     busy = false
     if (again) { again = false; push() }
   }
+  if (!chatStreams.has(req.params.pane)) chatStreams.set(req.params.pane, new Set())
+  chatStreams.get(req.params.pane).add(push)
   push()
   // Fast until the transcript file exists (a brand-new session has none until its first message).
   let ticks = 0
   const sweep = setInterval(() => { ticks++; if (!file || ticks % 6 === 0) push() }, 500)
   const ping = setInterval(() => res.write(': ping\n\n'), 25000)
-  req.on('close', () => { closed = true; clearInterval(sweep); clearInterval(ping); clearTimeout(timer); watcher?.close() })
+  req.on('close', () => { closed = true; clearInterval(sweep); clearInterval(ping); clearTimeout(timer); watcher?.close(); const s = chatStreams.get(req.params.pane); s?.delete(push); if (!s?.size) chatStreams.delete(req.params.pane) })
 })
 
 app.get('/api/previews', wrap(async () => {
@@ -2010,6 +2040,9 @@ const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
 // in, before its screen says so. A side question (/btw) goes in now: it's answered while it works.
 const holdFor = (paneId, agent, text) => {
+  if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
+  if (agent?.reopening) return 'working' // (it goes once it's back)
+  if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
   if (agent && caps(agent.kind).btw && /^\/btw\s/.test(text)) return null
   if ((queue.all()[paneId] || []).length) return 'behind'
   return agent?.status === 'working' || Date.now() - (wentIn.get(paneId) || 0) < 3000 ? 'working' : null
@@ -2248,6 +2281,7 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
     const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
+    if ((await findAgent(req.params.pane).catch(() => null))?.cantReopen) throw new Error(rt.NOT_BACK)
     const item = queue.add(req.params.pane, text, { cid })
     screenUse.hold(item.id, want)
     pushFleet()
@@ -2302,7 +2336,8 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
     const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
-      if (agent && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
+      if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
+      if (agent && !agent.reopening && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
       const item = queue.add(pane, text, { now: true, cid })
       screenUse.hold(item.id, want)
       return { agent, r: { ...item, now: true, queued: true, position: queue.placeOf(pane, item.id) } }
@@ -2608,6 +2643,18 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   pushFleet()
   return fresh ? { ...out, fresh: true } : out
 }))
+// An agent whose program ended (gone, runtime/builtin.js), started again in its conversation.
+app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane, async () => {
+  // (Or one, or a terminal of yours, that couldn't be reopened when Bridge AI started: Try Again.)
+  const pane = req.params.pane
+  if ((await rt.fleet()).panes?.some((p) => p.paneId === pane && p.cantReopen)) { try { await rt.reopen(pane) } finally { pushFleet() } return { ok: true, paneId: pane } }
+  const a = await findAgent(pane)
+  if (a.reopening) throw new Error('It\'s being reopened already')
+  if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
+  const out = await restartAgent(a, a.sessionId && written(a) !== false ? {} : { fresh: true })
+  pushFleet()
+  return { ok: true, paneId: out?.paneId || null }
+})))
 // A copy of an agent's conversation in a new tab next to it, to try another way.
 app.post('/api/agents/:pane/fork', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
@@ -3067,9 +3114,9 @@ async function pollFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.title, a.seq, a.muted, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => w.label), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => w.label), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -4710,6 +4757,8 @@ app.get('/api/meetings/:id/transcript/:format', (req, res) => {
 })
 app.post('/api/meetings/:id/transcript/:format', wrap((req) => meetings.saveTranscriptFile(req.params.id, req.params.format)))
 app.post('/api/meetings/:id/retry', wrap((req) => meetings.retry(req.params.id)))
+// Cleared on Home: what went wrong with it is fine as it is.
+app.post('/api/meetings/:id/trouble-seen', wrap((req) => { const r = meetings.seenTrouble(req.params.id); homeList.forget(); return r }))
 // What was on the screen: pictures taken while it records, or pasted into your notes.
 app.post('/api/meetings/:id/captures', express.raw({ type: () => true, limit: '16mb' }), wrap((req) => meetings.addCapture(req.params.id, req.body, { kind: String(req.query.kind || 'screen'), t: req.query.t, note: req.query.note, source: req.query.source })))
 // whole=1: as it was taken, when it's been cropped. Each crop or put back changes its v, so a page
@@ -6598,7 +6647,7 @@ const tokenWords = (n) => (!n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M toke
 const widgetRead = {
   ...widgetModel,
   fleet: async () => lastFleet || fleetView(),
-  needs: async () => (await homeList.items()).filter((i) => i.group === 'needs'),
+  needs: async () => (await homeList.items()).map(home.needing).filter((i) => i.group === 'needs'),
   meetings: async () => meetings.list().map((m) => ({ ...m, items: null })),
   calendar: async (days) => {
     const c = calendar.cached()

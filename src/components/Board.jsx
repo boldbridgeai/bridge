@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
+import { awayWord } from './Reopening.jsx'
 import { PaneHeader, NextStep, usePersisted } from './layout.jsx'
 import { Menu } from './Rail.jsx'
 import { api, usePoll, fmtRelative } from '../api.js'
@@ -73,7 +74,7 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
           <span className={`tile-kind ${a.crew ? 'crew' : ''}`}>{a.crew ? t('crew · {kind}', { kind: a.kind }) : a.cloud ? t('{label} cloud', { label: a.cloud.label }) : a.kind}</span>
           {a.account && <span className="acct-tag" title={t('On the {account} account', { account: a.account })}>{a.account}</span>}
         </div>
-        {p?.tool && a.status === 'working'
+        {awayWord(a) ? <p className="tile-preview">{awayWord(a)}</p> : p?.tool && a.status === 'working'
           ? <p className="tile-preview mono"><Icon name="tool" size={11} /> {p.tool}</p>
           : <p className="tile-preview">{plainOf(p?.text) || <span className="muted">{t('No messages yet')}</span>}</p>}
         <SubagentRows s={a.subagents} />
@@ -267,9 +268,9 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
               const list = all.filter((a) => a.workspaceId === w.id)
               const hasNeed = list.some((a) => bucket(a.status) === 'blocked')
               return (
-                <button key={w.id} type="button" role="tab" aria-selected={activeSpace === w.id} data-space-chip={w.id} className={`bspace-chip ${activeSpace === w.id ? 'on' : ''}`} onClick={() => setSpace(activeSpace === w.id ? 'all' : w.id)}>
+                <button key={w.id} type="button" role="tab" aria-selected={activeSpace === w.id} data-space-chip={w.id} className={`bspace-chip ${activeSpace === w.id ? 'on' : ''}`} title={w.label} onClick={() => setSpace(activeSpace === w.id ? 'all' : w.id)}>
                   {hasNeed && <span className="bspace-dot" aria-hidden="true" />}
-                  <span>{w.label}</span>
+                  <span className="bspace-name">{w.label}</span>
                   <span className="fcount">{list.length}</span>
                 </button>
               )

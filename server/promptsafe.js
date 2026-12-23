@@ -131,7 +131,9 @@ export class NotAtPrompt extends Error {
 const DRAFT = 'there\'s something typed in its box'
 // (What's there is this very text, left by a try that something covered before its Enter: cleared.)
 const ours = (left, text) => left.trim() === String(text).trim()
-export async function promptSafe(rt, paneId, text, agent, { keep = false } = {}) {
+export async function promptSafe(rt, paneId, text, agent, { keep = false, held = false } = {}) {
+  // (Its program gone, its terminal back at a shell: nothing is typed there, which would run it.)
+  if (agent && await rt.agentGone?.(paneId)) throw new AgentGone(adapter(agent.kind).label)
   let cleared = null
   let screen = null
   // One whose questions are read from its screen (agents.js prompt: Antigravity CLI): never pasted
@@ -188,14 +190,21 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false } = {})
     } catch (e) { if (e.code === 'not_at_prompt') throw e /* else couldn't read the screen: typeIn looks again */ }
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
   }
+  // held: it waited for the agent, which may have ended as it started since. One whose box can't be
+  // read is typed into blind, so its program is looked at right before.
+  if (held && agent && !readsBox(agent.kind) && rt.agentUp) {
+    const up = await rt.agentUp(paneId)
+    if (up === 'gone') throw new AgentGone(adapter(agent.kind).label)
+    if (up === 'starting') throw new NotAtPrompt('it\'s still starting')
+  }
   return { ...(await typeIn(rt, paneId, text, agent)), cleared }
 }
 
-// Told of each message once it's typed in and sent (termchat.js keeps them, for the agents whose
-// Chat is made from their terminal).
+// Told of each message once it's typed in and sent, and when its Enter was pressed (entered).
+// termchat.js keeps them, for Chat made from a terminal, and whosechat.js tells logs apart by them.
 let typed = () => {}
 export const onTyped = (fn) => { typed = fn }
-const told = (paneId, text, agent) => { try { typed(paneId, text, agent) } catch { /* only told */ } }
+const told = (paneId, text, agent, entered) => { try { typed(paneId, text, agent, entered) } catch { /* only told */ } }
 
 // Readers of an agent's input box, by its submit.box (agents.js).
 const BOX = { draft: draftIn, codex: codexBox }
@@ -203,6 +212,9 @@ const SHOW_MS = 4000 // for a pasted message to show in the box
 const LEAVE_MS = 2000 // for it to leave once Enter is pressed
 
 // Not taken: still in the box after Enter twice (left), or never shown in it.
+export class AgentGone extends Error {
+  constructor(name) { super(`${name} has stopped, so this wasn't sent. Restart it, then send again.`); this.code = 'agent_gone' }
+}
 export class NotTaken extends Error {
   constructor(name, left) {
     super(left ? `${name} didn't take the message. It's still in its box: press Enter in the Terminal tab, or Send again.` : `${name} didn't take the message: it never showed up in its box. Send again, or type it in the Terminal tab.`)
@@ -234,15 +246,17 @@ export async function typeIn(rt, paneId, text, agent) {
     let s = null
     try { s = await rt.read(paneId, 60) } catch { /* couldn't read it: as before */ }
     if (s != null && promptUp(s)) throw new NotAtPrompt('a question came up for your answer')
+    const entered = Date.now()
     await rt.input(paneId, [{ keys: ['enter'] }])
-    told(paneId, text, agent)
+    told(paneId, text, agent, entered)
     return { ok: true }
   }
   // (No reader: sent as it is. A box that can be read and isn't showing: held, never sent blind.)
-  if (!read) { await rt.prompt(paneId, text, how); told(paneId, text, agent); return { ok: true } }
+  if (!read) { const entered = Date.now(); await rt.prompt(paneId, text, how); told(paneId, text, agent, entered); return { ok: true } }
   if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
   const name = adapter(agent.kind).label
   const at = Date.now()
+  let entered = at // (before its Enter, never after: its log can have it at once)
   const r = await rt.prompt(paneId, text, { ...how, enter: !how.shown })
   let seen = null
   if (!r?.entered) {
@@ -254,6 +268,7 @@ export async function typeIn(rt, paneId, text, agent) {
     await sleep(Math.max(0, (how.enterAfter ?? 120) - (Date.now() - at)))
     // Looked at once more just before Enter: one that came up in that wait would take it.
     if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
+    entered = Date.now()
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
   for (let again = false; ; again = true) {
@@ -265,7 +280,7 @@ export async function typeIn(rt, paneId, text, agent) {
       covered = left === null ? covered || Date.now() : 0
       if (left === '' || (covered && Date.now() - covered >= 600)) break
     }
-    if (!left) { told(paneId, text, agent); return seen ? { ok: true, taken: true } : { ok: true } }
+    if (!left) { told(paneId, text, agent, entered); return seen ? { ok: true, taken: true } : { ok: true } }
     if (again) throw new NotTaken(name, true)
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
@@ -274,6 +289,9 @@ export async function typeIn(rt, paneId, text, agent) {
 // Whether Bridge AI can read this kind of agent's input box (agents.js submit.box), and whether it
 // shows now (looked at again a moment later before it's taken as covered).
 export const readsBox = (kind) => !!BOX[adapter(kind).submit?.box]
+// The same, of a screen already read (with its colours): its box is up, so what's above it is what
+// the agent said, not something waiting on you. A dialog or a menu is drawn in the box's place.
+export const boxUp = (kind, ansi) => { try { return readsBox(kind) && BOX[adapter(kind).submit.box](ansi) !== null } catch { return false } }
 async function boxShows(rt, paneId, kind) {
   const read = BOX[adapter(kind).submit?.box]
   for (const ms of [0, 150, 300]) {

@@ -33,6 +33,33 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
 - **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
 
+## 3.29.3
+
+### Fixes
+
+- **Agents keep their tabs after a restart**: one that takes a while to reopen keeps its tab, and Chat says it's reopening. What you send meanwhile goes in once it's back. One that can't be reopened says why, with **Try Again**.
+- **Chat after `/clear` and `/new`**: Chat shows the new conversation straight away, also when you send them with Send now.
+- **Agents in the same folder** keep to their own conversations in Chat. When Bridge AI can't tell which is whose, Chat says so.
+- **Long chats**: messages missed while the connection was down are loaded back in.
+- **Send now**: the message stays in Chat until the agent takes it in, and comes back to the message box if it didn't.
+- **Meetings say what's missing**: a meeting that was only partly transcribed says so, and why, with **Transcribe Again**, which redoes only the missing parts. Its summary says when it was written from part of the meeting.
+- **Meetings recorded while the speech model downloads** are transcribed by themselves once it's ready, also after a restart.
+- **My Notes are kept**: what you type while Bridge AI can't be reached is kept and saved when it can be.
+- **Meeting summaries at a usage limit** are tried again when the limit resets.
+- **Home** shows meetings whose transcript or summary needs you.
+- **Phone**: long file, agent and meeting names stay on the screen.
+
+## 3.29.1
+
+### Fixes
+
+- **Chat keeps up with Claude Code**: when Claude Code moves a conversation to a new session, as recent versions do when one goes to the background, Chat follows it straight away. Before, your message and the reply could be missing from Chat until the agent finished.
+- **An agent that stopped says so**: when an agent's program ends, Chat says it has stopped, with **Restart** to carry on in the same conversation. Messages are no longer typed into the shell it leaves, where they could run as a command.
+- **Queued messages go**: a Claude Code or Codex reply with words like "Do you want to…" no longer shows the agent as needing you or holds up what you queued.
+- **Usage limits**: a reply that only mentions a limit or a connection error no longer shows as a usage limit.
+- **Long file names on a phone**: in Files, a long name that couldn't be found no longer runs off the screen. Its **Search for** button stays on one line, and the name in the bar and on its tab end in "…" instead of being cut mid-letter.
+- **Other long names on a phone**: Devices' list of your computers, a meeting's summary heading, a person's page and their action items, and the Chief of Staff's "Needs" line wrap a long name inside the screen. A space's chip in Agents and a computer's name on Home's rows end in "…" instead of running past the screen or being cut mid-letter.
+
 ## 3.29.0
 
 Simpler by default: setup asks what Bridge AI is for and turns on only that, Home starts with three tiles, each screen shows its main action with the rest under its ⋯, Focus quiets everything but what needs you, Insights has its own place, a call's card asks once what to record, and Chat sits beside your terminal.
@@ -56,6 +83,7 @@ Claude Opus 5.6 and Claude Sonnet 5.6 are in a Claude Code agent's model menu.
 - **Claude Code's model menu**:
   - Opus 5.6 and Sonnet 5.6 are listed by name, whichever model Claude Code's own "opus" and "sonnet" stand for.
   - "Latest Opus" and "Latest Sonnet" no longer show beside an older model than one in the list.
+- **Language**: every new 3.29.0 screen is in all of Bridge AI's languages, and a call's card in German keeps its nouns' capitals.
 
 ## 3.28.5
 

@@ -387,7 +387,7 @@ export function observe(agents = [], { said = () => null } = {}) {
     const r = (l.runs || []).find((x) => x.paneId)
     if (!r || r.ended) continue
     following = true
-    const a = agents.find((x) => x.paneId === r.paneId)
+    const a = agents.find((x) => x.paneId === r.paneId && !x.cantReopen)
     if (!a) {
       if (Date.now() - Date.parse(r.at) > 60_000) { r.ended = { at: new Date().toISOString(), closed: true }; changed = true }
       continue

@@ -14,6 +14,7 @@ import { Dialog } from './meetings/tools.jsx'
 import { ConductorSpaces } from './Conductor.jsx'
 import { whiteboards } from './whiteboard/links.js'
 import { t, tn, tx } from '../i18n/index.js'
+import { awayWord } from './Reopening.jsx'
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
@@ -133,7 +134,7 @@ function HoverCard({ row, rect, git, preview }) {
         <b>{a ? (a.chief ? rowName(row) : a.title || rowName(row)) : rowName(row)}</b>
       </div>
       <div className="hc-meta">
-        {a ? <span>{a.cloud?.failed ? t('Failed') : t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
+        {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
         {preview?.ts && <span>{fmtRelative(preview.ts)}</span>}
       </div>
       {preview?.text && <p className="hc-preview">{plainOf(preview.text)}</p>}
@@ -584,6 +585,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                             ? <span className="tab-path"><span className="tp-dir cloud-where"><CloudMark provider={r.agent.cloud.provider} label={r.agent.cloud.label} size={12} />{r.agent.cloud.repo ? r.agent.cloud.repo.split('/').pop() : r.agent.cloud.label}</span>{r.agent.cloud.branch && <span className="git-bit own" title={t('Branch {name}', { name: r.agent.cloud.branch })}><Icon name="branch" size={10} /><span className="gb-name">{r.agent.cloud.branch}</span></span>}</span>
                             : r.agent?.plainChat
                               ? <span className="tab-path"><span className="tp-dir">{r.agent.kind === 'chat' ? t('Chat, any model') : t('Chat with {name}', { name: r.agent.kindLabel || r.agent.kind })}</span></span>
+                              : awayWord(r.agent || tab?.panes?.[0]) ? <span className="tab-path"><span className={`tp-dir ${(r.agent || tab.panes[0]).cantReopen ? 'tp-away' : ''}`}>{awayWord(r.agent || tab.panes[0])}</span></span>
                               : <span className="tab-path"><span className="tp-dir">{rowTree(r) ? rowTree(r).repo.split(/[\\/]/).pop() : shortPath(cwd)}</span><GitBit g={gitOf(r)} own={!!rowTree(r)} /></span>}
                         </span>
                       </button>

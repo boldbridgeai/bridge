@@ -98,7 +98,7 @@ try {
   ok(await ask.count() === 1 && /Studio Mac/.test(await ask.innerText()) && /where should people land/.test(await ask.innerText()), 'Home lists the agent waiting on you, on the Studio Mac', await hm.innerText().catch(() => ''))
   ok(/things need you/.test(await hm.locator('.hm-title').innerText().catch(() => '')) && /Should CSV export be in them/.test(await hm.innerText()), "and the chief of staff's task that waits on you", await hm.innerText().catch(() => ''))
   await ask.locator('button', { hasText: 'Answer here…' }).click()
-  ok(!!(await until(async () => (await ask.locator('.qcard .q-opt').count()) > 1, 6000)), 'Answer here… shows its question with the choices it has')
+  ok(!!(await until(async () => (await ask.locator('.qcard .q-opt').count()) > 1, 6000)), 'Answer here… shows its question with the choices it has', { open: await ask.locator('button', { hasText: /Answer here|More answers/ }).getAttribute('aria-expanded').catch(() => 'gone'), text: await ask.innerText().catch(() => '') })
   await shot(p, `${tag}demo-home`)
   // The new Home's tiles, as a computer that's been used has them, and a widget made from a sentence
   // (the demo's own, ready-made), added as a tile.
@@ -226,12 +226,13 @@ try {
     ok(wide <= 1, "Home fits the phone's width", wide)
     await shot(p, `${tag}demo-phone-home`)
     // This Week, a column wide: its line under the total is inside the tile, not cut at its foot.
-    const week = await p.evaluate(() => {
+    // (The tile fills in after Home does: wait for its line.)
+    const week = await until(() => p.evaluate(() => {
       const tile = document.querySelector('[data-tile="usage"]')
       const line = tile?.querySelector('.hw p')
       if (!line) return null
       return { line: Math.round(line.getBoundingClientRect().bottom), foot: Math.round(tile.getBoundingClientRect().bottom - parseFloat(getComputedStyle(tile).paddingBottom)), text: line.innerText }
-    })
+    }).catch(() => null), 6000)
     ok(!!week && week.line <= week.foot + 1, "This Week's line under its total is whole inside its tile on a phone", week)
     // Agents: the spaces' strip leaves out the chief of staff's own space, as the sidebar does.
     await p.locator('.tabbar [role="tab"][data-tab="agents"]').tap()

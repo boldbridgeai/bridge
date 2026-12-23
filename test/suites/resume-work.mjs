@@ -64,7 +64,7 @@ try {
   await sleep(3000) // the terminals end meanwhile
   ok(midTask(), 'the agent stays on the list to reopen, with what it was doing', JSON.parse(fs.readFileSync(path.join(kit.data, 'runtime.json'), 'utf8')).panes)
   await kit.restart()
-  ok(!!(await until(() => agentOf((a) => a.paneId === busy3.paneId), 60000, 500)), 'after the restart it\'s back')
+  ok(!!(await until(() => agentOf((a) => a.paneId === busy3.paneId && !a.reopening), 60000, 500)), 'after the restart it\'s back')
   ok(!!(await until(() => carryOns() === 2, 30000, 500)), 'and told to carry on', typed())
 
   // Quit again before they're all back: the server answers after 3 s whether or not it has reopened
@@ -81,7 +81,7 @@ try {
     for (const d of [code, notes]) fs.mkdirSync(d, { recursive: true })
     const a = await held.api('/agents/launch', { kind: 'claude', cwd: code, label: 'Code', newSpace: 'Code', prompt: 'idle' })
     const b = await held.api('/agents/launch', { kind: 'claude', cwd: notes, label: 'Notes', newSpace: 'Notes', prompt: 'idle' })
-    const both = async () => { const f = (await held.api('/fleet')).agents || []; return [a, b].every((x) => f.some((y) => y.paneId === x.paneId)) }
+    const both = async () => { const f = (await held.api('/fleet')).agents || []; return [a, b].every((x) => f.some((y) => y.paneId === x.paneId && !y.reopening)) }
     await until(both, 30000, 300)
     await held.restart()
     const early = await both()

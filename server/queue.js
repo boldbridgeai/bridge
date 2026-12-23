@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { current as sentBy } from './runtime/origin.js'
+import { boxUp } from './promptsafe.js'
 
 const FILE = cacheFile('queue.json')
 let q = {}
@@ -26,7 +27,8 @@ export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
 // Delivered lately, by pane: the app shows each as sent until the agent's chat has it, so a
 // message never drops out of sight between leaving the queue and showing in the chat.
 const SENT_MS = 3 * 60 * 1000
-const sent = new Map() // pane key -> [{ id, cid, text, at }]
+// (cleared: what was in the agent's box and made room for it, for the app to give back.)
+const sent = new Map() // pane key -> [{ id, cid, text, at, cleared? }]
 export function delivered() {
   const now = Date.now()
   const out = {}
@@ -34,7 +36,7 @@ export function delivered() {
     const fresh = list.filter((x) => now - Date.parse(x.at) < SENT_MS)
     if (fresh.length) sent.set(k, fresh)
     else sent.delete(k)
-    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(pick ? { pick: true } : {}) }))
+    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick, cleared }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(cleared ? { cleared } : {}), ...(pick ? { pick: true } : {}) }))
   }
   return out
 }
@@ -118,7 +120,9 @@ export function edit(paneId, id, { text, editing } = {}) {
 // eslint-disable-next-line no-control-regex
 const plain = (ansi) => String(ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
 const MODAL = /(enter to (continue|confirm|select|submit)|esc to (cancel|go back|exit|close)|do you want to|\(y\/n\)|\[y\/n\]|press enter|❯\s*\d+\.|to change · |allow .* \?|trust this folder)/i
-export function looksBusy(screen) {
+export function looksBusy(screen, kind = null) {
+  // (Its input box showing: those words are its reply's, "Do you want to keep it?", not a dialog's.)
+  if (kind && boxUp(kind, screen)) return false
   const tail = plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n')
   return MODAL.test(tail)
 }
@@ -156,23 +160,23 @@ export async function deliver(agents, prompt, readScreen) {
     if (!next || next.sending || next.failed || (next.editing && Date.parse(next.editing) > Date.now())) continue
     if (!readySince.has(k)) readySince.set(k, Date.now())
     if (Date.now() - readySince.get(k) < (next.now ? 400 : 3000)) continue
-    try { if (looksBusy(await readScreen(paneId))) continue } catch { continue }
+    try { if (looksBusy(await readScreen(paneId), a.kind)) continue } catch { continue }
     // Taken out by its id once it's in, not by putting back what was there before: a message added,
     // changed or taken back while this one was being typed in stays as it is now.
     next.sending = true
     try {
       // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
-      await prompt(paneId, next.text, a, next)
+      const r = await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(next.pick ? { pick: true } : {}) }])
+      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
       readySince.delete(k)
       a.status = 'working'
       changed = true
     } catch (e) {
       // Typed in, but the agent didn't take it (promptsafe.js NotTaken): held with why, not typed in
       // again and again. Anything else (its box covered, say): tried again next pass.
-      if (e.code === 'not_taken') { next.failed = e.message; changed = true }
+      if (e.code === 'not_taken' || e.code === 'agent_gone') { next.failed = e.message; changed = true }
     } finally { delete next.sending }
   }
   if (changed) save()

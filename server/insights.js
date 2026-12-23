@@ -96,7 +96,7 @@ const keepPrompt = (r, text) => {
 export function observe(agents, now = Date.now()) {
   const seen = new Set()
   for (const a of agents || []) {
-    if (!a.paneId || !a.kind || a.kind === 'shell' || a.cloud) continue
+    if (!a.paneId || !a.kind || a.kind === 'shell' || a.cloud || a.cantReopen) continue
     seen.add(a.paneId)
     let r = live.get(a.paneId)
     if (r && (r.kind !== a.kind || r.cwd !== (a.cwd || null))) r = null // the pane id went to a new agent

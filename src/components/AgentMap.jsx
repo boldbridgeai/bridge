@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { awayWord } from './Reopening.jsx'
 import Icon, { StatusDot } from './Icon.jsx'
 import { hostApi } from '../api.js'
 import { ago, onFor, goMachine } from './Machines.jsx'
@@ -37,6 +38,7 @@ export function modelLabel(id) {
 
 // Its state, and for how long.
 function stateFor(a, off) {
+  if (awayWord(a)) return awayWord(a)
   if (off) return t(STATE[a.status] || STATE.unknown)
   const s = secs(a.statusSince)
   if (s == null) return t(STATE[a.status] || STATE.unknown)
