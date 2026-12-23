@@ -298,6 +298,8 @@ try {
     await p.locator('.ip .ip-month li[data-item="tryNext0"] .ip-propose.done').waitFor({ timeout: 20000 })
     ok(!(await p.locator('.ip .ip-month li[data-item^="tryNext"] .ip-propose button', { hasText: 'Propose to memory' }).count()), 'after a reload: each said as proposed, not offered again')
     // A note in What You Learned opens in Memory, at that note.
+    // (Last week's: from midweek the page opens at This week.)
+    await p.locator('.ip-week [role="tab"]', { hasText: 'Last week' }).click()
     await p.locator('.ip-learned .ip-learn-row', { hasText: 'Every release has a changelog entry' }).click()
     const note = p.locator(`.mp-view[data-project="${PID}"] .mp-note[data-id="${NOTES.rule}"]`)
     ok(!!(await until(() => note.isVisible(), 15000)), 'What You Learned: a note opens in Memory, at its project and that note')
