@@ -286,7 +286,9 @@ try {
       window.__on = true
       const gains = []
       window.__talking = (on) => { window.__on = on; for (const g of gains) g.gain.value = on ? 0.6 : 0 }
-      const mic = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const g = ac.createGain(); g.gain.value = window.__on ? 0.6 : 0; gains.push(g); const d = ac.createMediaStreamDestination(); o.connect(g); g.connect(d); o.start(); return d.stream }
+      // (One sound card for every listen, made at the first, which a press starts: a listen for a
+      // follow-up comes with no press, which a new one would need to play in WebKit.)
+      const mic = async () => { const ac = (window.__ac ||= new AudioContext()); if (ac.state !== 'running') await ac.resume().catch(() => {}); const o = ac.createOscillator(); const g = ac.createGain(); g.gain.value = window.__on ? 0.6 : 0; gains.push(g); const d = ac.createMediaStreamDestination(); o.connect(g); g.connect(d); o.start(); return d.stream }
       Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: mic, configurable: true, writable: true })
     })
     await ctx.route('**/api/transcribe', (r) => r.fulfill({ json: { text: said.shift() ?? 'hello there' } }))
@@ -433,6 +435,7 @@ try {
     said.push('stop')
     await p.evaluate(() => window.__talking(true))
     await holdOn(p, p.locator('.ask-bar .talk-btn'), 900)
+    await p.evaluate(() => window.__talking(false))
     const o3 = await c3
     ok(/said stop, so it wasn't sent/.test(o3.out) && !!(await until(async () => (await spoken(p)).includes('Stopped.'), 4000, 100)), 'saying "stop": stopped, and it says so', o3.out)
     // Three seconds, nothing pressed: sent, and gone from the card.
