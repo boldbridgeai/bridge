@@ -619,7 +619,7 @@ function ReadyItem({ it, multi, phone, read, open, onToggle, onRead, h, pin }) {
   // Where and when: on the right on a computer, under it on a phone (where the room is for the words).
   const when = (
     <span className="hm-item-when">
-      {multi && <span className="hm-dev"><Icon name="laptop" size={10} />{it.device}{off ? ` · ${t('offline')}` : ''}</span>}
+      {multi && <span className="hm-dev" title={it.device}><Icon name="laptop" size={10} /><span>{it.device}{off ? ` · ${t('offline')}` : ''}</span></span>}
       {it.kind === 'task' && it.task.done ? <span>{dayName(it.task.done)}</span>
         : it.at && <time dateTime={it.at} title={new Date(it.at).toLocaleString(locale())}>{ago(it.at)}</time>}
     </span>
@@ -735,7 +735,7 @@ function EventRow({ e, now, next, onOpenMeeting, onCalendar }) {
 // is on it, and always on a phone (where there's no pointer).
 function TaskRow({ it, lead, multi, phone, onOpenChief, pin }) {
   const off = !it.online
-  const dev = multi && <span className="hm-item-when"><span className="hm-dev"><Icon name="laptop" size={10} />{it.device}{off ? ` · ${t('offline')}` : ''}</span></span>
+  const dev = multi && <span className="hm-item-when"><span className="hm-dev" title={it.device}><Icon name="laptop" size={10} /><span>{it.device}{off ? ` · ${t('offline')}` : ''}</span></span></span>
   return (
     <li className={`hm-item hm-trow ${off ? 'off' : ''}`}>
       <button type="button" className="hm-item-main" onClick={() => onOpenChief(it)} disabled={off} title={off ? t('{name} is offline', { name: it.device }) : switches(it) ? openWords(it).title : t('Open Chief of Staff')}>
@@ -759,7 +759,7 @@ function ReminderRow({ it, multi, phone, onGone, setNote }) {
   const off = !it.online
   const late = !!r.fired
   const time = new Date(r.at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
-  const dev = multi && <span className="hm-item-when"><span className="hm-dev"><Icon name="laptop" size={10} />{it.device}{off ? ` · ${t('offline')}` : ''}</span></span>
+  const dev = multi && <span className="hm-item-when"><span className="hm-dev" title={it.device}><Icon name="laptop" size={10} /><span>{it.device}{off ? ` · ${t('offline')}` : ''}</span></span></span>
   const tick = async () => {
     try { await onDevice(it.machine, `/reminders/${encodeURIComponent(r.id)}`, { done: true }); onGone(it, null) } catch (x) { setNote({ id: it.id, text: x.message }) }
   }
