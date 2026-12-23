@@ -814,6 +814,19 @@ async function noteFrom(id, from) {
   const dirs = [...new Set([...arr(had.dirs), ...(from.project ? [path.resolve(String(from.project))] : [])])].slice(-20)
   if (spaces.length || dirs.length) await writeWhole(path.join(fromDir(), `${id}.json`), JSON.stringify({ spaces, dirs }))
 }
+// A space renamed: the boards from it go by its new name, for when it's closed and made again.
+export async function spaceRenamed(is, label) {
+  for (const n of await fsp.readdir(fromDir()).catch(() => [])) {
+    if (!n.endsWith('.json')) continue
+    const file = path.join(fromDir(), n)
+    try {
+      const d = JSON.parse(await fsp.readFile(file, 'utf8'))
+      let hit = false
+      for (const w of arr(d.spaces)) if (is(w)) { w.label = label; hit = true }
+      if (hit) await writeWhole(file, JSON.stringify(d))
+    } catch { /* one that can't be read stays as it is */ }
+  }
+}
 // A model's part in a board, on the account of what it's from and what it was drawn from before.
 const onIts = async (b, fn) => helpers.onAccount(b?.from, await drawnFrom(b?.board), fn)
 

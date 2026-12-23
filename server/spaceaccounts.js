@@ -178,6 +178,9 @@ const sayWhy = (kind, { why, label, name, was }) => (why === 'twin'
   : why === 'hidden' ? `“${name}” uses your usual ${adapter(kind).label} login, which you took off the list. Choose another account in the space's menu, or show it again in Settings.`
     : `“${name}” uses the ${adapter(kind).label} account ${label}, which was removed. Choose another in the space's menu.`)
 
+// The agents any space here has an account of its own for.
+export const chosen = () => [...new Set(load().filter((e) => scopeOf(e.key) === paneKey('')).flatMap((e) => Object.keys(e.accounts).filter((k) => e.accounts[k])))]
+
 // The account a new agent of this kind starts on in that space: its id, or null when the space has
 // none of its own. One it can't be started on is an error that says what to do, never another account.
 export function pick(space, kind) {

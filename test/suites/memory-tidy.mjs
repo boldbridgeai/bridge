@@ -150,6 +150,26 @@ try {
     await until(async () => (await spaceOf('House')) && (await kit2.api('/fleet')).panes?.length > 1, 10000)
     const r = await run()
     ok(ran().length === n && /^Contradictions weren't checked: .*different Claude Code accounts \(Work and your default\)/.test(r.last?.why || ''), 'open in two spaces that don\'t agree: not asked at all, and why', { ran: ran().length - n, why: r.last?.why })
+    // Not open that night: where it was last open, if that's known.
+    const close = async (l) => { await kit2.api(`/workspaces/${encodeURIComponent((await spaceOf(l)).id)}/close`, {}); await until(async () => !(await spaceOf(l)), 10000) }
+    await close('House')
+    await close('Office')
+    const n2 = ran().length
+    await run()
+    ok(ran().length > n2 && ran().slice(n2).every((x) => x.dir?.endsWith(work.id)), 'not open that night: on the account of the space it was last open in', ran().slice(n2))
+    // Never open in a space here.
+    const other = path.join(kit2.home, 'code', 'elsewhere')
+    fs.mkdirSync(other, { recursive: true })
+    const f = path.join(kit2.data, 'projects', PID, 'project.json')
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), path: other }))
+    const n3 = ran().length
+    const r3 = await run()
+    ok(ran().length === n3 && /^Contradictions weren't checked: elsewhere isn't open in a space/.test(r3.last?.why || ''), 'which one isn\'t known: not asked, and why', { ran: ran().length - n3, why: r3.last?.why })
+    await kit2.api('/agents/launch', { kind: 'shell', cwd: dir, label: 'T3', newSpace: 'Office' })
+    await until(() => spaceOf('Office'), 10000)
+    await kit2.api(`/workspaces/${encodeURIComponent((await spaceOf('Office')).id)}/account`, { kind: 'claude', account: null })
+    await run()
+    ok(ran().length > n3 && ran().slice(n3).every((x) => x.dir === null), 'with no account chosen for any space, checked as ever', ran().slice(n3))
   })
 } finally { kit2.stop() }
 process.exit(done().fail ? 1 : 0)

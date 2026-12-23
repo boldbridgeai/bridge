@@ -42,6 +42,7 @@ import * as issuesJs from './issues.js'
 import * as office from './office.js'
 import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
+import * as spaceMemory from './spacememory.js'
 import { make as makeSignedOut } from './signins.js'
 import * as voice from './voice.js'
 import * as dictation from './dictation.js'
@@ -311,9 +312,9 @@ projMemory.configure(cfg, {
 // window here or a kept phone, never the cookie alone (BR-303).
 origin.usePerson((req) => !!projMemory.canKeep(req))
 // (Its contradictions, about one project's notes: on the account of the spaces that project is open
-// in, and no other, nor another model, when that one can't: skipped, and why.)
+// in, or was last, and no other, nor another model, when that one can't: skipped, and why.)
 memTidy.configure(cfg, { ask: async (prompt, { dir = null, ...o } = {}) => {
-  const own = dir ? await ownFor([{ dir, under: true }]) : null
+  const own = dir ? await projectOwn(dir) : null
   if (!own) return meetings.askNotes(prompt, o)
   return accounts.withAccounts(own, () => meetings.askNotes(prompt, { ...o, stay: (id) => !!own[String(id).split(':')[1]] && String(id).startsWith('cli:') }))
 } })
@@ -695,7 +696,7 @@ async function ownFor(ties, { all = false } = {}) {
   const list = (Array.isArray(ties) ? ties : [{ pane: ties }]).filter((t) => t && (t.pane || t.root || t.dir || t.spaces?.length || t.dirs?.length))
   const f = list.length ? await rt.fleet().catch(() => null) : null
   if (!f || f.down) return null
-  spaceAccounts.look(f)
+  seeSpaces(f)
   const every = []
   for (const t of list) {
     const x = await tiedTo(f, t)
@@ -703,6 +704,38 @@ async function ownFor(ties, { all = false } = {}) {
     else { const own = together(x); if (own) return own }
   }
   return all ? together(every, 'This whiteboard is') : null
+}
+const seeSpaces = (f) => { spaceAccounts.look(f); spaceMemory.see(f, (cwd) => worktrees.describe(cwd)?.repo) }
+// A space something remembers ({ id, label }), which may have closed since and been made again by its
+// name, as a restart of its only agent or Resume in History does: by its number while it's that
+// space, else the open ones of its name and the closed one's own choice, if there still is one (more
+// than one that don't agree: together() says so).
+function remembered(f, w) {
+  const all = f.workspaces || []
+  const there = all.find((x) => x.id === w.id)
+  const own = (x) => ({ name: x.label, own: spaceAccounts.of({ id: x.id, label: x.label }) })
+  if (there && (rt.name !== 'herdr' || there.label === w.label)) return [own(there)]
+  const low = (l) => String(l || '').trim().toLowerCase()
+  const out = all.filter((x) => low(x.label) === low(w.label)).map(own)
+  const closed = spaceAccounts.of({ label: w.label })
+  if (closed) out.push({ name: w.label, own: closed })
+  return out.length > 1 ? out.map((x) => ({ ...x, called: true })) : out.length ? out : [there ? own(there) : { name: w.label, own: null }]
+}
+// A project's: the spaces it's open in, else the ones it was last open in. Not known, with an account
+// chosen for any space: none is used, and why. null: your default.
+async function projectOwn(dir) {
+  const any = spaceAccounts.chosen()
+  if (!any.length) return null
+  const f = await rt.fleet().catch(() => null)
+  if (f && !f.down) {
+    seeSpaces(f)
+    const open = await spacesIn(f, dir, true, true)
+    const ties = open.length ? open.map((id) => remembered(f, { id, label: (f.workspaces || []).find((w) => w.id === id)?.label })) : (spaceMemory.lastOf(dir) || []).map((w) => remembered(f, w))
+    if (ties.length) return together(ties.flat().map((x) => ({ ...x, name: x.called ? x.name : path.basename(dir) })))
+  }
+  const problem = f && !f.down ? `${path.basename(dir)} isn't open in a space, and Bridge AI doesn't know which one it was last in, so it can't tell whose account to use. Open an agent or a terminal there, in its space.`
+    : `Bridge AI can't see your spaces right now, so it can't tell whose account to use for ${path.basename(dir)}.`
+  return Object.fromEntries(any.map((kind) => [kind, { id: null, label: null, problem }]))
 }
 // What it's tied to: [{ name, own }], a space's own accounts (null: none, your default), by the name
 // it goes by when they don't agree.
@@ -717,20 +750,18 @@ async function tiedTo(f, t) {
     return [{ name: labelOf(pane.workspaceId), own }]
   }
   const out = []
-  for (const w of t.spaces || []) {
-    // (Its number may be another's by now, in herdr: then by the name it had.)
-    const there = (f.workspaces || []).find((x) => x.id === w.id)
-    const own = there && (rt.name !== 'herdr' || there.label === w.label) ? spaceOwn(w.id) : spaceAccounts.of({ label: w.label }) || (there ? spaceOwn(w.id) : null)
-    out.push({ name: there?.label || w.label, own })
-  }
+  // (Its agent restarted or closed since, as a document's may be: by the space it was in.)
+  const gone = [t.pane, t.root].map((x) => x && spaceMemory.ofPane(x)).find(Boolean)
+  if (gone) return remembered(f, gone)
+  for (const w of t.spaces || []) out.push(...remembered(f, w))
   for (const d of t.dirs || []) for (const id of await spacesIn(f, d, true)) out.push({ name: path.basename(d), own: spaceOwn(id) })
   const dir = t.dir ? path.resolve(String(t.dir)) : t.root ? await rootOf(String(t.root)).then((r) => path.resolve(r, String(t.path || '').replace(/^[\\/]+/, '')), () => null) : null
   if (dir) for (const id of await spacesIn(f, dir, !!t.under)) out.push({ name: path.basename(dir), own: spaceOwn(id) })
   return out
 }
 // The spaces with an agent or a terminal in the nearest folder over dir; under: in it or below it (an
-// agent's own branch counts as its repository), if there are any.
-async function spacesIn(f, dir, under = false) {
+// agent's own branch counts as its repository), if there are any; only: none over it then.
+async function spacesIn(f, dir, under = false, only = false) {
   const real = (p) => fs.promises.realpath(p).catch(() => path.resolve(p))
   const inside = (x, d) => x === d || x.startsWith(d.endsWith(path.sep) ? d : d + path.sep)
   const at = await real(dir)
@@ -744,11 +775,12 @@ async function spacesIn(f, dir, under = false) {
     if (cwd.length > deep) { near = []; deep = cwd.length }
     if (cwd.length === deep) near.push(p.workspaceId)
   }
-  return [...new Set(below.length ? below : near)]
+  return [...new Set(below.length || only ? below : near)]
 }
 // One set of accounts for all of them, for the agents any of them has one for. A space with none goes
 // by your default, which counts as an account: where they don't agree, none is used, and it says so.
 function together(ties, what = null) {
+  const twins = ties.some((x) => x.called) && new Set(ties.map((x) => x.name.trim().toLowerCase())).size === 1
   const out = {}
   for (const kind of new Set(ties.flatMap((x) => Object.keys(x.own || {})))) {
     const each = ties.map((x) => x.own?.[kind] || { id: accounts.defaultAccount(kind), label: null })
@@ -756,6 +788,7 @@ function together(ties, what = null) {
     const other = each.find((x) => x.id !== first.id)
     const name = (x) => (x.label ? x.label : 'your default')
     out[kind] = !other ? each.find((x) => x.problem) || first
+      : twins ? { ...first, problem: `There's more than one space called “${ties[0].name}”, with different ${adapter(kind).label} accounts (${name(first)} and ${name(other)}), so none was used. Choose the same account for both, or give each its own name.` }
       : { ...first, problem: `${what ? `${what} from` : `${ties[0].name} is open in`} spaces with different ${adapter(kind).label} accounts (${name(first)} and ${name(other)}), so none was used. ${what ? 'Choose the same account for both, or draw on a new board.' : 'Ask from an agent in the space you mean, or choose the same account for both.'}` }
   }
   return Object.keys(out).length ? out : null
@@ -897,6 +930,7 @@ const pruneReplaced = () => { const cut = Date.now() - 120_000; for (const [k, v
 
 async function fleetView() {
   const f = await rt.fleet()
+  seeSpaces(f)
   delete f.panes
   // Keep any agent mid-restart in fleet so no client prunes its tab during the brief PTY handoff.
   const liveIds = new Set(f.agents.map((x) => x.paneId))
@@ -2732,7 +2766,20 @@ app.post('/api/workspaces/:ws/account', wrap(async (req) => {
 app.post('/api/workspaces/:ws/rename', wrap(async (req) => {
   const label = String(req.body?.label || '').trim()
   const not = spaceAccounts.renaming(req.params.ws, label) // (the same space, by its new name: its accounts stay)
+  const before = ((await rt.fleet().catch(() => null))?.workspaces || [])
+  const was = before.find((w) => w.id === req.params.ws)?.label
   try { await rt.renameWorkspace(req.params.ws, label) } catch (e) { not(); throw e }
+  // What goes by its name goes on being its: whiteboards drawn from it, what closed in it, and
+  // routines that start there (unless another space has the old name).
+  if (was && label && was !== label) {
+    // (is: what's kept of it, by its number, or by its old name alone from before it was last made again.)
+    const only = !before.some((w) => w.id !== req.params.ws && w.label.toLowerCase() === was.toLowerCase())
+    const alone = only && !spaceAccounts.of({ label: was })
+    const is = (w) => w.label === was && (w.id === req.params.ws || (alone && !before.some((x) => x.id === w.id)))
+    spaceMemory.renamed(is, label)
+    await boards.spaceRenamed(is, label).catch(() => {})
+    if (only) for (const r of routines.inSpace(was)) routines.update(r.id, { workspace: label })
+  }
   pushFleet()
   return { ok: true }
 }))
@@ -10046,7 +10093,7 @@ boards.setHelpers({
   reply: replyFor('diagrams'), pickModel: () => pickModelFor('diagrams'), models: () => chatModels.models(), canSee: (id) => chatModels.canSee(id),
   contextOf: (id) => chatModels.contextOf(id), agentWork: async (pane) => transcript(await findAgent(pane)),
   onAccount: (from, was, fn) => onAccountOf([{ pane: from?.agent, dir: from?.project, under: true }, was], fn, { all: true }),
-  spaceOf: async (pane) => { const f = await rt.fleet().catch(() => null); const p = f?.panes?.find((x) => x.paneId === String(pane)); const w = p && f.workspaces.find((x) => x.id === p.workspaceId); return w ? { id: w.id, label: w.label } : null },
+  spaceOf: async (pane) => { const f = await rt.fleet().catch(() => null); const p = f?.panes?.find((x) => x.paneId === String(pane)); const w = p && f.workspaces.find((x) => x.id === p.workspaceId); return w ? { id: w.id, label: w.label } : spaceMemory.ofPane(pane) },
 })
 // @bridge in a comment on a board (Comments and @bridge): Change it on what the comment is on.
 app.post('/api/boards/comment', async (req, res) => {
