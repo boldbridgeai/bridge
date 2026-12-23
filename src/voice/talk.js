@@ -64,7 +64,8 @@ const voiceCheck = () => how().then((h) => set({ voice: !!(h.system?.length || h
 if (typeof window !== 'undefined') onVoices(voiceCheck)
 
 // What you said and its answer: { id, words, said (characters of the answer read so far), heard
-// (characters said aloud), muted (no more of it aloud), done, at }.
+// (characters said aloud), muted (no more of it aloud), idle (looks in a row it wasn't working),
+// done, at }.
 let turn = null
 let run = 0
 let since = 0 // the computer's time the conversation began: reports since then are said
@@ -78,10 +79,17 @@ const cid = () => `talk-${Date.now().toString(36)}${Math.random().toString(36).s
 // again while it listens hands-free, what was said goes.
 export function talkPress(at = Date.now()) {
   if (!st.open) openCard()
-  set({ follow: false, lone: false, report: null })
+  // (Listening for a follow-up by itself: that gives way to this, held or tapped as any press is.)
+  dropFollow()
+  set({ lone: false, report: null })
   stopVoice()
   unlock()
   listen({ kind: 'talk', id: st.chief }, at)
+}
+function dropFollow() {
+  const m = micState()
+  if (m.target?.auto && m.phase !== 'idle') dropMic()
+  if (st.follow) set({ follow: false })
 }
 export const talkRelease = (at = Date.now()) => letGo(at)
 // From the keyboard on a button: as a tap (it listens until pressed again).
@@ -92,23 +100,22 @@ function openCard() {
   voiceCheck()
   loop()
 }
-// End: the voice and the listening stopped, the card closed. Reports go aloud a while yet.
+// End: the voice and the listening stopped, the card closed, the next conversation a new one.
+// Reports go aloud a while yet.
 export function endTalk() {
   run++
   voice.stop()
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
-  if (turn) turn.muted = true
-  set({ open: false, follow: false, report: null, error: null, note: null, lone: false })
+  turn = null
+  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false })
   if (cfg.reports !== false && since) { reportsUntil = Date.now() + REPORTS_MS; loop() }
 }
 // Stop: the voice, at once (Esc, the card's Stop, talking again).
 export function stopVoice() { voice.stop(); if (turn) turn.muted = true }
 // Again: the answer (or the report) once more, the listening for a follow-up stopped first.
 export function sayAgain() {
-  const m = micState()
-  if (m.target?.auto && m.phase !== 'idle') dropMic()
-  set({ follow: false })
+  dropFollow()
   voice.stop()
   const ear = forEar(st.report || st.answer, t('There\'s more in the chat.')).trim()
   if (ear) voice.add(ear)
@@ -140,7 +147,7 @@ async function heard(text, said) {
   }
   if (me !== run) return
   if (r?.queued && said) amend(said, { how: 'queued' })
-  turn = { id: r.turn, words: text, said: 0, heard: 0, muted: false, done: false, at: Date.now() }
+  turn = { id: r.turn, words: text, said: 0, heard: 0, muted: false, idle: 0, done: false, at: Date.now() }
   if (!since) since = Number(r.at) || 0
   set({ phase: 'answering', queued: !!r.queued, chief: r.paneId || st.chief })
   loop(true)
@@ -191,7 +198,10 @@ function answered(a, chief) {
     const upto = working ? sentenceEnd(fresh) : fresh.length
     if (upto > 0) { turn.said += upto; sayPart(fresh.slice(0, upto)) }
   }
-  if (!working && a.texts.length) {
+  // (Done once it has said something and isn't working on two looks in a row: between two steps a
+  // moment can look like the end.)
+  turn.idle = working ? 0 : turn.idle + 1
+  if (turn.idle >= 2 && a.texts.length) {
     turn.done = true
     set({ phase: 'answered', doing: null })
     if (!voice.busy()) afterSpeaking()
@@ -245,7 +255,8 @@ function sendsNow(list) {
   for (const s of list) {
     if (announced.has(s.id)) continue
     announced.add(s.id)
-    if (st.open && st.voice) voice.add(t('Sending {to}: {brief}', { to: s.to, brief: s.brief }), { first: true })
+    // (Said over any listening for a follow-up, which starts again once it's been heard: afterSpeaking.)
+    if (st.open && st.voice) { dropFollow(); voice.add(t('Sending {to}: {brief}', { to: s.to, brief: s.brief }), { first: true }) }
   }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) {
@@ -271,9 +282,10 @@ function reports(list, chief) {
     const ear = forEar(first, '').trim()
     if (!ear) continue
     const short = ear.length > 320 ? `${ear.slice(0, ear.lastIndexOf(' ', 320))}…` : ear
-    if (!st.open) set({ open: true, lone: true, heard: '', answer: '', phase: 'answered' })
+    if (!st.open) { set({ open: true, lone: true, heard: '', answer: '', phase: 'answered' }); loop() }
     set({ report: short })
     if (st.voice) voice.add(short)
+    else afterSpeaking()
   }
 }
 
@@ -281,6 +293,6 @@ function reports(list, chief) {
 onMic(() => {
   const m = micState()
   const on = m.phase === 'opening' || m.phase === 'listening'
-  if (on && voice.busy()) stopVoice()
+  if (on && voice.busy() && !m.target?.auto) stopVoice()
   if (st.follow && m.phase !== 'idle' && !(on && m.target?.auto)) set({ follow: false })
 })
