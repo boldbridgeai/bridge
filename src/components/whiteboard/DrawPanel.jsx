@@ -231,7 +231,7 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
         if (!found.length && !canSee) { stopped = 'clean'; break }
         setRun((x) => ({ ...x, step: canSee ? 'look' : 'check', round: i, found: say(found) }))
         const image = canSee ? await picture(ids).catch(() => null) : null
-        const rv = await api('/boards/review', { method: 'POST', body: { mode: 'draw', prompt: prompt || r.title, spec, issues: found.map((x) => x.text), image, model: r.model, kind: body.kind } })
+        const rv = await api('/boards/review', { method: 'POST', body: { mode: 'draw', from: body.from, prompt: prompt || r.title, spec, issues: found.map((x) => x.text), image, model: r.model, kind: body.kind } })
         calls += rv.calls || 1
         if (stopRef.current) { stopped = 'you'; break }
         if (rv.done) { stopped = 'fine'; setRun((x) => ({ ...x, calls })); break }

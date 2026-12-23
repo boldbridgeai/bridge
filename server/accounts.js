@@ -49,7 +49,7 @@ const KINDS = {
         // And as it says them, for the settings recommended for a plan (src/recommended.js planOf).
         const said = { sub: j.subscriptionType || null, tier: j.rateLimitTier || null, method: j.authMethod || null, provider: j.apiProvider || null }
         return { signedIn: !!j.loggedIn, plan: plan(j.subscriptionType) || (j.authMethod && j.authMethod !== 'none' && j.authMethod !== 'claude.ai' ? String(j.authMethod) : null), said }
-      } catch { return { signedIn: r.code === 0 ? null : false, plan: null } }
+      } catch { return { signedIn: r.code === 0 ? null : false, plan: null, sure: false } } // (it didn't answer: too slow, say)
     },
   },
   codex: {
@@ -64,7 +64,7 @@ const KINDS = {
     logout: ['logout'],
     async status(bin, env) {
       const r = await run(bin, ['login', 'status'], env)
-      if (r.code !== 0) return { signedIn: false, plan: null }
+      if (r.code !== 0) return { signedIn: false, plan: null, sure: /not logged in/i.test(r.out) }
       return { signedIn: true, plan: /chatgpt/i.test(r.out) ? 'ChatGPT' : /api key/i.test(r.out) ? 'API key' : null }
     },
   },
@@ -273,7 +273,10 @@ export function envFor(kind, id) {
 }
 
 // Every account's folder a terminal is given: { claude: id, codex: id }, as the space it's in has them.
-export const envForAll = (ids) => Object.assign({}, ...Object.entries(ids || {}).filter(([kind, id]) => has(kind, id)).map(([kind, id]) => envFor(kind, id)))
+// (One since removed, for a project's server in its space: its folder, which isn't there, so an agent
+// it runs is signed out rather than on another account.)
+export const envForAll = (ids) => Object.assign({}, ...Object.entries(ids || {}).filter(([kind]) => KINDS[kind])
+  .map(([kind, id]) => (id === defaultId(kind) || has(kind, id) ? envFor(kind, id) : /^[\w-]+$/.test(id) ? { [KINDS[kind].env]: path.join(DIR, id) } : {})))
 
 // The name of any account of this kind, your usual login's included ("Your usual login" unless named).
 export const nameOf = (kind, id) => (!KINDS[kind] ? null : !id || id === defaultId(kind) ? defaultName(kind) : find(load(), id)?.label || defaultName(kind))
@@ -377,6 +380,8 @@ export function noteTerminal(paneId, ids) {
   usedNow().panes[paneKey(paneId)] = { kind: 'shell', all: ids }
   saveUsed()
 }
+// The accounts a terminal was opened with: { claude: id }, whatever its space has by now.
+export const terminalOn = (paneId) => { const p = usedNow().panes[paneKey(paneId)]; return p?.kind === 'shell' ? p.all : null }
 const onPaneOf = (p, kind) => (!p ? null : p.kind === kind ? p.id : p.all?.[kind] || null)
 export function movePane(from, to) {
   const u = usedNow()
@@ -391,9 +396,10 @@ export function movePane(from, to) {
 // Only the session in view's: another herdr session's panes are just out of view.
 export function keepPanes(live) {
   const u = usedNow()
-  const gone = Object.keys(u.panes).filter((k) => inView(k) && !live.has(paneOfKey(k)))
+  const gone = [...new Set([...Object.keys(u.panes), ...Object.keys(u.picks || {})])].filter((k) => inView(k) && !live.has(paneOfKey(k)))
   if (!gone.length) return
-  for (const k of gone) delete u.panes[k]
+  // (What was picked by hand in one stays with its conversation: pickedSessions.)
+  for (const k of gone) { delete u.panes[k]; delete u.picks?.[k] }
   saveUsed()
 }
 export function noteSession(sessionId, id) {
@@ -473,6 +479,10 @@ const renewals = new Map() // id -> { at, running }
 // Whether an agent is on an account now: index.js answers from the live agents (either runtime), and
 // the terminals opened in a space on that account, where one may have been typed.
 let agentOn = async () => true
+// Among those: an agent on it, or a terminal opened with it (terminalOn: by what it was opened with, as
+// its space may have another account by now).
+export const usedIn = (f, id, terminalOn) => (f.agents || []).some((a) => (a.accountId || `${a.kind}-default`) === id)
+  || (f.panes || []).some((p) => !p.agent && Object.values(terminalOn(p.paneId) || {}).includes(id))
 export const agentsFrom = (fn) => { agentOn = fn }
 // Bridge AI's own runs on an account now (a question's `claude -p`, a sign-in's tab): as good as an
 // agent on it. using() counts one in, and gives what counts it out again.
@@ -486,19 +496,30 @@ export function using(id) {
 // Whether anything Bridge AI knows of runs on it. Not known counts as yes: a renewal can wait.
 export const busy = async (id) => inUse.has(id) || agentOn(id).catch(() => true)
 // A renewal under way, by account. Whatever starts on that account waits for it first (settled), so
-// the two never renew at once; not for long, as a renewal can hang and an agent mustn't with it.
-const renewing = new Map() // id -> promise
+// the two never renew at once. Not for long, as a renewal can hang and an agent mustn't with it: 20 s
+// from when it began, once for each renewal. One still going after that is left alone (cut off, it
+// could lose the sign-in), and nothing waits for it again.
+const renewing = new Map() // id -> { p, until }
 const SETTLE_MS = 20_000
 export async function settled(id) {
-  const p = id && renewing.get(id)
-  if (!p) return
+  const r = id && renewing.get(id)
+  const left = r ? r.until - Date.now() : 0
+  if (left <= 0) return
   let tm
-  await Promise.race([p, new Promise((r) => { tm = setTimeout(r, SETTLE_MS) })])
+  await Promise.race([r.p, new Promise((over) => { tm = setTimeout(over, left) })])
   clearTimeout(tm)
 }
+// Something about to start on these accounts: counted in from now, so no renewal begins, and any
+// under way waited for. Gives what counts them out, for when it runs (and is seen to) or didn't start.
+export async function starting(ids) {
+  const list = [...new Set((ids || []).filter(Boolean))]
+  const overs = list.map(using)
+  try { await Promise.all(list.map(settled)) } catch { /* it starts all the same */ }
+  return () => overs.forEach((f) => f())
+}
 export function whileRenewing(id, fn) {
-  const p = Promise.resolve().then(fn).finally(() => { if (renewing.get(id) === p) renewing.delete(id) })
-  renewing.set(id, p)
+  const p = Promise.resolve().then(fn).finally(() => { if (renewing.get(id)?.p === p) renewing.delete(id) })
+  renewing.set(id, { p, until: Date.now() + SETTLE_MS })
   p.catch(() => {})
   return p
 }
@@ -612,14 +633,15 @@ export async function signInOf(kind, { fresh = false } = {}) {
 }
 
 // One account's sign-in, checked now rather than from the cache: the add-account dialog asks
-// every few seconds while you sign in, and moves on once it says yes.
+// every few seconds while you sign in, and moves on once it says yes. sure: false: the agent's own
+// check gave no answer it could read, so signedIn is only what's likeliest.
 export async function check(id) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
   if (!known(kind, id)) throw new Error('No such account')
   statusCache.delete(id)
   const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path || null
   const s = await statusOf(kind, id, bin, await loginPath())
-  return { id, kind, label: nameOf(kind, id), signedIn: s.signedIn, plan: s.plan }
+  return { id, kind, label: nameOf(kind, id), signedIn: s.signedIn, plan: s.plan, ...(s.sure === false ? { sure: false } : {}) }
 }
 
 // ---------- Changes ----------

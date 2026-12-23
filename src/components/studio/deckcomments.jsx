@@ -96,7 +96,7 @@ export function useDeckThreads({ doc, on, author, file, dirty, deck }) {
     const items = threadsOf(listRef.current).find((x) => x.id === rootId)?.items || []
     const thread = items.slice(0, Math.max(0, items.findIndex((x) => x.id === c.id))).map((x) => ({ who: x.author, text: x.text }))
     try {
-      const r = await api('/studio/deck/comment', { method: 'POST', signal: ctl.signal, body: { request, text: shapeWords || md, shape: root.shape != null && !!shapeWords, before: shapeWords ? md : '', name: file.name, slide: n + 1, thread } })
+      const r = await api('/studio/deck/comment', { method: 'POST', signal: ctl.signal, body: { root: file.root, path: file.path, request, text: shapeWords || md, shape: root.shape != null && !!shapeWords, before: shapeWords ? md : '', name: file.name, slide: n + 1, thread } })
       if (ctl.signal.aborted) return
       if (!listRef.current.some((x) => x.id === rootId)) { setJob(rootId, null); return }
       const sg = r.slide ? { kind: 'add', md: r.slide, slide: s.key } : r.change && shapeWords ? { kind: 'text', text: r.change, was: shapeWords, slide: s.key, shape: root.shape } : r.change ? { kind: 'replace', md: r.change, was: md, slide: s.key } : null

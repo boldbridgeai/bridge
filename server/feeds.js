@@ -38,7 +38,7 @@ async function getJSON(url, timeout = 10000, ua = UA) {
 
 // provider: just that one; env: added to ours (an account's config folder); allow: let macOS ask
 // for the Keychain once (only when you click Allow). renew: let it have Claude Code renew a sign-in
-// that ran out (its delegated `claude doctor`). Never by itself: a renewal works once, and one of its
+// that ran out (its delegated `claude doctor`), or Grok's its own. Claude's never by itself: a renewal works once, and one of its
 // own could meet that of an agent starting just then, or accounts.renew's, and sign the account out.
 async function runQuotaAxi(maxAge, { provider, env, allow, renew = false } = {}) {
   const bin = localBin('quota-axi')
@@ -130,6 +130,13 @@ export function makeQuota(cfg) {
       const again = await accounts.whileRenewing(USUAL, async () => ((await accounts.busy(USUAL)) ? null : runQuotaAxi('0s', { provider: 'claude', renew: true }))).catch(() => null)
       const p = (again?.providers || []).find((x) => x.provider === 'claude')
       if (p) raw = { ...raw, providers: raw.providers.map((x, i) => (i === mine ? p : x)) }
+    }
+    // One that has no accounts here (Grok), and that Bridge AI renews nothing of: quota-axi has its own
+    // CLI renew it, as it does by itself.
+    for (const [i, p] of (raw.providers || []).entries()) {
+      if (accounts.supports(p.provider) || !accounts.isLapsed(normalizeProvider(p))) continue
+      const again = (await runQuotaAxi('0s', { provider: p.provider, renew: true }).catch(() => null))?.providers?.find((x) => x.provider === p.provider)
+      if (again) raw = { ...raw, providers: raw.providers.map((x, j) => (j === i ? again : x)) }
     }
     for (const p of raw.providers || []) remember(p.provider, p)
     const all = (raw.providers || []).map(normalizeProvider)

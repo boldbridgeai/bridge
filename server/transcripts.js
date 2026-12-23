@@ -607,13 +607,18 @@ function claudeLimit(kept, entries) {
   return null
 }
 // Whether its sign-in ended, by its own error and nothing else, and when it last had an answer:
-// { ended: { at, text } | null, ok }, ms. Claude Code writes one as an API error of its own ("Please
-// run /login · API Error: 401 …", error 'authentication_failed'), Codex as an error event. A reply
-// that says "/login", an answer about signing in or a file with those words in it, is neither. Asked
-// again since: it's trying, so not ended till it says so again.
+// { ended: { at, text } | null, ok }, ms. Claude Code writes one as an API error of its own that says
+// to sign in ("Please run /login · API Error: 401 …"), Codex as an error event. A reply that says
+// "/login", an answer about signing in or a file with those words in it, is neither. Nor is any other
+// refusal ('authentication_failed' covers a gateway's and a network's too: "API Error: 403 Request not
+// allowed"), which signing in doesn't mend: that shows as it was said. Asked again since: it's trying,
+// so not ended till it says so again.
 const SIGN_IN = /\bplease run \/login\b|\brun \/login\b|\bnot logged in\b|\blogin expired\b|\boauth token (?:has )?(?:expired|been revoked|revoked)\b/i
 const CODEX_SIGN_IN = /\bsign in again\b|\blog ?in again\b|\bnot (?:logged|signed) in\b|refresh token (?:was already used|has expired|was revoked|was invalidated)|token_(?:invalidated|expired|revoked)/i
 const OWN_KEY = /external api key|ANTHROPIC_API_KEY|organization/i // a key or a rule of yours, which signing in doesn't mend
+// (Turned away, though signed in, whatever it says to do: only a sign-in it says is over is one.)
+const REFUSED = /\b403\b|request not allowed|\bgateway\b|\bproxy\b/i
+const OVER = /\b(?:expired|revoked)\b/i
 const ms = (e) => Date.parse(e.timestamp || '') || 0
 function claudeSignIn(kept) {
   let asked = false
@@ -626,7 +631,7 @@ function claudeSignIn(kept) {
     if (!(e.isApiErrorMessage || e.message?.model === '<synthetic>')) return { ended: null, ok: ms(e) }
     if (asked) continue
     const text = textOfEntry(e).trim().split('\n')[0].slice(0, 300)
-    if ((e.error === 'authentication_failed' || SIGN_IN.test(text)) && !OWN_KEY.test(text)) return { ended: { at: ms(e), text }, ok: okBefore(kept, i) }
+    if (SIGN_IN.test(text) && !OWN_KEY.test(text) && (!REFUSED.test(text) || OVER.test(text))) return { ended: { at: ms(e), text }, ok: okBefore(kept, i) }
     asked = true // another error of its own: only when it last answered is left to find
   }
   return { ended: null, ok: 0 }

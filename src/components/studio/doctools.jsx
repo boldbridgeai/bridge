@@ -531,7 +531,7 @@ export function AskInPlace({ editor, file, selection, apply, scroller, hook, onC
     const base = { range: { from: s.from, to: s.to }, text: s.text, instruction, label, busy: true }
     setJob(base)
     try {
-      const r = await api('/studio/rewrite', { method: 'POST', body: { text: s.text, instruction, before: s.before, after: s.after, name: file?.name || '' }, signal: c.signal })
+      const r = await api('/studio/rewrite', { method: 'POST', body: { root: file?.root, path: file?.path, text: s.text, instruction, before: s.before, after: s.after, name: file?.name || '' }, signal: c.signal })
       if (!c.signal.aborted) setJob({ ...base, busy: false, out: r.text, by: r.by })
     } catch (e) {
       if (!c.signal.aborted) setJob({ ...base, busy: false, error: e.message, code: e.code || e.data?.code || null })

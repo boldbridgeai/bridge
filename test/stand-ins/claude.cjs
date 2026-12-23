@@ -554,11 +554,13 @@ function busy() {
     n++
     const TURN = TURNS[Math.min(n, TURNS.length) - 1]
     const fg = `f${n}`
-    startSub(fg, `Check the invoices ${n}`, false)
+    // (Signed out: turned away at once, with nothing of its own first.)
+    const turnedAway = fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'stand-in-expired'))
+    if (!turnedAway) startSub(fg, `Check the invoices ${n}`, false)
     if (BG && n === 1) { startSub('b1', 'Watch the build', true); setTimeout(() => endSub('b1'), TURN + BG) }
     // The subagent back: what was typed meanwhile is taken in, all of it at once.
     const back = () => {
-      endSub(fg)
+      if (!turnedAway) endSub(fg)
       if (!queued.length) return
       w({ type: 'queue-operation', operation: 'remove' }, true)
       const t = joined()
@@ -572,7 +574,7 @@ function busy() {
       try { said = fs.readFileSync(says, 'utf8').trim() || said; fs.rmSync(says, { force: true }) } catch { /* none */ }
       // Its account's sign-in ended (stand-in-expired in its config folder): its own error, as Claude
       // Code logs one, until `claude auth login` for that folder.
-      const out = fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'stand-in-expired'))
+      const out = turnedAway || fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'stand-in-expired'))
       if (out) said = 'Please run /login · API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}'
       w({ type: 'assistant', ...(out ? { error: 'authentication_failed', isApiErrorMessage: true, apiErrorStatus: 401 } : {}), message: { role: 'assistant', model: out ? '<synthetic>' : 'claude-opus-5-5', content: [{ type: 'text', text: said }] } })
       working = false

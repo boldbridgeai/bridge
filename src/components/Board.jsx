@@ -292,7 +292,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
           {/* The space picked: a new agent in it, and its account. */}
           {here && onNewHere && (
             <div className="bspace-here">
-              <button type="button" className="btn small" onClick={() => onNewHere({ workspaceId: here.id, cwd: inSpace.find((a) => !a.cloud)?.cwd })}><Icon name="edit" size={12} /> {t('New agent here')}</button>
+              <button type="button" className="btn small" onClick={() => onNewHere({ workspaceId: here.id, cwd: inSpace.find((a) => !a.cloud)?.cwd })}><Icon name="agent-plus" size={13} /> {t('New agent here')}</button>
               {here.accounts ? <SpaceAccountTag space={here} /> : <button type="button" className="ghost-btn" onClick={() => spaceAccounts(here.id)}><Icon name="users" size={12} /> {t('Accounts…')}</button>}
             </div>
           )}
@@ -346,7 +346,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
               </NextStep>
             ) : filter === 'all' ? (
               <NextStep inline icon="grid" color="blue" title={t('No other agents running.')}
-                actions={<button type="button" className="btn small primary" onClick={() => onOpen('view:new')}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
+                actions={<button type="button" className="btn small primary" onClick={() => onOpen('view:new')}><Icon name="agent-plus" size={13} /> {t('Start an agent')}</button>}>
                 {t('Give one a task in a folder of yours, or ask Chief of Staff to hand it to the right one.')}
               </NextStep>
             ) : (
@@ -375,7 +375,7 @@ export function AgentsActs({ onIssues, onMap, onNew }) {
   const [more, setMore] = useState(false)
   return (
     <span className="m-acts">
-      <button type="button" className="btn small primary" onClick={onNew}><Icon name="edit" size={12} /> {renamed(tx('New Agent'), tx('New agent'))}</button>
+      <button type="button" className="btn small primary" onClick={onNew}><Icon name="agent-plus" size={13} /> {renamed(tx('New Agent'), tx('New agent'))}</button>
       <span className="menu-anchor">
         <button type="button" className="btn small m-acts-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
         {more && <Menu align="left" onClose={() => setMore(false)} items={[

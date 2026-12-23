@@ -330,7 +330,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   if (collapsed) {
     return (
       <nav className="rail collapsed" aria-label={t('Workspaces')} data-tour="agents" onMouseLeave={() => setHover(null)}>
-        <button className={`mini-nav mini-new ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={renamed(tx('New Agent'), tx('New agent'))} title={renamed(tx('New Agent'), tx('New agent'))}><Icon name="edit" size={15} /></button>
+        <button className={`mini-nav mini-new ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={renamed(tx('New Agent'), tx('New agent'))} title={renamed(tx('New Agent'), tx('New agent'))}><Icon name="agent-plus" size={16} /></button>
         {home && <button className={`mini-nav ${selected === 'view:home' ? 'on' : ''}`} onClick={() => onOpen('view:home')} aria-label={needs ? t('Home ({n} need you)', { n: needs }) : t('Home')} title={t('Home')}><NavIcon icon="home" />{needs > 0 && <span className="mini-needs" />}</button>}
         {!fleet?.down && <button className={`mini-nav ${chiefOn ? 'on' : ''}`} data-tour="chief" onClick={goChief} disabled={launching} aria-label={t('Chief of Staff')} title={`${t('Chief of Staff')}\n${chiefWhat}`}><NavIcon icon="helm" />{(chief?.status === 'blocked' || threads.some((a) => a.status === 'blocked')) && <span className="mini-needs" />}</button>}
         <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><NavIcon icon="mic" />{recording && <span className="rec-dot mini-rec" />}</button>
@@ -365,7 +365,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   return (
     <nav className="rail" aria-label={t('Workspaces')} data-tour="agents">
       {/* The main thing here: always in sight, over what scrolls. */}
-      <div className="rail-new"><button type="button" className="btn primary block" data-tour="new-agent" aria-current={selected === 'view:new' ? 'page' : undefined} onClick={() => onNewAgent?.()} title={t('Start an agent')}><Icon name="edit" size={14} /> <span>{renamed(tx('New Agent'), tx('New agent'))}</span></button></div>
+      <div className="rail-new"><button type="button" className="btn primary block" data-tour="new-agent" aria-current={selected === 'view:new' ? 'page' : undefined} onClick={() => onNewAgent?.()} title={t('Start an agent')}><Icon name="agent-plus" size={16} /> <span>{renamed(tx('New Agent'), tx('New agent'))}</span></button></div>
       <div className="rail-scroll">
         <div className="rail-nav">
           {home && <button className={`rail-nav-btn rail-home ${selected === 'view:home' || selected === 'view:everything' ? 'on' : ''}`} onClick={() => onOpen('view:home')}><NavIcon icon="home" /> {t('Home')}{needs > 0 && <span className="mc-needs" aria-label={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}</button>}
@@ -487,7 +487,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           )}
           {fleet && !fleet.down && !groups.filter(listed).length && !naming && (
             <button type="button" className="rail-empty-start" onClick={() => onNewAgent?.()}>
-              <Icon name="edit" size={13} />
+              <Icon name="agent-plus" size={14} />
               <span>{t('Start an agent')}</span>
             </button>
           )}
@@ -531,7 +531,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                   {closed && (!focused || needs > 0) && <span className="ws-count" title={`${rows.length === 1 ? t('{n} tab', { n: rows.length }) : t('{n} tabs', { n: rows.length })}${needs ? `, ${needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}` : ''}`}>{needs ? <b className="needs">{needs}</b> : rows.length}</span>}
                   <span className="ws-acts">
                     <button className="tab-act" onClick={() => setMenu(menu === `ws:${g.id}` ? null : `ws:${g.id}`)} aria-label={t('{name} actions', { name: g.label })} title={t('More')}><Icon name="more" size={13} /></button>
-                    <button className="tab-act ws-new" onClick={() => onNewAgent?.(g.cloud ? { mode: 'cloud' } : { workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) })} aria-label={g.cloud ? t('New cloud agent') : t('New agent in {name}', { name: g.label })} title={g.cloud ? t('New cloud agent') : t('New agent here')}><Icon name="edit" size={13} /></button>
+                    <button className="tab-act ws-new" onClick={() => onNewAgent?.(g.cloud ? { mode: 'cloud' } : { workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) })} aria-label={g.cloud ? t('New cloud agent') : t('New agent in {name}', { name: g.label })} title={g.cloud ? t('New cloud agent') : t('New agent here')}><Icon name="agent-plus" size={15} /></button>
                   </span>
                   {menu === `ws:${g.id}` && g.cloud && <Menu onClose={() => setMenu(null)} items={[{ icon: 'edit', label: t('New cloud agent'), run: () => onNewAgent?.({ mode: 'cloud' }) }]} />}
                   {menu === `ws:${g.id}` && !g.cloud && (

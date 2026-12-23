@@ -82,10 +82,11 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
 
 // An account whose sign-in ended, from the first of its agents that says so.
 export function signInItem(a) {
-  const { account, label, color, since, others } = a.signIn
+  const { account, label, color, since, others, out } = a.signIn
   return {
     ...itemOf({ ...a, status: 'done', cloud: null }, {}), id: `signin:${account}@${Date.parse(since)}`, type: 'signin', pr: null,
-    text: `${a.kindLabel || a.kind} is signed out of ${label}`, signIn: { kind: a.kind, account, label, color, agents: others + 1 },
+    // (out: its own check says so too; else only the agent does.)
+    text: out ? `${a.kindLabel || a.kind} is signed out of ${label}` : `${a.kindLabel || a.kind} says to sign in to ${label} again`, signIn: { kind: a.kind, account, label, color, agents: others + 1, out: !!out },
   }
 }
 

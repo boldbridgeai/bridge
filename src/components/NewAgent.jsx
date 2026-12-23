@@ -16,7 +16,13 @@ import { EffortChip, launchEffort } from './Recommended.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
+import { AGENT_LABEL } from './settings/providerCatalog.js'
 import { Failure } from './ReportThis.jsx'
+
+// Start pressed before the agents here were known, for one that isn't: said, and it waits for you.
+export const notHere = (kind) => t('{name} isn\'t installed on this computer, so nothing was started. Check the agent picked now, then start.', { name: named(kind) })
+// (An agent's name before the ones here are known, or when it isn't one of them.)
+const named = (kind) => AGENT_LABEL[kind] || kind
 
 // Start any installed agent in a project folder (in an existing space or a new one), or as a
 // plain chat with no project, like talking to Claude or Codex directly. Optionally with a first message.
@@ -74,8 +80,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // Any model (Bridge AI's own chat, kind 'chat'): nothing to install. In a project folder it reads
   // and changes files and runs commands, asking first, through models that can use tools (an API
   // key or a model on this computer; a sign-in's models work through their own agent instead).
-  const ANY = { kind: 'chat', label: t('Any model') }
-  const shown = kinds ? [...kinds, ANY] : kind === 'chat' ? [ANY] : [{ kind, label: { claude: 'Claude Code', codex: 'Codex' }[kind] || kind }, ANY] // (the one you used last, till they're known)
+const ANY = { kind: 'chat', label: t('Any model') }
+  const shown = kinds ? [...kinds, ANY] : kind === 'chat' ? [ANY] : [{ kind, label: named(kind) }, ANY] // (the one you used last, till they're known)
   const none = mode !== 'chat' && !!kinds && !kinds.length && kind !== 'chat' // no agent installed here yet
   const [chatModels, setChatModels] = useState(null) // { models, runtime }
   const [chatModel, setChatModel] = usePersisted('cc-chat-model', '')
@@ -169,14 +175,20 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // Start pressed before it's known which agents are here, or whether the folder's repo is to have
   // its own branch, as you left it: it waits for that, and starts.
   const notReady = !kinds || (mode === 'project' && looking)
-  const [soon, setSoon] = useState(false)
-  useEffect(() => { if (soon && !notReady) { setSoon(false); if (!cant) launch(null, true) } }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [soon, setSoon] = useState(null) // the agent it was pressed for
+  useEffect(() => {
+    if (!soon || notReady) return
+    setSoon(null)
+    // (Not here after all: what's shown now is another, which only you can say yes to.)
+    if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) setError(notHere(soon))
+    else if (!cant) launch(null, true)
+  }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
   const cant = none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
   const launch = async (e, waited = false) => {
     e?.preventDefault()
     if (busy || (soon && !waited)) return
     if (none || badCliModel) return
-    if (notReady) { setSoon(true); return }
+    if (notReady) { setError(null); setSoon(kind); return }
     if (cant) return
     setBusy(true)
     setError(null)

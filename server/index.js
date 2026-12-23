@@ -328,14 +328,10 @@ const quota = makeQuota(cfg)
 // An account an agent is on renews its own sign-in: Usage leaves it alone (accounts.renew).
 // (And a terminal opened in a space on that account: an agent typed there isn't in the list.)
 spaceAccounts.idsLast(rt.name !== 'herdr')
-accounts.agentsFrom(async (id) => {
-  const f = await rt.fleet()
-  if (f.agents.some((a) => (a.accountId || `${a.kind}-default`) === id)) return true
-  const shells = new Set((f.panes || []).filter((p) => !p.agent).map((p) => p.workspaceId))
-  return spaceAccounts.usedIn((f.workspaces || []).filter((w) => shells.has(w.id)), id)
-})
-// Agents whose sign-in ended, and what's known of each account's since (signins.js).
-const signedOut = makeSignedOut()
+accounts.agentsFrom(async (id) => accounts.usedIn(await rt.fleet(), id, rt.terminalOn))
+// Agents whose sign-in ended, and what's known of each account's since (signins.js): only what one
+// said since it was started, or went on with a conversation, where it is now.
+const signedOut = makeSignedOut({ began: (a) => rt.whence?.(a.paneId)?.startedAt, changed: () => pushFleet() })
 let weather = makeWeather(cfg) // rebuilt when you change location in Settings
 const market = mk.makeMarket(cfg)
 const mortgage = makeMortgage(cfg)
@@ -613,16 +609,60 @@ async function spaceOf({ workspaceId, newSpace, label } = {}) {
   const w = made ? null : (f?.workspaces || []).find((x) => x.id === workspaceId)
   return w ? { id: w.id, label: w.label } : { id: null, label: made || label || null }
 }
-// Something Bridge AI writes from an agent's conversation or its work (a pull request's words): on the
-// account its space has, and no other, or on the one it runs on itself while the space has its own.
-async function onAccountOf(paneId, fn) {
-  const f = await rt.fleet().catch(() => null)
-  const a = (f?.agents || []).find((x) => x.paneId === paneId)
-  if (!a) return fn()
+// Something Bridge AI writes from an agent's conversation, its work or a file of its (a pull request's
+// words, AI Assist in Studio, a second opinion): on the account its space has, and no other, at a
+// usage limit too, or on the one the agent runs on itself while the space has its own.
+// ties: what it's about, the first that says a space first: { pane } or a file's or folder's
+// { root, path }, by the agent it was opened from (root: its pane), else the agents and terminals
+// open in the nearest folder over it. None: as anything else (your default, then your others).
+async function onAccountOf(ties, fn) {
+  const list = (Array.isArray(ties) ? ties : [{ pane: ties }]).filter((t) => t && (t.pane || t.root || t.dir))
+  const f = list.length ? await rt.fleet().catch(() => null) : null
+  if (!f || f.down) return fn()
   spaceAccounts.look(f.workspaces)
-  const own = spaceAccounts.of({ id: a.workspaceId, label: a.workspace })
-  if (own?.[a.kind] && a.accountId) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
-  return accounts.withAccounts(own, fn)
+  for (const t of list) {
+    const own = await ownAt(f, t)
+    if (own) return accounts.withAccounts(own, fn)
+  }
+  return fn()
+}
+async function ownAt(f, t) {
+  const pane = [t.pane, t.root].map((x) => x && (f.panes || []).find((p) => p.paneId === String(x))).find(Boolean)
+  const labelOf = (id) => (f.workspaces || []).find((w) => w.id === id)?.label || null
+  if (pane) {
+    const a = f.agents.find((x) => x.paneId === pane.paneId)
+    const own = spaceAccounts.of({ id: pane.workspaceId, label: labelOf(pane.workspaceId) })
+    if (a && own?.[a.kind] && a.accountId) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
+    return own
+  }
+  const real = (p) => fs.promises.realpath(p).catch(() => path.resolve(p))
+  const dir = t.dir ? path.resolve(String(t.dir)) : t.root ? await rootOf(String(t.root)).then((r) => path.resolve(r, String(t.path || '').replace(/^[\\/]+/, '')), () => null) : null
+  if (!dir) return null
+  const at = await real(dir)
+  let near = [], deep = 0
+  for (const p of f.panes || []) {
+    const cwd = p.cwd && await real(p.cwd)
+    if (!cwd || cwd === os.homedir() || cwd === path.parse(cwd).root || (at !== cwd && !at.startsWith(cwd + path.sep))) continue
+    if (cwd.length > deep) { near = []; deep = cwd.length }
+    if (cwd.length === deep) near.push(p.workspaceId)
+  }
+  const out = {}
+  for (const id of new Set(near)) {
+    for (const [kind, x] of Object.entries(spaceAccounts.of({ id, label: labelOf(id) }) || {})) {
+      const had = out[kind]
+      out[kind] = !had || had.id === x.id ? x : { ...had, problem: `${path.basename(at)} is open in spaces with different ${adapter(kind).label} accounts (${had.label} and ${x.label}), so none was used. Open it from its agent's Files to say which.` }
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
+// The space with an account of its own that a file belongs to, for a new agent about it.
+async function spaceWithOwn(root) {
+  const f = await rt.fleet().catch(() => null)
+  const p = (f?.panes || []).find((x) => x.paneId === String(root))
+  const w = p && f.workspaces.find((x) => x.id === p.workspaceId)
+  if (!w) return null
+  spaceAccounts.look(f.workspaces)
+  return spaceAccounts.of(w) ? w.id : null
 }
 // Start an agent with your default model for that kind (Settings › General).
 const modelFor = (kind) => cfg.agents?.[kind]?.model || null
@@ -656,13 +696,15 @@ const launchAgent = async (o) => {
   if (cd?.found && fresh && cd.needsOk && cd.config.setup) conductor.markSetupWaiting(cd.folder)
   const account = accounts.resolve(kind, picked) || accounts.activeId(kind)
   const terminalOn = kind === 'shell' ? spaceAccounts.forTerminal(space) : null
-  // (Not in the middle of a renewal of its sign-in, which works once: accounts.js.)
-  await accounts.settled(account)
-  return rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account })
+  // (Not in the middle of a renewal of its sign-in, which works once, nor one starting before it's up:
+  // accounts.js.)
+  const up = await accounts.starting(terminalOn ? Object.values(terminalOn) : accounts.supports(kind) ? [account || `${kind}-default`] : [])
+  return rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account }).finally(up)
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
     .then((out) => {
       // (On another account than its space's, picked by hand: it stays there when it's started again.)
-      if (spaceHas && !spaceHas.problem && out?.paneId) accounts.notePick(out.paneId, kind, account === spaceHas.id || (o.asBefore && !accounts.pickOf(kind, { paneId: o.asBefore })) ? null : account)
+      // (Any other: nothing, whatever an earlier one with this pane's id had, as herdr gives them out again.)
+      if (out?.paneId && !out.existing) accounts.notePick(out.paneId, kind, !spaceHas || spaceHas.problem || account === spaceHas.id || (o.asBefore && !accounts.pickOf(kind, { paneId: o.asBefore })) ? null : account)
       insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt)
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
@@ -1433,7 +1475,8 @@ app.post('/api/studio/ask', wrap(async (req) => {
     return { paneId: pane, name, queued: true, position: queue.placeOf(pane, item.id) }
   }
   const kind = String(req.body?.agent || cfg.defaultAgent || 'claude')
-  const out = await launchFrom({ kind, cwd: root, label: `Studio · ${path.basename(q.path)}`.slice(0, 60), prompt: text })
+  // (In the space the file's agent is in, when that has an account of its own.)
+  const out = await launchFrom({ kind, cwd: root, label: `Studio · ${path.basename(q.path)}`.slice(0, 60), prompt: text, workspaceId: await spaceWithOwn(q.root) || undefined })
   await studio.noteAsk(root, q.path, adapter(kind).label)
   return { ...out, name: adapter(kind).label }
 }))
@@ -1442,7 +1485,7 @@ app.post('/api/studio/ask', wrap(async (req) => {
 signing.setHelpers({
   reply: replyFor('assist'), pickModel: (text) => pickModelFor('assist', { text }),
   describe: (id) => chatModels.describe(id), via: async (id) => (await chatModels.models().catch(() => [])).find((m) => m.id === id)?.via || null,
-  contextOf: (id) => chatModels.contextOf(id), scanText: doctext.ocrBin() ? (file) => doctext.textOf(file, 200_000) : null,
+  contextOf: (id) => chatModels.contextOf(id), onAccount: (root, rel, fn) => onAccountOf([{ root, path: rel }], fn), scanText: doctext.ocrBin() ? (file) => doctext.textOf(file, 200_000) : null,
 })
 // Who may sign (signing.js): one of the app's own windows on this computer (windowkey.js: a secret
 // the app gives its server, each of its windows' requests carrying a MAC of it, which a program that
@@ -1538,7 +1581,7 @@ app.post('/api/studio/rewrite', async (req, res) => {
   try {
     const model = String(req.body?.model || '') || await studioModel(jobText(req.body))
     const reply = replyFor('assist')
-    const out = await studioFound.rewrite({ ...req.body, model, reply })
+    const out = await onAccountOf([sq(req)], () => studioFound.rewrite({ ...req.body, model, reply }))
     res.json({ ...out, model: reply.used || model, by: await byName(reply.used || model) })
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
@@ -1548,7 +1591,7 @@ app.post('/api/studio/comment-assist', async (req, res) => {
   try {
     const model = String(req.body?.model || '') || await studioModel(jobText(req.body))
     const reply = replyFor('assist')
-    const out = await commentAssist.assist({ ...req.body, model, reply })
+    const out = await onAccountOf([sq(req)], () => commentAssist.assist({ ...req.body, model, reply }))
     res.json({ ...out, model: reply.used || model, by: await byName(reply.used || model) })
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
@@ -1558,7 +1601,7 @@ app.post('/api/studio/deck/comment', async (req, res) => {
   try {
     const model = String(req.body?.model || '') || await studioModel(jobText(req.body))
     const reply = replyFor('assist')
-    const out = await commentAssist.deckAssist({ ...req.body, model, reply })
+    const out = await onAccountOf([sq(req)], () => commentAssist.deckAssist({ ...req.body, model, reply }))
     res.json({ ...out, model: reply.used || model, by: await byName(reply.used || model) })
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, code: e.code || 'failed' }) }
 })
@@ -1575,7 +1618,8 @@ app.post('/api/studio/deck/ai', wrap(async (req) => {
   const ask = studio.deckAsk({ mode, prompt: b.prompt, slides: Array.isArray(b.slides) ? b.slides.map(String) : [], at: b.at, source: source?.text, sourceName: source?.name, count: b.count })
   const use = String(b.model || '') || await pickModelFor('assist', { text: ask.prompt })
   if (!use) throw Object.assign(new Error(`No model to write with yet: sign in to an agent (Claude Code, Codex…) or add a key in ${placeEn('providers')}.`), { code: 'noModel' })
-  const r = await replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, feature: 'studio' })
+  // (Made from a file: on the account of the space that one's in, whose words go.)
+  const r = await onAccountOf([b.from, sq(req)], () => replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, feature: 'studio' }))
   return { ...studio.deckAnswer(r?.text), model: r.model, by: await byName(r.model) }
 }))
 // A sheet's AI Assist (studio.sheetAsk): the cells picked and what to do with them, answered by
@@ -1588,7 +1632,7 @@ const sheetAi = async (req, thread = null) => {
   const ask = book ? studio.bookAsk({ instruction: b.instruction, rel: sq(req).path }) : studio.sheetAsk({ rel: sq(req).path, instruction: b.instruction, selection: b.selection, where: b.where, sheet: b.sheet, sheets: b.sheets, used: b.used, thread })
   const use = String(b.model || '') || await studioModel(ask.prompt)
   if (!use) throw Object.assign(new Error(`No model to answer with yet: sign in to an agent (Claude Code, Codex…) or add a key in ${placeEn('providers')}.`), { code: 'noModel' })
-  const r = await replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, json: book ? studio.BOOK_SCHEMA : studio.SHEET_SCHEMA, feature: 'studio' })
+  const r = await onAccountOf([sq(req)], () => replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, json: book ? studio.BOOK_SCHEMA : studio.SHEET_SCHEMA, feature: 'studio' }))
   const d = (await chatModels.models().catch(() => [])).find((x) => x.id === r.model)
   return { ...(book ? studio.bookAnswer(r?.text) : studio.sheetAnswer(r?.text)), model: r.model, by: d?.label || String(r.model).split(':').slice(1).join(':') || r.model }
 }
@@ -1909,7 +1953,7 @@ app.post('/api/agents/:pane/servers/start', wrap(async (req) => {
   if (!pane) throw new Error(`No pane ${req.params.pane}`)
   const cmd = (await servers.startCommands(pane.cwd)).find((c) => c.command === String(req.body?.command || ''))
   if (!cmd) throw new Error("That isn't one of this project's start commands")
-  const out = await rt.launch({ kind: 'shell', cwd: pane.cwd, label: `Server: ${cmd.label}`.slice(0, 60), workspaceId: pane.workspaceId })
+  const out = await rt.launch({ kind: 'shell', cwd: pane.cwd, label: `Server: ${cmd.label}`.slice(0, 60), workspaceId: pane.workspaceId, server: true })
   await typeLine(out.paneId, cmd.command)
   pushFleet()
   return { ...out, openId: await openIdOf(out.paneId) }
@@ -2047,7 +2091,9 @@ const holdFor = (paneId, agent, text) => {
   if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
   if (agent?.reopening) return 'working' // (it goes once it's back)
   if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
-  if (signedOut.of(paneId)) return 'signin' // (it goes once that account is signed in again)
+  // (Held till its account is signed in again, while its own check says it isn't: signins.js. /login is
+  // how to sign in from its terminal, so it goes.)
+  if (signedOut.of(paneId) && agent?.status !== 'working') return queue.isLogin(text) ? null : 'signin'
   if (agent && caps(agent.kind).btw && /^\/btw\s/.test(text)) return null
   if ((queue.all()[paneId] || []).length) return 'behind'
   return agent?.status === 'working' || Date.now() - (wentIn.get(paneId) || 0) < 3000 ? 'working' : null
@@ -2353,13 +2399,14 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
   })
 }))
 // A queued message, before it goes: changed ({ text }), held while you change it ({ editing }), or
-// taken back. Refused once it's being sent, or gone.
+// taken back, or sent now though its account is signed out ({ now: true }). Refused once it's being
+// sent, or gone.
 // (Its words changed: what it held of @screen goes, and it's given only as a new message's would be,
 // checked again now, with this request's own nonce.)
 app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const text = typeof req.body?.text === 'string' ? req.body.text : null
   const want = text != null && hasScreen(text) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
-  const it = queue.edit(req.params.pane, req.params.id, text != null ? { text } : { editing: !!req.body?.editing })
+  const it = queue.edit(req.params.pane, req.params.id, text != null ? { text } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing })
   if (text != null) screenUse.forget(req.params.id)
   screenUse.hold(req.params.id, want)
   pushFleet()
@@ -2374,15 +2421,16 @@ makeModels({
   onPane, holdFor, drafting, noteSent: (pane) => { wentIn.set(pane, Date.now()); drafts.sent(pane) }, hold: (req, pane) => inputHold(req, pane, { keys: ['enter'] }),
 }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
-const handoff = makeHandoff({ rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
+// (A space with its own account stays on it: spaceaccounts.js.)
+const spaceAccountsOf = async (a) => { spaceAccounts.look((await rt.fleet()).workspaces); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) }
+const handoff = makeHandoff({ spaceOf: spaceAccountsOf, rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
 // Autonomous agent handoff sequence (autohandoff.js): when an agent hits a usage/spend/rate limit
 // or loses network connectivity, continue on the next configured step automatically.
 const autoHandoff = makeAutoHandoff({
   getCfg: () => cfg, rt, handoff, restartAgent, findAgent, pushFleet: () => pushFleet(),
   installed, adapter, accounts, chatModels, llm, transcript, preview, readsLog, queue, notify,
-  // (A space with its own account stays on it: spaceaccounts.js.)
-  spaceOf: async (a) => { spaceAccounts.look((await rt.fleet()).workspaces); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) },
+  spaceOf: spaceAccountsOf,
 })
 asks.routes(app, { wrap, findAgent, sendPrompt })
 
@@ -5049,6 +5097,7 @@ tools.configure({
 tools.settleSpace().catch(() => {})
 const toolsOff = featureOff('tools')
 app.get('/api/tools', toolsOff, wrap(async () => tools.catalog()))
+const tiesOf = (inputs) => (Array.isArray(inputs) ? inputs : []).slice(0, 20).map((x) => (x?.root != null ? { root: String(x.root), path: String(x.path || '') } : typeof x?.file === 'string' && !x.upload && path.isAbsolute(x.file) ? { dir: x.file } : null)).filter(Boolean)
 app.post('/api/tools/run', toolsOff, async (req, res) => {
   try {
     const b = req.body || {}
@@ -5066,7 +5115,8 @@ app.post('/api/tools/run', toolsOff, async (req, res) => {
     const person = TOOLS_BY_ID.get(b.tool)?.person ? who : null
     // (The door is what the asker says it is: only this computer's own window or a phone of yours is
     // a person; anyone else, whatever door it names, runs only the tools AI apps and Terminal may.)
-    res.json(await tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out, person, apps: !['window', 'phone'].includes(who) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) }))
+    // (One that writes with a model does on the account of the space its files are in.)
+    res.json(await onAccountOf(tiesOf(b.inputs), () => tools.run({ tool: b.tool, inputs: b.inputs, opts, door, here: atComputer(req), phone: isPhone(req), out, person, apps: !['window', 'phone'].includes(who) }, { wait: Math.max(0, Math.min(60_000, Number(b.wait) || 1500)) })))
   } catch (e) { res.status(e.code === 'toolOff' || e.code === 'person' ? 403 : e.said ? 400 : 502).json({ ...failures.causeIn(e), error: e.message, fix: e.fix || null, ...(e.code === 'toolOff' || e.code === 'person' ? { code: e.code } : {}), ...(e.canDownloadLocal ? { canDownloadLocal: true, localModel: e.localModel || null } : {}) }) }
 })
 // The jobs running here and the ones that ended lately, wherever they were started, and whether the
@@ -8098,7 +8148,11 @@ app.post('/api/panes/:pane/terminal', wrap(async (req) => {
 // ---------- Consult another model (second opinions, live news, long documents) ----------
 consult.configure(cfg) // the model on this computer picked in Settings › Model Providers (localModel)
 app.get('/api/consult', wrap(() => consult.options()))
-app.post('/api/consult', wrap((req) => consult.ask({ ...(req.body || {}), env: undefined, feature: 'consult' }, cfg)))
+// (pane, or the folder it's asked from (`bridge ask`): on the account of the space that's in.)
+app.post('/api/consult', wrap((req) => {
+  const { pane, cwd, ...ask } = req.body || {}
+  return onAccountOf([{ pane, dir: typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : null }], () => consult.ask({ ...ask, env: undefined, feature: 'consult' }, cfg))
+}))
 
 // ---------- Providers and MCP servers (settings) ----------
 // The models on this computer (Ollama, LM Studio), for Settings › Model Providers: how much each
@@ -9812,6 +9866,7 @@ app.use('/api/boards', (req, res, next) => {
 boards.setHelpers({
   reply: replyFor('diagrams'), pickModel: () => pickModelFor('diagrams'), models: () => chatModels.models(), canSee: (id) => chatModels.canSee(id),
   contextOf: (id) => chatModels.contextOf(id), agentWork: async (pane) => transcript(await findAgent(pane)),
+  onAccount: (from, fn) => onAccountOf([{ pane: from?.agent, dir: from?.project }], fn),
 })
 // @bridge in a comment on a board (Comments and @bridge): Change it on what the comment is on.
 app.post('/api/boards/comment', async (req, res) => {

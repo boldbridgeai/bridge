@@ -381,7 +381,7 @@ export function sayBoard(b) {
 // index.js hands over the model call (chatmodels.reply), the model meeting notes use when none is
 // picked, the models there are, whether one can look at a picture, how much a model on this
 // computer reads at a time, and an agent's conversation (setHelpers).
-let helpers = { reply: null, pickModel: null, models: null, agentWork: null, canSee: async () => false, contextOf: async () => null }
+let helpers = { reply: null, pickModel: null, models: null, agentWork: null, canSee: async () => false, contextOf: async () => null, onAccount: (from, fn) => fn() }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 // A model on this computer, as the list of models says (Ollama, LM Studio, or one of Bridge AI's
 // own once it has one), so a new kind is known without a change here.
@@ -899,9 +899,9 @@ export function routes(app, { wrap, onComputer, counted }) {
   app.get('/api/boards', wrap(() => list()))
   app.post('/api/boards', route((req) => create(req.body || {})))
   app.get('/api/boards/models', wrap(() => models()))
-  app.post('/api/boards/draw', route((req) => { counted?.('whiteboards.drawn'); return draw(req.body || {}) }))
+  app.post('/api/boards/draw', route((req) => { counted?.('whiteboards.drawn'); return helpers.onAccount(req.body?.from, () => draw(req.body || {})) }))
   app.post('/api/boards/change', route((req) => change(req.body || {})))
-  app.post('/api/boards/review', route((req) => review(req.body || {})))
+  app.post('/api/boards/review', route((req) => helpers.onAccount(req.body?.from, () => review(req.body || {}))))
   app.post('/api/boards/ask', route((req) => askAbout(req.body || {})))
   app.post('/api/boards/themes', route((req) => themes(req.body || {})))
   app.get('/api/boards/shapes', wrap(() => ({ text: shapesText() })))

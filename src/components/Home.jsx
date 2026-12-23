@@ -4,6 +4,7 @@ import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
+import { notHere } from './NewAgent.jsx'
 import { ask, known } from '../known.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { EffortChip, launchEffort, useUsualModel } from './Recommended.jsx'
@@ -219,7 +220,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
 
   const ready = !!(kinds && (pj || pjError)) && !(project && repo === undefined)
   const [soon, setSoon] = useState(false)
-  useEffect(() => { if (soon && ready) { setSoon(false); go() } }, [soon, ready]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!soon || !ready) return
+    setSoon(false)
+    // (The agent you use here isn't installed after all: what's picked now is another, for you to start.)
+    if (pref.kind && pref.kind !== 'chat' && kinds.length && !kinds.some((k) => k.kind === pref.kind)) { setErr(notHere(pref.kind)); setPref((p) => ({ ...p, kind })); return }
+    go()
+  }, [soon, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   // Enter as Settings › You › Enter Key has it (src/enter.js); a phone's keyboard on the screen sends, as before.
   const enter = useEnter(text, go)
   const name = project?.name?.split('/').pop()

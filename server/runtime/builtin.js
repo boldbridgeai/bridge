@@ -104,14 +104,16 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
   // agent started again on an account since removed goes on its space's, or says it can't (never on
   // your usual login by itself) while the space has one of its own.
   const space = { id: workspaceId, label: spaces.find((w) => w.id === workspaceId)?.label || null }
-  const typed = kind === 'shell' ? accounts.envForAll(spaceAccounts.forTerminal(space)) : {}
+  // (server: a project's own server, which starts whatever its space's account is.)
+  const terminal = kind === 'shell' ? spaceAccounts.forTerminal(space, { server: !!server }) : null
+  const typed = accounts.envForAll(terminal)
   if (account && accounts.supports(kind) && !accounts.there(kind, account)) account = spaceAccounts.pick(space, kind) || account
   // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
   // permission prompt, and the rest of Bridge AI shouldn't wait for that.
@@ -185,7 +187,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
-    startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(),
+    startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(), terminal,
     reopened, continuedAt: continuedAt || null, screenTools: screen, given: !!sessionId, left: left || null,
     bootOut: '', modelFallbackTried: !!modelFallbackTried,
     modelFallback: modelFallbackFrom ? { from: modelFallbackFrom, at: new Date().toISOString() } : null,
@@ -916,6 +918,8 @@ function renameIn(list, key, idv, label) {
   it.label = label.slice(0, 80)
   save()
 }
+// The accounts a terminal was opened with, by agent (its space's then), or null.
+export const terminalOn = (paneId) => panes.get(paneId)?.terminal || null
 export const renameTab = (tabId, label) => renameIn(tabs, 'tabId', tabId, label)
 export const renameWorkspace = (wsId, label) => renameIn(spaces, 'id', wsId, label)
 export async function closeTab(tabId) {
@@ -980,7 +984,7 @@ export async function moveTab(tabId, index) {
 
 // resume: a session id to open again; fork: a session id to copy into a new conversation.
 // setup: { command, cwd } run in the terminal before the agent starts (a new worktree's `npm install`).
-export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: opening, model, effort, access, dirs, account, resume, fork, setup, env }) {
+export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: opening, model, effort, access, dirs, account, resume, fork, setup, env, server }) {
   const space = String(newSpace || '').trim()
   let ws = !space && workspaceId ? spaces.find((w) => w.id === workspaceId) : null
   if (!ws) { ws = { id: `w${id()}`, label: (space || label || 'Space').slice(0, 80) }; spaces.push(ws) }
@@ -989,7 +993,7 @@ export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpac
   tabs.push(tab)
   const paneId = `${ws.id}:p${id()}`
   try {
-    const p = await spawnPane({ paneId, tabId: tab.tabId, workspaceId: ws.id, kind, cwd, opening, model, effort, access, dirs, account, sessionId: resume || undefined, resume: !!resume, fork, setup, env })
+    const p = await spawnPane({ paneId, tabId: tab.tabId, workspaceId: ws.id, kind, cwd, opening, model, effort, access, dirs, account, sessionId: resume || undefined, resume: !!resume, fork, setup, env, server })
     // Its conversation's id, where Bridge AI gives it one (a bot's answer traces it, frontdesk.js).
     return { paneId, ...(p?.sessionId ? { sessionId: p.sessionId } : {}) }
   } catch (e) {

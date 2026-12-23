@@ -263,8 +263,7 @@ function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
     const env = agentEnv(await loginPath(), { ...providerEnv(), ...extraEnv })
     // (Not while a renewal of its sign-in runs, and none starts while this does: accounts.js.)
     const on = accounts.supports(kind) ? accounts.idOfEnv(kind, env) : null
-    await accounts.settled(on)
-    const over = accounts.using(on)
+    const over = await accounts.starting([on])
     const asked = !!SAYS[kind] && !refused.has(kind)
     const started = Date.now()
     const child = launch(bin, argsFor(kind, prompt, model, out, o), { cwd: DIR(), env, timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal }, (err, stdout, stderr) => {

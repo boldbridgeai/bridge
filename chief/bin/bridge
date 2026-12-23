@@ -345,7 +345,7 @@ const cmds = {
     let prompt = rest.join(' ')
     if (prompt === '-' || (!prompt && !process.stdin.isTTY)) prompt = fs.readFileSync(0, 'utf8')
     if (!who || !prompt.trim()) throw new Error('Usage: bridge ask <who> "question"   (bridge ask --list shows who you can ask)')
-    const r = await api('/consult', { method: 'POST', body: { who, prompt, model, via } })
+    const r = await api('/consult', { method: 'POST', body: { who, prompt, model, via, cwd: process.cwd() } })
     console.log(`[${r.who} via ${r.route}${r.model ? `, ${r.model}` : ''}, ${Math.round(r.ms / 1000)}s]\n${r.text}`)
   },
 

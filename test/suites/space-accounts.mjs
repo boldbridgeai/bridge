@@ -3,7 +3,9 @@
 // space set to Work starts what's new in it on Work however it's started (the dialog's launch, a
 // fork, a restart, Resume, a routine), and a terminal there has Work's folder, so claude typed in it
 // is on Work; one picked for a launch still wins, and stays through a restart. A space with none set
-// goes by your default. (What Bridge AI moves by itself: model-router.) Agents already running keep theirs and are offered a restart on it, same conversation. The choice
+// goes by your default. (What Bridge AI moves by itself: model-router.) AI Assist about a file of an agent's
+// there, and a second opinion asked from there, run on Work too, and at its limit say so rather than
+// go to another. Agents already running keep theirs and are offered a restart on it, same conversation. The choice
 // is kept through a restart of Bridge AI, a rename of the space, and the space closing and coming
 // back. Its account removed: the space says so, nothing starts in it on another, and choosing again
 // mends it. In the browser: the space's menu, its dialog, the account under its name, and the same
@@ -77,9 +79,50 @@ try {
     await kit.api(`/panes/${enc(term.paneId)}/input`, { steps: [{ text: `echo "[$CLAUDE_CONFIG_DIR]" > '${out}'\r` }] })
     return until(() => { try { return fs.readFileSync(out, 'utf8').trim() || null } catch { return null } }, 15000, 300)
   }
+  // (No terminal of a test finds this computer's own Claude Code, a stand-in there or not.)
+  fs.renameSync(path.join(kit.bin, 'claude'), path.join(kit.bin, 'claude-away'))
+  const finds = await until(async () => {
+    const term = await kit.api('/agents/launch', { kind: 'shell', cwd: dir, label: 'Finds', workspaceId: house.id })
+    await until(async () => /[$%>#]\s*$/m.test((await kit.api(`/agents/${enc(term.paneId)}/screen?lines=60`).catch(() => ({}))).ansi || ''), 15000, 300)
+    const out = path.join(kit.home, 'finds.txt')
+    await kit.api(`/panes/${enc(term.paneId)}/input`, { steps: [{ text: `{ command -v claude || echo none; command -v codex || echo none; echo "$PATH"; } > '${out}'\r` }] })
+    return until(() => { try { const l = fs.readFileSync(out, 'utf8').trim().split('\n'); return l.length > 2 ? l : null } catch { return null } }, 15000, 300)
+  }, 20000)
+  fs.renameSync(path.join(kit.bin, 'claude-away'), path.join(kit.bin, 'claude'))
+  ok(finds?.[0] === 'none' && finds[1] === 'none' && !/homebrew|local/.test(finds[2]), 'a test\'s terminal finds no agent but the kit\'s: with its stand-in away, none', finds)
   const tOffice = await typedOn(office.id), tHouse = await typedOn(house.id)
   ok(/^\[.*accounts.*\]$/.test(tOffice || ''), 'a terminal there has Work\'s folder, so claude typed in it runs on Work', tOffice)
   ok(tHouse === '[]', 'and in the other space, your usual login\'s', tHouse)
+
+  // ---------- What AI Assist writes about its work ----------
+  const printed = () => { try { return fs.readFileSync(path.join(kit.home, 'claude-print.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
+  const ranOn = async (p, body) => { const n0 = printed().length; const why = await fails(kit.api(p, body)); return { dirs: [...new Set(printed().slice(n0).map((x) => x.dir))], why } }
+  const onWork = (r) => r.dirs.length === 1 && r.dirs[0]?.endsWith(work.id)
+  fs.writeFileSync(path.join(dir, 'plan.md'), 'The plan')
+  const mine = { root: two.paneId, path: 'plan.md', model: 'cli:claude' }
+  for (const [what, p, body] of [
+    ['Studio\'s rewrite', '/studio/rewrite', { ...mine, text: 'The plan', instruction: 'Shorter' }],
+    ['@bridge in a document\'s comment', '/studio/comment-assist', { ...mine, text: 'The plan', request: 'Shorter' }],
+    ['@bridge in a deck\'s comment', '/studio/deck/comment', { ...mine, text: '# Plan', request: 'Shorter' }],
+    ['a deck made from its file', '/studio/deck/ai', { root: 'studio', path: 'new.pptx', from: { root: two.paneId, path: 'plan.md' }, mode: 'deck', prompt: 'A deck', model: 'cli:claude' }],
+    ['a sheet\'s AI Assist', '/studio/sheet/ai', { ...mine, path: 'plan.xlsx', instruction: 'Add a total', selection: 'a' }],
+    ['a second opinion asked from it', '/consult', { who: 'claude', via: 'cli', prompt: 'Is it sound?', pane: two.paneId }],
+  ]) { const r = await ranOn(p, body); ok(onWork(r), `${what} runs on the space's account`, r) }
+  const plain = await ranOn('/consult', { who: 'claude', via: 'cli', prompt: 'What day is it?' })
+  ok(plain.dirs.length === 1 && plain.dirs[0] === null, 'one that nothing ties to a space runs on your default', plain)
+  // (Its folder, from its files: at a usage limit too.)
+  const workDir = printed().map((x) => x.dir).find((d) => d?.endsWith(work.id))
+  if (workDir) fs.writeFileSync(path.join(workDir, 'stand-in-limit'), '')
+  const atLimit = await ranOn('/studio/rewrite', { ...mine, text: 'The plan', instruction: 'Shorter' })
+  ok(onWork(atLimit) && /limit/.test(atLimit.why || '') && /stays on Work/.test(atLimit.why || ''), 'and at Work\'s usage limit it says so, and goes to no other', atLimit)
+  if (workDir) fs.rmSync(path.join(workDir, 'stand-in-limit'), { force: true })
+  // By the folder, when that's all there is (`bridge ask`): two spaces there with different accounts,
+  // and it's asked which.
+  await kit.api(`/workspaces/${enc(house.id)}/account`, { kind: 'claude', account: side.id })
+  const either = await ranOn('/consult', { who: 'claude', via: 'cli', prompt: 'Here?', cwd: dir })
+  ok(!either.dirs.length && /different Claude Code accounts/.test(either.why || ''), 'a folder open in two spaces with different accounts is said, not guessed', either)
+  await kit.api(`/workspaces/${enc(house.id)}/account`, { kind: 'claude', account: null })
+  ok(onWork(await ranOn('/consult', { who: 'claude', via: 'cli', prompt: 'Here now?', cwd: dir })), 'and in one of them, its account')
 
   // ---------- Restart on it, the same conversation ----------
   const before = await agentOf((a) => a.paneId === first.paneId)
@@ -143,6 +186,11 @@ try {
   ok(/Work, which was removed/.test(gone?.accounts.claude.problem || ''), 'Work removed: the space says so, by name', gone?.accounts)
   const no = await fails(launch({ label: 'Nope', workspaceId: back.id }))
   ok(/was removed/.test(no || '') && !(await agentOf((a) => a.tab === 'Nope')), 'nothing starts in it on another account, and it says why', no)
+  // (Its project's own server is no agent: it starts all the same, with no other account's folder.)
+  fs.writeFileSync(path.join(dir, 'dev.sh'), `echo "[$CLAUDE_CONFIG_DIR]" > '${path.join(kit.home, 'served.txt')}'\n`, { mode: 0o755 })
+  const serve = await fails(kit.api(`/agents/${enc((await agentOf((a) => a.workspaceId === back.id)).paneId)}/servers/start`, { command: './dev.sh' }))
+  const served = await until(() => { try { return fs.readFileSync(path.join(kit.home, 'served.txt'), 'utf8').trim() || null } catch { return null } }, 15000, 300)
+  ok(!serve && new RegExp(`accounts/${work.id}\\]$`).test(served || ''), 'its project\'s server still starts, and not on your usual login', { serve, served })
   ok(!!(await until(async () => /Work was removed/.test(await line.innerText().catch(() => '')), 8000)), 'the sidebar says Work was removed', await line.innerText().catch(() => ''))
   await line.click()
   await dlg.waitFor({ timeout: 5000 })
@@ -202,6 +250,30 @@ try {
   ok(h1[0] === 'claude-default' && h1[1] === null, 'in herdr, a space renamed while Bridge AI runs keeps its account, and no other has it', h1)
   const h2 = inHerdr(`const l = [{ id: 'w1', label: 'Home' }, { id: 'w2', label: 'Office' }]; sa.look(l); console.log(JSON.stringify(l.map((w) => { const x = sa.of(w)?.claude; return x ? [x.id, x.why] : null })))`)
   ok(h2[1]?.[0] === 'claude-default' && !h2[1][1] && h2[0] === null, 'numbered otherwise in the next session, the account goes by the name, not to the space that has the old number', h2)
+
+  // ---------- Which space a choice is, one check each ----------
+  const say = `const show = (w) => { const x = sa.of(w)?.claude; return x ? x.why || x.id : null }; const accounts = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'accounts.js')).href)}); const other = accounts.has('claude', 'claude-x') ? '' : accounts.add('claude', 'A' + Math.random()).id;`
+  const fresh = (code, lasts) => { fs.rmSync(path.join(own, 'space-accounts.json'), { force: true }); return inHerdr(`sa.idsLast(${lasts}); ${say} ${code}`) }
+  const h3 = fresh(`const home = { id: 'w2', label: 'Home' }
+      sa.look([{ id: 'w1', label: 'Work' }, home]); sa.set({ id: 'w1', label: 'Work' }, 'claude', 'claude-default'); sa.look([{ id: 'w1', label: 'Work' }, home])
+      sa.look([home]); const p = { id: 'w1', label: 'Personal' }; sa.look([p, home]); const a = show(p)
+      const w = { id: 'w3', label: 'Work' }; sa.look([p, home, w]); console.log(JSON.stringify([a, show(w)]))`, false)
+  ok(h3[0] === null && h3[1] === 'claude-default', 'a new space given a closed one\'s number in herdr hasn\'t its account, and the closed one made again has', h3)
+  const h4 = fresh(`const l = [{ id: 'w1', label: 'Client' }, { id: 'w2', label: 'Client' }]; sa.look(l); sa.set(l[0], 'claude', 'claude-default'); console.log(JSON.stringify([show(l[0]), show(l[1])]))`, false)
+  const h5 = inHerdr(`${say} const l = [{ id: 'w1', label: 'Client' }, { id: 'w2', label: 'Client' }]; sa.look(l); const a = l.map(show); const why = sa.of(l[1])?.claude.problem; sa.set(l[1], 'claude', null); console.log(JSON.stringify([...a, show(l[1]), why]))`)
+  ok(h4[0] === 'claude-default' && h4[1] === null && h5[0] === 'twin' && h5[1] === 'twin' && h5[2] === null && /more than one space called “Client”/.test(h5[3]), 'two of one name in herdr\'s next session are asked about, not guessed, till each is chosen', { h4, h5 })
+  const b1 = fresh(`const l = [{ id: 'b1', label: 'Client' }, { id: 'b2', label: 'Client' }]; sa.look(l); sa.set(l[0], 'claude', 'claude-default'); sa.set(l[1], 'claude', other)
+      sa.look([l[1]]); sa.set(l[1], 'claude', null); sa.look([l[1]]); console.log(JSON.stringify([show(l[1])]))`, true)
+  ok(b1[0] === null, 'your default, chosen for one of two spaces of the same name, stays when the other closes', b1)
+  const b2 = fresh(`const c = { id: 'b1', label: 'Client' }, u = { id: 'b9', label: 'Untitled' }; sa.look([c, u]); sa.set(c, 'claude', other); sa.look([u]); const r = { id: 'b9', label: 'Client' }; sa.look([r])
+      const a = show(r); const n = { id: 'b10', label: 'Client' }; sa.look([r, n]); console.log(JSON.stringify([a, show(n) === other]))`, true)
+  ok(b2[0] === null && b2[1] === true, 'a space renamed to a closed one\'s name isn\'t given its account; one newly made by it is', b2)
+  const h6 = fresh(`const { useSessions } = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'scope.js')).href)}); useSessions(() => 'main')
+      accounts.notePick('w1:p1', 'claude', other); accounts.keepPanes(new Set(['w9:p9'])); accounts.notePickSession('s2', 'w1:p1')
+      accounts.noteTerminal('w1:p2', { claude: other }); const f = { agents: [], panes: [{ paneId: 'w1:p2', workspaceId: 'w1' }] }
+      console.log(JSON.stringify([accounts.pickOf('claude', { sessionId: 's2' }), accounts.usedIn?.(f, other, accounts.terminalOn), accounts.usedIn?.(f, 'claude-default', accounts.terminalOn)]))`, false)
+  ok(h6[0] === null, 'an account picked by hand in a pane that\'s gone isn\'t the next one\'s with its id', h6)
+  ok(h6[1] === true && h6[2] === false, 'a terminal counts as on the account it was opened with, whatever its space has now', h6)
 
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

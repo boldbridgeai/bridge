@@ -84,7 +84,8 @@ const where = (p, cwd) => {
 // A step it took, in a few words: the files an edit changed (the hint is cut short), else its hint.
 const toolLine = (m, cwd) => `${m.tool}${m.changes?.length ? ` ${m.changes.map((c) => where(c.path, cwd)).join(', ')}` : m.hint ? ` ${oneLine(m.hint.startsWith('/') ? where(m.hint, cwd) : m.hint, 60)}` : ''}`
 
-export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent, archiveWhere, pushFleet, setChiefKind }) {
+// spaceOf(a): the accounts its space has of its own (spaceaccounts.js), or null.
+export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, findAgent: findRaw, launchAgent, archiveWhere, pushFleet, setChiefKind }) {
   // The runtime's view of an agent, and whether it's the chief of staff (its folder says so).
   const findAgent = async (paneId) => {
     const a = await findRaw(paneId)
@@ -271,6 +272,7 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
       accounts.list().catch(() => []),
       Promise.all(list.map((k) => modelsFor(k.kind).catch(() => ({ models: adapter(k.kind).models || [], labels: {} })))),
     ])
+    const own = await spaceOf(a).catch(() => null)
     return list.map((k, i) => {
       const ad = adapter(k.kind)
       const g = accounts.supports(k.kind) ? groups.find((x) => x.kind === k.kind) : null
@@ -282,7 +284,8 @@ export function makeHandoff({ rt, cfg, chiefDir, findAgent: findRaw, launchAgent
       return {
         kind: k.kind, label: ad.label, signedIn, hint: s?.hint || null, chat: !!caps(k.kind).chat, resumable: !!ad.resume,
         accounts: g && g.accounts.length > 1 ? g.accounts.map((x) => ({ id: x.id, label: x.label, named: x.named, signedIn: x.signedIn, active: x.active, isDefault: !!x.isDefault })) : null,
-        setting: g?.setting || null, modelFlag: !!ad.model, models: ml.models || [],
+        // (space: where it starts unless you pick another: its space's own account.)
+        setting: g?.setting || null, ...(own?.[k.kind] ? { space: { id: own[k.kind].id, label: own[k.kind].label, problem: own[k.kind].problem } } : {}), modelFlag: !!ad.model, models: ml.models || [],
         ...(ml.labels && Object.keys(ml.labels).length ? { modelLabels: ml.labels } : {}),
       }
     })

@@ -1506,8 +1506,8 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .ws-acts { display: flex; gap: 0; }
 .ws-acts .tab-act { margin: 0; }
 /* A new agent in this space: always there (its ⋯ comes on hover), and not a +, which made spaces. */
-.ws-row .tab-act.ws-new { opacity: 1; width: 28px; height: 22px; margin-left: 2px; color: var(--accent); background: var(--accent-soft); }
-.ws-row .tab-act.ws-new:hover { background: var(--accent-fill); color: var(--on-accent); }
+.ws-row .tab-act.ws-new { opacity: 1; width: 28px; height: 22px; margin-left: 2px; color: var(--ink-3); }
+.ws-row .tab-act.ws-new:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent); }
 .ws-row:not(:hover, :focus-within) .tab-act:not(.ws-new) { width: 0; } /* (its room is the name's till it shows) */
 .tab-line1 .tab-name { min-width: min(5.5em, 55%); }
 .tab-line1 .acct-tag { flex: 0 1 auto; min-width: 24px; }
