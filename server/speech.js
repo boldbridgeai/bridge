@@ -824,6 +824,18 @@ export async function liveModel(cfg) {
   if (!have(m)) return { why: 'model', id: m.id }
   return { model: m }
 }
+// Whether meetings still wait for the speech model picked (meetings.js watchSpeech): { waiting, model,
+// download }. Not waiting: it's here, or something else transcribes them, or it can't run here (then
+// trying says why). download: as downloading() has it.
+export async function waitsFor(cfg) {
+  const st = await status(cfg)
+  const m = localModel(cfg)
+  return { waiting: !st.ready && st.engine === 'local' && !have(m) && shown(m.id), model: m.id, download: downloading(m.id) }
+}
+// Whether a speech model's files are all here.
+export const isHere = (id) => { const m = id && modelById(id); return !!m && have(m) }
+// A speech model's name and how its download is doing, for a meeting that waits for it.
+export const modelNamed = (id) => { const m = id && modelById(id); return m ? { label: m.label, percent: downloading(m.id)?.percent ?? null } : null }
 // The words in a piece of 16 kHz PCM (an Int16Array), by that model, spelled as voice() spells them:
 // { text, ms }, ms the decoding alone (not loading the model).
 export async function decodeLive(m, pcm, words) {

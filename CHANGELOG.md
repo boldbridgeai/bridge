@@ -23,6 +23,16 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
 - **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
 
+## 3.29.2
+
+### Fixes
+
+- **Meetings say what's missing**: a meeting that was only partly transcribed says so, and why, with **Transcribe Again**, which redoes only the missing parts. Its summary says when it was written from part of the meeting.
+- **Meetings recorded while the speech model downloads** are transcribed by themselves once it's ready, also after a restart.
+- **My Notes are kept**: what you type while Bridge AI can't be reached is kept and saved when it can be.
+- **Meeting summaries at a usage limit** are tried again when the limit resets.
+- **Home** shows meetings whose transcript or summary needs you.
+
 ## 3.29.1
 
 ### Fixes
@@ -31,6 +41,8 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **An agent that stopped says so**: when an agent's program ends, Chat says it has stopped, with **Restart** to carry on in the same conversation. Messages are no longer typed into the shell it leaves, where they could run as a command.
 - **Queued messages go**: a Claude Code or Codex reply with words like "Do you want to…" no longer shows the agent as needing you or holds up what you queued.
 - **Usage limits**: a reply that only mentions a limit or a connection error no longer shows as a usage limit.
+- **Long file names on a phone**: in Files, a long name that couldn't be found no longer runs off the screen. Its **Search for** button stays on one line, and the name in the bar and on its tab end in "…" instead of being cut mid-letter.
+- **Other long names on a phone**: Devices' list of your computers, a meeting's summary heading, a person's page and their action items, and the Chief of Staff's "Needs" line wrap a long name inside the screen. A space's chip in Agents and a computer's name on Home's rows end in "…" instead of running past the screen or being cut mid-letter.
 
 ## 3.29.0
 

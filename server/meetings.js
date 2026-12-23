@@ -34,7 +34,9 @@ import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
 import * as modelList from './modellist.js'
 import { placeEn } from '../shared/places.js'
-import { detectLimitOrOffline } from '../shared/router.js'
+import { detectLimitOrOffline, autoWhy } from '../shared/router.js'
+import { resetAt } from '../shared/limitreset.js'
+import { mergeNotes } from '../shared/notesmerge.js'
 import * as counts from './counts.js'
 import * as failures from './failures.js'
 import { plainError, rawIn } from '../shared/failures.js'
@@ -570,6 +572,7 @@ function unlisten(id) { const p = taps.get(id); taps.delete(id); access.delete(i
 // as a WAV in the meeting's folder (pending/) for Try again.
 const queue = []
 const running = [] // the jobs being transcribed now
+const resting = new Set() // failed a moment ago, to be tried again: still to come, so the meeting isn't done
 function enqueue(job) { queue.push(job); pump() }
 function pump() {
   const max = speech.parallel(cfg)
@@ -612,7 +615,7 @@ async function run(job) {
     heardTo(job)
   } catch (e) {
     job.tries = (job.tries || 0) + 1
-    if (job.tries < 3 && !e.fatal) { setTimeout(() => enqueue(job), 2000 * job.tries); return }
+    if (job.tries < 3 && !e.fatal) { resting.add(job); setTimeout(() => { resting.delete(job); enqueue(job) }, 2000 * job.tries); return }
     heardTo(job)
     if (!fs.existsSync(path.join(dirOf(job.id), 'meeting.json'))) return // deleted meanwhile
     // (A disk with no room for even this: the stretch is in the recording, for Recover or
@@ -622,12 +625,115 @@ async function run(job) {
       fs.mkdirSync(dir, { recursive: true })
       const file = path.join(dir, `${round(job.t0)}-${job.src}-${round(job.t1)}.wav`)
       if (!job.retry) fs.writeFileSync(file, wav(job.pcm))
+      // The speech model isn't here yet (it's downloading): not a failure. It waits for it (watchSpeech).
+      // (Here, but it won't load: that's one, said with why.)
+      if (e.needs === 'model' && !speech.isHere(e.model)) { waitFor(job.id, e.model); return }
       // Counted by why speech to text couldn't (failures.js), else as a part of a meeting that couldn't be.
       const failure = failures.fail(e, diskroom.noRoom(e) ? 'fail.meeting.diskFull' : e?.failure ? speech.causeOf(e) : 'fail.meeting.transcribe').failure || null
-      patchMeta(job.id, { error: diskroom.noRoom(e) ? 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.' : plainError(e), errorCause: failure })
-    } catch (e2) { console.log(`Meeting ${job.id}: a stretch at ${round(job.t0)} s couldn't be kept to try again (${e2.message}); it's in the recording.`) }
+      patchMeta(job.id, { error: diskroom.noRoom(e) ? NO_ROOM : plainError(e), errorCause: failure, errorAt: iso() })
+    } catch (e2) {
+      console.log(`Meeting ${job.id}: a stretch at ${round(job.t0)} s couldn't be kept to try again (${e2.message}); it's in the recording.`)
+      try { patchMeta(job.id, { error: diskroom.noRoom(e2) ? NO_ROOM : plainError(e), errorAll: true, errorAt: iso() }) } catch { /* no room for that either */ }
+    }
   }
 }
+const NO_ROOM = 'There was no room left on the disk for its transcript. Make some room, then Transcribe again.'
+
+// ---------- What a transcript is missing ----------
+// The stretches kept to transcribe later (pending/), each with where it is in the meeting.
+const pendingIn = (id) => {
+  const d = path.join(dirOf(id), 'pending')
+  try { return fs.readdirSync(d).filter((f) => f.endsWith('.wav')).map((f) => { const [t0, src, t1] = f.replace(/\.wav$/, '').split('-'); return { file: path.join(d, f), src, t0: Number(t0), t1: Number(t1) } }) } catch { return [] }
+}
+const hasSound = (id) => { try { return fs.readdirSync(dirOf(id)).some((f) => /^audio-(you|them)(-\d+)?\.(ogg|wav)$/.test(f)) } catch { return false } }
+// Part of a meeting (or all of it) that couldn't be transcribed, or null: why, in words (and its
+// cause, for Report this), about how many seconds of it, and what Transcribe Again does: 'parts'
+// (only the stretches that failed: retry), 'all' (from its recording), or null with nothing left to
+// transcribe it from. (errorAll: more is missing than the stretches kept in pending/.)
+export function missingOf(m) {
+  if (!m?.error || m.waits || m.status === 'transcribing') return null
+  const parts = pendingIn(m.id)
+  let seconds = 0, to = 0
+  for (const x of parts.sort((a, b) => a.t0 - b.t0)) { seconds += Math.max(0, x.t1 - Math.max(to, x.t0)); to = Math.max(to, x.t1) }
+  return { why: m.error, cause: m.errorCause || null, seconds: m.errorAll ? null : Math.round(seconds) || null, again: parts.length && !m.errorAll ? 'parts' : hasSound(m.id) ? 'all' : null }
+}
+
+// A meeting recorded while the speech model downloads: what was said is kept (pending/), and it's
+// transcribed by itself once the model is here, also after Bridge AI is closed and opened again.
+// waits on the meeting says so: { at, model, needsYou, error }; needsYou once the download can't go
+// on by itself (you stopped it, or there's no room for it), rather than while it's going or being
+// tried again. One picked meanwhile (another model, a service, the Mac's own) does it too.
+const WAIT_MS = Number(process.env.BRIDGE_SPEECH_WAIT_MS || 5000)
+const waits = new Set() // the ids of the meetings waiting
+let waitLook = null
+let fetched = null // the model whose download was started, or seen going: gone since, you stopped it
+let fetchTries = 0
+let fetchAt = 0
+function waitFor(id, model) {
+  const m = meta(id)
+  if (!m.waits) patchMeta(id, { waits: { at: iso(), model: model || null } })
+  waits.add(id)
+  watchSpeech()
+}
+function watchSpeech() {
+  if (waitLook || !waits.size) return
+  waitLook = setTimeout(async () => {
+    try { await lookAtSpeech() } catch (e) { console.log(`Meetings waiting for the speech model: it couldn't be looked at (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
+    waitLook = null
+    watchSpeech()
+  }, WAIT_MS)
+  waitLook.unref?.()
+}
+async function lookAtSpeech() {
+  const s = await speech.waitsFor(cfg)
+  if (!s.waiting) {
+    // Here (or it can't be used here at all: then each says why, as one that failed does).
+    fetchTries = 0; fetchAt = 0; fetched = null
+    for (const id of [...waits]) {
+      // (Cut short a moment ago: the page recording it may carry it on first.)
+      if (Date.now() - (cutHere.get(id) || 0) < 30_000) continue
+      waits.delete(id)
+      try { if (meta(id).waits) retry(id) } catch { /* deleted */ }
+    }
+    return
+  }
+  const dl = s.download
+  let said = { needsYou: false, error: null }
+  if (dl && !dl.error) { fetched = s.model; fetchTries = 0; fetchAt = 0 } else if (dl) {
+    fetched = s.model
+    said = { needsYou: dl.cause !== 'fail.speech.network', error: dl.error }
+    if (!fetchAt) fetchAt = Date.now() + Math.min(30 * 60_000, 30_000 * 2 ** fetchTries++)
+    else if (Date.now() >= fetchAt) { fetchAt = 0; await speech.prepare(cfg) }
+  } else if (fetched === s.model) said = { needsYou: true, error: null }
+  else { fetched = s.model; await speech.prepare(cfg) }
+  for (const id of [...waits]) {
+    let m = null
+    try { m = meta(id) } catch { waits.delete(id); continue }
+    if (!m.waits) { waits.delete(id); continue }
+    if (m.waits.model !== s.model || !!m.waits.needsYou !== said.needsYou || (m.waits.error || null) !== said.error) patchMeta(id, { waits: { ...m.waits, model: s.model, ...said } })
+  }
+}
+
+// What went wrong with a meeting that needs a person, for Home, or null: nothing did, it's still
+// being tried by itself, there's nothing to be done about it, or you said it's fine as it is
+// (troubleSeen). what: 'part' or 'none' (part of it, or none of it, was transcribed), 'speech' (the
+// speech model it waits for can't come by itself), 'summary' (it couldn't be written), 'model' (there's
+// no model to write it with).
+export function troubleOf(m) {
+  if (!m || m.parts || m.archived || isLive(m) || m.status === 'transcribing') return null
+  let x = null
+  if (m.waits) { if (m.waits.needsYou) x = { what: 'speech', why: m.waits.error || null, at: m.waits.at } } else {
+    const gone = missingOf(m)
+    if (gone?.again) x = { what: lines(m.id).some((l) => l.text) ? 'part' : 'none', why: gone.why, again: gone.again === 'parts', at: m.errorAt || m.endedAt || m.startedAt }
+    else if (m.summaryError && !m.summaryRetryAt && !m.summarizing && !/Nothing was transcribed/.test(m.summaryError) && !fs.existsSync(path.join(DIR, m.id, 'summary.md'))) x = { what: m.summaryCode === 'no_model' ? 'model' : 'summary', why: m.summaryError, at: m.summaryErrorAt || m.endedAt || m.startedAt }
+  }
+  if (!x) return null
+  const key = `${x.what}|${x.at}`
+  return m.troubleSeen === key ? null : { ...x, key }
+}
+// "Clear" on Home: fine as it is. Said again only if something else goes wrong.
+export function seenTrouble(id) { const x = troubleOf(meta(id)); if (x) patchMeta(id, { troubleSeen: x.key }); return { ok: true } }
+
 // The names an engine that takes them rather than a prompt (Parakeet) listens for, one by one: who
 // was invited, Settings' words and the names in the files that go with it. A stretch's live words
 // listen for the same, so a name isn't spelled one way as it's said and another once its line is in.
@@ -637,7 +743,7 @@ function append(id, line) { fs.appendFileSync(path.join(dirOf(id), 'transcript.j
 // A stretch done (heard, or given up on): how far a file's transcript has got (fileProgress).
 const fileWork = new Map() // id -> { total, heard, stop }, while a file's meeting is transcribed
 const heardTo = (job) => { const d = fileWork.get(job.id); if (d) d.heard = Math.max(d.heard, job.t1 || 0) }
-const waiting = (id) => [...queue, ...running].filter((j) => j.id === id).length
+const waiting = (id) => [...queue, ...running, ...resting].filter((j) => j.id === id).length
 // Recording stopped and every stretch is in: the meeting is done, its transcript cleaned up and
 // then summarized, each when you have it happen by itself (Settings › Voice & Meetings).
 function settle(id) {
@@ -646,7 +752,19 @@ function settle(id) {
   if (!m || m.status !== 'transcribing' || waiting(id) || decoding.has(id) || unsaved.has(id)) return
   // Recovered (recoverCut): how many more lines it heard.
   const cut = m.interrupted?.recovering && !m.interrupted.recovered ? { interrupted: { ...m.interrupted, recovered: { at: new Date().toISOString(), lines: Math.max(0, lines(id).length - (m.interrupted.before || 0)) } } } : {}
-  saveMeta({ ...m, status: 'done', ...(m.again ? { again: { ...m.again, done: new Date().toISOString() } } : {}), ...(m.file && !m.endedAt ? { endedAt: new Date().toISOString() } : {}), ...cut })
+  // Waiting for the speech model: the rest (its cleanup, its notes) waits with it.
+  if (m.waits) {
+    saveMeta({ ...m, status: 'done', retrying: null, ...(m.file && !m.endedAt ? { endedAt: iso() } : {}) })
+    fileWork.delete(id)
+    settled.get(id)?.()
+    settled.delete(id)
+    resave(id)
+    return
+  }
+  // Tried again, and nothing more was heard: the notes written before are still right.
+  const same = !!m.retrying && lines(id).length <= m.retrying.lines && fs.existsSync(path.join(dirOf(id), 'summary.md'))
+  const more = !!m.retrying && !same && fs.existsSync(path.join(dirOf(id), 'summary.md')) ? { summaryStale: 'heard' } : {}
+  saveMeta({ ...m, status: 'done', retrying: null, ...more, ...(m.again ? { again: { ...m.again, done: new Date().toISOString() } } : {}), ...(m.file && !m.endedAt ? { endedAt: new Date().toISOString() } : {}), ...cut })
   // A file's: told it's in (meetfiles.js tells the voices apart next); nothing else by itself.
   if (m.file) {
     fileWork.delete(id)
@@ -661,6 +779,7 @@ function settle(id) {
     }
     return
   }
+  if (same) { resave(id); return }
   // A live board's last look, at what was said since its last (meetboard.js), unless it was a
   // transcript made again.
   if (!m.again) boardSoon(id, { last: true })
@@ -1072,9 +1191,14 @@ export function recover() {
       // (A file's is transcribed again from its start by meetfiles.js.)
       // (One being recovered when it closed: Recover is offered again, and does the rest.)
       const again = !!m.interrupted?.recovering && !m.interrupted.recovered
-      const write = !again && !m.again && !m.file && !m.summarizing && cfg.meetings?.autoSummary !== false && !hasSum() && said()
+      // Its missed parts were being tried again (or it waited for the speech model): they're all kept,
+      // and go again once Bridge AI has started. What was still to be transcribed the first time is
+      // only in its recording, and it says so.
+      const goesOn = !m.file && (m.waits || (m.retrying && pendingIn(m.id).length ? { at: iso(), model: null } : null))
+      const lost = (!goesOn || (m.waits && !m.retrying)) && !again && !m.file ? { error: 'Bridge AI closed before all of it was transcribed.', errorCause: null, errorAll: true, errorAt: iso() } : {}
+      const write = !goesOn && !again && !m.again && !m.file && !m.summarizing && cfg.meetings?.autoSummary !== false && !hasSum() && said()
       if (write) m.summaryRetryAt = soon()
-      saveMeta({ ...m, status: 'done', endedAt: m.endedAt || m.startedAt, ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}), ...(again ? { interrupted: { ...m.interrupted, recovering: null, seen: false } } : {}) })
+      saveMeta({ ...m, status: 'done', endedAt: m.endedAt || m.startedAt, retrying: null, ...lost, ...(goesOn ? { waits: goesOn } : {}), ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}), ...(again ? { interrupted: { ...m.interrupted, recovering: null, seen: false } } : {}) })
     }
     if (m.summarizing || m.summaryProgress) {
       const write = !hasSum() && said()
@@ -1095,10 +1219,12 @@ export function recover() {
       }
     } catch { /* no notes yet */ }
     // A summary that was waiting to be tried again still is.
-    if (m.summaryRetryAt && !fs.existsSync(path.join(DIR, m.id, 'summary.md'))) {
-      later.set(m.id, setTimeout(() => { later.delete(m.id); summarize(m.id, { again: true }).catch(() => {}) }, Math.max(5000, Date.parse(m.summaryRetryAt) - Date.now())))
-    }
+    if (m.summaryRetryAt) tryAt(m.id, Math.max(Date.now() + 5000, Date.parse(m.summaryRetryAt) || 0))
+    // One waiting for the speech model still does (its download goes on, unless you'd stopped it).
+    const w = readMeta(m.id)?.waits
+    if (w) { waits.add(m.id); if (w.needsYou && !w.error) fetched = w.model }
   }
+  watchSpeech()
   tidyMerged()
 }
 
@@ -1174,7 +1300,10 @@ export async function recoverCut(id) {
   const sources = [...new Set(files.map((f) => f.split('-')[1].split('.')[0]))]
   const length = Math.max(m.seconds || 0, heardSeconds(m))
   decoding.set(id, { done: 0, total: Math.max(1, sources.reduce((n, src) => n + Math.max(0, length - upTo[src]), 0)) })
-  saveMeta({ ...m, status: 'transcribing', error: null, interrupted: { ...m.interrupted, seen: true, recovering: iso(), recovered: null, before: said.length } })
+  // (What it missed after those lines is heard again with the rest.)
+  for (const x of pendingIn(id)) if (sources.includes(x.src) && x.t0 >= upTo[x.src]) fs.rmSync(x.file, { force: true })
+  const left = pendingIn(id).length > 0
+  saveMeta({ ...m, status: 'transcribing', ...(left ? {} : { error: null, errorAll: null, waits: null }), interrupted: { ...m.interrupted, seen: true, recovering: iso(), recovered: null, before: said.length } })
   cutHere.delete(id)
   speech.prepare(cfg)
   ;(async () => {
@@ -1190,7 +1319,7 @@ export async function recoverCut(id) {
           if (p) p.done = was + Math.max(0, offset - Math.max(upTo[src], m.audioFrom?.[f.replace(/\.\w+$/, '')] ?? 0))
         }
       }
-    } catch (e) { try { patchMeta(id, { error: e.message }) } catch { /* gone */ } } finally { decoding.delete(id); settle(id) }
+    } catch (e) { try { patchMeta(id, { error: plainError(e), errorCause: e.failure || null, errorAll: true, errorAt: iso() }) } catch { /* gone */ } } finally { decoding.delete(id); settle(id) }
   })()
   return get(id)
 }
@@ -1379,7 +1508,7 @@ export async function retranscribe(id, { engine, localModel, language } = {}) {
   for (const f of ['voices.json', 'voices.jsonl']) fs.rmSync(path.join(d, f), { force: true })
   const sources = [...new Set(files.map((f) => f.split('-')[1].split('.')[0]))]
   decoding.set(id, { done: 0, total: Math.max(1, (m.seconds || 0) * sources.length) })
-  saveMeta({ ...m, status: 'transcribing', error: null, cleanedAt: null, again: { engine: st.engine, model: st.engine === 'local' ? st.local.model : null, language: language || null, at: new Date().toISOString(), done: null } })
+  saveMeta({ ...m, status: 'transcribing', error: null, errorAll: null, waits: null, cleanedAt: null, again: { engine: st.engine, model: st.engine === 'local' ? st.local.model : null, language: language || null, at: new Date().toISOString(), done: null } })
   speech.prepare(c)
   ;(async () => {
     try {
@@ -1392,7 +1521,7 @@ export async function retranscribe(id, { engine, localModel, language } = {}) {
           offset += await feed(id, src, path.join(d, f), offset, { cfg: c, language })
         }
       }
-    } catch (e) { try { patchMeta(id, { error: e.message }) } catch { /* gone */ } } finally { decoding.delete(id); settle(id) }
+    } catch (e) { try { patchMeta(id, { error: plainError(e), errorCause: e.failure || null, errorAll: true, errorAt: iso() }) } catch { /* gone */ } } finally { decoding.delete(id); settle(id) }
   })()
   return get(id)
 }
@@ -1466,11 +1595,11 @@ export function transcribeFile(id, { engine, localModel, language, seconds } = {
   fs.rmSync(path.join(dirOf(id), 'pending'), { recursive: true, force: true })
   decoding.set(id, { done: 0, total })
   fileWork.set(id, { total, heard: 0, stop: false })
-  saveMeta({ ...m, status: 'transcribing', error: null, seconds: Math.round(total), endedAt: null })
+  saveMeta({ ...m, status: 'transcribing', error: null, errorAll: null, waits: null, seconds: Math.round(total), endedAt: null })
   return new Promise((resolve) => {
     settled.set(id, resolve)
     ;(async () => {
-      try { await feed(id, 'you', file, 0, { cfg: c, language: language || null }) } catch (e) { try { patchMeta(id, { error: e.message }) } catch { /* gone */ } } finally {
+      try { await feed(id, 'you', file, 0, { cfg: c, language: language || null }) } catch (e) { try { patchMeta(id, { error: plainError(e), errorCause: e.failure || null, errorAll: true, errorAt: iso() }) } catch { /* gone */ } } finally {
         decoding.delete(id)
         if (fileWork.get(id)?.stop) { fileWork.delete(id); settled.delete(id); resolve() } else settle(id)
       }
@@ -1534,8 +1663,7 @@ const capsVer = new WeakMap() // a meeting's captures (as read) -> their version
 export function get(id, { tx, cx } = {}) {
   const m = meta(id)
   const d = dirOf(id)
-  let pending = []
-  try { pending = fs.readdirSync(path.join(d, 'pending')).filter((f) => f.endsWith('.wav')) } catch { /* none */ }
+  const pending = pendingIn(id)
   // While it records: each source's level, and whether the call has been silent since it started.
   const l = live.get(id)
   const levels = l ? Object.fromEntries(Object.entries(l.sources).map(([k, s]) => [k, s.level || 0])) : null
@@ -1570,7 +1698,7 @@ export function get(id, { tx, cx } = {}) {
   const hot = isLive(m) ? strained(id, m) : null
   const { captures: _all, ...rest } = m
   // While it records: whether the desktop app keeps the computer awake for it (power).
-  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
@@ -1765,8 +1893,8 @@ export function revealSaved(id, format = null) {
   return new Promise((resolve) => { execFile(bin, args, { timeout: 10000 }, () => resolve({ ok: true })) })
 }
 export function rename(id, title) { const was = meta(id); const name = String(title || '').trim().slice(0, 200) || was.title; patchMeta(id, { title: name, ...(name !== was.title ? { renamed: true } : {}), ...guessKind(was, name) }); if (name !== was.title) learnInviteTags(id, null); resave(id, 500); return meta(id) }
-// base: the notes the page last had. A note added meanwhile somewhere else (the floating card, the
-// top bar) is kept: it's added to the end of what the page sends.
+// base: the notes the page last had. What was changed meanwhile somewhere else (a note from the
+// floating card or the top bar, another device) is kept, with what the page sends (notesmerge.js).
 // The notes as they were are kept as a version now and then as you change them (meetnotes.js
 // History), so an older one can be put back.
 export function setNotes(id, text, base) {
@@ -1774,7 +1902,7 @@ export function setNotes(id, text, base) {
   const f = path.join(dirOf(id), 'notes.md')
   let next = String(text || '')
   const now = readText(f)
-  if (typeof base === 'string' && now !== base && now.startsWith(base)) next += now.slice(base.length)
+  if (typeof base === 'string') next = mergeNotes(base, next, now)
   if (now !== next) { try { helpers.notesChanging?.(id, now) } catch { /* kept next time */ } }
   writeFileAtomic(f, next)
   resave(id, 5000)
@@ -2015,6 +2143,13 @@ export async function merge(id, otherId) {
       moved.push([f, `${base}${path.extname(f)}`])
     })
   }
+  // What it couldn't transcribe (or waits for the speech model), at the meeting's time.
+  const missed = path.join(was, 'pending')
+  for (const f of fs.existsSync(missed) ? fs.readdirSync(missed).filter((x) => x.endsWith('.wav')) : []) {
+    const [t0, src, t1] = f.replace(/\.wav$/, '').split('-')
+    fs.mkdirSync(path.join(da, 'pending'), { recursive: true })
+    fs.copyFileSync(path.join(missed, f), path.join(da, 'pending', `${round(Number(t0) + at)}-${src}-${round(Number(t1) + at)}.wav`))
+  }
   // Its videos, numbered on from the earlier one's.
   const vids = readJSON(path.join(da, 'videos.json'), []) || []
   for (const v of readJSON(inB('videos.json'), []) || []) {
@@ -2084,9 +2219,12 @@ export async function merge(id, otherId) {
     ...(!a.board && b.board ? { board: true } : {}), ...(!a.boardId && b.boardId ? { boardId: b.boardId } : {}),
     // Who said what is worked out again across both, at the summary.
     namedAt: null, interrupted: b.interrupted || null, mergeDismissed: null,
+    ...(!a.error && b.error ? { error: b.error, errorCause: b.errorCause || null, errorAt: b.errorAt || null } : {}), ...(b.errorAll ? { errorAll: true } : {}), ...(!a.waits && b.waits ? { waits: b.waits } : {}),
     merged: [...(a.merged || []), { id: b.id, title: b.title, startedAt: b.startedAt, endedAt: b.endedAt || null, at, seconds: b.seconds || 0, mergedAt: now.toISOString(), until: new Date(now.getTime() + MERGE_KEEP_DAYS * 864e5).toISOString() }],
     ...(hadSummary && !auto ? { summaryStale: 'merged' } : {}),
   })
+  waits.delete(b.id)
+  if (meta(a.id).waits) { waits.add(a.id); watchSpeech() }
   // In a combined meeting: the later one has left it; the earlier one's is out of date.
   if (b.partOf && b.partOf !== a.partOf) recount(b.partOf, { stale: true })
   if (a.partOf) recount(a.partOf, { stale: true })
@@ -2101,7 +2239,7 @@ export async function merge(id, otherId) {
   }
   goneNote(b.id, { at: now.toISOString(), title: b.title, into: a.id, merged: true })
   if (yours.length) await markGone(yours, 'bridge_merged')
-  if (auto && transcriptText(a.id)) summarize(a.id).catch(() => {})
+  if (auto && transcriptText(a.id) && !meta(a.id).waits) summarize(a.id).catch(() => {})
   else resave(a.id, 500)
   return get(a.id)
 }
@@ -2129,6 +2267,8 @@ export async function separate(id, bid) {
   const at = info.at
   // Its audio and videos back.
   for (const [from, to] of [...info.moved].reverse()) if (fs.existsSync(path.join(da, to))) fs.renameSync(path.join(da, to), path.join(was, from))
+  // (What it couldn't transcribe it has its own of.)
+  for (const x of pendingIn(a.id)) if (x.t0 >= at) fs.rmSync(x.file, { force: true })
   // Its pictures back, as they are now (a note or a crop given since goes with them).
   const theirs = new Set((b.captures || []).map((c) => c.id))
   const now = meta(a.id)
@@ -2164,6 +2304,7 @@ export async function separate(id, bid) {
   writeFileAtomic(path.join(was, 'meeting.json'), JSON.stringify({ ...b, captures: capsB, partOf: null, mergeDismissed: [...new Set([...(b.mergeDismissed || []), a.id])] }, null, 2))
   fs.renameSync(was, dirOf(rec.id))
   goneNote(rec.id, null)
+  for (const x of [a.id, rec.id]) if (meta(x).waits) { waits.add(x); watchSpeech() }
   fs.rmSync(keep, { recursive: true, force: true })
   try { if (!fs.readdirSync(path.join(da, 'merged')).length) fs.rmSync(path.join(da, 'merged'), { recursive: true, force: true }) } catch { /* none */ }
   if (meta(a.id).partOf) recount(meta(a.id).partOf, { stale: true })
@@ -2593,20 +2734,26 @@ export function remove(id) {
   return { ok: true }
 }
 
-// Try again: the stretches that failed (pending/), with the engine you have now.
+// Try again: the stretches that failed, or that waited for the speech model (pending/), with the
+// engine you have now. Not one that's being tried already.
 export function retry(id) {
-  const d = path.join(dirOf(id), 'pending')
-  let files = []
-  try { files = fs.readdirSync(d).filter((f) => f.endsWith('.wav')) } catch { /* none */ }
-  if (!files.length) return { retried: 0 }
-  const m = meta(id)
-  if (m.status === 'done') saveMeta({ ...m, status: 'transcribing', error: null })
-  for (const f of files) {
-    const [t0, src, t1] = f.replace(/\.wav$/, '').split('-')
-    const buf = fs.readFileSync(path.join(d, f)).subarray(44)
-    enqueue({ id, src, t0: Number(t0), t1: Number(t1), pcm: new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)), retry: path.join(d, f) })
+  const going = new Set([...queue, ...running, ...resting].map((j) => j.retry).filter(Boolean))
+  const files = pendingIn(id).filter((x) => !going.has(x.file))
+  const m = { ...meta(id) }
+  if (!files.length) { if (m.waits) { saveMeta({ ...m, waits: null, ...(m.status === 'done' ? { status: 'transcribing' } : {}) }); settle(id) } return { retried: 0 } }
+  // (Read first: one that can't be is only in the recording now.)
+  const jobs = []
+  for (const { file, src, t0, t1 } of files) {
+    try {
+      const buf = fs.readFileSync(file).subarray(44)
+      jobs.push({ id, src, t0, t1, pcm: new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)), retry: file })
+    } catch (e) { m.errorAll = true; m.error ||= plainError(e); m.errorAt ||= iso() }
   }
-  return { retried: files.length }
+  waits.delete(id)
+  if (!jobs.length) { saveMeta({ ...m, waits: null }); return { retried: 0 } }
+  saveMeta({ ...m, waits: null, ...(m.errorAll ? {} : { error: null, errorCause: null }), ...(m.status === 'done' ? { status: 'transcribing', retrying: { lines: lines(id).length } } : {}) })
+  for (const j of jobs) enqueue(j)
+  return { retried: jobs.length }
 }
 
 // ---------- What was on the screen ----------
@@ -3284,7 +3431,7 @@ export async function replyAny(use, msgs, { anywhere = false, own = null, fromRo
     } else {
       const base = rest
         ? [...rest]
-        : (fromRouter && own?.length
+        : (own?.length
             ? own.filter((id) => id !== use && (anywhere || !isLocal(use) || isLocal(id)))
             : all.filter((id) => id !== use && (anywhere || !isLocal(use) || isLocal(id))).slice(0, 3))
       if (!isLocal(use) && router.offlineLocal !== false) {
@@ -3294,14 +3441,17 @@ export async function replyAny(use, msgs, { anywhere = false, own = null, fromRo
       others = base
     }
     if (only) others = others.filter(only)
+    // What each of them said, for when to try again (nextTry).
+    const said = [first]
     try {
-      const r = await modelList.inTurn(others, (id) => once(id, { instead: { of: use, why: first.message } }, isOffline ? 0 : 2), { ready: all })
+      const r = await modelList.inTurn(others, (id) => once(id, { instead: { of: use, why: first.message } }, isOffline ? 0 : 2).catch((e) => { said.push(e); throw e }), { ready: all })
       ran({ model: r.model, passed: [...before, failed, ...r.passed] })
       const offlineLocal = isOffline && !isLocal(use) && isLocal(r.model)
       return { ...r, fellBack: use, why: first.message, ...(offlineLocal ? { offlineLocal: true } : {}) }
     } catch (e) {
       ran({ passed: [...before, failed, ...(e.passed || [])], error: failed.why })
       first.tried = [use, ...others]
+      first.all = said
       throw first
     }
   }
@@ -3421,19 +3571,55 @@ function pieces(text, size) {
   return out
 }
 
-// A summary that couldn't be written (no model reachable) is tried again by itself: every ten
-// minutes, six times. Your notes and the transcript are kept and saved meanwhile.
+// A summary that couldn't be written is tried again by itself; your notes and the transcript are
+// kept and saved meanwhile. With every model at its usage limit, busy or out of reach: when the
+// limit says it resets, or, where one doesn't say, after ten minutes and then at growing gaps (up to
+// four hours) for three days. Anything else (a key turned down, an answer that made no sense): six
+// times, ten minutes apart. It asks the same models the first go asked (choose, replyAny): with a list
+// of your own for Meeting notes, only the ones in it. Kept on the meeting (summaryRetryAt), so
+// closing Bridge AI changes nothing.
 const LATER_MS = Number(process.env.BRIDGE_SUMMARY_RETRY_MS || 600_000)
+const LATER_MOST = LATER_MS * 24
+const LATER_FOR = LATER_MS * 432
 const later = new Map() // id -> timer
+// (Looked at every ten minutes at most: a timer doesn't count the time a computer sleeps.)
+function tryAt(id, at) {
+  clearTimeout(later.get(id))
+  later.set(id, setTimeout(() => {
+    if (Date.now() < at) { tryAt(id, at); return }
+    later.delete(id)
+    summarize(id, { again: true }).catch(() => {})
+  }, Math.min(Math.max(0, at - Date.now()), 600_000)))
+}
+// Not something that stays wrong: a usage limit, a service too busy, no connection, no answer in time.
+const passes = (e) => autoWhy(e).kind !== 'error' || e?.code === 'timeout' || passing(e)
+// When to try again (ms), or null: not again. e.all: what each model asked said (replyAny); e.saids:
+// what each account of one said. The first model to be back is enough.
+export function nextTry(e, { tries, since, now = Date.now() }) {
+  const all = (e.all?.length ? e.all : [e]).filter(passes)
+  if (!all.length) return tries > 6 ? null : now + LATER_MS
+  // (After ten minutes, and then at growing gaps. A reset within the hour isn't taken at its word more
+  // than that: "try again in 20 seconds", said each time, would ask for ever.)
+  const gap = Math.min(LATER_MOST, LATER_MS * 2 ** (tries - 1))
+  const soonest = now + Math.min(gap, 3600e3)
+  const resets = all.map((x) => { const at = [].concat(x.saids || `${x.said || ''}\n${x.message || ''}\n${x.detail || ''}`).map((s) => resetAt(s, now)).filter(Boolean); return at.length ? Math.min(...at) : null })
+  const slack = Math.min(60_000, LATER_MS)
+  const said = resets.filter(Boolean)
+  const known = said.map((at) => (at - now < 3600e3 ? Math.max(at, soonest) : at) + slack)
+  // (A weekly limit's reset is waited for past the three days, not for ever.)
+  const far = said.filter((at) => at - now >= 3600e3).map((at) => at + slack)
+  if (now - since >= LATER_FOR) return far.length && now - since < LATER_FOR * 10 ? Math.min(...far) : null
+  return known.length === all.length ? Math.min(...known) : Math.min(now + gap, ...known)
+}
 function tryLater(id, e) {
   let m
   try { m = meta(id) } catch { return }
   const tries = (m.summaryTries || 0) + 1
-  if (e.code === 'no_model' || e.code === 'too_small' || e.code === 'too_long' || e.code === 'local_missing' || tries > 6 || /Nothing was transcribed/.test(e.message)) return patchMeta(id, { summaryRetryAt: null })
-  const at = Date.now() + LATER_MS
-  patchMeta(id, { summaryTries: tries, summaryRetryAt: new Date(at).toISOString() })
-  clearTimeout(later.get(id))
-  later.set(id, setTimeout(() => { later.delete(id); summarize(id, { again: true }).catch(() => {}) }, LATER_MS))
+  const since = (m.summarySince && Date.parse(m.summarySince)) || Date.now()
+  const never = ['no_model', 'too_small', 'too_long', 'local_missing'].includes(e.code) || /Nothing was transcribed/.test(e.message)
+  const at = never ? null : nextTry(e, { tries, since })
+  patchMeta(id, { summaryTries: tries, summarySince: iso(since), summaryRetryAt: at ? iso(at) : null, ...(at ? {} : { summaryErrorAt: iso() }) })
+  if (at) tryAt(id, at)
 }
 
 const summarizing = new Map() // id -> promise
@@ -3447,6 +3633,8 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const first = !m.summarizedAt
     // A combined meeting: an overview across its meetings, from their notes rather than a transcript.
     const whole = m.parts ? partsOf(m) : null
+    // Whether part of it isn't in the transcript it's written from: the summary's page says so.
+    const partial = [m, ...(whole || [])].some((x) => !!missingOf(x) || !!x.waits)
     // Sized by the transcript and your notes: with Auto, a short meeting's on this computer.
     const pick = await choose(m, model, 'notes', `${whole ? wholeText(whole) : transcriptText(id)}\n${readText(path.join(dirOf(id), 'notes.md'))}`)
     const use = pick.id
@@ -3455,7 +3643,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
     const own = whole ? null : helpers.templateOf?.(m) || null
     const k = whole ? { ask: 'Summarize these meetings as one.' } : own?.ask && !kind ? { ask: own.ask } : KINDS[kind || m.kind || 'general'] || KINDS.general
     const lang = SUMMARY_LANGS[language ?? m.summaryLanguage ?? 'auto'] || null
-    patchMeta(id, { summarizing: true, summaryError: null, summaryCode: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0 }) })
+    patchMeta(id, { summarizing: true, summaryError: null, summaryCode: null, summaryRetryAt: null, kind: kind || m.kind || 'general', ...(model ? { summaryModelPick: model } : {}), ...(language ? { summaryLanguage: language } : {}), ...(again ? {} : { summaryTries: 0, summarySince: null }) })
     // Who said what on the call, worked out once before the first summary (Settings › Voice & Meetings can
     // turn it off): from who was invited, names said ("Hi, Priya"), the meeting's name and the screen.
     // The summary can then say who's doing what. With one other person invited, it's them.
@@ -3572,7 +3760,7 @@ export function summarize(id, { model, kind, language, again = false } = {}) {
       const e = await helpers.estimate?.(r.model, '', 0).catch(() => null)
       if ((e?.billions || 0) >= 7) said.push(`It took ${Math.round(took / 60)} minutes on this computer${e.gpu === false ? '\'s processor' : ''}. A smaller model (2 to 4B, like Gemma 4 E2B or Qwen3.5 4B) would write them sooner.`)
     }
-    patchMeta(id, { summarizing: false, summaryProgress: null, summarizedAt: new Date().toISOString(), summaryModel: r.model, summaryNote: said.filter(Boolean).join(' ') || null, summaryTries: 0, summaryRetryAt: null, summaryFrom: from, summaryStale: null })
+    patchMeta(id, { summarizing: false, summaryProgress: null, summarizedAt: new Date().toISOString(), summaryModel: r.model, summaryNote: said.filter(Boolean).join(' ') || null, summaryTries: 0, summarySince: null, summaryRetryAt: null, summaryFrom: from, summaryStale: null, summaryPart: partial })
     resave(id)
     // The combined meeting it's part of was written from its summary before this one.
     const inOne = meta(id).partOf

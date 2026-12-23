@@ -16,6 +16,7 @@ import ShareMeeting from './share.jsx'
 import ExportDialog from './exportall.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
+import { useNotes, edit as typeNotes, forget as forgetNotes } from './notesaver.js'
 import { AskPanel, NeedsModel, useAgentsHere, agentsWay, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
@@ -205,6 +206,39 @@ function Interrupted({ data, canResume, busy, onResume, onRecover }) {
       {canResume && !recovering && <> <button type="button" className="link-btn" onClick={onResume} disabled={busy === 'resume'}>{t('Resume recording')}</button></>}
     </p>
   )
+}
+
+// Part of a meeting that couldn't be transcribed (or none of it was), by the transcript: why, and
+// Transcribe Again while there's something to transcribe it from.
+function Missed({ x, some, recording, busy, onAgain }) {
+  const mins = x.seconds ? Math.max(1, Math.round(x.seconds / 60)) : 0
+  return (
+    <p className="mt-stale mt-missed small" role="status">
+      <Icon name="alert" size={12} /> <b>{!some && !recording ? t("This meeting wasn't transcribed.") : mins > 1 ? t('About {n} minutes of this meeting are missing from the transcript.', { n: mins }) : t('Part of this meeting is missing from the transcript.')}</b> <span>{x.why}</span>
+      {onAgain ? <> <button type="button" className="link-btn" onClick={onAgain} disabled={busy}>{busy ? t('Transcribing…') : t('Transcribe Again')}</button></> : !x.again && <span className="muted"> {t("Its sound wasn't kept, so it can't be transcribed again.")}</span>} <ReportThis cause={x.cause} />
+    </p>
+  )
+}
+// Recorded before the speech model was here: transcribed by itself once it is (server meetings.js
+// watchSpeech), and what's in the way when the download needs you.
+function WaitsForSpeech({ w, some, busy, onGet }) {
+  const model = w.label || t('the speech model')
+  return (
+    <p className="mt-stale mt-waits small" role="status">
+      <Icon name={w.needsYou ? 'alert' : 'clock'} size={12} /> <b>{some ? t('Part of this meeting is still to be transcribed.') : t("This meeting isn't transcribed yet.")}</b>{' '}
+      <span>{w.needsYou ? (w.error ? t("{model} couldn't be downloaded: {error}", { model, error: w.error }) : t('{model} is needed for it, and it isn\'t downloading.', { model }))
+        : w.percent != null ? t("What was said is kept, and it's transcribed by itself once {model} is downloaded ({n}% so far).", { model, n: w.percent }) : t("What was said is kept, and it's transcribed by itself once {model} is ready.", { model })}</span>
+      {w.needsYou && w.model && <> <button type="button" className="link-btn" onClick={onGet} disabled={busy === 'speech'}>{t('Download it')}</button></>}
+    </p>
+  )
+}
+// Notes typed that the server doesn't have yet (notesaver.js).
+const NotSaved = ({ why }) => <p className="mt-unsaved muted small" role="status"><Icon name="alert" size={12} /> {t("Not saved yet. What you typed is kept here, and saved by itself as soon as it can be.")}{why ? ` ${why}` : ''}</p>
+// When something is tried again: the time, with its day when that isn't today.
+function againAt(at) {
+  const d = new Date(at)
+  const today = d.toDateString() === new Date().toDateString()
+  return d.toLocaleString(locale(), { ...(today ? {} : { weekday: 'short', month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' })
 }
 
 // A meeting recording in another window, or on the computer seen from a phone: Pause (or Resume) and
@@ -910,7 +944,8 @@ export function MeetingPage({ id, onBack }) {
   const [calWhy, setCalWhy] = useState(null) // why the calendar couldn't be read: calendarAccess, ...
   const [calAgain, setCalAgain] = useState(0)
   const [split, setSplit] = usePersisted('cc-mt-split', true) // the transcript beside the view (wide)
-  const [notes, setNotes] = useState(null)
+  // Your notes as you type them, saved by itself until the server has them (notesaver.js).
+  const { text: notes, unsaved, why: unsavedWhy } = useNotes(id, data)
   const [title, setTitle] = useState(null)
   const [when, setWhen] = useState(null) // the date and time, while it's changed
   const [people, setPeople] = useState(null) // who was there, while it's changed
@@ -942,8 +977,6 @@ export function MeetingPage({ id, onBack }) {
   const mineRef = useRef(null)
   const colsRef = useRef(null)
   const pageRef = useRef(null)
-  const saveT = useRef(null)
-  const known = useRef(null) // the notes as the server last had them
   const listRef = useRef(null)
   const tRef = useRef(null)
   const pinned = useRef(true)
@@ -1017,7 +1050,7 @@ export function MeetingPage({ id, onBack }) {
 
   useEffect(() => { setCiteAt(takeAt(id)) }, [id])
   useEffect(() => { const on = (e) => { if (e.detail?.id === id && e.detail.at != null) { const at = takeAt(id); if (at != null) setCiteAt(at) } }; window.addEventListener('bridge-open-meeting', on); return () => window.removeEventListener('bridge-open-meeting', on) }, [id])
-  useEffect(() => { setNotes(null); setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); known.current = null; sent.current = {} }, [id])
+  useEffect(() => { setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); sent.current = {} }, [id])
   // While it records, your notes are in view whatever else is (pinned); after, it leads with the
   // summary again, whatever was picked while it recorded (unless you're still writing your notes).
   const isRecording = data?.status === 'recording' || data?.status === 'paused'
@@ -1054,31 +1087,10 @@ export function MeetingPage({ id, onBack }) {
   const otherEvents = ofEvent ? (events || []).filter((ev) => `${ev.title}|${ev.start}` !== ofEvent && Date.parse(ev.start) - 10 * 60_000 <= t0 && Date.parse(ev.end) > t0) : []
   // (A template of your own picked for it is its Template: t:<id>.)
   useEffect(() => { if (data && !opts) setOpts({ language: data.summaryLanguage || 'auto', model: data.summaryModelPick || '', kind: data.template ? `t:${data.template.id}` : data.kind || 'general' }) }, [data, opts])
-  // Notes added somewhere else (the floating card, the top bar) come in: as they are when you
-  // haven't typed since, else added to the end of what you're writing.
-  useEffect(() => {
-    if (!data) return
-    const server = data.notes || ''
-    if (known.current === null) { known.current = server; setNotes(server); return }
-    if (server === known.current) return
-    const was = known.current
-    known.current = server
-    setNotes((n) => (n === was ? server : server.startsWith(was) ? n + server.slice(was.length) : n))
-  }, [data?.notes]) // eslint-disable-line react-hooks/exhaustive-deps
   // The transcript follows along while you're at its end.
   useEffect(() => { const el = listRef.current; if (el && pinned.current) el.scrollTop = el.scrollHeight }, [data?.transcript?.length, view, split])
 
-  const editNotes = (v) => {
-    setNotes(v)
-    clearTimeout(saveT.current)
-    saveT.current = setTimeout(async () => {
-      try {
-        const r = await api(`/meetings/${encodeURIComponent(id)}/notes`, { method: 'PUT', body: { text: v, base: known.current } })
-        known.current = r.notes
-        if (r.notes !== v) setNotes((n) => (n === v ? r.notes : n))
-      } catch { /* kept here; saved with the next change */ }
-    }, 600)
-  }
+  const editNotes = (v) => typeNotes(id, v, data?.notes || '')
   const patch = (body) => api(`/meetings/${encodeURIComponent(id)}`, { method: 'PATCH', body }).then(() => { refresh(); refetch('/meetings') }).catch((e) => setMsg({ error: true, text: e.message }))
   const saveTitle = () => { if (title != null && title.trim() && title !== (sent.current.title ?? data?.title)) { sent.current.title = title; patch({ title }) } }
   const saveWhen = () => {
@@ -1296,7 +1308,7 @@ export function MeetingPage({ id, onBack }) {
   }, [citeAt, haveData])
   const screenActs = useScreenActions(`view:meeting:${id}`)
   if (errorCode === 'no_meeting') return <MeetingGone id={id} list={list} onBack={onBack} />
-  if (!data) return <div className="mt-view"><div className="mt-page"><p className="muted small mt-loading">{t('Loading…')}</p></div></div>
+  if (!data) return <div className="mt-view"><div className="mt-page"><p className="muted small mt-loading">{t('Loading…')}</p>{unsaved && <NotSaved why={unsavedWhy} />}</div></div>
   const done = data.status === 'done'
   const recording = isRecording
   const combined = !!data.parts
@@ -1389,8 +1401,13 @@ export function MeetingPage({ id, onBack }) {
     canTell && !voiced && 'sep',
     canTell && !voiced && { icon: 'users', label: t('Tell the voices apart'), run: tellVoices },
   ])
+  // What couldn't be transcribed (server meetings.js missingOf), and trying it again: only what was
+  // missed, or all of it from its recording (which asks with what).
+  const missing = data.missing
+  const missedAgain = missing?.again === 'parts' ? () => act('retry', () => api(`/meetings/${encodeURIComponent(id)}/retry`, { method: 'POST' })) : missing?.again ? () => setDialog('again') : null
   const state = data.status === 'recording' ? ['rec', t('Recording')] : data.status === 'paused' ? ['paused', t('Paused')]
     : again ? ['working', data.progress != null ? t('Transcribing {n}%', { n: data.progress }) : t('Transcribing')] : data.status === 'transcribing' || data.waiting ? ['working', t('Finishing')] : data.cleaning ? ['working', t('Cleaning up')] : data.summarizing ? ['working', t('Writing notes')]
+      : data.waits ? ['working', t('Transcript later')] : missing ? ['blocked', lines.length ? t('Part missing') : t('Not transcribed')]
       : data.summaryError ? (noModel ? ['done', t('Transcribed')] : ['blocked', t('Notes later')]) : ['done', t('Done')]
   const who = data.event?.attendees || []
   const savedDir = data.saved ? tilde(data.saved.replace(/\/[^/]+$/, '')) : null
@@ -1576,8 +1593,10 @@ export function MeetingPage({ id, onBack }) {
         {beside && !watching && <button type="button" className="ghost-btn mt-thide" onClick={() => { setSplit(false); setSel(null) }} aria-label={t('Hide the transcript')} title={t('Hide the transcript (the view gets the room)')}><Icon name="panel-right" size={14} /></button>}
       </div>
       {!fromFile && <TalkTime lines={lines} me={data.me} />}
+      {data.waits ? !recording && <WaitsForSpeech w={data.waits} some={lines.length > 0} busy={busy} onGet={() => act('speech', () => api(`/speech/models/${encodeURIComponent(data.waits.model)}`, { method: 'POST' }))} />
+        : missing && !again && <Missed x={missing} some={lines.length > 0} recording={recording} busy={busy === 'retry'} onAgain={recording && missing.again !== 'parts' ? null : missedAgain} />}
       <div className="mt-lines" ref={listRef} onMouseUp={picked} onTouchEnd={picked} onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setSel(null) }}>
-        {!lines.length && !(recording && data.partial) && <p className="muted small mt-hint">{recording ? t('The transcript appears here as people talk, a few seconds behind.') : data.waiting || again ? t('Transcribing…') : !data.error && data.seconds > 0 ? t('No one was heard speaking in the {time} recorded, so nothing was transcribed.', { time: length(data.seconds) }) : t('Nothing was transcribed.')}{done && !lines.length && <> <button type="button" className="link-btn" onClick={() => setDialog('again')}>{t('Transcribe it again')}</button></>}</p>}
+        {!lines.length && !(recording && data.partial) && (recording || !data.waits) && !(missing && !again) && <p className="muted small mt-hint">{recording ? t('The transcript appears here as people talk, a few seconds behind.') : data.waiting || again ? t('Transcribing…') : !data.error && data.seconds > 0 ? t('No one was heard speaking in the {time} recorded, so nothing was transcribed.', { time: length(data.seconds) }) : t('Nothing was transcribed.')}{done && !lines.length && <> <button type="button" className="link-btn" onClick={() => setDialog('again')}>{t('Transcribe it again')}</button></>}</p>}
         <Timeline timeline={timeline} id={id} me={data.me} onSaved={refresh} onError={lineError} onWho={lineWho} onPlay={hasVideo ? play : undefined} playing={watching} nowLine={nowLine} onOpenPic={openPicNow} citedLine={citedLine} />
         {/* Live words (server/livewords.js): what someone is still saying, before its line is in. */}
         {recording && ['you', 'them'].filter((src) => data.partial?.[src]?.text).map((src) => (
@@ -1623,6 +1642,7 @@ export function MeetingPage({ id, onBack }) {
       {showFilled
         ? <FilledNotes f={filledNow} onTime={hasVideo ? play : undefined} />
         : <textarea id={`mt-mine-${id}`} ref={mineRef} className="mt-mine" value={notes ?? data.notes ?? ''} onChange={(e) => editNotes(e.target.value)} onPaste={onPasteNotes} placeholder={recording ? t('Write as you go: a word or two is enough. Paste a picture to keep it here.') : t('Your notes. Paste or drop a picture to keep it here.')} aria-label={t('Your notes')} />}
+      {unsaved && <NotSaved why={unsavedWhy} />}
       {!recording && !combined && !fromFile && done && !filledNow && !data.filled?.working && String(notes ?? data.notes ?? '').trim() && lines.length > 0 && data.summary && (
         <p className="muted small"><Icon name="wand" size={11} className="mn-wand" /> {t('Fill in my notes keeps each line you typed and adds what the meeting said about it under it.')} <button type="button" className="link-btn" onClick={fillIn} disabled={busy === 'fill'}>{t('Fill in my notes')}</button></p>
       )}
@@ -1660,9 +1680,13 @@ export function MeetingPage({ id, onBack }) {
         {data.versions > 0 && <button type="button" className="ghost-btn mn-history-btn" onClick={() => setHistory(true)} title={t('Earlier versions of your notes and the summary')}><Icon name="clock" size={12} /> {t('History')}</button>}
         {data.summary && <button type="button" className="ghost-btn" onClick={() => copy(data.summary, t('Copied the summary.'))} title={t('Copy the summary')}><Icon name="copy" size={12} /> {t('Copy')}</button>}
       </div>
+      {/* Written with part of the meeting missing from the transcript. */}
+      {data.summary && !data.summarizing && data.summaryPart !== false && (missing || data.waits) && !(recording || again) && (
+        <p className="mt-stale mt-part-only small" role="status"><Icon name="alert" size={12} /> <span>{t('This summary was written from part of the meeting: some of it is missing from the transcript.')}</span>{missedAgain && !data.waits && <> <button type="button" className="link-btn" onClick={missedAgain} disabled={busy === 'retry'}>{t('Transcribe Again')}</button></>}</p>
+      )}
       {/* Written before more was recorded (Resume recording, or a recording merged in), or before a combined meeting's meetings changed. */}
       {data.summary && data.summaryStale && !data.summarizing && (
-        <p className="mt-stale small" role="status"><Icon name="alert" size={12} /> <span>{data.summaryStale === 'parts' ? t('This summary is out of date: a meeting in it was added, taken out or summarized again since it was written.') : data.summaryStale === 'merged' ? t('This summary is out of date: another recording was merged into this meeting since it was written.') : t('This summary is out of date: more was recorded since it was written.')}</span> <button type="button" className="link-btn" onClick={summarize} disabled={busy === 'summary'}>{t('Regenerate')}</button></p>
+        <p className="mt-stale small" role="status"><Icon name="alert" size={12} /> <span>{data.summaryStale === 'parts' ? t('This summary is out of date: a meeting in it was added, taken out or summarized again since it was written.') : data.summaryStale === 'merged' ? t('This summary is out of date: another recording was merged into this meeting since it was written.') : data.summaryStale === 'heard' ? t('This summary is out of date: more of the meeting was transcribed since it was written.') : t('This summary is out of date: more was recorded since it was written.')}</span> <button type="button" className="link-btn" onClick={summarize} disabled={busy === 'summary'}>{t('Regenerate')}</button></p>
       )}
       {data.summary ? (todo ? (
         <>
@@ -1702,7 +1726,7 @@ export function MeetingPage({ id, onBack }) {
         <div className="mt-sumerr" role="status">
           <p className="small"><b>{!data.summaryTried?.length ? t("The summary couldn't be written:") : data.summaryTried.length === 1 ? t("The summary couldn't be written with {model}:", { model: modelName(models, data.summaryTried[0]) }) : data.summaryTried.length === 2 ? t("The summary couldn't be written with {model} or the {n} other model you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 }) : t("The summary couldn't be written with {model} or the {n} other models you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 })}</b> {data.summaryError}</p>
           <p className="muted small">{data.saved ? t('Your notes and the transcript are kept and saved.') : t('Your notes and the transcript are kept.')} {data.summaryRetryAt
-            ? tn('It tries again by itself at {time}, or {now}, or pick another model above.', { time: new Date(data.summaryRetryAt).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }), now: <button type="button" className="link-btn" onClick={summarize}>{t('try now')}</button> })
+            ? tn('It tries again by itself at {time}, or {now}, or pick another model above.', { time: againAt(data.summaryRetryAt), now: <button type="button" className="link-btn" onClick={summarize}>{t('try now')}</button> })
             : tn('{again}, or pick another model above.', { again: <button type="button" className="link-btn" onClick={summarize}>{t('Try again')}</button> })} <ReportThis cause={data.summaryCause} /></p>
         </div>
       )}
@@ -1756,7 +1780,7 @@ export function MeetingPage({ id, onBack }) {
           ? <NeedsModel what={combined ? t('Questions about these meetings need a model.') : fromFile ? t('Questions about this recording need a model.') : t('Questions about this meeting, and its follow-up email, need a model.')} />
           : <AskPanel key={id} path={`/meetings/${encodeURIComponent(id)}/ask`} placeholder={combined ? t('Ask about these meetings') : fromFile ? t('Ask about this recording') : t('Ask about this meeting')} suggestions={done ? (fromFile ? ASK_FILE : ASK_ONE) : []} />)}
         {fix && <FixWord id={id} from={fix.from} onClose={() => setFix(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
-        {history && <HistoryDialog id={id} onClose={() => setHistory(false)} onRestored={(what) => { known.current = null; setNotes(null); refresh(); setView(what === 'summary' ? 'summary' : 'mine'); if (what === 'notes') setEditMine(true); setMsg({ text: what === 'summary' ? t('The summary is back as it was. What was there is in History.') : t('Your notes are back as they were. What was there is in History.') }) }} />}
+        {history && <HistoryDialog id={id} onClose={() => setHistory(false)} onRestored={(what) => { forgetNotes(id); refresh(); setView(what === 'summary' ? 'summary' : 'mine'); if (what === 'notes') setEditMine(true); setMsg({ text: what === 'summary' ? t('The summary is back as it was. What was there is in History.') : t('Your notes are back as they were. What was there is in History.') }) }} />}
         {dialog === 'again' && <TranscribeAgain ids={[id]} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
         {dialog === 'calendar' && (
           <Dialog title={t('Your calendar')} onClose={() => setDialog(null)}>

@@ -931,6 +931,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .file-tab:hover { color: var(--ink-2); }
 .file-tab.on { background: var(--pane); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 .file-tab-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 2px 0 10px; color: inherit; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-tab-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-tab-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; border-radius: 6px; color: inherit; opacity: .55; }
 .file-tab-x:hover { opacity: 1; background: var(--pane-3); }
 .files-view.narrow .file-tab { height: 40px; }
@@ -1033,7 +1034,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .ff-looked { max-width: 460px; text-align: left; color: var(--ink-2); }
 .ff-looked ul { margin: 4px 0 0; padding-left: 18px; }
 .ff-looked li { margin: 2px 0; overflow-wrap: anywhere; }
-.ff-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.ff-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; max-width: 100%; }
+/* A long name stays on the screen: the box is never wider than where it is, and Search for… is one
+   line that ends in "…". */
+.find-file { max-width: 100%; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); }
+.ff-acts .btn { max-width: 100%; min-width: 0; }
+.ff-acts .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-file.pick { width: 100%; max-width: 640px; margin: 0 auto; padding: 20px 16px; box-sizing: border-box; }
 .find-file.pick .ff-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; max-width: none; color: var(--ink); font-weight: 600; }
 .ff-list { list-style: none; margin: 0 0 8px; padding: 4px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--pane); }
@@ -1133,7 +1139,9 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .brief-items .chip { max-width: 100%; display: inline-flex; }
 .card { min-width: 0; }
 .dock-scroll { grid-auto-rows: max-content; }
-.crumb:last-child { flex-shrink: 0; }
+/* The file's own name keeps its room, and one too long for the bar ends in "…". */
+.crumb:last-child { flex-shrink: 0; max-width: 100%; min-width: 0; }
+.crumb:last-child b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumbs { justify-content: flex-start; }
 
 /* ============ Composer v2 ============ */
@@ -1465,6 +1473,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .composer.drop { border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
 .files-view.narrow .file-meta { display: none; }
 .files-view.narrow .crumb:not(:last-child) { display: none; }
+.files-view.narrow .crumb:last-child > svg { display: none; }
 .files-view.narrow .crumbs { min-width: 60px; color: var(--ink); font-weight: 600; }
 
 /* Phone: pin the app to the screen edges. In iOS home-screen mode 100dvh can come up
@@ -3975,7 +3984,7 @@ table.sheet tbody tr:hover td { background: var(--pane-2); }
 .ct-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ct-title { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
 .ct-id { display: inline-block; min-width: 18px; margin-right: 6px; color: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 400; }
-.ct-needs { color: var(--needs); font-size: 12px; }
+.ct-needs { color: var(--needs); font-size: 12px; overflow-wrap: anywhere; }
 .ct-outcome { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 .ct-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .ct-open { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-2); font-size: 11.5px; color: var(--ink-2); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -4260,10 +4269,11 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ask-btns { display: flex; gap: 6px; }
 .ask-code { font-variant-numeric: tabular-nums; letter-spacing: .04em; white-space: nowrap; }
 
-.mch-list { display: grid; gap: 6px; margin-top: 8px; }
+.mch-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 8px; }
 .mch-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); }
 .mch-row.here { background: transparent; }
-.mch-main { flex: 1 1 200px; min-width: 0; display: grid; gap: 1px; }
+/* A device's name, and the lines that say it, wrap rather than widen the list past the screen. */
+.mch-main { flex: 1 1 200px; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
 /* A computer's name is shown whole, on as many lines as it takes: a long host name was cut short on a phone. */
 .mch-main b { font: 600 13px var(--font); overflow-wrap: anywhere; }
 .mch-main small { font-size: 12px; }

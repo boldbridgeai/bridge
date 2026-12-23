@@ -85,11 +85,15 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     { id: 'm1', title: 'Acme pricing call', startedAt: ago(2 * day), endedAt: ago(2 * day - 1800e3), status: 'done', hasSummary: true },
     { id: 'm2', title: 'Standup', startedAt: ago(3 * day), endedAt: ago(3 * day - 900e3), status: 'done', hasSummary: true },
     { id: 'm3', title: 'Old review', startedAt: ago(20 * day), status: 'done', hasSummary: true },
+    { id: 'm5', title: 'Part missing', startedAt: ago(5 * 3600e3), status: 'done', hasSummary: true, wrong: { what: 'part', why: 'The speech engine stopped.', again: true, at: ago(4 * 3600e3) } },
+    { id: 'm6', title: 'Tried again by itself', startedAt: ago(5 * 3600e3), status: 'done', hasSummary: false },
+    { id: 'm7', title: 'No model', startedAt: ago(6 * 3600e3), status: 'done', hasSummary: false, wrong: { what: 'model', at: ago(6 * 3600e3) } },
+    { id: 'm8', title: 'No model, before', startedAt: ago(9 * 3600e3), status: 'done', hasSummary: false, wrong: { what: 'model', at: ago(9 * 3600e3) } },
     { id: 'm4', title: 'Recording now', startedAt: ago(60e3), status: 'recording', hasSummary: false },
   ]
   const boards = [{ id: 'Auth flow v2', title: 'Auth flow v2', mtime: Date.now() - 3600e3 }, { id: 'Mine', title: 'Mine', mtime: Date.now() - 7200e3 }]
   const h = homeJs.make({
-    waiting: { items: async () => needs }, tasks: { list: () => ({ items: tasks }) }, meetings: { list: () => meetings },
+    waiting: { items: async () => needs }, tasks: { list: () => ({ items: tasks }) }, meetings: { list: () => meetings, troubleOf: (m) => m.wrong || null },
     unsent: (id) => (id === 'm1' ? ['Priya: send the quote', 'Tom: book the review'] : []), boards: { list: async () => ({ boards }) }, chief: async () => 'w1:p9',
   })
   h.looked('board', 'Mine')
@@ -99,6 +103,10 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(by('task:4')?.group === 'needs' && by('task:4').task.needs === 'Priya or Tom?' && by('task:4').chief === 'w1:p9', "Chief of Staff's task that waits on you needs you, with what it needs and where a reply goes", by('task:4'))
   ok(by('task:3')?.group === 'coming' && by('task:2')?.group === 'ready' && by('task:2').task.outcome === 'HubSpot is cheapest' && !by('task:1'), 'the task it is on is coming up; one it finished today is ready, with what came of it; an old one is gone', items.filter((i) => i.kind === 'task').map((i) => [i.id, i.group]))
   ok(by('meeting:m1')?.group === 'ready' && by('meeting:m1').unsent === 2 && by('meeting:m2')?.group === null && !by('meeting:m3') && by('meeting:m4')?.group === null, "a meeting's notes with two action items not handed on are ready; one with none, two days on, is only in Everything; an old one is gone; one recording isn't news", items.filter((i) => i.kind === 'meeting').map((i) => [i.id, i.group, i.unsent]))
+  const shown = homeJs.tidy(items)
+  const met = (id) => shown.find((i) => i.id === `meeting:${id}`)
+  ok(met('m5')?.group === 'needs' && met('m5').trouble.what === 'part' && focus.needOf(met('m5')) === 'meeting' && met('m6')?.group === null, 'a meeting part of which was not transcribed needs you; one still being tried by itself does not', [met('m5'), met('m6')])
+  ok(met('m7')?.group === 'needs' && met('m8')?.group === null, 'with no model to write notes with, that is said once, on the newest', [met('m7')?.group, met('m8')?.group])
   ok(by('board:Auth flow v2')?.group === 'ready' && by('board:Mine')?.group === null, 'a whiteboard changed since you last looked is ready; one you opened since is not', items.filter((i) => i.kind === 'board').map((i) => [i.id, i.group]))
   const f = homeJs.fromNeeds({ id: 'x@1', type: 'question', since: 'T' })
   ok(f.id === 'agent:x@1' && f.kind === 'agent' && f.group === 'needs' && f.at === 'T' && homeJs.fromNeeds({ id: 'y', type: 'review' }).group === 'ready', "what a device sends as needs-you items alone becomes Home's", f)
