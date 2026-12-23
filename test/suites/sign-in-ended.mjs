@@ -222,6 +222,7 @@ try {
   await p.locator('.tab-main', { hasText: 'Invoices' }).first().click()
   const card = p.locator('.chat-signin')
   await card.waitFor({ timeout: 15000 })
+  await until(async () => /1 more/.test(await card.innerText()), 10000) // (the other agent's turn comes a moment later)
   ok(/Claude Code is signed out of Work/.test(await card.innerText()) && /1 more/.test(await card.innerText()), 'Chat says so by the account\'s name, and that one sign-in covers the other agent', await card.innerText())
   ok(/Total the March invoices/.test(await p.locator('.msg.queued').allInnerTexts().then((x) => x.join())), 'with the message waiting in view')
   // Send now: it goes though the account is out, and says so again if it still is.
