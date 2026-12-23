@@ -61,7 +61,7 @@
 .talk-gap { flex: 1; }
 .app.narrow .talk-btn, .talk-card.phone .talk-btn { height: 40px; padding: 0 16px 0 14px; font-size: 14px; }
 .talk-card.phone .btn.small { height: 34px; padding: 0 12px; font-size: 13px; }
-.hm-acts .talk-btn.round { width: 34px; height: 34px; padding: 0; }
+.app.narrow .hm-acts .talk-btn.round { width: 40px; padding: 0; }
 
 /* In the Chief of Staff's chat: a message said with Talk, marked so (Console.jsx UserText). */
 /* On your message's own colour, so in its ink, a little quieter. */
