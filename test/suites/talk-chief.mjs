@@ -185,7 +185,7 @@ try {
   chief = (await until(async () => ((await kit.api('/fleet')).agents || []).find((a) => a.chief), 30000, 500))?.paneId
   const work = path.join(kit.home, 'payments')
   fs.mkdirSync(work, { recursive: true })
-  pay = (await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'payments', newSpace: 'Acme', prompt: 'hold pay Fix the refund test' })).paneId
+  pay = (await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'payments', newSpace: 'Acme', prompt: '[hold pay] Fix the refund test' })).paneId
   ok(!!chief && !!(await until(async () => ((await kit.api('/fleet')).agents || []).find((a) => a.paneId === pay && a.status === 'working'), 30000, 500)), 'a stand-in Chief of Staff, and the payments agent at work')
 
   await part('talking, on the computer\'s side', async () => {
@@ -269,8 +269,9 @@ try {
   // ---------- In the browser ----------
   // What the computer "heard", next; the device's voice; the microphone, a tone turned up or down.
   const said = []
-  const before = async (ctx) => {
-    await noServiceWorker(ctx)
+  // (The phone's own page needs its worker: that's how Bridge AI comes through the relay.)
+  const before = async (ctx, { worker = false } = {}) => {
+    if (!worker) await noServiceWorker(ctx)
     await ctx.addInitScript(() => {
       window.__said = []
       window.__cancels = 0
@@ -300,8 +301,7 @@ try {
   const listens = (pg, ms = 6000) => until(() => pg.locator('.talk-card[data-mic="listening"]').count(), ms, 50)
   const spoken = (pg) => pg.evaluate(() => window.__said.filter((x) => x.trim()))
   const holdOn = async (pg, el, ms = 1300) => {
-    const r = await el.boundingBox()
-    await pg.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+    await el.hover() // (once it's still: the top bar's chips come in as the agents do)
     await pg.mouse.down()
     await listens(pg)
     await sleep(ms)
@@ -319,8 +319,10 @@ try {
       ok(/Talk/.test(await btn.innerText()) && /⌃⇧Space|Ctrl\+Shift\+Space/.test(await btn.getAttribute('title')), `${mode}: Talk in the top bar, its key in its tip`, await btn.getAttribute('title'))
       const n0 = chiefGot().length
       said.push('how is the payments agent doing')
-      const r = await btn.boundingBox()
-      await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+      // (Its place once the agents are in: "3 to review" comes with them, and moves it along.)
+      await p.locator('.rail').getByText('payments', { exact: true }).first().waitFor({ timeout: 15000 })
+      await sleep(300)
+      await btn.hover()
       await p.mouse.down()
       await listens(p)
       ok(await card(p).isVisible() && /Listening… let go when you're done/.test(await lineOf(p)), `${mode}: held: the card over what's on screen, listening`)
@@ -423,10 +425,20 @@ try {
     ok(!!(await until(async () => (await spoken(p)).includes('Sending payments: Run the refund test now'), 4000, 100)), 'and it\'s said aloud', await spoken(p))
     const elsewhere = other.p.locator('.talk-only-sends .talk-send')
     ok(!!(await until(() => elsewhere.count(), 4000, 100)), 'another window shows it too, with Stop and Send now')
+    ok(/^About to send\. (Press Stop|Say "stop") to cancel it\.$/.test((await lineOf(p)).trim()), 'and how to stop it', await lineOf(p))
+    ok(await p.locator('.talk-card button', { hasText: /^\s*Stop\s*$/ }).count() === 1, 'one Stop while it\'s held, the send\'s: none that stops the voice and lets it go', await p.locator('.talk-card button').allInnerTexts())
     await shot(p, `${tag}talk-chief-send`)
     await row.first().locator('button', { hasText: 'Stop' }).click()
     const o1 = await c1
     ok(/said stop, so it wasn't sent/.test(o1.out) && !(await queued(pay)).some((x) => x.startsWith('Run the refund test now')), 'Stop: not sent, and the Chief of Staff is told', o1.out)
+    // Esc, as Stop.
+    const cE = bridge('send', pay, 'Run the slow test')
+    const heldAt = await until(async () => (await sends()).length && Date.now(), 6000, 30)
+    await row.first().waitFor({ timeout: 8000 })
+    ok(Date.now() - heldAt < 1200, 'shown as soon as it\'s held, with nothing being answered: time to stop it', Date.now() - heldAt)
+    await p.keyboard.press('Escape')
+    const oE = await cE
+    ok(/said stop, so it wasn't sent/.test(oE.out) && !(await queued(pay)).some((x) => x.startsWith('Run the slow test')) && await p.locator('.talk-card[role=dialog]').count() === 1, 'Esc while it\'s held: not sent, the conversation still open', oE.out)
     // Send now, from the other window.
     const c2 = bridge('send', pay, 'Run the invoice test')
     await until(() => elsewhere.count(), 8000, 100)
@@ -523,10 +535,21 @@ try {
 
   // ---------- On a phone, through the relay ----------
   await part('on a phone', async () => {
-    const long = (await kit.api('/agents/launch', { kind: 'claude', cwd: path.join(kit.home, 'payments'), label: 'The quarterly reconciliation of every subsidiary ledger across all regions', newSpace: 'Finance', prompt: 'hold long Reconcile' })).paneId
+    const long = (await kit.api('/agents/launch', { kind: 'claude', cwd: path.join(kit.home, 'payments'), label: 'The quarterly reconciliation of every subsidiary ledger across all regions', newSpace: 'Finance', prompt: '[hold long] Reconcile' })).paneId
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(which === 'chromium' ? { isMobile: true, permissions: ['microphone'] } : {}), hasTouch: true, deviceScaleFactor: 2 })
     await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) } catch { /* no storage */ } })
-    await before(ctx)
+    await before(ctx, { worker: true })
+    // (With the worker, the page's requests go past ctx.route: what was "heard" is answered in the page.)
+    await ctx.exposeFunction('__heard', () => said.shift() ?? 'hello there')
+    await ctx.addInitScript(() => {
+      const real = window.fetch
+      window.fetch = async (u, o) => {
+        const at = new URL(typeof u === 'string' ? u : u.url, location.href).pathname
+        if (at.endsWith('/api/transcribe')) return new Response(JSON.stringify({ text: await window.__heard() }), { headers: { 'content-type': 'application/json' } })
+        if (at.endsWith('/api/voice')) return new Response(JSON.stringify({ ready: true, model: true, missing: [] }), { headers: { 'content-type': 'application/json' } })
+        return real(u, o)
+      }
+    })
     await phoneNotes(ctx)
     const p = await ctx.newPage()
     const errors = []
@@ -554,7 +577,7 @@ try {
     const row = f.locator('.talk-card .talk-send')
     await row.first().waitFor({ timeout: 10000 })
     const fits = await f.evaluate(() => { const c = document.querySelector('.talk-card'); const r = c.getBoundingClientRect(); return { inside: r.left >= 0 && r.right <= innerWidth + 1, wide: document.documentElement.scrollWidth - innerWidth } })
-    ok(fits.inside && fits.wide <= 1 && /Sending The quarterly reconciliation/.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it', fits)
+    ok(fits.inside && fits.wide <= 1 && /Sending The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
     await shot(p, `${tag}talk-chief-phone`)
     await row.first().locator('button', { hasText: 'Stop' }).tap()
     const o = await c

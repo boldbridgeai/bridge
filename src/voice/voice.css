@@ -64,5 +64,6 @@
 .hm-acts .talk-btn.round { width: 34px; height: 34px; padding: 0; }
 
 /* In the Chief of Staff's chat: a message said with Talk, marked so (Console.jsx UserText). */
-.msg-said { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 11px; color: var(--ink-3); }
-.msg-said > svg { color: var(--accent); }
+/* On your message's own colour, so in its ink, a little quieter. */
+.msg-said { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 11px; color: inherit; opacity: .85; }
+.msg-said > svg { color: inherit; }

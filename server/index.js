@@ -2561,7 +2561,7 @@ async function launchFrom(body, { env = null } = {}) {
     ? { env: { ...(pickedModel ? { BRIDGE_CHAT_MODEL: pickedModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(pickedModel ? { model: pickedModel } : {}) }
     : (pickedModel ? { model: pickedModel, pinModel: pickedModel !== 'default' } : {})
   const dir = await places.resolveDir(cwd)
-  const name = String(label || path.basename(dir)).trim().slice(0, 60)
+  const name = cutName(label || path.basename(dir))
   const space = String(newSpace || '').trim()
   // The dialog's Own branch choice (and setup command) is remembered per repo; the chief's isn't.
   if (remember) await worktrees.remember(dir, { own: !!ownBranch, setup: ownBranch ? setup : undefined })
@@ -2710,7 +2710,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const ws = workspace ? (await rt.fleet()).workspaces.find((w) => w.label === workspace) : null
   const model = forLaunch(kind, sessionId) // the model you last picked for it, if any
   const fresh = written({ kind, sessionId, cwd: dir }) === false
-  const out = await launchAgent({ kind, cwd: dir, label: String(label || path.basename(dir)).slice(0, 60), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
+  const out = await launchAgent({ kind, cwd: dir, label: cutName(label || path.basename(dir)), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
   archive.removeSession(sessionId)
   pushFleet()
   return fresh ? { ...out, fresh: true } : out
@@ -2759,7 +2759,7 @@ async function restartAgent(a, o = {}) {
     await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
     // Its space goes with its last tab; open a new one by the same name then.
     const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: cutName(name), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
     if (!o.fresh) archive.removeSession(a.sessionId)
     // Back where its tab was, under the name you gave it.
     const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
@@ -5569,10 +5569,15 @@ app.get('/api/news', wrap((req) => news(req.query.refresh === '1')))
 // CLAUDE.md / AGENTS.md knows who you are). Email text is untrusted: the prompt says so, and
 // nothing is sent without your OK.
 const ASSIST_DIR = expand(cfg.assistant?.cwd || '~')
+// An agent's name, at most n long: a longer one ends in "…", never mid-word with nothing to say so.
+function cutName(v, n = 60) {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t
+}
 async function launchInSpace(spaceName, tabLabel, prompt) {
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label.toLowerCase() === spaceName.toLowerCase())
-  const label = String(tabLabel).replace(/\s+/g, ' ').trim().slice(0, 48) || spaceName
+  const label = cutName(tabLabel, 48) || spaceName
   const out = await launchAgent({ kind: cfg.assistant?.kind || cfg.defaultAgent || 'claude', cwd: (await exists(ASSIST_DIR)) ? ASSIST_DIR : os.homedir(), label, workspaceId: ws?.id || null, newSpace: ws ? undefined : spaceName, prompt })
   pushFleet()
   return out

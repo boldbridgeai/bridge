@@ -113,6 +113,13 @@ export function endTalk() {
 }
 // Stop: the voice, at once (Esc, the card's Stop, talking again).
 export function stopVoice() { voice.stop(); if (turn) turn.muted = true }
+// Stop (or Esc) while sends are held a moment: they don't go, and the voice stops too. One, or all.
+export function stopSends(id = null) {
+  const ids = id ? [id] : st.sends.map((s) => s.id)
+  dropFollow()
+  stopVoice()
+  return Promise.all(ids.map((x) => talkSend(x, 'stop')))
+}
 // Again: the answer (or the report) once more, the listening for a follow-up stopped first.
 export function sayAgain() {
   dropFollow()
@@ -264,6 +271,8 @@ function sendsNow(list) {
   }
   if (JSON.stringify(list.map((s) => s.id)) !== JSON.stringify(st.sends.map((s) => s.id)) || list.length) set({ sends: list })
 }
+// The fleet's, as every window is told them: at once, where asking (tick) can be most of a hold late.
+export const heldSends = (list) => { if (st.open) sendsNow(list || []) }
 // Stop, Send now, or wait (you're talking): a person's only, as the computer checks.
 export async function talkSend(id, what) {
   const r = await api(`/talk/sends/${encodeURIComponent(id)}`, { method: 'POST', body: { do: what } }).catch(() => null)
