@@ -291,7 +291,9 @@ try {
     await p.locator('.mu-list .mn-done .link-btn', { hasText: 'Undo' }).click()
     ok(!!(await until(() => index().includes('Dana owns billing'), 8000)), 'and Undo puts it back')
     // The space's ⋯: Project memory.
-    await p.locator('.ws-row .ws-acts .tab-act[aria-label$="actions"]').first().click({ force: true })
+    // (It has no room of its own until the row is pointed at.)
+    await p.locator('.ws-row').first().hover()
+    await p.locator('.ws-row .ws-acts .tab-act[aria-label$="actions"]').first().click()
     const item = p.locator('.menu .menu-item', { hasText: 'Project memory' })
     ok(!!(await until(() => item.isVisible(), 5000)), 'the space\'s ⋯ has Project memory: its agents work in Atlas')
     await item.click()
