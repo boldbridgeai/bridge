@@ -15,8 +15,10 @@ const LISTS = [['transcript', 'txTag', 'txDelta'], ['captures', 'capTag', 'capDe
 
 async function look(id) {
   const had = kept.get(id)?.lists || {}
+  const asked = Date.now()
   const path = `/meetings/${encodeURIComponent(id)}`
   const data = await api(`${path}?tx=${encodeURIComponent(had.transcript?.tag || '')}&cx=${encodeURIComponent(had.captures?.tag || '')}`)
+  data.askedAt = asked // (what's older than a save isn't news: notesaver.js)
   const lists = {}
   for (const [name, tag, delta] of LISTS) {
     const d = data[delta]

@@ -68,7 +68,7 @@ const SUITES = [
   // Your notes in Obsidian: Save's notes settled without losing your edits, dictations a note a day,
   // and Bridge AI Sync (its key, its routes and the plugin's own sync), in folders standing in for vaults.
   { name: 'obsidian-sync', build: null, covers: [/^server\/(meetings|dictnotes|dictations|obsidian|apiauth|meetwork|index)\.js$/, /^shared\/(notesync|places)\.js$/, /^obsidian-plugin\//] },
-  { name: 'meetings-limit', build: null, covers: [/^server\/(meetings|consult|accounts|chatmodels)\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
+  { name: 'meetings-limit', build: null, covers: [/^server\/(meetings|consult|accounts|chatmodels)\.js$/, /^shared\/(limitreset|router)\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   // A long meeting stays light: alone, as perf, since it measures.
   { name: 'meeting-long', build: 'dist', browser: true, alone: true, covers: [/^server\/(meetings|voices|livewords|strain|perf)\.js$/, /^src\/components\/meetings\/(Meetings|recording|FloatCard|recorder|meetingpoll)\.jsx?$/, /^src\/components\/meetings\/meetings\.css$/, /^shared\/listdelta\.js$/, /^desktop\/strain\.js$/] },
   // (Its last part, left open all day: idle, with no window and no agent working, it wakes and uses next
@@ -96,7 +96,7 @@ const SUITES = [
   { name: 'meeting-insights', build: 'dist', browser: true, covers: [/^server\/(meetinsights|meetings|meetwork|meetmemory|voices|calendar|index)\.js$/, /^src\/components\/meetings\/(insights|people|tools|Meetings)\.jsx$/, /^native\/bridgecal\.swift$/, /^src\/components\/settings\/About\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/(trials|App)\.jsx?$/] },
   { name: 'meetings-ui', build: 'dist', browser: true, covers: [/^src\/components\/meetings\//, /^src\/components\/(Rail|Icon|FileExtras|layout)\.jsx$/, /^src\/(api|App|appearance)\.jsx?$/, /^server\/(meetings|meetwork|calendar|calls|index)\.js$/] },
   { name: 'meetings-screen', build: 'dist', browser: true, covers: [/^src\/components\/meetings\//, /^src\/(api|App)\.jsx?$/, /^server\/(meetings|calls|index)\.js$/] },
-  { name: 'meetings-edges', build: 'dist', browser: true, covers: [/^src\/components\/meetings\/(recording|Meetings|merge)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/api\.js$/, /^server\/meetings\.js$/] },
+  { name: 'meetings-edges', build: 'dist', browser: true, covers: [/^src\/components\/meetings\/(recording|Meetings|merge|notesaver)\.jsx?$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/api\.js$/, /^server\/(meetings|speech)\.js$/, /^shared\/notesmerge\.js$/] },
   { name: 'scroll-ui', build: 'dist', browser: true, covers: [/^src\/styles\.css$/, /^src\/scrolling\.js$/, /^src\/main\.jsx$/, /^src\/components\/meetings\/meetings\.css$/] },
   { name: 'rail-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Rail|Palette|Tour|Console)\.jsx$/, /^src\/components\/meetings\/(RailMeetings|bulk)\.jsx$/, /^src\/App\.jsx$/, /^src\/styles\.css$/, /^server\/(meetings|threads)\.js$/] },
   // Look and feel your way: an accent of any color, a wallpaper behind the frame, theme files and the

@@ -159,6 +159,13 @@ export function Why({ it }) {
   )
 }
 
+// What went wrong with a meeting that needs you (server/meetings.js troubleOf), in a sentence.
+export function troubleWords(it) {
+  const x = it.trouble?.what
+  return x === 'part' ? t("Part of this meeting is missing from the transcript.") : x === 'none' ? t("This meeting wasn't transcribed.")
+    : x === 'speech' ? t("It can't be transcribed until the speech model is downloaded.") : x === 'model' ? t("Its summary isn't written: no model is set up to write it.") : t("Its summary couldn't be written.")
+}
+
 // What has gone quiet (shared/focus.js): nothing on it from you or from it for 3 days or more. Not
 // counted anywhere; folded here, under its project, at the end of what waits on you (the inbox,
 // Home). Never dropped: a row opens to its card, to answer or open it as ever, and Clear takes an
@@ -172,7 +179,7 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
   if (!items.length) return null
   const groups = []
   for (const it of items) {
-    const name = projectOf(it) ?? t('Chief of Staff')
+    const name = it.kind === 'meeting' ? t('Meetings') : projectOf(it) ?? t('Chief of Staff')
     const g = groups.find((x) => x.name === name)
     if (g) g.rows.push(it)
     else groups.push({ name, rows: [it] })
@@ -183,15 +190,16 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
     const on = one === id
     const task = it.kind === 'task'
     const ty = TYPE[it.type] || TYPE.question
-    const title = task ? it.task.title : it.agent?.title || t('Agent')
-    const sub = task ? plainOf(it.task.needs) || t('Waiting on you') : plainOf(it.text) || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
+    const met = it.kind === 'meeting'
+    const title = met ? it.meeting.title : task ? it.task.title : it.agent?.title || t('Agent')
+    const sub = met ? troubleWords(it) : task ? plainOf(it.task.needs) || t('Waiting on you') : plainOf(it.text) || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you. Open it to answer.'))
     const last = activeAt(it)
     return (
       <li key={id} className={`ny-qrow ${on ? 'open' : ''} ${it.online === false ? 'off' : ''}`}>
         <button type="button" className="ny-qmain" aria-expanded={on} onClick={() => setOne(on ? null : id)}>
-          <span className="ny-qico">{task ? <Icon name="helm" size={12} /> : <StatusDot status={ty.status} size={8} />}</span>
+          <span className="ny-qico">{task || met ? <Icon name={met ? 'mic' : 'helm'} size={12} /> : <StatusDot status={ty.status} size={8} />}</span>
           <span className="ny-qbody">
-            <span className="ny-ql1"><b>{title}</b><span className="ny-qwhat">{task ? t('Chief of Staff task') : t(ty.label)}</span></span>
+            <span className="ny-ql1"><b>{title}</b><span className="ny-qwhat">{met ? t('Meeting') : task ? t('Chief of Staff task') : t(ty.label)}</span></span>
             <span className="ny-qsub">{sub}</span>
           </span>
           <span className="ny-qwhen">
