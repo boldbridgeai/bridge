@@ -2136,7 +2136,7 @@ const talkWords = (a) => {
   try { const p = preview(a); return p?.text ? (p.role === 'user' ? { ask: p.text } : { reply: p.text }) : null } catch { return null }
 }
 // What you said: to the main Chief of Staff (started for it when it isn't running), with the
-// snapshot, marked said out loud through to when it goes in. { paneId, turn, queued, started }.
+// snapshot, marked said out loud through to when it goes in. { paneId, turn, at, queued, started }.
 app.post('/api/talk', wrap(async (req) => {
   talkPage(req)
   const words = String(req.body?.text || '').trim().slice(0, 4000)
@@ -2152,7 +2152,8 @@ app.post('/api/talk', wrap(async (req) => {
     const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
     const paneId = mate?.paneId || r.paneId
     if (isPhone(req)) counts.add('phone.messages')
-    return { ok: true, paneId, turn: talk.turn(paneId, words), queued: !!r.queued, started: !mate }
+    // (at: this computer's time, from which reports are said aloud: a phone's clock may differ.)
+    return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
   })
 }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
@@ -6129,6 +6130,8 @@ const PHONE_GATES = [
   [/^POST \/api\/(mail\/[^/]+\/agent|mail\/triage|calendar\/prep)$/, () => kindGoes(kindOr(cfg.assistant?.kind), null, 'mail')],
   // The Chief of Staff: started, a new thread, a task or an idea sent, a task answered, a helper.
   [/^POST \/api\/chief\/(launch|threads)$/, () => chiefGoes()],
+  // Talk to Chief of Staff (talk.js): what's said goes to it.
+  [/^POST \/api\/talk$/, () => chiefGoes()],
   [/^POST \/api\/chief\/tasks$/, (req) => (req.body?.send ? chiefGoes() : null)],
   [/^POST \/api\/chief\/tasks\/[^/]+\/reply$/, async () => [await chiefGoes(), await jobGoes('notes', 'meetings')]],
   [/^POST \/api\/ideas\/[^/]+\/send$/, () => chiefGoes()],

@@ -51,6 +51,8 @@ export const talkState = () => st
 // Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, follow, reports }.
 let cfg = { follow: true, reports: true }
 export const configureTalk = (c) => { cfg = { ...cfg, ...(c || {}) } }
+// The main Chief of Staff, as the fleet says (App.jsx), until the computer says which it talked to.
+export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
 
 const voice = speaker({
   onState: (on, stopped) => { set({ speaking: on }); if (!on && !stopped) afterSpeaking() },
@@ -102,6 +104,15 @@ export function endTalk() {
 }
 // Stop: the voice, at once (Esc, the card's Stop, talking again).
 export function stopVoice() { voice.stop(); if (turn) turn.muted = true }
+// Again: the answer (or the report) once more, the listening for a follow-up stopped first.
+export function sayAgain() {
+  const m = micState()
+  if (m.target?.auto && m.phase !== 'idle') dropMic()
+  set({ follow: false })
+  voice.stop()
+  const ear = forEar(st.report || st.answer, t('There\'s more in the chat.')).trim()
+  if (ear) voice.add(ear)
+}
 
 // The words, once they're in (dictation/controller.js deliver).
 registerTalk((text, said) => { heard(text, said) })
@@ -227,12 +238,18 @@ function followUp({ wait = FOLLOW_MS, sends = false } = {}) {
 }
 
 // ---------- Sends held a moment ----------
-// Each one new is said first, on the device you're talking on.
+// Each one new is said first, on the device you're talking on. While you're talking (or what you
+// said is being turned into text), each waits for your words: they may be "stop".
+const waited = new Map() // a send's id -> when it was last asked to wait
 function sendsNow(list) {
   for (const s of list) {
     if (announced.has(s.id)) continue
     announced.add(s.id)
     if (st.open && st.voice) voice.add(t('Sending {to}: {brief}', { to: s.to, brief: s.brief }), { first: true })
+  }
+  const m = micState()
+  if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) {
+    for (const s of list) if (Date.now() - (waited.get(s.id) || 0) > 2000) { waited.set(s.id, Date.now()); talkSend(s.id, 'wait') }
   }
   if (JSON.stringify(list.map((s) => s.id)) !== JSON.stringify(st.sends.map((s) => s.id)) || list.length) set({ sends: list })
 }

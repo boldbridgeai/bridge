@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, keyLabel, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
-import { useTalk, talkPress, talkRelease, talkTap, endTalk, stopVoice, talkSend, configureTalk, talkState } from './talk.js'
+import { useTalk, talkPress, talkRelease, talkTap, endTalk, stopVoice, sayAgain, talkSend, configureTalk, talkState } from './talk.js'
 import { usePoll, cloudOnly } from '../api.js'
 import { t } from '../i18n/index.js'
 import './voice.css'
@@ -151,7 +151,7 @@ export function TalkCard({ phone = false, sends = [], onOpenChief = null }) {
   const busy = s.phase === 'asking' || (s.phase === 'answering' && !s.speaking)
   const shown = s.report || s.answer
   return (
-    <div className={`talk-card${phone ? ' phone' : ''}${listening ? ' on' : ''}`} role="dialog" aria-label={t('Talk to Chief of Staff')}>
+    <div className={`talk-card${phone ? ' phone' : ''}${listening ? ' on' : ''}`} role="dialog" aria-label={t('Talk to Chief of Staff')} data-mic={mic.phase} data-phase={s.phase}>
       <div className="talk-head">
         <span className={`talk-mark${listening ? ' on' : ''}`} aria-hidden="true"><Icon name={listening ? 'wave' : 'mic'} size={14} /></span>
         <b className="talk-title">{onOpenChief ? <button type="button" className="link-btn" onClick={onOpenChief}>{t('Chief of Staff')}</button> : t('Chief of Staff')}</b>
@@ -169,7 +169,8 @@ export function TalkCard({ phone = false, sends = [], onOpenChief = null }) {
       {s.sends.length > 0 && <Sends sends={s.sends} />}
       <div className="talk-acts">
         <TalkButton className="talk-main" />
-        {s.speaking && <button type="button" className="btn small" onClick={stopVoice}><Icon name="stop" size={11} /> {t('Stop')}</button>}
+        {s.speaking && <button type="button" className="btn small talk-stop" onClick={stopVoice}><Icon name="stop" size={11} /> {t('Stop')}</button>}
+        {!s.speaking && s.voice && shown && (s.phase === 'answered' || s.lone) && <button type="button" className="btn small talk-again" onClick={sayAgain}><Icon name="repeat" size={11} /> {t('Again')}</button>}
         <span className="talk-gap" />
         <button type="button" className="btn small talk-end" onClick={endTalk}>{t('End')}</button>
       </div>

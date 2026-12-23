@@ -197,7 +197,6 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
   const arm = (s) => {
     clearTimeout(s.timer)
     s.timer = setTimeout(() => finish(s, 'sent'), Math.max(0, s.until - now()))
-    s.timer.unref?.()
   }
   return {
     // Held for HOLD_MS, then sent: 'sent', or 'stopped' when a person stopped it.

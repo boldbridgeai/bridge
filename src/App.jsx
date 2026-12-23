@@ -72,7 +72,7 @@ import AiConsent from './components/AiConsent.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
 import { TalkCard, TalkKeys, TalkButton, talkKeyLabel } from './voice/Talk.jsx'
-import { talkPress, talkRelease } from './voice/talk.js'
+import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
 import { start as phoneStart, stop as phoneStop, seen as phoneSeen, backward as phoneBackward } from './phoneBack.js'
@@ -1334,6 +1334,7 @@ function App() {
   const looking = !shownA ? null : shownA.remote ? { machine: shownA.remote.machine, pane: shownA.remote.pane, name: shownA.title } : { machine: machineId, pane: shownA.paneId, name: agentName(shownA) }
   // The main Chief of Staff, which Talk talks to: its card's name opens it.
   const talkChief = ((fleet?.agents || []).find((a) => a.chief && a.thread?.main) || (fleet?.agents || []).find((a) => a.chief))?.paneId || null
+  useEffect(() => { setTalkChief(talkChief) }, [talkChief])
   const overlays = (
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
