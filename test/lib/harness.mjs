@@ -4,7 +4,7 @@
 //
 // A suite is a script that exports run({ ok, kit, browser, ... }); test/run.mjs starts it with a
 // port and collects what it says. Nothing here is Mac-only unless it says so.
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn as start, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,6 +13,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import crypto from 'node:crypto'
 import { shiftedDate } from '../stand-ins/clock.mjs'
+import { watchSuite } from './leftovers.mjs'
+
+// Whatever this suite starts is ended with it, however it ends (leftovers.mjs): written down as it's
+// started here, and each second for what the suite, or a server, starts itself.
+// (test/run.mjs, which loads this too, does it for the suites it runs.)
+const started = fs.realpathSync(process.argv[1] || '.') === fileURLToPath(new URL('../run.mjs', import.meta.url)) ? () => {} : watchSuite()
+const spawn = (...a) => { const p = start(...a); started(p); return p }
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const TEST = path.join(ROOT, 'test')

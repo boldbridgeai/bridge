@@ -328,7 +328,17 @@ jobs:
         shell: bash
         env:
           ARGS: ${{ needs.scope.outputs.args }} ${{ matrix.share }}
-        run: node test/run.mjs $ARGS --lanes 2 --browser ${{ matrix.browser }}
+        # (exec: a job cancelled or out of time stops bash alone, so the tests are what it stops, and
+        # they end what they started.)
+        run: exec node test/run.mjs $ARGS --lanes 2 --browser ${{ matrix.browser }}
+
+      # The owner's own Macs run on after the job, where GitHub's are thrown away: what a run killed
+      # before it could end its tests' servers, terminal hosts and browsers left there, ended now rather
+      # than when the next run starts. Only what that run wrote down as its own, never the other
+      # runner's (test/lib/leftovers.mjs).
+      - name: What the tests left running
+        if: steps.share.outputs.count != '0' && always() && steps.share.outcome == 'success' && runner.environment == 'self-hosted'
+        run: node test/run.mjs --clean
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
