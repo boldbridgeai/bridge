@@ -228,6 +228,7 @@ export function start({ kind, pane, id, prompt, image = null, account = null, ma
   let child = null
   let killed = false
   let closed = false
+  let over = () => {} // (its account counted as in use: accounts.using)
   // Stop, its end, the server going: its process group asked to stop, then ended whatever it did
   // meanwhile (its leader gone, one of what it started may still be running). Once it has closed,
   // its end below has done that already.
@@ -267,6 +268,9 @@ export function start({ kind, pane, id, prompt, image = null, account = null, ma
       if (killed) return { ...r, error: null }
       const how = launchSpec(bin, spec.args)
       const t0 = Date.now()
+      await accounts.settled(acct) // (not in the middle of a renewal of its sign-in, nor one during it)
+      if (killed) return { ...r, error: null }
+      over = accounts.using(acct)
       child = spawn(how.file, how.args, { ...how.opts, cwd: spec.own ? path.join(dir, 'work') : WORK(), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !IS_WIN })
       // (The server going: ended at once, as there's no later for it.)
       const hard = Object.assign(() => { killed = true; screenTools.pilotDrop(pane, dir); if (!closed) killGroup(child) }, { run: dir })
@@ -291,6 +295,7 @@ export function start({ kind, pane, id, prompt, image = null, account = null, ma
       if (error) log(`Computer Use: ${adapter(kind).label} couldn't do it (${error.code})`)
       return { ...r, error }
     } finally {
+      over()
       for (const k of running) if (k.run === dir) running.delete(k)
       if (child && !closed) { closed = true; killGroup(child) }
       screenTools.pilotDrop(pane, dir)

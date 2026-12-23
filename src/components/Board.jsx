@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { awayWord } from './Reopening.jsx'
+import { SignedOutNotes, SpaceAccountTag, spaceAccounts } from './SpaceAccounts.jsx'
 import { PaneHeader, NextStep, usePersisted } from './layout.jsx'
 import { Menu } from './Rail.jsx'
 import { api, usePoll, fmtRelative } from '../api.js'
-import { t, tx } from '../i18n/index.js'
+import { t, tx, renamed } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
 import { plainOf } from '../../shared/excerpt.js'
 import './board-mobile.css'
@@ -95,7 +96,7 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
 // doing rather than how many run, as agents in the cloud end): the phone's Cloud agents.
 // onMap: the agent map, with every computer's agents (AgentMap.jsx). onIssues: Issues, the GitHub
 // issues and pull requests of the repos these agents work in (Issues.jsx).
-export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
+export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, onNewHere = null, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
   const [rawFilter, setFilter] = usePersisted('cc-board-filter', 'all')
   const [rawSpace, setSpace] = usePersisted('cc-board-space', 'all')
   const [rawGroup, setGroup] = usePersisted(compact ? 'cc-board-group-phone' : 'cc-board-group', compact ? 'status' : 'none')
@@ -130,6 +131,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
 
   // Counts for the status pills reflect the currently selected space (or all spaces).
   const inSpace = activeSpace === 'all' ? all : all.filter((a) => a.workspaceId === activeSpace)
+  const here = activeSpace === 'all' ? null : spaces.find((w) => w.id === activeSpace)
   const counts = inSpace.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
 
   const tsOf = (a) => {
@@ -256,6 +258,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
         )}
         {action}
       </PaneHeader>
+      {!minimized && compact && <SignedOutNotes agents={fleet?.agents} />}
       {/* Spaces strip on phone (where there is no desktop sidebar) so users can browse, filter, and create Spaces. */}
       {!minimized && compact && hasSpaces && (
         <>
@@ -276,7 +279,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
               )
             })}
             <button type="button" className="bspace-chip bspace-add" onClick={() => { setAddingSpace((v) => !v); setSpaceErr('') }} aria-label={t('New space')} title={t('New space (group agents by folder or topic)')}>
-              <Icon name="plus" size={12} /><span>{t('Space')}</span>
+              <Icon name="folder-plus" size={13} /><span>{renamed(tx('New Space'), tx('New space'))}</span>
             </button>
           </div>
           {addingSpace && (
@@ -285,6 +288,13 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
               <button type="submit" className="btn small primary" disabled={!newSpaceName.trim() || savingSpace}>{t('Add')}</button>
               <button type="button" className="btn small" onClick={() => { setAddingSpace(false); setNewSpaceName(''); setSpaceErr('') }}>{t('Cancel')}</button>
             </form>
+          )}
+          {/* The space picked: a new agent in it, and its account. */}
+          {here && onNewHere && (
+            <div className="bspace-here">
+              <button type="button" className="btn small" onClick={() => onNewHere({ workspaceId: here.id, cwd: inSpace.find((a) => !a.cloud)?.cwd })}><Icon name="edit" size={12} /> {t('New agent here')}</button>
+              {here.accounts ? <SpaceAccountTag space={here} /> : <button type="button" className="ghost-btn" onClick={() => spaceAccounts(here.id)}><Icon name="users" size={12} /> {t('Accounts…')}</button>}
+            </div>
           )}
           {spaceErr && <p className="muted small" style={{ padding: '2px 14px 0', color: 'var(--needs)' }} role="alert">{spaceErr}</p>}
         </>
@@ -365,7 +375,7 @@ export function AgentsActs({ onIssues, onMap, onNew }) {
   const [more, setMore] = useState(false)
   return (
     <span className="m-acts">
-      <button type="button" className="btn small" onClick={onNew} aria-label={t('Start something new')}><Icon name="plus" size={12} /> {t('New')}</button>
+      <button type="button" className="btn small primary" onClick={onNew}><Icon name="edit" size={12} /> {renamed(tx('New Agent'), tx('New agent'))}</button>
       <span className="menu-anchor">
         <button type="button" className="btn small m-acts-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
         {more && <Menu align="left" onClose={() => setMore(false)} items={[

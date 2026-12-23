@@ -248,6 +248,8 @@ export async function oneShot(kind, prompt, model, extraEnv = {}, signal, o = {}
       if (id !== ids[ids.length - 1]) counts.add('accounts.switched.auto').catch(() => {})
     }
   }
+  const stays = accounts.supports(kind) ? accounts.staysOn(kind) : null
+  if (stays) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on ${stays} (${last.said}). This space stays on ${stays}, so no other account was used.`), { code: 'limit', said: last.said })
   if (ids.length > 1) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on all ${ids.length} of your accounts (${last.said})`), { code: 'limit', said: last.said, saids })
   throw last
 }
@@ -259,9 +261,14 @@ function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
     if (!bin) return reject(new Error(`${adapter(kind).label} isn't installed`))
     const out = path.join(os.tmpdir(), `bridge-consult-${process.pid}-${Date.now()}.txt`)
     const env = agentEnv(await loginPath(), { ...providerEnv(), ...extraEnv })
+    // (Not while a renewal of its sign-in runs, and none starts while this does: accounts.js.)
+    const on = accounts.supports(kind) ? accounts.idOfEnv(kind, env) : null
+    await accounts.settled(on)
+    const over = accounts.using(on)
     const asked = !!SAYS[kind] && !refused.has(kind)
     const started = Date.now()
     const child = launch(bin, argsFor(kind, prompt, model, out, o), { cwd: DIR(), env, timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal }, (err, stdout, stderr) => {
+      over()
       if (err && asked && flagRefused(kind, String(stderr || ''))) { refused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o).then(resolve, reject) }
       let fromFile
       try { fromFile = fs.readFileSync(out, 'utf8'); fs.rmSync(out, { force: true }) } catch { /* none */ }

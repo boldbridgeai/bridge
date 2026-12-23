@@ -1,5 +1,6 @@
 import { createContext, Fragment, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import AwayNote, { isAway, awayWord } from './Reopening.jsx'
+import { SignInCard } from './SpaceAccounts.jsx'
 import Icon, { StatusDot } from './Icon.jsx'
 import { copyText } from '../copy.js'
 import { Terminal, FilesView, ChangesView, PreviewView } from '../lazy.jsx'
@@ -472,7 +473,7 @@ function QueuedMsg({ q, agent, actions }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
@@ -508,7 +509,7 @@ const typedIn = (x) => !!x.answer && x.way !== 'queue' && !x.answer.queued
 // On its way to be held for the agent, or held.
 const toBeHeld = (x) => (x.way !== 'prompt' || !!x.answer?.queued) && !typedIn(x)
 
-function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, onReview, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
+function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, onReview, editingText, onOpenTerminal, accounts, onLimit, onContinue, onCarryOn }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
   const onOpenFile = useContext(PathCtx) // a picture under a reply, opened in Files
@@ -823,9 +824,10 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         ))}
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
+        <SignInCard agent={agent} held={held.length + shownPending.length + sentNow.length} onContinue={onCarryOn} />
         {livePlan && !data?.limit && <LivePlan plan={livePlan} />}
         {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
-        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && asksToGoOn(recent.at(-1)) && (
+        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && !agent.signIn && !agent.signInBack && asksToGoOn(recent.at(-1)) && (
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
@@ -1165,7 +1167,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       if (way === 'steer') setFlash(r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
-      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
+      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
       return r || true
@@ -1358,7 +1360,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
                 onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
-                onContinue={agent.caps?.carryOn ? () => send('Continue') : null} />}
+                onContinue={agent.caps?.carryOn ? () => send('Continue') : null} onCarryOn={() => send('Continue')} />}
             </PathCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>

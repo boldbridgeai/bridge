@@ -22,6 +22,7 @@ import { dataFile, ensureDir, DATA, DATA_SAID, IS_WIN, ROOT, writeFileAtomic } f
 import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC, userShell } from './spawn.js'
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
+import * as spaceAccounts from '../spaceaccounts.js'
 import { firstRun, knows } from '../firstrun.js'
 import { promptUp, idleFoot } from '../../src/components/questionParse.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
@@ -106,6 +107,12 @@ function save() {
 async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
+  // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
+  // agent started again on an account since removed goes on its space's, or says it can't (never on
+  // your usual login by itself) while the space has one of its own.
+  const space = { id: workspaceId, label: spaces.find((w) => w.id === workspaceId)?.label || null }
+  const typed = kind === 'shell' ? accounts.envForAll(spaceAccounts.forTerminal(space)) : {}
+  if (account && accounts.supports(kind) && !accounts.there(kind, account)) account = spaceAccounts.pick(space, kind) || account
   // Checked without blocking: macOS can hold a look into Desktop or Documents until you answer its
   // permission prompt, and the rest of Bridge AI shouldn't wait for that.
   const there = await fs.promises.access(cwd).then(() => true, () => false)
@@ -173,7 +180,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
-    : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...env })
+    : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...typed, ...env })
   const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...runEnv } }, meta)
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
@@ -446,7 +453,7 @@ async function bringBack(p, why) {
       // (Not a bot's own, which nobody sees in a tab: its next question starts it again.)
       if (!['read', 'change', 'owner'].includes(p.access)) failed.set(paneId, p)
       // (In words of Bridge AI's own only: a system's are the log's.)
-      p.cantReopen = adapter(p.kind).gone ? 'Its agent was taken out of your agents in Settings.' : 'Its terminal didn\'t start.'
+      p.cantReopen = adapter(p.kind).gone ? 'Its agent was taken out of your agents in Settings.' : e.code === 'spaceAccount' ? e.message : 'Its terminal didn\'t start.'
       console.log(`${paneId} (${p.kind}) couldn't be reopened: ${failures.codesLine(failures.codes(e)) || p.cantReopen}`)
     }
   }
@@ -466,6 +473,8 @@ export async function reopen(paneId) {
 // asking about its folder) hold up the rest for NEXT_MS in all; from then on, each for AFTER_MS.
 const NEXT_MS = 15000
 const AFTER_MS = 1000
+const AWAY_MS = 60 * 60 * 1000
+const AHEAD_MS = Number(process.env.BRIDGE_SIGNIN_AHEAD_MS || 4000)
 function inTurn() {
   const by = Date.now() + NEXT_MS
   return async (doing) => {
@@ -515,7 +524,20 @@ export async function restore({ keep = true } = {}) {
   tabs = tabs.filter((t) => !had.has(t) || inUse(t.tabId))
   prune()
   const turn = inTurn()
-  for (const p of [...saved.values()]) if (saved.get(p.paneId) === p) await turn(bringBack(p, why)) // (else closed meanwhile)
+  // After hours away their saved sign-ins have run out, and every agent on an account would renew the
+  // one they share at once as it starts, which can leave some signed out. So the first on each goes
+  // ahead alone for a moment, and the rest of them find it renewed.
+  const list = [...saved.values()]
+  const long = !!s.at && Date.now() - s.at > AWAY_MS
+  const first = new Set(), later = []
+  for (const p of list) {
+    const on = long && accounts.supports(p.kind) ? p.account || `${p.kind}-default` : null
+    if (on && first.has(on)) { later.push(p); continue }
+    if (on) first.add(on)
+    if (saved.get(p.paneId) === p) await turn(bringBack(p, why)) // (else closed meanwhile)
+  }
+  if (later.length) await new Promise((r) => setTimeout(r, AHEAD_MS))
+  for (const p of later) if (saved.get(p.paneId) === p) await turn(bringBack(p, why))
   save()
 }
 

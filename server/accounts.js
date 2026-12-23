@@ -18,6 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile, spawn } from 'node:child_process'
 import { DATA, HOME, IS_WIN, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { adapter, installed, loginPath } from './agents.js'
@@ -127,6 +128,8 @@ export const noteQuota = (id, r) => { if (r) readings.set(id, r) }
 // Its saved sign-in ran out (quota-axi: "Claude access token expired"): still signed in, but its
 // usage can't be read until it signs in again or the agent runs on it and renews it.
 export const isLapsed = (r) => !!r && !r.usable && /access token expired|credentials_expired|sign-in required|reauth/i.test(r.error || '')
+// Known to be signed out: as its last check or reading said (null and not known aren't).
+export const signedOutNow = (id) => { const s = statusCache.get(id)?.s.signedIn; const r = readings.get(id); return s === false || (s == null && (r?.status === 'auth_required' || !!r?.notSetUp)) }
 export const lapsed = (id) => isLapsed(readings.get(id))
 
 // The extra accounts whose usage to read: each one's folder, in the variable the agent uses. Only
@@ -224,8 +227,16 @@ function choice(kind, d) {
 // For a one-off run of an agent's command line (a meeting's notes, AI Assist, a second opinion):
 // the accounts to try in turn, the one new agents start on first, then the others listed, leaving
 // out any its last reading says is out of usage (all of them, if every one is).
+// Made from the conversation of an agent in a space with its own account (withAccounts): that account
+// alone, as nothing of that space's goes to another by itself.
+const runWith = new AsyncLocalStorage()
+export const withAccounts = (own, fn) => (own ? runWith.run(own, fn) : fn())
+export const staysOn = (kind) => { const o = runWith.getStore()?.[kind]; return o ? o.label || nameOf(kind, o.id) : null }
 export function forRun(kind) {
   if (!KINDS[kind]) return [null]
+  const own = runWith.getStore()?.[kind]
+  if (own?.problem) throw Object.assign(new Error(own.problem), { code: 'spaceAccount' })
+  if (own?.id) return [own.id]
   const d = load()
   const first = choice(kind, d).active
   const ids = [first, ...rowsOf(kind, d).map((a) => a.id).filter((id) => id !== first)]
@@ -244,6 +255,7 @@ export const has = (kind, id) => !!KINDS[kind] && !!id && listed(kind, id, load(
 // Any account of this kind Bridge AI knows, your usual login even when off the list.
 const known = (kind, id) => !!KINDS[kind] && (id === defaultId(kind) || find(load(), id)?.kind === kind)
 
+export const there = known
 // Environment for an agent started with this account: its config folder, or nothing for your usual
 // login. None given, or one since removed: your usual login, unless you took it off the list, then
 // the account new agents start with.
@@ -259,6 +271,9 @@ export function envFor(kind, id) {
   }
   try { return { [k.env]: prepare(a) } } catch { return {} }
 }
+
+// Every account's folder a terminal is given: { claude: id, codex: id }, as the space it's in has them.
+export const envForAll = (ids) => Object.assign({}, ...Object.entries(ids || {}).filter(([kind, id]) => has(kind, id)).map(([kind, id]) => envFor(kind, id)))
 
 // The name of any account of this kind, your usual login's included ("Your usual login" unless named).
 export const nameOf = (kind, id) => (!KINDS[kind] ? null : !id || id === defaultId(kind) ? defaultName(kind) : find(load(), id)?.label || defaultName(kind))
@@ -356,9 +371,17 @@ export function notePane(paneId, kind, id) {
   u.panes[k] = { id, kind }
   saveUsed()
 }
+// A terminal opened with a space's accounts (spaceaccounts.js): whichever agent is typed in it.
+export function noteTerminal(paneId, ids) {
+  if (!paneId || !Object.keys(ids || {}).length) return
+  usedNow().panes[paneKey(paneId)] = { kind: 'shell', all: ids }
+  saveUsed()
+}
+const onPaneOf = (p, kind) => (!p ? null : p.kind === kind ? p.id : p.all?.[kind] || null)
 export function movePane(from, to) {
   const u = usedNow()
   const [a, b] = [paneKey(from), paneKey(to)]
+  if (a !== b && u.picks?.[a]) { u.picks[b] = u.picks[a]; delete u.picks[a] }
   if (!u.panes[a] || a === b) return
   u.panes[b] = u.panes[a]
   delete u.panes[a]
@@ -384,13 +407,56 @@ export function noteSession(sessionId, id) {
 // The account a pane was started on from here (not one only remembered for its conversation).
 export function startedOn(kind, paneId) {
   const p = paneId ? usedNow().panes[paneKey(paneId)] : null
-  return p && p.kind === kind && known(kind, p.id) ? p.id : null
+  const id = onPaneOf(p, kind)
+  return id && known(kind, id) ? id : null
+}
+// An account you picked by hand for one agent, other than its space's (spaceaccounts.js): it stays on
+// that one when it's started again, forked or resumed, whatever its space has. By pane as it's
+// picked, then by its conversation, which outlives the pane.
+const MAX_PICKS = 500
+const trimmed = (o) => Object.fromEntries(Object.entries(o).slice(-MAX_PICKS))
+export function notePick(paneId, kind, id) {
+  if (!paneId || !KINDS[kind]) return
+  const u = usedNow()
+  const k = paneKey(paneId)
+  if ((u.picks?.[k] || null) === (id || null)) return
+  u.picks = { ...(u.picks || {}) }
+  delete u.picks[k]
+  if (id) u.picks[k] = id
+  u.picks = trimmed(u.picks)
+  saveUsed()
+}
+export function notePickSession(sessionId, paneId) {
+  if (!sessionId || !paneId) return
+  const u = usedNow()
+  const id = u.picks?.[paneKey(paneId)] || null
+  if ((u.pickedSessions?.[sessionId] || null) === id) return
+  u.pickedSessions = { ...(u.pickedSessions || {}) }
+  delete u.pickedSessions[sessionId]
+  if (id) u.pickedSessions[sessionId] = id
+  u.pickedSessions = trimmed(u.pickedSessions)
+  saveUsed()
+}
+export function pickOf(kind, { paneId = null, sessionId = null } = {}) {
+  const u = usedNow()
+  const id = (paneId && u.picks?.[paneKey(paneId)]) || (sessionId && u.pickedSessions?.[sessionId]) || null
+  return id && has(kind, id) ? id : null
+}
+// When you last signed in to an account from here (signins.js: a sign-in that ended before then is
+// over). Only when, never anything of the sign-in itself.
+export const signedInAt = (id) => usedNow().signedIn?.[id] || 0
+export function noteSignedIn(id, at = Date.now()) {
+  const u = usedNow()
+  if ((u.signedIn?.[id] || 0) >= at) return
+  u.signedIn = { ...(u.signedIn || {}), [id]: at }
+  statusCache.delete(id)
+  saveUsed()
 }
 // The account of an agent of this kind in this pane, or that had this conversation.
 export function accountOf(kind, paneId, sessionId) {
   const u = usedNow()
   const p = paneId ? u.panes[paneKey(paneId)] : null
-  const id = p && p.kind === kind ? p.id : sessionId ? u.sessions[sessionId] : null
+  const id = onPaneOf(p, kind) || (sessionId ? u.sessions[sessionId] : null)
   return id && has(kind, id) ? id : null
 }
 
@@ -404,9 +470,38 @@ export function accountOf(kind, paneId, sessionId) {
 // stopped early, as one cut off halfway can lose the sign-in too. force: you asked (Sign in
 // again), so not held back by the last try. True once it ran; the next reading says if it worked.
 const renewals = new Map() // id -> { at, running }
-// Whether an agent is on an account now: index.js answers from the live agents (either runtime).
+// Whether an agent is on an account now: index.js answers from the live agents (either runtime), and
+// the terminals opened in a space on that account, where one may have been typed.
 let agentOn = async () => true
 export const agentsFrom = (fn) => { agentOn = fn }
+// Bridge AI's own runs on an account now (a question's `claude -p`, a sign-in's tab): as good as an
+// agent on it. using() counts one in, and gives what counts it out again.
+const inUse = new Map() // id -> how many
+export function using(id) {
+  if (!id) return () => {}
+  inUse.set(id, (inUse.get(id) || 0) + 1)
+  let over = false
+  return () => { if (over) return; over = true; const n = inUse.get(id) - 1; if (n > 0) inUse.set(id, n); else inUse.delete(id) }
+}
+// Whether anything Bridge AI knows of runs on it. Not known counts as yes: a renewal can wait.
+export const busy = async (id) => inUse.has(id) || agentOn(id).catch(() => true)
+// A renewal under way, by account. Whatever starts on that account waits for it first (settled), so
+// the two never renew at once; not for long, as a renewal can hang and an agent mustn't with it.
+const renewing = new Map() // id -> promise
+const SETTLE_MS = 20_000
+export async function settled(id) {
+  const p = id && renewing.get(id)
+  if (!p) return
+  let tm
+  await Promise.race([p, new Promise((r) => { tm = setTimeout(r, SETTLE_MS) })])
+  clearTimeout(tm)
+}
+export function whileRenewing(id, fn) {
+  const p = Promise.resolve().then(fn).finally(() => { if (renewing.get(id) === p) renewing.delete(id) })
+  renewing.set(id, p)
+  p.catch(() => {})
+  return p
+}
 export async function renew(id, { force = false } = {}) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
   if (kind !== 'claude' || id === defaultId(kind) || find(load(), id)?.kind !== kind) return false
@@ -414,16 +509,23 @@ export async function renew(id, { force = false } = {}) {
   if (last?.running || (!force && last && Date.now() - last.at < 30 * 60 * 1000)) return false
   renewals.set(id, { at: Date.now(), running: true })
   const done = (ok) => { renewals.set(id, { at: Date.now() }); return ok }
-  if (await agentOn(id).catch(() => true)) return done(false)
   const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path
   if (!bin) return done(false)
   const env = agentEnv(await loginPath(), envFor(kind, id))
-  return new Promise((resolve) => {
-    const wait = setTimeout(() => resolve(false), 60_000) // stops waiting, not the renewal
-    const c = spawn(bin, ['doctor'], { env, stdio: 'ignore', windowsHide: true, shell: IS_WIN })
-    c.on('error', () => { clearTimeout(wait); resolve(done(false)) })
-    c.on('exit', (code) => { clearTimeout(wait); resolve(done(code === 0)) })
-  })
+  // (Held before looking whether anything is on it, so nothing starts between the look and the run.
+  // What's held is the run itself, not the minute it's waited for.)
+  let told
+  const answer = new Promise((r) => { told = r })
+  whileRenewing(id, async () => {
+    if (await busy(id)) return told(done(false))
+    const wait = setTimeout(() => told(false), 60_000) // stops waiting, not the renewal
+    await new Promise((over) => {
+      const c = spawn(bin, ['doctor'], { env, stdio: 'ignore', windowsHide: true, shell: IS_WIN })
+      c.on('error', () => { clearTimeout(wait); told(done(false)); over() })
+      c.on('exit', (code) => { clearTimeout(wait); told(done(code === 0)); over() })
+    })
+  }).catch(() => told(done(false)))
+  return answer
 }
 
 // ---------- Listing, with sign-in status ----------

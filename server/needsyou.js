@@ -68,7 +68,7 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   const said = clip(p?.text, 300)
   if (handoff?.exhausted) {
     const tried = Array.isArray(handoff.triedLabels) && handoff.triedLabels.length ? handoff.triedLabels : (handoff.tried || [])
-    const suffix = tried.length ? `Auto-handoff exhausted (tried: ${tried.join(' → ')})` : 'Auto-handoff exhausted'
+    const suffix = handoff.stays ? `This space stays on ${handoff.stays}, so it wasn't moved to another account` : tried.length ? `Auto-handoff exhausted (tried: ${tried.join(' → ')})` : 'Auto-handoff exhausted'
     const combined = clip([said || handoff.reason || 'Stopped at limit', suffix].filter(Boolean).join(' · '), 300)
     return {
       ...head, type: 'failed', limit: handoff.trigger !== 'offline', ...(handoff.trigger === 'offline' ? { offline: true } : {}),
@@ -80,10 +80,19 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   return { ...head, type: 'review', text: said || null, pr: a.cloud?.prUrl || null }
 }
 
+// An account whose sign-in ended, from the first of its agents that says so.
+export function signInItem(a) {
+  const { account, label, color, since, others } = a.signIn
+  return {
+    ...itemOf({ ...a, status: 'done', cloud: null }, {}), id: `signin:${account}@${Date.parse(since)}`, type: 'signin', pr: null,
+    text: `${a.kindLabel || a.kind} is signed out of ${label}`, signIn: { kind: a.kind, account, label, color, agents: others + 1 },
+  }
+}
+
 // Most urgent first: what needs you now before what has gone quiet, each by how much it holds up
 // (a permission or a question stops an agent, then a failed run, then finished work) and how
 // recently it or you were active on it (shared/focus.js). newest: by when each began, newest first.
-export const urgent = (i) => i.type === 'permission' || i.type === 'question'
+export const urgent = (i) => i.type === 'permission' || i.type === 'question' || i.type === 'signin'
 export function order(items, by = 'urgent') {
   const at = (i) => Date.parse(i.since || 0) || 0
   return by === 'newest' ? [...items].sort((x, y) => at(y) - at(x)) : rank(items)
@@ -131,7 +140,15 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const out = []
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
     for (const k of answered) if (!live.has(k)) answered.delete(k)
+    const signIns = new Set()
     for (const a of f.agents || []) {
+      // Its account's sign-in ended (signins.js): one item for the account, however many wait on it.
+      if (a.signIn && a.helper?.list) continue
+      if (a.signIn) {
+        if (!signIns.has(a.signIn.account)) out.push({ ...signInItem(a), seen: engaged?.of(a) || null })
+        signIns.add(a.signIn.account)
+        continue
+      }
       const handoff = exhaustedOf?.(a.paneId) || null
       if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted) continue
       if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) continue

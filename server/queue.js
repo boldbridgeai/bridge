@@ -153,6 +153,8 @@ export async function deliver(agents, prompt, readScreen) {
     // A question Codex asked shows it as needing you (asks.js); a message can still go in.
     if (!['idle', 'done'].includes(a.asking?.status || a.status)) { readySince.delete(k); continue }
     const next = q[k][0]
+    // Its account's sign-in ended: held until it's signed in again (signins.js), but for Send now.
+    if (a.signIn && !next?.now) { readySince.delete(k); continue }
     // Being changed: it (and so what's after it) waits until you're done, or two minutes. One the
     // agent didn't take (failed) waits for you too, saying so: changed, or sent again, it goes.
     if (!next || next.sending || next.failed || (next.editing && Date.parse(next.editing) > Date.now())) continue

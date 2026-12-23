@@ -62,10 +62,10 @@ try {
       throw new Error(`${l}: the sidebar didn't come in 15 s ${JSON.stringify({ seen, errors, said: said.slice(-15), pending: [...pending].slice(0, 15) })}`)
     }
     ok((await p.evaluate(() => document.documentElement.lang)) === l, `${l}: the page says it's in ${l}`)
-    const nav = (await p.locator('.rail-nav-btn').allInnerTexts()).map((x) => x.trim())
-    ok(['New', 'Chief of Staff', 'Meetings'].every((en) => nav.some((x) => x.includes(say(l, en)))), `${l}: the sidebar is in its words`, nav)
+    const nav = (await p.locator('.rail-new, .rail-nav-btn').allInnerTexts()).map((x) => x.trim())
+    ok(['New agent', 'Chief of Staff', 'Meetings'].every((en) => nav.some((x) => x.includes(say(l, en)))), `${l}: the sidebar is in its words`, nav)
     // New: the line under its title too (a browser can't pick a folder, so it says where to start one).
-    await p.locator('.rail-nav-btn[data-tour="new-agent"]').click()
+    await p.locator('.rail-new').click()
     const sub = say(l, 'Type anything below to start right away, or pick a folder in More options.')
     ok(!!(await until(async () => (await p.locator('.home-sub').innerText()).trim() === sub, 8000)), `${l}: and New`, await p.locator('.home-sub').innerText().catch(() => ''))
     // Asked again until it opens: on a busy machine the first can come before the page listens.

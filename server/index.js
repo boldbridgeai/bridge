@@ -40,6 +40,8 @@ import * as pr from './pr.js'
 import * as issuesJs from './issues.js'
 import * as office from './office.js'
 import * as accounts from './accounts.js'
+import * as spaceAccounts from './spaceaccounts.js'
+import { make as makeSignedOut } from './signins.js'
 import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
@@ -324,7 +326,16 @@ if (fellBack()) console.log(`Agents run in Bridge AI itself, not herdr: ${fellBa
 
 const quota = makeQuota(cfg)
 // An account an agent is on renews its own sign-in: Usage leaves it alone (accounts.renew).
-accounts.agentsFrom(async (id) => (await rt.fleet()).agents.some((a) => a.accountId === id))
+// (And a terminal opened in a space on that account: an agent typed there isn't in the list.)
+spaceAccounts.idsLast(rt.name !== 'herdr')
+accounts.agentsFrom(async (id) => {
+  const f = await rt.fleet()
+  if (f.agents.some((a) => (a.accountId || `${a.kind}-default`) === id)) return true
+  const shells = new Set((f.panes || []).filter((p) => !p.agent).map((p) => p.workspaceId))
+  return spaceAccounts.usedIn((f.workspaces || []).filter((w) => shells.has(w.id)), id)
+})
+// Agents whose sign-in ended, and what's known of each account's since (signins.js).
+const signedOut = makeSignedOut()
 let weather = makeWeather(cfg) // rebuilt when you change location in Settings
 const market = mk.makeMarket(cfg)
 const mortgage = makeMortgage(cfg)
@@ -594,6 +605,25 @@ const termChat = makeTermChat()
 previewFrom((a) => termChat.preview(a.paneId, rt.whence?.(a.paneId)?.left?.at))
 const ownLog = (kind) => kind === 'claude' || kind === 'codex' || kind === 'chat'
 
+// The space a launch goes in: { id, label }, or its label alone when it's about to be made.
+async function spaceOf({ workspaceId, newSpace, label } = {}) {
+  const f = await rt.fleet().catch(() => null)
+  if (f && !f.down) spaceAccounts.look(f.workspaces)
+  const made = String(newSpace || '').trim()
+  const w = made ? null : (f?.workspaces || []).find((x) => x.id === workspaceId)
+  return w ? { id: w.id, label: w.label } : { id: null, label: made || label || null }
+}
+// Something Bridge AI writes from an agent's conversation or its work (a pull request's words): on the
+// account its space has, and no other, or on the one it runs on itself while the space has its own.
+async function onAccountOf(paneId, fn) {
+  const f = await rt.fleet().catch(() => null)
+  const a = (f?.agents || []).find((x) => x.paneId === paneId)
+  if (!a) return fn()
+  spaceAccounts.look(f.workspaces)
+  const own = spaceAccounts.of({ id: a.workspaceId, label: a.workspace })
+  if (own?.[a.kind] && a.accountId) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
+  return accounts.withAccounts(own, fn)
+}
 // Start an agent with your default model for that kind (Settings › General).
 const modelFor = (kind) => cfg.agents?.[kind]?.model || null
 // And with your default account for that kind (the star, in Usage and Settings › Model Providers),
@@ -608,7 +638,14 @@ const modelFor = (kind) => cfg.agents?.[kind]?.model || null
 const launchAgent = async (o) => {
   const begun = Date.now()
   const kind = o.kind || cfg.defaultAgent || 'claude'
-  const picked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : accounts.accountOf(kind, null, o.resume || o.fork)
+  // The account: the one picked for this launch; else the one picked by hand for the conversation it
+  // goes on with (o.own: the pane it was in); else its space's own (spaceaccounts.js), which is an
+  // error when it can't be used, never another account; else as above.
+  const space = await spaceOf(o)
+  const spaceHas = kind === 'shell' ? null : spaceAccounts.of(space)?.[kind]
+  const asked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : null
+  const byHand = asked ? null : accounts.pickOf(kind, { paneId: o.own, sessionId: o.resume || o.fork })
+  const picked = asked || byHand || spaceAccounts.pick(space, kind) || accounts.accountOf(kind, null, o.resume || o.fork)
   const model = o.model === 'default' ? null : o.model || modelFor(kind)
   const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
   const fresh = !!tree && worktrees.takeFresh(tree)
@@ -617,9 +654,15 @@ const launchAgent = async (o) => {
   // (Whether every agent there had Full Access: its archive script runs by itself only then.)
   if (cd?.found && kind !== 'shell') conductor.noteAccess(cd.folder, o.access === 'full')
   if (cd?.found && fresh && cd.needsOk && cd.config.setup) conductor.markSetupWaiting(cd.folder)
-  return rt.launch({ ...o, ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account: accounts.resolve(kind, picked) || accounts.activeId(kind) })
+  const account = accounts.resolve(kind, picked) || accounts.activeId(kind)
+  const terminalOn = kind === 'shell' ? spaceAccounts.forTerminal(space) : null
+  // (Not in the middle of a renewal of its sign-in, which works once: accounts.js.)
+  await accounts.settled(account)
+  return rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account })
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
     .then((out) => {
+      // (On another account than its space's, picked by hand: it stays there when it's started again.)
+      if (spaceHas && !spaceHas.problem && out?.paneId) accounts.notePick(out.paneId, kind, account === spaceHas.id || (o.asBefore && !accounts.pickOf(kind, { paneId: o.asBefore })) ? null : account)
       insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt)
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
@@ -727,12 +770,29 @@ async function fleetView() {
     if (a.accountId && a.sessionId) accounts.noteSession(a.sessionId, a.accountId)
     // Seen live on the account it was started on: Usage's split by account (usagesplit.js).
     if (a.accountSure && a.sessionId) accounts.seenOn(a.sessionId, a.accountId)
+    if (a.sessionId) accounts.notePickSession(a.sessionId, a.paneId)
     const generic = !a.title || a.title.toLowerCase() === a.kindLabel.toLowerCase() || /^(claude code|claude|codex|grok|cursor( agent)?|gemini)$/i.test(a.title)
     if (a.chief) a.title = 'Chief of Staff'
     // A fresh session has no title yet; the tab name (e.g. a routine's) says more than "Claude Code".
     else if (generic && a.tab && !/^\d+$/.test(a.tab)) a.title = a.tab
     if (!a.chief && a.tab && namedTabs.has(String(a.tabId))) { a.ownTitle = a.title; a.title = a.tab; a.named = true }
   }
+  // Each space's own accounts, and the agents in it on another one (started before it was chosen, or
+  // picked by hand).
+  if (!f.down) spaceAccounts.look(f.workspaces)
+  for (const w of f.workspaces || []) {
+    const own = spaceAccounts.of(w)
+    if (!own) continue
+    w.accounts = Object.fromEntries(Object.entries(own).map(([kind, x]) => [kind, { ...x, signedOut: accounts.signedOutNow(x.id) }]))
+    for (const a of f.agents) {
+      const mine = a.workspaceId === w.id ? own[a.kind] : null
+      if (!mine) continue
+      const id = a.accountId || `${a.kind}-default`
+      if (id !== mine.id) a.offSpace = accounts.there(a.kind, id) ? { id, label: accounts.nameOf(a.kind, id), color: accounts.colorOf(a.kind, id) } : { id, label: 'Removed account', color: null }
+      else a.onSpace = true
+    }
+  }
+  signedOut.decorate(f.agents)
   threads.decorate(f)
   delegate.decorate(f)
   screenUse.decorate(f.agents) // each agent using this screen for @screen, for its own view
@@ -1568,7 +1628,7 @@ app.post('/api/agents/:pane/pr/draft', wrap(async (req) => {
   const root = await rootOf(req.params.pane)
   const a = await findAgent(req.params.pane).catch(() => null)
   const closes = a ? await issues.closesFor(a.cwd, a.worktree?.branch || worktrees.describe(a.cwd)?.branch || null).catch(() => null) : null
-  return pr.draft(root, { base: req.body?.base, route: (text) => pickFor('tidy', { text }), reply: replyFor('tidy'), closes })
+  return onAccountOf(req.params.pane, () => pr.draft(root, { base: req.body?.base, route: (text) => pickFor('tidy', { text }), reply: replyFor('tidy'), closes }))
 }))
 app.post('/api/agents/:pane/pr', wrap(async (req) => { const out = await pr.create(await rootOf(req.params.pane), req.body || {}); counts.add('prs.opened'); return out }))
 app.get('/api/agents/:pane/diff', wrap(async (req) => files.gitDiff(await rootOf(req.params.pane), String(req.query.path || ''))))
@@ -1987,6 +2047,7 @@ const holdFor = (paneId, agent, text) => {
   if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
   if (agent?.reopening) return 'working' // (it goes once it's back)
   if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
+  if (signedOut.of(paneId)) return 'signin' // (it goes once that account is signed in again)
   if (agent && caps(agent.kind).btw && /^\/btw\s/.test(text)) return null
   if ((queue.all()[paneId] || []).length) return 'behind'
   return agent?.status === 'working' || Date.now() - (wentIn.get(paneId) || 0) < 3000 ? 'working' : null
@@ -2320,6 +2381,8 @@ handoff.routes(app, wrap)
 const autoHandoff = makeAutoHandoff({
   getCfg: () => cfg, rt, handoff, restartAgent, findAgent, pushFleet: () => pushFleet(),
   installed, adapter, accounts, chatModels, llm, transcript, preview, readsLog, queue, notify,
+  // (A space with its own account stays on it: spaceaccounts.js.)
+  spaceOf: async (a) => { spaceAccounts.look((await rt.fleet()).workspaces); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) },
 })
 asks.routes(app, { wrap, findAgent, sendPrompt })
 
@@ -2421,6 +2484,9 @@ app.post('/api/agents/launch', wrap(async (req) => {
 // where in the sidebar, on its own branch or not, and its first message.
 async function launchFrom(body) {
   const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
+  // (One picked and since removed: said, rather than started on another. Your usual login taken off the
+  // list isn't removed: an older window that asks for it starts on the space's, or your default.)
+  if (account && account !== 'auto' && account !== `${kind}-default` && accounts.supports(kind) && !accounts.has(kind, String(account))) throw new Error('That account was removed. Choose another.')
   if (kind !== 'shell' && kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   // Any model, on the one picked (its agent started on it, so the model button names it before its
   // first reply), and allowed what the access chip says. CLI agents that support --model take it too.
@@ -2487,6 +2553,20 @@ app.post('/api/tabs/:tab/close', wrap(async (req) => {
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
   return { ok: true, ...(await tidyTrees(trees)) }
+}))
+// A space's own account for one agent ({ kind, account }; account null: none, your default again).
+// What's there already stays as it is: the answer lists the agents of that kind on another account,
+// to offer them a restart on it (POST /api/agents/:pane/continue, which keeps the conversation).
+app.post('/api/workspaces/:ws/account', wrap(async (req) => {
+  const f = await rt.fleet()
+  spaceAccounts.look(f.workspaces)
+  const w = f.workspaces.find((x) => x.id === req.params.ws)
+  if (!w) throw new Error('That space isn\'t there any more')
+  const kind = String(req.body?.kind || '')
+  const own = spaceAccounts.set({ id: w.id, label: w.label }, kind, req.body?.account ? String(req.body.account) : null)
+  const id = own?.[kind]?.id || null
+  pushFleet()
+  return { ok: true, accounts: own, others: id ? f.agents.filter((a) => a.workspaceId === w.id && a.kind === kind && (a.accountId || `${kind}-default`) !== id).map((a) => a.paneId) : [] }
 }))
 app.post('/api/workspaces/:ws/rename', wrap(async (req) => { await rt.renameWorkspace(req.params.ws, String(req.body?.label || '').trim()); pushFleet(); return { ok: true } }))
 // Reorder: index is the position of the item to drop in front of (the list length = last).
@@ -2593,7 +2673,8 @@ app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane
   const a = await findAgent(pane)
   if (a.reopening) throw new Error('It\'s being reopened already')
   if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
-  const out = await restartAgent(a, a.sessionId && written(a) !== false ? {} : { fresh: true })
+  // (again: it isn't running, so it's a new start: on its space's account, as any other there.)
+  const out = await restartAgent(a, { again: true, ...(a.sessionId && written(a) !== false ? {} : { fresh: true }) })
   pushFleet()
   return { ok: true, paneId: out?.paneId || null }
 })))
@@ -2602,10 +2683,13 @@ app.post('/api/agents/:pane/fork', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   if (!adapter(a.kind).fork || !a.sessionId) throw new Error(`Forking isn't available for ${adapter(a.kind).label}${a.sessionId ? '' : ' until it has a conversation'}`)
   const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || adapter(a.kind).label
-  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: `${name} (fork)`.slice(0, 60), workspaceId: a.workspaceId, fork: a.sessionId, account: a.accountId || undefined, effort: a.effort || undefined })
+  const out = await launchAgent({ kind: a.kind, cwd: a.cwd, label: `${name} (fork)`.slice(0, 60), workspaceId: a.workspaceId, fork: a.sessionId, ...accountFor(a), effort: a.effort || undefined })
   pushFleet()
   return out
 }))
+// What an agent started from another (a copy, or itself after its program ended) goes on: its space's
+// account when the space has one and none was picked for it by hand, else the one it was on.
+const accountFor = (a) => (spaceAccounts.of({ id: a.workspaceId, label: a.workspace })?.[a.kind] ? { own: a.paneId } : { account: a.accountId || undefined })
 // The same agent started again with something changed, in its conversation: on another model
 // (models.js), on another account, with its screen tools, in another folder. It stops first, so two
 // never write to one session, and is kept in Closed agents until it's back, so a failed start loses
@@ -2633,7 +2717,7 @@ async function restartAgent(a, o = {}) {
     await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
     // Its space goes with its last tab; open a new one by the same name then.
     const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), account: o.account || a.accountId || undefined, model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), ...(o.account ? { account: o.account } : o.again ? accountFor(a) : { account: a.accountId || undefined, asBefore: a.paneId }), model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
     if (!o.fresh) archive.removeSession(a.sessionId)
     // Back where its tab was, under the name you gave it.
     const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
@@ -3046,7 +3130,7 @@ async function pollFleet() {
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }))).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => w.label), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -7748,7 +7832,7 @@ app.post('/api/setup/run', wrap(async (req) => {
 // ---------- Accounts: more than one sign-in per agent ----------
 app.get('/api/accounts', wrap((req) => accounts.list({ refresh: !!req.query.refresh })))
 app.post('/api/accounts', wrap((req) => accounts.add(String(req.body?.kind || ''), req.body?.label)))
-app.patch('/api/accounts/:id', wrap((req) => accounts.rename(req.params.id, req.body?.label)))
+app.patch('/api/accounts/:id', wrap((req) => { const out = accounts.rename(req.params.id, req.body?.label); spaceAccounts.renamed(req.params.id, out.label); pushFleet(); return out }))
 // Remove: an added account is signed out and deleted; your usual login only leaves the list.
 app.delete('/api/accounts/:id', wrap((req) => accounts.remove(req.params.id)))
 // Your default: where new agents start (an account, or 'auto').
@@ -7762,7 +7846,14 @@ app.post('/api/accounts/:id/color', wrap((req) => accounts.setColor(req.params.i
 // again: the reading from before it signed in is out of date.
 const justIn = new Set()
 app.get('/api/accounts/:id/status', wrap(async (req) => {
+  const was = accounts.signedOutNow(req.params.id)
   const r = await accounts.check(req.params.id)
+  // Signed in again: its sign-in tab said so, or it was signed out at the last look. (An ended
+  // sign-in can count as signed in all along, so that alone says nothing.)
+  if (r.signedIn && signedOut.ended(r.id)) {
+    const at = [...signIns].findLast(([, s]) => s.id === r.id)
+    if (was || (at && signInScreen(at[1].kind, await rt.read(at[0], 200).catch(() => '')).success)) { signedOut.back(r.id); pushFleet() }
+  }
   if (r.signedIn && !justIn.has(r.id)) { justIn.add(r.id); quota.account(r.id).catch(() => {}) }
   if (!r.signedIn) justIn.delete(r.id)
   return r
@@ -7774,6 +7865,12 @@ const signIns = new Map() // paneId -> { kind, id, again, at }
 const noteSignIn = (paneId, kind, { id = null, again = false } = {}) => {
   for (const [k, v] of signIns) if (Date.now() - v.at > 6 * 60 * 60 * 1000) signIns.delete(k)
   signIns.set(paneId, { kind, id, again, at: Date.now() })
+}
+// An account being signed in to counts as in use until its tab closes.
+function signingIn(paneId, id) {
+  const over = accounts.using(id)
+  const t = setInterval(async () => { if (!(await tabOfPane(paneId).catch(() => true))) { clearInterval(t); over() } }, 5000)
+  t.unref?.()
 }
 const tabOfPane = async (paneId) => ((await rt.fleet().catch(() => null))?.tabs || []).find((t) => (t.panes || []).some((p) => p.paneId === paneId)) || null
 // The line typed for a sign-in: the agent's login, then one that says it's over, however it ended
@@ -7787,7 +7884,9 @@ app.get('/api/signins/:pane', wrap(async (req) => {
   const signedIn = (s.id ? (await accounts.check(s.id).catch(() => ({}))).signedIn : await signedInNow(s.kind)) === true
   if (!(await tabOfPane(req.params.pane))) return { kind: s.kind, open: false, signedIn, done: signedIn }
   const screen = signInScreen(s.kind, await rt.read(req.params.pane, 200).catch(() => ''))
-  return { kind: s.kind, open: true, signedIn, done: signedIn && (!s.again || screen.success), ...screen }
+  const done = signedIn && (!s.again || screen.success)
+  if (done && s.id && signedOut.ended(s.id)) { signedOut.back(s.id); pushFleet() }
+  return { kind: s.kind, open: true, signedIn, done, ...screen }
 }))
 
 // Sign in: the agent's own login flow (like /login) in a terminal tab you can watch and answer.
@@ -7800,8 +7899,9 @@ app.post('/api/accounts/:id/login', wrap(async (req) => {
   if (!bin) throw notInstalled(kind)
   const { command } = accounts.loginCommand(req.params.id, { bin, device })
   // Its sign-in ran out: renewed without a browser if it can be (accounts.renew), else its login.
-  const id = req.params.id, again = !!cfg.quota?.read && accounts.lapsed(id)
-  if (again && await accounts.renew(id, { force: true })) {
+  // (ended: an agent said so itself, whatever the saved sign-in still counts as.)
+  const id = req.params.id, ended = signedOut.ended(id), lapsed = !!cfg.quota?.read && accounts.lapsed(id), again = lapsed || ended
+  if (lapsed && !ended && await accounts.renew(id, { force: true })) {
     await quota.account(id)
     if (!accounts.lapsed(id)) return { renewed: true }
   }
@@ -7816,10 +7916,19 @@ app.post('/api/accounts/:id/login', wrap(async (req) => {
   const label = accounts.nameOf(kind, req.params.id)
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${adapter(kind).label} (${label})`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
   noteSignIn(out.paneId, kind, { id, again })
+  // (No renewal of it meanwhile: accounts.js.)
+  signingIn(out.paneId, id)
   await typeLine(out.paneId, signInLine(command))
   // Signing in again: it already counts as signed in, so it's done once its usage reads again,
   // which also puts the new reading in Usage.
-  closeWhenDone(out.paneId, async () => (await accounts.check(id)).signedIn === true && (!again || (await quota.account(id), !accounts.lapsed(id))))
+  closeWhenDone(out.paneId, async () => {
+    if ((await accounts.check(id)).signedIn !== true) return false
+    if (ended && !signInScreen(kind, await rt.read(out.paneId, 200).catch(() => '')).success) return false
+    if (lapsed && (await quota.account(id), accounts.lapsed(id))) return false
+    signedOut.back(id)
+    pushFleet()
+    return true
+  })
   pushFleet()
   const openId = await openIdOf(out.paneId)
   return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }

@@ -80,7 +80,7 @@ git(LONG, 'commit', '-q', '-m', 'First')
 
 // New, on its own branch, in shop: the note and Review…
 async function review(p) {
-  await p.locator('.rail-nav-btn[data-tour="new-agent"]').click()
+  await p.locator('.rail-new button').click()
   await p.locator('.home-where').click({ timeout: 15000 })
   await p.locator('[role="menuitemradio"]', { hasText: 'Its own branch' }).click()
   const note = p.locator('.home-cd')
@@ -122,7 +122,7 @@ try {
         ok((await kit.api(`/repo?dir=${encodeURIComponent(SHOP)}`)).conductor?.ok === true, 'they\'re OK\'d')
       } else {
         // More options: the New agent dialog's Own branch box says so.
-        await p.locator('.rail-nav-btn[data-tour="new-agent"]').click()
+        await p.locator('.rail-new button').click()
         await p.locator('.home-more').click({ timeout: 15000 })
         const modal = p.locator('.modal.new-agent')
         await modal.waitFor({ timeout: 10000 })

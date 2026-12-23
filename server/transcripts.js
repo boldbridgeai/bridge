@@ -606,6 +606,46 @@ function claudeLimit(kept, entries) {
   }
   return null
 }
+// Whether its sign-in ended, by its own error and nothing else, and when it last had an answer:
+// { ended: { at, text } | null, ok }, ms. Claude Code writes one as an API error of its own ("Please
+// run /login · API Error: 401 …", error 'authentication_failed'), Codex as an error event. A reply
+// that says "/login", an answer about signing in or a file with those words in it, is neither. Asked
+// again since: it's trying, so not ended till it says so again.
+const SIGN_IN = /\bplease run \/login\b|\brun \/login\b|\bnot logged in\b|\blogin expired\b|\boauth token (?:has )?(?:expired|been revoked|revoked)\b/i
+const CODEX_SIGN_IN = /\bsign in again\b|\blog ?in again\b|\bnot (?:logged|signed) in\b|refresh token (?:was already used|has expired|was revoked|was invalidated)|token_(?:invalidated|expired|revoked)/i
+const OWN_KEY = /external api key|ANTHROPIC_API_KEY|organization/i // a key or a rule of yours, which signing in doesn't mend
+const ms = (e) => Date.parse(e.timestamp || '') || 0
+function claudeSignIn(kept) {
+  let asked = false
+  for (let i = kept.length - 1; i >= 0; i--) {
+    const e = kept[i]
+    if (askedAgain(e)) { asked = true; continue }
+    // (/login typed in its own terminal, and it worked.)
+    if (e.type === 'user' && !e.isSidechain && /^\s*<local-command-stdout>\s*Login successful/i.test(textOfEntry(e))) return { ended: null, ok: ms(e) }
+    if (e.type !== 'assistant' || e.isSidechain) continue
+    if (!(e.isApiErrorMessage || e.message?.model === '<synthetic>')) return { ended: null, ok: ms(e) }
+    if (asked) continue
+    const text = textOfEntry(e).trim().split('\n')[0].slice(0, 300)
+    if ((e.error === 'authentication_failed' || SIGN_IN.test(text)) && !OWN_KEY.test(text)) return { ended: { at: ms(e), text }, ok: okBefore(kept, i) }
+    asked = true // another error of its own: only when it last answered is left to find
+  }
+  return { ended: null, ok: 0 }
+}
+const okBefore = (kept, i) => { for (let j = i - 1; j >= 0; j--) { const e = kept[j]; if (e.type === 'assistant' && !e.isSidechain && !e.isApiErrorMessage && e.message?.model !== '<synthetic>') return ms(e) } return 0 }
+function codexSignIn(entries) {
+  let ended = null, over = false
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i], p = e.payload || {}
+    const said = (e.type === 'event_msg' && p.type === 'agent_message') || (e.type === 'response_item' && p.type === 'message' && p.role === 'assistant' && !p.bridge_error)
+    if (said) return { ended, ok: ms(e) }
+    if (over || ended || e.type !== 'event_msg') continue
+    if (p.type === 'user_message') over = true
+    else if (p.type === 'error') { const text = String(p.message || '').split('\n')[0].trim().slice(0, 300); if (CODEX_SIGN_IN.test(text)) ended = { at: ms(e), text }; else over = true }
+  }
+  return { ended, ok: 0 }
+}
+// (For a test: from a log's entries.)
+export const signInOf = (kind, entries) => (kind === 'codex' ? codexSignIn(entries) : claudeSignIn(entries))
 // Codex's: an error event saying so ("You've reached your usage limit… Try again at 3:05 PM."),
 // or an offline/spend-limit error, with nothing from it since.
 function codexLimit(entries) {
@@ -680,13 +720,13 @@ function transcriptOf(kind, sessionId, file, limit, tail, from) {
     let { entries, start } = file.endsWith('.zst') ? { entries: parseLines(unpacked(file).toString('utf8').split('\n')), start: 0 } : tailEntries(file, TAIL_BYTES)
     if (kind === 'codex' && start === 0 && entries[0]?.payload?.history_base) entries = [entries[0], ...codexBefore(entries[0]), ...entries.slice(1)]
     const messages = codexMessages(entries)
-    return { supported: true, messages: messages.slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' || kind === 'chat' ? codexLimit(entries) : null, ...(!messages.length && entries.length >= UNREAD_AFTER && { why: 'unreadable' }) }
+    return { supported: true, messages: messages.slice(-limit), more: start > 0 ? { before: start } : null, limit: kind === 'codex' || kind === 'chat' ? codexLimit(entries) : null, ...(kind === 'codex' ? { signIn: codexSignIn(entries) } : {}), ...(!messages.length && entries.length >= UNREAD_AFTER && { why: 'unreadable' }) }
   }
   const { entries, start, at } = tailEntries(file, TAIL_BYTES)
   const { kept, frontier } = activeBranch(entries, leafOf(sessionId, entries))
   const messages = claudeMessages(kept)
   // More before this: the file goes back further, and the conversation does too.
-  const t = { supported: true, messages: messages.slice(-limit), more: start > 0 && frontier ? { before: start, after: frontier.join(',') } : null, limit: claudeLimit(kept, entries), ...(!messages.length && entries.length >= UNREAD_AFTER && { why: 'unreadable' }) }
+  const t = { supported: true, messages: messages.slice(-limit), more: start > 0 && frontier ? { before: start, after: frontier.join(',') } : null, limit: claudeLimit(kept, entries), signIn: claudeSignIn(kept), ...(!messages.length && entries.length >= UNREAD_AFTER && { why: 'unreadable' }) }
   return cut ? cutAt(t, kept, at, tail, from) : t
 }
 // How many lines a log has, counted in its last MB.

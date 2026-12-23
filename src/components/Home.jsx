@@ -4,6 +4,7 @@ import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
+import { ask, known } from '../known.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { EffortChip, launchEffort, useUsualModel } from './Recommended.jsx'
 import { modelLabel, modelOption } from './ModelChip.jsx'
@@ -111,9 +112,9 @@ function Pop({ open, onClose, children, className = '', portal = false }) {
 
 // tile: Home's Start an Agent tile (tiles/), the same box in a tile: its question small, one line to type in.
 export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile = false }) {
-  const { data: pj, refresh: reloadProjects } = usePoll('/projects', 60_000)
+  const { data: pj, error: pjError, refresh: reloadProjects } = usePoll('/projects', 60_000)
   const projects = pj?.projects || []
-  const [kinds, setKinds] = useState(null)
+  const [kinds, setKinds] = useState(() => known('/agent-kinds'))
   const [pref, setPref] = usePersisted('cc-home', { project: null, kind: null, model: '', access: 'ask' })
   const [noProject, setNoProject] = useState(false)
   const [text, setText] = useState('')
@@ -123,7 +124,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [models, setModels] = useState(null)
   const [autoInfo, setAutoInfo] = useState(null) // what Auto starts with and falls back on: { chat, project }
   const [agentModels, setAgentModels] = useState({}) // kind -> { models, labels, defaultModel }
-  const [repo, setRepo] = useState(null)
+  const [repo, setRepo] = useState(undefined) // undefined: not known yet; null: not one
   const [own, setOwn] = useState(false)
   const [cdTick, setCdTick] = useState(0) // its Conductor scripts OK'd: asked again (its own branch left as picked)
   const ownOf = useRef(null) // the project whose remembered choice own was set from
@@ -132,11 +133,11 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const box = useRef(null)
   const pickFolder = window.bridgeApp?.pickFolder
 
-  useEffect(() => { api('/agent-kinds').then(setKinds).catch(() => setKinds([])) }, [])
+  useEffect(() => { ask('/agent-kinds').then(setKinds).catch(() => setKinds([])) }, [])
   // Which agents are signed out (/subscriptions): picked, one says to sign in first, with the sign-in
   // right there, as setup's card does, rather than a chat that starts at the agent's own sign-in.
-  const [subs, setSubs] = useState(null)
-  const recheck = (fresh = true) => api(`/subscriptions${fresh ? '?refresh=1' : ''}`).then(setSubs).catch(() => {})
+  const [subs, setSubs] = useState(() => known('/subscriptions'))
+  const recheck = (fresh = true) => (fresh ? api('/subscriptions?refresh=1') : ask('/subscriptions')).then(setSubs).catch(() => {})
   useEffect(() => { recheck(false) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const signedOut = (k) => !!subs?.some((x) => x.kind === k && x.signedIn === false)
   const project = noProject ? null : projects.find((p) => p.path === pref.project) || projects[0] || null
@@ -169,12 +170,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const cliGroups = useMemo(() => (hasModels ? groupCliModels(kind, cliInfo.models, cliInfo.labels, cliModel, modelLabel) : null), [hasModels, kind, cliInfo.models, cliInfo.labels, cliModel])
   const access = agent.access && project ? (ACCESS.find((a) => a.id === pref.access) || ACCESS[0]) : ACCESS[0]
   useEffect(() => {
-    setRepo(null)
-    if (!project) return
+    if (!project) { setRepo(null); return }
+    setRepo(undefined)
     const at = project.path
-    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => {})
+    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => setRepo(null))
   }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (autoFocus) box.current?.focus() }, [autoFocus, project?.path])
+  // (Not from a dialog over it, or another box being typed in: its projects can come in late.)
+  useEffect(() => { const at = document.activeElement; if (autoFocus && !document.querySelector('.modal-backdrop') && !(at !== box.current && at?.matches?.('input, textarea, [contenteditable]'))) box.current?.focus() }, [autoFocus, project?.path])
 
   // The space it goes in: the one already working in this project, else a new one named for it.
   const space = useMemo(() => {
@@ -190,6 +192,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     e?.preventDefault()
     const prompt = text.trim()
     if (!prompt || busy) return
+    // Sent before your projects or the agents here are known (just opened): it goes once they are,
+    // where it would have, rather than as a chat with no project.
+    if (!ready) { setSoon(true); return }
     if (kind === 'chat' && !model) {
       // With no agent either, the plan you already pay for comes first: an agent installs in one click.
       setErr(kinds && !kinds.length
@@ -212,6 +217,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
 
+  const ready = !!(kinds && (pj || pjError)) && !(project && repo === undefined)
+  const [soon, setSoon] = useState(false)
+  useEffect(() => { if (soon && ready) { setSoon(false); go() } }, [soon, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   // Enter as Settings › You › Enter Key has it (src/enter.js); a phone's keyboard on the screen sends, as before.
   const enter = useEnter(text, go)
   const name = project?.name?.split('/').pop()
@@ -239,7 +247,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           ? <button type="button" className="link-btn home-sub" onClick={() => setNoProject(true)}>{t('or start without a project')}</button>
           : noProject && projects.length > 0
             ? <button type="button" className="link-btn home-sub" onClick={() => setNoProject(false)}>{t('or work in a project')}</button>
-            : pj && !projects.length && <p className="muted small home-sub">{pickFolder ? tn('Type anything below to start right away, or {choose}.', { choose: <button type="button" className="link-btn" onClick={async () => { const d = await pickFolder().catch(() => null); if (d) addProject(d) }}>{t('choose a folder')}</button> }) : t('Type anything below to start right away, or pick a folder in More options.')}</p>}
+            : !pj ? <span className="link-btn home-sub" aria-hidden="true">{'\u00a0'}</span> : !projects.length && <p className="muted small home-sub">{pickFolder ? tn('Type anything below to start right away, or {choose}.', { choose: <button type="button" className="link-btn" onClick={async () => { const d = await pickFolder().catch(() => null); if (d) addProject(d) }}>{t('choose a folder')}</button> }) : t('Type anything below to start right away, or pick a folder in More options.')}</p>}
 
         <form className="home-box" onSubmit={go}>
           <EnterAt show={enter.mid}>
@@ -340,7 +348,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             )}
             {effortOn && <EffortChip kind={kind} model={cliModel || null} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
             <span className="home-grow" />
-            <button type="submit" className="home-send" disabled={!text.trim() || busy} aria-label={t('Start')}><Icon name={busy ? 'refresh' : 'up'} size={15} className={busy ? 'spin' : ''} /></button>
+            <button type="submit" className="home-send" disabled={!text.trim() || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'up'} size={15} className={busy || soon ? 'spin' : ''} /></button>
           </div>
         </form>
         <div className="home-under">

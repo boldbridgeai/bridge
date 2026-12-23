@@ -175,12 +175,12 @@ try {
   await p.waitForTimeout(500)
   const again = await p.evaluate(() => [...document.querySelectorAll('.rail-meetings .rm-day-head, .rail-meetings .rm-span-head')].filter((e) => e.getAttribute('aria-expanded') === 'true').map((e) => e.innerText.replace(/\s+/g, ' ').trim()))
   ok(!again.some((x) => /^today/i.test(x)) && again.some((x) => /^yesterday/i.test(x)) && again.some((x) => /^earlier/i.test(x)) && again.length === 3, 'after a reload, what was open or folded stays so', again)
-  // The rows at the top, with dictations kept and every Beta Feature on: Home, New, Chief of Staff,
+  // The rows at the top, with dictations kept and every Beta Feature on: New Agent, Home, Chief of Staff,
   // Meetings, Studio, Tools and Devices (pinned by default even with Home on), with no heading over
   // them, no Dictations, Whiteboards or Folders row, and one list under them (Meetings').
   await p.locator('.rail .tab-row', { hasText: 'Payments' }).waitFor({ timeout: 20000 }).catch(() => {})
-  const navs = (await p.locator('.rail-nav .rail-nav-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
-  ok(['Home', 'New', 'Meetings', 'Studio', 'Tools', 'Devices'].every((n) => navs.some((x) => x === n || x.startsWith(`${n} `))) && navs.some((x) => /^Chief of Staff/.test(x)), 'the rows at the top: Home, New, Chief of Staff, Meetings, Studio, Tools and Devices (pinned by default with Home on)', navs)
+  const navs = (await p.locator('.rail-new, .rail-nav .rail-nav-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
+  ok(navs[0] === 'New Agent' && ['Home', 'Meetings', 'Studio', 'Tools', 'Devices'].every((n) => navs.some((x) => x === n || x.startsWith(`${n} `))) && navs.some((x) => /^Chief of Staff/.test(x)), 'at the top: New Agent, then Home, Chief of Staff, Meetings, Studio, Tools and Devices (pinned by default with Home on)', navs)
   // Unpinning from Home removes them from the sidebar (and persists); pinning brings them back.
   await kit.api('/home-layout', { for: 'computer', sidebar: [] })
   await p.locator('.rail-nav-btn', { hasText: 'Studio' }).waitFor({ state: 'detached', timeout: 20000 })
@@ -192,7 +192,7 @@ try {
   ok(await p.locator('.rail-views-head').count() === 0 && !/\bViews\b/.test(await p.locator('.rail').innerText()), 'and no Views heading over them', await p.locator('.rail').innerText())
   // New space's icon isn't Studio's.
   const glyph = (l) => l.locator('svg').first().innerHTML().catch(() => '')
-  const [newSpace, studio] = [await glyph(p.locator('.rail-tool[aria-label="New space"]')), await glyph(p.locator('.rail-nav-btn', { hasText: 'Studio' }))]
+  const [newSpace, studio] = [await glyph(p.locator('.rail-new-space')), await glyph(p.locator('.rail-nav-btn', { hasText: 'Studio' }))]
   ok(!!newSpace && !!studio && newSpace !== studio, 'New space has an icon of its own, not Studio\'s', { newSpace, studio })
   // A 1280x800 window with Meetings' list that long: the sidebar scrolls as one, with no list in it
   // scrolling on its own; Spaces' heading stays in view at its foot; and bringing its last row into

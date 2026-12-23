@@ -52,6 +52,7 @@ export function makeAutoHandoff({
   queue = defaultQueue,
   notify = defaultNotify,
   dataFile = defaultDataFile,
+  spaceOf = async () => null,
   now = () => Date.now(),
 } = {}) {
   const historyFile = () => dataFile('auto-handoffs.json')
@@ -118,6 +119,22 @@ export function makeAutoHandoff({
       accountLabels,
       modelLabels,
     }
+  }
+
+  // A space with its own account stays on it: only steps on the accounts chosen for that space (or
+  // the one the agent is on, on another model) and models on this computer are left. stays: the
+  // account's name when that left any out, for saying so.
+  async function flowIn(a, flow) {
+    const own = await Promise.resolve().then(() => spaceOf(a)).catch(() => null)
+    if (!own) return { flow, stays: null }
+    const on = Object.fromEntries(Object.entries(own).filter(([, x]) => !x.problem).map(([k, x]) => [k, x.id]))
+    if (a.accountId && own[a.kind]) on[a.kind] = a.accountId
+    const steps = flow.steps.map((s) => {
+      if (s.kind === 'chat') return isLocalModel(s.model) ? s : null
+      return on[s.kind] && (!s.account || s.account === on[s.kind]) ? { ...s, account: on[s.kind] } : null
+    }).filter(Boolean)
+    const mine = own[a.kind] || Object.values(own)[0]
+    return { flow: { ...flow, steps }, stays: steps.length < flow.steps.length ? (a.accountId && own[a.kind] && accounts.nameOf?.(a.kind, a.accountId)) || mine.label : null }
   }
 
   const describeStep = (s, av) => {
@@ -248,7 +265,7 @@ export function makeAutoHandoff({
 
   async function previewNext(paneId, { offline = false } = {}) {
     const a = await findAgent(paneId)
-    const flow = flowOf()
+    const { flow, stays } = await flowIn(a, flowOf())
     const av = await availability()
     const cur = currentOf(a)
     const lin = getLineage(paneId)
@@ -262,14 +279,16 @@ export function makeAutoHandoff({
       lineage: { id: lin.id, hops: lin.hops, tried: [...lin.tried], triedLabels: [...lin.triedLabels], exhausted: lin.exhausted },
       next: decision.step ? { step: stepObj(decision.step, av), mode: decision.mode, reason: decision.reason } : null,
       exhausted: !!decision.exhausted,
-      why: decision.why || null,
+      why: (decision.exhausted && stays && 'space_account') || decision.why || null,
+      ...(stays ? { stays } : {}),
     }
   }
 
   async function executeFor(a, hit, { force = false } = {}) {
-    const flow = flowOf()
-    if (!force && !flow.enabled) return { skipped: 'disabled' }
+    const whole = flowOf()
+    if (!force && !whole.enabled) return { skipped: 'disabled' }
     if (inFlight.has(a.paneId)) return { skipped: 'in_flight' }
+    const { flow, stays } = await flowIn(a, whole)
 
     const t = now()
     pruneCooldowns(t)
@@ -302,7 +321,8 @@ export function makeAutoHandoff({
 
     if (decision.exhausted || !decision.step) {
       lin.exhausted = true
-      lin.why = decision.why || 'exhausted'
+      lin.why = stays ? 'space_account' : decision.why || 'exhausted'
+      lin.stays = stays
       lin.trigger = hit.kind
       lin.reason = hit.text || 'Usage limit reached'
       lineageByPane.set(a.paneId, lin)
@@ -322,7 +342,7 @@ export function makeAutoHandoff({
       Promise.resolve().then(() => notify?.send?.({
         kind: 'needs-you',
         title: `${fromInfo.label} needs you`,
-        body: `Auto-handoff ran out of options after ${lin.triedLabels.join(' → ')}. ${hit.text || ''}`.trim(),
+        body: stays ? `${hit.text || 'Usage limit reached'}. This space stays on ${stays}, so it wasn't moved to another account. Open it to choose.` : `Auto-handoff ran out of options after ${lin.triedLabels.join(' → ')}. ${hit.text || ''}`.trim(),
         paneId: a.paneId,
         tag: `autohandoff-exhausted-${a.paneId}`,
       })).catch(() => {})
@@ -447,6 +467,7 @@ export function makeAutoHandoff({
     return {
       exhausted: true,
       why: lin.why,
+      ...(lin.stays ? { stays: lin.stays } : {}),
       trigger: lin.trigger,
       reason: lin.reason,
       tried: [...lin.tried],
