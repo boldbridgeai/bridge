@@ -26,7 +26,7 @@ import { useScreenActions } from '../screenActions.js'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed } from '../sendbox.js'
-import AskOutLoud from '../voice/AskOutLoud.jsx'
+import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
 import { pageFinder, openFind } from '../find.js'
 import { t, tx } from '../i18n/index.js'
@@ -1060,7 +1060,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // Something covered the agent's input box; the server holds the message until it's back.
       if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim()) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
-      // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
+      // Your computer's answer, for what says how it went (queued or sent).
       return r || true
     } catch (e) {
       // Not Now on the line asking for your OK for its provider: it says itself that nothing
@@ -1299,8 +1299,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <div className="btw-a">{btw.a ? <RichText text={btw.a} /> : <span className="muted"><Icon name="refresh" size={11} className="spin" /> {t('Thinking…')}</span>}</div>
               </div>
             )}
-            {/* The Chief of Staff: ask it out loud, and hear the answer (voice/AskOutLoud.jsx). */}
-            {agent.chief && view === 'chat' && <AskOutLoud agent={agent} onSend={send} />}
+            {/* The Chief of Staff: talk to it, and hear the answer (voice/Talk.jsx). */}
+            {agent.chief && view === 'chat' && <TalkBar />}
             {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}

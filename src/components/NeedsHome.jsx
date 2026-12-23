@@ -26,6 +26,7 @@ import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep, store } from './layout.jsx'
 import FocusButton from './FocusButton.jsx'
 import { useFocus, meetingNow } from '../focusmode.js'
+import { TalkButton } from '../voice/Talk.jsx'
 import './needshome.css'
 import './tiles/home.css'
 
@@ -1412,6 +1413,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         </>
       ) : (
         <>
+          {/* Talk to Chief of Staff, on a phone (a computer has it in the top bar): voice/Talk.jsx. */}
+          {phone && !cloudOnly && <TalkButton className="round" label={false} size={16} />}
           {/* Add, the one main action; Edit Home and See Everything under ⋯ (in ⌘K too). */}
           <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
           <span className="menu-anchor">

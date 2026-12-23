@@ -5398,7 +5398,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, talkKey: TALK_KEYS.includes(b.talkKey) ? b.talkKey : null, talkKeyOk: typeof b.talkKeyOk === 'boolean' ? b.talkKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -7360,7 +7360,8 @@ app.get('/api/config', (req, res) => res.json({
   ask: cfg.ask || {},
   // Settings › Meetings & Voice › Spoken Answers › Talk to Chief of Staff (talk.js): the Talk key
   // ('off', or one of TALK_KEYS), listening for a follow-up, and reports said aloud.
-  talk: { key: talkKeyOf(), keys: TALK_KEYS, clash: talkClash(), follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
+  // anyApp: whether the desktop app hears it from any app (null: not said, or not that app).
+  talk: { key: talkKeyOf(), keys: TALK_KEYS, clash: talkClash(), anyApp: macSaid && macSaid.talkKey && macSaid.talkKey === talkKeyNow() ? macSaid.talkKeyOk : null, follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones

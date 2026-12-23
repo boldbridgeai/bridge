@@ -1,0 +1,178 @@
+import { useEffect, useRef } from 'react'
+import Icon from '../components/Icon.jsx'
+import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
+import { parseKey, keyLabel, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
+import { useTalk, talkPress, talkRelease, talkTap, endTalk, stopVoice, talkSend, configureTalk, talkState } from './talk.js'
+import { usePoll, cloudOnly } from '../api.js'
+import { t } from '../i18n/index.js'
+import './voice.css'
+
+// Talk to Chief of Staff (talk.js), on screen: the card that opens over whatever you're on while you
+// talk (TalkCard), the Talk button (the top bar's on a computer, the Chief of Staff's own, Home's on a
+// phone), the Talk key anywhere in the window (TalkKeys) and the sends held a moment, shown in every
+// window with Stop and Send now. Nothing internal is shown: agents by their names, never pane ids.
+const QUIET = { phase: 'idle' }
+const ofTalk = (m) => (m.target?.kind === 'talk' ? m : QUIET)
+
+// The Talk key as it's shown (⌃⇧Space), or null while it's off.
+export const talkKeyLabel = (conf) => (conf?.key && conf.key !== 'off' && !conf.clash ? keyLabel(conf.key, keysPlatform()) : null)
+
+// Held, it listens until let go; tapped (or Enter on it), until it's pressed again.
+export function TalkButton({ className = '', label = true, size = 14, title = null }) {
+  const mic = useDictation(ofTalk)
+  const on = mic.phase === 'opening' || mic.phase === 'listening'
+  const down = (e) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    talkPress(eventTime(e))
+    const up = (u) => { window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); talkRelease(eventTime(u)) }
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+  }
+  return (
+    <button type="button" className={`talk-btn${on ? ' on' : ''}${className ? ` ${className}` : ''}`} onPointerDown={down}
+      onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); talkTap() } }}
+      aria-pressed={on} aria-label={t('Talk to Chief of Staff')} title={title || t('Hold to talk to your Chief of Staff; it answers out loud')}>
+      <Icon name={on ? 'wave' : 'mic'} size={size} />{label && <span>{t('Talk')}</span>}
+    </button>
+  )
+}
+
+// Above the Chief of Staff's message box: Talk, and how to use it.
+export function TalkBar() {
+  const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
+  const key = talkKeyLabel(conf?.talk)
+  return (
+    <div className="ask-bar talk-bar" role="group" aria-label={t('Talk')}>
+      <TalkButton className="ask-btn" />
+      <span className="ask-line">{key ? t('Hold Talk, or {key} anywhere, and say what you need. It answers out loud.', { key }) : t('Hold Talk and say what you need. It answers out loud.')}</span>
+    </div>
+  )
+}
+
+// The Talk key anywhere in the window: held, it listens until let go; tapped, until it's pressed
+// again. The desktop app hears it from other apps too (desktop/macmode.js) and tells this window
+// (bridge-talk-key), as it does the Computer Use Key. Esc stops the voice, and with nothing going on,
+// ends the conversation. conf: /api/config's talk.
+export function TalkKeys({ conf }) {
+  useEffect(() => { configureTalk(conf) }, [conf])
+  const accel = conf?.key && conf.key !== 'off' && !conf.clash ? conf.key : null
+  useEffect(() => {
+    const k = accel ? parseKey(accel, keysPlatform()) : null
+    let held = false
+    const down = (e) => {
+      if (k && isKeyDown(e, k)) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat && !held && !isPaused()) { held = true; talkPress(eventTime(e)) }
+        return
+      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const s = talkState()
+      if (s.speaking) { e.preventDefault(); stopVoice(); return }
+      if (s.open && micState().phase === 'idle' && !s.sends.length) { e.preventDefault(); endTalk() }
+    }
+    const up = (e) => { if (k && held && isKeyUp(e, k)) { held = false; e.preventDefault(); talkRelease(eventTime(e)) } }
+    const blur = () => { if (held) { held = false; talkRelease() } }
+    // From the desktop app: { type: 'down' | 'up', at }.
+    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') talkPress(Number(d.at) || Date.now()); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()) }
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
+    window.addEventListener('blur', blur)
+    window.addEventListener('bridge-talk-key', fromApp)
+    return () => {
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
+      window.removeEventListener('blur', blur)
+      window.removeEventListener('bridge-talk-key', fromApp)
+    }
+  }, [accel])
+  return null
+}
+
+// What it's doing now, in words.
+function doingLine(d) {
+  if (!d) return null
+  if (d.kind === 'look') return t('Looking at your agents…')
+  if (d.kind === 'read') return d.name ? t('Reading {name}…', { name: d.name }) : t('Reading an agent…')
+  if (d.kind === 'send') return d.name ? t('Sending {name}…', { name: d.name }) : t('Sending it on…')
+  if (d.kind === 'start') return t('Starting an agent…')
+  if (d.kind === 'delegate') return t('Handing it to a helper…')
+  if (d.kind === 'wait') return t('Waiting on an agent…')
+  if (d.kind === 'tasks') return t('Updating its tasks…')
+  return t('The Chief of Staff is working on it…')
+}
+
+// A send held a moment: who to and a few words of it, the time left, Stop and Send now.
+function Sends({ sends }) {
+  return (
+    <ul className="talk-sends" aria-label={t('Waiting to send')}>
+      {sends.map((s) => (
+        <li key={s.id} className="talk-send">
+          <Icon name="send" size={13} />
+          <span className="talk-send-what">{t('Sending {to}: {brief}', { to: s.to, brief: s.brief })}</span>
+          <span className="talk-send-acts">
+            <button type="button" className="btn small" onClick={() => talkSend(s.id, 'stop')}><Icon name="stop" size={11} /> {t('Stop')}</button>
+            <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// The card: over whatever you're on, never taking you from it. With it closed, the sends held a
+// moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
+export function TalkCard({ phone = false, sends = [], onOpenChief = null }) {
+  const s = useTalk()
+  const mic = useDictation(ofTalk)
+  const answerEl = useRef(null)
+  useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
+  if (!s.open) {
+    if (!sends.length) return null
+    return (
+      <div className={`talk-card talk-only-sends${phone ? ' phone' : ''}`} role="region" aria-label={t('Chief of Staff')}>
+        <Sends sends={sends} />
+      </div>
+    )
+  }
+  const listening = mic.phase === 'opening' || mic.phase === 'listening'
+  const writing = mic.phase === 'working'
+  const line = listening ? (s.follow ? t('Listening for a follow-up…') : mic.mode === 'free' ? t('Listening… press Talk again when you\'re done') : t('Listening… let go when you\'re done'))
+    : writing ? (mic.early ? t('Still writing out the last one…') : t('Turning it into text…'))
+      : s.phase === 'asking' ? t('Asking…')
+        : s.phase === 'error' ? s.error
+          : s.queued ? t('It\'s finishing something first; yours is next.')
+            : s.speaking ? (s.report ? t('Reading an update aloud…') : t('Reading the answer aloud…'))
+              : s.phase === 'answering' ? (doingLine(s.doing) || t('The Chief of Staff is working on it…'))
+                : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : t('Hold Talk to say more, or End.'))
+                  : t('Hold Talk and say what you need.')
+  const you = listening || writing ? mic.live || '' : s.heard
+  const busy = s.phase === 'asking' || (s.phase === 'answering' && !s.speaking)
+  const shown = s.report || s.answer
+  return (
+    <div className={`talk-card${phone ? ' phone' : ''}${listening ? ' on' : ''}`} role="dialog" aria-label={t('Talk to Chief of Staff')}>
+      <div className="talk-head">
+        <span className={`talk-mark${listening ? ' on' : ''}`} aria-hidden="true"><Icon name={listening ? 'wave' : 'mic'} size={14} /></span>
+        <b className="talk-title">{onOpenChief ? <button type="button" className="link-btn" onClick={onOpenChief}>{t('Chief of Staff')}</button> : t('Chief of Staff')}</b>
+        <button type="button" className="win-btn talk-x" onClick={endTalk} aria-label={t('End')} title={t('End the conversation')}><Icon name="x" size={13} /></button>
+      </div>
+      <p className={`talk-line${s.phase === 'error' ? ' error' : ''}`} role="status">
+        {(busy || writing) && <Icon name="refresh" size={11} className="spin" />}
+        {listening && <span className={`talk-dot${s.follow ? ' follow' : ''}`} aria-hidden="true" />}
+        <span>{line}</span>
+      </p>
+      {you && <p className="talk-you"><span className="talk-who">{t('You')}</span> {you}</p>}
+      {shown && <div className="talk-answer" ref={answerEl}>{s.report ? s.report : shown}</div>}
+      {!s.voice && shown && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
+      {s.note && <p className="muted small talk-note">{s.note}</p>}
+      {s.sends.length > 0 && <Sends sends={s.sends} />}
+      <div className="talk-acts">
+        <TalkButton className="talk-main" />
+        {s.speaking && <button type="button" className="btn small" onClick={stopVoice}><Icon name="stop" size={11} /> {t('Stop')}</button>}
+        <span className="talk-gap" />
+        <button type="button" className="btn small talk-end" onClick={endTalk}>{t('End')}</button>
+      </div>
+    </div>
+  )
+}
