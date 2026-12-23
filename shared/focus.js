@@ -19,7 +19,7 @@
 //   (you open it, it asks again, the task changes) makes it count again. Pinned on Home is never
 //   quiet: you put it there.
 // - Now: the rest, the highest score first. The score is how much it holds up (a permission or a
-//   question stops an agent until you answer: 3; a run that failed: 2; a task Chief of Staff waits on
+//   question stops an agent until you answer: 3; a run that failed, or a meeting whose notes did: 2; a task Chief of Staff waits on
 //   you for: 1) plus how fresh it is (active in the last hour: 3; the last 8 hours: 2; the last day:
 //   1; before that: 0). A tie goes to what holds up more, then to the most recently active. So an
 //   agent blocked on a question in a project you used an hour ago (6) comes before a task you last
@@ -35,9 +35,9 @@ const ms = (v) => { const t = typeof v === 'number' ? v : Date.parse(v || ''); r
 // The latest of some times, as an ISO string, or null when there's none.
 export const latest = (...vs) => { const t = Math.max(0, ...vs.map(ms)); return t ? new Date(t).toISOString() : null }
 
-// What kind of wait it is: a Home item's task, or the inbox's type (permission, question, failed, review).
-export const needOf = (i) => (i?.kind === 'task' ? 'task' : i?.type || null)
-const WEIGHT = { permission: 3, question: 3, failed: 2, task: 1 }
+// What kind of wait it is: a Home item's task or meeting, or the inbox's type (permission, question, failed, review).
+export const needOf = (i) => (i?.kind === 'task' || i?.kind === 'meeting' ? i.kind : i?.type || null)
+const WEIGHT = { permission: 3, question: 3, failed: 2, meeting: 2, task: 1 }
 export const blocking = (i) => needOf(i) === 'permission' || needOf(i) === 'question'
 
 // When it or you were last on it (ms), 0 when nothing says.

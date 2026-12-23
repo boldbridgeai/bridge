@@ -238,15 +238,17 @@ export async function oneShot(kind, prompt, model, extraEnv = {}, signal, o = {}
   aiConsent.needAgent(kind, o.feature || null)
   const ids = Object.keys(extraEnv).length || !accounts.supports(kind) ? [null] : accounts.forRun(kind)
   let last = null
+  const saids = [] // what each account said: the first to reset is when there's room again
   for (const id of ids) {
     try { return await runOnce(kind, prompt, model, { ...(id ? accounts.envFor(kind, id) : {}), ...extraEnv }, signal, o) } catch (e) {
       if (e.code !== 'limit') throw e
       last = e
+      saids.push(e.said)
       // Usage stats: on to your next account, because this one's at its limit.
       if (id !== ids[ids.length - 1]) counts.add('accounts.switched.auto').catch(() => {})
     }
   }
-  if (ids.length > 1) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on all ${ids.length} of your accounts (${last.said})`), { code: 'limit', said: last.said })
+  if (ids.length > 1) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on all ${ids.length} of your accounts (${last.said})`), { code: 'limit', said: last.said, saids })
   throw last
 }
 

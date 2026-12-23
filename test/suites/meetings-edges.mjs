@@ -9,11 +9,15 @@
 // into another, or deleted, on another device or in another tab), saying so with the way on, open
 // or opened afresh, on a computer and a phone; what a merge says on the merged meeting, on a phone's
 // width, its icon beside its words; a meeting the computer records, paused and stopped from a
-// phone; and the summary's Template in German.
+// phone; the summary's Template in German; and what fails is said: a transcript the speech engine
+// left part of out (in the header, by the transcript, by the summary, on Home), with Transcribe Again;
+// a meeting recorded before the speech model is here, transcribed by itself once it is, also after
+// Bridge AI starts again; and your notes typed while the server is away, kept, said to be, and saved
+// once it's back, with what another device wrote meanwhile.
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
-import { startKit, startModel, checks, until, sleep, browser, page, reload, shot, withoutCutOff, freePort } from '../lib/harness.mjs'
+import { startKit, startModel, startSpeechModels, checks, until, sleep, browser, page, reload, shot, withoutCutOff, freePort } from '../lib/harness.mjs'
 
 const { ok, done } = checks('meetings-edges')
 const model = await startModel('meetings-edges')
@@ -507,6 +511,139 @@ try {
     ok(!!h && h.title >= 140 && !h.over, 'and at 1700 px, the views\' names again, with the name', h || await head())
     ok(withoutCutOff(errors).length === 0, 'German: no page errors', errors)
     await ctx.close()
+  }
+
+  // ---------- What fails is said ----------
+  {
+    const speech = await startSpeechModels('meetings-lost')
+    const lost = await startKit('meetings-lost', { window: true, config: { home: { on: true } }, env: speech.env({ BRIDGE_SHERPA_SAYS: '@words', BRIDGE_SPEECH_WAIT_MS: '300' }) })
+    try {
+      const call = lost.api
+      const get = (id) => call(`/meetings/${id}`)
+      const at = (id) => path.join(lost.data, 'meetings', id)
+      const folder = path.join(lost.data, 'models', 'parakeet-v3')
+      // Three seconds of a tone, then quiet, as the window recording sends them: a stretch each.
+      const say = async (id, n = 1) => {
+        const pcm = Buffer.alloc(16000 * 5 * 2)
+        for (let i = 0; i < 16000 * 3; i++) pcm.writeInt16LE(Math.round(9000 * Math.sin(i / 11)), i * 2)
+        for (let i = 0; i < n; i++) await fetch(`${lost.url}/api/meetings/${id}/audio?src=you`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: pcm })
+      }
+      const start = async (title) => (await call('/meetings', { title, call: false })).id
+      const finished = (id) => until(async () => { const x = await get(id); return x.status === 'done' && !x.waiting && !x.summarizing ? x : null }, 25000)
+      const trouble = async (id) => (await call('/home?live=1')).items.find((i) => i.id === `meeting:${id}`)
+      const home = (id) => until(async () => { const i = await trouble(id); return i?.group === 'needs' ? i : null }, 9000)
+      const view = async (id, o = {}) => { const v = await page(b, lost.url, { window: lost.windowSecret, ...o }); await v.p.waitForSelector('.rail-nav-row, .mtabs', { timeout: 15000 }); await open(v.p, id); await v.p.waitForSelector('.mt-title', { timeout: 10000 }); return v }
+      const text = (p, s) => p.locator(s).first().innerText({ timeout: 6000 }).catch(() => '')
+      await call('/setup', { name: 'Tester' })
+      await call('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `http://127.0.0.1:${proxyPort}/v1` } }, 'PUT')
+      await call('/settings', { meetings: { engine: 'local', localModel: 'parakeet-v3', model: 'openai:gpt-5', autoSummary: true, cleanup: false, nameSpeakers: false } }, 'PATCH')
+
+      // Recorded while the speech model downloads: it waits, says so, and nothing is written yet.
+      speech.slow = 1500
+      const W = await start('Before the model')
+      await say(W, 2)
+      await call(`/meetings/${W}/stop`, {})
+      let w = await until(async () => { const x = await get(W); return x.status === 'done' && x.waits ? x : null }, 15000)
+      ok(!!w && !w.error && w.pending === 2 && !w.summary && !w.summaryError, 'recorded while the speech model downloads: it waits, with what was said kept, and no summary of nothing', w && { waits: w.waits, error: w.error, pending: w.pending, summaryError: w.summaryError })
+      ok(!(await trouble(W))?.trouble, 'Home leaves it out while it goes on by itself')
+      {
+        const { ctx, p, errors } = await view(W)
+        const line = await text(p, '.mt-waits')
+        ok(/by itself once/.test(line) && /Transcript later/.test(await text(p, '.mt-view .pane-head')), 'its page says it is transcribed by itself once the model is here', line)
+        await shot(p, `${tag}edges-waits`)
+        ok(withoutCutOff(errors).length === 0, 'waiting: no page errors', errors)
+        await ctx.close()
+      }
+      // Bridge AI closed meanwhile and started again: the download goes on, then the transcript.
+      await lost.restart(() => { speech.slow = 0 })
+      w = await until(async () => { const x = await get(W); return x.summary ? x : null }, 40000)
+      ok(!!w && w.transcript.length === 2 && !w.waits && !w.pending && !w.missing, 'after a restart, once the model is here: transcribed by itself, and its notes written', w ? { lines: w.transcript.length, waits: w.waits } : await get(W).then((x) => ({ waits: x.waits, error: x.error, status: x.status, pending: x.pending })))
+
+      // The engine crashes part way: the first part is transcribed, the rest isn't.
+      const P = await start('Part missing')
+      await say(P)
+      await until(async () => (await get(P)).transcript.length === 1, 15000)
+      fs.writeFileSync(path.join(folder, 'crash-always'), '')
+      await say(P, 2)
+      await call(`/meetings/${P}/stop`, {})
+      let m = await until(async () => { const x = await finished(P); return x?.summary ? x : null }, 40000)
+      ok(!!m && m.transcript.length === 1 && m.missing?.again === 'parts' && m.missing.why && m.summaryPart === true, 'the engine crashes part way: what is missing and why, and that the summary is of part of it', m && { missing: m.missing, part: m.summaryPart, lines: m.transcript.length })
+      const h = await home(P)
+      ok(h?.trouble?.what === 'part', 'Home has it among what needs you', h)
+      const Q = await start('None of it')
+      await say(Q)
+      await call(`/meetings/${Q}/stop`, {})
+      await finished(Q)
+      ok((await home(Q))?.trouble?.what === 'none', 'and one none of which was transcribed', await trouble(Q))
+      {
+        const { ctx, p, errors } = await view(Q)
+        ok(/Not transcribed/.test(await text(p, '.mt-view .pane-head')) && /wasn't transcribed/.test(await text(p, '.mt-missed')), 'whose page says so', await text(p, '.mt-missed'))
+        await p.locator('.rail-nav-btn', { hasText: 'Home' }).click()
+        const card = (title) => p.locator('.hm-meet', { hasText: title })
+        const words = await card('Part missing').innerText({ timeout: 10000 }).catch(() => '')
+        ok(/missing from the transcript/.test(words) && /Transcribe Again/.test(words) && /Clear/.test(words), 'its card on Home: what is missing, Transcribe Again, Clear and Open', words)
+        await shot(p, `${tag}edges-home`)
+        await card('None of it').locator('button', { hasText: 'Clear' }).click({ timeout: 5000 }).catch(() => {})
+        ok(!!(await until(async () => (await card('None of it').count()) === 0 && !(await trouble(Q))?.trouble && !!(await trouble(P))?.trouble, 9000)), 'Clear takes that one off Home, and leaves the other')
+        ok(withoutCutOff(errors).length === 0, 'Home: no page errors', errors)
+        await ctx.close()
+      }
+      {
+        const { ctx, p, errors } = await view(P)
+        const head = await text(p, '.mt-view .pane-head'), line = await text(p, '.mt-missed'), sum = await text(p, '.mt-part-only')
+        ok(/Part missing/.test(head) && !/Done/.test(head), 'the header says part is missing, not Done', head)
+        ok(/missing from the transcript/.test(line) && line.includes(m?.missing?.why || '!') && /Transcribe Again/.test(line), 'by the transcript: what is missing, why, and Transcribe Again', line)
+        ok(/written from part of the meeting/.test(sum), 'by the summary: it was written from part of the meeting', sum)
+        await shot(p, `${tag}edges-missing`)
+        fs.rmSync(path.join(folder, 'crash-always'))
+        await p.locator('.mt-missed button', { hasText: 'Transcribe Again' }).click({ timeout: 5000 }).catch(() => {})
+        m = await until(async () => { const x = await finished(P); return x && !x.missing && x.transcript.length === 3 && x.summaryPart === false ? x : null }, 30000)
+        ok(!!m && !m.pending, 'Transcribe Again: only what was missed, then the summary again from all of it', await get(P).then((x) => ({ missing: x.missing, lines: x.transcript.length, part: x.summaryPart })))
+        ok(!!(await until(async () => (await p.locator('.mt-missed, .mt-part-only').count()) === 0 && /Done/.test(await text(p, '.mt-view .pane-head')), 10000)), 'and the page says Done')
+        ok(!!(await until(async () => !(await trouble(P))?.trouble, 9000)), 'and Home no longer has it')
+        ok(withoutCutOff(errors).length === 0, 'part missing: no page errors', errors)
+        await ctx.close()
+      }
+
+      // Your notes, typed while Bridge AI's server is away.
+      const N = await start('Typed while away')
+      const other = await start('Another one').catch(() => null)
+      for (const id of [N, other].filter(Boolean)) await call(`/meetings/${id}/stop`, {})
+      await finished(N)
+      await call(`/meetings/${N}/notes`, { text: 'Agenda\n' }, 'PUT')
+      {
+        const v = await view(N, { store: {} })
+        const { ctx, p } = v
+        const mine = async () => { await p.locator('.seg button[data-view="mine"]').click({ timeout: 6000 }).catch(() => {}); await p.locator('.mt-mine').waitFor({ timeout: 6000 }) }
+        await mine()
+        const url = p.url()
+        await lost.restart(async () => {
+          await p.locator('.mt-mine').fill('Agenda\nAsk Priya about the launch')
+          ok(/Not saved yet/.test(await text(p, '.mt-unsaved')), 'typed while the server is away: it says it is not saved yet', await text(p, '.mt-mynotes'))
+          await shot(p, `${tag}edges-unsaved`)
+          await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
+          await sleep(800)
+          await open(p, N)
+          await mine()
+          ok(/Ask Priya/.test(await p.locator('.mt-mine').inputValue()), 'left and come back to, still away: the words are there')
+          // The window closed before they're saved; and newer notes from another device.
+          await p.goto('about:blank')
+          fs.writeFileSync(path.join(at(N), 'notes.md'), 'Agenda, final\n')
+        })
+        await p.goto(url)
+        const kept = await until(async () => { const n = fs.readFileSync(path.join(at(N), 'notes.md'), 'utf8'); return /Ask Priya/.test(n) ? n : null }, 25000)
+        ok(!!kept && /Agenda, final/.test(kept) && kept.match(/Ask Priya/g).length === 1, 'back again, the window closed and opened in between: saved by itself, once, with the newer words from the other device', kept || fs.readFileSync(path.join(at(N), 'notes.md'), 'utf8'))
+        await p.waitForSelector('.rail-nav-row', { timeout: 15000 }); await open(p, N); await mine()
+        ok(!!(await until(async () => (await p.locator('.mt-unsaved').count()) === 0 && /Ask Priya/.test(await p.locator('.mt-mine').inputValue()), 8000)), 'and nothing says it is unsaved')
+        // Left open while the server is away: saved by itself once it's back.
+        await lost.restart(async () => { await p.locator('.mt-mine').fill(`${await p.locator('.mt-mine').inputValue()}\nBook the room`); await text(p, '.mt-unsaved') })
+        ok(!!(await until(async () => /Ask Priya[^]*Book the room/.test(fs.readFileSync(path.join(at(N), 'notes.md'), 'utf8')) && (await p.locator('.mt-unsaved').count()) === 0, 25000)), 'the page left open meanwhile: saved by itself once the server is back')
+        await ctx.close()
+      }
+    } catch (e) {
+      ok(false, `what fails is said: crashed: ${e.stack}`)
+      console.log(lost.log().slice(-1500))
+    } finally { lost.stop(); speech.stop() }
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

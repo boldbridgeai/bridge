@@ -110,6 +110,7 @@ try {
     'Done. The page is `html/roadmap.html` and the QR code is `review-qr.png`; the sketch is only-here.svg.',
     `The plan is in [the plan](notes/plan.md) and \`${at('notes/plan.md')}\`, the to-do list in \`~/Desktop/code/GIT/notes/todo.md\`.`,
     'The numbers are in `report.txt`; `missing.txt` is gone.',
+    'The cut is `finals/launch/Launch_Film_Northwind_Studio_Harbour_of_Tomorrow_v7_90s_EN.mp4`.',
   ].join('\n')
   say({ type: 'assistant', timestamp: now(30), message: { role: 'assistant', content: [{ type: 'text', text: REPLY }] } })
 
@@ -282,6 +283,30 @@ try {
     await pick.waitFor({ timeout: 15000 }).catch(() => {})
     ok((await pick.locator('.ff-row').count().catch(() => 0)) === 2 && (await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, `${t}: the two to pick from, within the phone's width`)
     await shot(pg, `${tag}chat-files-phone-pick-${look.mode}`)
+    // A long name that isn't there (a field report, 22 Dec): what it says, the Search button and the
+    // bar with its name all stay within the phone's width, and the name in the bar ends in "…".
+    await pg.locator('[data-tour=views] [role=tab]').first().click()
+    await reply(pg).locator('.path-link', { hasText: 'Launch_Film_Northwind' }).click()
+    const none = pg.locator('.find-file[role=alert]')
+    await none.waitFor({ timeout: 15000 }).catch(() => {})
+    // (Files lays itself out for a phone once it has measured its width: wait for that.)
+    await pg.locator('.files-view.narrow .viewer-head').first().waitFor({ timeout: 5000 }).catch(() => {})
+    const fit = await pg.evaluate(() => {
+      const w = window.innerWidth
+      const out = [...document.querySelectorAll('.find-file[role=alert], .find-file[role=alert] *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > w + 1) }).map((e) => `${e.tagName.toLowerCase()}.${e.className}`)
+      const search = [...document.querySelectorAll('.find-file[role=alert] button')].find((b) => /Search for/.test(b.textContent))
+      const name = document.querySelector('.viewer-head .crumb:last-child b')
+      const tools = document.querySelector('.viewer-head .viewer-tools')
+      const arrow = document.querySelector('.viewer-head .crumb:last-child > svg')
+      const tab = [...document.querySelectorAll('.file-tab-name > span')].find((x) => /Launch_Film/.test(x.textContent))
+      return { wide: document.documentElement.scrollWidth - w, out, tab: tab && { cut: tab.scrollWidth > tab.clientWidth, ends: getComputedStyle(tab).textOverflow }, search: search && Math.round(search.getBoundingClientRect().height), name: name && { right: Math.round(name.getBoundingClientRect().right), tools: tools ? Math.round(tools.getBoundingClientRect().left) : w, cut: name.scrollWidth > name.clientWidth, ends: getComputedStyle(name).textOverflow }, arrow: !!arrow && arrow.getBoundingClientRect().width > 0 }
+    })
+    ok(/Couldn't find finals\/launch\/Launch_Film_Northwind/.test(await none.innerText().catch(() => '')), `${t}: a long name that isn't there: says it couldn't find it`, await none.innerText().catch(() => ''))
+    ok(fit.wide <= 1 && fit.out.length === 0, `${t}: and all of it is within the phone's width`, fit)
+    ok(fit.search > 0 && fit.search <= 40, `${t}: Search for… is one line, its name cut short`, fit)
+    ok(!!fit.name && fit.name.right <= fit.name.tools + 1 && fit.name.cut && fit.name.ends === 'ellipsis' && !fit.arrow, `${t}: the bar shows the name alone, ending in "…" before its buttons`, fit)
+    ok(!!fit.tab && fit.tab.cut && fit.tab.ends === 'ellipsis', `${t}: and so does its tab`, fit)
+    await shot(pg, `${tag}chat-files-phone-long-${look.mode}`)
     errors.push(...errs.filter((e) => !browserNotice(e)))
     await ctx.close()
   }

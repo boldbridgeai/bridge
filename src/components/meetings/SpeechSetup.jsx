@@ -9,7 +9,8 @@ import { where } from '../settings/search.js'
 
 // Before you record: whether what you say will be turned into text, and if not, what it needs and
 // the one step that fixes it (server/speech.js status: ready, needs). A meeting recorded meanwhile
-// keeps its audio, so Transcribe again fills it in once it's set up. The first time, Meetings shows
+// keeps its audio: transcribed by itself once the speech model is here (server meetings.js
+// watchSpeech), or by Transcribe again once a service or the Mac's own is set up. The first time, Meetings shows
 // the whole setup instead, Granola style: speech to text, the mic, who writes the notes and the
 // calendar, each a tick or one button.
 const settings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
@@ -61,7 +62,7 @@ export default function SpeechSetup({ recording = false }) {
       <Icon name="alert" size={15} />
       <div className="mt-setup-main">
         <b>{recording ? t("This meeting isn't being transcribed yet") : t("Meetings won't be transcribed yet")}</b>
-        <span className="small">{step.what} {recording ? t("The audio is kept: once it's set up, Transcribe again fills in the transcript.") : t("You can still record: the audio is kept and transcribed once it's set up.")}</span>
+        <span className="small">{step.what} {recording ? (d.needs === 'model' ? t("What's said is kept, and transcribed by itself once it's here.") : t("The audio is kept: once it's set up, Transcribe again fills in the transcript.")) : t("You can still record: the audio is kept and transcribed once it's set up.")}</span>
         {step.note}
       </div>
       <span className="mt-setup-btns">{step.actions}</span>
