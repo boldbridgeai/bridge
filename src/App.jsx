@@ -71,6 +71,8 @@ import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
+import { TalkCard, TalkKeys, TalkButton, talkKeyLabel } from './voice/Talk.jsx'
+import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
 import { start as phoneStart, stop as phoneStop, seen as phoneSeen, backward as phoneBackward } from './phoneBack.js'
@@ -1331,9 +1333,15 @@ function App() {
   // it shows.
   const shownA = byId[onScreen()] || null
   const looking = !shownA ? null : shownA.remote ? { machine: shownA.remote.machine, pane: shownA.remote.pane, name: shownA.title } : { machine: machineId, pane: shownA.paneId, name: agentName(shownA) }
+  // The main Chief of Staff, which Talk talks to: its card's name opens it.
+  const talkChief = ((fleet?.agents || []).find((a) => a.chief && a.thread?.main) || (fleet?.agents || []).find((a) => a.chief))?.paneId || null
+  useEffect(() => { setTalkChief(talkChief) }, [talkChief])
   const overlays = (
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
+      {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
+      {!cloudOnly && <TalkKeys conf={conf?.talk} />}
+      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
@@ -1405,6 +1413,8 @@ function App() {
       </button>
       <div className="top-right">
         <Quiet name="Recording"><RecordingPill /></Quiet>
+        {/* Talk to Chief of Staff, from anywhere (voice/Talk.jsx): held, it listens. */}
+        {!cloudOnly && wide && <TalkButton title={talkKeyLabel(conf?.talk) ? t('Hold to talk to your Chief of Staff ({key}); it answers out loud', { key: talkKeyLabel(conf?.talk) }) : null} />}
         {/* What needs you opens Home when it's on, so the chip waits for the settings that say:
             clicked before they were in (just after a reload), it opened the inbox instead. */}
         {cloudOnly
@@ -1742,7 +1752,8 @@ function App() {
           {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>
         {/* (On a first open, held until the settings say which tabs it has: homeSaid.) */}
-        <PhoneTabs tabs={tabs} items={moreItems} on={slot} current={inMore} onPick={pickTab} held={tabsHeld} />
+        {/* (The Chief tab held down: Talk to Chief of Staff, without leaving what's on screen.) */}
+        <PhoneTabs tabs={tabs} items={moreItems} on={slot} current={inMore} onPick={pickTab} held={tabsHeld} onHold={cloudOnly ? null : { mate: { down: talkPress, up: talkRelease, label: t('Hold to talk to your Chief of Staff') } }} />
         {overlays}
       </div>
     )

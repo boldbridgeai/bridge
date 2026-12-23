@@ -2,6 +2,20 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.0 (unreleased)
+
+### Changes
+
+- **Talk to Chief of Staff** (replaces Ask out loud): hold Talk in the top bar, or the Talk key (⌃⇧Space; Ctrl+Shift+Space on Windows and Linux) anywhere in the window, and talk to the Chief of Staff. In the desktop app on a Mac the key works from any app. On a phone, hold the Chief tab, or Talk on Home or in the Chief of Staff's chat.
+- **The card**: opens over the current screen with your words as you speak, the answer as text while it's read aloud, what the Chief of Staff is doing, and Stop and End.
+- **Fast first words**: each spoken message carries a snapshot of up to 3,000 characters, most urgent first: what waits on you, the agent on screen, the Chief of Staff's helpers and open tasks, and every agent by space with its status, last ask and the first line of its last reply. It goes between `copied-` lines as information. The Chief of Staff answers from it first and runs commands only when it isn't enough.
+- **Read as it's written**: the answer is read a sentence at a time as it arrives. Talking, Esc or Stop stops the voice at once.
+- **A conversation**: after an answer, Talk listens for a follow-up for about 8 seconds with no press. End, "that's all", "thanks" or silence ends the conversation. Follow-ups go to the same Chief of Staff thread.
+- **Say it, then send**: when the Chief of Staff answers something said out loud with `bridge send`, `bridge new` or `bridge delegate`, the server holds it for 3 seconds, says "Sending <agent>: <brief>", and shows it on every window and phone with Stop and Send now. Saying "stop", or pressing Stop or Esc, cancels it, and the command tells the Chief of Staff it wasn't sent. Typed messages work as before.
+- **Reports aloud**: while a conversation is open, and for 5 minutes after, a helper's report is marked for speech and the Chief of Staff's short update is read aloud. Otherwise it's a notification, as before.
+- **Settings**: Meetings & Voice › Spoken Answers has a Talk to Chief of Staff group with the Talk key (three choices or Off), Listen for a follow-up and Say reports aloud. A Talk key that's also the dictation or Computer Use key is flagged.
+- **On this computer only**: speech to text and the voice stay on the computer or the device. Only Bridge AI's own page or a paired phone can talk, stop or hurry a held send; a phone's message is held to AI Provider consent, as other sends are.
+
 ## 3.30.0 (unreleased)
 
 ### Changes
