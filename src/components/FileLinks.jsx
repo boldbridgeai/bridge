@@ -151,7 +151,7 @@ export function FindFile({ pane, path: p, folder, onPick, onSearch }) {
             )}
           </>}
       <div className="ff-acts">
-        {!r?.outside && onSearch && <button type="button" className="btn small" onClick={() => onSearch(name)}><Icon name="search" size={12} /> {t('Search for {name}', { name })}</button>}
+        {!r?.outside && onSearch && <button type="button" className="btn small" onClick={() => onSearch(name)}><Icon name="search" size={12} /> <span>{t('Search for {name}', { name })}</span></button>}
         <button type="button" className="btn small" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? t('Copied') : t('Copy path')}</button>
       </div>
     </div>

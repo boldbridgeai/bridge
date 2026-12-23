@@ -40,6 +40,9 @@
   background: var(--needs);
   flex: none;
 }
+/* A space with a long name: its chip is never wider than most of the screen, the name ending in "…". */
+.bspace-chip { max-width: min(280px, 72vw); }
+.bspace-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bspace-add {
   border-style: dashed;
   color: var(--ink-3);
