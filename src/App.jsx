@@ -542,7 +542,7 @@ function App() {
   const agents = fleet?.agents || []
   // Editor tabs hold agents (by pane id) and shell-only herdr tabs (as "tab:<id>").
   const shellTabs = (fleet?.tabs || []).filter((tab) => tab.panes.some((p) => !p.agent))
-    .map((tab) => ({ ...tab, shellTab: true, paneId: `tab:${tab.tabId}`, title: tab.label || t('shell'), cwd: tab.panes.find((p) => !p.agent)?.cwd || '' }))
+    .map((tab) => ({ ...tab, shellTab: true, paneId: `tab:${tab.tabId}`, title: tab.label || t('shell'), cwd: tab.panes.find((p) => !p.agent)?.cwd || '', ...(({ reopening, cantReopen }) => ({ reopening, cantReopen }))(tab.panes.find((p) => !p.agent)) }))
   // Home and meetings in tabs too: always there while their tab is open.
   const meetingTabs = W.tabs.some((id) => id.startsWith('view:meeting:'))
   const meetingList = usePoll(meetingTabs ? '/meetings' : null, 20 * 1000).data?.meetings || []
@@ -694,6 +694,7 @@ function App() {
 
   useEffect(() => {
     for (const a of agents) {
+      if (a.reopening || a.cantReopen) continue // (not back yet: no news of it)
       const before = prevStatus.current[a.paneId]
       // In the Mac app, Bridge itself posts these (so they work while the window is hidden).
       if (before && before !== a.status && (a.status === 'blocked' || a.status === 'done') && document.hidden && !window.bridgeApp && !a.muted &&

@@ -152,8 +152,11 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const now = new Date().toISOString()
     let dirty = false
     for (const i of out) if (!kept.since[i.id]) { kept.since[i.id] = now; dirty = true }
-    for (const k of Object.keys(kept.since)) if (!ids.has(k)) { delete kept.since[k]; dirty = true }
-    const cleared = kept.cleared.filter((k) => ids.has(k))
+    // (One Bridge AI is still reopening hasn't stopped waiting: what was cleared of its stays cleared.)
+    const away = new Set((f.agents || []).filter((a) => a.reopening).map((a) => a.paneId))
+    const over = (k) => !ids.has(k) && !away.has(k.slice(0, k.lastIndexOf('@')))
+    for (const k of Object.keys(kept.since)) if (over(k)) { delete kept.since[k]; dirty = true }
+    const cleared = kept.cleared.filter((k) => !over(k))
     if (cleared.length !== kept.cleared.length) { kept.cleared = cleared; dirty = true }
     for (const m of [asked, said]) for (const k of m.keys()) if (!ids.has(k)) m.delete(k)
     if (dirty) save()

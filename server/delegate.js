@@ -338,6 +338,8 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
           continue
         }
         if (h.missing) { delete h.missing; dirty = true }
+        if (a.cantReopen) { await end(h, 'failed', { error: `it couldn't be reopened after Bridge AI restarted: ${a.cantReopen}` }); continue }
+        if (a.reopening) continue
         // (Being tidied while it was idle, compact.js: its working and stopping again is that, not its
         // turn, which goes in once it's done.)
         if (paused(a.paneId)) continue

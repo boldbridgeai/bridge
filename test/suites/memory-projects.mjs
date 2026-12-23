@@ -304,6 +304,25 @@ try {
   const computer = await page(b, kit.url, { mode: 'light', window: kit.windowSecret })
   pages.push(computer)
   await toMemory(computer.p)
+  // Pointers are asked for by themselves: coming in as To Keep is pressed, they don't move it away
+  // (it was under them, and the press did nothing).
+  {
+    const w = await page(b, kit.url, { mode: 'light', window: kit.windowSecret })
+    await w.p.evaluate(() => { const real = window.fetch; const gate = new Promise((r) => { window.__pointersNow = r }); window.fetch = async (...a) => { const r = await real(...a); if (/\/api\/pointers/.test(String(a[0]?.url || a[0]))) { window.__pointersAsked = true; await gate } return r } })
+    await toMemory(w.p)
+    const line = w.p.locator('.mm-keep .mm-look-head')
+    await line.scrollIntoViewIfNeeded()
+    const at = await line.boundingBox()
+    await w.p.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await w.p.mouse.down()
+    const asked = await until(() => w.p.evaluate(() => window.__pointersAsked === true), 5000)
+    await w.p.evaluate(() => window.__pointersNow())
+    const came = await until(async () => /^\d+$/.test((await w.p.locator('.mm-points .mm-card-head > .muted').innerText().catch(() => '')).trim()), 5000)
+    const now = await line.boundingBox()
+    await w.p.mouse.up()
+    ok(asked && came && Math.abs(now.y - at.y) < 2 && !!(await until(() => w.p.locator('.mk-view').isVisible(), 5000)), 'pointers coming in as To Keep is pressed don\'t move it: it opens', { asked, came, at, now })
+    await w.ctx.close()
+  }
   await computer.p.locator('.mm-keep .mm-look-head').click()
   await computer.p.locator('.mk-view .mk-card').first().waitFor({ timeout: 10000 })
   const phone = async (mode) => {
@@ -381,7 +400,7 @@ try {
     // Keep all (light), Drop and Keep (dark), then the rest: "All kept or dropped."
     if (mode === 'light') {
       const all = chiefGroup.getByRole('button', { name: 'Keep all 2' })
-      ok(await all.isVisible(), 'phone: a group of two or more has Keep all')
+      ok(!!(await until(() => all.isVisible(), 8000)), 'phone: a group of two or more has Keep all')
       await all.click()
       ok(!!(await until(async () => !(await chiefGroup.count()), 8000)), 'phone: Keep all keeps the group')
     }

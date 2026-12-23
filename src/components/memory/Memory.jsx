@@ -216,7 +216,6 @@ export default function Memory({ from = 'meetings' }) {
         {data && (
           <div className="mm-side">
             <AboutYou a={data.aboutYou} me={data.me} elsewhere={elsewhere} scoped={!all} onChange={refresh} />
-            <Pointers elsewhere={elsewhere} />
             {(waiting > 0 || same.length > 0 || little.length > 0) && (
               <div className="mm-looks">
                 {waiting > 0 && <KeepLine n={waiting} onOpen={() => setFocus({ kind: 'keep', scope: null })} />}
@@ -224,6 +223,9 @@ export default function Memory({ from = 'meetings' }) {
                 {little.length > 0 && <Tidy list={little} byId={byId} act={act} />}
               </div>
             )}
+            {/* Under what there is to look over: it's asked for by itself and grows when it comes,
+                which moved To Keep out from under a press. */}
+            <Pointers elsewhere={elsewhere} />
             {projects.length > 0 && data.tidy && <TidyLast tidy={data.tidy} />}
             {any && <p className="muted small mm-how">{how}</p>}
           </div>
