@@ -217,6 +217,7 @@ export const quietWhile = (fn) => { quiet = fn }
 export function onFleet(fleet, cfg = {}) {
   const want = cfg.notify || {}
   for (const a of fleet.agents || []) {
+    if (a.reopening || a.cantReopen) continue // (not back yet: no news of it)
     const before = seen.get(a.paneId)
     seen.set(a.paneId, { status: a.status, seq: a.seq })
     // A change to "needs you" or "finished", or a new agent that shows up already there (after

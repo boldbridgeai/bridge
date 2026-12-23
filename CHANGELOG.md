@@ -2,6 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.3
+
+### Fixes
+
+- **Agents keep their tabs after a restart**: one that takes a while to reopen keeps its tab, and Chat says it's reopening. What you send meanwhile goes in once it's back. One that can't be reopened says why, with **Try Again**.
+- **Chat after `/clear` and `/new`**: Chat shows the new conversation straight away, also when you send them with Send now.
+- **Agents in the same folder** keep to their own conversations in Chat. When Bridge AI can't tell which is whose, Chat says so.
+- **Long chats**: messages missed while the connection was down are loaded back in.
+- **Send now**: the message stays in Chat until the agent takes it in, and comes back to the message box if it didn't.
+
 ## 3.29.2
 
 ### Fixes

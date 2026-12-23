@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import AwayNote, { isAway } from './Reopening.jsx'
 import Icon from './Icon.jsx'
 import { FilesView, ChangesView, PreviewView } from '../lazy.jsx'
 import { PaneHeader, usePersisted, useWidth } from './layout.jsx'
@@ -163,8 +164,9 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
         <button className="win-btn" onClick={() => openInTerminal(`tab:${tab.tabId}`).catch((e) => window.alert(e.message))} title={t('Open in your terminal app')} aria-label={t('Open in your terminal app')}><Icon name="terminal" size={14} /></button>
         {onOpenInHerdr && <button className="win-btn" onClick={() => onOpenInHerdr(`tab:${tab.tabId}`)} title={t('Open in Herdr view')} aria-label={t('Open in Herdr view')}><Icon name="external" size={14} /></button>}
       </PaneHeader>
+      {isAway(sel) && <AwayNote pane={sel} tabId={tab.tabId} name={tab.label || t('shell')} shell />}
       <div className="console-body">
-        {view === 'panes' && single && <div className="term-wrap"><LiveShell key={sel.paneId} paneId={sel.paneId} /></div>}
+        {view === 'panes' && single && !isAway(sel) && <div className="term-wrap"><LiveShell key={sel.paneId} paneId={sel.paneId} /></div>}
         {view === 'panes' && !single && (
           <div className="pane-layout" ref={layRef} style={{ height: layoutH }}>
             {shown.map((p) => (

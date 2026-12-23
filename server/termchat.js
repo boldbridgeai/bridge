@@ -9,17 +9,18 @@
 // terminal has scrolled on. Where none can be found (the agent redrew its screen without your
 // message on it), there's no reply and Chat says the replies show in the terminal. Every message
 // says it's from the terminal (terminal: true), and none is ever made up.
-//   noteSent(paneId, text, { opening })  a message that went into the agent (promptsafe.js
-//                               typeIn, or its first message at launch: opening)
-//   transcript(agent, read, { screen })  { supported, terminal, messages } for Chat; read(paneId,
+//   noteSent(paneId, text, { opening, entered, mid })  a message that went into the agent (promptsafe.js
+//                               typeIn, or its first message at launch: opening); entered: when its
+//                               Enter was pressed; mid: while the agent worked
+//   transcript(agent, read, { screen, since })  { supported, terminal, messages } for Chat; read(paneId,
 //                               lines): the terminal's last lines (runtime read, ANSI). screen: with
 //                               nothing sent through Bridge AI (all typed in its terminal), what its
 //                               terminal shows last, as one message (for an agent whose log can't be
-//                               read: index.js chatOf)
+//                               read: index.js chatOf); since: only what was sent after then (ms)
 //   preview(paneId)             its last message, as kept, for board tiles
 //   matches(paneId, messages)   whether a log found for it has what Bridge AI sent it
 //   lastSent(paneId)            when the last message went in (ms), 0 for none
-//   lastNoted(paneId)           the last message that went in, { text, at (ms), opening }, null for none
+//   sentTo(paneId)              what went in, oldest first: [{ text, in (ms), mid, opening }] (whosechat.js)
 // Kept in cache/termchat.json, the latest PER_PANE messages of the latest PANES agents.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,6 +29,7 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey } from './scope.js'
 import { excerpt } from '../shared/excerpt.js'
 
+const inAt = (t) => t.in || Date.parse(t.at) - 5000 || 0 // (one kept by a version from before: a while after its Enter)
 const PER_PANE = 60 // messages kept for each agent
 const PANES = 200 // agents kept
 const LINES = 800 // of the terminal looked through for replies
@@ -193,7 +195,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     timer = setTimeout(() => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(all)) } catch { /* next time */ } }, 500)
     timer.unref?.()
   }
-  function noteSent(paneId, text, { opening = false } = {}) {
+  function noteSent(paneId, text, { opening = false, entered = Date.now(), mid = false } = {}) {
     const said = String(text || '').trim()
     if (!paneId || !said) return
     const k = paneKey(paneId)
@@ -201,7 +203,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     // (The same message noted twice, as it went in and as its route saw it go: once.)
     const last = list.at(-1)
     if (last && last.text === said && Date.now() - Date.parse(last.at) < 5000) return
-    list.push({ id: crypto.randomBytes(4).toString('hex'), text: said.slice(0, 20000), at: new Date().toISOString(), ...(opening && { opening: true }) })
+    list.push({ id: crypto.randomBytes(4).toString('hex'), text: said.slice(0, 20000), at: new Date().toISOString(), in: entered, ...(mid && { mid: true }), ...(opening && { opening: true }) })
     all[k] = list.slice(-PER_PANE)
     // The oldest agents' go first.
     const keys = Object.keys(all)
@@ -209,9 +211,9 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     save()
   }
   const ends = new Map() // pane key -> { at, text }: what its terminal showed last (screen)
-  async function transcript(agent, read, { screen = false } = {}) {
+  async function transcript(agent, read, { screen = false, since = 0 } = {}) {
     const k = paneKey(agent.paneId)
-    const list = all[k] || []
+    const list = (all[k] || []).filter((t) => inAt(t) > since)
     if (!list.length && screen && read) {
       let end = ends.get(k)
       if (!end || Date.now() - end.at > 1500) {
@@ -246,9 +248,9 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
   }
   // Its last message, for board tiles and Home (transcripts.js preview's shape): what it showed last
   // as kept, or what you sent last. Nothing read here.
-  function preview(paneId) {
+  function preview(paneId, since = 0) {
     const t = (all[paneKey(paneId)] || []).at(-1)
-    if (!t) return null
+    if (!t || inAt(t) <= since) return null
     const said = t.reply?.text || t.text
     return { text: excerpt(said, 220), said: said.slice(0, 4000), role: t.reply?.text ? 'assistant' : 'user', tool: null, ts: t.reply?.at || t.at }
   }
@@ -261,6 +263,6 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     return sent.some((t) => theirs.has(startOf(t.text)))
   }
   const lastSent = (paneId) => Date.parse((all[paneKey(paneId)] || []).at(-1)?.at || '') || 0
-  const lastNoted = (paneId) => { const t = (all[paneKey(paneId)] || []).at(-1); return t ? { text: t.text, at: Date.parse(t.at) || 0, opening: !!t.opening } : null }
-  return { noteSent, transcript, preview, matches, lastSent, lastNoted }
+  const sentTo = (paneId) => (all[paneKey(paneId)] || []).map((t) => ({ text: t.text, in: inAt(t), mid: !!t.mid, opening: !!t.opening }))
+  return { noteSent, transcript, preview, matches, lastSent, sentTo }
 }

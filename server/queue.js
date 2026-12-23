@@ -26,7 +26,8 @@ export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
 // Delivered lately, by pane: the app shows each as sent until the agent's chat has it, so a
 // message never drops out of sight between leaving the queue and showing in the chat.
 const SENT_MS = 3 * 60 * 1000
-const sent = new Map() // pane key -> [{ id, cid, text, at }]
+// (cleared: what was in the agent's box and made room for it, for the app to give back.)
+const sent = new Map() // pane key -> [{ id, cid, text, at, cleared? }]
 export function delivered() {
   const now = Date.now()
   const out = {}
@@ -34,7 +35,7 @@ export function delivered() {
     const fresh = list.filter((x) => now - Date.parse(x.at) < SENT_MS)
     if (fresh.length) sent.set(k, fresh)
     else sent.delete(k)
-    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(pick ? { pick: true } : {}) }))
+    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick, cleared }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(cleared ? { cleared } : {}), ...(pick ? { pick: true } : {}) }))
   }
   return out
 }
@@ -163,10 +164,10 @@ export async function deliver(agents, prompt, readScreen) {
     next.sending = true
     try {
       // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
-      await prompt(paneId, next.text, a, next)
+      const r = await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(next.pick ? { pick: true } : {}) }])
+      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
       readySince.delete(k)
       a.status = 'working'
       changed = true

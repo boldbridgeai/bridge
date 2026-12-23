@@ -96,7 +96,7 @@ export function make({ cfg = {} }) {
       const r = runs[keyOf(a)]
       const v = await look(a, cloudSaid)
       return {
-        paneId: a.paneId, title: a.title, name: nameOf(a), status: a.status, kind: a.kind, kindLabel: a.kindLabel, chief: !!a.chief,
+        paneId: a.paneId, title: a.title, name: nameOf(a), status: a.status, ...(a.reopening ? { reopening: true } : a.cantReopen ? { cantReopen: a.cantReopen } : {}), kind: a.kind, kindLabel: a.kindLabel, chief: !!a.chief,
         thread: a.thread ? { id: a.thread.id, name: a.thread.main ? 'Main' : a.thread.name, main: !!a.thread.main } : null,
         from: (a.chiefThreads || []).map((id) => threads[id] || null).filter(Boolean),
         project: projectOf(a), branch: a.cloud?.branch || a.worktree?.branch || null, workspace: a.workspace || null,
