@@ -247,6 +247,8 @@ try {
     const acct = p.locator('.ho-pop .ho-pick select').first()
     await acct.waitFor({ timeout: 10000 })
     ok(await acct.inputValue() === cxWork.id && /account this space uses/.test(await p.locator('.ho-pop').innerText()), 'Hand Off starts at the space\'s own account, and says so', await acct.inputValue())
+    const tops = await p.locator('.ho-pop .ho-pick select').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().top)))
+    ok(tops.length === 2 && tops[0] === tops[1], 'with Account and Model in line, whatever is said under one', tops)
     await p.waitForTimeout(500)
     await shot(p, `${tag}hand-off-space-account`)
     await p.locator('.ho-pop button[type="submit"]').click()

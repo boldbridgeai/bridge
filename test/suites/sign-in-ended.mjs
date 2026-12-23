@@ -284,7 +284,9 @@ try {
   await new Promise((r) => setTimeout(r, 3000))
   const after = await agentOf((a) => a.paneId === again.paneId)
   const hello = await kit.api(`/agents/${enc(again.paneId)}/prompt`, { text: 'Hello again' })
-  ok(resumed?.accountId === work.id && !after.signIn && hello.reason !== 'signin', 'resumed, it isn\'t shown as signed out, and a message to it isn\'t held', { account: resumed?.accountId, signIn: after.signIn, hello })
+  // (A conversation resumed: the stand-in writes down what it's typed, in claude-typed.log.)
+  const typed = await until(() => { try { return fs.readFileSync(path.join(kit.home, 'claude-typed.log'), 'utf8').includes('Hello again') } catch { return false } }, 15000)
+  ok(resumed?.accountId === work.id && !after.signIn && hello.reason !== 'signin' && typed, 'resumed, it isn\'t shown as signed out, and a message to it goes in', { account: resumed?.accountId, signIn: after.signIn, hello, typed })
 
   // ---------- Back by itself ----------
   fs.writeFileSync(expired, '')
