@@ -45,6 +45,7 @@ import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
 import { make as makeSignedOut } from './signins.js'
+import { make as makeAgentSetup } from './agentsetup.js'
 import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
@@ -97,7 +98,7 @@ import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
 import { makeDelegate } from './delegate.js'
 import { providerRoutes, providerEnv, subscriptions, signedInNow, agySignedIn } from './providers.js'
-import { signInScreen, SIGN_IN_ENDED, firstRun, knows } from './firstrun.js'
+import { signInScreen, SIGN_IN_ENDED, INSTALL_ENDED, firstRun, knows } from './firstrun.js'
 import * as settings from './settings.js'
 import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
@@ -545,14 +546,14 @@ const AREAS = [
   [/^\/api\/(transcribe|dictation|voice|speech)(?=\/|$)/, 'speech'],
   [/^\/api\/(meetings|calls|meeting-videos)(?=\/|$)/, 'meeting'],
   // (Starting and signing in agents; not an agent's files, which are Files' own.)
-  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/install|tools\/node)(?=\/|$)/, 'agent'],
+  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/(?:install|agents)|tools\/node)(?=\/|$)/, 'agent'],
   [/^\/api\/(llm|local-models|providers|chats?|model-jobs|router|consult)(?=\/|$)/, 'model'],
   [/^\/api\/updates(?=\/|$)/, 'update'],
   [/^\/api\/(relay|phone)(?=\/|$)/, 'relay'],
   [/^\/api\/(screen-pilot|screen-use)(?=\/|$)/, 'computerUse'],
   [/^\/api\/calendar(?=\/|$)/, 'calendar'],
   [/^\/api\/fix(?=\/|$)/, 'permission'],
-  [/^\/api\/setup(?=\/|$)/, 'start'], // (setup/install is an agent's, above: the first that fits)
+  [/^\/api\/setup(?=\/|$)/, 'start'], // (setup/install and setup/agents are an agent's, above: the first that fits)
 ]
 const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()
@@ -8179,22 +8180,74 @@ app.post('/api/tools/node', wrap(async () => {
   return nodeStatus()
 }))
 
-// Install an agent in a terminal tab you can watch (and answer, if it asks anything).
+// Install an agent in a terminal tab you can watch (and answer, if it asks anything): its command,
+// then one that says it's over, for agentsetup.js to read.
+async function openInstall(kind, cmd) {
+  const { label } = adapter(kind)
+  const f = await rt.fleet()
+  const ws = f.workspaces.find((w) => w.label === 'Setup')
+  const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Install ${label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
+    .catch((e) => { throw failures.fail(Object.assign(new Error(`Couldn't open a terminal to install ${label}. Try again; if it keeps happening, quit Bridge AI and open it again.`), { detail: e.message }), 'fail.agent.install') })
+  await typeLine(out.paneId, `${installLine(cmd)}; echo '${INSTALL_ENDED}'`)
+  clearInstalledCache()
+  closeWhenDone(out.paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === kind) })
+  pushFleet()
+  return { ...out, openId: await openIdOf(out.paneId), command: cmd }
+}
 app.post('/api/setup/install/:kind', wrap(async (req) => {
   const tools = await installTools()
   const needs = installNeeds(req.params.kind, tools)
   if (needs) throw Object.assign(new Error(`${adapter(req.params.kind).label} needs ${needs} first, and it isn't on this computer. Install it here, then try again.`), { code: 'needs:node' })
   const cmd = installCommand(req.params.kind, tools)
   if (!cmd) throw failures.fail(new Error(`Bridge AI can't install ${adapter(req.params.kind).label || 'that agent'} itself. Its own website says how.`), 'fail.agent.install')
-  const f = await rt.fleet()
-  const ws = f.workspaces.find((w) => w.label === 'Setup')
-  const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Install ${adapter(req.params.kind).label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-    .catch((e) => { throw failures.fail(Object.assign(new Error(`Couldn't open a terminal to install ${adapter(req.params.kind).label}. Try again; if it keeps happening, quit Bridge AI and open it again.`), { detail: e.message }), 'fail.agent.install') })
-  await typeLine(out.paneId, installLine(cmd))
-  clearInstalledCache()
-  closeWhenDone(out.paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === req.params.kind) })
-  pushFleet()
-  return { ...out, openId: await openIdOf(out.paneId), command: cmd }
+  return openInstall(req.params.kind, cmd)
+}))
+
+// ---------- One Set up button an agent (agentsetup.js, src/components/AgentSetup.jsx) ----------
+const closeTabOf = async (paneId) => { const t = await tabOfPane(paneId); if (t) { await rt.closeTab(t.tabId).catch(() => {}); pushFleet() } }
+const agentSetup = makeAgentSetup({
+  installed: () => { clearInstalledCache(); return installed() },
+  tools: installTools, needs: installNeeds, command: installCommand,
+  label: (kind) => adapter(kind).label, login: (kind) => !!adapter(kind).login || accounts.supports(kind),
+  node: { canInstall: nodejs.canInstall, have: async () => (await nodeStatus()).have, start: () => nodejs.install(() => { forgetLoginPath(); clearInstalledCache(); pushFleet() }), progress: nodejs.progress, cancel: nodejs.cancel },
+  open: openInstall, read: (pane) => rt.read(pane, 200), isOpen: async (pane) => !!(await tabOfPane(pane)), close: closeTabOf,
+  signedIn: signedInNow, changed: () => { clearInstalledCache(); pushFleet() },
+})
+// Every agent Bridge AI can use here, as its Set up row says it: here or not, whether Bridge AI can
+// install it on this computer, signed in or not (null: it can't be told) and on what plan, whether it
+// can be signed in from here, and where its setup is. fresh: its sign-in looked at now.
+app.get('/api/setup/agents', wrap(async (req) => {
+  const fresh = !!req.query.fresh
+  if (fresh) clearInstalledCache()
+  const [agents, subs] = await Promise.all([agentCatalog(), subscriptions(installed, { fresh }).catch(() => [])])
+  const signIn = new Map(subs.map((x) => [x.kind, x]))
+  // (Its own sign-in under way, not an added account's.)
+  const signing = new Set((await openSignIns()).filter((s) => ownLogin(s.kind, s.account)).map((s) => s.kind))
+  return {
+    going: agentSetup.busy(),
+    agents: await Promise.all(agents.filter((a) => !a.own).map(async (a) => {
+      const s = signIn.get(a.kind) || {}
+      const own = a.installed && accounts.supports(a.kind) ? await accounts.signInOf(a.kind, { fresh }).catch(() => null) : null
+      const signedIn = !a.installed ? null : own?.signedIn ?? s.signedIn ?? null
+      if (signedIn) agentSetup.done(a.kind)
+      return {
+        kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, needsNode: a.needs === 'Node.js', chat: !!a.caps?.chat,
+        signedIn, plan: signedIn ? own?.plan || null : null, method: signedIn ? s.method || null : null,
+        canSignIn: !!adapter(a.kind).login || accounts.supports(a.kind), hint: s.hint || null, job: agentSetup.of(a.kind), signing: signing.has(a.kind),
+      }
+    })),
+  }
+}))
+app.post('/api/setup/agents', wrap(async (req) => {
+  const kinds = [...new Set(Array.isArray(req.body?.kinds) ? req.body.kinds.map(String) : [])].filter((k) => AGENTS.some((a) => a.kind === k && !a.own))
+  if (!kinds.length) throw new Error('Pick an agent to set up')
+  agentSetup.start(kinds)
+  return { going: agentSetup.busy() }
+}))
+app.delete('/api/setup/agents/:kind', wrap(async (req) => {
+  // (Set up everything, under way, may be waiting for Node.js too.)
+  await agentSetup.cancel(req.params.kind, { keepNode: !!setupRun && setupRun.ids.includes('node') })
+  return { ok: true }
 }))
 
 // ---------- Everything at once (setup's "Set up everything", Settings › General) ----------
@@ -8370,10 +8423,21 @@ app.get('/api/accounts/:id/status', wrap(async (req) => {
 // Each sign-in tab, while it's there: whose sign-in it is, so what started it can follow it (GET
 // /api/signins/:pane) and offer the way through when the browser can't come back to the agent.
 // again: signing in an account that already counts as signed in (its sign-in ran out).
-const signIns = new Map() // paneId -> { kind, id, again, at }
-const noteSignIn = (paneId, kind, { id = null, again = false } = {}) => {
+// device: with a one-time code. openId, tabId: where its tab is, for a window opened since.
+const signIns = new Map() // paneId -> { kind, id, again, device, openId, tabId, at }
+const noteSignIn = (paneId, kind, { id = null, again = false, device = false } = {}) => {
   for (const [k, v] of signIns) if (Date.now() - v.at > 6 * 60 * 60 * 1000) signIns.delete(k)
-  signIns.set(paneId, { kind, id, again, at: Date.now() })
+  signIns.set(paneId, { kind, id, again, device, openId: null, tabId: null, at: Date.now() })
+}
+// The agent's usual login, not an account added beside it.
+const ownLogin = (kind, id) => !id || id === `${kind}-default`
+// Its tab, noted and answered.
+const signInTab = async (out) => {
+  const openId = await openIdOf(out.paneId)
+  const tabId = openId.startsWith('tab:') ? openId.slice(4) : null
+  const s = signIns.get(out.paneId)
+  if (s) Object.assign(s, { openId, tabId })
+  return { ...out, openId, tabId }
 }
 // An account being signed in to counts as in use until its tab closes.
 function signingIn(paneId, id) {
@@ -8390,23 +8454,42 @@ const signInLine = (command) => `${command}; echo '${SIGN_IN_ENDED}'`
 app.get('/api/signins/:pane', wrap(async (req) => {
   const s = signIns.get(req.params.pane)
   if (!s) throw new Error('That sign-in is over. Sign in again.')
-  const signedIn = (s.id ? (await accounts.check(s.id).catch(() => ({}))).signedIn : await signedInNow(s.kind)) === true
-  if (!(await tabOfPane(req.params.pane))) return { kind: s.kind, open: false, signedIn, done: signedIn }
+  const now = s.id ? await accounts.check(s.id).catch(() => ({})) : { signedIn: await signedInNow(s.kind) }
+  const signedIn = now.signedIn === true
+  const plan = signedIn ? now.plan || null : null
+  if (!(await tabOfPane(req.params.pane))) return { kind: s.kind, open: false, signedIn, plan, done: signedIn }
   const screen = signInScreen(s.kind, await rt.read(req.params.pane, 200).catch(() => ''))
-  const done = signedIn && (!s.again || screen.success)
+  // (One whose sign-in can't be told from here, kept in the system's keychain say: done once its own
+  // login ended with nothing wrong.)
+  const done = (signedIn && (!s.again || screen.success)) || (now.signedIn == null && screen.ended && !screen.problem)
   if (done && s.id && signedOut.ended(s.id)) { signedOut.back(s.id); pushFleet() }
-  return { kind: s.kind, open: true, signedIn, done, ...screen }
+  if (done && ownLogin(s.kind, s.id)) agentSetup.done(s.kind)
+  return { kind: s.kind, open: true, signedIn, plan, done, ...screen }
+}))
+// The sign-ins under way, for a window opened since one began (your phone, setup after a reload).
+async function openSignIns() {
+  if (!signIns.size) return []
+  const tabs = new Set(((await rt.fleet().catch(() => null))?.tabs || []).flatMap((t) => (t.panes || []).map((p) => p.paneId)))
+  return [...signIns].filter(([pane]) => tabs.has(pane)).map(([paneId, s]) => ({ paneId, kind: s.kind, account: s.id, device: s.device, openId: s.openId, tabId: s.tabId, at: s.at }))
+}
+app.get('/api/signins', wrap(async () => ({ signins: await openSignIns() })))
+// Cancel: its login stopped, and its tab closed.
+app.post('/api/signins/:pane/stop', wrap(async (req) => {
+  if (!signIns.delete(req.params.pane)) return { ok: true }
+  await closeTabOf(req.params.pane)
+  return { ok: true }
 }))
 
 // Sign in: the agent's own login flow (like /login) in a terminal tab you can watch and answer.
-// device: Codex with a one-time code instead of the browser. A sign-in of the same account still
+// device: Codex with a one-time code instead of the browser. console: Claude Code with an Anthropic
+// Console account, billed by use, instead of a plan. A sign-in of the same account still
 // open is stopped first (two of Codex's would both want port 1455).
 app.post('/api/accounts/:id/login', wrap(async (req) => {
   const device = req.body?.device === true
   const { kind } = accounts.loginCommand(req.params.id)
   const bin = (await installed()).find((k) => k.kind === kind)?.path
   if (!bin) throw notInstalled(kind)
-  const { command } = accounts.loginCommand(req.params.id, { bin, device })
+  const { command } = accounts.loginCommand(req.params.id, { bin, device, console: req.body?.console === true })
   // Its sign-in ran out: renewed without a browser if it can be (accounts.renew), else its login.
   // (ended: an agent said so itself, whatever the saved sign-in still counts as.)
   const id = req.params.id, ended = signedOut.ended(id), lapsed = !!cfg.quota?.read && accounts.lapsed(id), again = lapsed || ended
@@ -8424,7 +8507,7 @@ app.post('/api/accounts/:id/login', wrap(async (req) => {
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const label = accounts.nameOf(kind, req.params.id)
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${adapter(kind).label} (${label})`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-  noteSignIn(out.paneId, kind, { id, again })
+  noteSignIn(out.paneId, kind, { id, again, device })
   // (No renewal of it meanwhile: accounts.js.)
   signingIn(out.paneId, id)
   await typeLine(out.paneId, signInLine(command))
@@ -8435,12 +8518,12 @@ app.post('/api/accounts/:id/login', wrap(async (req) => {
     if (ended && !signInScreen(kind, await rt.read(out.paneId, 200).catch(() => '')).success) return false
     if (lapsed && (await quota.account(id), accounts.lapsed(id))) return false
     signedOut.back(id)
+    if (ownLogin(kind, id)) agentSetup.done(kind)
     pushFleet()
     return true
   })
   pushFleet()
-  const openId = await openIdOf(out.paneId)
-  return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }
+  return signInTab(out)
 }))
 // Sign out: the agent's own logout for that account's folder (your usual login: the agent's own,
 // in the terminal too; the app asks first). It stays listed, to sign in again, and its usage is
@@ -8471,17 +8554,20 @@ app.post('/api/signin/:kind', wrap(async (req) => {
   const bin = (await installed()).find((k) => k.kind === kind)?.path
   if (!bin) throw notInstalled(kind)
   if (kind === 'gemini') preselectGoogleLogin()
+  // One of the same agent's still open is stopped first.
+  for (const [pane, x] of signIns) if (x.kind === kind && !x.id) { signIns.delete(pane); await closeTabOf(pane) }
+  // device: Copilot CLI with a one-time code instead of the browser (its --device-code).
+  const device = kind === 'copilot' && req.body?.device === true
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-  noteSignIn(out.paneId, kind)
+  noteSignIn(out.paneId, kind, { device })
   // (Antigravity CLI's own login command, where it has one: 1.5.28.)
   const version = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
-  await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : a.login)))
-  closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
+  await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : device ? [...a.login, '--device-code'] : a.login)))
+  closeWhenDone(out.paneId, async () => { if ((await signedInNow(kind)) !== true) return false; agentSetup.done(kind); return true }, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
   pushFleet()
-  const openId = await openIdOf(out.paneId)
-  return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }
+  return signInTab(out)
 }))
 
 // A plain chat: an agent with no project, like talking to Claude or Codex directly. Chats share

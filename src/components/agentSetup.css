@@ -1,0 +1,60 @@
+/* An agent's row and its sign-in's steps (AgentSetup.jsx): the first run, Settings and the picker. */
+.as-list { display: grid; min-width: 0; }
+.as-row { display: grid; min-width: 0; padding: 12px 0; container-type: inline-size; }
+.as-list > .as-row + .as-row { border-top: 1px solid var(--line); }
+.as-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.as-name { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.as-name b { font-size: 14px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-name small { font-size: 13px; line-height: 1.4; color: var(--ink-3); overflow-wrap: anywhere; }
+.as-acts { display: inline-flex; align-items: center; flex: none; gap: 12px; }
+.as-acts .aa-spin { margin: 0; }
+.as-ready { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; color: var(--ink-2); }
+.as-ready svg { color: var(--good); }
+.as-more { display: grid; gap: 10px; min-width: 0; margin: 10px 0 2px 42px; }
+
+.as-row > .rec-below { display: grid; gap: 8px; min-width: 0; margin: 12px 0 2px 42px; }
+
+.as-signin { display: grid; gap: 12px; min-width: 0; }
+.as-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.as-step { display: flex; align-items: flex-start; gap: 10px; min-width: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-3); }
+.as-step .aa-num { margin-top: 1px; }
+.as-step.did .aa-num { border-color: transparent; color: var(--good); }
+.as-step.now { color: var(--ink); }
+.as-step.now .aa-num { border-color: var(--ink-3); }
+.as-step.soon { color: var(--ink-2); }
+.as-step > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; flex: 1; min-width: 0; }
+.as-step p { flex-basis: 100%; }
+.as-wait, .as-hint, .as-problem, .as-links, .as-all { margin: 0; }
+.as-wait { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
+.as-wait .aa-spin { width: 13px; height: 13px; margin-top: 4px; }
+.as-hint { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.as-problem { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.as-problem > svg { flex: none; margin-top: 4px; color: var(--critical); }
+.as-problem > span { min-width: 0; }
+.as-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.as-link { font-size: 13px; color: var(--ink-3); }
+.as-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.as-ways { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.45; }
+.as-ways li { display: grid; justify-items: start; }
+.as-ways li span { color: var(--ink-3); }
+.as-term { display: flex; height: 260px; min-width: 0; border-radius: 10px; overflow: hidden; background: var(--term-bg); }
+.as-term > * { flex: 1; min-width: 0; }
+.as-term .live-term .terminal-host { padding: 8px 10px 2px; }
+.as-all { padding: 10px 0 2px; }
+.as-signin .signin-code-row { flex-wrap: wrap; }
+.as-signin .signin-code-row input { height: 30px; font-size: 13px; }
+.as-signin a.btn { text-decoration: none; }
+
+/* What's folded away: more agents, an API key, a model on this computer. */
+.as-fold { border-top: 1px solid var(--line); }
+.as-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 0; list-style: none; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.as-fold > summary::-webkit-details-marker { display: none; }
+.as-fold > summary:hover { color: var(--ink); }
+.as-fold > summary svg { flex: none; color: var(--ink-3); transition: transform .12s; }
+.as-fold[open] > summary svg { transform: rotate(90deg); }
+
+/* In a narrow place (the picker's menu, a phone) the steps start at the edge. */
+@container (max-width: 400px) { :is(.as-more, .as-row > .rec-below) { margin-left: 0; } }
+.app.narrow :is(.as-row, .as-signin, .as-list) :is(.btn, .as-link, .link-btn, .ghost-btn) { min-height: 40px; }
+.app.narrow .as-link { display: inline-flex; align-items: center; }
+.app.narrow .as-signin .signin-code-row input { height: 40px; font-size: 16px; }

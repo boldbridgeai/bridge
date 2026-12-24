@@ -17,7 +17,7 @@ const CPU = { arm64: 'arm64', x64: 'x64' }[process.arch]
 // Anything else (32-bit Windows, say): the app links to nodejs.org instead.
 export const canInstall = !!(OS && CPU)
 
-let job = null // { step: 'download' | 'check' | 'unpack', got, total, error }
+let job = null // { step: 'download' | 'check' | 'unpack', got, total, error, stop: its AbortController }
 
 // The version installed here, if any.
 export function ours() {
@@ -29,46 +29,55 @@ export const progress = () => job && { step: job.step, percent: job.total ? Math
 const run = (cmd, args) => new Promise((resolve, reject) => {
   execFile(cmd, args, { timeout: 120_000, windowsHide: true }, (err, out, errOut) => (err ? reject(new Error(String(errOut || err.message).trim().split('\n').pop())) : resolve(String(out).trim())))
 })
-const get = async (url, ms = 30_000) => {
-  const res = await fetch(url, { signal: AbortSignal.timeout(ms) })
+const get = async (url, signal, ms = 30_000) => {
+  const res = await fetch(url, { signal: AbortSignal.any([AbortSignal.timeout(ms), signal]) })
   if (!res.ok) throw new Error(`nodejs.org answered ${res.status}`)
   return res
+}
+
+// Stops one that's downloading; what it had is thrown away. Nothing once it's in place.
+export function cancel() {
+  if (!job || job.error || job.step === 'unpack') return
+  job.stop.abort()
+  job = null
 }
 
 // Starts it and returns; progress() says how it's going. onDone runs once it's there.
 export function install(onDone) {
   if (!canInstall) throw new Error('Install Node.js from nodejs.org on this computer, then try again.')
   if (job && !job.error) return
-  job = { step: 'download', got: 0, total: 0, error: null }
+  const j = job = { step: 'download', got: 0, total: 0, error: null, stop: new AbortController() }
+  const { signal } = j.stop
   const tools = ensureDir(dataFile('tools'))
   const tmp = fs.mkdtempSync(path.join(tools, 'node-'))
   ;(async () => {
     try {
       // The newest long-term-support release with a build for this computer.
-      const list = await (await get(`${DIST}/index.json`)).json()
+      const list = await (await get(`${DIST}/index.json`, signal)).json()
       const want = OS === 'darwin' ? `osx-${CPU}-tar` : OS === 'win' ? `win-${CPU}-zip` : `linux-${CPU}`
       const rel = list.find((r) => r.lts && r.files?.includes(want))
       if (!rel) throw new Error('nodejs.org has no build for this computer')
       const name = `node-${rel.version}-${OS}-${CPU}.${OS === 'win' ? 'zip' : 'tar.gz'}`
-      const sums = await (await get(`${DIST}/${rel.version}/SHASUMS256.txt`)).text()
+      const sums = await (await get(`${DIST}/${rel.version}/SHASUMS256.txt`, signal)).text()
       const sum = sums.split('\n').map((l) => l.trim().split(/\s+/)).find(([, f]) => f === name)?.[0]
       if (!sum) throw new Error('nodejs.org lists no checksum for it')
 
-      const res = await get(`${DIST}/${rel.version}/${name}`, 30 * 60_000)
-      job.total = Number(res.headers.get('content-length')) || 0
+      const res = await get(`${DIST}/${rel.version}/${name}`, signal, 30 * 60_000)
+      j.total = Number(res.headers.get('content-length')) || 0
       const file = path.join(tmp, name)
       const out = fs.createWriteStream(file)
       const hash = crypto.createHash('sha256')
       for await (const chunk of res.body) {
-        job.got += chunk.length
+        j.got += chunk.length
         hash.update(chunk)
         if (!out.write(chunk)) await new Promise((r) => out.once('drain', r))
       }
       await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())))
-      job.step = 'check'
+      if (signal.aborted) throw new Error('cancelled')
+      j.step = 'check'
       if (hash.digest('hex') !== sum) throw new Error('The download doesn\'t match the checksum nodejs.org publishes. Try again.')
 
-      job.step = 'unpack'
+      j.step = 'unpack'
       const dir = ensureDir(path.join(tmp, 'node'))
       // Windows' zip has node.exe, npm and npx at its top: they go in bin/, where the others have
       // theirs, so it's found the same way (paths.js). Windows' own tar unpacks a zip.
@@ -81,8 +90,9 @@ export function install(onDone) {
       job = null
       onDone?.()
     } catch (e) {
-      job.error = e.name === 'TimeoutError' ? 'nodejs.org didn\'t answer in time. Try again.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach nodejs.org. Check your internet connection and try again.' : `Couldn't install Node.js${e.message && !rawIn(e.message) ? `: ${e.message}` : `: ${plainError(e.message).replace(/^./, (c) => c.toLowerCase())}`}`
-      job.cause = failures.failed('fail.agent.node', e)
+      if (signal.aborted) return
+      j.error = e.name === 'TimeoutError' ? 'nodejs.org didn\'t answer in time. Try again.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach nodejs.org. Check your internet connection and try again.' : `Couldn't install Node.js${e.message && !rawIn(e.message) ? `: ${e.message}` : `: ${plainError(e.message).replace(/^./, (c) => c.toLowerCase())}`}`
+      j.cause = failures.failed('fail.agent.node', e)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }

@@ -98,6 +98,8 @@ const screenPilot = () => import('./components/ScreenPilot.jsx')
 export const ScreenPilot = wrap(screenPilot)
 // The Permissions panel at a feature's first use: loaded once something asks for it.
 export const PermissionsSheet = wrap(() => import('./components/PermissionsSheet.jsx'))
+// A terminal in place (a sign-in that asks something only it can answer): with the first one shown.
+export const LiveShell = wrap(() => import('./components/LiveShell.jsx'))
 const toolDialog = () => import('./components/tools/ToolDialog.jsx')
 export const ToolDialog = wrap(toolDialog)
 export const ToolPicker = wrap(toolDialog, 'ToolPicker')

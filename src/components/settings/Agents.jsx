@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import CopyButton from '../CopyButton.jsx'
-import AgentMark from './agentMark.jsx'
 import { api } from '../../api.js'
-import SignInButton, { canSignIn } from '../SignIn.jsx'
+import { AgentSetupList } from '../AgentSetup.jsx'
+import { useAgentGroups, loadAgents, isReady } from '../../agentSetup.js'
 import { useRecheck } from '../PermissionFix.jsx'
 import { More, reveal } from './Advanced.jsx'
 import { useSettings, useSwitch, SaveNote, DefaultAgent, ChiefOfStaff, AgentsAdvanced } from './General.jsx'
@@ -16,9 +16,9 @@ import SetupAll from '../SetupAll.jsx'
 // Chief of Staff (its agent, its helpers, and the models it can consult), Scheduled Routines (what
 // your agents do by themselves: routines.on, on unless you turn it off, and a routine runs by itself
 // only once you give it a time), then every agent CLI
-// Bridge AI knows, whether it's installed and signed in, and one click to install it (in a terminal
-// tab you can watch) or start it. Their own sign-in, from here (SignIn.jsx); the others sign in the
-// first time they open. Under Claude Code (Recommended Settings): what's recommended for your plan,
+// Bridge AI knows, each with one Set up button that carries it from nothing to Ready, the same rows as
+// setup's first page (AgentSetup.jsx); those less used under More agents. The ones with no sign-in of
+// their own to start sign in the first time they open. Under Claude Code (Recommended Settings): what's recommended for your plan,
 // and what it starts with. Then Your Own Agents: any other agent CLI, added by its name and command
 // (OwnAgents.jsx). Under Advanced: plan usage, Command History, the terminal, where agents run
 // (General.jsx). Then Set up: what Bridge AI uses besides your agents (SetupAll.jsx).
@@ -26,37 +26,26 @@ import SetupAll from '../SetupAll.jsx'
 export default function Agents({ onOpenAgent }) {
   const { s, save, note } = useSettings()
   const [list, setList] = useState(null)
-  const [subs, setSubs] = useState({})
   const [consult, setConsult] = useState(null)
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [own, setOwn] = useState({ problems: [] })
   const rec = useRecommended()
+  const groups = useAgentGroups()
   const [routinesOn, setRoutines] = useSwitch(s?.effective?.routines?.on !== false, (on) => save({ routines: { on } }))
   const loadOwn = () => api('/agents/own').then(setOwn).catch(() => setOwn({ problems: [] }))
   const load = () => {
     api('/agents/catalog').then(setList).catch((e) => setMsg({ error: e.message }))
     loadOwn()
     api('/consult').then(setConsult).catch(() => setConsult([]))
-    api('/subscriptions').then((r) => setSubs(Object.fromEntries((r || []).map((x) => [x.kind, x])))).catch(() => {})
   }
   useEffect(load, [])
-  // After Install or Sign in: look again while it runs and when you come back, so the list catches up.
-  const recheck = () => {
-    api('/agents/catalog').then(setList).catch(() => {})
-    api('/subscriptions?refresh=1').then((r) => setSubs(Object.fromEntries((r || []).map((x) => [x.kind, x])))).catch(() => {})
-    rec.reload(true) // signed in meanwhile: its plan's recommendation
-  }
-  useRecheck(recheck, msg?.paneId ? 8000 : 0)
+  // One just set up (bridge-accounts-changed), or you came back to the window: the default agent's
+  // list and its plan's recommendation catch up.
+  const recheck = () => { api('/agents/catalog').then(setList).catch(() => {}); rec.reload(true) }
+  useRecheck(recheck)
+  useEffect(() => { window.addEventListener('bridge-accounts-changed', recheck); return () => window.removeEventListener('bridge-accounts-changed', recheck) }) // (each time: recheck is made anew)
 
-  const install = async (a) => {
-    setBusy(a.kind); setMsg(null)
-    try {
-      const r = await api(`/setup/install/${a.kind}`, { method: 'POST' })
-      setMsg({ ok: `Installing ${a.label} in a terminal tab (Setup space). Answer anything it asks there; this list catches up when it's done.`, paneId: r.openId || r.paneId })
-    } catch (e) { setMsg({ error: e.message }) }
-    setBusy(null)
-  }
   const start = async (a) => {
     setBusy(a.kind); setMsg(null)
     try { const r = await api('/chats', { method: 'POST', body: { kind: a.kind, title: `${a.label} chat` } }); onOpenAgent?.(r.paneId) } catch (e) { setMsg({ error: e.message }) }
@@ -65,8 +54,23 @@ export default function Agents({ onOpenAgent }) {
 
   if (!list || !s) return <div className="skeleton-rows"><div /><div /><div /></div>
   // (Your own are in a list of their own, below.)
-  const sorted = list.filter((a) => !a.own).sort((a, b) => b.installed - a.installed)
   const mine = list.filter((a) => a.own)
+  const extra = (a) => {
+    const c = list.find((x) => x.kind === a.kind)
+    if (a.installed) return !a.job && a.signedIn !== false && <button type="button" className="btn small" disabled={busy === a.kind} onClick={() => start(a)}>{t('New chat')}</button>
+    return !a.job && c?.install ? <CopyButton text={c.install} label={null} title={t('Copy the install command: {command}', { command: c.install })} /> : null
+  }
+  const below = (a) => {
+    const r = isReady(a) && rec.data?.agents.find((x) => x.kind === a.kind)
+    const opens = a.installed && a.signedIn === false && !a.canSignIn
+    return <>
+      {opens && <div className="as-more"><p className="as-hint">{a.hint || t('It signs in as it starts.')} <button type="button" className="link-btn" disabled={busy === a.kind} onClick={() => start(a)}>{t('Open to sign in')}</button></p></div>}
+      {r && <div className="rec-below">
+        <RecommendCard r={r} onAnswer={rec.answer} />
+        <StartsWith r={r} runtime={rec.data.runtime} onSave={rec.save} />
+      </div>}
+    </>
+  }
   return (
     <div className="st-sections st-agents-tab">
       <SaveNote note={note} />
@@ -93,49 +97,20 @@ export default function Agents({ onOpenAgent }) {
       <section className="st-sec st-agents-sec">
       <div className="st-row between">
         <h4>{t('Your Agents')}</h4>
-        <button type="button" className="ghost-btn" onClick={() => { load(); rec.reload(true) }}><Icon name="refresh" size={12} /> {t('Refresh')}</button>
+        <button type="button" className="ghost-btn" onClick={() => { load(); loadAgents({ fresh: true }).catch(() => {}); rec.reload(true) }}><Icon name="refresh" size={12} /> {t('Refresh')}</button>
       </div>
       <p className="muted small">{t("Bridge AI uses the agents' own sign-ins and subscriptions; it never sees your passwords or tokens.")}</p>
       {msg?.error && <p className="st-note bad"><Icon name="alert" size={13} /> {msg.error}</p>}
       {rec.error && <p className="st-note bad"><Icon name="alert" size={13} /> {t("Couldn't look up the settings recommended for your plan: {error}", { error: rec.error })}</p>}
-      {msg?.ok && <p className="st-note ok"><Icon name="terminal" size={13} /> {msg.ok} {msg.paneId && <button className="link-btn" onClick={() => onOpenAgent?.(msg.paneId)}>{t('Open it')}</button>}</p>}
-      <ul className="st-agents" data-setting="agent-list">
-        {sorted.map((a) => {
-          const sub = subs[a.kind]
-          const state = !a.installed ? { t: t('Not installed'), c: '' } : sub?.signedIn === true ? { t: [t('Signed in'), sub.method, sub.account].filter(Boolean).join(' · '), c: 'good' } : sub?.signedIn === false ? { t: t('Installed, not signed in'), c: 'warn' } : { t: t('Installed'), c: 'good' }
-          const r = a.installed && rec.data?.agents.find((x) => x.kind === a.kind)
-          return (
-            <li key={a.kind} className={`st-agent-row ${a.installed ? '' : 'off'} ${r ? 'has-rec' : ''}`} data-setting={`agent-${a.kind}`}>
-              <AgentMark kind={a.kind} label={a.label} size={34} />
-              <div className="st-agent-text">
-                <b>{a.label}</b>
-                <span className={`st-chip ${state.c}`}>{state.t}</span>
-                {!a.installed && a.install && <code className="st-cmd" title={t('Install command')}>{a.install}</code>}
-                {a.installed && sub?.signedIn === false && sub.hint && !canSignIn(a.kind) && <span className="muted small">{sub.hint}</span>}
-                <span className="st-caps muted small" title={[a.caps?.subagents && 'subagents', a.caps?.commands && 'slash commands'].filter(Boolean).join(' · ') || undefined}>{a.caps?.chat ? t('Chat and terminal') : t('Terminal')}</span>
-              </div>
-              <div className="st-agent-acts">
-                {a.installed && sub?.signedIn === false && canSignIn(a.kind)
-                  ? <SignInButton kind={a.kind} onCheck={recheck} />
-                  : a.installed
-                  ? <button type="button" className="btn" disabled={busy === a.kind} onClick={() => start(a)}>{sub?.signedIn === false ? t('Open to sign in') : t('New chat')}</button>
-                  : a.install
-                    ? <>
-                        <CopyButton text={a.install} label={null} title={t('Copy the command')} />
-                        <button type="button" className="btn" disabled={busy === a.kind} onClick={() => install(a)}>{busy === a.kind ? t('Starting…') : t('Install')}</button>
-                      </>
-                    : null}
-              </div>
-              {r && (
-                <div className="rec-below">
-                  <RecommendCard r={r} onAnswer={rec.answer} />
-                  <StartsWith r={r} runtime={rec.data.runtime} onSave={rec.save} />
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      <div data-setting="agent-list">
+        {groups.first && <AgentSetupList kinds={groups.first} anchor extra={extra} below={below} />}
+        {groups.more.length > 0 && (
+          <details className="as-fold">
+            <summary><Icon name="chevron" size={13} /><span>{t('More agents')}</span></summary>
+            <AgentSetupList kinds={groups.more} all={false} anchor extra={extra} below={below} />
+          </details>
+        )}
+      </div>
       </section>
       <OwnAgents list={mine} names={[...list.map((a) => a.label), 'Shell', 'Any model']} problems={own.problems} herdr={own.herdr === true} win={own.win === true} busy={busy}
         onChanged={() => { api('/agents/catalog').then(setList).catch((e) => setMsg({ error: e.message })); loadOwn() }} onStart={start} />
