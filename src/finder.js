@@ -17,6 +17,8 @@ const WAIT_ALL = 35000
 export function targetsOf(data) {
   if (cloudOnly) return [{ id: null, name: '' }]
   const here = { id: null, name: data?.here?.name || '' }
+  // (The demo's other computers are made up, with nobody there to ask.)
+  if (import.meta.env.MODE === 'demo') return [here]
   const others = (data?.machines || []).filter((m) => m.state === 'linked').map((m) => ({ id: m.id, name: m.name, why: m.notLetIn ? 'notLetIn' : !m.online ? 'offline' : null }))
   if (!(machineId && apart)) return [here, ...others]
   const mine = others.find((m) => m.id === machineId) || { id: machineId, name: '' }

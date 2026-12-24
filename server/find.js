@@ -326,8 +326,8 @@ async function turn(signal) {
 }
 const done = () => { going--; waiting.shift()?.() }
 
-// chiefDir: the Chief of Staff's folder. fleet(): the agents as the sidebar has them. closed(): the ones you closed (archive.js). describe(cwd):
-// a worktree's { repo, branch } (worktrees.js). projectOf, nameOf(agent), canResume(kind), labelOf(kind).
+// chiefDir: the Chief of Staff's folder. fleet(): the agents as the sidebar has them. closed(): the
+// ones you closed (archive.js). describe(cwd): a worktree's { repo, branch } (worktrees.js). projectOf, nameOf(agent), canResume(kind), labelOf(kind).
 // hidden(): the sessions you took off History's list. sinceOf(agent): when it last had something from you
 // or started, in ms, for one with no log. botRuns(): the sessions the bots answered other people in. cloud(q): cloud agents by what they said.
 export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameOf, canResume, labelOf, hidden = () => new Set(), sinceOf = () => 0, botRuns = () => new Set(), cloud = () => [] }) {
@@ -390,10 +390,14 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
       list = await logs(signal)
       if (list.length > MAX_FILES) list = list.slice(0, MAX_FILES)
       const count = list.length
-      // ripgrep on the longest word that not every thread's name has.
-      const longest = [...words].sort((a, b) => b.length - a.length)[0]
+      // ripgrep on the longest word. (Of plain letters: it's told of every accent those can have, not of
+      // another script's. And not for a conversation in more than one log, whose words can be in several.)
+      const longest = words.filter((w) => /^[\x20-\x7e]+$/.test(w)).sort((a, b) => b.length - a.length)[0]
+      const seenOnce = new Set()
+      const several = new Set()
+      if (longest) for (const x of list) { const k = `${x.kind}:${x.id}`; if (seenOnce.has(k)) several.add(k); else seenOnce.add(k) }
       const holds = longest && list.length > 20 ? await viaRipgrep(longest, signal, Math.min(1500, (until - Date.now()) / 2)) : null
-      const rgReads = (x) => holds && !x.packed && (x.kind === 'claude' || x.kind === 'codex' || x.kind === 'chat')
+      const rgReads = (x) => holds && !x.packed && !several.has(`${x.kind}:${x.id}`) && (x.kind === 'claude' || x.kind === 'codex' || x.kind === 'chat')
       let next = 0
       let enough = false
       let oldest = null

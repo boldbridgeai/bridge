@@ -147,6 +147,12 @@ try {
   const inOrl = writeLog(rg, 'claude', { cwd: path.join(rg.home, 'w'), at: daysAgo(60), say: [['user', 'Go'], ['assistant', 'La facture d\'Orléans est corrigée (a+b).']] })
   const viaRg = await rg.api('/find?q=orleans%20facture')
   ok(viaRg.results.length === 1 && viaRg.results[0].sessionId === inOrl.id && fs.existsSync(path.join(rg.dir, 'rg.log')), 'with ripgrep: the same thread, its accents too', viaRg.results)
+  const greek = writeLog(rg, 'claude', { cwd: path.join(rg.home, 'w'), at: daysAgo(61), say: [['user', 'Go'], ['assistant', 'Καλημέρα κόσμε']] })
+  ok((await rg.api(`/find?q=${encodeURIComponent('καλημερα')}`)).results[0]?.sessionId === greek.id, 'accents of another script too, which ripgrep isn\'t asked about')
+  const [two, day] = [uuid(), daysAgo(62)]
+  writeLog(rg, 'codex', { id: two, cwd: path.join(rg.home, 'w'), at: day, say: [['user', 'Go'], ['assistant', 'The capybara.']] })
+  writeLog(rg, 'codex', { id: two, cwd: path.join(rg.home, 'w'), at: day + 86400000, say: [['user', 'Go'], ['assistant', 'The hippopotamus.']] })
+  ok((await rg.api('/find?q=capybara%20hippopotamus')).results[0]?.sessionId === two, 'a conversation in two logs is found by a word from each')
   ok((await rg.api(`/find?q=${encodeURIComponent('(a+b)')}`)).results.length === 1, 'and signs in what\'s typed are only signs')
 
   // ---------- Whoever asked goes away ----------

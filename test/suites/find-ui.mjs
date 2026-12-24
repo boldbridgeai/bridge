@@ -93,6 +93,8 @@ try {
     ok(!!(await until(async () => (await p.locator('.pal-thread', { hasText: 'Attic' }).count()) === 1, 8000)), 'and its exact words are found through /api/search')
     await shot(p, `${tag}find-palette-light`)
     await p.evaluate(() => { document.documentElement.dataset.mode = 'dark' })
+    await p.waitForTimeout(400)
+    await shot(p, `${tag}find-palette-dark`)
     ok((await spills(p, '.palette')).length === 0, 'nothing spills out of its row', await spills(p, '.palette'))
     // A closed one on Laptop resumes there, in a tab here.
     await p.locator('.pal-thread', { hasText: 'Germany' }).count()
