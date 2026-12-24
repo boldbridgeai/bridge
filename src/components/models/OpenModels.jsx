@@ -81,14 +81,15 @@ function More({ m, children }) {
 }
 
 // Something to agree to before it's done, in place: what it means, and Yes or Not Now.
-function Ask({ text, yes, onYes, onNo, busy, danger = false }) {
+function Ask({ text, yes, onYes, onNo, busy, danger = false, instead = null }) {
   const first = useRef(null)
   useEffect(() => { first.current?.focus() }, [])
   return (
     <div className="om-ask" role="group" aria-label={text}>
       <p>{text}</p>
       <span className="om-acts">
-        <button type="button" ref={first} className={`btn small${danger ? ' danger-soft' : ''}`} disabled={busy} onClick={onYes}>{yes}</button>
+        {instead && <button type="button" ref={first} className="btn small" disabled={busy} onClick={instead.go}>{instead.label}</button>}
+        <button type="button" ref={instead ? null : first} className={instead ? 'ghost-btn' : `btn small${danger ? ' danger-soft' : ''}`} disabled={busy} onClick={onYes}>{yes}</button>
         <button type="button" className="ghost-btn" onClick={onNo}>{t('Not Now')}</button>
       </span>
     </div>
@@ -315,7 +316,8 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
 
   const c = s.computer
   const shown = (m) => ({ ...m, size: gb(m.disk || m.mb * 1e6), file: null })
-  const here = [...s.models.filter((m) => m.have || m.downloading || m.paused), ...s.hidden.filter((m) => m.have)]
+  // (One from Hugging Face that nothing has come of yet is here too, to be started again or taken off.)
+  const here = [...s.models.filter((m) => m.have || m.downloading || m.paused || m.custom), ...s.hidden.filter((m) => m.have)]
   const good = s.models.filter((m) => !m.custom && !here.includes(m)).sort((a, b) => b.recommended - a.recommended || (a.level === 'tight') - (b.level === 'tight'))
   // (No llama.cpp here at all, as in the Docker image: none is "too big", and only what Hugging Face
   // could run in its place is worth showing.)
@@ -324,6 +326,8 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
   const theirs = (others.data?.models || []).filter((m) => !m.builtin)
   const hasOne = here.some((m) => m.have && m.level !== 'no')
   const short = (m) => c.freeMemGB != null && m.takes && s.loadedModel !== m.id && m.takes > c.freeMemGB + 0.5
+  // (The largest one that's here and fits in what's free, to offer instead of one that doesn't.)
+  const lighter = (m) => s.models.filter((x) => x.have && x.takes && x.takes < m.takes && x.takes <= c.freeMemGB).sort((a, b) => b.takes - a.takes)[0]
   const talk = (m) => (short(m) && asked !== `chat:${m.id}` ? setAsked(`chat:${m.id}`) : chat(m.id, `bridge:${m.id}`))
   const list = all ? good : good.slice(0, FIRST)
   const bigList = allBig ? big : big.slice(0, 3)
@@ -349,7 +353,12 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
                 <Row
                   key={m.id} m={shown(m)} data-om-model={m.id}
                   tag={m.using ? <span className="om-tag on" title={jobs}><Icon name="check" size={12} /> {t("In use for Bridge AI's jobs")}</span> : null}
-                  acts={!m.have ? null : (
+                  acts={!m.have ? (m.downloading || m.paused ? null : (
+                    <>
+                      <button type="button" className="btn small" disabled={busy} onClick={() => act(m.id, () => api('/llm/download', { method: 'POST', body: { model: m.id } }))}><Icon name="download" size={12} /> {t('Download')}</button>
+                      <button type="button" className="ghost-btn" disabled={busy} aria-label={t('Remove {name}', { name: m.label })} onClick={() => act(m.id, () => api(`/llm?model=${enc(m.id)}`, { method: 'DELETE' }))}>{t('Remove')}</button>
+                    </>
+                  )) : (
                     <>
                       {m.level !== 'no' && <button type="button" className={`btn small${m.using ? ' primary' : ''}`} disabled={busy} onClick={() => talk(m)}><Icon name="chat" size={12} /> {t('Chat')}</button>}
                       {m.level !== 'no' && !m.using && <button type="button" className="btn small" disabled={busy} title={jobs} onClick={() => act(m.id, async () => { await api('/settings', { method: 'PATCH', body: { llmModel: m.id } }); return api('/llm') })}>{t("Use for Bridge AI's Jobs")}</button>}
@@ -359,7 +368,18 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
                   below={<>
                     {(m.downloading || m.paused) && <Progress m={m} act={act} busy={busy} />}
                     {asked === `remove:${m.id}` && <Ask danger busy={busy} text={t('Remove {name}? It frees {size}. Having it back is another download.', { name: m.label, size: gb(m.disk || m.mb * 1e6) })} yes={t('Remove')} onYes={() => act(m.id, () => api(`/llm?model=${enc(m.id)}`, { method: 'DELETE' }))} onNo={() => setAsked(null)} />}
-                    {asked === `chat:${m.id}` && <Ask busy={busy} text={t("It takes about {n} GB of memory, and about {free} GB is free now, so this computer would slow down. Close apps you don't need first, or go ahead.", { n: Math.ceil(m.takes), free: Math.floor(c.freeMemGB) })} yes={t('Chat Anyway')} onYes={() => talk(m)} onNo={() => setAsked(null)} />}
+                    {asked === `chat:${m.id}` && (() => {
+                      const less = lighter(m)
+                      const o = { n: Math.ceil(m.takes), free: Math.floor(c.freeMemGB), model: less?.label }
+                      return (
+                        <Ask
+                          busy={busy} yes={t('Chat Anyway')} onYes={() => talk(m)} onNo={() => setAsked(null)}
+                          instead={less && { label: t('Chat with {model}', { model: less.label }), go: () => chat(m.id, `bridge:${less.id}`) }}
+                          text={less ? t('It takes about {n} GB of memory, and about {free} GB is free now, so this computer would slow down. {model}, which you have too, fits in what\'s free.', o)
+                            : t("It takes about {n} GB of memory, and about {free} GB is free now, so this computer would slow down. Close apps you don't need first, or go ahead.", o)}
+                        />
+                      )
+                    })()}
                     {err?.id === m.id && <Problem text={err.message} code={err.code} url={err.url} />}
                   </>}
                 />

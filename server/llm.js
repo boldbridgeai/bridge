@@ -747,11 +747,18 @@ async function plan(m, o = {}) {
   const usual = runsHere(f, m.id)
   return usual.ok && usual.ctx >= Math.min(o.ctx, m.context) ? usual : fitNeeds(m, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB, ctx: o.ctx })
 }
-// The memory it would take against what's free now: { need, free } in GB when that's too little (it
-// would take what other apps have open, and the computer would slow down), else null.
-async function shortOf(need) {
+// The memory a model would take against what's free now: { need, free, smaller } (GB) when that's too
+// little (it would take what other apps have open, and the computer would slow down), else null.
+// smaller: the largest other one that's downloaded and fits in what's free, to offer instead.
+async function shortOf(m, need) {
   const free = need ? await freeMemory().catch(() => null) : null
-  return free != null && need > free + 0.5 ? { need: Math.round(need * 10) / 10, free } : null
+  if (free == null || need <= free + 0.5) return null
+  const f = await fit()
+  const less = allModels()
+    .map((x) => ({ x, here: x.id !== m.id && have(x.id) ? runsHere(f, x.id) : null }))
+    .filter((y) => y.here?.ok && y.here.need < need && y.here.need <= free)
+    .sort((a, b) => b.here.need - a.here.need)[0]?.x
+  return { need: Math.round(need * 10) / 10, free, smaller: less ? { id: less.id, label: less.label } : null }
 }
 export async function stop() {
   const s = server
@@ -773,9 +780,9 @@ async function start(m, o = {}) {
   const here = await plan(m, o)
   if (!here.ok) throw Object.assign(new Error(o.ctx && runsHere(f, m.id).ok ? `${m.label} can't read that much at a time on this computer: it would take about ${Math.ceil(here.need)} GB of memory` : here.why), { code: 'not_here' })
   if (!have(m.id)) throw Object.assign(new Error(`${m.label} isn't downloaded. Download it in ${placeEn('openModels')}.`), { code: 'not_downloaded' })
-  // One that fits this computer and not what's free right now is started, and said (status(), and
-  // the chat's Loading line).
-  const short = await shortOf(here.need)
+  // One that fits this computer and not what's free right now is started, and said, with a smaller
+  // one that's here (status(), "Loading the local model…", and in the chat). Open Models asks first.
+  const short = await shortOf(m, here.need)
   const port = await freePort()
   const key = crypto.randomBytes(24).toString('hex')
   const ctx = here.ctx || contextFor(f.machine.memGB, m)
@@ -898,7 +905,7 @@ export async function context(id = null) {
   if (live(server) && server.model === m?.id) return server.ctx
   return (m && runsHere(await fit(), m.id).ctx) || contextFor((await machine()).memGB, m)
 }
-// The one loading or loaded without as much memory free as it takes: { model, need, free }, or null.
+// The one loading or loaded without as much memory free as it takes: { model, need, free, smaller }, or null.
 export const shortNow = () => (live(server) && server.short ? { model: server.model, ...server.short } : null)
 
 // ---------- How fast it is here ----------

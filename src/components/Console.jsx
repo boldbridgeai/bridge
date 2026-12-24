@@ -162,7 +162,11 @@ function MermaidBoard({ text }) {
 
 // Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
 // Auto went past your smartest one first, which and why, in a line of its own; when Auto gave a
-// short question to your flow's model for short work, so.
+// short question to your flow's model for short work, so. One on this computer that took more memory
+// than was free says so too, with one that's downloaded and takes less.
+const tightSaid = (m) => (!m.tight ? '' : m.tight.smaller
+  ? t('Little memory was free for it, so it may be slow. {model} is downloaded and takes less.', { model: m.tight.smaller })
+  : t("Little memory was free for it, so it may be slow. Closing apps you don't need helps."))
 function answeredBy(m) {
   const name = m.by.local ? t('{model}, on this computer', { model: m.by.name }) : m.by.name
   const i = m.instead
@@ -176,7 +180,7 @@ function AnsweredBy({ m }) {
   return (
     <div className={`msg-by ${m.instead ? 'instead' : ''}`} data-model={m.by.name}>
       <Icon name={m.instead ? 'repeat' : m.by.local ? 'laptop' : 'sparkle'} size={11} />
-      <span>{answeredBy(m)}</span>
+      <span>{answeredBy(m)}{m.tight && `. ${tightSaid(m)}`}</span>
     </div>
   )
 }

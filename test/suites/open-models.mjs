@@ -98,17 +98,20 @@ const STAND_IN = path.join(TEST, 'stand-ins', 'llama-server.mjs')
 const KEY = 'hf_let-me-in'
 const SMALL = crypto.randomBytes(2_000_000)
 const E2B = llm.MODELS.find((m) => m.id === 'gemma-4-e2b')
+const BIG = llm.MODELS.find((m) => m.id === 'gemma-4-26b-a4b')
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 // A computer: 24 GB unless said, Hugging Face's stand-in, Gemma 4 E2B already downloaded (a small
 // file standing in for it) unless none, and the models Hugging Face runs for a key as had just now.
-const kitEnv = (site, { machine = {}, none = false, hosted = false, ...more } = {}) => ({ data, bin }) => {
+// two: Gemma 4 26B-A4B downloaded as well.
+const kitEnv = (site, { machine = {}, none = false, hosted = false, two = false, ...more } = {}) => ({ data, bin }) => {
   const own = path.join(data, 'catalog.json')
   fs.mkdirSync(data, { recursive: true })
-  fs.writeFileSync(own, JSON.stringify({ 'gemma-4-e2b': { files: [{ name: E2B.files[0].name, bytes: SMALL.length, sha256: sha(SMALL) }] } }))
-  if (!none) {
-    const dir = path.join(data, 'models', 'llm', 'gemma-4-e2b')
+  const small = (m) => ({ files: [{ name: m.files[0].name, bytes: SMALL.length, sha256: sha(SMALL) }] })
+  fs.writeFileSync(own, JSON.stringify({ 'gemma-4-e2b': small(E2B), ...(two ? { 'gemma-4-26b-a4b': small(BIG) } : {}) }))
+  for (const m of none ? [] : two ? [E2B, BIG] : [E2B]) {
+    const dir = path.join(data, 'models', 'llm', m.id)
     fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, E2B.files[0].name), SMALL)
+    fs.writeFileSync(path.join(dir, m.files[0].name), SMALL)
   }
   if (hosted) {
     fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
@@ -220,6 +223,7 @@ try {
 const ui = await startKit('open-models-ui', { env: kitEnv(site, { hosted: true }) })
 const fresh = await startKit('open-models-new', { env: kitEnv(site, { none: true, machine: { freeMemGB: 14 } }) })
 const full = await startKit('open-models-full', { env: kitEnv(site, { machine: { freeMemGB: 1 } }) })
+const two = await startKit('open-models-two', { env: kitEnv(site, { two: true, machine: { freeMemGB: 6 } }) })
 const cpu = await startKit('open-models-cpu', { env: kitEnv(site, { none: true, machine: { platform: 'win32', arch: 'x64', memGB: 17.2, cpu: 'Intel Core i5-1335U' }, BRIDGE_LLAMA_GPU: 'none' }) })
 const docker = await startKit('open-models-docker', { env: kitEnv(site, { none: true, machine: { platform: 'linux', arch: 'x64', glibc: '2.36', docker: true }, BRIDGE_LLAMA_SERVER: '' }) })
 const { b, which } = await browser()
@@ -229,7 +233,7 @@ const press = (at, name) => at.getByRole('button', { name, exact: true }).first(
 const opened = (p) => p.locator('.om .om-this').waitFor({ timeout: 20000 })
 const primaries = (p) => p.locator('.om .btn.primary:visible').count()
 try {
-  for (const k of [ui, fresh, full, cpu, docker]) await k.api('/setup', { name: 'Tester' })
+  for (const k of [ui, fresh, full, two, cpu, docker]) await k.api('/setup', { name: 'Tester' })
   site.asked.length = 0
   site.set.slow = 0
 
@@ -296,6 +300,17 @@ try {
   await why.waitFor({ timeout: 10000 })
   ok(/agree to their terms first/.test(await why.innerText()) && (await why.locator('a').getAttribute('href')) === `https://huggingface.co/${GATED}`, 'one that asks you to agree first says what to do, with its page to open', await why.innerText())
 
+  // One stopped before anything came of it stays in sight, to be started again or taken off.
+  site.set.slow = 120
+  await press(hit(p, QWEN), 'Download')
+  const lone = await until(async () => (await ui.api('/llm')).models.find((m) => m.custom && m.downloading), 10000, 60)
+  await ui.api('/llm/pause', { model: lone.id })
+  for (const f of fs.readdirSync(path.join(ui.data, 'models', 'llm', lone.id))) fs.rmSync(path.join(ui.data, 'models', 'llm', lone.id, f))
+  site.set.slow = 0
+  ok(!!(await until(async () => (await mine.getByRole('button', { name: 'Download', exact: true }).count()) === 1, 20000, 200)), 'one from Hugging Face with nothing come of it yet stays in the list, with Download', await mine.innerText().catch((e) => e.message))
+  await press(mine, 'Remove Qwen3.5 4B')
+  ok(!!(await until(async () => !(await ui.api('/llm')).models.some((m) => m.custom), 10000, 100)), 'and Remove')
+
   // Too big: with no key, how to add one; with one, what it means first.
   const huge = mod(p, 'gpt-oss-120b')
   if (!(await huge.count())) await p.locator('#om-big .om-all').click()
@@ -345,6 +360,29 @@ try {
     ok(!!(await until(async () => (await full.api('/fleet')).agents.some((a) => a.kind === 'chat'), 15000, 200)), 'and Chat Anyway goes ahead')
     await c3.close()
   }
+  // The same with a smaller one here that does fit in what's free: that one is offered first. And
+  // where the big one is started all the same, or from anywhere else, the chat says it as it loads
+  // and under its answer, and so does a job.
+  {
+    const { ctx: c4, p: p4 } = await page(b, two.url)
+    await p4.locator('.rail [data-place="models"]').first().click()
+    await opened(p4)
+    await press(mod(p4, 'gemma-4-26b-a4b'), 'Chat')
+    const box = mod(p4, 'gemma-4-26b-a4b').locator('.om-ask')
+    ok(/about 6 GB is free now, so this computer would slow down\. Gemma 4 E2B, which you have too, fits in what's free\./.test(await box.innerText()) && (await box.getByRole('button').allInnerTexts()).join('|') === 'Chat with Gemma 4 E2B|Chat Anyway|Not Now', 'with a smaller one here that fits in what\'s free, that one is offered first', await box.innerText())
+    await shot(p4, `${which}-openmodels-short`)
+    await press(box, 'Chat with Gemma 4 E2B')
+    const chatOf = async () => (await two.api('/fleet')).agents.find((a) => a.kind === 'chat')
+    ok(!!(await until(async () => /gemma-4-e2b/i.test(JSON.stringify(await chatOf() || '')), 15000, 200)), 'and it\'s the one the chat starts on', await chatOf())
+    const big = await two.api('/chats', { kind: 'chat', model: 'bridge:gemma-4-26b-a4b', prompt: 'Hello there' })
+    const by = await until(async () => (await two.api(`/agents/${encodeURIComponent(big.paneId)}/transcript`).catch(() => null))?.messages?.find((m) => m.role === 'assistant' && m.tight), 20000, 300)
+    ok(by?.tight?.smaller === 'Gemma 4 E2B' && by.by?.name, 'a chat started on the big one elsewhere says under its answer that little memory was free, and which one takes less', by)
+    await two.api('/settings', { llmModel: 'gemma-4-26b-a4b' }, 'PATCH')
+    await two.api('/dictation/tidy/warm?wait=1', {})
+    const now = await until(async () => { const x = await two.api('/llm'); return x.short && x }, 15000, 200)
+    ok(now?.short?.model === 'gemma-4-26b-a4b' && now.short.smaller?.id === 'gemma-4-e2b' && now.short.need > now.short.free, 'and a job\'s model says so while it\'s loaded', now?.short)
+    await c4.close()
+  }
   // Where llama.cpp isn't (the Docker image): why, and only what could run at Hugging Face instead.
   {
     const { ctx: c6, p: p6 } = await page(b, docker.url)
@@ -362,6 +400,20 @@ try {
     const text = await p4.locator('.om').innerText()
     ok(/Intel Core i5-1335U · 16 GB of memory/.test(text) && /there's no graphics card it can use, so they run on its processor/.test(text) && /Too slow without a graphics card/.test(text), 'a PC with no graphics card: small models, and why the rest aren\'t for it', text.slice(0, 260))
     await c4.close()
+  }
+
+  // Chat from the phone, with the model on the computer.
+  {
+    const chats = async () => (await ui.api('/fleet')).agents.filter((a) => a.kind === 'chat').length
+    const was = await chats()
+    const { ctx: c7, p: p7, errors: e7 } = await page(b, ui.url, { phone: true })
+    await tapPlace(p7, 'models')
+    await opened(p7)
+    await mod(p7, 'gemma-4-e2b').getByRole('button', { name: 'Chat', exact: true }).tap()
+    ok(!!(await until(async () => (await chats()) === was + 1, 15000, 200)) && !!(await until(async () => !(await p7.locator('.om').isVisible().catch(() => false)) && (await p7.locator('textarea:visible').count()) > 0, 15000, 200)), 'Chat on the phone opens a chat there with the model on the computer')
+    await shot(p7, `${which}-openmodels-phone-chat`)
+    ok(!withoutCutOff(e7).length, 'no page errors opening it', e7)
+    await c7.close()
   }
 
   // The phone: the paired computer's.
@@ -388,7 +440,7 @@ try {
   }
 } catch (e) { ok(false, `crashed: ${e.stack}`); console.log(ui.log().slice(-1500)) } finally {
   await b.close()
-  for (const k of [ui, fresh, full, cpu, docker]) k.stop()
+  for (const k of [ui, fresh, full, two, cpu, docker]) k.stop()
   site.stop()
 }
 process.exit(done().fail ? 1 : 0)
