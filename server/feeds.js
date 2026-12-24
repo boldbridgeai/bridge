@@ -37,10 +37,12 @@ async function getJSON(url, timeout = 10000, ua = UA) {
 // ---------- Quota (quota-axi) ----------
 
 // provider: just that one; env: added to ours (an account's config folder); allow: let macOS ask
-// for the Keychain once (only when you click Allow).
-async function runQuotaAxi(maxAge, { provider, env, allow } = {}) {
+// for the Keychain once (only when you click Allow). renew: let it have Claude Code renew a sign-in
+// that ran out (its delegated `claude doctor`), or Grok's its own. Claude's never by itself: a renewal works once, and one of its
+// own could meet that of an agent starting just then, or accounts.renew's, and sign the account out.
+async function runQuotaAxi(maxAge, { provider, env, allow, renew = false } = {}) {
   const bin = localBin('quota-axi')
-  const args = [...(provider ? ['--provider', provider] : []), '--json', '--full', '--max-age', maxAge, ...(allow ? ['--allow-keychain-prompt'] : [])]
+  const args = [...(provider ? ['--provider', provider] : []), '--json', '--full', '--max-age', maxAge, ...(allow ? ['--allow-keychain-prompt'] : []), ...(renew ? [] : ['--no-credential-refresh'])]
   // Desktop launches from Dock/Finder omit ~/.local/bin and Homebrew from PATH; quota-axi needs
   // them to find CLIs like agy.
   const PATH = await loginPath()
@@ -112,10 +114,30 @@ export function makeQuota(cfg) {
   // Reused (cached) quota-axi readings omit account identity; remember it from fresh reads.
   const who = {}
   const remember = (key, p) => { if (p.account) who[key] = p.account; else if (who[key]) p.account = who[key] }
+  const USUAL = 'claude-default'
+  const RENEW_EVERY = 30 * 60 * 1000
+  let renewedAt = 0
   const base = cached(ttl, async () => {
     let raw = await runQuotaAxi(maxAge)
     const missing = (raw.providers || []).some((p) => p.state?.status === 'fresh' && !p.account && !who[p.provider])
     if (missing) raw = await runQuotaAxi('0s')
+    // Your usual Claude login ran out while nothing used it (overnight, say): renewed with nothing of
+    // Bridge AI's on it, and nothing starting on it until that's done (accounts.settled). quota-axi
+    // looks for a Claude Code started elsewhere itself, and leaves it alone then.
+    const mine = (raw.providers || []).findIndex((p) => p.provider === 'claude')
+    if (mine >= 0 && accounts.isLapsed(normalizeProvider(raw.providers[mine])) && Date.now() - renewedAt > RENEW_EVERY && !(await accounts.busy(USUAL))) {
+      renewedAt = Date.now()
+      const again = await accounts.whileRenewing(USUAL, async () => ((await accounts.busy(USUAL)) ? null : runQuotaAxi('0s', { provider: 'claude', renew: true }))).catch(() => null)
+      const p = (again?.providers || []).find((x) => x.provider === 'claude')
+      if (p) raw = { ...raw, providers: raw.providers.map((x, i) => (i === mine ? p : x)) }
+    }
+    // One that has no accounts here (Grok), and that Bridge AI renews nothing of: quota-axi has its own
+    // CLI renew it, as it does by itself.
+    for (const [i, p] of (raw.providers || []).entries()) {
+      if (accounts.supports(p.provider) || !accounts.isLapsed(normalizeProvider(p))) continue
+      const again = (await runQuotaAxi('0s', { provider: p.provider, renew: true }).catch(() => null))?.providers?.find((x) => x.provider === p.provider)
+      if (again) raw = { ...raw, providers: raw.providers.map((x, j) => (j === i ? again : x)) }
+    }
     for (const p of raw.providers || []) remember(p.provider, p)
     const all = (raw.providers || []).map(normalizeProvider)
     for (const kind of new Set(all.map((p) => p.provider))) if (accounts.supports(kind)) accounts.noteQuota(`${kind}-default`, all.find((p) => p.provider === kind))

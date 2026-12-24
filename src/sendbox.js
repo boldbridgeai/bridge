@@ -9,10 +9,13 @@
 import { useSyncExternalStore } from 'react'
 import { api, BASE } from './api.js'
 import { t } from './i18n/index.js'
+import { isCommand } from '../shared/newchat.js'
 
 const KEY = `cc-sending${BASE}`
 const OLD_MS = 20 * 60 * 1000 // the computer remembers an id for 30 minutes
-const SHOWN_MS = { queue: 20000, steer: 20000, prompt: 120000 } // an answered one, until the fleet or the chat has it
+// An answered one held for its agent shows until the fleet lists it; one typed in, until the agent's
+// chat has it (arrived, below), however long that is: an agent at work can take it in many minutes on.
+const HELD_MS = 20000
 
 const stored = () => { try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch { return [] } }
 const store = (list) => { try { if (list.length) localStorage.setItem(KEY, JSON.stringify(list)); else localStorage.removeItem(KEY) } catch { /* private mode: this page only */ } }
@@ -42,7 +45,7 @@ async function attempt(x) {
       done(x.cid)
       // Kept by the phone for your computer while it's offline (the outbox shows it), or answered.
       if (r?.offline || landedIds.has(x.cid)) drop(x.cid)
-      else { put({ ...x, answer: r, answeredAt: Date.now() }); setTimeout(() => drop(x.cid), SHOWN_MS[x.way] || 20000) }
+      else { put({ ...x, answer: r, answeredAt: Date.now() }); if (x.way === 'queue' || r?.queued || isCommand(x.text)) setTimeout(() => drop(x.cid), HELD_MS) }
       return r
     } catch (e) {
       if (!lost(e)) { done(x.cid); drop(x.cid); throw e }
@@ -84,6 +87,13 @@ export function landed(cids) {
   for (const c of cids) landedIds.add(c)
   const had = items.length
   items = items.filter((x) => !(x.answer && landedIds.has(x.cid)))
+  if (items.length !== had) tell()
+}
+
+// In the agent's chat now, or never to be (its conversation cleared, taken back out of its box).
+export function arrived(cids) {
+  const had = items.length
+  items = items.filter((x) => !cids.has(x.cid))
   if (items.length !== had) tell()
 }
 

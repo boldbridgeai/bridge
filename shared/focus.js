@@ -37,8 +37,8 @@ export const latest = (...vs) => { const t = Math.max(0, ...vs.map(ms)); return 
 
 // What kind of wait it is: a Home item's task or meeting, or the inbox's type (permission, question, failed, review).
 export const needOf = (i) => (i?.kind === 'task' || i?.kind === 'meeting' ? i.kind : i?.type || null)
-const WEIGHT = { permission: 3, question: 3, failed: 2, meeting: 2, task: 1 }
-export const blocking = (i) => needOf(i) === 'permission' || needOf(i) === 'question'
+const WEIGHT = { permission: 3, question: 3, signin: 3, failed: 2, meeting: 2, task: 1 }
+export const blocking = (i) => needOf(i) === 'permission' || needOf(i) === 'question' || needOf(i) === 'signin'
 
 // When it or you were last on it (ms), 0 when nothing says.
 export const activeAt = (i) => ms(i?.active) || ms(i?.since) || ms(i?.at)

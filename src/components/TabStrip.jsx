@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon, { StatusDot } from './Icon.jsx'
+import { awayWord } from './Reopening.jsx'
 import { agentName, tildePath, InlineRename } from './Rail.jsx'
 import { api } from '../api.js'
 import { t, tx } from '../i18n/index.js'
@@ -353,7 +354,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
   const groupStyle = (g) => (g.head ? paint(g.color) : null)
   // A tab's color: its group's when the group has a chip, else its own (if one was picked).
   const tintOf = (id) => (groupFor[id]?.head ? groupFor[id].color : chosen(id))
-  const description = (a) => [tabName(a), pins.includes(a.paneId) ? t('Pinned tab') : null, whereOf(a)?.text, a.view ? null : t(SAYS[a.status] || SAYS.unknown)].filter(Boolean).join(', ')
+  const description = (a) => [tabName(a), pins.includes(a.paneId) ? t('Pinned tab') : null, whereOf(a)?.text, a.view ? null : awayWord(a) || t(SAYS[a.status] || SAYS.unknown)].filter(Boolean).join(', ')
 
   // ---------- the right-click menu ----------
   // Where the pointer is; from the keyboard, under what it's for. A group of yours: its editor, under
@@ -532,7 +533,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
             </div>
           )}
           <div className="hc-title"><b>{tabName(cardA)}</b></div>
-          {!cardA.view && <div className="hc-meta"><span><StatusDot status={cardA.status} size={7} /> {t(SAYS[cardA.status] || SAYS.unknown)}</span>{cardA.kindLabel && <span>{cardA.kindLabel}</span>}</div>}
+          {!cardA.view && <div className="hc-meta"><span><StatusDot status={cardA.status} size={7} /> {awayWord(cardA) || t(SAYS[cardA.status] || SAYS.unknown)}</span>{cardA.kindLabel && <span>{cardA.kindLabel}</span>}</div>}
           {cardWhere?.path && <div className="hc-path"><Icon name="folder" size={11} /> <span>{cardWhere.path}</span></div>}
         </div>, document.body)}
       {note && createPortal(

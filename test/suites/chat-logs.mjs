@@ -36,7 +36,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.rmSync(base, { recursive: true, force: true })
   process.env.BRIDGE_HOME = path.join(base, 'data')
   process.env.CODEX_HOME = path.join(base, 'codex')
-  const { transcript, preview, opening, discoverSession, followSession } = await import('../../server/transcripts.js')
+  const { transcript, preview, opening, logsNear, heardIn, words } = await import('../../server/transcripts.js')
   const { OTHER } = await import('../../server/otherlogs.js')
   const day = path.join(process.env.CODEX_HOME, 'sessions', '2026', '12', '01')
   fs.mkdirSync(day, { recursive: true })
@@ -59,7 +59,8 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
     for (let i = 0; i < 30; i++) lines.push(`${JSON.stringify({ timestamp: new Date(at + 1000 + i).toISOString(), type: 'response_item', payload: { type: 'function_call_output', call_id: `c${i}`, output: 'x'.repeat(100000) } })}\n`)
     const f = path.join(today, `rollout-2026-12-01T08-05-00-${now}.jsonl`)
     fs.writeFileSync(f, lines.join(''))
-    ok(followSession('codex', { sessionId: was, cwd, at, text: 'a long job' }) === now, 'a conversation that went on elsewhere is found by a message 3 MB back')
+    const near = logsNear('codex', cwd, at - 50).find((l) => l.id === now)
+    ok(near && heardIn('codex', near.file, at - 50).said.some((m) => m.t === at && m.w === words('a long job')), 'a message is found in a log that has 3 MB after it')
     fs.rmSync(f)
     fs.rmSync(path.join(today, `rollout-2026-12-01T08-00-00-${was}.jsonl`))
   }
@@ -98,7 +99,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
     const A = crypto.randomUUID()
     const since = Date.now() - 2000
     fs.writeFileSync(path.join(dir, `rollout-${ahead.getFullYear()}-${two(ahead.getMonth() + 1)}-${two(ahead.getDate())}T01-00-00-${A}.jsonl`), ln('session_meta', { session_id: A, id: A, timestamp: new Date().toISOString(), cwd, cli_version: '0.174.0', source: 'vscode', thread_source: 'user', originator: 'codex-tui', base_instructions: { text: 'x'.repeat(12000) }, history_mode: 'paginated' }) + say('user', 'filed under tomorrow') + say('assistant', 'found anyway'))
-    const got = discoverSession('codex', cwd, since)
+    const got = logsNear('codex', cwd, since).find((l) => l.id === A)?.id
     ok(got === A && JSON.stringify(texts(transcript({ kind: 'codex', sessionId: A, cwd }))) === JSON.stringify(['user: filed under tomorrow', 'assistant: found anyway']), 'Codex\'s background server filed today\'s log under tomorrow\'s date (its own time zone): found, and read', { got, A })
   }
 
@@ -346,7 +347,7 @@ try {
     'no log found 3 s after a message: Chat says so (with Codex\'s version), your message and what its terminal showed after it', said)
   for (let i = 0; i < 3; i++) await chat(lost.paneId)
   const lines = () => kit.log().split('\n').filter((l) => l.startsWith('chat: Codex') && l.includes(lost.paneId))
-  ok(lines().length === 1 && /^chat: Codex 0\.174\.0 \(.+\) shows replies from its terminal: no conversation found \d+ s after a message went in \((no log written in ~?\S*sessions since it started|\d+ logs? written in ~?\S*sessions since it started: [^)]*begun before it started[^)]*)\)$/.test(lines()[0]), 'server.log says why once, with Codex\'s version and where it looked', lines())
+  ok(lines().length === 1 && /^chat: Codex 0\.174\.0 \(.+\) shows replies from its terminal: no conversation found \d+ s after a message went in \((no log written in ~?\S*sessions since it started|\d+ logs? written in ~?\S*sessions since it started: [^)]+)\)$/.test(lines()[0]), 'server.log says why once, with Codex\'s version and where it looked', lines())
 
   // Typed in its terminal (nothing through Bridge AI): what its terminal shows last.
   const typed = await launch('typed')

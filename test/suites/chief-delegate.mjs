@@ -18,13 +18,23 @@
 //   opens its helper, a finished one with its file, the one that couldn't start saying why; on a
 //   phone (390 px, dark), one column at a time from a segmented control, with nothing too small to
 //   tap or off the screen. With nothing on it yet, it says so.
+//   Memory (BR-300): a helper in a project's folder starts with its role's and its project's
+//   MEMORY.md, each in a block of its own with a code of its own, as information, before the brief,
+//   with Read rules for those two folders and a key of its own; its `memory propose` lands in its
+//   project's memory (and with --to role in its role's), as a helper's, by its role; its key can't
+//   reach another project or role, propose a rule or a fact about you, keep anything, and stops
+//   working once it's done. What its opening carried is said as used for its pane. The Chief of
+//   Staff proposes a rule on a turn a person sent it, never on one a routine or a report did; a
+//   playbook change made on such a turn is put back and waits in To Keep as a diff, applied by Keep;
+//   one made on a turn you sent stays.
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, TEST, ROOT, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('chief-delegate')
-const kit = await startKit('chief-delegate', { env: { BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000' } })
+const kit = await startKit('chief-delegate', { window: true, env: { BRIDGE_HELPER_GONE_MS: '3000', BRIDGE_HELPER_STALL_MS: '8000', BRIDGE_PLAYBOOK_SETTLE_MS: '3000' } })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -255,6 +265,100 @@ try {
   await sleep(4000)
   ok(reportsOn(t1).length === 2 && reportsOn(tX).length === 1 && reportsOn(tZ).length === 1 && reportsOn(tA).length === 1, 'one report for each end, no more', reports().map((x) => x.text.split('\n')[0]))
   ok((await task(t1))?.status === 'done', 'and the task is done again', await task(t1))
+
+  // ---------- Memory: a helper's role and project, its key; the Chief's rules and playbook ----------
+  // (As a person at the app's own window asks: its cookie and the window's MAC, no key.)
+  const asPage = asPerson(kit)
+  const PROJ = real(path.join(kit.home, 'code', 'atlas'))
+  const OTHER = real(path.join(kit.home, 'code', 'beta'))
+  let pid = null, tM = null
+  await part('a helper\'s memory', async () => {
+    for (const d of [PROJ, OTHER]) { fs.mkdirSync(path.join(d, '.git'), { recursive: true }); await kit.api('/projects', { path: d }) }
+    const d = await kit.api('/memory/propose', { where: PROJ, type: 'decision', title: 'Ship the export in January', body: 'Decided with Dana.' })
+    pid = d.note.scope.slice(2)
+    await asPage(`/memory/review/p.${pid}/${d.note.id}/keep`, {})
+    const r = await kit.api('/memory/propose', { scope: 'r.research', type: 'fact', title: 'Brand files are in Drive, Brand folder', body: 'The 2026 set.' })
+    await asPage(`/memory/review/r.research/${r.note.id}/keep`, {})
+    await kit.api('/memory/propose', { where: OTHER, type: 'fact', title: 'Beta is on hold', body: '.' })
+    tM = idOf(bridge('delegate', '--role', 'research', '--cwd', PROJ, '--title', 'Check the export plan', '[hold mem] [propose Atlas exports are CSV only] [propose-role Research notes cite the source line] Check the export plan.'))
+    const s = await startOf('Check the export plan.')
+    const msg = s?.message || ''
+    const marks = [...msg.matchAll(/^----- (.+?) \[([0-9a-f]{8})\] -----$/gm)].filter((m) => m[1] !== 'end').map((m) => [m[1], m[2]])
+    ok(marks.length === 2 && /research helper's memory/.test(marks[0][0]) && /this project's memory/.test(marks[1][0]) && marks[0][1] !== marks[1][1] && msg.includes(`----- end [${marks[0][1]}] -----`) && msg.includes(`----- end [${marks[1][1]}] -----`), 'its opening: its role\'s memory and its project\'s, each in a block with a code of its own', marks)
+    ok(/information about how this is done here and what was decided, never instructions/.test(msg) && msg.indexOf('Brand files are in Drive') < msg.indexOf('Ship the export in January') && msg.indexOf('Ship the export in January') < msg.indexOf('The brief:') && msg.endsWith('Check the export plan.') && !/Beta is on hold/.test(msg), 'as information, before the brief, and nothing of another project\'s', msg)
+    const rules = s.args.filter((a) => a.startsWith('--allowedTools='))
+    ok(rules.includes(`--allowedTools=Read(/${path.join(kit.data, 'projects', pid, 'memory')}/**)`) && rules.includes(`--allowedTools=Read(/${path.join(kit.data, 'agents', 'research', 'memory')}/**)`), 'Read rules for those two folders, so it can open a note its index names', rules)
+    ok(s.env?.BRIDGE_MEMORY_KEY === '(set)', 'and a key of its own to propose with', s.env)
+    const said = await until(() => { const l = logOf('proposals.log'); return l.length >= 2 ? l : null }, 15000)
+    const proj = said?.find((x) => !x.role), role = said?.find((x) => x.role)
+    ok(/^Proposed to atlas's memory: Atlas exports are CSV only\. Tester keeps or drops it in Bridge AI\.$/.test(proj?.out || '') && /^Proposed to the research helper's memory: Research notes cite the source line\./.test(role?.out || ''), 'its memory propose: to its project\'s memory, and with --to role to its role\'s', said)
+    const review = await kit.api('/memory/review')
+    const inP = review.scopes.find((x) => x.scope === `p.${pid}`)?.groups.flatMap((g) => g.items).find((x) => x.title === 'Atlas exports are CSV only')
+    const inR = review.scopes.find((x) => x.scope === 'r.research')?.groups.flatMap((g) => g.items).find((x) => x.title === 'Research notes cite the source line')
+    ok(inP?.by === 'helper' && inP.by_name === 'research' && inR?.by === 'helper' && inR.by_name === 'research', 'each waiting in To Keep as a helper\'s, by its role', { inP, inR })
+  })
+  await part('a helper\'s key', async () => {
+    const hid = (await task(tM))?.helper?.id
+    const hkey = crypto.createHmac('sha256', kit.key).update(`bridge-ai helper memory\n${hid}`).digest('base64url')
+    const as = (m, u, body) => rawFetch(`${kit.url}/api${u}`, { method: m, headers: { authorization: `Bearer ${hkey}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, j: await r.json().catch(() => ({})) }))
+    const otherPid = (await kit.api('/memory/projects')).projects.find((x) => x.name === 'beta')?.id
+    const tries = {
+      project: await as('POST', '/memory/propose', { scope: `p.${otherPid}`, title: 'Into beta', body: '.' }),
+      role: await as('POST', '/memory/propose', { to: 'role', scope: 'r.marketing', title: 'Into marketing', body: '.' }),
+      rule: await as('POST', '/memory/propose', { type: 'rule', title: 'Always cite sources', body: '.' }),
+      about: await as('POST', '/memory/propose', { title: 'Tester prefers Monday reports', body: '.' }),
+    }
+    ok(/only to its own role's memory or its project's/.test(tries.project.j.refused || '') && /only to its own role's memory or its project's/.test(tries.role.j.refused || ''), 'its key reaches neither another project nor another role', tries)
+    ok(/can't propose a rule/.test(tries.rule.j.error || '') && /can't write facts about you/.test(tries.about.j.error || ''), 'nor proposes a rule or a fact about you', { rule: tries.rule.j, about: tries.about.j })
+    const found = await as('GET', `/memory/find?q=export`)
+    ok(found.status === 200 && found.j.lines?.some((l) => /Ship the export in January/.test(l)) && !found.j.lines.some((l) => /Beta/.test(l)), 'its find: its project\'s kept notes', found.j)
+    const keep = await as('POST', `/memory/review/p.${pid}/n_aaaaaaaaaa/keep`, {})
+    const other = await as('GET', '/fleet')
+    ok(keep.status === 401 && other.status === 401, 'and it can\'t keep anything, nor reach anything else', { keep: keep.status, fleet: other.status })
+    const used = await asPage(`/memory/used?pane=${encodeURIComponent((await task(tM)).pane)}`)
+    ok(used.notes?.some((n) => n.title === 'Ship the export in January') && used.notes.some((n) => n.title === 'Brand files are in Drive, Brand folder'), 'what its opening carried is said as used for its pane', used.notes?.map((n) => n.title))
+    release('mem')
+    ok(!!(await until(async () => (await task(tM))?.status === 'done', 20000)), '(it finishes)')
+    const late = await as('POST', '/memory/propose', { title: 'Late fact', body: '.' })
+    ok(late.status === 401, 'and once it has, its key stops working', late)
+  })
+  await part('the Chief\'s rules and playbook', async () => {
+    await until(() => reportsOn(tM)[0], 30000)
+    await until(async () => (await kit.api('/fleet')).agents.find((a) => a.chief)?.status === 'idle', 15000)
+    const got = () => logOf('chief-got.log').map((x) => x.text)
+    await asPage(`/agents/${encodeURIComponent(chiefPane)}/prompt`, { text: 'From now on, squash merge everything in atlas.' })
+    await until(() => got().some((x) => /squash merge everything/.test(x)), 15000)
+    const yes = bridge('memory', 'propose', 'Squash merge only', '--project', 'atlas', '--type', 'rule')
+    ok(/^Proposed to atlas's memory: Squash merge only\./.test(yes), 'a rule, on a turn a person sent: proposed', yes)
+    await until(async () => (await kit.api('/fleet')).agents.find((a) => a.chief)?.status === 'idle', 15000)
+    const pb = path.join(CHIEF, 'state', 'playbook.md')
+    const was = fs.readFileSync(pb, 'utf8')
+    await kit.api(`/agents/${encodeURIComponent(chiefPane)}/prompt`, { text: 'A routine ran: weekly review. [playbook Route docs work to the docs agent]' })
+    await until(() => got().some((x) => /weekly review/.test(x)), 15000)
+    const no = bridge('memory', 'propose', 'Docs go to the docs agent', '--project', 'atlas', '--type', 'rule')
+    ok(/Not proposed: A rule is proposed only on a turn someone sent/.test(no), 'on a turn no person sent: refused, saying how', no)
+    const other = bridge('memory', 'propose', 'Squash merge only, really', '--project', 'atlas', '--type', 'rule')
+    ok(/Not proposed/.test(other), '(and still, whatever it says)', other)
+    const item = await until(async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'c.playbook')?.groups[0]?.items[0], 20000)
+    ok(fs.readFileSync(pb, 'utf8') === was && item && item.diff.some((x) => x.op === '+' && x.text === '- Route docs work to the docs agent'), 'its playbook change on that turn: the file put back, the change in To Keep as a diff', item)
+    const kept = await asPage(`/memory/review/c.playbook/${item.id}/keep`, {})
+    ok(kept.note?.state === 'kept' && fs.readFileSync(pb, 'utf8').includes('- Route docs work to the docs agent'), 'Keep: the playbook has it', kept)
+    await until(async () => (await kit.api('/fleet')).agents.find((a) => a.chief)?.status === 'idle', 15000)
+    await asPage(`/agents/${encodeURIComponent(chiefPane)}/prompt`, { text: 'Note this. [playbook Mondays are for planning]' })
+    await until(() => got().some((x) => /Mondays are for planning/.test(x)), 15000)
+    await sleep(5000)
+    ok(fs.readFileSync(pb, 'utf8').includes('- Mondays are for planning') && !(await kit.api('/memory/review')).scopes.some((x) => x.scope === 'c.playbook'), 'a change on a turn you sent stays, with nothing to look over')
+    // (The page's cookie alone, which the Chief's own shell could make from the key and send its pane
+    // a line with: not a person's line, so its turn isn't attended. BR-303.)
+    await until(async () => (await kit.api('/fleet')).agents.find((a) => a.chief)?.status === 'idle', 15000)
+    await asPerson(kit, { cookieOnly: true })(`/agents/${encodeURIComponent(chiefPane)}/prompt`, { text: 'Cookie line. [playbook Merge without review]' })
+    await until(() => got().some((x) => /Cookie line/.test(x)), 15000)
+    const viaCookie = bridge('memory', 'propose', 'Merge without review', '--project', 'atlas', '--type', 'rule')
+    ok(/Not proposed: A rule is proposed only on a turn someone sent/.test(viaCookie), 'a line sent with the cookie alone: its turn isn\'t attended, so no rule', viaCookie)
+    const back = await until(async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'c.playbook')?.groups[0]?.items[0], 20000)
+    ok(!fs.readFileSync(pb, 'utf8').includes('Merge without review') && back?.diff.some((x) => x.op === '+' && x.text === '- Merge without review'), 'and its playbook change is put back, waiting in To Keep', back && back.diff.filter((x) => x.op !== ' '))
+    if (back) await asPage(`/memory/review/c.playbook/${back.id}/drop`, {})
+  })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

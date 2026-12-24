@@ -10,6 +10,8 @@
 //   instructions, an agent's marked not checked, and how to add one. Found by words (bridge pointer
 //   find). Past a size it's tidied: an agent's oldest go, a pinned one never, and the page says so.
 //   A list that can't be read is said, set aside, and starts again empty.
+//   The agents' key reaches what it did (adding and finding pointers, the manual) and, since 3.30.0,
+//   proposing to project memory and finding in it, and nothing else.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -118,6 +120,18 @@ try {
     ok(!!p.tidied && p.tidied.n > 0 && p.tidied.words.length > 0 && p.size <= p.max, 'past its size it was tidied, saying when and what went, and it\'s back under', { tidied: p.tidied, size: p.size, max: p.max })
     ok(p.items.some((x) => x.words === 'the deck from Tuesday') && p.items.some((x) => x.words === 'the pricing doc' && x.pinned) && p.items.some((x) => x.words === 'the old report number 159'), 'yours and the pinned one stay, and the newest; the oldest of an agent\'s went first', p.items.length)
     ok(!p.items.some((x) => x.words === 'the old report number 0'), '(the oldest went)')
+  })
+
+  await part('the agents\' key reaches', async () => {
+    const key = JSON.parse(fs.readFileSync(path.join(kit.data, 'for-agents', 'agent.json'), 'utf8')).key
+    const as = (m, u, body) => fetch(`${kit.url}/api${u}`, { method: m, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.status)
+    const yes = { learn: await as('POST', '/pointers/learn', { words: 'the shop page', to: { kind: 'link', ref: 'https://example.com/shop' } }), find: await as('GET', '/pointers/find?q=shop'), manual: await as('GET', '/manual/search?q=helpers'), propose: await as('POST', '/memory/propose', { where: home('shop'), title: 'The shop sells tea', body: '.' }), memFind: await as('GET', `/memory/find?q=tea&cwd=${encodeURIComponent(home('shop'))}`) }
+    ok(Object.values(yes).every((x) => x === 200), 'what it may do: pointers, the manual, and proposing to and finding in project memory', yes)
+    const no = {
+      pointers: await as('GET', '/pointers'), memory: await as('GET', '/memory'), projects: await as('GET', '/memory/projects'), review: await as('GET', '/memory/review'), keep: await as('POST', '/memory/review/p.prj_aaaaaaaa/n_aaaaaaaaaa/keep', {}),
+      drop: await as('POST', '/memory/review/p.prj_aaaaaaaa/n_aaaaaaaaaa/drop', {}), edit: await as('PATCH', '/memory/notes/p.prj_aaaaaaaa/n_aaaaaaaaaa', { title: 'x' }), used: await as('GET', '/memory/used?pane=x'), skills: await as('POST', '/memory/obsidian-skills', {}), settings: await as('PATCH', '/settings', { memory: { shareAboutYou: true } }), fleet: await as('GET', '/fleet'),
+    }
+    ok(Object.values(no).every((x) => x === 401), 'and nothing else: not memory\'s lists, To Keep, keeping, editing, what was used, the skills, settings or the fleet', no)
   })
 
   await part('a list that can\'t be read', async () => {

@@ -131,7 +131,8 @@ export function excerpt(lines, item, me = 'You', max = 2500) {
   }
   return out.join('\n')
 }
-const sectionOf = (summary, re) => { const part = String(summary || '').split(/\n(?=##\s)/).find((x) => re.test(x)); return part ? part.replace(/^\s*##[^\n]*\n/, '').trim() : '' }
+// A section of a summary by its heading (## Decisions), without the heading: projmemory.js reads its decisions as brief() does.
+export const sectionOf = (summary, re) => { const part = String(summary || '').split(/\n(?=##\s)/).find((x) => re.test(x)); return part ? part.replace(/^\s*##[^\n]*\n/, '').trim() : '' }
 
 // The first message for an agent started on an item: the item, who it's from, what was said about
 // it, what the meeting decided, and where its notes are.

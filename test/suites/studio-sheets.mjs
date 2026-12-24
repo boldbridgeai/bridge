@@ -21,7 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, changeAnswer, noServiceWorker, sleep, browser, page, shot, ROOT } from '../lib/harness.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
 const ExcelJS = require('exceljs')
@@ -68,7 +68,7 @@ try {
   fs.writeFileSync(path.join(dir, 'quirks.csv'), quirks)
   const root = `place:${(await kit.api('/places', { path: dir })).place.id}`
 
-  const w = await page(b, kit.url, { width: 1440, height: 900 })
+  const w = await page(b, kit.url, { width: 1440, height: 900, before: noServiceWorker })
   pages.push(w)
   const p = w.p
   if (which === 'chromium') await w.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: kit.url })
@@ -349,6 +349,7 @@ try {
   await askAi.locator('textarea').press('End')
   await askAi.locator('textarea').pressSequentially('doubles the cost in a new column')
   const asked0 = Date.now()
+  await changeAnswer(p, '**/api/studio/sheet/ai', (r) => ({ ...r, stoodIn: { model: 'Claude Opus 5.5', why: 'at its usage limit', by: 'gpt-5' } }))
   await askAi.locator('.sh-send').click()
   const card = askAi.locator('.sh-suggestion')
   const formula = await until(async () => /Doubled each cost in column D/.test(await card.first().innerText().catch(() => '')) && /6 cells, outlined on the sheet/.test(await card.first().innerText()), 15000, 100)
@@ -357,6 +358,8 @@ try {
   const sent = model.asked(/^In the spreadsheet costs\.xlsx/).at(-1) || ''
   ok(/on the sheet "Costs": Write a formula for the cells I picked that doubles the cost in a new column/.test(sent) && /A1:C6 on Costs/.test(sent) && /hosting/.test(sent) && /"cells"/.test(sent), 'the model is sent what was asked, the cells picked with their values, and the change\'s shape', sent.slice(0, 600))
   ok(/Unsaved changes/.test(await p.locator('.sd-status').innerText()) && (await costCell('D2')) == null, 'and the file isn\'t changed until it\'s kept and saved', await p.locator('.sd-status').innerText())
+  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await card.first().innerText()), 5000, 100)), 'a suggestion on a sheet says another model wrote it, and why', await card.first().innerText())
+  await p.unroute('**/api/studio/sheet/ai')
   await card.first().locator('button', { hasText: 'Discard' }).click()
   ok(!!(await until(async () => !(await card.count()), 3000)), 'Discard takes the suggestion off the sheet')
   ok(await save(), 'saved', unsaved)

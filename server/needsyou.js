@@ -68,7 +68,7 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   const said = clip(p?.text, 300)
   if (handoff?.exhausted) {
     const tried = Array.isArray(handoff.triedLabels) && handoff.triedLabels.length ? handoff.triedLabels : (handoff.tried || [])
-    const suffix = tried.length ? `Auto-handoff exhausted (tried: ${tried.join(' → ')})` : 'Auto-handoff exhausted'
+    const suffix = handoff.stays ? `This space stays on ${handoff.stays}, so it wasn't moved to another account` : tried.length ? `Auto-handoff exhausted (tried: ${tried.join(' → ')})` : 'Auto-handoff exhausted'
     const combined = clip([said || handoff.reason || 'Stopped at limit', suffix].filter(Boolean).join(' · '), 300)
     return {
       ...head, type: 'failed', limit: handoff.trigger !== 'offline', ...(handoff.trigger === 'offline' ? { offline: true } : {}),
@@ -80,10 +80,20 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   return { ...head, type: 'review', text: said || null, pr: a.cloud?.prUrl || null }
 }
 
+// An account whose sign-in ended, from the first of its agents that says so.
+export function signInItem(a) {
+  const { account, label, color, since, others, out } = a.signIn
+  return {
+    ...itemOf({ ...a, status: 'done', cloud: null }, {}), id: `signin:${account}@${Date.parse(since)}`, type: 'signin', pr: null,
+    // (out: its own check says so too; else only the agent does.)
+    text: out ? `${a.kindLabel || a.kind} is signed out of ${label}` : `${a.kindLabel || a.kind} says to sign in to ${label} again`, signIn: { kind: a.kind, account, label, color, agents: others + 1, out: !!out },
+  }
+}
+
 // Most urgent first: what needs you now before what has gone quiet, each by how much it holds up
 // (a permission or a question stops an agent, then a failed run, then finished work) and how
 // recently it or you were active on it (shared/focus.js). newest: by when each began, newest first.
-export const urgent = (i) => i.type === 'permission' || i.type === 'question'
+export const urgent = (i) => i.type === 'permission' || i.type === 'question' || i.type === 'signin'
 export function order(items, by = 'urgent') {
   const at = (i) => Date.parse(i.since || 0) || 0
   return by === 'newest' ? [...items].sort((x, y) => at(y) - at(x)) : rank(items)
@@ -96,6 +106,10 @@ export function fromAgents(agents) {
     ? { id: `${a.paneId}@old`, paneId: a.paneId, seq: null, type: a.status === 'blocked' ? 'question' : 'review', text: null, answers: null, agent: { title: a.title || a.kindLabel || 'Agent', kind: a.kind, kindLabel: a.kindLabel || a.kind, chief: !!a.chief, project: null } }
     : null)).filter(Boolean)
 }
+
+// Memory's To Keep (projmemory.js review): one quiet item with how many wait, low urgency, folded
+// with what has gone quiet, opening To Keep; never one per proposal, and never a notification.
+export const memoryItem = (count) => (Number(count) > 0 ? { id: 'memory', type: 'memory', count: Number(count) } : null)
 
 // engaged: engaged.js's, for when you were last on each agent (none: nothing known).
 export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
@@ -131,7 +145,15 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const out = []
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
     for (const k of answered) if (!live.has(k)) answered.delete(k)
+    const signIns = new Set()
     for (const a of f.agents || []) {
+      // Its account's sign-in ended (signins.js): one item for the account, however many wait on it.
+      if (a.signIn && a.helper?.list) continue
+      if (a.signIn) {
+        if (!signIns.has(a.signIn.account)) out.push({ ...signInItem(a), seen: engaged?.of(a) || null })
+        signIns.add(a.signIn.account)
+        continue
+      }
       const handoff = exhaustedOf?.(a.paneId) || null
       if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted) continue
       if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) continue
@@ -148,8 +170,11 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const now = new Date().toISOString()
     let dirty = false
     for (const i of out) if (!kept.since[i.id]) { kept.since[i.id] = now; dirty = true }
-    for (const k of Object.keys(kept.since)) if (!ids.has(k)) { delete kept.since[k]; dirty = true }
-    const cleared = kept.cleared.filter((k) => ids.has(k))
+    // (One Bridge AI is still reopening hasn't stopped waiting: what was cleared of its stays cleared.)
+    const away = new Set((f.agents || []).filter((a) => a.reopening).map((a) => a.paneId))
+    const over = (k) => !ids.has(k) && !away.has(k.slice(0, k.lastIndexOf('@')))
+    for (const k of Object.keys(kept.since)) if (over(k)) { delete kept.since[k]; dirty = true }
+    const cleared = kept.cleared.filter((k) => !over(k))
     if (cleared.length !== kept.cleared.length) { kept.cleared = cleared; dirty = true }
     for (const m of [asked, said]) for (const k of m.keys()) if (!ids.has(k)) m.delete(k)
     if (dirty) save()

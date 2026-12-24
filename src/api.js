@@ -355,6 +355,14 @@ export function useFleet() {
       es.addEventListener('screen', (e) => { try { screensHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('sign', (e) => { try { signsHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
       es.addEventListener('loading', (e) => { try { loadingHeard(JSON.parse(e.data).list) } catch { /* not that */ } })
+      // Project memory changed (kept, dropped or proposed, here or from a phone): Memory, To Keep, a
+      // project's notes and Needs You follow at once.
+      es.addEventListener('memory', (e) => {
+        let scope = null
+        try { scope = JSON.parse(e.data).scope || null } catch { /* not that */ }
+        for (const p of ['/memory', '/memory/review', '/memory/projects', ...(scope?.startsWith('p.') ? [`/memory/projects/${encodeURIComponent(scope.slice(2))}`] : [])]) refetch(p)
+        window.dispatchEvent(new CustomEvent('bridge-memory', { detail: { scope } }))
+      })
       // A call's prompt on the computer changed (recording.jsx CallPrompt, away from it, asks then).
       es.addEventListener('calls', () => window.dispatchEvent(new Event('bridge-calls')))
       // Back after it dropped: a part of the app waiting for its code is asked for again now.

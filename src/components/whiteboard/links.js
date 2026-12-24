@@ -14,16 +14,16 @@ export const openBoard = (id, more = {}) => window.dispatchEvent(new CustomEvent
 export const openBoards = (more = {}) => window.dispatchEvent(new CustomEvent('bridge-open-board', { detail: { list: true, ...more } }))
 
 // Mermaid from a chat or a Markdown file, as a new whiteboard named after where it came from. It's
-// drawn into shapes when the board opens.
-export async function boardFromMermaid(text, title) {
-  const b = await api('/boards', { method: 'POST', body: { title: title || t('Diagram'), source: { kind: 'mermaid', text } } })
+// drawn into shapes when the board opens. pane: the agent it's from.
+export async function boardFromMermaid(text, title, pane = null) {
+  const b = await api('/boards', { method: 'POST', body: { title: title || t('Diagram'), source: { kind: 'mermaid', text }, from: pane ? { agent: pane } : undefined } })
   openBoard(b.id)
   return b
 }
 
 // Under each Mermaid block in rendered Markdown (the file viewer), a button that opens it as a
 // whiteboard. Made here rather than in the Markdown's HTML, which is cleaned of buttons.
-export function addMermaidButtons(root, title) {
+export function addMermaidButtons(root, title, pane = null) {
   if (!root) return
   root.querySelectorAll('pre > code.language-mermaid').forEach((code, i) => {
     const pre = code.parentElement
@@ -32,7 +32,7 @@ export function addMermaidButtons(root, title) {
     b.type = 'button'
     b.className = 'btn small wb-open-mermaid'
     b.textContent = t('Open as a whiteboard')
-    b.addEventListener('click', () => { b.disabled = true; boardFromMermaid(code.textContent || '', i ? `${title} ${i + 1}` : title).catch((e) => window.alert(e.message)).finally(() => { b.disabled = false }) })
+    b.addEventListener('click', () => { b.disabled = true; boardFromMermaid(code.textContent || '', i ? `${title} ${i + 1}` : title, pane).catch((e) => window.alert(e.message)).finally(() => { b.disabled = false }) })
     pre.after(b)
   })
 }

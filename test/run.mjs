@@ -92,6 +92,12 @@ const SUITES = [
   { name: 'manual', build: null, covers: [/^shared\/(manual\.md|manualparse\.js|places\.js)$/, /^scripts\/(manual|release)\.js$/, /^README\.md$/, /^src\/components\/Settings\.jsx$/, /^src\/components\/settings\/search\.js$/, /^src\/trials\.js$/, /^server\/(manual|agentnote|pointers|chief|index)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^chief\/(INSTRUCTIONS\.md|bin\/bridge)$/, /^test\/stand-ins\/helper-claude\.cjs$/] },
   // What "that" means: the list, what agents add and read.
   { name: 'pointers', build: null, covers: [/^server\/(pointers|index)\.js$/, /^chief\/bin\/bridge$/] },
+  { name: 'agent-memory', build: null, covers: [/^server\/(agentmemory|agentnote|apiauth|apitoken|projmemory|transcripts|index)\.js$/, /^server\/agentcli\.mjs$/, /^server\/runtime\/(builtin|herdr|origin)\.js$/, /^server\/skills\//, /^test\/stand-ins\/helper-claude\.cjs$/] },
+  { name: 'project-memory', build: null, covers: [/^server\/(projmemory|projects|meetmemory|apiauth|backup|pointers|meetitems|botattach|index)\.js$/] },
+  { name: 'meeting-memory', build: 'dist', browser: true, covers: [/^server\/(projmemory|meetings|meetwork|projects|index)\.js$/, /^src\/components\/meetings\/(Meetings|recording)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/components\/memory\/open\.js$/, /^test\/stand-ins\/model\.mjs$/] },
+  // Project memory on the page and the phone: To Keep, a project's notes, Used N memories, Needs You.
+  { name: 'memory-projects', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(projmemory|memoryview|memtidy|needsyou|chatagent|projects|apiauth|windowkey|index)\.js$/, /^src\/components\/memory\//, /^src\/components\/(NeedsYou|Console|Rail)\.jsx$/, /^src\/components\/needsyou\.css$/, /^src\/api\.js$/, /^test\/lib\/harness\.mjs$/] },
+  { name: 'memory-tidy', build: null, covers: [/^server\/(memtidy|projmemory|meetings|power|index)\.js$/, /^test\/stand-ins\/(model|clock)\.mjs$/] },
   { name: 'bots-pointers', build: null, minutes: 8, covers: [/^server\/(pointers|manual|frontdesk|agentnote|delegate)\.js$/, /^shared\/(manual\.md|manualparse\.js)$/, /^test\/stand-ins\/helper-claude\.cjs$/, /^test\/lib\/bots\.mjs$/] },
   // Long sessions tidied while you're idle: Chief of Staff's, a helper's, a bot's.
   { name: 'session-tidy', build: null, minutes: 8, covers: [/^server\/(compact|notify|delegate|frontdesk|promptsafe|transcripts|index)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^test\/stand-ins\/helper-claude\.cjs$/, /^test\/lib\/bots\.mjs$/] },
@@ -116,6 +122,7 @@ const SUITES = [
   // (12 minutes: on main it took 422–433 s in WebKit on GitHub's runners, about 90% of the 480 s it had.)
   { name: 'dead-clicks', build: 'dist', browser: true, minutes: 12, covers: [/^desktop\/(senders|preload|main)\.js$/, /^server\/(index|explorer|files)\.js$/], uses: ['src/main.jsx', 'src/components/Terminal.jsx', 'src/components/Terminals.jsx', 'src/components/ShellTab.jsx', 'src/components/Files.jsx', 'src/components/studio/Studio.jsx', 'src/components/meetings/Meetings.jsx', 'src/components/bots/BotPage.jsx', 'src/components/CalendarView.jsx'] },
   // (It presses what's in Settings' sections only, .modal.settings .st-body: the rest of the page is dead-clicks'.)
+  { name: 'stuck', browser: true, minutes: 1, covers: [/^test\/lib\/stuck\.mjs$/] },
   { name: 'dead-clicks-settings', build: 'dist', browser: true, minutes: 8, covers: [/^desktop\/(senders|preload|main)\.js$/, /^server\/(index|explorer|files)\.js$/, /^test\/suites\/dead-clicks\.mjs$/], uses: ['src/components/Settings.jsx'] },
   { name: 'back-forward', build: 'dist', browser: true, covers: [/^src\/backForward\.js$/, /^src\/components\/(BackForward|Console|Settings|files\/Explorer|meetings\/Meetings)\.jsx$/, /^src\/components\/backforward\.css$/, /^src\/(App\.jsx|pwa\.js|trials\.js)$/, /^server\/(index|paths)\.js$/, /^config\.example\.json$/, /^desktop\/main\.js$/] },
   { name: 'tab-strip', build: 'dist', browser: true, covers: [/^src\/components\/(TabStrip|Rail|Icon|NewAgent)\.jsx$/, /^src\/components\/tabstrip\.css$/, /^src\/(App\.jsx|styles\.css|trials\.js)$/, /^test\/stand-ins\/claude\.cjs$/] },
@@ -135,6 +142,14 @@ const SUITES = [
   // Chat from each agent's own log as its CLI's current version writes it (Codex 0.174's found among
   // others made meanwhile, rewound, packed), and never a silent blank: its terminal and why instead.
   { name: 'chat-logs', build: 'dist', browser: true, covers: [/^server\/(transcripts|otherlogs|termchat|rewind|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/Console\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/codex\.cjs$/] },
+  // Each agent's Chat its own conversation, and all of it: two in one folder, /clear and /new, a
+  // dropped connection, a message not taken in yet.
+  { name: 'chat-right', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(whosechat|transcripts|termchat|queue|promptsafe|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/newchat\.js$/, /^src\/(sendbox|api)\.js$/, /^src\/components\/Console\.jsx$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
+  // The rules a log is told to be an agent's by, case by case, with no server.
+  { name: 'whose-chat', build: null, covers: [/^server\/(whosechat|transcripts)\.js$/, /^server\/runtime\/(spawn|herdr[\w-]*)\.js$/, /^shared\/(newchat|plaintext)\.js$/] },
+  // Bridge AI restarted while its agents take longer to reopen than it waits for them: their tabs, a
+  // split, what was being written and what's sent meanwhile, on a window and a phone; and one that can't be.
+  { name: 'agents-reopen', build: 'dist', browser: true, minutes: 8, covers: [/^server\/runtime\/(builtin|index)\.js$/, /^server\/(queue|index|needsyou)\.js$/, /^src\/App\.jsx$/, /^src\/components\/(Reopening|Console|ShellTab|Rail|TabStrip|Board|AgentMap)\.jsx$/, /^test\/stand-ins\/slow-folder\.mjs$/] },
   { name: 'busy-queue', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^server\/(queue|subagents|agentmap|transcripts|promptsafe|index)\.js$/, /^src\/(sendbox|api|App)\.jsx?$/, /^src\/components\/(Console|Composer|Board|AgentMap|Subagents|Rail|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/dictations\//, /^src\/(dictation|voice)\//, /^src\/components\/agentmap\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^test\/lib\/busy\.mjs$/] },
   { name: 'no-prompts', build: null, covers: [/^server\/projects\.js$/, /^scripts\/tcc-sim\.mjs$/] },
   { name: 'agents-found', build: null, covers: [/^server\/agents\.js$/, /^scripts\/tcc-sim\.mjs$/] },
@@ -172,6 +187,9 @@ const SUITES = [
   { name: 'model-sync-ui', build: 'dist', browser: true, covers: [/^server\/(models|transcripts|agents|commands)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^src\/recommended\.js$/, /^src\/components\/(ModelChip|ModelFlyout|Recommended|Console|Composer)\.jsx$/, /^src\/components\/modellevels\.css$/, /^test\/stand-ins\/(claude|codex|agent-tui)\.cjs$/] },
   { name: 'model-sync-safety', build: null, covers: [/^server\/(models|promptsafe|queue|drafts)\.js$/, /^src\/components\/Console\.jsx$/, /^src\/components\/ModelChip\.jsx$/, /^test\/lib\/faketerms\.mjs$/] },
   { name: 'model-sync', build: null, covers: [/^server\/(models|transcripts|agents)\.js$/, /^src\/recommended\.js$/, /^src\/components\/(ModelChip|Recommended)\.jsx$/] },
+  { name: 'space-accounts', build: 'dist', browser: true, covers: [/^server\/(spaceaccounts|accounts|index|autohandoff)\.js$/, /^server\/runtime\//, /^src\/components\/(SpaceAccounts|Rail|Board|NewAgent|AddAccount)\.jsx$/, /^src\/components\/spaceAccounts\.css$/] },
+  { name: 'sign-in-ended', build: 'dist', browser: true, covers: [/^server\/(signins|accounts|transcripts|feeds|needsyou|queue|consult)\.js$/, /^src\/components\/(SpaceAccounts|AddAccount|Rail|NeedsYou)\.jsx$/, /^test\/stand-ins\/claude\.cjs$/] },
+  { name: 'new-agent-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Rail|Home|NewAgent|Board)\.jsx$/, /^src\/(App\.jsx|known\.js|styles\.css)$/] },
   { name: 'chat-account', build: 'dist', browser: true, covers: [/^src\/components\/(ModelChip|AccountMenu|Console|Handoff|Composer|History)\.jsx$/, /^src\/App\.jsx$/, /^server\/(accounts|models|handoff|index|transcripts|queue|archive)\.js$/, /^test\/stand-ins\/codex\.cjs$/] },
   { name: 'move-folder', build: 'dist', browser: true, minutes: 7, covers: [/^server\/(movefolder|models|transcripts|search|places|agents|index)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^src\/components\/(MoveFolder|Console|Rail|TabStrip)\.jsx$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
   { name: 'usage-accounts', build: 'dist', browser: true, covers: [/^server\/(usagesplit|usage|usagestats|insights|accounts|consult|logread|prices)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^src\/components\/(Usage|UsageStats|AccountMenu|StatusMenu|NewAgent|Routines)\.jsx$/, /^src\/components\/settings\/Providers\.jsx$/, /^src\/components\/needshome\.css$/, /^src\/styles\.css$/] },

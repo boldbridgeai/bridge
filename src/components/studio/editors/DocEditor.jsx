@@ -466,7 +466,7 @@ function WordDoc({ file, model, onDirty, onStats, handle, readOnly, onOpen }) {
   const [showComments, setShowComments] = useState(false)
   const author = useAuthor()
   authorRef.current = author
-  const threads = useThreads({ editor, model, on: !readOnly, author, name: file.name, dirty: () => { touched.current = true; onDirty(true) } })
+  const threads = useThreads({ editor, model, on: !readOnly, author, file, name: file.name, dirty: () => { touched.current = true; onDirty(true) } })
   skip.current = threads.skip
   busy.current = threads.busy
   // A comment on the words picked: in the comments beside the page, its box ready.

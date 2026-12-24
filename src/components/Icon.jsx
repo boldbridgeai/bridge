@@ -94,6 +94,8 @@ const PATHS = {
   branch: <><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="8" r="3"/><path d="M6 9v6"/><path d="M18 11a6 6 0 0 1-6 6H9"/></>,
   issue: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.6"/></>,
   'git-merge': <><circle cx="6" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="16" r="3"/><path d="M6 9v6"/><path d="M6 9a7 7 0 0 0 7 7h2"/></>,
+  // A new agent: a robot's head with a plus beside it (folder-plus is a new space).
+  'agent-plus': <><rect x="2.5" y="9" width="14.5" height="11" rx="3"/><path d="M9.75 9V5.5"/><path d="M7 14.4h.01M12.5 14.4h.01"/><path d="M19 2.5v7M15.5 6h7"/></>,
   edit: <><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></>,
   signature: <><path d="m21 17-2.16-1.87a.5.5 0 0 0-.84.37v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.55-4-3.97-8.5-4a1 1 0 0 0 0 5c4.15 0 4.75-11.3 5.71-13.5a2.5 2.5 0 1 1 3.31 3.28"/><path d="M3 21h18"/></>,
   undo: <><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></>,
@@ -131,6 +133,7 @@ const PATHS = {
   'eye-off': <><path d="M9.9 4.2A10 10 0 0 1 12 4c6.5 0 10 8 10 8a17 17 0 0 1-2.2 3.2"/><path d="M6.6 6.6A17 17 0 0 0 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6"/><path d="m2 2 20 20"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></>,
   chevron: <path d="m9 18 6-6-6-6"/>,
   back: <path d="m15 18-6-6 6-6"/>,
+  'folder-plus': <><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/><path d="M12 10v6M9 13h6"/></>,
   folder: <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>,
   drive: <><path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/></>,
   columns: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></>,
@@ -206,7 +209,7 @@ export function Gi({ icon, color, badge = 0, size = 15, onClick = null, title = 
 // Each place's colour, as its app tile on Home has it (tiles/tiles.js LOOK), by the icon it's shown
 // with: the same squircle in the sidebar, at the head of its pane, and in Settings.
 export const AREA_COLOR = {
-  home: 'blue', edit: 'blue', helm: 'purple', mic: 'red', wave: 'red', layers: 'orange', toolbox: 'teal', laptop: 'green',
+  home: 'blue', edit: 'blue', 'agent-plus': 'blue', helm: 'purple', mic: 'red', wave: 'red', layers: 'orange', toolbox: 'teal', laptop: 'green',
   bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
   map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
   gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',

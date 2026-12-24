@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import crypto from 'node:crypto'
 import { shiftedDate } from '../stand-ins/clock.mjs'
+import { watchStuck } from './stuck.mjs'
 import { watchSuite } from './leftovers.mjs'
 
 // Whatever this suite starts is ended with it, however it ends (leftovers.mjs): written down as it's
@@ -323,6 +324,10 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   else base.BRIDGE_SHELL = base.SHELL = '/bin/sh'
   const log = fs.openSync(path.join(dir, 'server.log'), 'w')
   const more = typeof env === 'function' ? env({ bin, data, home, PATH, port }) : env
+  // Nor this computer's own agents, from a terminal: it's a login shell, and /etc/profile puts folders
+  // like /opt/homebrew/bin first, so a stand-in that isn't there (or is taken away) would leave the
+  // real claude to run. The kit's own profile puts its PATH back, with nothing else on it.
+  if (!IS_WIN) for (const f of ['.profile', '.zprofile']) fs.writeFileSync(path.join(home, f), `export PATH='${String(more.PATH || PATH).replaceAll("'", "'\\''")}'\n`)
   // GitHub turned away (stand-ins/no-github.mjs), before what the test loads itself.
   const NODE_OPTIONS = [`--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'no-github.mjs')).href}`, more.NODE_OPTIONS].filter(Boolean).join(' ')
   githubLogs.set(`${name}-${port}`, more.BRIDGE_TEST_GITHUB_LOG || base.BRIDGE_TEST_GITHUB_LOG)
@@ -664,6 +669,7 @@ export async function browser() {
     const ctx = await open(...a)
     contexts.add(ctx)
     ctx.on('close', () => contexts.delete(ctx))
+    watchStuck(ctx, OUT)
     await letIn(ctx)
     await ctx.addInitScript(() => {
       const heard = (window.__listening = new Set())
@@ -831,6 +837,23 @@ export const windowHeader = (secret, method, url, body = null) => windowAuth.win
 // tests only, for a kit whose keys say so (appKeysFor's testHeader). The MAC itself is checked with
 // windowFetch and windowHeader (sign-security, studio-pdf).
 export const asWindow = (ctx, secret) => ctx.setExtraHTTPHeaders({ 'x-bridge-window': `test.${secret}` })
+// A person at the app's own window, as only they may keep, edit or drop memory (projmemory.js
+// personAt): the window's cookie and its MAC on the request, no key. kit: one started with window: true.
+// cookieOnly: the cookie alone, as any program that can read the key can make it (refused for those).
+// testHeader: "test.<secret>" (asWindow's) instead of a MAC, for a server on a clock of its own
+// (testClock), whose minute a MAC's time wouldn't be in.
+// (path, body, method) -> the JSON back; a refusal throws with the server's words, status and code.
+export const asPerson = (kit, { cookieOnly = false, testHeader = false } = {}) => async (p, body, method) => {
+  const url = `${kit.url}/api${p}`
+  const m = method || (body ? 'POST' : 'GET')
+  const text = body ? JSON.stringify(body) : undefined
+  const c = kit.cookie
+  const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
+  const r = await rawFetch(url, { method: m, headers, body: text })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code })
+  return j
+}
 // fetch as the app's window: (url, init) with the key (the harness's fetch) and the window's MAC.
 export const windowFetch = (secret) => (url, init = {}) => fetch(url, { ...init, headers: { ...(init.headers || {}), 'x-bridge-window': windowHeader(secret, init.method || 'GET', url, init.body ?? null) } })
 // The phone page (relay/web) on its way to Bridge AI, for a test to say how far it got when Bridge AI

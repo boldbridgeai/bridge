@@ -203,6 +203,14 @@ try {
   await own('assist', [GROQ, 'openai:gpt-5'])
   const deck = await kit.api('/studio/deck/ai', { mode: 'deck', prompt: 'Shipping on Friday' })
   ok(deck.model === 'openai:gpt-5' && (await jobOf('assist')).last?.passed?.[0]?.id === GROQ, 'AI Assist the same: its deck by the next in its list', { model: deck.model, last: (await jobOf('assist')).last })
+  // Asked for and couldn't, another in the list writes it: its answer says which, and why, for the
+  // screen that shows it.
+  await own('assist', ['anthropic:claude-opus-5-5', 'openai:gpt-5'])
+  anth.down = true
+  const stood = await kit.api('/studio/deck/ai', { mode: 'deck', prompt: 'Shipping on Friday', model: 'anthropic:claude-opus-5-5' })
+  ok(/gpt-5/.test(stood.stoodIn?.by || '') && /Opus 5\.5/.test(stood.stoodIn?.model || '') && /Couldn't reach Anthropic/.test(stood.stoodIn?.why || ''), 'another model wrote it than the one asked: the answer says which, and why', stood.stoodIn)
+  anth.down = false
+  ok(!(await kit.api('/studio/deck/ai', { mode: 'deck', prompt: 'Shipping on Friday', model: 'openai:gpt-5' })).stoodIn, 'and nothing when the one asked wrote it')
   // Its only model's provider not reached, then turning the key down: said as such, through the
   // same reply every job's calls go through (it said "fetch failed").
   await own('assist', ['anthropic:claude-opus-5-5'])

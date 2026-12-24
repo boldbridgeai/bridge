@@ -134,7 +134,7 @@ try {
     }
     await frame().evaluate(() => { window.__same = true })
     // ‹ Agents, from a view in the Agents tab (New), back to where it opened.
-    await frame().locator('.m-acts button[aria-label="Start something new"]').click()
+    await frame().locator('.m-acts button:has-text("New Agent")').click()
     await frame().locator('.m-view-back').waitFor({ timeout: 8000 }); await settle()
     await frame().locator('.m-view-back').click()
     await settle() // (it goes back once the board has stayed a moment)

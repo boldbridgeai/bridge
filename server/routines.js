@@ -294,6 +294,9 @@ export async function add({ name, command, cwd, every, workspace, detail, kind, 
 }
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null))
 
+// The ones that start in the space of that name.
+export const inSpace = (label) => readDefs().filter((d) => d.workspace && d.workspace.toLowerCase() === String(label).toLowerCase())
+
 export function update(id, patch) {
   const defs = readDefs()
   const i = defs.findIndex((d) => d.id === id)
@@ -387,7 +390,7 @@ export function observe(agents = [], { said = () => null } = {}) {
     const r = (l.runs || []).find((x) => x.paneId)
     if (!r || r.ended) continue
     following = true
-    const a = agents.find((x) => x.paneId === r.paneId)
+    const a = agents.find((x) => x.paneId === r.paneId && !x.cantReopen)
     if (!a) {
       if (Date.now() - Date.parse(r.at) > 60_000) { r.ended = { at: new Date().toISOString(), closed: true }; changed = true }
       continue

@@ -398,7 +398,7 @@ export function WhiteboardPage({ id, onBack, backLabel = null, tabs = null, onRe
   // Comments on the shapes or a place on the board, kept in its file (Comments and @bridge): a pin
   // picked on the board opens its thread (boardcomments.jsx).
   const author = useAuthor()
-  const threads = useBoardThreads({ board: d.board, on: true, author, look: boardLook, onOpen: () => setPanel('comments') })
+  const threads = useBoardThreads({ board: d.board, boardId: id, on: true, author, look: boardLook, onOpen: () => setPanel('comments') })
   const comment = () => { setPanel('comments'); threads.start() }
   const scheme = prefs?.on ? prefs.prefs?.colours?.value || 'soft' : 'soft'
   // A meeting's live board (server/meetboard.js): the meeting it's kept from, a click away.
@@ -746,7 +746,7 @@ export function FileDrawing({ pane, f, onSaved, onOpenPath }) {
   const toBoards = async () => {
     setErr(null)
     try {
-      const b = await api('/boards', { method: 'POST', body: { title: base, source: { kind: 'excalidraw', text: json() } } })
+      const b = await api('/boards', { method: 'POST', body: { title: base, source: { kind: 'excalidraw', text: json() }, from: { agent: pane } } })
       refetch('/boards')
       setDone(b.id)
     } catch (e) { setErr(e.message) }

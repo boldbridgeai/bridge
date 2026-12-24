@@ -7,7 +7,8 @@ import { api, usePoll, onThisComputer, refetch } from '../../api.js'
 import { openSettings } from '../SignIn.jsx'
 import { t, tx, locale, tn } from '../../i18n/index.js'
 import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../layout.jsx'
-import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
+import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, takeAt, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
+import { openToKeep } from '../memory/open.js'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
 import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, FolderRename, chiefSaid } from './actions.jsx'
 import { exportAndSay, saveTranscript, freshen } from './exporting.js'
@@ -635,7 +636,7 @@ const whoSaid = (l, me) => l.name || (l.me ? me || t('You') : l.voice ? t('Speak
 // Drawn again only when what it shows changes: an hour's transcript has a thousand of them, and the
 // page looks at the meeting every second and a half while it records (meetingpoll.js keeps each line
 // that didn't change the same).
-const Line = memo(function Line({ l, id, me, onSaved, onError, onWho, onPlay, playing = false, now = false }) {
+const Line = memo(function Line({ l, id, me, onSaved, onError, onWho, onPlay, playing = false, now = false, cited = false }) {
   const [edit, setEdit] = useState(null)
   const [note, setNote] = useState(null) // a note at this line's time, while it's written
   // Tapped (a phone, where nothing hovers): its Add a note and Edit show, until it's tapped again.
@@ -652,7 +653,7 @@ const Line = memo(function Line({ l, id, me, onSaved, onError, onWho, onPlay, pl
     try { await api(`/meetings/${encodeURIComponent(id)}/note`, { method: 'POST', body: { text: note, at: l.t0 } }); setNote(null); onSaved() } catch (e) { onError(e.message) }
   }
   return (
-    <div className={`mt-line src-${l.src}${l.edited ? ' edited' : ''}${l.dropped ? ' dropped' : ''}${open ? ' open' : ''}${now ? ' now' : ''}${playing && onPlay ? ' plays' : ''}`} onClick={(e) => {
+    <div className={`mt-line src-${l.src}${l.edited ? ' edited' : ''}${l.dropped ? ' dropped' : ''}${open ? ' open' : ''}${now ? ' now' : ''}${cited ? ' cited' : ''}${playing && onPlay ? ' plays' : ''}`} data-cited={cited ? '' : undefined} onClick={(e) => {
       if (e.target.closest('button, input, textarea, a') || window.getSelection()?.toString()) return
       if (playing && onPlay && edit == null && note == null) onPlay(l.t0)
       if (l.key) setOpen((o) => !o)
@@ -690,9 +691,9 @@ const Line = memo(function Line({ l, id, me, onSaved, onError, onWho, onPlay, pl
 // The transcript's lines, with its sections, the screen's pictures and your stamped notes where they
 // happened: drawn again only when one of them, or what they do, changes, not each time the meeting's
 // page is (every look at it while it records, and the window's own changes).
-const Timeline = memo(function Timeline({ timeline, id, me, onSaved, onError, onWho, onPlay, playing, nowLine, onOpenPic }) {
+const Timeline = memo(function Timeline({ timeline, id, me, onSaved, onError, onWho, onPlay, playing, nowLine, onOpenPic, citedLine = null }) {
   return timeline.map((x, i) => (x.k === 'line'
-    ? <Line key={x.l.key || `${x.l.t0}-${x.l.src}-${i}`} l={x.l} id={id} me={me} onSaved={onSaved} onError={onError} onWho={onWho} onPlay={onPlay} playing={playing} now={x.l === nowLine} />
+    ? <Line key={x.l.key || `${x.l.t0}-${x.l.src}-${i}`} l={x.l} id={id} me={me} onSaved={onSaved} onError={onError} onWho={onWho} onPlay={onPlay} playing={playing} now={x.l === nowLine} cited={x.l === citedLine} />
     : x.k === 'sec'
       ? <SectionHead key={`sec-${x.i}-${x.s.t}`} id={id} s={x.s} i={x.i} onChange={onSaved} onError={onError} />
       : x.k === 'pic'
@@ -790,6 +791,27 @@ function atActions(summary) {
 }
 
 // What a summary was written from (the server's summaryFrom), each opening where it is.
+// What the meeting proposed to its projects' memory (server/projmemory.js fromMeeting), one quiet
+// line under the summary, with Look over (To Keep); or why it couldn't. Nothing for a meeting with no
+// project tag.
+function MemoryLine({ memory }) {
+  if (!memory) return null
+  if (memory.error && !memory.projects?.length) return <p className="muted small mt-memline" data-memory-line role="status"><Icon name="book" size={12} /> {t("Project memory couldn't be written: {error}", { error: memory.error })}</p>
+  return (memory.projects || []).map((r) => {
+    const n = r.decisions + r.owners
+    const parts = [r.decisions && (r.decisions === 1 ? t('1 decision') : t('{n} decisions', { n: r.decisions })), r.owners && (r.owners === 1 ? t('1 owner') : t('{n} owners', { n: r.owners }))].filter(Boolean)
+    return (
+      <p key={r.id} className="muted small mt-memline" data-memory-line={r.name} role="status">
+        <Icon name="book" size={12} />{' '}
+        {r.error ? t("{name}'s memory couldn't be written: {error}", { name: r.name, error: r.error })
+          : n ? <>{t("{what} proposed to {name}'s memory", { what: parts.join(t(' and ')), name: r.name })}{memory.noTranscript ? ` ${t('(no transcript to cite)')}` : ''} · <button type="button" className="link-btn" onClick={() => openToKeep(`p.${r.id}`)}>{t('Look over')}</button></>
+            : r.refused || r.same ? t("Nothing new for {name}'s memory: what this meeting decided was kept or dropped before.", { name: r.name })
+              : t("No decisions, or owners with dates, to propose to {name}'s memory.", { name: r.name })}
+      </p>
+    )
+  })
+}
+
 function WrittenFrom({ from, onView }) {
   const chips = [
     from.notes > 0 && { key: 'notes', label: `${t('Your notes')} · ${from.notes}`, view: 'mine', mine: true },
@@ -944,6 +966,8 @@ export function MeetingPage({ id, onBack }) {
   const [big, setBig] = useState(null) // the picture shown full size (an index in pics)
   const [dropping, setDropping] = useState(false)
   const [playFrom, setPlayFrom] = useState(null) // { t, n }: a line's time, for the video to play from
+  // A minute it was opened at (openMeeting's at: a source in project memory): that line, marked.
+  const [citeAt, setCiteAt] = useState(null)
   const [playAt, setPlayAt] = useState(null) // where in the meeting the video is
   const [reduceAsk, setReduceAsk] = useState(null) // { n }: Reduce size opened from its details
   const [editMine, setEditMine] = useState(false) // your notes as you typed them, over them filled in
@@ -1024,6 +1048,8 @@ export function MeetingPage({ id, onBack }) {
     setMsg({ text: n >= 2 ? t('Told {n} voices apart. Click Speaker on a line to name them, once for all their lines.', { n }) : t('Only one voice was heard clearly, so the lines stay as they are.') })
   }, [data?.voicesWork, data?.voices?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { setCiteAt(takeAt(id)) }, [id])
+  useEffect(() => { const on = (e) => { if (e.detail?.id === id && e.detail.at != null) { const at = takeAt(id); if (at != null) setCiteAt(at) } }; window.addEventListener('bridge-open-meeting', on); return () => window.removeEventListener('bridge-open-meeting', on) }, [id])
   useEffect(() => { setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); sent.current = {} }, [id])
   // While it records, your notes are in view whatever else is (pinned); after, it leads with the
   // summary again, whatever was picked while it recorded (unless you're still writing your notes).
@@ -1272,6 +1298,14 @@ export function MeetingPage({ id, onBack }) {
     ...marksNow.map((n, i) => ({ k: 'note', t: n.t, n, i })),
   ].sort((a, b) => a.t - b.t), [sectionsNow, showLeft, allLines, keptLines, capsNow, marksNow])
 
+  // Opened at a minute: its transcript shown, scrolled to that line.
+  const haveData = !!data
+  useEffect(() => {
+    if (citeAt == null || !haveData) return
+    setView('transcript')
+    const go = setTimeout(() => listRef.current?.querySelector('[data-cited]')?.scrollIntoView({ block: 'center' }), 250)
+    return () => clearTimeout(go)
+  }, [citeAt, haveData])
   const screenActs = useScreenActions(`view:meeting:${id}`)
   if (errorCode === 'no_meeting') return <MeetingGone id={id} list={list} onBack={onBack} />
   if (!data) return <div className="mt-view"><div className="mt-page"><p className="muted small mt-loading">{t('Loading…')}</p>{unsaved && <NotSaved why={unsavedWhy} />}</div></div>
@@ -1326,6 +1360,8 @@ export function MeetingPage({ id, onBack }) {
   const two = recording ? wide : beside
   let nowLine = null
   if (watching && playAt != null) for (const l of lines) if (l.t0 <= playAt + 0.5 && (!nowLine || l.t0 >= nowLine.t0)) nowLine = l
+  let citedLine = null
+  if (citeAt != null) for (const l of lines) if (l.t0 <= citeAt + 0.5 && (!citedLine || l.t0 >= citedLine.t0)) citedLine = l
   // As text: who said what, and a heading where each section starts.
   const said = () => {
     const out = []
@@ -1561,7 +1597,7 @@ export function MeetingPage({ id, onBack }) {
         : missing && !again && <Missed x={missing} some={lines.length > 0} recording={recording} busy={busy === 'retry'} onAgain={recording && missing.again !== 'parts' ? null : missedAgain} />}
       <div className="mt-lines" ref={listRef} onMouseUp={picked} onTouchEnd={picked} onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setSel(null) }}>
         {!lines.length && !(recording && data.partial) && (recording || !data.waits) && !(missing && !again) && <p className="muted small mt-hint">{recording ? t('The transcript appears here as people talk, a few seconds behind.') : data.waiting || again ? t('Transcribing…') : !data.error && data.seconds > 0 ? t('No one was heard speaking in the {time} recorded, so nothing was transcribed.', { time: length(data.seconds) }) : t('Nothing was transcribed.')}{done && !lines.length && <> <button type="button" className="link-btn" onClick={() => setDialog('again')}>{t('Transcribe it again')}</button></>}</p>}
-        <Timeline timeline={timeline} id={id} me={data.me} onSaved={refresh} onError={lineError} onWho={lineWho} onPlay={hasVideo ? play : undefined} playing={watching} nowLine={nowLine} onOpenPic={openPicNow} />
+        <Timeline timeline={timeline} id={id} me={data.me} onSaved={refresh} onError={lineError} onWho={lineWho} onPlay={hasVideo ? play : undefined} playing={watching} nowLine={nowLine} onOpenPic={openPicNow} citedLine={citedLine} />
         {/* Live words (server/livewords.js): what someone is still saying, before its line is in. */}
         {recording && ['you', 'them'].filter((src) => data.partial?.[src]?.text).map((src) => (
           <div key={`so-far-${src}`} className={`mt-line mt-so-far src-${src}`} aria-live="off">
@@ -1676,6 +1712,7 @@ export function MeetingPage({ id, onBack }) {
       {follow ? <FollowUp key={id} id={id} kept={data.followUp} start={follow === 'new'} modelName={(x) => modelName(models, x)} onMsg={setMsg} onClose={() => setFollow(false)} />
         : data.followUp && <p className="muted small mn-follow-line"><Icon name="mail" size={12} /> {t('Your follow-up email is drafted, to send from your mail app.')} <button type="button" className="link-btn" onClick={() => setFollow(true)}>{t('Open it')}</button></p>}
       {data.summary && data.summaryFrom && !data.summarizing && <WrittenFrom from={data.summaryFrom} onView={(v) => { setView(v); if (v === 'transcript') setSel(null) }} />}
+      {data.summary && !data.summarizing && <MemoryLine memory={data.memory} />}
       {lb?.id && <BoardLink b={lb} onView={() => setView('board')} />}
       {shots.length > 0 && data.summary && (
         <div className="mt-gallery" aria-label={t('From the screen')}>

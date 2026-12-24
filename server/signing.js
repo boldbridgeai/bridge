@@ -213,7 +213,7 @@ const parsed = (text) => {
 }
 const LANG = (code) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(String(code)) || null } catch { return null } }
 
-let helpers = { reply: null, pickModel: null, describe: (id) => id, via: async () => null, contextOf: async () => null, scanText: null }
+let helpers = { reply: null, pickModel: null, describe: (id) => id, via: async () => null, contextOf: async () => null, scanText: null, onAccount: (root, rel, fn) => fn() }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 // The model that reads it: the one asked for, else AI Assist's for a document of that text (with
 // Auto, a short one on this computer). Without text, as for a long one; set to stay on this computer
@@ -410,7 +410,7 @@ export function routes(app, { wrap, rootOf, sq, window: fromWindow, phone: phone
   app.post('/api/studio/sign/ask/setting', answer((req) => auth.set({ ...asker(req), on: typeof req.body?.on === 'boolean' ? req.body.on : undefined, pin: req.body?.pin != null ? String(req.body.pin) : null, removePin: req.body?.removePin === true, grant: req.body?.grant })))
 
   app.get('/api/studio/sign/check', wrap(async (req) => { const q = sq(req); return inspect(await rootOf(q.root), q.path) }))
-  app.post('/api/studio/sign/explain', wrap(async (req) => { const q = sq(req); return explain(await rootOf(q.root), q.path, { pages: req.body?.pages, total: req.body?.total, model: req.body?.model ? String(req.body.model) : null, lang: req.body?.lang }) }))
+  app.post('/api/studio/sign/explain', wrap(async (req) => { const q = sq(req); return helpers.onAccount(q.root, q.path, async () => explain(await rootOf(q.root), q.path, { pages: req.body?.pages, total: req.body?.total, model: req.body?.model ? String(req.body.model) : null, lang: req.body?.lang })) }))
   // The signed copy: from your window or phone only, Ask Before Signing on or off; with it on (or
   // its list unreadable), only with the grant asked for this document by this one (used up here,
   // whatever happens next). Then it's in both files' versions, with which way it was signed, how

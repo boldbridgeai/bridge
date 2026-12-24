@@ -1,0 +1,39 @@
+/* A space's own accounts and a sign-in that ended (SpaceAccounts.jsx). */
+/* Under a space's name: which account it's on. */
+.ws-acct { display: flex; align-items: center; gap: 6px; max-width: calc(100% - 30px); min-height: 20px; margin: -2px 0 3px 26px; padding: 0 6px 0 2px; border-radius: 6px; color: var(--ink-3); font: 500 11.5px var(--font); text-align: left; }
+.ws-acct:hover { background: var(--pane); color: var(--ink); }
+.ws-acct > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-acct > .acct-dot { width: 7px; height: 7px; }
+.ws-acct.bad { color: var(--warning); }
+.ws-acct.bad .icon { flex: none; }
+
+.signed-out-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 4px 4px 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--needs) 45%, transparent); border-radius: 10px; background: var(--accent-soft); color: var(--ink); font: 12.5px/1.35 var(--font); }
+.signed-out-note > .icon { flex: none; color: var(--warning); }
+.signed-out-note > span { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; }
+.signed-out-note .btn { flex: none; }
+.board .signed-out-note { margin: 8px 14px 2px; }
+.chat-signin .cl-head b { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.chat-signin .cl-head > .icon { flex: none; color: var(--warning); }
+
+.mt-dialog-back:has(.spa-body) { z-index: 105; } /* over New Agent, which can open it */
+.aa-backdrop { z-index: 110; }
+.spa-body { display: grid; gap: 14px; min-width: 0; }
+.spa-body p { margin: 0; }
+.spa-kind { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.spa-kind h4 { margin: 0; font: 600 13px var(--font); color: var(--ink); }
+.spa-list { display: grid; width: 100%; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; }
+.spa-row { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 12px; cursor: pointer; font: 13px var(--font); }
+.spa-row + .spa-row { border-top: 1px solid var(--line); }
+.spa-row:hover { background: var(--pane-2); }
+.spa-row.on { background: var(--accent-soft); }
+.spa-row input { flex: none; margin: 0; accent-color: var(--accent); }
+.spa-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.spa-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spa-bad { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; line-height: 1.4; }
+.spa-bad > .icon { flex: none; color: var(--warning); }
+.spa-bad > span { min-width: 0; overflow-wrap: anywhere; }
+.spa-others { display: grid; gap: 6px; width: 100%; min-width: 0; }
+.spa-agent { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 30px; font-size: 13px; }
+.spa-agent .spa-name { flex: 1 1 140px; }
+.app.narrow .ws-acct { min-height: 34px; margin: 0; }
+@media (max-width: 640px) { .spa-row { min-height: 46px; } }

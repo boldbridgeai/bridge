@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import StoodIn from '../../stoodin.jsx'
 import Icon from '../Icon.jsx'
 import { AssistHead } from '../AiAssist.jsx'
 import { usePersisted } from '../layout.jsx'
@@ -155,6 +156,7 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
     const me = form.current?.getBoundingClientRect()
     fitInView(X, ex, elements, stage && me ? (me.left > stage.left + stage.width / 2 ? { right: stage.right - me.left } : { top: me.bottom - stage.top }) : {})
   }
+  const [stood, setStood] = useState(null) // another model than the one picked wrote it: its answer, for why
   const drawnIds = useRef(null)
   const boardRef = useRef(board)
   boardRef.current = board
@@ -197,11 +199,12 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
     const src = o.from || (from === 'board' ? { board: describe(ex.getSceneElements()) } : from && fromId ? { [from]: fromId } : null)
     const want = o.refine ?? rounds
     if (!prompt && !src) { setErr(t('Say what to draw')); return }
-    setBusy(true); setErr(null); setNote(null); setPast(null); setActions(null); stopRef.current = false
+    setBusy(true); setErr(null); setStood(null); setNote(null); setPast(null); setActions(null); stopRef.current = false
     try {
-      const body = { prompt, kind: o.kind || kind, from: src, model: o.model || m.id || undefined }
+      const body = { board: boardId, prompt, kind: o.kind || kind, from: src, model: o.model || m.id || undefined }
       setRun({ rounds: [], at: 0, calls: 0, status: 'running', step: 'draft', round: 0, of: want })
       let r = await api('/boards/draw', { method: 'POST', body })
+      if (r.stoodIn) setStood(r)
       let calls = r.calls || 1
       await fontsReady(look)
       let got
@@ -231,7 +234,8 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
         if (!found.length && !canSee) { stopped = 'clean'; break }
         setRun((x) => ({ ...x, step: canSee ? 'look' : 'check', round: i, found: say(found) }))
         const image = canSee ? await picture(ids).catch(() => null) : null
-        const rv = await api('/boards/review', { method: 'POST', body: { mode: 'draw', prompt: prompt || r.title, spec, issues: found.map((x) => x.text), image, model: r.model, kind: body.kind } })
+        const rv = await api('/boards/review', { method: 'POST', body: { board: boardId, mode: 'draw', from: body.from, prompt: prompt || r.title, spec, issues: found.map((x) => x.text), image, model: r.model, kind: body.kind } })
+        if (rv.stoodIn) setStood(rv)
         calls += rv.calls || 1
         if (stopRef.current) { stopped = 'you'; break }
         if (rv.done) { stopped = 'fine'; setRun((x) => ({ ...x, calls })); break }
@@ -273,13 +277,14 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
   const [made, setMade] = useState(null) // { root, path, name, as }
   const make = async (as) => {
     if (!boardId) return
-    setBusy(true); setErr(null); setAnswer(null); setMade(null)
+    setBusy(true); setErr(null); setStood(null); setAnswer(null); setMade(null)
     setNote(as === 'deck' ? t('Writing a deck of this board…') : t('Writing a document of this board…'))
     try {
       await onSave?.()
       const { writeUp } = await import('./writeup.js')
       const f = await writeUp(boardId, as, m.id || undefined)
       setMade({ ...f, as })
+      if (f.stoodIn) setStood(f)
       setNote(t('{model} wrote {name}, in Studio\'s files, with a link back to this board.', { model: labelOf(m, f.model), name: f.name }))
       openStudio(f)
     } catch (e) { setNote(null); setErr(e.message) } finally { setBusy(false) }
@@ -289,13 +294,14 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
   // as a suggestion like any other change (moved back where they were if it's discarded).
   const themes = async () => {
     const { X, api: ex } = board
-    setBusy(true); setErr(null); setNote(t('Grouping the notes by theme…')); setAnswer(null); setActions(null); setRun(null)
+    setBusy(true); setErr(null); setStood(null); setNote(t('Grouping the notes by theme…')); setAnswer(null); setActions(null); setRun(null)
     try {
       const all = ex.getSceneElements()
       const picked = new Set(Object.entries(ex.getAppState().selectedElementIds || {}).filter(([, on]) => on).map(([id]) => id))
       for (const e of all) if (picked.has(e.id) && holderOf(e)) contents(e, all).forEach((c) => picked.add(c.id))
       const base = before(ex.getSceneElementsIncludingDeleted())
-      const r = await api('/boards/themes', { method: 'POST', body: { scene: describe(all, picked.size ? picked : null), selected: picked.size > 0, model: m.id || undefined } })
+      const r = await api('/boards/themes', { method: 'POST', body: { board: boardId, scene: describe(all, picked.size ? picked : null), selected: picked.size > 0, model: m.id || undefined } })
+      if (r.stoodIn) setStood(r)
       await fontsReady(look)
       const s = newSuggestion(labelOf(m, r.model))
       onAi?.(t('Grouped by theme by {model}', { model: labelOf(m, r.model) }))
@@ -311,13 +317,14 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
     const { X, api: ex } = board
     const prompt = text.trim()
     if (!prompt) { setErr(t('Say what to change')); return }
-    setBusy(true); setErr(null); setNote(null); setPast(null); stopRef.current = false
+    setBusy(true); setErr(null); setStood(null); setNote(null); setPast(null); stopRef.current = false
     try {
       const picked = new Set(Object.entries(ex.getAppState().selectedElementIds || {}).filter(([, on]) => on).map(([id]) => id))
       const versions = [{ label: t('Before'), scene: keep(), changes: [], issues: [] }]
       setRun(rounds ? { rounds: [], at: 0, calls: 0, status: 'running', step: 'change', round: 0, of: rounds } : null)
       const base = before(ex.getSceneElementsIncludingDeleted())
-      const r = await api('/boards/change', { method: 'POST', body: { prompt, scene: describe(ex.getSceneElements(), picked.size ? picked : null), selected: picked.size > 0, model: m.id || undefined } })
+      const r = await api('/boards/change', { method: 'POST', body: { board: boardId, prompt, scene: describe(ex.getSceneElements(), picked.size ? picked : null), selected: picked.size > 0, model: m.id || undefined } })
+      if (r.stoodIn) setStood(r)
       let calls = r.calls || 1
       const s = newSuggestion(labelOf(m, r.model))
       // Each round's steps marked as one suggestion, against the board as it was before them.
@@ -344,7 +351,8 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
         if (!found.length && !canSee) { stopped = 'clean'; break }
         setRun((x) => ({ ...x, step: canSee ? 'look' : 'check', round: i, found: say(found) }))
         const image = canSee ? await picture(scope()).catch(() => null) : null
-        const rv = await api('/boards/review', { method: 'POST', body: { mode: 'change', prompt, scene: describe(ex.getSceneElements(), scope()), selected: picked.size > 0, issues: found.map((x) => x.text), image, model: r.model } })
+        const rv = await api('/boards/review', { method: 'POST', body: { board: boardId, mode: 'change', prompt, scene: describe(ex.getSceneElements(), scope()), selected: picked.size > 0, issues: found.map((x) => x.text), image, model: r.model } })
+        if (rv.stoodIn) setStood(rv)
         calls += rv.calls || 1
         if (stopRef.current) { stopped = 'you'; break }
         if (rv.done) { stopped = 'fine'; break }
@@ -370,14 +378,15 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
     const { api: ex } = board
     const prompt = text.trim()
     if (!prompt) { setErr(t('Say what to ask')); return }
-    setBusy(true); setErr(null); setNote(null); setAnswer(null)
+    setBusy(true); setErr(null); setStood(null); setNote(null); setAnswer(null)
     try {
       const all = ex.getSceneElements()
       const picked = new Set(Object.entries(ex.getAppState().selectedElementIds || {}).filter(([, on]) => on).map(([id]) => id))
       for (const e of all) if (picked.has(e.id) && holderOf(e)) contents(e, all).forEach((c) => picked.add(c.id))
       const scope = picked.size ? picked : null
       const image = await sees(m.id) ? await picture(scope).catch(() => null) : null
-      const r = await api('/boards/ask', { method: 'POST', body: { prompt, scene: describe(all, scope), selected: !!scope, image, model: m.id || undefined } })
+      const r = await api('/boards/ask', { method: 'POST', body: { board: boardId, prompt, scene: describe(all, scope), selected: !!scope, image, model: m.id || undefined } })
+      if (r.stoodIn) setStood(r)
       const d = describe(all)
       const named = new Map([...d.shapes, ...d.texts].map((x) => [x.id, x.text]))
       setAnswer({ text: r.answer, shapes: r.shapes.filter((id) => named.has(id)).map((id) => ({ id, label: named.get(id) || t('(no words)') })), model: r.model, saw: r.saw })
@@ -569,6 +578,7 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
       )}
       {err && <p className="error-text small" role="alert">{err}</p>}
       {note && <p className="muted small wb-note" role="status">{note}</p>}
+      <StoodIn r={stood} />
       {actions && !busy && (
         <div className="wb-tasks">
           <span className="small">{actions.items.length === 1 ? t('1 action item') : t('{n} action items', { n: actions.items.length })}</span>

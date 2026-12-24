@@ -7,6 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
+import { current as sentBy } from './runtime/origin.js'
 import { boxUp } from './promptsafe.js'
 
 const FILE = cacheFile('queue.json')
@@ -26,7 +27,8 @@ export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
 // Delivered lately, by pane: the app shows each as sent until the agent's chat has it, so a
 // message never drops out of sight between leaving the queue and showing in the chat.
 const SENT_MS = 3 * 60 * 1000
-const sent = new Map() // pane key -> [{ id, cid, text, at }]
+// (cleared: what was in the agent's box and made room for it, for the app to give back.)
+const sent = new Map() // pane key -> [{ id, cid, text, at, cleared? }]
 export function delivered() {
   const now = Date.now()
   const out = {}
@@ -34,7 +36,7 @@ export function delivered() {
     const fresh = list.filter((x) => now - Date.parse(x.at) < SENT_MS)
     if (fresh.length) sent.set(k, fresh)
     else sent.delete(k)
-    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(pick ? { pick: true } : {}) }))
+    if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick, cleared }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(cleared ? { cleared } : {}), ...(pick ? { pick: true } : {}) }))
   }
   return out
 }
@@ -63,7 +65,8 @@ export function add(paneId, text, { now = false, cid = null, pick = false } = {}
     const had = (q[k] || []).find((x) => x.cid === cid) || (sent.get(k) || []).find((x) => x.cid === cid)
     if (had) return had
   }
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}) }
+  // (origin: a person's, when a person's request held it, runtime/origin.js; else Bridge AI's.)
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }
@@ -93,9 +96,10 @@ export function remove(paneId, id) {
 
 // Changed before it went: { text } puts the new words in its place (the same words: sent again, one
 // the agent didn't take); { editing: true } holds this agent's messages while you change it (for
-// two minutes at most), { editing: false } lets them go.
+// two minutes at most), { editing: false } lets them go. { now: true }: this one goes next, as soon as
+// its agent is at its prompt, signed out or not.
 const EDIT_MS = 2 * 60 * 1000
-export function edit(paneId, id, { text, editing } = {}) {
+export function edit(paneId, id, { text, editing, now } = {}) {
   ours()
   const k = paneKey(paneId)
   const it = (q[k] || []).find((x) => x.id === id)
@@ -106,6 +110,11 @@ export function edit(paneId, id, { text, editing } = {}) {
     it.text = text.trim()
     delete it.editing
     delete it.failed
+  } else if (now) {
+    it.now = true
+    delete it.editing
+    delete it.failed
+    q[k] = [it, ...q[k].filter((x) => x !== it)]
   } else if (editing) it.editing = new Date(Date.now() + EDIT_MS).toISOString()
   else delete it.editing
   save()
@@ -123,6 +132,9 @@ export function looksBusy(screen, kind = null) {
   const tail = plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n')
   return MODAL.test(tail)
 }
+
+// How its agent is signed in from its own terminal: it goes whatever else waits for that.
+export const isLogin = (text) => /^\s*\/login\b/.test(String(text || ''))
 
 const readySince = new Map()
 // A pane missing from the fleet since when: given a while to come back (the server starting while
@@ -152,6 +164,9 @@ export async function deliver(agents, prompt, readScreen) {
     // A question Codex asked shows it as needing you (asks.js); a message can still go in.
     if (!['idle', 'done'].includes(a.asking?.status || a.status)) { readySince.delete(k); continue }
     const next = q[k][0]
+    // Its account is signed out, as its own check says: held until it's signed in again (signins.js),
+    // but for Send Now, and /login.
+    if (a.signIn?.out && !next?.now && !isLogin(next?.text)) { readySince.delete(k); continue }
     // Being changed: it (and so what's after it) waits until you're done, or two minutes. One the
     // agent didn't take (failed) waits for you too, saying so: changed, or sent again, it goes.
     if (!next || next.sending || next.failed || (next.editing && Date.parse(next.editing) > Date.now())) continue
@@ -163,10 +178,10 @@ export async function deliver(agents, prompt, readScreen) {
     next.sending = true
     try {
       // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
-      await prompt(paneId, next.text, a, next)
+      const r = await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(next.pick ? { pick: true } : {}) }])
+      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
       readySince.delete(k)
       a.status = 'working'
       changed = true

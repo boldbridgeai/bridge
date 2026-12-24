@@ -20,6 +20,8 @@
 // agent's user-level MCP servers (mcp.js), and the settings that mean the same on another computer
 // (SETTINGS) with the words Bridge AI gets wrong (meeting memory's names as you've put them right,
 // with how each is misheard: Dictation's Words and Snippets, whose snippets are in its settings),
+// project memory's kept notes and each project's name (projmemory.js: not what's waiting to be kept,
+// not its trash; checked here as new notes are, and marked from_backup),
 // and your saved signatures and initials (Studio's, signstore.js) only when you tick them
 // as you back up or move (they're opened from this computer's key, carried inside the sealed file or
 // the encrypted link, and sealed again with the other computer's key there). What isn't: this computer's own (its name, its key, its relay and its keys, the
@@ -75,6 +77,7 @@ import { placeEn } from '../shared/places.js'
 import { available as accountsOn } from './account.js'
 import * as signatures from './signstore.js'
 import * as memory from './meetmemory.js'
+import * as projMemory from './projmemory.js'
 
 export const FILE_KIND = 'bridge-ai-backup' // the file
 const KIND = 'bridge-ai-setup' // what's sealed in it, and what a move sends
@@ -176,6 +179,8 @@ export async function collect({ withSignatures = false } = {}) {
   return {
     kind: KIND, v: 1, madeAt: new Date().toISOString(), from: h.computer?.() || 'another computer', app: VERSION,
     bots, connections, routines: routines.readDefs(), chief, mcp: await mcp.userServersRaw(h.installed || (async () => [])), agents: ownAgents().agents, settings: settingsOf(settings.readUser()), words: wordsHere(),
+    // Project memory's kept notes and each project's name (not proposals, not the trash: projmemory.js).
+    memory: projMemory.exportKept(),
     ...(withSignatures ? { signatures: await signatures.exportAll() } : {}),
   }
 }
@@ -223,7 +228,7 @@ export async function unseal(file, passphrase) {
 }
 const checked = (x) => {
   if (!x || typeof x !== 'object' || x.kind !== KIND) throw fail('That isn\'t a Bridge AI setup', 400, 'not-backup')
-  for (const k of ['bots', 'connections', 'routines', 'mcp', 'agents', 'signatures']) if (!Array.isArray(x[k])) x[k] = []
+  for (const k of ['bots', 'connections', 'routines', 'mcp', 'agents', 'signatures', 'memory']) if (!Array.isArray(x[k])) x[k] = []
   if (!x.chief || typeof x.chief !== 'object') x.chief = {}
   if (!x.settings || typeof x.settings !== 'object') x.settings = {}
   x.words = wordsOf(x.words)
@@ -316,6 +321,8 @@ export async function planOf(x, { kind = 'file', from = null } = {}) {
     // (From a file, what runs things on this computer, and its settings, are added only when you tick them.)
     optIn: kind === 'file' ? ['routines', 'mcp', 'agents', 'settings', 'signatures'] : [],
     bots, connections, routines: rs, chief, mcp: servers, agents: owns,
+    // Project memory: each project's kept notes as they'd come, checked as new notes are (secrets, size).
+    memory: projMemory.planImport(x.memory),
     signatures: x.signatures.filter((y) => ['signature', 'initials'].includes(y?.kind)).slice(0, 40).map((y) => ({ kind: y.kind, name: clean(y.name, 60) })),
     settings: { keys, changes: keys.filter((k) => JSON.stringify(now[k]) !== JSON.stringify(p[k])), values: Object.fromEntries(keys.map((k) => [k, said(p[k])])), words: x.words.length, newWords },
   }
@@ -348,7 +355,7 @@ function ownPlan(list) {
 // signaturesIn(): throws when your signatures may not be added from where it's applied (signing.js).
 export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore', kind = 'file', req = null, signaturesIn = null } = {}) {
   const on = (k) => (kind === 'file' && ['routines', 'mcp', 'agents', 'settings', 'signatures'].includes(k) ? parts[k] === true : parts[k] !== false)
-  const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], words: 0, signatures: 0, problems: [] }
+  const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], words: 0, signatures: 0, memory: 0, problems: [] }
   if (on('signatures') && x.signatures.length) {
     try {
       await signaturesIn?.()
@@ -433,6 +440,15 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
         writeFileAtomic(at, text)
         out.chief.push(f)
       } catch (e) { out.problems.push(`The Chief of Staff's ${f} couldn't be written: ${e.message}`) }
+    }
+  }
+  // Project memory's kept notes, kept here marked from_backup, each checked as a new note is: only
+  // when a person applies it (the app's window here or a kept phone: projmemory.js canKeep), as only
+  // they keep memory. A program with the key alone could otherwise plant kept rules (BR-303).
+  if (on('memory') && x.memory.length) {
+    if (!req || !projMemory.canKeep(req)) out.problems.push('Project memory wasn\'t brought in: its notes arrive kept, so they come in only when this is applied in Bridge AI\'s own window on this computer, or from your phone.')
+    else {
+      try { const r = projMemory.importKept(x.memory); out.memory = r.notes; out.problems.push(...r.problems.slice(0, 20)) } catch (e) { out.problems.push(`Project memory couldn't be added: ${e.message}`) }
     }
   }
   h.synced?.()

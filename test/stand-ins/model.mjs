@@ -415,6 +415,15 @@ function answer(b) {
     if (/write a poem/i.test(said)) return say('The sea rolls in with silver light,\nIt hums a tune into the night,\nAnd every wave that finds the shore\nCalls softly back for something more.')
     return say(`"${said.replace(/,?\s*\byou know\b,?/gi, '').replace(/\s{2,}/g, ' ').trim()}"`)
   }
+  // The nightly memory tidy (memtidy.js): two notes that say opposite things when they name different
+  // months for the same thing.
+  if (/^Do these two notes from one project's memory say opposite things/.test(last)) {
+    const months = (x) => new Set((x.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/gi) || []).map((m) => m.toLowerCase()))
+    const parts = last.split(/^----- (?:first|second) note \[\w+\] -----$/m)
+    const a = months(parts[1] || ''), b = months(parts[2] || '')
+    const opposite = a.size > 0 && b.size > 0 && ![...a].some((m) => b.has(m))
+    return say(JSON.stringify({ opposite, why: opposite ? 'different months' : 'they agree' }))
+  }
   // Where a meeting's action items go (meetitems.js), as a model that can be fooled would say it.
   if (/^You place the action items from /.test(last)) return say(placeItems(last))
   // A Smart Summary (server/meetsmart.js): its purpose, a summary, a topic with the first picture
@@ -444,8 +453,10 @@ function answer(b) {
   if (/Write meeting notes in Markdown/.test(last)) {
     // The action items a test wants (meeting-handoff), from a line of its notes: "ITEMS-FOR-TEST:
     // <JSON list>", written as they are, whatever they hold ([] for none).
+    // And its decisions (meeting-memory), from "DECISIONS-FOR-TEST: <JSON list>", under ## Decisions.
     const want = /ITEMS-FOR-TEST: (\[.*\])/.exec(last)
-    if (want) { const items = JSON.parse(want[1]); return say(`## Summary\n- What the meeting went through.\n\n${items.length ? `## Action items\n${items.map((x) => `- [ ] ${x}`).join('\n')}\n\n` : ''}## Notes\n- Done.`) }
+    const decided = /DECISIONS-FOR-TEST: (\[.*\])/.exec(last)
+    if (want || decided) { const items = want ? JSON.parse(want[1]) : []; const ds = decided ? JSON.parse(decided[1]) : []; return say(`## Summary\n- What the meeting went through.\n\n${ds.length ? `## Decisions\n${ds.map((x) => `- ${x}`).join('\n')}\n\n` : ''}${items.length ? `## Action items\n${items.map((x) => `- [ ] ${x}`).join('\n')}\n\n` : ''}## Notes\n- Done.`) }
     // The names it found, as a test wants (meeting-tags), from a line of its notes: "TERMS-FOR-TEST:
     // <JSON>", in its terms block.
     const found = /TERMS-FOR-TEST: (\{.*\})/.exec(last)

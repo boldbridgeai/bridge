@@ -2,15 +2,54 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.29.2
+## 3.30.0-beta.1
+
+Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
+
+### Changes
+
+- **An account for each space**: with more than one Claude Code or Codex account, a space's ⋯ menu has a line for each agent to choose the account for that space. New agents and terminals there start on it, and Auto, usage limits and Hand Off don't move it to another. An account picked for one agent still wins, also through its restarts. Agents already running keep theirs, with Restart to carry on the same conversation on the space's. If that account is removed or signed out, the space says so, and nothing there starts on another by itself. On the phone too.
+- **AI Assist uses the space's account too** for work that belongs to a space: Studio, whiteboards, a pull request's draft, Tools that write with a model, and `bridge ask`. What isn't about one space, such as meeting notes and summaries, uses your default account.
+- **When a sign-in ends**, Chat, the sidebar and Needs You say which account, once for all its agents, with Sign In. While the account's own check says it's signed out, your messages wait and go in after you sign in, or at Send now.
+- **New Agent** is a labeled button at the top of the sidebar, always in sight, and each space has its own beside its name. Both open ready to type in, and what you type or send before the rest has loaded is kept. New Space has its own row.
+- **When another model writes than the one asked for**, because that one couldn't, what it wrote says which and why.
+- **Project memory**: each project has a memory of small notes (decisions, rules, facts, open items, people, references) with a `MEMORY.md` index, in Bridge AI's data folder. Anything you didn't write yourself is a proposal until you keep it, from Bridge AI on the computer or a paired phone.
+- **Meetings propose to project memory**: a meeting tagged with a project proposes its decisions, and the action items that say who and when, to that project's memory, each citing the minute of the transcript; the meeting's page says what was proposed. Opening a cited minute shows that line of the transcript.
+- **Nightly tidy**: once a night Bridge AI proposes merging duplicate notes, retiring notes past their date and settling notes that contradict each other, as one card to keep or drop. Your own notes are never the ones changed.
+- **Notes reach the vault while Obsidian is closed**: with Bridge AI Sync on and Obsidian closed, Bridge AI writes new and changed notes into the vault at the plugin's paths, and the plugin takes them over when it opens, with no second copy.
+- **Back Up & Move carries project memory**: kept notes go with the rest, listed and checked before they're applied.
+- **Agents read project memory and propose to it**: Claude Code started in a project with kept notes is told where its `MEMORY.md` is and may read that project's notes. Any agent can propose a note with `memory propose`, find notes with `memory find` and see the index with `memory show`; a proposal from an agent is never a rule, never a fact about you, never a secret, and waits for you. Memory shows, for each project, what your agents already keep in its folder (`CLAUDE.md`, `AGENTS.md`, Kiro's steering, Claude Code's own memory), with Keep in project memory on each line.
+- **Helpers keep memory per role**: each of Chief of Staff's helpers starts with its role's memory and its project's, as information before its brief, and proposes to them with a key of its own that works only while it's at work. Chief of Staff proposes a rule only on a turn you sent it, and a change to its playbook on a turn no person sent is put back and waits for you as a change to keep or drop.
+- **Bots' memory in To Keep**: what a bot proposes to remember waits in Memory's To Keep too, and keeping it there is keeping it in Settings › Bots › Memory.
+- **About You for your agents**: with Share with your agents on (off unless you turn it on), your agents can read About You as it was when you turned sharing on, or as you last saved it. When Bridge AI's draft of it changes after that, the change waits in To Keep, and your agents get it only once you keep it.
+- **Let your agents use Obsidian**: once Bridge AI Sync has a vault, one click copies Obsidian's own agent skills, from Bridge AI, into Claude Code's and Codex's skills folders, showing what it writes first; Remove takes them away. Agents are told where the vault and each project's page are, to read, and to write there only when asked.
+- **Project memory in Memory**: Projects & Products lists each project with notes kept or waiting, and opens its notes by kind (Rules, Open Items, Decisions, Facts, People, References), each with its source to open (a meeting at the cited minute, a file, a web page), who it came from and when. Add a note, edit the notepad in place, and mark a note past its date or drop it, with Undo.
+- **To Keep**: everything proposed to memory waits in one list in Memory, by project and then by where it came from, with Keep, Edit then Keep, Drop, and Keep all for a group (with Undo for 10 seconds). Keeping, editing and dropping are taken only from Bridge AI's own window on the computer or a phone paired with it, never from a browser tab or a program with Bridge AI's key.
+- **Used N memories**: under an agent's or Chat's replies, a line says which project notes the conversation used, with Wrong and Past its date. A Chat started in a project's folder is given that project's kept notes as information.
+- **Memory on the phone**: To Keep as one card per proposal with Keep, Drop and Edit; a project's notes to read; Needs You shows one line, "Memory: N to keep".
+- **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
+- **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
 
 ### Fixes
 
+- **Sign-ins while agents run**: with usage reading on, Bridge AI no longer renews a sign-in while one of its own agents, terminals or questions is using it, and an agent that starts during a renewal waits for it, 20 seconds at most.
+- **More on a phone** stays open when it's tapped again while the last place is still opening.
+
+## 3.29.3
+
+### Fixes
+
+- **Agents keep their tabs after a restart**: one that takes a while to reopen keeps its tab, and Chat says it's reopening. What you send meanwhile goes in once it's back. One that can't be reopened says why, with **Try Again**.
+- **Chat after `/clear` and `/new`**: Chat shows the new conversation straight away, also when you send them with Send now.
+- **Agents in the same folder** keep to their own conversations in Chat. When Bridge AI can't tell which is whose, Chat says so.
+- **Long chats**: messages missed while the connection was down are loaded back in.
+- **Send now**: the message stays in Chat until the agent takes it in, and comes back to the message box if it didn't.
 - **Meetings say what's missing**: a meeting that was only partly transcribed says so, and why, with **Transcribe Again**, which redoes only the missing parts. Its summary says when it was written from part of the meeting.
 - **Meetings recorded while the speech model downloads** are transcribed by themselves once it's ready, also after a restart.
 - **My Notes are kept**: what you type while Bridge AI can't be reached is kept and saved when it can be.
 - **Meeting summaries at a usage limit** are tried again when the limit resets.
 - **Home** shows meetings whose transcript or summary needs you.
+- **Phone**: long file, agent and meeting names stay on the screen.
 
 ## 3.29.1
 

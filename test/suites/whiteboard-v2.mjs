@@ -36,7 +36,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, ROOT, advanced } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, changeAnswer, noServiceWorker, sleep, browser, page, shot, ROOT, advanced } from '../lib/harness.mjs'
 
 const JSZip = createRequire(path.join(ROOT, 'package.json'))('jszip')
 const { ok, done } = checks('whiteboard-v2')
@@ -204,7 +204,7 @@ try {
     ctx.on('response', (r) => { if (/jspdf|svg2pdf/.test(new URL(r.url()).pathname)) pdfCode.push(r.url()) })
     await ctx.route((u) => away(u.href), (r) => r.abort())
   }
-  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-board-refine': 3, 'cc-board-model': 'openai:gpt-5' }, before: async (c) => watch(c) })
+  const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-board-refine': 3, 'cc-board-model': 'openai:gpt-5' }, before: async (c) => { await noServiceWorker(c); await watch(c) } })
   await p.waitForSelector('.rail-nav', { timeout: 30000 })
   // The list or a board opened the way the app's links do. The app listens once it's up, which can be
   // a moment after its sidebar shows: an open asked before that is lost, so it's asked again.
@@ -489,10 +489,13 @@ try {
   await part('draw this with Refine', async () => {
     const before = model.requests().length
     await toList()
+    await changeAnswer(p, '**/api/boards/draw', (r) => ({ ...r, stoodIn: { model: 'Claude Opus 5.5', why: 'at its usage limit', by: 'gpt-5' } }))
     await p.fill('.wb-ask textarea', AWS)
     await p.locator('.wb-ask').getByRole('button', { name: 'Draw' }).click()
     await p.waitForSelector('.excalidraw canvas', { timeout: 30000 })
     ok(await until(() => p.locator('.wb-rounds-head', { hasText: 'Done' }).count(), 30000), 'Draw this with Refine x3 runs its rounds and says it\'s done', await p.locator('.wb-draw').innerText().catch(() => ''))
+    ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await p.locator('.wb-draw').innerText()), 5000, 100)), 'Draw this says another model drew it, and why', await p.locator('.wb-draw').innerText())
+    await p.unroute('**/api/boards/draw')
     // The board saves a moment after the last round goes on it: until then its file has an earlier one.
     await saved()
     const j = await until(() => { const x = readBoard(board); return texts(x).includes('RDS') && x }, 10000)
@@ -806,6 +809,9 @@ try {
       // On the board where you're looking (nothing picked).
       await pane.locator('.sd-thread-add').click()
       ok(/The board, here/.test(await pane.locator('.sd-thread-new .sd-thread-quote').innerText().catch(() => '')), 'Comment with nothing picked: on the board, where you\'re looking')
+      let commentBody = null
+      p.on('request', (r) => { if (/boards\/comment$/.test(r.url())) commentBody = r.postDataJSON() })
+      await changeAnswer(p, '**/api/boards/comment', (r) => ({ ...r, stoodIn: { model: 'Claude Opus 5.5', why: 'at its usage limit', by: 'gpt-5' } }))
       await pane.locator('.sd-thread-new textarea').fill('@bridge add a cache')
       await pane.locator('.sd-thread-new textarea').press('ControlOrMeta+Enter')
       const mine = pane.locator('.sd-thread', { hasText: 'add a cache' })
@@ -813,6 +819,9 @@ try {
       const ai = await mine.locator('.sd-thread-entry.ai').evaluate((e) => ({ who: e.querySelector('.sd-comment-who b')?.innerText, wand: !!e.querySelector('.sd-who-ai .icon'), text: e.querySelector('.sd-comment-text')?.innerText }))
       ok(ai.who === 'AI Assist' && ai.wand && /Made \d+ changes here, as a suggestion/.test(ai.text) && /AI Assist · .*gpt-5/.test(ai.text), 'signed AI Assist with the wand and the model, saying what it did', ai)
       ok(/^Change this diagram: add a cache/.test(model.asked(/^Change this diagram: add a cache/).at(-1) || '') && (await p.locator('.wb-sug-tag').count()) > 0, 'asked as Change it is, and drawn on the board as a suggestion, dashed with Keep and Discard there too')
+      ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await mine.innerText()), 5000, 100)), 'the thread says another model wrote it, and why', await mine.innerText())
+      await p.unroute('**/api/boards/comment')
+      ok(commentBody?.board === 'Commented', 'and the board is said, so it runs where the board came from', commentBody?.board)
       await shot(p, `${tag}whiteboard-v2-comments`)
       const s1 = await until(() => { const j = readBoard('Commented'); const th = j && threadOf(j, 'add a cache'); return th && th.items.length === 2 && marked(j).length && j }, 10000)
       ok(!!s1 && threadOf(s1, 'add a cache').items[1].author === 'AI Assist' && !!threadOf(s1, 'add a cache').items[1].sug && pins(s1).length === 2 && texts(s1).includes('Cache'), 'saved in the board\'s file: a pin of its own holding the thread (and which suggestion is its), the suggestion marked on its shapes', s1 && threadOf(s1, 'add a cache'))

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import StoodIn from '../stoodin.jsx'
 import { createPortal } from 'react-dom'
 import hljs from 'highlight.js/lib/core'
 import javascript from 'highlight.js/lib/languages/javascript'
@@ -163,7 +164,7 @@ export function Markdown({ text, pane, filePath, onOpenPath, base = BASE }) {
     })
     el.querySelectorAll('a').forEach((a) => { if (/^https?:/.test(a.getAttribute('href') || '')) { a.target = '_blank'; a.rel = 'noreferrer' } })
     // Mermaid in it opens as a whiteboard.
-    if (FileDrawing) addMermaidButtons(el, (filePath.split(/[\\/]/).pop() || '').replace(/\.(md|markdown)$/i, ''))
+    if (FileDrawing) addMermaidButtons(el, (filePath.split(/[\\/]/).pop() || '').replace(/\.(md|markdown)$/i, ''), pane)
   }, [html, pane, filePath, base])
   const onClick = (e) => {
     const a = e.target.closest('a')
@@ -921,7 +922,7 @@ export function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDo
   const write = useCallback((base, force) => {
     setInfo({ writing: true })
     return api(`/agents/${enc(pane)}/pr/draft`, { method: 'POST', body: { base } })
-      .then((d) => { if (force || !touched.current) { touched.current = false; setF((x) => ({ ...x, title: d.title, body: d.body, base: d.base })) } setInfo({ via: d.via, note: d.note }) })
+      .then((d) => { if (force || !touched.current) { touched.current = false; setF((x) => ({ ...x, title: d.title, body: d.body, base: d.base })) } setInfo({ via: d.via, note: d.note, stoodIn: d.stoodIn }) })
       .catch((e) => setInfo({ err: e.message }))
   }, [pane])
   useEffect(() => { write(base0) }, [write, base0])
@@ -950,6 +951,7 @@ export function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDo
           {info.writing ? <><Icon name="refresh" size={11} className="spin" /> {t('Writing a title and description from your commits…')}</>
             : info.err ? null : info.note || (info.via ? t('Written by {model}. Change anything you like.', { model: info.via }) : t('From your commit messages. Change anything you like.'))}
         </p>
+        <StoodIn r={info} />
         {uncommitted > 0 && <p className="small na-warn">{uncommitted === 1 ? t('1 uncommitted change isn\'t in it. Commit first to include it.') : t('{n} uncommitted changes aren\'t in it. Commit first to include them.', { n: uncommitted })}</p>}
         {info.err && <p className="error-text small">{info.err}</p>}
         <div className="modal-foot">

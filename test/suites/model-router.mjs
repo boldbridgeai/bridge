@@ -307,6 +307,35 @@ const routerMod = await import('../../shared/router.js')
   const prevAfter = await engine.previewNext('p9')
   ok(prevAfter.next?.step?.kind === 'claude' && prevAfter.next?.step?.account === 'personal', 'steps become eligible again once cooldown expires', prevAfter)
 
+  // A space with its own account (spaceaccounts.js) stays on it: no other account, no other agent, and
+  // Needs You says why; a model on this computer is still allowed.
+  {
+    const flow = { enabled: true, offlineToLocal: true, cooldownMin: 0, steps: [{ kind: 'claude', account: 'personal' }, { kind: 'codex' }] }
+    const went = []
+    const own = { claude: { id: 'work', label: 'Work', problem: null } }
+    const at = (steps) => makeAutoHandoff({
+      getCfg: () => ({ handoffFlow: { ...flow, steps } }), rt: { read: async () => '' }, spaceOf: async (a) => (a.workspaceId === 'office' ? own : null),
+      handoff: { go: async (paneId, body) => { went.push(body); return { paneId: `${paneId}b` } } },
+      restartAgent: async (a, opts) => { went.push(opts); return { paneId: `${a.paneId}b` } },
+      findAgent: async (id) => spaced.find((a) => a.paneId === id),
+      installed: async () => [{ kind: 'claude', label: 'Claude Code' }, { kind: 'codex', label: 'Codex' }], adapter: (k) => ({ label: k }),
+      accounts: { nameOf: (k, id) => (id === 'work' ? 'Work' : 'Personal'), list: () => [{ kind: 'claude', accounts: [{ id: 'work', label: 'Work', signedIn: true }, { id: 'personal', label: 'Personal', signedIn: true }] }] },
+      chatModels: { models: async () => [{ id: 'bridge:gemma-4-e4b', label: 'Gemma', via: 'local' }] }, llm: { current: async () => 'bridge:gemma-4-e4b' },
+      transcript: () => ({ limit: { kind: 'limit', text: "You've hit your weekly limit", at: '2026-12-06T01:00:00Z' } }),
+      preview: () => null, readsLog: () => true, queue: { add: () => {} }, notify: { send: async () => {} }, dataFile: (f) => path.join(tmpDir, `space-${f}`), now: () => clock,
+    })
+    const spaced = [{ paneId: 'w1', workspaceId: 'office', kind: 'claude', accountId: 'work', status: 'done', sessionId: 'sw1', seq: 1 }, { paneId: 'w2', workspaceId: 'house', kind: 'claude', accountId: 'work', status: 'done', sessionId: 'sw2', seq: 1 }]
+    const e1 = at(flow.steps)
+    const r = await e1.observe({ down: false, agents: [spaced[0]] })
+    const said = needsYou.itemOf(spaced[0], { handoff: e1.exhaustedOf('w1') })
+    ok(r[0]?.status === 'exhausted' && !went.length && /stays on Work/.test(said?.text || ''), 'an agent in a space on Work, at its limit: moved nowhere, and Needs You says the space stays on Work', { r, went, said: said?.text })
+    await e1.observe({ down: false, agents: [spaced[1]] })
+    ok(went.length === 1 && went[0].account === 'personal', 'one in a space with none set moves to the next account, as before', went)
+    went.length = 0
+    await at([...flow.steps, { kind: 'chat', model: 'bridge:gemma-4-e4b' }]).observe({ down: false, agents: [{ ...spaced[0], paneId: 'w1', seq: 2 }] })
+    ok(went.length === 1 && went[0].to === 'chat', 'with a model on this computer in the steps, that one is used', went)
+  }
+
   // Verify meetings.js replyAny offline local failover past 4+ cloud models (fixes .slice(0, 3) bug)
   const triedModels = []
   meetingsMod.setHelpers({

@@ -248,38 +248,47 @@ export async function oneShot(kind, prompt, model, extraEnv = {}, signal, o = {}
       if (id !== ids[ids.length - 1]) counts.add('accounts.switched.auto').catch(() => {})
     }
   }
+  const stays = accounts.supports(kind) ? accounts.staysOn(kind) : null
+  if (stays) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on ${stays} (${last.said}). This space stays on ${stays}, so no other account was used.`), { code: 'limit', said: last.said })
   if (ids.length > 1) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on all ${ids.length} of your accounts (${last.said})`), { code: 'limit', said: last.said, saids })
   throw last
 }
 
-function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
-  return new Promise(async (resolve, reject) => {
-    if (o.noTools && !NO_TOOLS[kind]) return reject(Object.assign(new Error(`${adapter(kind).label} can't be run with its tools off`), { code: 'tools' }))
-    const bin = (await installed()).find((a) => a.kind === kind)?.path
-    if (!bin) return reject(new Error(`${adapter(kind).label} isn't installed`))
-    const out = path.join(os.tmpdir(), `bridge-consult-${process.pid}-${Date.now()}.txt`)
-    const env = agentEnv(await loginPath(), { ...providerEnv(), ...extraEnv })
-    const asked = !!SAYS[kind] && !refused.has(kind)
-    const started = Date.now()
-    const child = launch(bin, argsFor(kind, prompt, model, out, o), { cwd: DIR(), env, timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal }, (err, stdout, stderr) => {
-      if (err && asked && flagRefused(kind, String(stderr || ''))) { refused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o).then(resolve, reject) }
-      let fromFile
-      try { fromFile = fs.readFileSync(out, 'utf8'); fs.rmSync(out, { force: true }) } catch { /* none */ }
-      const r = readRun(kind, stdout, fromFile)
-      // Which account it ran on, by the folder it was given, for Usage's split by account.
-      if (r.session && accounts.supports(kind)) accounts.ranOn(r.session, accounts.idOfEnv(kind, env), started)
-      const text = String(r.text || '').trim()
-      if (err && !text) return reject(new Error(`${adapter(kind).label} failed: ${String(stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 400)}`))
-      // It failed and said why in its answer ("API Error: Connection dropped (ECONNRESET)"): an
-      // error, not an answer, so callers can try again or use another model.
-      if (err && /^(API Error|Error)\b/i.test(text) && text.length < 1000) return reject(new Error(`${adapter(kind).label}: ${text.split('\n')[0].slice(0, 300)}`))
-      // At its usage limit: what it said is why it didn't answer, not the answer.
-      if (isLimit(text)) { const said = text.split('\n')[0].trim().slice(0, 200); return reject(Object.assign(new Error(`${adapter(kind).label} is at its usage limit: ${said}`), { code: 'limit', said })) }
-      resolve({ text, usage: r.usage })
+async function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
+  if (o.noTools && !NO_TOOLS[kind]) throw Object.assign(new Error(`${adapter(kind).label} can't be run with its tools off`), { code: 'tools' })
+  const bin = (await installed()).find((a) => a.kind === kind)?.path
+  if (!bin) throw new Error(`${adapter(kind).label} isn't installed`)
+  const out = path.join(os.tmpdir(), `bridge-consult-${process.pid}-${Date.now()}.txt`)
+  const env = agentEnv(await loginPath(), { ...providerEnv(), ...extraEnv })
+  // (Not while a renewal of its sign-in runs, and none starts while this does: accounts.js. Counted out
+  // however it ends, one that couldn't be started too.)
+  const on = accounts.supports(kind) ? accounts.idOfEnv(kind, env) : null
+  const over = await accounts.starting([on])
+  let asked, started, ran
+  try {
+    asked = !!SAYS[kind] && !refused.has(kind)
+    started = Date.now()
+    ran = await new Promise((resolve) => {
+      const child = launch(bin, argsFor(kind, prompt, model, out, o), { cwd: DIR(), env, timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal }, (err, stdout, stderr) => resolve({ err, stdout, stderr }))
+      child.stdin?.on('error', () => {}) // a CLI that's already gone
+      child.stdin?.end() // some CLIs (codex exec) wait for more input on an open stdin
     })
-    child.stdin?.on('error', () => {}) // a CLI that's already gone
-    child.stdin?.end() // some CLIs (codex exec) wait for more input on an open stdin
-  })
+  } finally { over() }
+  const { err, stdout, stderr } = ran
+  if (err && asked && flagRefused(kind, String(stderr || ''))) { refused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o) }
+  let fromFile
+  try { fromFile = fs.readFileSync(out, 'utf8'); fs.rmSync(out, { force: true }) } catch { /* none */ }
+  const r = readRun(kind, stdout, fromFile)
+  // Which account it ran on, by the folder it was given, for Usage's split by account.
+  if (r.session && accounts.supports(kind)) accounts.ranOn(r.session, accounts.idOfEnv(kind, env), started)
+  const text = String(r.text || '').trim()
+  if (err && !text) throw new Error(`${adapter(kind).label} failed: ${String(stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 400)}`)
+  // It failed and said why in its answer ("API Error: Connection dropped (ECONNRESET)"): an
+  // error, not an answer, so callers can try again or use another model.
+  if (err && /^(API Error|Error)\b/i.test(text) && text.length < 1000) throw new Error(`${adapter(kind).label}: ${text.split('\n')[0].slice(0, 300)}`)
+  // At its usage limit: what it said is why it didn't answer, not the answer.
+  if (isLimit(text)) { const said = text.split('\n')[0].trim().slice(0, 200); throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit: ${said}`), { code: 'limit', said }) }
+  return { text, usage: r.usage }
 }
 
 // { text, model, said, links }: the answer, with the pages a search cited listed after it (Perplexity);

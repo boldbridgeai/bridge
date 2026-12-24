@@ -32,7 +32,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { startKit, startModel, checks, until, browser, page, shot, inBar, ROOT } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, changeAnswer, noServiceWorker, browser, page, shot, inBar, ROOT } from '../lib/harness.mjs'
 import { richDocx, threadsDocx, THREADS, THREAD_PARAS } from '../lib/wordfile.mjs'
 import { readDocx } from '../../src/components/studio/ooxml.js'
 import { commentsOf, threadsOf } from '../../src/components/studio/wordcomments.js'
@@ -66,7 +66,7 @@ try {
   const root = `place:${(await kit.api('/places', { path: dir })).place.id}`
   const file = (n) => path.join(dir, n)
 
-  const w = await page(b, kit.url, { width: 1440, height: 900 })
+  const w = await page(b, kit.url, { width: 1440, height: 900, before: noServiceWorker })
   pages.push(w)
   const p = w.p
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
@@ -285,6 +285,7 @@ try {
   // A model: AI Assist's reply in the thread, its change a suggestion on the words.
   await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
   await kit.api('/settings', { studio: { model: 'openai:gpt-5' } }, 'PATCH')
+  await changeAnswer(p, '**/api/studio/comment-assist', (r) => ({ ...r, stoodIn: { model: 'Claude Opus 5.5', why: 'at its usage limit', by: 'gpt-5' } }))
   await ask.locator('button', { hasText: 'Try again' }).click()
   const aiEntry = ask.locator('.sd-thread-entry.ai')
   ok(!!(await until(async () => (await aiEntry.count()) === 1, 15000, 200)), 'Try again: AI Assist answers in the thread')
@@ -297,6 +298,8 @@ try {
   const onPage = async () => p.evaluate(() => ({ del: [...document.querySelectorAll('.sd-w del.sd-rev')].map((e) => e.innerText).join('|'), ins: [...document.querySelectorAll('.sd-w ins.sd-rev')].map((e) => e.innerText).join('|') }))
   ok(!!(await until(async () => { const x = await onPage(); return x.del === 'what they come back for' && x.ins === 'what they come back' }, 5000, 100)), 'its change shown on the words as a tracked suggestion: what goes struck out, what comes marked', await onPage())
   ok(/what they come back for/.test(await ask.locator('.sd-thread-sug del').innerText().catch(() => '')) && (await ask.locator('.sd-thread-sug button', { hasText: 'Keep' }).count()) === 1 && (await ask.locator('.sd-thread-sug button', { hasText: 'Discard' }).count()) === 1 && /1 suggestion from AI Assist/.test(await p.locator('.sd-thread-sugbar').innerText().catch(() => '')), 'Keep and Discard in the thread, and Keep all at the top')
+  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await ask.innerText()), 5000, 100)), 'a thread says another model wrote it, and why', await ask.innerText())
+  await p.unroute('**/api/studio/comment-assist')
   await shot(p, `${tag}studio-comments-suggestion`)
   // Saved before it's kept: a tracked change by AI Assist, as Word shows one; its reply in the file.
   await saveNow()
