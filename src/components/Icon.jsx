@@ -139,6 +139,9 @@ const PATHS = {
   columns: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></>,
   flag: <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></>,
   archive: <><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></>,
+  // An agent put under Earlier (src/settled.jsx), and back in the list.
+  settle: <><path d="M12 3v8"/><path d="m8.5 8 3.5 3.5L15.5 8"/><path d="M3 14h5l1.5 2.5h5L16 14h5v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></>,
+  unsettle: <><path d="M12 11.5V3"/><path d="M8.5 6.5 12 3l3.5 3.5"/><path d="M3 14h5l1.5 2.5h5L16 14h5v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></>,
   record: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></>,
   // Tools (src/tools.js): the Tools page's own, and each tool's and job's.
   toolbox: <><rect x="2" y="8" width="20" height="13" rx="2"/><path d="M8 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3"/><path d="M2 13.5h20"/><path d="M9 12v3M15 12v3"/></>,

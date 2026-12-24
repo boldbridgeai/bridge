@@ -25,6 +25,7 @@ import { useEnter, EnterHint } from './EnterHint.jsx'
 import { PaneHeader } from './layout.jsx'
 import { tildePath, Menu } from './Rail.jsx'
 import { useRead } from '../readit.js'
+import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
@@ -1327,6 +1328,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     agent.muted
       ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) }
       : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
+    ...(steer ? [] : settleItems({ ...agent, name: title })),
     others.length > 0 && '-',
     ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) })),
   ]

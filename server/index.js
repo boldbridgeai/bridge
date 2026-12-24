@@ -968,6 +968,7 @@ async function fleetView() {
     a.plainChat = path.resolve(a.cwd || '') === path.join(DATA, 'chats') // a New chat, in the folder Bridge AI made for chats
     a.caps = caps(a.kind)
     a.kindLabel = adapter(a.kind).label
+    a.reopens = !!(a.sessionId && adapter(a.kind).resume) // closed, its conversation can be opened again
     a.tabNumber = f.tabs.find((t) => t.tabId === a.tabId)?.number ?? 0
     // On its own branch: the repo and branch, since its folder is in the data folder.
     a.worktree = worktrees.describe(a.cwd)
@@ -2752,13 +2753,17 @@ async function launchFrom(body, { env = null } = {}) {
 }
 app.post('/api/tabs/:tab/rename', wrap(async (req) => { await rt.renameTab(req.params.tab, String(req.body?.label || '').trim()); nameTab(req.params.tab); pushFleet(); return { ok: true } }))
 // Closing ends the terminal; the conversation is kept in "Closed agents" to find and resume.
+// (Given back: what's needed to open each again, for the note's Undo.)
 async function archiveWhere(match) {
+  const closed = []
   for (const a of (await rt.fleet()).agents.filter(match)) {
     if (!a.sessionId || !adapter(a.kind).resume) continue
     let last = ''
     try { last = preview(a)?.text || '' } catch { /* no transcript */ }
     archive.add({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId, cwd: a.cwd, label: a.chief ? 'Chief of Staff' : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace, preview: last })
+    closed.push({ kind: a.kind, sessionId: a.sessionId, cwd: a.cwd, label: a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace })
   }
+  return closed
 }
 // The Bridge-made worktrees of the panes about to close; once they have, each one no other pane
 // still works in is removed if nothing would be lost (worktrees.tidy says what it kept and why).
@@ -2771,11 +2776,11 @@ async function tidyTrees(folders) {
 app.post('/api/tabs/:tab/close', wrap(async (req) => {
   const match = (a) => a.tabId === req.params.tab
   const trees = await treesWhere(match)
-  await archiveWhere(match).catch(() => {})
+  const closed = await archiveWhere(match).catch(() => [])
   await rt.closeTab(req.params.tab)
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
-  return { ok: true, ...(await tidyTrees(trees)) }
+  return { ok: true, closed, ...(await tidyTrees(trees)) }
 }))
 // A space's own account for one agent ({ kind, account }; account null: none, your default again).
 // What's there already stays as it is: the answer lists the agents of that kind on another account,
@@ -2847,10 +2852,10 @@ app.post('/api/workspaces', wrap(async (req) => {
 app.post('/api/workspaces/:ws/close', wrap(async (req) => {
   const match = (a) => a.workspaceId === req.params.ws
   const trees = await treesWhere(match)
-  await archiveWhere(match).catch(() => {})
+  const closed = await archiveWhere(match).catch(() => [])
   await rt.closeWorkspace(req.params.ws)
   pushFleet()
-  return { ok: true, ...(await tidyTrees(trees)) }
+  return { ok: true, closed, ...(await tidyTrees(trees)) }
 }))
 
 // ---------- Saved prompts ----------
@@ -5996,7 +6001,7 @@ app.get('/api/agents/:pane/question', wrap(async (req) => {
 const tuckAway = (fn) => wrap(async (req) => {
   const at = async () => (await fleetView()).agents.find((x) => x.paneId === req.params.pane)
   let a = await at()
-  if (!a) throw Object.assign(new Error('That agent isn\'t open any more'), { status: 404 })
+  if (!a) throw Object.assign(new Error('That agent isn\'t open any more'), { status: 410 })
   settled.activityOf(a, { fresh: true })
   if (a.status === 'done' && !settled.holdsOf(a)) { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); a = await at() || a }
   const r = fn(a, req.body || {})

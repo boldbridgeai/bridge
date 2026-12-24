@@ -400,7 +400,8 @@ export function createDemo({ everything = true } = {}) {
       paneId: a.paneId, tabId: a.tabId, workspaceId: a.workspaceId, workspace: spaceOf(a.workspaceId)?.label || '', tab: t?.label || '',
       kind: a.kind, status: a.status, title: a.chief ? 'Chief of Staff' : t?.label || kindLabel(a.kind), cwd: a.cwd, account: accountLabel(a), accountId: a.account,
       sessionId: a.sessionId, focused: false, seq: a.seq, chief: a.chief, ...(a.chief ? { thread: { id: 'main', name: 'Main', main: true } } : {}), caps: F.CAPS[a.kind] || {}, kindLabel: kindLabel(a.kind), tabNumber: tabs.indexOf(t) + 1,
-      worktree: a.worktree, muted: a.muted,
+      worktree: a.worktree, muted: a.muted, reopens: true,
+      activity: a.log.at(-1)?.ts || null, ...(a.status === 'idle' && a.tucked ? a.tucked : {}),
     }
   }
   const rect = { x: 0, y: 0, width: COLS, height: ROWS }
@@ -1062,7 +1063,18 @@ export function createDemo({ everything = true } = {}) {
     return { paneId: b.paneId, closed: !keep, archived: !keep, chars: text.length }
   })
   on('POST', '/agents/:pane/mute', ({ p, body }) => { agent(p.pane).muted = !!body?.muted; bump(); return { ok: true, muted: !!body?.muted } })
-  on('POST', '/agents/:pane/focus', () => ok)
+  on('POST', '/agents/:pane/settle', ({ p, body }) => tuck(agent(p.pane), body?.settled === false ? null : { settled: { at: iso(), by: 'you' } }))
+  on('POST', '/agents/:pane/snooze', ({ p, body }) => tuck(agent(p.pane), body?.until ? { snoozed: { at: iso(), until: body.until } } : null))
+  const tuck = (a, how) => {
+    if (how && a.status === 'working') fail("It's working. It can go to Earlier once it's done.")
+    if (how && (a.status === 'blocked' || a.question)) fail("It's waiting on you. Answer it first.")
+    if (how && a.status === 'done') a.status = 'idle'
+    a.tucked = how
+    bump()
+    return ok
+  }
+  on('POST', '/settled/pins', () => ok)
+  on('POST', '/agents/:pane/focus', ({ p }) => { const a = S.agents.get(p.pane); if (a?.status === 'done') { a.status = 'idle'; bump() } return ok })
   on('POST', '/tabs/:tab/focus', () => ok)
   on('POST', '/panes/:pane/terminal', () => needs('Opening your terminal app'))
 

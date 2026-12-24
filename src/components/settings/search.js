@@ -52,6 +52,7 @@ export const SETTINGS = [
     ['default-agent', tx('Default agent'), 'claude codex gemini new agents chats routines'],
     ['default-model', tx('Default model'), 'model opus sonnet gpt flag', { near: 'default-agent' }],
     ['resume-work', tx('Pick up unfinished work after an update, a crash or a restart'), 'resume continue crash restart update', { near: 'default-agent' }],
+    ['settle-after', tx('Move quiet agents to Earlier after'), 'settle settled snooze earlier old idle quiet agents hide sidebar archive tidy days', { near: 'default-agent' }],
     ['chief', tx('Chief of Staff runs on'), 'chief of staff agent'],
     ['chief-helpers', tx('Helpers at once'), 'chief of staff helpers delegate parallel queue queued at once', { near: 'chief' }],
     ['chief-helpers-edit', tx('Helpers may edit in their own work folder'), 'chief of staff helpers edit permission ask work folder', { near: 'chief' }],
