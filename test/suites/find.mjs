@@ -156,7 +156,7 @@ try {
   for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(big, `${uuid()}.jsonl`), line)
   for (let i = 0; i < 4; i++) { const ctl = new AbortController(); const asked = fetch(`${slow.url}/api/find?q=walrus&all=1`, { signal: ctl.signal }).catch(() => null); await sleep(60); ctl.abort(); await asked }
   const t0 = Date.now()
-  await slow.api('/find?q=anything&names=1')
+  await slow.api('/find?q=anything&id=none-such-1')
   ok(Date.now() - t0 < 1500, 'looks nobody waits for any more end, and don\'t hold up the next', Date.now() - t0)
 } catch (e) { ok(false, 'the test ran to its end', e.stack || e.message) } finally { for (const k of kits) await k.stop() }
 done()

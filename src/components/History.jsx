@@ -15,7 +15,8 @@ import { useFinder, openThread, forgetThread, cantResume } from '../finder.js'
 import { locale, t } from '../i18n/index.js'
 import { plainOf } from '../../shared/excerpt.js'
 
-// The day a thread belongs under: Today, Yesterday, Earlier This Week, Last Week, then its month.
+// The day a thread belongs under: Today, Yesterday, Earlier This Week, Last Week,
+// Earlier This Month, then its month.
 export function dayOf(at, now = Date.now()) {
   if (!at) return t('Earlier')
   const back = (n) => { const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime() }
@@ -25,6 +26,7 @@ export function dayOf(at, now = Date.now()) {
   if (at >= back(mon)) return t('Earlier This Week')
   if (at >= back(mon + 7)) return t('Last Week')
   const d = new Date(at)
+  if (d.getMonth() === new Date(now).getMonth() && now - at < 40 * 86400000) return t('Earlier This Month')
   const month = d.toLocaleDateString(locale(), { month: 'long', ...(d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}) })
   return month[0].toUpperCase() + month.slice(1)
 }
@@ -89,7 +91,7 @@ export default function History({ onClose, onOpenOn, commands = false, inline = 
       {commands && tab === 'commands' ? <CommandHistory onClose={onClose} onSettings={() => { onClose(); window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'commands' } })) }} /> : <>
       <div className="hist-search">
         <Icon name="search" size={14} />
-        <input autoFocus={!inline} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('What was it about? A name, a customer, an error…')} aria-label={t('Search conversations')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
+        <input autoFocus={!inline} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('What was it about?')} aria-label={t('Search conversations')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
         {q && <button type="button" className="win-btn" onClick={() => setQ('')} aria-label={t('Clear')}><Icon name="x" size={12} /></button>}
       </div>
       {err && <p className="error-text small">{err}</p>}

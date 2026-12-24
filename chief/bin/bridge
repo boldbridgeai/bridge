@@ -18,16 +18,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const KEY_FILE = SETTINGS.key || path.join(process.env.BRIDGE_HOME || path.join(HOME, '.bridge-ai'), 'api-token')
 const key = () => { try { return fs.readFileSync(KEY_FILE, 'utf8').trim() } catch { return '' } }
 
-async function api(path, { method = 'GET', body } = {}) {
+// at: one of the linked computers, by this one's id for it (find, below); ms: how long to wait.
+async function api(path, { method = 'GET', body, at = null, ms = 0 } = {}) {
   let res
   try {
     const k = key()
-    res = await fetch(`${BASE}/api${path}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(k ? { Authorization: `Bearer ${k}` } : {}) }, body: body ? JSON.stringify(body) : undefined })
-  } catch {
+    res = await fetch(`${BASE}${at ? `/m/${encodeURIComponent(at)}` : ''}/api${path}`, { method, ...(ms ? { signal: AbortSignal.timeout(ms) } : {}), headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(k ? { Authorization: `Bearer ${k}` } : {}) }, body: body ? JSON.stringify(body) : undefined })
+  } catch (e) {
+    if (ms && e.name === 'TimeoutError') throw Object.assign(new Error('it took too long to answer'), { late: true })
     throw new Error(`Bridge isn't reachable at ${BASE}. Is the server running?`)
   }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(`${data.error || `${res.status} ${res.statusText}`}${data.fix ? ` ${data.fix}` : ''}`)
+  if (!res.ok) throw Object.assign(new Error(`${data.error || `${res.status} ${res.statusText}`}${data.fix ? ` ${data.fix}` : ''}`), { status: res.status })
   return data
 }
 
@@ -61,7 +63,89 @@ async function lastWords(paneId) {
   } catch { return {} }
 }
 
+// ---------- Finding a thread by what it was about ----------
+// Every word, over names, spaces, folders, branches and what was said (the server's /api/find), here
+// and on each linked computer that's on. Yours and the bots' aren't among them.
+const NAME = SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'
+const FIND_MS = 4000
+async function findOn(m, q, words, all) {
+  const opts = { at: m.id, ms: all ? 35000 : FIND_MS }
+  try { return await api(`/find?q=${encodeURIComponent(q)}&limit=8${all ? '&all=1' : ''}`, opts) } catch (e) { if (e.status !== 404) throw e }
+  // An older Bridge AI: the exact words in its conversations, and its closed agents by name.
+  const [found, kept] = await Promise.all([api(`/search?q=${encodeURIComponent(q)}`, opts), api('/archive', opts)])
+  const by = new Map()
+  for (const x of kept.items || []) if (words.length && words.every((w) => `${x.label} ${x.workspace} ${x.cwd}`.toLowerCase().includes(w))) by.set(x.sessionId, { ...x, name: x.label, last: x.closedAt })
+  for (const x of found.results || []) if (!by.has(x.sessionId)) by.set(x.sessionId, { ...x, name: x.label || x.title, why: x.hits?.[0] && { where: 'said', ...x.hits[0] } })
+  return { results: [...by.values()].slice(0, 8), partial: [{ code: 'older' }] }
+}
+// What a computer couldn't look at, in words.
+const unlooked = (p) => (p.code === 'time' ? `looked through the latest ${p.looked} of ${p.of} conversations${p.all ? '' : ' (--all looks through the rest)'}`
+  : p.code === 'unread' ? `${p.n} conversation${p.n === 1 ? '' : 's'} couldn't be read`
+  : p.code === 'cut' ? 'only the end of very long conversations was read'
+  : p.code === 'namesOnly' ? `${p.kinds.join(', ')}: by name only, their conversations can't be read`
+  : p.code === 'older' ? 'it has an older Bridge AI, which finds only those exact words' : null)
+// A thread on this computer by its session: { …, paneId when it's open }.
+async function threadOf(id) {
+  if (!/^[\w-]{8,64}$/.test(String(id || ''))) throw new Error('Which thread? Run bridge find "what it was about" and use the id it gives.')
+  const t = (await api(`/find?id=${encodeURIComponent(id)}`)).results.find((x) => x.sessionId === id)
+  if (!t) throw new Error(`No thread ${id} on this computer. Run bridge find "what it was about".`)
+  if (t.chief) throw new Error("That's one of your own threads.")
+  return t
+}
+
 const cmds = {
+  async find(args) {
+    const all = args.includes('--all')
+    const q = args.filter((x) => x !== '--all').join(' ').trim()
+    if (!q) throw new Error('Usage: bridge find "what it was about" [--all]')
+    const m = await api('/machines').catch(() => null)
+    const linked = (m?.machines || []).filter((x) => x.state === 'linked')
+    const notes = linked.filter((x) => !x.online || x.notLetIn).map((x) => `${x.name}: not searched, ${x.notLetIn ? "it doesn't let this computer in" : "it's offline"}`)
+    const here = await api(`/find?q=${encodeURIComponent(q)}&limit=8${all ? '&all=1' : ''}`)
+    if (!here.words.length) throw new Error('Too short to look for: say what it was about in a word or more.')
+    const name = here.computer || m?.here?.name || 'this computer'
+    for (const p of here.partial || []) if (unlooked(p)) notes.push(`${name}: ${unlooked(p)}`)
+    const away = await Promise.all(linked.filter((x) => x.online && !x.notLetIn).map(async (x) => {
+      try {
+        const d = await findOn(x, q, here.words, all)
+        for (const p of d.partial || []) if (unlooked(p)) notes.push(`${x.name}: ${unlooked(p)}`)
+        return d.results.map((r) => ({ ...r, on: x.name }))
+      } catch (e) { notes.push(`${x.name}: not searched, ${e.message}`); return [] }
+    }))
+    const list = [...here.results, ...away.flat()].filter((r) => !r.chief)
+    if (!list.length) console.log(`No thread mentions all of: ${here.words.join(', ')}. Try fewer or other words.`)
+    for (const r of list) {
+      console.log(`${r.on ? `(on ${r.on})` : r.paneId || r.sessionId}  [${r.paneId ? r.status || 'open' : 'closed'}]  ${clip(r.name || 'Conversation', 100)}  · ${r.kind} · ${[r.workspace, r.cwd, r.branch].filter(Boolean).join(' › ')} · ${ago(r.last)}`)
+      if (r.why?.text && r.why.where !== 'name') console.log(`    ${r.why.where === 'place' ? 'where it was' : r.why.role === 'user' ? 'you were asked' : 'it said'}: ${clip(r.why.text, 240)}`.replace('you were asked', `${NAME} said`))
+      console.log(r.on ? `    you can't message or resume it from here: ${NAME} opens it in Search (⌘K), or asks the Chief of Staff on ${r.on}`
+        : r.paneId ? `    bridge send ${r.paneId} "message"`
+        : r.cant ? '    it can\'t be resumed from here' : `    bridge resume ${r.sessionId} "message"${r.never ? '   (it never got as far as a conversation: it starts fresh)' : ''}`)
+    }
+    if (list.length > 1) console.log(`\nMore than one fits. Unless what ${NAME} said makes clear which, ask before you send to or resume any.`)
+    for (const n of notes) console.log(`Note: ${n}.`)
+  },
+
+  // A closed thread opened again in its conversation, here, as History's Resume does; with a message,
+  // that's sent once it's ready (as send). One that's open already: only the message.
+  async resume(args) {
+    const [id, ...rest] = args
+    let text = rest.join(' ')
+    if (text === '-') text = fs.readFileSync(0, 'utf8')
+    const t = await threadOf(id)
+    if (!t.paneId && t.cant) throw new Error(`"${t.name || id}" can't be resumed: ${t.cant === 'folder' ? "its log doesn't say which folder it ran in" : `${t.kindLabel} can't resume a conversation`}.`)
+    const out = t.paneId ? { paneId: t.paneId, already: true } : await api('/sessions/resume', { method: 'POST', body: { kind: t.kind, sessionId: t.sessionId, cwd: t.fullCwd, label: t.name, workspace: t.workspace } })
+    console.log(out.already ? `"${t.name}" is open already: pane ${out.paneId}.` : `${out.fresh ? 'It never got as far as a conversation, so it started fresh' : 'Resumed'}: "${t.name}" is pane ${out.paneId}.`)
+    if (!text.trim()) return link(out.paneId)
+    // (Ready, or at least listed: what's sent before then waits in its queue.)
+    const until = Date.now() + 45000
+    while (!out.already && Date.now() < until) {
+      const a = (await fleet()).agents.find((x) => x.paneId === out.paneId)
+      if (a && !['working', 'unknown'].includes(a.status)) break
+      await sleep(1000)
+    }
+    await cmds.send([out.paneId, text])
+  },
+
   async agents(args) {
     const f = await fleet()
     const list = others(f).filter((a) => args.includes('--all') || !a.shellTab)
@@ -631,6 +715,10 @@ const cmds = {
   bridge agents [--all] [--brief]   every agent: pane, status, space › tab, folder, last ask and reply
   bridge spaces                     spaces and their tabs
   bridge show <pane> [-n 8]         the last messages in an agent's conversation
+  bridge find "what it was about" [--all]
+                                    a thread by its name, space, folder, branch or anything said in it, open or closed,
+                                    here and on ${NAME === 'the user' ? 'their' : `${NAME}'s`} linked computers (--all: every conversation, however long it takes)
+  bridge resume <id> ["message"]    open a closed thread of this computer again, and send it a message (- reads stdin)
   bridge screen <pane>              what's on its terminal now (menus, permission prompts)
   bridge subagents <pane>           the subagents it started: running or finished, what each is doing or reported
   bridge send <pane> "message"      hand it work; queued if it's busy (- reads stdin)

@@ -317,19 +317,22 @@ const waiting = []
 async function turn(signal) {
   while (going >= 2) {
     if (signal?.aborted) return false
-    await new Promise((r) => { waiting.push(r); signal?.addEventListener('abort', r, { once: true }) })
+    // (One that goes away gives its place in the line up, so the next is the one told.)
+    await new Promise((r) => { waiting.push(r); signal?.addEventListener('abort', () => { const i = waiting.indexOf(r); if (i >= 0) waiting.splice(i, 1); r() }, { once: true }) })
   }
-  if (signal?.aborted) { waiting.shift()?.(); return false }
+  if (signal?.aborted) { if (going < 2) waiting.shift()?.(); return false }
   going++
   return true
 }
 const done = () => { going--; waiting.shift()?.() }
 
-// fleet(): the agents as the sidebar has them. closed(): the ones you closed (archive.js). describe(cwd):
+// chiefDir: the Chief of Staff's folder. fleet(): the agents as the sidebar has them. closed(): the ones you closed (archive.js). describe(cwd):
 // a worktree's { repo, branch } (worktrees.js). projectOf, nameOf(agent), canResume(kind), labelOf(kind).
 // hidden(): the sessions you took off History's list. sinceOf(agent): when it last had something from you
 // or started, in ms, for one with no log. botRuns(): the sessions the bots answered other people in. cloud(q): cloud agents by what they said.
-export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResume, labelOf, hidden = () => new Set(), sinceOf = () => 0, botRuns = () => new Set(), cloud = () => [] }) {
+export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameOf, canResume, labelOf, hidden = () => new Set(), sinceOf = () => 0, botRuns = () => new Set(), cloud = () => [] }) {
+  // (In the Chief of Staff's own folder: its threads.)
+  const isChief = (cwd) => !!cwd && [chiefDir, real(chiefDir)].some((d) => inside(d, path.resolve(cwd)))
   // q: what's looked for (nothing: the latest threads). names: only what's known without reading a log
   // (open and closed agents), at once. all: take longer, to look at every log. id: that session alone.
   async function find({ q = '', limit = 30, names = false, all = false, id = null, signal = null, now = Date.now() } = {}) {
@@ -367,7 +370,7 @@ export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResu
       const t = threads.get(key)
       if (t) { t.oldPaneId = x.oldPaneId || null; continue }
       const w = describe(x.cwd)
-      add(key, { kind: x.kind, id: x.sessionId, closed: x, name: x.label || null, space: x.workspace || null, cwd: x.cwd || null, project: projectOf({ cwd: x.cwd, worktree: w, chief: x.label === 'Chief of Staff', plainChat: inside(path.join(DATA, 'chats'), path.resolve(x.cwd || '/')) }), branch: w?.branch || x.branch || null })
+      add(key, { kind: x.kind, id: x.sessionId, closed: x, name: x.label || null, space: x.workspace || null, cwd: x.cwd || null, project: projectOf({ cwd: x.cwd, worktree: w, chief: isChief(x.cwd), plainChat: inside(path.join(DATA, 'chats'), path.resolve(x.cwd || '/')) }), branch: w?.branch || x.branch || null })
     }
     // What's said of a thread besides its conversation, and which words that has.
     const place = (t) => [t.space, t.project, t.cwd && tilde(t.cwd), t.branch].filter(Boolean)
@@ -412,7 +415,7 @@ export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResu
             if (recent && !id && off.has(h.id)) continue
             if (recent && !id && (h.quiet || !h.first)) continue
             const w = describe(cwd)
-            t = add(key, { kind: x.kind, id: h.id, name: null, space: null, cwd, project: cwd ? projectOf({ cwd, worktree: w, plainChat: inside(path.join(DATA, 'chats'), path.resolve(cwd)), chief: inside(path.join(DATA, 'chief'), path.resolve(cwd)) }) : null, branch: w?.branch || null })
+            t = add(key, { kind: x.kind, id: h.id, name: null, space: null, cwd, project: cwd ? projectOf({ cwd, worktree: w, plainChat: inside(path.join(DATA, 'chats'), path.resolve(cwd)), chief: isChief(cwd) }) : null, branch: w?.branch || null })
           }
           t.files.push(x)
           t.first ||= h.first
@@ -492,7 +495,7 @@ export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResu
     const cant = open ? null : !t.id || !canResume(t.kind) ? 'kind' : !t.cwd ? 'folder' : null
     return {
       kind: t.kind, kindLabel: a?.kindLabel || labelOf(t.kind), sessionId: t.id, paneId: a?.paneId || null, oldPaneId: t.closed?.oldPaneId || t.oldPaneId || null, archiveId: t.closed?.id || null,
-      state, status: a?.status || null, chief: !!a?.chief || t.closed?.label === 'Chief of Staff',
+      state, status: a?.status || null, chief: !!a?.chief || isChief(t.cwd),
       name: name ? oneLine(name, 160) : null, named: !!t.name, first: t.first || null, workspace: t.space, project: t.project, branch: t.branch, cwd: tilde(t.cwd), fullCwd: t.cwd,
       last: Math.round(last) || null, closedAt: t.closed?.closedAt || null, said: t.closed?.preview || null, why, ...(never ? { never: true } : {}), ...(cant ? { cant } : {}),
     }

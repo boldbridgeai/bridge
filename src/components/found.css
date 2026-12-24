@@ -1,4 +1,4 @@
-.found-why mark { background: color-mix(in srgb, var(--warning) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.found-why mark, .hist-title mark { background: color-mix(in srgb, var(--warning) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 .pal-thread .found-why { color: var(--ink-2); font-size: 12px; }
 .pal-do { flex: none; font-size: 11.5px; color: var(--ink-3); }
 .pal-item.on .pal-do { color: var(--ink-2); }

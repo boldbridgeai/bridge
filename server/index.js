@@ -2854,6 +2854,7 @@ app.get('/api/search', wrap(async (req) => {
 // ?q= (nothing: the latest threads), names=1 (at once, no conversation read), all=1 (take longer, look
 // at every log), id= (that conversation alone), limit=. partial: what it couldn't look at, and why.
 const finder = makeFinder({
+  chiefDir: CHIEF_DIR,
   fleet: fleetView, closed: () => archive.all(), describe: (cwd) => (cwd ? worktrees.describe(cwd) : null),
   projectOf: needsYou.projectOf, nameOf: needsYou.nameOf, canResume: (kind) => !!adapter(kind).resume, labelOf: (kind) => adapter(kind).label || kind,
   botRuns: () => new Set([...desk.runSessions(), ...delegate.sessionsOf('desk')]), cloud: (q) => cloud.search(q),
