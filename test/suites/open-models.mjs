@@ -221,6 +221,7 @@ const ui = await startKit('open-models-ui', { env: kitEnv(site, { hosted: true }
 const fresh = await startKit('open-models-new', { env: kitEnv(site, { none: true, machine: { freeMemGB: 14 } }) })
 const full = await startKit('open-models-full', { env: kitEnv(site, { machine: { freeMemGB: 1 } }) })
 const cpu = await startKit('open-models-cpu', { env: kitEnv(site, { none: true, machine: { platform: 'win32', arch: 'x64', memGB: 17.2, cpu: 'Intel Core i5-1335U' }, BRIDGE_LLAMA_GPU: 'none' }) })
+const docker = await startKit('open-models-docker', { env: kitEnv(site, { none: true, machine: { platform: 'linux', arch: 'x64', glibc: '2.36', docker: true }, BRIDGE_LLAMA_SERVER: '' }) })
 const { b, which } = await browser()
 const mod = (p, id) => p.locator(`.om [data-om-model="${id}"]`)
 const hit = (p, repo) => p.locator(`.om [data-om-found="${repo}"]`)
@@ -228,7 +229,7 @@ const press = (at, name) => at.getByRole('button', { name, exact: true }).first(
 const opened = (p) => p.locator('.om .om-this').waitFor({ timeout: 20000 })
 const primaries = (p) => p.locator('.om .btn.primary:visible').count()
 try {
-  for (const k of [ui, fresh, full, cpu]) await k.api('/setup', { name: 'Tester' })
+  for (const k of [ui, fresh, full, cpu, docker]) await k.api('/setup', { name: 'Tester' })
   site.asked.length = 0
   site.set.slow = 0
 
@@ -344,6 +345,15 @@ try {
     ok(!!(await until(async () => (await full.api('/fleet')).agents.some((a) => a.kind === 'chat'), 15000, 200)), 'and Chat Anyway goes ahead')
     await c3.close()
   }
+  // Where llama.cpp isn't (the Docker image): why, and only what could run at Hugging Face instead.
+  {
+    const { ctx: c6, p: p6 } = await page(b, docker.url)
+    await p6.locator('.rail [data-place="models"]').first().click()
+    await opened(p6)
+    const text = await p6.locator('.om').innerText()
+    ok(/Open models can't run here: .*isn't in the Docker image/.test(text) && /On Hugging Face instead/.test(text) && !/Too big for this computer|Good for this computer|Trending/.test(text) && (await primaries(p6)) === 0, 'in the Docker image: why none can run, and nothing to download', text.slice(0, 300))
+    await c6.close()
+  }
   // No graphics card.
   {
     const { ctx: c4, p: p4 } = await page(b, cpu.url)
@@ -378,7 +388,7 @@ try {
   }
 } catch (e) { ok(false, `crashed: ${e.stack}`); console.log(ui.log().slice(-1500)) } finally {
   await b.close()
-  for (const k of [ui, fresh, full, cpu]) k.stop()
+  for (const k of [ui, fresh, full, cpu, docker]) k.stop()
   site.stop()
 }
 process.exit(done().fail ? 1 : 0)

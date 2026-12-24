@@ -317,7 +317,10 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
   const shown = (m) => ({ ...m, size: gb(m.disk || m.mb * 1e6), file: null })
   const here = [...s.models.filter((m) => m.have || m.downloading || m.paused), ...s.hidden.filter((m) => m.have)]
   const good = s.models.filter((m) => !m.custom && !here.includes(m)).sort((a, b) => b.recommended - a.recommended || (a.level === 'tight') - (b.level === 'tight'))
-  const big = s.hidden.filter((m) => !m.have)
+  // (No llama.cpp here at all, as in the Docker image: none is "too big", and only what Hugging Face
+  // could run in its place is worth showing.)
+  const cant = !s.runtime?.ok
+  const big = s.hidden.filter((m) => !m.have && (!cant || m.hosted)).map((m) => (cant ? { ...m, level: null, takes: null } : m))
   const theirs = (others.data?.models || []).filter((m) => !m.builtin)
   const hasOne = here.some((m) => m.have && m.level !== 'no')
   const short = (m) => c.freeMemGB != null && m.takes && s.loadedModel !== m.id && m.takes > c.freeMemGB + 0.5
@@ -403,7 +406,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
 
       {big.length > 0 && (
         <section className="om-sec" id="om-big" aria-labelledby="om-big-h">
-          <div className="om-sec-head"><h3 id="om-big-h">{phone ? t('Too big for your computer') : t('Too big for this computer')}</h3></div>
+          <div className="om-sec-head"><h3 id="om-big-h">{cant ? t('On Hugging Face instead') : phone ? t('Too big for your computer') : t('Too big for this computer')}</h3></div>
           {canHost && <p className="om-note">{s.hubKey
             ? t('Some of these can run on Hugging Face instead, with your key: not free, and not on this computer.')
             : <>{t('Some of these can run on Hugging Face instead, with a key of yours. Hugging Face bills it.')} <button type="button" className="link-btn" onClick={() => openSettings('providers-hosted')}>{t('Add a Hugging Face key')}</button></>}</p>}
