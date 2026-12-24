@@ -207,6 +207,12 @@ try {
     await card.hover('.float-card .fc-head')
     const chip = card.locator('.fc-capture-line [role=radio][data-choice="screen"]')
     ok(!!(await until(() => chip.isVisible(), 10000)), "the card's Notes, sound and screen")
+    // Closed under the pointer (its window hidden for a moment, or its meeting heard of only now): no
+    // enter comes for a pointer already on it, so its next move opens it.
+    await card.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; document.dispatchEvent(new Event('visibilitychange')) })
+    ok(!!(await until(async () => await card.locator('.float-card.slim').count() === 1, 3000, 50)), 'hidden for a moment: the card is its slim bar')
+    await card.hover('.float-card .fc-head', { position: { x: 12, y: 8 } })
+    ok(!!(await until(() => chip.isVisible(), 5000)), 'the pointer still on it moves: it opens again, without leaving it first')
     const cardErr = card.locator('.float-card > .error-text')
     await chip.click()
     ok(!!(await until(async () => /^The window recording this meeting didn't answer\. Open the meeting and click Watch a screen there\.$/.test(await cardErr.innerText().catch(() => '')), 9000)), "a click on the card that no window answers: said on the card, not nothing", await cardErr.innerText().catch(() => ''))
