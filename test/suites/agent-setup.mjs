@@ -1,0 +1,296 @@
+// Setting an agent up from its row (src/components/AgentSetup.jsx, server/agentsetup.js), in the
+// browser named by BRIDGE_TEST_BROWSER, in Settings › Agents & Models › Agents, where the rows are the
+// first run's own (new-install covers that page): what goes wrong and what each row then says. Nothing
+// real runs: the kit's stand-in installer (told to fail by a file), stand-in agents, and a stand-in
+// open, so no real browser opens and no real account is signed in to.
+//   An install that fails: why, in words, with Try again, and its terminal when asked for; one whose
+//   tab is closed half way; cancelled half way, its tab gone. Two pressed at once both going, and
+//   still there after a reload.
+//   A sign-in: its other ways (an Anthropic Console account started as that, an API key opening Model
+//   Providers), cancelled with its tab gone; one that asks something the steps can't answer showing
+//   its own terminal by itself, answered there, then Ready.
+//   Every row with a name that fits on a phone, its buttons 40 px.
+//   From a phone paired through the relay (stand-ins/relay.mjs): Set up installs on the computer, and
+//   the sign-in's page opens on the phone, its code pasted there.
+// And where the first run's old questions went:
+//   What you use Bridge AI for, in Settings › You: changes what it had set and nothing you changed.
+//   Keeping the computer awake, asked once a phone is paired, answered once, never from the phone.
+//   Your notes in Obsidian, one line under the first meeting's notes: once, with that meeting only,
+//   gone for good at No thanks, on with the vault picked at Use Obsidian, never on the phone, and
+//   never where there's no vault or there are meetings from before.
+import fs from 'node:fs'
+import path from 'node:path'
+import { startKit, startRelay, checks, until, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
+
+const { ok, skip, done } = checks('agent-setup')
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const standIn = (n) => fs.readFileSync(path.join(TEST, 'stand-ins', `${n}.cjs`), 'utf8')
+const linesOf = (f) => { try { return fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean) } catch { return [] } }
+const relay = await startRelay('agent-setup')
+const kits = []
+const kitOf = async (name, o) => { const k = await startKit(name, o); kits.push(k); return k }
+
+// Obsidian's own list of its vaults, and a meeting with its notes, as they're kept.
+const vaults = (home, names) => {
+  const conf = IS_MAC ? path.join(home, 'Library', 'Application Support', 'obsidian') : IS_WIN ? path.join(home, 'AppData', 'Roaming', 'obsidian') : path.join(home, '.config', 'obsidian')
+  fs.mkdirSync(conf, { recursive: true })
+  const at = names.map((n) => { const v = path.join(home, n); fs.mkdirSync(path.join(v, '.obsidian'), { recursive: true }); return v })
+  fs.writeFileSync(path.join(conf, 'obsidian.json'), JSON.stringify({ vaults: Object.fromEntries(at.map((v, i) => [`v${i}`, { path: v, ts: i + 1, open: i === 0 }])) }))
+  return at
+}
+const meeting = (data, id, title, day) => {
+  const d = path.join(data, 'meetings', id)
+  fs.mkdirSync(path.join(d, 'captures'), { recursive: true })
+  const at = `${day}T12:00:00.000Z`
+  fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: at, endedAt: `${day}T12:30:00.000Z`, status: 'done', seconds: 1800, kind: 'general', call: 'off', summarizedAt: at, event: null, captures: [] }))
+  fs.writeFileSync(path.join(d, 'summary.md'), '## Summary\n\nWe planned the launch.\n')
+  fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ engine: 'test', src: 'you', t0: 1, t1: 4, text: 'Welcome.' })}\n`)
+}
+const FIRST = '20261201-120000-aaaaaa', SECOND = '20261202-120000-bbbbbb'
+
+const kit = await kitOf('agent-setup', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return {} } })
+kit.program('open', standIn('open'))
+kit.program('npm', "console.log(process.argv[2] === 'prefix' ? process.env.HOME + '/npm-global' : '10.0.0')\n")
+kit.program('node', "console.log('v22.0.0')\n")
+fs.writeFileSync(path.join(kit.bin, 'claude.standin.cjs'), standIn('claude'))
+fs.writeFileSync(path.join(kit.bin, 'codex.standin.cjs'), standIn('codex'))
+// A Cursor whose sign-in asks a question of its own, then signs in.
+const cursorIn = path.join(kit.home, 'cursor-in')
+fs.writeFileSync(path.join(kit.bin, 'cursor-agent.standin.cjs'), `const fs = require('node:fs')
+const a = process.argv.slice(2)
+if (a[0] === 'status') { console.log(JSON.stringify({ isAuthenticated: fs.existsSync(${JSON.stringify(cursorIn)}) })); process.exit(0) }
+if (a[0] !== 'login') { console.log('1.0.0'); process.exit(0) }
+process.stdout.write('This computer is not known to Cursor yet.\\nTrust it and sign in? (y/n) ')
+process.stdin.on('data', (d) => { if (/y/i.test(String(d))) { fs.writeFileSync(${JSON.stringify(cursorIn)}, ''); console.log('\\nLogged in.'); process.exit(0) } })
+`)
+fs.mkdirSync(path.join(kit.home, '.claude'), { recursive: true })
+fs.writeFileSync(path.join(kit.home, 'claude-login.json'), '{}')
+fs.writeFileSync(path.join(kit.home, '.claude', 'stand-in-signed-out'), '')
+await kit.api('/setup', { name: 'Tester', use: 'both' })
+await kit.api('/setup/agents?fresh=1')
+const tabsOf = async (re) => ((await kit.api('/fleet')).tabs || []).filter((x) => re.test(x.label))
+const agentOf = async (kind) => (await kit.api('/setup/agents')).agents.find((a) => a.kind === kind)
+
+const openSection = async (p, section, sel) => {
+  await listening(p, 'bridge-open-settings').catch(() => {})
+  await until(async () => { if (await p.locator(sel).count()) return true; await p.evaluate((s) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: s } })), section); return p.locator(sel).first().waitFor({ timeout: 2500 }).then(() => true, () => false) }, 25000, 200)
+}
+const rowIn = (p, kind) => p.locator(`.modal.settings .as-row[data-agent="${kind}"]`)
+const stateIs = (row, state, ms = 30000) => until(async () => (await row.getAttribute('data-state').catch(() => null)) === state, ms, 150)
+// A row's sign-in steps, opened where another's are.
+const steps = async (row) => { if (!(await row.locator('.as-signin').count())) await row.locator('.as-acts .btn', { hasText: 'Sign in' }).click({ timeout: 10000 }); await row.locator('.as-signin').waitFor({ timeout: 10000 }) }
+const press = (row, words) => row.locator('button', { hasText: words }).first().click({ timeout: 10000 })
+
+try {
+  const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: (c) => c.route(/^https:\/\/(claude\.com|claude\.ai|platform\.claude\.com|console\.anthropic\.com|auth\.openai\.com|cursor\.com)\//, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>A sign-in page (a test)</title>' })) })
+  await openSection(p, 'agents', '.modal.settings .as-row')
+  const [claude, codex] = ['claude', 'codex'].map((k) => rowIn(p, k))
+  const cursor = rowIn(p, 'cursor')
+
+  // ---------- An install that fails, one closed, one cancelled ----------
+  fs.writeFileSync(path.join(kit.bin, 'claude.fails.txt'), 'curl: (6) Could not resolve host: claude.ai')
+  await press(claude, 'Set up')
+  ok(await stateIs(claude, 'failed'), 'an install that fails: its row says so', await claude.innerText())
+  const why = await claude.innerText()
+  ok(/Couldn't install Claude Code: /.test(why) && /Try again/.test(why) && !/undefined|null|exit code/i.test(why), 'why, in words, and what to do', why)
+  ok(!(await claude.locator('.as-term').count()), 'its terminal isn\'t shown unasked')
+  await press(claude, 'Show the terminal')
+  ok(!!(await until(() => claude.locator('.as-term .xterm').count(), 10000)), 'Show the terminal: what the installer said, in place')
+  await shot(p, `${tag}agent-setup-failed`)
+  fs.rmSync(path.join(kit.bin, 'claude.fails.txt'))
+  await press(claude, 'Try again')
+  ok(await stateIs(claude, 'install', 10000) && (await tabsOf(/Claude Code/)).length === 1, 'Try again installs it again, in place of the one that failed', (await tabsOf(/./)).map((x) => x.label))
+  // Its tab closed half way.
+  const mid = await until(async () => { const t = await tabsOf(/Claude Code/); return t[0] }, 8000)
+  await kit.api(`/tabs/${mid.tabId}/close`, {})
+  ok(await stateIs(claude, 'failed') && /was closed before it was done/.test(await claude.innerText()), 'its tab closed half way: said so, with Try again', await claude.innerText())
+  await press(claude, 'Try again')
+  await stateIs(claude, 'install', 10000)
+  await until(async () => (await agentOf('claude')).job?.paneId, 8000)
+  await press(claude, 'Cancel')
+  ok(await stateIs(claude, 'none', 10000) && !!(await until(async () => !(await tabsOf(/Claude Code/)).length, 8000)), 'Cancel: back to not set up, its tab gone', (await tabsOf(/./)).map((x) => x.label))
+
+  // ---------- Two at once, and a reload ----------
+  await press(claude, 'Set up')
+  await press(codex, 'Set up')
+  ok(!!(await until(async () => ['claude', 'codex'].every((k) => linesOf(path.join(kit.bin, 'installs.log')).at(-1) && true) && (await agentOf('claude')).job && (await agentOf('codex')).job, 8000)), 'two pressed: both going at once')
+  await p.reload()
+  await openSection(p, 'agents', '.modal.settings .as-row')
+  ok(['install', 'signin'].includes(await until(async () => { const s = await claude.getAttribute('data-state'); return s !== 'looking' && s }, 10000)), 'the window reloaded: still going, and said', await claude.getAttribute('data-state'))
+  ok(await stateIs(claude, 'signin') && await stateIs(codex, 'signin'), 'both in, waiting to be signed in', [await claude.innerText(), await codex.innerText()])
+  ok(await p.locator('.modal.settings .as-signin').count() === 1, 'one sign-in\'s steps at a time')
+
+  // ---------- Signing in: the other ways, and cancelled ----------
+  await steps(claude)
+  await press(claude, 'Other ways to sign in')
+  const ways = await claude.locator('.as-ways').innerText()
+  ok(/With an Anthropic Console account\s*Billed by use, not by a plan\./.test(ways) && /With an API key\s*Billed by use, by the provider\./.test(ways), 'its other ways, with what each costs', ways)
+  await shot(p, `${tag}agent-setup-ways`)
+  await press(claude, 'With an Anthropic Console account')
+  ok(!!(await until(() => linesOf(path.join(kit.home, 'claude-auth.log')).some((l) => /"login","--console"/.test(l)), 15000)), 'the Console one starts Claude Code\'s sign-in for that', linesOf(path.join(kit.home, 'claude-auth.log')).slice(-2))
+  ok((await tabsOf(/^Sign in: /)).length === 1, 'in one tab')
+  await press(claude, 'Cancel')
+  ok(await stateIs(claude, 'signedout', 10000) && !!(await until(async () => !(await tabsOf(/^Sign in: /)).length, 8000)), 'Cancel: not signed in, its tab gone, Sign in there for later', [await claude.innerText(), (await tabsOf(/./)).map((x) => x.label)])
+
+  // ---------- One that asks what the steps can't answer ----------
+  if (IS_WIN) skip('a sign-in that asks a question of its own', 'its stand-in is run by a .cmd here, which has no terminal of its own to answer in')
+  else {
+    if (!(await cursor.isVisible())) await p.locator('.modal.settings .as-fold > summary').first().click()
+    await press(cursor, 'Set up')
+    ok(await stateIs(cursor, 'signin'), 'another agent, from More agents: installed the same way', await cursor.innerText())
+    await steps(cursor)
+    await press(cursor, 'Open sign-in page')
+    ok(!!(await until(async () => /asks something only its own terminal can answer\. Answer it here\./.test(await cursor.innerText()) && await cursor.locator('.as-term .xterm').count(), 20000)), 'its sign-in asks a question: said so, and its terminal is there by itself', await cursor.innerText())
+    await shot(p, `${tag}agent-setup-asks`)
+    await cursor.locator('.as-term .terminal-host').click()
+    await p.keyboard.type('y')
+    await p.keyboard.press('Enter')
+    ok(await stateIs(cursor, 'ready', 25000), 'answered there: signed in, and Ready', await cursor.innerText())
+  }
+  // With an API key: Model Providers, where keys are.
+  await steps(claude)
+  ok(!!(await until(async () => (await tabsOf(/^Sign in: /)).length === 1, 10000)), 'Sign in, on one that\'s installed: its sign-in page opens at once', (await tabsOf(/./)).map((x) => x.label))
+  await press(claude, 'Other ways to sign in')
+  await press(claude, 'With an API key')
+  ok(!!(await until(() => p.locator('.modal.settings .pv-card').count(), 10000)), 'With an API key opens Model Providers')
+  ok(!!(await until(async () => !(await tabsOf(/^Sign in: /)).length, 8000)), 'and stops the sign-in it\'s instead of', (await tabsOf(/./)).map((x) => x.label))
+  ok(errors.length === 0, 'Settings: no page errors', errors)
+  await ctx.close()
+
+  // ---------- A phone's width: nothing past the edge, whole buttons ----------
+  {
+    const { ctx: c2, p: q, errors: errs } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true })
+    await openSection(q, 'agents', '.modal.settings .as-row')
+    await until(async () => (await rowIn(q, 'claude').getAttribute('data-state')) !== 'looking', 10000)
+    const faults = await phoneFaults(q, '.modal.settings')
+    ok(!faults.length, 'a phone\'s width: every row fits, every button is a whole target', faults)
+    await shot(q, `${tag}agent-setup-phone`)
+    ok(errs.length === 0, 'a phone\'s width: no page errors', errs)
+    await c2.close()
+  }
+
+  // ---------- What you use Bridge AI for ----------
+  {
+    const { ctx: c3, p: q, errors: errs } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    await kit.api('/settings', { routines: { on: true } }, 'PATCH') // yours
+    await openSection(q, 'use', '.modal.settings [data-setting="use"]')
+    ok((await kit.api('/config')).use === 'both', 'what you use Bridge AI for starts as Agents and meetings', (await kit.api('/config')).use)
+    await q.locator('.modal.settings [data-setting="use"] button', { hasText: /^Agents$/ }).click()
+    ok(!!(await until(async () => (await kit.api('/config')).use === 'agents', 8000)), 'changed in Settings › You', (await kit.api('/config')).use)
+    const eff = (await kit.api('/settings')).effective
+    ok(eff.meetings?.detect === false && eff.routines?.on === true, 'Agents: calls aren\'t noticed any more, and what you turned on yourself stays', { meetings: eff.meetings, routines: eff.routines })
+    await shot(q, `${tag}agent-setup-use`)
+    await kit.api('/setup/use', { use: 'both' })
+    const back = (await kit.api('/settings')).effective
+    ok(back.meetings?.detect !== false && back.routines?.on === true, 'and back: calls are noticed again', { meetings: back.meetings, routines: back.routines })
+    ok(errs.length === 0, 'Settings › You: no page errors', errs)
+    await c3.close()
+  }
+
+  // ---------- From a paired phone; and keeping the computer awake, asked as it's paired ----------
+  {
+    ok(!!(await until(async () => (await kit.api('/relay')).online, 20000)), 'the computer reaches its relay')
+    const { ctx: c4, p: q, errors: errs } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
+    await openSection(q, 'relay', '.modal.settings [data-setting="relay"]')
+    ok(!(await q.locator('.ph-ask').count()), 'no phone yet: keeping awake isn\'t asked')
+    await q.locator('.modal.settings [data-setting="relay"] button', { hasText: 'Pair a device' }).click({ timeout: 10000 })
+    const code = await until(async () => (await kit.api('/relay')).pairing?.code, 10000)
+    const pctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2 })
+    await pctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-appearance', JSON.stringify({ mode: 'light', theme: 'sky', text: 'm' })) } catch { /* no storage */ } })
+    const phone = await pctx.newPage()
+    const phoneErrs = []
+    phone.on('pageerror', (e) => { if (!browserNotice(e.message)) phoneErrs.push(e.message) })
+    await phone.goto(`${relay.url}/#pair=${code}`, { waitUntil: 'commit' })
+    await phone.locator('#pair-go').click({ timeout: 15000 })
+    const app = () => phone.frames().find((f) => f !== phone.mainFrame() && f.url().startsWith(relay.url))
+    const opened = await until(() => app()?.evaluate(() => fetch('/api/version').then((x) => x.ok)), 30000, 200)
+    ok(!!opened, 'a phone paired through the relay, Bridge AI open in it', opened ? undefined : await phoneSaw(phone))
+    const ask = q.locator('.ph-ask')
+    if (IS_MAC) {
+      await until(() => ask.count(), 15000)
+      ok(/Keep this computer awake for your phone\?/.test(await ask.innerText().catch(() => '')) && await ask.locator('button').count() === 2, 'paired: the computer asks once whether to stay awake for it', await q.innerText('.modal.settings [data-setting="relay"]').catch(() => ''))
+      await shot(q, `${tag}agent-setup-awake`)
+      await ask.locator('button', { hasText: 'Let it sleep' }).click()
+      ok(!!(await until(async () => !(await ask.count()), 8000)) && (await kit.api('/relay')).awakeAsked === true && (await kit.api('/relay')).awake === false, 'answered: kept, and it goes', await kit.api('/relay').then((r) => ({ asked: r.awakeAsked, awake: r.awake })))
+      await q.reload()
+      await openSection(q, 'relay', '.modal.settings [data-setting="relay"]')
+      await q.waitForTimeout(800)
+      ok(!(await ask.count()), 'and isn\'t asked again')
+    } else skip('keeping awake, asked once a phone is paired', 'only where Bridge AI can keep the computer awake')
+    ok(errs.length === 0, 'pairing: no page errors', errs)
+    await c4.close()
+    if (opened) {
+      const f = app()
+      // Claude Code from nothing: taken away here, so the phone sets it up.
+      for (const n of ['claude', 'claude.cjs', 'claude.cmd']) fs.rmSync(path.join(kit.bin, n), { force: true, maxRetries: 10, retryDelay: 200 })
+      await kit.api('/setup/agents?fresh=1')
+      await openSection(f, 'agents', '.modal.settings .as-row')
+      // (The first time on a phone it says which AI companies the computer's agents send to: ai-consent.)
+      await f.locator('.aic-card button', { hasText: /^Allow$/ }).click({ timeout: 5000 }).catch(() => {})
+      const row = rowIn(f, 'claude')
+      ok(await stateIs(row, 'none', 15000), 'on the phone, the computer\'s agents, with Set up', await row.innerText().catch(() => ''))
+      await press(row, 'Set up')
+      ok(await stateIs(row, 'signin', 40000), 'Set up from the phone installs it on the computer', await row.innerText())
+      const before = linesOf(path.join(kit.bin, 'opened.log')).length
+      await press(row, 'Sign in')
+      const link = row.locator('a', { hasText: 'Open sign-in page' })
+      await link.waitFor({ timeout: 20000 }).catch(() => {})
+      const href = await link.getAttribute('href').catch(() => null)
+      ok(/^https:\/\/claude\.com\/cai\/oauth\/authorize\?/.test(href || ''), 'its sign-in page opens on the phone, the one that shows a code', { href, row: await row.innerText(), opened: linesOf(path.join(kit.bin, 'opened.log')).length - before })
+      ok(!(await phoneFaults(f, '.modal.settings')).length, 'the steps fit the phone', await phoneFaults(f, '.modal.settings'))
+      await shot(phone, `${tag}agent-setup-phone-signin`)
+      await row.locator('input[aria-label="Sign-in code"]').fill('good-from-the-phone')
+      await press(row, /^Sign in$/)
+      ok(await stateIs(row, 'ready', 30000) && linesOf(path.join(kit.home, 'claude-codes.log')).includes('good-from-the-phone'), 'the code pasted on the phone signs it in: Ready', await row.innerText())
+    }
+    ok(phoneErrs.length === 0, 'on the phone: no page errors', phoneErrs)
+    await pctx.close()
+  }
+
+  // ---------- Your notes in Obsidian, once, with the first meeting's notes ----------
+  {
+    let V = []
+    const k = await kitOf('agent-setup-obsidian', { env: ({ data, home }) => { V = vaults(home, ['Notes', 'Work vault']); meeting(data, FIRST, 'Kickoff', '2026-12-01'); return {} } })
+    await k.api('/setup', { name: 'Tester' })
+    const { ctx: c5, p: q, errors: errs } = await page(b, k.url, { mode: 'light', theme: 'sky' })
+    const openMeeting = async (pg, id) => {
+      await listening(pg, 'bridge-open-meeting').catch(() => {})
+      await until(async () => { if (await pg.locator('.mt-view').count()) return true; await pg.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); return pg.locator('.mt-view').waitFor({ timeout: 2500 }).then(() => true, () => false) }, 20000, 200)
+    }
+    const line = q.locator('[data-obsidian]')
+    await openMeeting(q, FIRST)
+    ok(!!(await until(() => line.count(), 10000)) && /Keep your meeting notes in Obsidian too\?/.test(await line.innerText()) && /Use Obsidian/.test(await line.innerText()) && /No thanks/.test(await line.innerText()), 'the first meeting\'s notes: Obsidian offered, in one line', await line.innerText().catch(() => ''))
+    const opts = await line.locator('option').allInnerTexts()
+    ok(opts.join('|') === 'Notes|Work vault' && (await k.api('/settings')).effective.obsidianSync?.on !== true, 'your vaults to pick from, the open one first; nothing on until you say', opts)
+    await shot(q, `${tag}agent-setup-obsidian`)
+    // Left unanswered: still with this meeting, and with no other.
+    meeting(k.data, SECOND, 'Second', '2026-12-02')
+    ok((await k.api(`/sync/offer?meeting=${SECOND}`)).offer === false && (await k.api(`/sync/offer?meeting=${FIRST}`)).offer === true, 'it stays with that meeting: not offered with the next')
+    await line.locator('select').selectOption(V[1])
+    await line.locator('button', { hasText: 'Use Obsidian' }).click()
+    ok(!!(await until(async () => { const s = (await k.api('/settings')).effective.obsidianSync; return s?.on === true && s.vault === V[1] }, 8000)) && /In Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on/.test(await line.innerText()), 'Use Obsidian: Bridge AI Sync on with the vault picked, and what to do in Obsidian', await line.innerText().catch(() => ''))
+    ok((await k.api('/sync')).ready === true, 'its key ready for the plugin')
+    ok(errs.length === 0, 'Obsidian: no page errors', errs)
+    await c5.close()
+  }
+  {
+    // No thanks: gone for good. And never where it doesn't fit.
+    const k = await kitOf('agent-setup-obsidian-no', { env: ({ data, home }) => { vaults(home, ['Notes']); meeting(data, FIRST, 'Kickoff', '2026-12-01'); return {} } })
+    ok((await k.api(`/sync/offer?meeting=${FIRST}`)).vaults?.map((v) => v.name).join() === 'Notes', 'one vault: offered by its name', await k.api(`/sync/offer?meeting=${FIRST}`))
+    await k.api('/sync/offer', { on: false })
+    ok((await k.api(`/sync/offer?meeting=${FIRST}`)).offer === false && (await k.api('/settings')).effective.obsidianSync?.on !== true, 'No thanks: never offered again, nothing turned on')
+    const none = await kitOf('agent-setup-obsidian-none', { env: ({ data }) => { meeting(data, FIRST, 'Kickoff', '2026-12-01'); return {} } })
+    ok((await none.api(`/sync/offer?meeting=${FIRST}`)).offer === false, 'no vault on this computer: not offered')
+    const many = await kitOf('agent-setup-obsidian-many', { env: ({ data, home }) => { vaults(home, ['Notes']); for (let i = 1; i < 6; i++) meeting(data, `2026120${i}-120000-cccccc`, `Meeting ${i}`, `2026-12-0${i}`); return {} } })
+    ok((await many.api('/sync/offer?meeting=20261203-120000-cccccc')).offer === false, 'someone with meetings from before: not offered')
+  }
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-1500))
+} finally {
+  await b.close()
+  for (const k of kits) k.stop()
+  relay.stop()
+}
+process.exit(done().fail ? 1 : 0)

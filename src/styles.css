@@ -4120,26 +4120,26 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .wiz-projects code { font: 11.5px var(--font-mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wiz-marks { display: inline-flex; gap: 4px; }
 .wiz-count, .wiz-age { font-size: 12px; color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; }
-.sa-list { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 6px; }
-.sa-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 9px 13px; border-radius: 12px; border: 1px solid var(--line); }
+.sa-list { list-style: none; margin: 4px 0; padding: 0; display: grid; }
+.sa-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 12px 0; }
 .sa-main { display: grid; flex: 1; min-width: 180px; }
-.sa-main b { font: 600 13px var(--font); }
-.sa-main small { color: var(--ink-3); font-size: 12px; }
-.sa-st { display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--font); color: var(--ink-2); white-space: nowrap; }
-.sa-st.ok { color: var(--good); }
+.sa-main b { font: 600 14px var(--font); }
+.sa-main small { color: var(--ink-3); font-size: 13px; line-height: 1.4; }
+.sa-st { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-2); white-space: nowrap; }
+.sa-st.ok svg { color: var(--good); }
 .sa-st.bad { color: var(--critical); }
 .sa-fix { flex: 1 1 100%; }
 .sa-note { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0; }
-.sa-again { display: flex; justify-content: flex-end; margin-top: 2px; }
 .sa-kept { margin: 6px 0 0; }
-.sa-all { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); font: 600 13px var(--font); color: var(--good); }
+.sa-all { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; font-size: 13.5px; color: var(--ink-2); }
+.sa-all svg { color: var(--good); }
 /* What Everything will ask of you, said before it starts. */
 /* Setup's first step: what Bridge AI is for, four cards (two across where there's room), then My notes are in Obsidian. */
 .relay-needs > span { flex: 1; min-width: 200px; }
 /* What setup's terminal tab is waiting for you to do (SetupAll.jsx), with that terminal in place. */
-.sa-you { display: grid; gap: 8px; margin: 4px 0 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--needs) 45%, var(--line)); background: color-mix(in srgb, var(--needs) 6%, var(--pane)); }
+.sa-you { display: grid; gap: 8px; margin: 4px 0 2px; padding: 12px 0; border-block: 1px solid var(--line); }
 .sa-you-say { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; margin: 0; font-size: 13px; }
-.sa-you-say b { color: var(--needs); font-weight: 600; }
+.sa-you-say b { color: var(--ink); font-weight: 600; }
 .sa-you-dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--needs); box-shadow: 0 0 0 3px color-mix(in srgb, var(--needs) 22%, transparent); }
 .sa-term { height: 150px; display: flex; border-radius: 9px; overflow: hidden; background: var(--term-bg); }
 .sa-term > * { flex: 1; min-width: 0; }

@@ -1,26 +1,24 @@
-// A brand-new computer, in the browser named by BRIDGE_TEST_BROWSER, on a desktop and a phone:
-// setup's first step (how much to set up: Just what agents need, picked, as it asks for no password
-// and nothing to allow, Everything, or Later; Later here, setup-all tries Everything; and keeping the
-// computer awake for your phone, ticked), then setup with nothing installed (each agent can be installed from there, or an API key used), an
-// agent's install (the kit's stand-in installer runs, never the real one) moving its card on to
-// signing in, Node.js installed with one click from a stand-in nodejs.org, on Windows too (and a
-// download that doesn't match its checksum turned away), the recommended Just what agents need
-// itself (on a Mac without Apple's developer tools, simulated: still no password, no terminal,
-// nothing to allow, never the developer tools; Node.js's progress on the Install of an agent that
-// waits for it, and in the top bar once setup is closed, until it's in), closing setup, Home with
-// nothing to talk to, New agent, a chat with any model once a key is in, and a key the provider
-// turns down. Home as Bridge AI starts (on): a new install's first window, setup done, opens at Home
-// on a desktop and a phone, as there's nowhere to go back to. Where setup ends: Home, or New when an
-// agent was set up in it (Today's brief not counting the Chief of Staff it started as one of yours);
-// and New (and Home's tile) with an agent signed out: sign in first, with Sign in. Setup's strip once
-// what it set up is ready, and what Enter said with nothing to talk to going once the words change.
+// A brand-new computer, in the browser named by BRIDGE_TEST_BROWSER, on a desktop and a phone: the
+// first run, one page with one button (Onboarding.jsx), with nothing installed (its title, the agents
+// to set up, the rest folded away, nothing asked, and someone part-way through the steps it was until
+// 3.31 on it too), with Claude Code ready and projects found (Review, and Import and start); one
+// agent's Set up from nothing to Ready (the kit's stand-in installer runs, never the real one), its
+// sign-in's steps with no terminal on screen, Cancel, Set up all, and Node.js first where it's needed,
+// from a stand-in nodejs.org, on Windows too (and a download that doesn't match its checksum said on
+// the row, with Try again); closing setup, Home with nothing to talk to, New agent, a chat with any
+// model once a key is in, and a key the provider turns down. Home as Bridge AI starts (on): a new
+// install's first window, setup done, opens at Home on a desktop and a phone, as there's nowhere to go
+// back to. Where setup ends: New, when there's something to talk to, else Home (Today's brief not
+// counting the Chief of Staff it started as one of yours); and New (and Home's tile) with an agent
+// signed out: sign in first, with Sign in. What Enter said with nothing to talk to going once the
+// words change. How many clicks it takes from a fresh install to a first message, three ways.
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn, listening, pastUse } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn, listening } from '../lib/harness.mjs'
 import { signInScreen, firstRun, SIGN_IN_ENDED } from '../../server/firstrun.js'
 
 const { ok, skip, done } = checks('new-install')
@@ -104,10 +102,13 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const LOOKS = [['bridge', { mode: 'light', theme: 'bridge' }], ['sky', { mode: 'light', theme: 'sky' }], ['midnight', { mode: 'dark', theme: 'midnight' }]]
 const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
 const open = async (look, o = {}) => { const x = await page(b, kit.url, { ...look, ...o }); x.p.on('dialog', (d) => d.accept()); return x }
-// Setup's first steps: what it's for (Agents and meetings, as picked, unless use says), then how
-// much to set up: Later (setup-all tries the others).
-const later = async (p, use = null) => { await pastUse(p, use); await p.waitForSelector('.wiz-levels', { timeout: 15000 }); await p.check('input[name="wiz-level"][value="later"]'); await p.click('.wiz-foot button:has-text("Continue")') }
-const rowsOf = (p) => p.$$eval('.wiz-agents li', (l) => l.map((li) => ({ name: li.querySelector('b')?.innerText, note: li.querySelector('small')?.innerText, btn: li.querySelector('.signin')?.innerText.replace(/\s+/g, ' ').trim() })))
+// The first page, once it knows what's here; one agent's row on it, and its one button.
+const settled = (p) => p.waitForFunction(() => document.querySelector('.wiz .as-row') && !document.querySelector('.wiz .as-row[data-state="looking"]') && !document.querySelector('.wiz-foot .btn.primary')?.disabled, null, { timeout: 20000 })
+const rowOf = (p, kind) => p.locator(`.wiz .as-row[data-agent="${kind}"]`)
+const press = (row, words) => row.locator('button', { hasText: words }).first().click({ timeout: 10000 })
+const stateIs = (row, state, ms = 40000) => until(async () => (await row.getAttribute('data-state').catch(() => null)) === state, ms, 150)
+const rowsOf = (p) => p.$$eval('.wiz .as-row', (l) => l.filter((r) => r.getClientRects().length && !r.closest('details:not([open])')).map((r) => ({ name: r.querySelector('b')?.innerText, note: r.querySelector('.as-name small')?.innerText, btn: r.querySelector('.as-acts .btn')?.innerText.trim() })))
+const foot = async (p) => (await p.innerText('.wiz-foot .btn.primary')).trim()
 
 try {
   // ---------- Claude Code 2.1.311's and Codex's own sign-in screens, as the app reads them ----------
@@ -127,48 +128,33 @@ try {
     ok(tui?.step === 'browser' && tui.url === link, 'a new Claude Code\'s sign-in screen: its link at claude.com, where 2.1.311 signs in, is offered', tui)
   }
 
-  // ---------- First run, nothing installed ----------
+  // ---------- First run, nothing installed: one page, one button, nothing asked ----------
   for (const phone of [false, true]) for (const [name, look] of LOOKS) {
     const t = `${phone ? 'phone' : 'desktop'} ${name}`
-    const { ctx, p, errors } = await open(look, { phone })
-    // What it's for, first: four, Agents and meetings picked; My notes are in Obsidian alongside.
-    await p.waitForSelector('.wiz-uses', { timeout: 15000 })
-    const uses = await p.$$eval('.wiz-uses li', (l) => l.map((li) => `${li.querySelector('input').checked ? '*' : ''}${li.querySelector('b').innerText}`))
-    ok(uses.join('|') === 'Agents|Meetings|*Agents and meetings|Everything' && /What will you use Bridge AI for\?/.test(await p.innerText('.wiz-body h2')), `${t}: setup first asks what Bridge AI is for, Agents and meetings picked`, uses)
-    ok(/Tools, Bots and Scheduled Routines turned on too/.test(await p.innerText('.wiz-uses li:last-child')) && (await p.$$('.wiz-steps li')).length >= 4 && /What for/.test(await p.innerText('.wiz-steps li.now')), `${t}: each says what it turns on, and it's a step of its own`)
-    ok(!!(await p.$('.wiz-notes input[type="checkbox"]')) && !(await p.isChecked('.wiz-notes input[type="checkbox"]')) && /My notes are in Obsidian/.test(await p.innerText('.wiz-notes')), `${t}: My notes are in Obsidian is offered alongside, not ticked`)
-    ok(!(await sideways(p)), `${t}: what it's for: nothing wider than the screen`)
-    await shot(p, `${tag}new-${phone ? 'phone' : 'desktop'}-${name}-0-what-for`)
-    await pastUse(p)
-    await p.waitForSelector('.wiz-levels', { timeout: 15000 })
-    const levels = await p.$$eval('.wiz-levels li', (l) => l.map((li) => `${li.querySelector('input').checked ? '*' : ''}${li.querySelector('b').innerText}`))
-    ok(levels.join('|') === '*Just what agents need (recommended)|Everything|Later', `${t}: setup starts with how much to set up, the one with no password or permissions picked`, levels)
-    ok(/^Set up Node\.js$/.test((await p.innerText('.wiz-foot .btn.primary')).trim()), `${t}: and says what Continue does`)
-    // Off a Mac, Everything installs nothing that asks (no Homebrew), so it doesn't say it will.
-    ok(/No password, nothing to allow/.test(await p.innerText('.wiz-levels li.on')) && (!IS_MAC || /Asks for your password once/.test(await p.innerText('.wiz-levels li:not(.on)'))), `${t}: each says whether it asks for anything`)
-    ok(await p.isChecked('.wiz-awake input'), `${t}: keeping this computer awake for your phone is offered, ticked`)
-    ok(!(await sideways(p)), `${t}: the first step: nothing wider than the screen`)
-    await shot(p, `${tag}new-${phone ? 'phone' : 'desktop'}-${name}-0-how-much`)
-    await later(p)
-    await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-    ok(!(await p.$('.wiz-strip')), `${t}: Later sets nothing going`)
+    const { ctx, p, errors } = await open(look, { phone, before: (c) => c.addInitScript(() => { try { localStorage.setItem('cc-onb-step', JSON.stringify({ step: 2, at: Date.now() })) } catch { /* no storage yet */ } }) })
+    await settled(p)
+    ok(/^Set up your first agent$/.test((await p.innerText('.wiz-body h2')).trim()) && !(await p.$('.wiz-steps, .wiz-uses, .wiz-levels, .wiz-perms')), `${t}: one page, someone part-way through the old steps too, and its title says how things stand`, await p.innerText('.wiz-body h2'))
     const rows = await rowsOf(p)
-    ok(rows.map((r) => r.name).join('|') === 'Claude Code|Codex|Gemini CLI|GitHub Copilot CLI|Cursor Agent' && /Pro, Max or Team/.test(rows[0].note) && /ChatGPT Plus/.test(rows[1].note), `${t}: setup offers the plans you might pay for, Claude Code and Codex first`, rows)
-    ok(rows.every((r) => /^(Install|Get Node\.js)/.test(r.btn || '')), `${t}: each can be installed from here (Node.js first where it's needed)`, rows.map((r) => r.btn))
-    ok(/An API key works too/.test(await p.innerText('.wiz-body')) && !!(await p.$('.wiz-key input[aria-label="API key"]')) && !(await p.$('select[aria-label="Chief of Staff"]')), `${t}: or an API key, and no chief to pick yet`)
-    ok(/Neither yet\? Continue: dictation and meeting transcripts work on this computer without one\./.test(await p.innerText('.wiz-without').catch(() => '')), `${t}: and that, with neither, dictation and meeting transcripts work all the same`)
+    ok(rows.map((r) => r.name).join('|') === 'Claude Code|Codex|Gemini CLI' && rows.every((r) => r.btn === 'Set up') && /Claude plan/.test(rows[0].note) && /ChatGPT plan/.test(rows[1].note), `${t}: the most used agents, each with what it signs in with and one Set up`, rows)
+    ok(await p.locator('.wiz .as-all .btn', { hasText: 'Set up all' }).count() === 1, `${t}: and Set up all`)
+    ok(/None yet\. You'll pick a folder/.test(await p.innerText('.wiz-sec')) && (await foot(p)) === 'Start' && await p.locator('.wiz-foot .btn.primary').isEnabled(), `${t}: no projects yet says so, and Start, with nothing to do first`)
+    ok(!(await p.locator('.wiz-key').isVisible()), `${t}: an API key and the rest are folded away`)
     ok(!(await sideways(p)), `${t}: nothing wider than the screen`)
     await shot(p, `${tag}new-${phone ? 'phone' : 'desktop'}-${name}-1-setup`)
-    await p.click('.wiz-foot button:has-text("Continue")')
-    await p.waitForSelector('.wiz-scan:not(:has(.aa-spin))', { timeout: 15000 })
-    ok(/No projects yet/.test(await p.innerText('.wiz-body')) && /^Start$/.test((await p.innerText('.wiz-foot .btn.primary')).trim()), `${t}: no projects yet says so, and Start`)
+    await p.click('.wiz .as-fold > summary')
+    const more = await p.innerText('.wiz .as-fold')
+    ok(/An API key/.test(more) && /A model on this computer/.test(more) && /GitHub Copilot CLI/.test(more) && /OpenCode/.test(more) && await p.locator('.wiz-key input[aria-label="API key"]').isVisible(), `${t}: opened: an API key, a model on this computer, and the other agents`, more.slice(0, 400))
+    ok(!(await sideways(p)), `${t}: opened, nothing wider than the screen`)
+    if (phone) ok((await p.$$eval('.wiz button, .wiz select, .wiz summary, .wiz input', (l) => l.filter((x) => x.getClientRects().length && x.getBoundingClientRect().height < 39).map((x) => x.innerText || x.getAttribute('aria-label')))).length === 0, `${t}: everything to tap is a whole 40 px target`, await p.$$eval('.wiz button, .wiz select, .wiz summary, .wiz input', (l) => l.filter((x) => x.getClientRects().length && x.getBoundingClientRect().height < 39).map((x) => [x.innerText || x.getAttribute('aria-label'), x.getBoundingClientRect().height])))
+    await shot(p, `${tag}new-${phone ? 'phone' : 'desktop'}-${name}-1b-more`)
+    ok(!fs.existsSync(path.join(kit.bin, 'installs.log')) && !((await kit.api('/fleet')).tabs || []).length && !/\[fix dry-run\]/.test(kit.log()), `${t}: showing it installs nothing, opens no terminal and asks for nothing`)
     ok(errors.length === 0, `${t}: no page errors`, errors)
     await ctx.close()
   }
 
-  // ---------- Installing an agent: the server runs its installer in a tab (the kit's stand-in
-  // installer, never the real one), the card shows how it's going, then signs in by itself. The
-  // Claude Code it leaves signs in as Claude Code 2.1.311 does (stand-ins/claude.cjs): it opens the
+  // ---------- One agent, from nothing to Ready: the server runs its installer in a tab (the kit's
+  // stand-in installer, never the real one), the row says which step it's on, then its sign-in's steps.
+  // The Claude Code it leaves signs in as Claude Code 2.1.311 does (stand-ins/claude.cjs): it opens the
   // browser (the stand-in open, into bin/opened.log) to come back to it on localhost, and prints a
   // link to a page that shows a code to paste instead. On the desktop the browser can't come back
   // (a code it is); on the phone it does ----------
@@ -184,170 +170,144 @@ try {
   for (const phone of [false, true]) {
     const t = phone ? 'phone' : 'desktop'
     const { ctx, p, errors } = await open(LOOKS[1][1], { phone, before: noSignInPages })
-    await later(p)
-    await p.waitForSelector('.wiz-agents li')
-    const card = p.locator('.wiz-agents li').first()
+    await settled(p)
+    const card = rowOf(p, 'claude')
     const was = openedBy(kit).length
-    await card.locator('button', { hasText: 'Install' }).click()
-    const li = await until(async () => { const x = await card.innerText(); return /Downloading 64%/.test(x) && x }, 30000)
-    ok(!!li && /Installing…/.test(li) && /Then the sign-in starts by itself/.test(li), `${t}: Install shows it's going, with the installer's last lines, and that signing in comes next by itself`, li || (await card.innerText()))
+    await press(card, 'Set up')
+    ok(await stateIs(card, 'install', 15000) && /Installing · usually a minute or two/.test(await card.innerText()) && !(await card.locator('.as-term').count()), `${t}: Set up installs it, and the row says so, with no terminal on screen`, await card.innerText())
+    // Its terminal, when asked for.
+    await press(card, 'Show the terminal')
+    ok(!!(await until(async () => /Downloading 64%/.test(await card.locator('.as-term').innerText().catch(() => '')), 15000, 100)) || !!(await card.locator('.as-term canvas, .as-term .xterm').count()), `${t}: Show the terminal shows the installer's own`)
     const ran = fs.readFileSync(path.join(kit.bin, 'installs.log'), 'utf8').trim().split('\n').pop()
     ok(IS_WIN ? /install\.ps1/.test(ran) : /curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash/.test(ran), `${t}: it's Claude Code's own installer for this computer (stood in for)`, ran)
-    const waiting = await until(async () => { const x = await card.innerText(); return /Installed\. Now sign in once/.test(x) && /Your browser opened to sign in with your Claude account/.test(x) && x }, 40000)
-    ok(!!waiting, `${t}: once installed, its sign-in starts by itself, and the card says the browser opened for it`, waiting || (await card.innerText()))
-    ok(!!(await until(async () => (await signInTabs(kit)).length === 1 && openedBy(kit).slice(was).some((u) => /redirect_uri=http%3A%2F%2Flocalhost%3A\d+%2Fcallback/.test(u)), 10000)), `${t}: it's Claude Code's own sign-in, which opened the browser to come back to it on localhost`, openedBy(kit))
+    ok(await stateIs(card, 'signin') && /Installed/.test(await card.innerText()) && /Sign in at claude\.ai/.test(await card.innerText()) && /Paste the code, if the page shows one/.test(await card.innerText()), `${t}: once installed, the row moves on to signing in, as steps`, await card.innerText())
+    await p.waitForTimeout(1200)
+    ok(openedBy(kit).length === was && !(await signInTabs(kit)).length, `${t}: and no browser opens until you press Open sign-in page`, openedBy(kit).slice(was))
+    await press(card, 'Open sign-in page')
+    ok(!!(await until(async () => (await signInTabs(kit)).length === 1 && openedBy(kit).slice(was).some((u) => /redirect_uri=http%3A%2F%2Flocalhost%3A\d+%2Fcallback/.test(u)), 15000)), `${t}: it's Claude Code's own sign-in, which opened the browser to come back to it on localhost`, openedBy(kit))
+    ok(!!(await until(async () => /Your browser opened\. Sign in there/.test(await card.innerText()) && (await card.locator('input[aria-label="Sign-in code"]').count()) === 1, 15000)) && !(await card.locator('.as-term').count()), `${t}: the row says the browser opened, still with no terminal`, await card.innerText())
     await shot(p, `${tag}new-${t}-2-signing-in`)
     if (!phone) {
       // The browser can't get back to it: the page that shows a code, and the code pasted here.
-      const link = card.locator('a', { hasText: 'Sign in with a code' })
-      const href = (await link.getAttribute('href').catch(() => null)) || ''
-      ok(/^https:\/\/claude\.com\/cai\/oauth\/authorize\?/.test(href) && href.includes(encodeURIComponent('https://platform.claude.com/oauth/code/callback')), 'desktop: "Browser says it can\'t connect to localhost" offers the link Claude Code printed, to the page that shows a code', href)
-      await link.click()
+      const href = (await card.locator('a', { hasText: 'Open it again' }).getAttribute('href').catch(() => null)) || ''
+      ok(/^https:\/\/claude\.com\/cai\/oauth\/authorize\?/.test(href) && href.includes(encodeURIComponent('https://platform.claude.com/oauth/code/callback')), 'desktop: Open it again is the link Claude Code printed, to the page that shows a code', href)
+      // The page reloaded half way: the same sign-in, carried on.
+      await p.reload()
+      await settled(p)
+      ok(!!(await until(async () => (await card.locator('input[aria-label="Sign-in code"]').count()) === 1, 15000)) && (await signInTabs(kit)).length === 1, 'desktop: reloaded half way, the sign-in under way is still there', await card.innerText())
       await card.locator('input[aria-label="Sign-in code"]').fill('good-code#stand-in-state')
       await shot(p, `${tag}new-desktop-2b-code`)
-      await card.locator('button', { hasText: /^Sign in$/ }).click()
+      await press(card, /^Sign in$/)
       ok(!!(await until(() => logOf(kit.home, 'claude-codes.log').includes('good-code#stand-in-state'), 10000)), 'desktop: the code is typed at Claude Code\'s "Paste code here" prompt', logOf(kit.home, 'claude-codes.log'))
     } else {
       // The browser comes back to it on localhost: signed in, nothing to paste.
       const port = fs.readFileSync(path.join(kit.home, 'claude-login-port.txt'), 'utf8').trim()
       await fetch(`http://127.0.0.1:${port}/callback?code=stand-in&state=stand-in-state`).catch(() => {})
     }
-    ok(!!(await until(async () => /Ready to work/.test(await card.innerText()), 30000)), `${t}: signed in, the card says it's ready`, await card.innerText())
+    ok(await stateIs(card, 'ready', 30000) && /Signed in · Max plan/.test(await card.innerText()) && /Ready/.test(await card.innerText()), `${t}: signed in, the row says it's ready, and on what plan`, await card.innerText())
+    ok(!!(await until(async () => /^Claude Code is ready$/.test((await p.innerText('.wiz-body h2')).trim()), 5000)), `${t}: and the title says so`, await p.innerText('.wiz-body h2'))
     ok(!!(await until(async () => !(await signInTabs(kit)).length, 30000)), `${t}: and the sign-in's tab closes by itself`, await tabsSay(kit))
-    ok(!!(await p.$('select[aria-label="Chief of Staff"]')), `${t}: and the chief can be picked`)
     await shot(p, `${tag}new-${t}-2-installed`)
     ok(errors.length === 0, `${t}: install: no page errors`, errors)
     await ctx.close()
     await uninstall('claude')
     signedOut(kit)
-    await kit.api('/subscriptions?refresh=1')
+    await kit.api('/setup/agents?fresh=1')
   }
   fs.rmSync(path.join(kit.bin, 'claude.standin.cjs'), { force: true })
   const codexLine = (await kit.api('/agents/catalog')).find((a) => a.kind === 'codex')?.install || ''
   ok(IS_WIN ? codexLine.startsWith("$env:CODEX_NON_INTERACTIVE='1'; ") : /\| CODEX_NON_INTERACTIVE=1 sh$/.test(codexLine), 'Codex installs without its installer stopping to ask whether to start it, in a tab nobody watches', codexLine)
 
-  // ---------- Node.js, for agents that only come through npm, installed with one click ----------
+  // ---------- An agent that only comes through npm: Node.js first, by the same Set up ----------
   {
-    // A download that doesn't match the checksum nodejs.org publishes is turned away.
+    // A download that doesn't match the checksum nodejs.org publishes is turned away, and the row says
+    // so, with Try again.
     dist.bad = true
-    await kit.api('/tools/node', {})
-    const bad = await until(async () => (await kit.api('/tools/node')).job?.error, 30000)
-    ok(/doesn't match the checksum/.test(bad || ''), 'a Node.js download that doesn\'t match its checksum is turned away', bad)
-    ok(!(await kit.api('/tools/node')).ours, 'and nothing is kept')
-    dist.bad = false
     const { ctx, p, errors } = await open(LOOKS[1][1])
-    await later(p)
-    await p.waitForSelector('.wiz-agents li')
-    const gem = p.locator('.wiz-agents li', { hasText: 'Gemini CLI' })
-    // The card asks how it's going every second, and an answer with nothing going and no Node.js
-    // says "Node.js is installed, but Bridge AI can't find it". Asked here many times at once, from
-    // once the install is under way: none may say so.
+    await settled(p)
+    const gem = rowOf(p, 'gemini')
+    await press(gem, 'Set up')
+    ok(await stateIs(gem, 'failed') && /doesn't match the checksum/.test(await gem.innerText()) && await gem.locator('button', { hasText: 'Try again' }).count() === 1, 'a Node.js download that doesn\'t match its checksum is turned away: the row says so, with Try again', await gem.innerText())
+    ok(!(await kit.api('/tools/node')).ours, 'and nothing is kept')
+    await shot(p, `${tag}new-desktop-2c-node-failed`)
+    dist.bad = false
+    // Asked many times at once, from once the install is under way: none may say it's done and Bridge
+    // AI can't find it.
     const asked = { going: 0, lost: [], on: true }
     const watch = (async () => {
       while (asked.on) {
         await Promise.all(Array.from({ length: 4 }, async () => {
           const at = Date.now()
           const s = await kit.api('/tools/node').catch(() => null)
-          if (s?.job) asked.going ||= Date.now()
+          if (s?.job && !s.job.error) asked.going ||= Date.now()
           else if (s && asked.going && at > asked.going && !s.have) asked.lost.push(s)
         }))
       }
     })()
-    await gem.locator('button', { hasText: 'Install Node.js' }).click({ timeout: 8000 })
+    // Where npm's global folder needs an administrator, the agent goes into ~/.local.
+    if (!IS_WIN) { const g = path.join(kit.home, 'npm-global', 'lib', 'node_modules'); fs.mkdirSync(g, { recursive: true }); fs.chmodSync(g, 0o555) }
+    await press(gem, 'Try again')
     const node = await until(async () => { const s = await kit.api('/tools/node'); return s.have && !s.job && s }, 90000)
     asked.on = false
     await watch
-    ok(node?.ours === NODE_V, 'Install Node.js: it\'s installed in Bridge AI\'s own folder, and found', node || (await kit.api('/tools/node')))
+    ok(node?.ours === NODE_V, 'Try again: Node.js is installed in Bridge AI\'s own folder, and found', node || (await kit.api('/tools/node')))
     ok(!!asked.going && !asked.lost.length, 'and while it installs, it never says it\'s done and can\'t find it', { going: !!asked.going, lost: asked.lost.slice(0, 2) })
-    ok(!!(await until(async () => /^Install\b(?! Node)(?! ·)/.test((await gem.locator('.signin').innerText().catch(() => '')).trim()), 12000)), 'and the agent\'s card moves on to installing it', await gem.innerText())
-    await shot(p, `${tag}new-desktop-2b-node`)
     // Then the agent, through npm: with Bridge AI's own download cache (npm's shared one can hold
-    // files you can't change), and, where npm's global folder needs an administrator, into ~/.local.
-    if (!IS_WIN) { const g = path.join(kit.home, 'npm-global', 'lib', 'node_modules'); fs.mkdirSync(g, { recursive: true }); fs.chmodSync(g, 0o555) }
-    await gem.locator('button', { hasText: /^\s*Install\s*$/ }).click({ timeout: 8000 })
-    const ran = await until(() => (fs.existsSync(path.join(kit.bin, 'installs.log')) ? fs.readFileSync(path.join(kit.bin, 'installs.log'), 'utf8') : '').split('\n').find((l) => /gemini-cli/.test(l)), 30000)
+    // files you can't change).
+    const ran = await until(() => logOf(kit.bin, 'installs.log').find((l) => /gemini-cli/.test(l)), 30000)
     const cache = /--cache '?([^' ]+)'?/.exec(ran || '')?.[1] || ''
-    ok(/^npm install -g /.test(ran || '') && path.resolve(cache).startsWith(path.resolve(kit.data) + path.sep), "Gemini CLI installs through npm with Bridge AI's own cache", ran)
+    ok(/^npm install -g /.test(ran || '') && path.resolve(cache).startsWith(path.resolve(kit.data) + path.sep), "then, with nothing more to press, Gemini CLI installs through npm with Bridge AI's own cache", ran)
     ok(IS_WIN ? !/--prefix/.test(ran) : (ran || '').includes(`--prefix ${path.join(kit.home, '.local')}`), IS_WIN ? 'in npm\'s own folder (yours on Windows)' : 'into ~/.local, since npm\'s global folder needs an administrator', ran)
-    ok(!!(await until(async () => /Now sign in once/.test(await gem.innerText()) && !!(await gem.locator('.signin-wait').count()), 30000)), 'and its card moves on to signing in, which starts by itself', await gem.innerText())
+    ok(await stateIs(gem, 'signin') && /Sign in with Google/.test(await gem.innerText()), 'and its row moves on to signing in', await gem.innerText())
+    // Cancel there: it's installed, and waits as a Sign in.
+    await press(gem, 'Cancel')
+    ok(await stateIs(gem, 'signedout', 10000) && await gem.locator('button', { hasText: 'Sign in' }).count() === 1 && !(await signInTabs(kit)).length, 'Cancel: it stays installed, not signed in, with Sign in for later', await gem.innerText())
     ok(errors.length === 0, 'Node.js: no page errors', errors)
     await ctx.close()
     await uninstall('gemini')
   }
 
-  // ---------- The recommended path, Just what agents need: Node.js, and nothing that asks ----------
-  // On a Mac without Apple's developer tools too: they're for Everything, never this. Node.js's
-  // download (slow here) shows where it's needed: the Install of an agent that waits for it, and,
-  // once setup is closed, the top bar, until it's in.
+  // ---------- Set up all, with Node.js still downloading, and Start before it's done ----------
+  // On a Mac without Apple's developer tools too: an agent's setup never asks for them.
   {
     dist.slow = true
-    const k = await startKit('new-install-basic', { env: ({ bin }) => { if (IS_MAC) devToolsStandIn(bin); return { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } } })
+    const k = await startKit('new-install-all', { env: ({ bin }) => { if (IS_MAC) devToolsStandIn(bin); return { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } } })
+    for (const n of ['claude', 'codex']) fs.writeFileSync(path.join(k.bin, `${n}.standin.cjs`), fs.readFileSync(path.join(TEST, 'stand-ins', `${n}.cjs`), 'utf8'))
+    standInSignIns(k)
     const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
     try {
-      await pastUse(p)
-      await p.waitForSelector('.wiz-levels', { timeout: 15000 })
-      ok(await p.isChecked('input[name="wiz-level"][value="basic"]'), 'recommended: Just what agents need is picked')
-      await p.click('.wiz-foot button:has-text("Set up Node.js")')
-      await p.waitForSelector('.sa-list', { timeout: 10000 })
-      const listed = await p.$$eval('.sa-item b', (l) => l.map((x) => x.innerText))
-      ok(listed.join('|') === 'Node.js', 'it sets up Node.js alone (never the developer tools, even on a Mac without them)', listed)
-      const plan = await k.api('/setup/plan')
-      ok(plan.run?.ids.join('|') === 'node' && !plan.needsYou && !plan.openId, 'nothing waiting for you, no terminal', plan.run)
-      if (IS_MAC) ok(plan.items.some((i) => i.id === 'devtools' && i.state === 'todo'), 'though Everything would offer the developer tools here', plan.items.map((i) => i.id))
-      const row = await until(async () => { const x = await p.locator('.sa-item', { hasText: 'Node.js' }).innerText(); return /Downloading \d+%/.test(x) && x }, 15000)
-      ok(!!row, 'Node.js says how far its download is', row || (await p.locator('.sa-item', { hasText: 'Node.js' }).innerText()))
-      await p.click('.wiz-foot button:has-text("Continue")')
-      await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-      const gem = p.locator('.wiz-agents li', { hasText: 'Gemini CLI' })
-      const waits = await until(async () => { const x = (await gem.locator('.signin').innerText().catch(() => '')).replace(/\s+/g, ' '); return /Install · waiting for Node\.js( \d+%)?/.test(x) && x }, 15000)
-      ok(!!waits, 'an agent that needs Node.js: its Install says it\'s waiting for Node.js, with how far it is', waits || (await gem.innerText()))
-      ok(await gem.locator('button[disabled]', { hasText: 'waiting for Node.js' }).count() === 1, 'and can\'t be pressed until then')
-      ok(/^Install$/.test((await p.locator('.wiz-agents li', { hasText: 'Claude Code' }).locator('button').first().innerText()).trim()), 'one that doesn\'t need it can be installed straight away')
-      await shot(p, `${tag}new-basic-waiting-for-node`)
-      await p.click('.wiz-foot button:has-text("Continue")')
-      await p.waitForSelector('.wiz-foot .btn.primary:not([disabled])', { timeout: 15000 })
+      await settled(p)
+      const [claude, codex, gem] = ['claude', 'codex', 'gemini'].map((x) => rowOf(p, x))
+      // One that needs Node.js alone, cancelled half way: nothing of it stays.
+      await press(gem, 'Set up')
+      const row = await until(async () => { const x = await gem.innerText(); return /Installing Node\.js, which it needs · \d+%/.test(x) && x }, 15000)
+      ok(!!row, 'an agent that needs Node.js: its row says that comes first, and how far it is', row || await gem.innerText())
+      await press(gem, 'Cancel')
+      ok(await stateIs(gem, 'none', 10000) && !(await k.api('/tools/node')).job && !(await k.api('/tools/node')).ours, 'Cancel stops the download too, and leaves nothing', await k.api('/tools/node'))
+      await p.click('.wiz .as-all .btn')
+      ok(!!(await until(async () => (await gem.getAttribute('data-state')) === 'node' && ['install', 'signin'].includes(await claude.getAttribute('data-state')) && ['install', 'signin'].includes(await codex.getAttribute('data-state')), 15000)), 'Set up all: the ones that don\'t need Node.js install straight away, the other gets it first', await Promise.all([claude, codex, gem].map((x) => x.getAttribute('data-state'))))
+      ok(!(await p.locator('.wiz .as-all').count()), 'and Set up all goes, as there\'s nothing left to set up')
+      await shot(p, `${tag}new-all-going`)
+      ok(await stateIs(claude, 'signin') && await stateIs(codex, 'signin') && await p.locator('.wiz .as-signin').count() === 1, 'both wait to be signed in, one sign-in\'s steps open at a time', await p.locator('.wiz .as-signin').count())
+      await press(codex, 'Sign in')
+      ok(!!(await until(async () => (await codex.locator('.as-signin').count()) === 1 && (await claude.locator('.as-signin').count()) === 0, 5000)), 'the other opened: its steps instead')
+      // Start needn't wait for any of it.
       await p.click('.wiz-foot .btn.primary')
-      ok(!!(await until(async () => !(await p.$('.wiz')), 10000)), 'setup closed while Node.js still downloads')
-      const chip = await until(async () => { const x = await p.innerText('.setup-chip', { timeout: 1000 }).catch(() => ''); return /^Setting up · 0 of 1$/.test(x) && x }, 10000)
-      ok(!!chip, 'the top bar says it\'s still setting up: 0 of 1', await p.innerText('.setup-chip', { timeout: 1000 }).catch(() => ''))
-      await shot(p, `${tag}new-basic-top-bar`)
-      ok(!!(await until(async () => { const s = await k.api('/tools/node'); return s.have && !s.job }, 60000)), 'Node.js arrives')
-      ok(!!chip && !!(await until(async () => !(await p.$('.setup-chip')), 15000)), 'and the top bar\'s Setting up goes by itself')
-      // Nothing that asks: no terminal, no password, no installer, nothing of macOS's opened.
-      ok(!((await k.api('/fleet')).tabs || []).some((x) => x.label === 'Set up Bridge AI') && !fs.existsSync(path.join(k.bin, 'installs.log')) && !fs.existsSync(path.join(k.bin, 'passwords.log')), 'it never opened a terminal, ran an installer or asked for a password')
+      ok(!!(await until(async () => !(await p.$('.wiz')), 10000)), 'Start while Node.js still downloads: setup closes')
+      ok(!!(await until(() => logOf(k.bin, 'installs.log').find((l) => /gemini-cli/.test(l)), 60000)), 'and the rest carries on: Node.js in, then Gemini CLI installed')
+      const st = await until(async () => { const r = (await k.api('/setup/agents')).agents.find((a) => a.kind === 'gemini'); return r.installed && r.job?.step === 'signin' && r }, 30000)
+      ok(!!st, 'waiting for its sign-in', st || (await k.api('/setup/agents')).agents.find((a) => a.kind === 'gemini'))
+      // Nothing that asks: no password, nothing of macOS's opened.
+      ok(!((await k.api('/fleet')).tabs || []).some((x) => x.label === 'Set up Bridge AI') && !fs.existsSync(path.join(k.bin, 'passwords.log')), 'it never asked for a password')
       ok(!/\[fix dry-run\]/.test(k.log()) && !fs.existsSync(path.join(k.bin, 'xcode-select.log')), 'nor opened System Settings, or macOS\'s window for the developer tools', k.log().split('\n').filter((l) => /dry-run|xcode/.test(l)))
-      ok(errors.length === 0, 'Just what agents need: no page errors', errors)
+      ok(errors.length === 0, 'Set up all: no page errors', errors)
     } finally { await ctx.close(); k.stop(); dist.slow = false }
   }
 
-  // ---------- Node.js in on the first step: Your AI doesn't ask for it again ----------
-  // (3.28.1's Your AI kept its look from before Node.js was in: Gemini CLI said Install Node.js, It
-  // needs Node.js first, just after the first step said Node.js was ready.)
-  {
-    const k = await startKit('new-install-node-first', { env: { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } })
-    const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
-    try {
-      await pastUse(p)
-      await p.waitForSelector('.wiz-levels', { timeout: 15000 })
-      await p.click('.wiz-foot button:has-text("Set up Node.js")')
-      ok(!!(await until(async () => { const s = await k.api('/tools/node'); return s.have && !s.job }, 60000)) && !!(await until(async () => /Ready/.test(await p.locator('.sa-item', { hasText: 'Node.js' }).innerText().catch(() => '')), 10000)), 'Node.js set up on the first step, and said to be ready')
-      await p.click('.wiz-foot button:has-text("Continue")')
-      await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-      const gem = p.locator('.wiz-agents li', { hasText: 'Gemini CLI' })
-      const btn = await until(async () => { const x = (await gem.locator('.signin').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Install$/.test(x) && x }, 8000)
-      ok(!!btn, 'then Your AI offers Gemini CLI\'s Install, not Install Node.js again', await gem.innerText().catch(() => ''))
-      // The strip under it says what was set up is ready, and where more is (3.28.1: "Set up: 1 of 1
-      // ready. The rest is in …", as though something were left).
-      const strip = await until(async () => { const x = (await p.innerText('.wiz-strip').catch(() => '')).replace(/\s+/g, ' ').trim(); return /^Set up and ready: Node\.js\.( More to set up is in Settings › .+\.)?$/.test(x) && x }, 8000)
-      ok(!!strip, 'and the strip under it: Node.js set up and ready, in words that read as such', strip || await p.innerText('.wiz-strip').catch(() => ''))
-      ok(errors.length === 0, 'Node.js in on the first step: no page errors', errors)
-    } finally { await ctx.close(); k.stop() }
-  }
-
-  // ---------- Where setup ends: Home, whatever you came for; New only when you set up an agent in it ----------
+  // ---------- Where setup ends: New, when there's something to talk to; else Home ----------
   // (3.28.1 opened New, "What should we work on?", for everyone: someone who came for meeting notes or
   // dictation was put in front of a coding prompt.) With Home on, as Bridge AI starts. And New with an
-  // agent that isn't signed in: it says to sign in first, with the sign-in right there, as setup's card
+  // agent that isn't signed in: it says to sign in first, with the sign-in right there, as setup's row
   // does, rather than a chat that starts at the agent's own sign-in (3.28.1 offered it like any other).
   {
     const claudeStandIn = fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8')
@@ -362,19 +322,13 @@ try {
       const port = await until(() => { try { return fs.readFileSync(path.join(k.home, 'claude-login-port.txt'), 'utf8').trim() || null } catch { return null } }, 20000)
       if (port) await fetch(`http://127.0.0.1:${port}/callback?code=stand-in&state=stand-in-state`).catch(() => {})
     }
-    const toTheEnd = async (p) => {
-      await p.click('.wiz-foot button:has-text("Continue")')
-      await p.waitForSelector('.wiz-foot .btn.primary:not([disabled])', { timeout: 15000 })
-      await p.click('.wiz-foot .btn.primary')
-    }
-    // Nothing set up (Later, no agent, no key): Start ends on Home.
+    const start = async (p) => { await settled(p); await p.click('.wiz-foot .btn.primary') }
+    // Nothing set up (no agent, no key): Start ends on Home.
     {
       const k = await startKit('new-install-lands-home', { config: { home: undefined } })
       const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
       try {
-        await later(p)
-        await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-        await toTheEnd(p)
+        await start(p)
         const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.home && !f.new && f }, 10000)
         await p.waitForTimeout(1500)
         const still = await front(p)
@@ -396,22 +350,28 @@ try {
       } finally { await ctx.close(); k.stop() }
     }
     // Claude Code installed from setup, and signed in there: Start ends on New, to start work with it.
+    // Counted: every click from a fresh install to a first message on its way.
     {
       const k = await startKit('new-install-lands-new', { config: { home: undefined } })
       fs.writeFileSync(path.join(k.bin, 'claude.standin.cjs'), claudeStandIn)
       standInSignIns(k)
       const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], before: noSignInPages })
+      let clicks = 0
+      const click = async (l) => { await l.click({ timeout: 10000 }); clicks++ }
       try {
-        await later(p)
-        await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-        const card = p.locator('.wiz-agents li').first()
-        await card.locator('button', { hasText: 'Install' }).click()
+        await settled(p)
+        const card = rowOf(p, 'claude')
+        await click(card.locator('button', { hasText: 'Set up' }))
+        await stateIs(card, 'signin')
+        await click(card.locator('button', { hasText: 'Open sign-in page' }))
         await finishSignIn(k)
-        ok(!!(await until(async () => /Ready to work/.test(await card.innerText()), 30000)), 'an agent set up in setup: Claude Code installed and signed in there', await card.innerText())
-        await toTheEnd(p)
+        ok(await stateIs(card, 'ready', 30000), 'an agent set up in setup: Claude Code installed and signed in there', await card.innerText())
+        await settled(p)
+        await click(p.locator('.wiz-foot .btn.primary'))
         const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.new && !f.home && f }, 10000)
         ok(!!at && /What should we work on\?/.test(await p.innerText('section.pane.home .home-title').catch(() => '')), 'and setup ends on New, ready for its first message', await front(p))
         await shot(p, `${tag}new-lands-new`)
+        ok(clicks === 3, 'nothing installed: three clicks in Bridge AI to there (Set up, Open sign-in page, Start), then type and press Enter', clicks)
         // Chief of Staff, which setup started, isn't one of your agents in Today's brief (3.28.1 said
         // "1 working" before anything was started).
         const chief = await until(async () => (await k.api('/fleet')).agents.find((a) => a.chief && a.status === 'working'), 20000)
@@ -420,39 +380,72 @@ try {
         ok(errors.length === 0, 'setup ending on New: no page errors', errors)
       } finally { await ctx.close(); k.stop() }
     }
-    // My notes are in Obsidian, alongside Meetings: the vaults Obsidian knows here offered (from its
-    // own list: nothing in a vault is looked at), the open one first; the one picked kept, and Bridge
-    // AI Sync on, with where to turn on the plugin said. Home for meetings alone.
+    // Claude Code here and signed in, with projects it worked in: one click. Its projects as one line,
+    // the list behind Review, and the ones left out there not kept.
     {
-      const k = await startKit('new-install-obsidian', { config: { home: undefined } })
-      const conf = IS_MAC ? path.join(k.home, 'Library', 'Application Support', 'obsidian') : IS_WIN ? path.join(k.home, 'AppData', 'Roaming', 'obsidian') : path.join(k.home, '.config', 'obsidian')
-      const notes = path.join(k.home, 'Notes')
-      const work = path.join(k.home, 'Work vault')
-      fs.mkdirSync(conf, { recursive: true })
-      fs.writeFileSync(path.join(conf, 'obsidian.json'), JSON.stringify({ vaults: { a1: { path: work, ts: 1, open: false }, b2: { path: notes, ts: 2, open: true }, c3: { path: 'not/absolute', ts: 3 } }, frame: 'hidden' }))
+      const k = await startKit('new-install-ready', { config: { home: undefined } })
+      k.program('claude', claudeStandIn)
+      fs.mkdirSync(path.join(k.home, '.claude'), { recursive: true })
+      const names = ['harbor-api', 'field-notes', 'a-project-with-a-name-that-goes-on-for-far-longer-than-anyone-would-want-it-to-really']
+      for (const [i, n] of names.entries()) {
+        const at = path.join(k.home, 'code', n)
+        fs.mkdirSync(path.join(at, '.git'), { recursive: true })
+        const log = path.join(k.home, '.claude', 'projects', at.replace(/[^a-zA-Z0-9]/g, '-'))
+        fs.mkdirSync(log, { recursive: true })
+        fs.writeFileSync(path.join(log, `0000000${i}-0000-4000-8000-000000000000.jsonl`), [{ type: 'user', cwd: at, timestamp: new Date().toISOString(), message: { role: 'user', content: 'hello' } }, { type: 'assistant', cwd: at, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] } }].map((x) => JSON.stringify(x)).join('\n') + '\n')
+      }
+      await k.api('/setup/agents?fresh=1')
+      for (const phone of [true, false]) {
+        const t = phone ? 'phone' : 'desktop'
+        const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], phone })
+        try {
+          await settled(p)
+          await until(async () => /Import 3 projects/.test(await foot(p)), 10000)
+          ok(/^Claude Code is ready$/.test((await p.innerText('.wiz-body h2')).trim()) && (await rowOf(p, 'claude').getAttribute('data-state')) === 'ready', `${t}: Claude Code here and signed in: the title says it's ready`, await p.innerText('.wiz-body h2'))
+          ok((await foot(p)) === 'Import 3 projects and start' && /3 projects from Claude Code/.test(await p.innerText('.wiz-line')) && !(await p.locator('.wiz-projects').count()), `${t}: its projects are one line, and the button says what it does`, await p.innerText('.wiz-foot'))
+          ok(await p.locator('.wiz .btn.primary').count() === 1, `${t}: one main button on the page`)
+          ok(!(await sideways(p)), `${t}: a long project name stays in the screen`)
+          await shot(p, `${tag}new-ready-${t}`)
+          await p.click('.wiz-line button:has-text("Review")')
+          ok(await p.locator('.wiz-projects li').count() === 3 && !(await sideways(p)), `${t}: Review lists them`)
+          await p.locator('.wiz-projects li', { hasText: 'field-notes' }).locator('input').click()
+          ok((await foot(p)) === 'Import 2 projects and start', `${t}: one left out: the button follows`, await foot(p))
+          await shot(p, `${tag}new-ready-${t}-review`)
+          if (!phone) {
+            await p.click('.wiz-foot .btn.primary')
+            const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.new && !f.home && f }, 10000)
+            ok(!!at, 'Claude Code already signed in: one click, and New is ready for the first message', await front(p))
+            const kept = (await k.api('/projects')).projects.map((x) => path.basename(x.path)).sort()
+            ok(kept.includes('harbor-api') && !kept.includes('field-notes'), 'the ones picked are projects now, the one left out isn\'t', kept)
+            const box = p.locator('section.pane.home textarea').first()
+            await box.fill('hello there')
+            await box.press('Enter')
+            ok(!!(await until(async () => (await k.api('/fleet')).agents.some((a) => a.kind === 'claude' && !a.chief), 20000)), 'and the first message starts it')
+          }
+          ok(errors.length === 0, `${t}: Claude Code ready: no page errors`, errors)
+        } finally { await ctx.close() }
+      }
+      k.stop()
+    }
+    // Only an API key: opened, pasted, added; the title says it's connected, and it ends on New. (The
+    // stand-in provider, by its address in the environment: no real key or provider.)
+    {
+      const k = await startKit('new-install-key', { config: { home: undefined }, env: { OPENAI_BASE_URL: `${model.url}/v1` } })
       const { ctx, p, errors } = await page(b, k.url, LOOKS[1][1])
+      let clicks = 0
+      const click = async (sel) => { await p.click(sel, { timeout: 10000 }); clicks++ }
       try {
-        await p.waitForSelector('.wiz-uses', { timeout: 15000 })
-        ok(!(await p.$('.wiz-vault')), 'My notes are in Obsidian, not ticked: nothing more asked')
-        await p.click('.wiz-notes label.wiz-awake')
-        const sel = p.locator('.wiz-vault select')
-        await sel.waitFor({ timeout: 10000 })
-        const opts = await sel.locator('option').allInnerTexts()
-        ok(opts.join('|') === 'Notes|Work vault' && await sel.inputValue() === notes, 'ticked: the vaults Obsidian knows here, the open one first and picked (one that isn\'t a folder left out)', opts)
-        await sel.selectOption(work)
-        ok(/Settings › Community plugins, find Bridge AI Sync and turn it on/.test(await p.innerText('.wiz-vault')), 'and where to turn on Bridge AI Sync in Obsidian, said there')
-        ok(!(await sideways(p)), 'nothing wider than the screen')
-        await shot(p, `${tag}new-obsidian`)
-        await pastUse(p, 'meetings')
-        await later(p)
-        await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-        await toTheEnd(p)
-        ok(!!(await until(async () => (await k.api('/config')).setupDone, 15000)), 'setup done')
-        const sync = (await k.api('/settings')).effective?.obsidianSync || {}
-        const view = await k.api('/sync')
-        ok(sync.on === true && sync.vault === work && view.on && view.vault === work && view.ready, 'Bridge AI Sync on, with the vault picked, and its key ready for the plugin', { sync, view: { on: view.on, vault: view.vault, ready: view.ready } })
-        ok((await k.api('/config')).use === 'meetings' && (await k.api('/home')).layouts.computer.tiles.join() === 'needs,now,meetings', 'Meetings alone: Home is Needs You, Now and Meetings', (await k.api('/home')).layouts.computer)
-        ok(errors.length === 0, 'Obsidian in setup: no page errors', errors)
+        await settled(p)
+        await click('.wiz .as-fold > summary')
+        await p.selectOption('.wiz-key select', 'openai'); clicks++
+        await p.fill('.wiz-key input', 'sk-test')
+        await click('.wiz-key button[type=submit]')
+        ok(!!(await until(async () => /^OpenAI is connected$/.test((await p.innerText('.wiz-body h2')).trim()), 15000)) && /OpenAI is connected\. Its models are in New/.test(await p.innerText('.wiz-key')), 'only an API key: it\'s checked, and the title says it\'s connected', await p.innerText('.wiz-key'))
+        await shot(p, `${tag}new-key`)
+        await click('.wiz-foot .btn.primary')
+        const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.new && !f.home && f }, 10000)
+        ok(!!at && clicks === 4, 'and setup ends on New: four clicks (open it, the provider, Add, Start)', { at: await front(p), clicks })
+        ok(errors.length === 0, 'only an API key: no page errors', errors)
       } finally { await ctx.close(); k.stop() }
     }
     // Claude Code already here, signed out, and not signed in during setup: Home, as nothing was set
@@ -464,11 +457,14 @@ try {
       await k.api('/agents/catalog')
       const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], before: noSignInPages })
       try {
+        await settled(p)
+        const card = rowOf(p, 'claude')
+        ok(await stateIs(card, 'signedout', 15000) && /Not signed in/.test(await card.innerText()) && await card.locator('button', { hasText: 'Sign in' }).count() === 1, 'Claude Code here, signed out: its row says so, with Sign in', await card.innerText().catch(() => ''))
+        await start(p)
+        await until(async () => !(await p.$('.wiz')), 10000)
         // (For agents alone: its Home has Start an Agent.)
-        await later(p, 'agents')
-        const card = p.locator('.wiz-agents li', { hasText: 'Claude Code' })
-        ok(!!(await until(async () => /Installed\. Sign in once/.test(await card.innerText().catch(() => '')), 15000)), 'Claude Code here, signed out: setup says to sign in once', await card.innerText().catch(() => ''))
-        await toTheEnd(p)
+        await k.api('/setup/use', { use: 'agents' })
+        await p.reload()
         const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.home && !f.new && f }, 10000)
         ok(!!at, 'an agent that was here already, and not signed in during setup: setup ends on Home', await front(p))
         // Home's Start an Agent tile: the same, in one line that fits it.
@@ -633,10 +629,9 @@ try {
     await k.api('/agents/catalog')
     const { ctx, p, errors } = await page(b, k.url, { ...LOOKS[1][1], before: noSignInPages })
     try {
-      await later(p)
-      await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-      const claude = p.locator('.wiz-agents li', { hasText: 'Claude Code' })
-      const codex = p.locator('.wiz-agents li', { hasText: 'Codex' })
+      await settled(p)
+      const claude = rowOf(p, 'claude')
+      const codex = rowOf(p, 'codex')
       const says = (card, re) => until(async () => { const x = await card.innerText(); return re.test(x) && x }, 20000)
       // Claude Code gives up waiting for the browser.
       // (Windows CI: a stand-in Claude Code that's Node, run by a .cmd, prints its last line but
@@ -646,11 +641,11 @@ try {
       let x
       if (IS_WIN) {
         fs.writeFileSync(path.join(k.home, 'claude-login.json'), '{}')
-        await claude.locator('button', { hasText: 'Sign in' }).click()
-        await says(claude, /Your browser opened to sign in/)
+        await press(claude, 'Sign in')
+        await says(claude, /Your browser opened/)
         for (const what of ['the sign-in ending without signing in says so, and why, with Try again', 'Try again starts it again, in place of the one that ended', 'a code that doesn\'t work: Claude Code\'s words for it, and Try again']) skip(what, WIN_END)
       } else {
-        await claude.locator('button', { hasText: 'Sign in' }).click()
+        await press(claude, 'Sign in')
         x = await says(claude, /The sign-in ended before you signed in/)
         // (Not said: what the sign-in's terminal showed, and how the server read it.)
         const seen = async () => { const out = []; for (const t of await signInTabs(k)) { const pane = t.panes?.[0]?.paneId; if (!pane) continue; out.push({ read: await k.api(`/signins/${encodeURIComponent(pane)}`).catch((e) => e.message), screen: String((await k.api(`/agents/${encodeURIComponent(pane)}/screen?lines=200`).catch(() => ({})))?.ansi || '').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').split('\n').map((l) => l.replace(/\r/g, '').trimEnd()).filter(Boolean).slice(-30) }) } return out }
@@ -658,9 +653,9 @@ try {
         await shot(p, `${tag}new-signin-ended`)
         fs.writeFileSync(path.join(k.home, 'claude-login.json'), '{}')
         await claude.locator('button', { hasText: 'Try again' }).click()
-        ok(!!(await says(claude, /Your browser opened to sign in/)) && (await signInTabs(k)).length === 1, 'Try again starts it again, in place of the one that ended', (await signInTabs(k)).map((t) => t.label))
+        ok(!!(await says(claude, /Your browser opened/)) && (await signInTabs(k)).length === 1, 'Try again starts it again, in place of the one that ended', (await signInTabs(k)).map((t) => t.label))
         // A code that doesn't work.
-        await claude.locator('a', { hasText: 'Sign in with a code' }).click()
+        await claude.locator('input[aria-label="Sign-in code"]').waitFor({ timeout: 15000 })
         await claude.locator('input[aria-label="Sign-in code"]').fill('not-a-code')
         await claude.locator('button', { hasText: /^Sign in$/ }).click()
         x = await says(claude, /The sign-in ended before you signed in/)
@@ -669,7 +664,7 @@ try {
       // Its tab closed while it waits.
       if (!IS_WIN) {
         await claude.locator('button', { hasText: 'Try again' }).click()
-        await says(claude, /Your browser opened to sign in/)
+        await says(claude, /Your browser opened/)
       }
       for (const t of await signInTabs(k)) await k.api(`/tabs/${t.tabId}/close`, {})
       x = await says(claude, /The sign-in was closed before you signed in/)
@@ -677,24 +672,26 @@ try {
       // Codex: the browser's way, or a one-time code instead. A computer with no screen (Linux with no
       // display, as on CI) has no browser to open: there it's the one-time code from the start
       // (server/accounts.js NO_BROWSER).
-      await codex.locator('button', { hasText: 'Sign in' }).click()
+      await press(codex, 'Sign in')
       if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
-        skip('Codex: its browser sign-in, and a way out when the browser can\'t come back to it', 'no screen here: Codex signs in with a one-time code from the start')
+        skip('Codex: its browser sign-in, and Other ways to sign in', 'no screen here: Codex signs in with a one-time code from the start')
       } else {
-        x = await says(codex, /Your browser opened to sign in with your ChatGPT account/)
+        x = await says(codex, /Your browser opened/)
         // (The stand-in opens the browser from a process of its own, which writes it down a moment later.)
         const toCodex = (u) => /auth\.openai\.com\/oauth\/authorize\?.*redirect_uri=http%3A%2F%2Flocalhost/.test(u)
         const opened = await until(() => openedBy(k).some(toCodex), 5000, 100)
-        ok(!!x && /can't connect to localhost/.test(x) && !!opened, 'Codex: its browser sign-in, and a way out when the browser can\'t come back to it', { card: x || (await codex.innerText()), opened: openedBy(k) })
-        await codex.locator('button', { hasText: 'Sign in with a code instead' }).click()
+        ok(!!x && /Sign in with ChatGPT/.test(x) && !!opened, 'Codex: its browser sign-in', { card: x || (await codex.innerText()), opened: openedBy(k) })
+        await press(codex, 'Other ways to sign in')
+        ok(/With a one-time code/.test(await codex.innerText()) && /For when the browser can't come back to this computer/.test(await codex.innerText()) && /With an API key/.test(await codex.innerText()), 'and a way out when the browser can\'t come back to it, under Other ways to sign in', await codex.innerText())
+        await press(codex, 'With a one-time code')
       }
       x = await says(codex, /ABCD-12345/)
       const where = await codex.locator('a', { hasText: 'Open the sign-in page' }).getAttribute('href').catch(() => null)
       const tabs = (await signInTabs(k)).filter((t) => /Codex/.test(t.label))
-      ok(!!x && /enter this code there/.test(x) && where === 'https://auth.openai.com/codex/device' && tabs.length === 1, 'Sign in with a code instead: Codex\'s page and its one-time code, in place of the browser\'s sign-in', { x, where, tabs: tabs.map((t) => t.label) })
+      ok(!!x && /enter this code there/.test(x) && where === 'https://auth.openai.com/codex/device' && tabs.length === 1, 'With a one-time code: Codex\'s page and its one-time code, in place of the browser\'s sign-in', { x, where, tabs: tabs.map((t) => t.label) })
       await shot(p, `${tag}new-signin-codex-code`)
       fs.writeFileSync(path.join(k.home, 'codex-device-ok'), '')
-      ok(!!(await says(codex, /Ready to work/)), 'signed in on that page: Codex is ready', await codex.innerText())
+      ok(await stateIs(codex, 'ready', 20000), 'signed in on that page: Codex is ready', await codex.innerText())
       ok(errors.length === 0, 'signing in: no page errors', errors)
     } finally { await ctx.close() }
 
@@ -753,70 +750,29 @@ try {
     k.stop()
   }
 
-  // ---------- Onboarding's Permissions step, on a Mac's desktop app (stood in for) ----------
-  // Optional, before the projects: the one Permissions panel, nothing asked by showing it, Skip as
-  // good as Continue; a row's Allow asks (macOS's own question, stood in for) and it ticks by itself.
-  // Without the desktop app (every run above) there's no such step.
+  // ---------- On a Mac's desktop app (stood in for): the first run asks macOS for nothing ----------
+  // (Until 3.31 it had a Permissions step.) Each is asked by the feature that needs it, the first time.
   {
     const k = await startKit('new-install-perms', { config: { home: undefined }, env: { BRIDGE_NODE_DIST: `http://127.0.0.1:${nodeOrg.address().port}`, ...(IS_WIN ? { BRIDGE_PATH: '' } : {}) } })
-    const LIST = { items: [{ pane: 'microphone', state: 'ask' }, { pane: 'screen', state: 'ask' }, { pane: 'calendars', state: 'ask' }] }
     const mac = async (c) => {
       await noServiceWorker(c)
-      await c.route(/\/api\/fix(\/[\w-]+)?(\?.*)?$/, async (r) => {
-        const sub = new URL(r.request().url()).pathname.replace(/^.*\/api\/fix/, '')
-        const json = sub === '' ? { mac: true, win: false, app: { name: 'Bridge AI', bundle: '/Applications/Bridge AI.app', desktop: true }, canReset: false, restart: [], panes: {}, desktop: { version: '3.28.0', listening: true }, device: 'Studio' }
-          : sub === '/list' ? LIST : sub === '/check' ? { state: 'ask' } : { ok: true }
-        await r.fulfill({ json }).catch(() => {})
-      })
       await c.addInitScript(() => {
-        const st = { microphone: 'ask', screen: 'ask' }
-        const P = window.__perm = { calls: [], st }
-        window.bridgeApp = {
-          platform: 'darwin', desktop: true, fixTile: async () => true, closeFixTile: async () => true,
-          permission: { kinds: async () => ['microphone', 'screen'], status: async (x) => st[x], ask: async (x) => { P.calls.push(`ask:${x}`); if (x === 'microphone') st.microphone = 'ok'; return st[x] === 'ok' ? 'ok' : 'opened' }, open: async () => 'opened', reset: async () => null, canReset: async () => false },
-        }
+        window.__perm = []
+        const note = (x, back) => async (y) => { window.__perm.push(`${x}:${y}`); return back }
+        window.bridgeApp = { platform: 'darwin', desktop: true, fixTile: note('tile', true), closeFixTile: async () => true, permission: { kinds: async () => ['microphone', 'screen'], status: async () => 'ask', ask: note('ask', 'opened'), open: note('open', 'opened'), reset: async () => null, canReset: async () => false } }
+        if (window.Notification) window.Notification.requestPermission = note('ask', 'denied')
       })
     }
-    const toPerms = async (p) => {
-      await later(p)
-      await p.waitForSelector('.wiz-agents li', { timeout: 15000 })
-      await p.click('.wiz-foot button:has-text("Continue")')
-      return p.locator('.wiz-perms').waitFor({ timeout: 10000 }).then(() => true, () => false)
-    }
-    const calls = (p) => p.evaluate(() => window.__perm.calls)
-    const stepNames = (p) => p.$$eval('.wiz-steps li', (l) => l.map((x) => x.innerText.replace(/^\s*\d+\s*/, '').trim()))
+    const { ctx, p, errors } = await page(b, k.url, { before: mac })
     try {
-      for (const mode of ['light', 'dark']) {
-        const x = await page(b, k.url, { mode, before: mac })
-        x.p.on('dialog', (d) => d.accept())
-        const there = await toPerms(x.p)
-        // (Its rows once the list and the app have both said what applies here.)
-        const panes = await until(async () => { const l = await x.p.locator('.wiz-perms .perm-row').evaluateAll((r) => r.map((e) => e.dataset.pane)); return l.length === 3 && l }, 15000, 150) || []
-        ok(there && (await stepNames(x.p)).join() === 'What for,Set up,Your AI,Permissions,Your projects', `${mode}: a Mac's desktop app: Permissions is a step of its own, before the projects`, await stepNames(x.p))
-        ok(panes.join() === 'microphone,screen,calendars' && /Optional/.test(await x.p.innerText('.wiz-perms')) && !!(await until(() => x.p.evaluate(() => { const row = document.querySelector('.wiz-perms .perm-row[data-pane="screen"]'); return !document.querySelector('.wiz-perms .perm-screen-note') && !/Bridge AI Screen/.test(document.querySelector('.wiz-perms').innerText) && /^Other programs you run, including agents in Bridge AI, can use this too, as with Terminal\.$/.test(row?.querySelector('.perm-shared')?.innerText.trim() || '') && !document.querySelector('.wiz-perms .perm-row[data-pane="microphone"] .perm-shared') && !document.querySelector('.wiz-perms .perm-shared-i') }), 5000, 100)), `${mode}: every one Bridge AI can use here, said to be optional; Screen Recording is Bridge AI's, its row saying in one calm line that agents can use it too (never the mic's), and no helper named`, panes)
-        ok((await calls(x.p)).length === 0, `${mode}: nothing asked by showing it`, await calls(x.p))
-        await shot(x.p, `${tag}new-onboarding-permissions-${mode}`)
-        if (mode === 'light') {
-          // Skipped: on to the projects, nothing asked.
-          await x.p.click('.wiz-foot button:has-text("Skip")')
-          ok(!!(await until(async () => /Import your projects/.test(await x.p.innerText('.wiz-body').catch(() => '')), 8000, 100)) && (await calls(x.p)).length === 0, 'Skip: on to the projects, and nothing was asked', await calls(x.p))
-        } else {
-          // Used: the mic's Allow asks macOS (stood in for), and the row ticks by itself.
-          await x.p.locator('.wiz-perms .perm-row[data-pane="microphone"] button', { hasText: 'Allow' }).click()
-          ok(!!(await until(async () => (await x.p.locator('.wiz-perms .perm-row[data-pane="microphone"]').getAttribute('data-state')) === 'ok', 6000, 100)) && (await calls(x.p)).join() === 'ask:microphone', 'Allow on a row: macOS asked for that one only, and it ticks', await calls(x.p))
-          ok(/1 of 3 on/.test(await x.p.innerText('.wiz-perms .sp-setup-count')), 'the count goes up', await x.p.innerText('.wiz-perms .sp-setup-count').catch(() => ''))
-          await x.p.click('.wiz-foot button:has-text("Continue")')
-          ok(!!(await until(async () => /Import your projects/.test(await x.p.innerText('.wiz-body').catch(() => '')), 8000, 100)), 'Continue: on to the projects')
-        }
-        ok(x.errors.length === 0, `${mode}: no page errors`, x.errors)
-        await x.ctx.close()
-      }
-      // Without the desktop app: three steps, no Permissions.
-      const y = await page(b, k.url, {})
-      await y.p.waitForSelector('.wiz-steps li', { timeout: 15000 })
-      ok((await stepNames(y.p)).join() === 'What for,Set up,Your AI,Your projects', 'in a browser: no Permissions step (nothing of macOS\'s to allow from there)', await stepNames(y.p))
-      await y.ctx.close()
-    } finally { k.stop() }
+      await settled(p)
+      ok(!(await p.locator('.wiz .perm-row, .wiz-perms').count()), 'a Mac\'s desktop app: the same one page, with no Permissions to go through')
+      await p.click('.wiz-foot .btn.primary')
+      await until(async () => !(await p.$('.wiz')), 10000)
+      await p.waitForTimeout(1500)
+      ok((await p.evaluate(() => window.__perm)).length === 0, 'from opening it to Home: macOS asked for nothing', await p.evaluate(() => window.__perm))
+      ok(errors.length === 0, 'a Mac\'s desktop app: no page errors', errors)
+    } finally { await ctx.close(); k.stop() }
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

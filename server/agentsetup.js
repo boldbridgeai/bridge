@@ -53,7 +53,10 @@ export function make({ installed, tools, needs, command, label, login, node, ope
 
   // Its installer in its tab, until it's in, it stopped, or its tab was closed.
   async function run(j, cmd) {
-    const tab = await open(j.kind, cmd)
+    const shut = `The install of ${label(j.kind)} was closed before it was done.`
+    let tab
+    // (Closed as it opened: there's no pane to type into any more.)
+    try { tab = await open(j.kind, cmd) } catch (e) { if (/^No pane\b/.test(e.message)) return fail(j, shut); throw e }
     Object.assign(j, { paneId: tab.paneId, openId: tab.openId })
     if (j.stopped) { await close(tab.paneId); return }
     const until = Date.now() + LONGEST
@@ -69,7 +72,7 @@ export function make({ installed, tools, needs, command, label, login, node, ope
         const [what, todo] = rawIn(said.tail) ? meaningOf(said.tail) : ['its installer stopped before it was done', 'Try again, or see the terminal for what it said.']
         return fail(j, `Couldn't install ${label(j.kind)}: ${what}. ${todo}`, said.tail)
       }
-      if (!await isOpen(tab.paneId)) return fail(j, `The install of ${label(j.kind)} was closed before it was done.`)
+      if (!await isOpen(tab.paneId)) return fail(j, shut)
       if (Date.now() > until) return fail(j, `The install of ${label(j.kind)} is taking too long. See the terminal for where it is, or try again.`)
     }
   }

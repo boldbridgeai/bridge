@@ -754,7 +754,8 @@ function App() {
   // replace: the chief's thread bar shows another thread in the same tab.
   const openAgent = useCallback((paneId, { toSide = false, replace = null } = {}) => {
     picked.current = true
-    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
+    // (An agent opened, whose word you'd want when it needs you; not a page, setup's New among them.)
+    if (!String(paneId).startsWith('view:') && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission()
     // Memory is a tab of Meetings and of Dictations, no longer a page of its own: ⌘K's Memory,
     // Settings › Voice & Meetings' Open Memory and anything else that still asks for view:memory get
     // Meetings at Memory, all of it, as the page showed.

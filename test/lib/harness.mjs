@@ -746,15 +746,16 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
   }
   return { ctx, p, errors }
 }
-// Setup's first step (3.29): what Bridge AI is for. Picks one (use: agents, meetings, both or
-// everything; left as it is, Both) and goes on, so a test of the steps after it starts where they
-// start. Waits for setup to be up first; a page already past it is left as it is.
-export async function pastUse(p, use = null, { timeout = 20000 } = {}) {
-  await p.waitForSelector('.wiz-uses, .wiz-levels, .sa-all', { timeout })
-  if (!(await p.locator('.wiz-uses').count())) return
-  if (use) await p.click(`.wiz-uses label:has(input[value="${use}"])`)
-  await p.click('.wiz-foot .btn.primary')
-  await p.waitForSelector('.wiz-levels, .sa-all', { timeout })
+// The first run (Onboarding.jsx, one page since 3.31): waits until it knows what's on this computer,
+// then presses its one button and waits for it to go. close: its X instead (nothing imported).
+export async function pastSetup(p, { close = false, timeout = 20000 } = {}) {
+  await p.waitForSelector('.wiz', { timeout })
+  if (close) await p.click('.wiz-x')
+  else {
+    await p.waitForSelector('.wiz-foot .btn.primary:not([disabled])', { timeout })
+    await p.click('.wiz-foot .btn.primary')
+  }
+  await p.waitForSelector('.wiz', { state: 'detached', timeout })
 }
 // Windows: this computer's TCP connections by state, and the range of ports it hands out.
 function socketsNow() {

@@ -5,8 +5,8 @@
 // Enterprise, an API key; none through a cloud provider, none signed out), Use these and Keep, asked
 // again when the plan changes, what's passed when an agent starts (--model, --effort), and Claude
 // Code's own settings never written. A task's effort, suggested from sample asks. In the app, in
-// the browser named by BRIDGE_TEST_BROWSER: setup's Connect your AI and Settings › Agents & Models › Agents say the
-// recommendation and Use these applies it; what it starts with is changed there, and New's chips
+// the browser named by BRIDGE_TEST_BROWSER: the first run (in one line) and Settings › Agents & Models › Agents say
+// the recommendation and Use these applies it; what it starts with is changed there, and New's chips
 // name it (Opus, High effort); Home's box and New
 // have an effort chip suggested from what's typed, changed from its menu, which is what the agent
 // starts with; the agent's model menu ticks it; a switch for it saved off from before changes
@@ -14,7 +14,7 @@
 // Start saying ⌘⏎ sends; from the end Enter starts it, and ⌘⏎ from anywhere. Light, dark and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, solid, TEST, pastUse } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, solid, TEST } from '../lib/harness.mjs'
 import { suggestEffort, filesIn } from '../../src/recommended.js'
 
 const { ok, done } = checks('recommended-settings')
@@ -135,22 +135,23 @@ try {
   await kit.api('/settings', { agents: { claude: {} } }, 'PATCH')
   plan({})
   ok((await recFor())?.plan === 'max', 'back on Max')
-  // Setup's Connect your AI: Claude Code is ready, and what suits its plan is under it.
+  // The first run: Claude Code is ready, and what suits its plan is one line under it.
   await kit.api('/subscriptions?refresh=1')
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
     await p.locator('.wiz').waitFor({ timeout: 15000 })
-    await pastUse(p)
-    if (await p.locator('input[name="wiz-level"][value="later"]').count()) await p.locator('input[name="wiz-level"][value="later"]').check()
-    await p.locator('.wiz-foot .btn.primary').click()
-    const card = p.locator('.wiz-agents li', { hasText: 'Claude Code' }).locator('.rec-card[data-rec="claude"]')
-    ok(!!(await card.waitFor({ timeout: 15000 }).then(() => true, () => false)), "setup's Connect your AI: the recommendation for Claude Code's plan")
-    const said = await card.innerText().catch(() => '')
-    ok(/Recommended for your Max plan: Opus, high effort/.test(said) && /Use these/.test(said) && /Keep Claude Code's defaults/.test(said), 'it says the plan, the model and effort, and both choices', said)
+    const line = p.locator('.wiz .as-row[data-agent="claude"] .rec-line[data-rec="claude"]')
+    ok(!!(await line.waitFor({ timeout: 15000 }).then(() => true, () => false)), "the first run: the recommendation for Claude Code's plan, under it")
+    const said = await line.innerText().catch(() => '')
+    ok(/Recommended for your Max plan: Opus, high effort/.test(said) && /Use these/.test(said) && !(await p.locator('.wiz .rec-card').count()), 'one line: the plan, the model and effort, and Use these (left alone, its own defaults)', said)
     await shot(p, `${tag}recommended-setup-light`)
+    await line.locator('button', { hasText: 'Use these' }).click()
+    ok(!!(await until(async () => /^Starts with Opus, high effort\.$/.test((await line.innerText().catch(() => '')).trim()) && userConfig().agents?.claude?.effort === 'high', 10000)), 'Use these: saved, and the line says what it starts with', await line.innerText().catch(() => ''))
     // Left open: closing it would start Chief of Staff (another Claude Code), set up below instead.
     ok(errors.length === 0, 'setup: no page errors', errors)
     await ctx.close()
+    await kit.api('/settings', { agents: { claude: {} } }, 'PATCH')
+    plan({ subscriptionType: 'pro' }); await recFor(); plan({}); await recFor()
   }
   await kit.api('/setup', { name: 'Tester' })
   // Settings › Agents & Models › Agents, as a link to it opens it (asked again until the app is up to hear it).

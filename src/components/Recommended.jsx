@@ -8,7 +8,7 @@ import { where as placeIn } from './settings/search.js'
 import './recommended.css'
 
 // Recommended Settings (src/recommended.js has the table and the reasons): what
-// Claude Code starts with, picked for your plan, said once it's signed in (setup's Connect your AI,
+// Claude Code starts with, picked for your plan, said once it's signed in (the first run,
 // Settings › Agents) with Use these or Keep; what it starts with now, changed in Settings › Agents;
 // and a task's effort chip (New, Home's box), suggested from what's asked. Bridge AI passes them
 // when it starts the agent (--model, --effort); the agent's own settings files are never written.

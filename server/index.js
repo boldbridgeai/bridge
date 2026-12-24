@@ -8246,7 +8246,9 @@ const agentSetup = makeAgentSetup({
   label: (kind) => adapter(kind).label, login: (kind) => !!adapter(kind).login || accounts.supports(kind),
   node: { canInstall: nodejs.canInstall, have: async () => (await nodeStatus()).have, start: () => nodejs.install(() => { forgetLoginPath(); clearInstalledCache(); pushFleet() }), progress: nodejs.progress, cancel: nodejs.cancel },
   open: openInstall, read: (pane) => rt.read(pane, 200), isOpen: async (pane) => !!(await tabOfPane(pane)), close: closeTabOf,
-  signedIn: signedInNow, changed: () => { clearInstalledCache(); pushFleet() },
+  signedIn: signedInNow,
+  // (Its sign-in too: what was read before it was here says nothing now.)
+  changed: (kind) => { clearInstalledCache(); accounts.signInOf(kind, { fresh: true }).catch(() => {}); subscriptions(installed, { fresh: true }).catch(() => {}); pushFleet() },
 })
 // Every agent Bridge AI can use here, as its Set up row says it: here or not, whether Bridge AI can
 // install it on this computer, signed in or not (null: it can't be told) and on what plan, whether it
@@ -8285,7 +8287,7 @@ app.delete('/api/setup/agents/:kind', wrap(async (req) => {
   return { ok: true }
 }))
 
-// ---------- Everything at once (setup's "Set up everything", Settings › General) ----------
+// ---------- Everything at once (Settings › Agents & Models › Agents' Set up list) ----------
 // What's left to set up on this computer, each with whether it's done: Node.js (for the agents that
 // come through npm), on a Mac without them Apple's command line developer tools (so git runs
 // without macOS stopping to ask), Homebrew and what it brings (icalBuddy for the calendar where
