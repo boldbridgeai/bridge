@@ -63,7 +63,7 @@ export function useLaunch({ value, text = '', files = true, spaces = null, enabl
   const accounts = group && group.accounts.length > 1 ? group.accounts : null
   const setting = value.account || space?.id || group?.setting || null
   const auto = setting === 'auto'
-  const account = accounts ? accounts.find((a) => a.id === (auto ? group.pick : setting)) || accounts.find((a) => a.isDefault) || accounts[0] : null
+  const account = accounts && !localPick ? accounts.find((a) => a.id === (auto ? group.pick : setting)) || accounts.find((a) => a.isDefault) || accounts[0] : null
   const name = any ? (chatModel === 'auto' ? t('Auto') : chatModel ? rowOf(usable, chatModel).name : t('Choose a model')) : localPick ? localPick.name : model ? row?.name || modelLabel(full, models?.labels) : label
   const says = [
     any ? (chatModel ? name : null) : model ? t('{agent}, model: {model}', { agent: label, model: name }) : label,

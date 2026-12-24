@@ -48,7 +48,7 @@ ok(JSON.stringify(jobs.listOf({ jobModels: { notes: ['together:meta-llama/x', 't
 r = jobs.fromList({ job: 'notes', own: ['groq:llama-3.3-70b-versatile', 'openai:gpt-5'], models: reached, provider: named })
 ok(r.id === 'openai:gpt-5' && r.picked && r.where === 'cloud' && r.passed.length === 1 && /no Groq key/.test(r.passed[0].why), 'its first that can run now, the one before it passed over with why', r)
 r = jobs.fromList({ job: 'notes', own: ['groq:llama-3.3-70b-versatile'], models: reached, provider: named })
-ok(r.error?.code === 'not_ready' && /^Meeting notes can't run: llama-3\.3-70b-versatile isn't set up here: no Groq key for it in Model Providers\./.test(r.error.message), 'none that can run: an error saying why, not a model elsewhere', r.error?.message)
+ok(r.error?.code === 'not_ready' && /^Meeting notes can't run: Llama 3\.3 70B Versatile isn't set up here: no Groq key for it in Model Providers\./.test(r.error.message), 'none that can run: an error saying why, not a model elsewhere', r.error?.message)
 r = jobs.fromList({ job: 'live', own: ['lmstudio:gemma3'], models: reached })
 ok(r.error && !r.id, 'a model on this computer that isn\'t running, alone in the list: no cloud model instead', r)
 // A call that failed, said as what happened and what to do (modellist.js explain, every job's reply
@@ -299,7 +299,7 @@ try {
   ok((await p.locator('.mpk').count()) === 0, 'the picker closed')
   await row.getByRole('button', { name: 'Move gpt-5 up' }).click()
   ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify(['openai:gpt-5', GROQ]), 8000, 200)), 'moved up: first choice', await saved())
-  await row.getByRole('button', { name: 'Remove openai/gpt-oss-120b' }).click()
+  await row.getByRole('button', { name: 'Remove GPT-OSS 120B' }).click()
   ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify(['openai:gpt-5']) && !/Can't run/.test(await row.innerText()), 8000, 200)), 'removed', await saved())
   await row.locator('.pv-job-model').click()
   await p.locator('.mpk [data-model=""]').click()
