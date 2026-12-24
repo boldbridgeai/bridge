@@ -55,6 +55,10 @@ export async function keep(p, { out, what, waited }) {
   ].join('\n'))
   const line = `a wait ran out after ${Math.round(waited / 1000)} s: ${answered}; ${open.length} request${open.length === 1 ? '' : 's'} open; kept in test/.out/stuck/${name}.txt`
   console.log(line)
+  // Said in the log too, so it can be read there without fetching the run's files.
+  for (const r of open.slice(0, 12)) console.log(`  no answer yet: ${r}`)
+  for (const x of seen.said.slice(-5)) console.log(`  ${x}`)
+  if (page.value) console.log(`  on the page: ${page.value.text.replace(/\s+/g, ' ').trim().slice(0, 1500)}`)
   return { name, line }
 }
 
