@@ -35,12 +35,16 @@
 //                agent-transcripts (2026.12: a turn_ended line after each turn), and Antigravity
 //                CLI's transcript in brain/<conversation>/.system_generated/logs, made with its
 //                first message
-//   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (working, blocked, done),
+//   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (idle, working, blocked, done, error),
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
 // (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "quietly ask <command>" the
 // same without saying so in OSC 7501 and with only "↑/↓ Navigate" under it (its issue 189), "plan" (Antigravity CLI)
 // ends its turn and then says it's blocked on "Approve plan", anything else a second.
+// "fail" (Antigravity CLI) ends its turn with an error on its screen and OSC 7501's error state, with
+// nothing said in its log. Its /clear (and /new) starts a new conversation in the same terminal, its
+// transcript made with its next message (docs/cli/reference); and it says it's idle, a state its
+// 1.6.1 changelog lists, once it's up, after /clear and when its prompt is dismissed.
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
@@ -94,7 +98,7 @@ const opening = P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i')
 
 // ---------- its logs ----------
 const iso = () => new Date().toISOString()
-const sid = crypto.randomUUID()
+let sid = crypto.randomUUID()
 let logFile = null
 let last = null // the latest entry's id (Qwen Code links them)
 let step = 0
@@ -224,6 +228,13 @@ function begin(text, how) {
   if (/^plan\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => { finish('Wrote the plan to implementation_plan.md and started on it.'); if (osc) { stateSaid = 'blocked'; process.stdout.write('\x1b]7501;state=blocked:kind=permission:msg=Approve plan\x1b\\') } }, 300); draw(); return }
   // (A long job in parts: it stops after the first, asking whether to go on.)
   if (/^parts\b/.test(text.trim())) { working = { text, at: Date.now() }; tell('working'); setTimeout(() => finish('Did the first part: the parser.\nShall I continue with the next part?'), 300); draw(); return }
+  if (KIND === 'agy' && /^fail\b/.test(text.trim())) {
+    working = { text, at: Date.now() }
+    tell('working')
+    working.timer = setTimeout(() => { working = null; said.push('', 'Error: the model is overloaded. Try again in a moment.'); tell('error'); draw() }, 600)
+    draw()
+    return
+  }
   run(text)
 }
 function run(text) {
@@ -264,6 +275,16 @@ function submit() {
   const text = box.trim()
   box = ''
   if (!text) { draw(); return }
+  if (KIND === 'agy' && !working && /^\/(clear|new)$/.test(text)) {
+    note('tui-events.log', { ev: 'cleared', text })
+    sid = crypto.randomUUID()
+    logFile = null
+    step = 0
+    said.length = 0
+    tell('idle')
+    draw()
+    return
+  }
   const sw = KIND === 'agy' && !working && /^\/(model|effort)\s+(\S+)$/.exec(text)
   if (sw) {
     note('tui-events.log', { ev: 'model', text })
@@ -293,7 +314,7 @@ function key(k) {
     const pick = (i) => {
       const a = asking
       asking = null
-      if (i < 3) { note('tui-events.log', { ev: 'answered', text: a.command, key: String(i + 1) }); run(`ran ${a.command}`) } else { note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('done') }
+      if (i < 3) { note('tui-events.log', { ev: 'answered', text: a.command, key: String(i + 1) }); run(`ran ${a.command}`) } else { note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('idle') }
     }
     if (asking.amend != null) {
       if (k === '\r') { const a = asking; asking = null; note('tui-events.log', { ev: 'amended', text: a.amend }); finish(`Not run. You said: ${a.amend}`) } else if (k === '\x7f') asking.amend = asking.amend.slice(0, -1); else if (k !== '\x1b') asking.amend += k.replace(/\x1b\[20[01]~/g, '')
@@ -354,4 +375,4 @@ process.stdin.on('data', (chunk) => {
 })
 said.push(KIND === 'agy' ? 'Antigravity CLI (stand-in)' : `${BIN} (stand-in)`)
 if (opening) begin(opening, 'turn')
-else { tell('done'); draw() }
+else { tell('idle'); draw() }
