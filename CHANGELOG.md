@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0 (unreleased)
+## 3.30.0-beta.1
 
 ### Changes
 
