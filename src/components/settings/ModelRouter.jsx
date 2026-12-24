@@ -11,6 +11,7 @@ import { t } from '../../i18n/index.js'
 import { ago } from '../Machines.jsx'
 import RetiredNote, { retiredText, retiredOption } from '../RetiredNote.jsx'
 import { MAX_CHAIN, MAX_STEPS, isLocalModel, stepKey } from '../../../shared/router.js'
+import { openModels } from '../models/open.js'
 import ModelSelect from '../picker/ModelSelect.jsx'
 import { modelLabel as nameOfModel } from '../../models.js'
 
@@ -244,7 +245,7 @@ export default function ModelRouter({ stamp = '' }) {
         {localMissing && (
           <div className="mr-local-hint" data-router-local-hint>
             <span className="small muted">{t('Download {name} on this computer for automatic offline failover and fast local work.', { name: localLabel })}</span>
-            <button type="button" className="btn small" onClick={() => go('providers-local')}>
+            <button type="button" className="btn small" onClick={() => openModels('fit', { model: data.local?.model?.id || null })}>
               <Icon name="download" size={12} /> {t('Download {name}', { name: localLabel })}
             </button>
           </div>

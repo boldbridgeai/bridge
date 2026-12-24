@@ -106,7 +106,7 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
   })
   const list = []
   if (own === 'chat') {
-    const chat = modelSources({ chatRows: chatRows(data.chatItems), loadChat: () => {} }, { on, onAuto: on === 'auto', auto: data.auto ? autoSays(data.auto) : null, pick, more: { blocked, more: null } })
+    const chat = modelSources({ chatRows: chatRows(data.chatItems), loadChat: () => {} }, { on, close: onClose, onAuto: on === 'auto', auto: data.auto ? autoSays(data.auto) : null, pick, more: { blocked, more: null } })
     list.push(...chat.map((s, i) => ({ ...s, usual: true, gap: i === 0, more: chat[i].key === 'local' ? s.more : tail(null) })), ...agents.map((s, i) => ({ ...s, gap: i === 0 })))
   } else {
     // (On a login that isn't in the list, or an agent that's no longer installed: its own row all the same.)

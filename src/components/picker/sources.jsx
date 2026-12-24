@@ -5,7 +5,7 @@ import AgentSetup, { SignInSteps } from '../AgentSetup.jsx'
 import { openSettings } from '../SignIn.jsx'
 import { asList, level, nameOf, windowsOf, limitWords, statusText } from '../AccountMenu.jsx'
 import { addAccount } from '../AddAccount.jsx'
-import { openModels } from './openModels.js'
+import { openModels } from '../models/open.js'
 import { t } from '../../i18n/index.js'
 
 // What the picker's column is made of, for Home and New Agent (LaunchPicker.jsx) and for a chat
@@ -101,7 +101,7 @@ export function agentSources(data, { only = null, make, onReady = data.reload })
 // Your other models (keys, clouds, sign-ins) and the ones on this computer. files: for a project,
 // where a model must be able to work on files, so a sign-in's (its agent does that) isn't offered.
 // runs(row): what a model on this computer can run in, for the one in use.
-export function modelSources(data, { files = false, on = null, pick, auto = null, onAuto = false, runs = null, more = {} }) {
+export function modelSources(data, { files = false, on = null, pick, auto = null, onAuto = false, runs = null, close = () => {}, more = {} }) {
   const all = data.chatRows && data.chatRows.filter((r) => !files || r.via !== 'sign-in')
   const other = all && all.filter((r) => !r.local)
   const here = all && all.filter((r) => r.local)
@@ -117,7 +117,7 @@ export function modelSources(data, { files = false, on = null, pick, auto = null
     {
       key: 'local', icon: 'laptop', label: t('On this computer'), fav: 'chat', on: on && here?.some((r) => r.ids.includes(on)) ? on : null, runs: runs && runs(here?.find((r) => r.ids.includes(on))), load: () => data.loadChat(), rows: here, pick,
       note: here && !here.length ? t('No open model here yet. One you download runs on this computer, and what you ask it stays here.') : null,
-      more: <button type="button" className="mpk-add" onClick={() => openModels()}><Icon name="laptop" size={15} /><span>{t('More open models')}</span></button>,
+      more: <button type="button" className="mpk-add" onClick={() => { close(); openModels() }}><Icon name="laptop" size={15} /><span>{t('More open models')}</span></button>,
       foot: here?.length ? <span className="mpk-left"><span>{t('Runs on this computer. What you ask stays here.')}</span></span> : null, ...more,
     },
   ]

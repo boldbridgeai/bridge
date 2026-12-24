@@ -104,8 +104,9 @@ import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
 import * as insights from './insights.js'
 import * as chatModels from './chatmodels.js'
-import { startCatalogRefresh } from './livemodels.js'
+import { startCatalogRefresh, listed as listedLive } from './livemodels.js'
 import * as llm from './llm.js'
+import * as hfHub from './hfhub.js'
 import * as modelJobs from './modeljobs.js'
 import * as modelList from './modellist.js'
 import * as meetings from './meetings.js'
@@ -270,7 +271,8 @@ const remoteOn = () => cfg.remoteScreen?.on === true
 const computerUseHere = () => cfg.computerUse?.here === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
 agentsConfigure(cfg) // your own agents (customAgents), beside the built-in ones
-llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
+llm.configure(cfg) // the local model you picked in Open Models (llmModel), if any
+hfHub.useKey(() => providerEnv().HF_TOKEN || process.env.HF_TOKEN) // your Hugging Face key, for a model that asks for it
 // How long the models Bridge AI runs here stay loaded once idle (letGo), and whether background work
 // does less on battery (battery.lighter): Settings › About & Updates › What Bridge AI Uses.
 letGo.configure(cfg)
@@ -4006,7 +4008,7 @@ async function noteOfflineLocalHint(err, own) {
     err.localModel = st.id || null
     err.localModelLabel = label
     err.data = { ...(err.data || {}), canDownloadLocal: true, ...(err.localModel ? { localModel: err.localModel } : {}), localModelLabel: label }
-    if (!own) err.message = `${err.message} Download ${label} in ${placeEn('providers')} to keep working offline.`
+    if (!own) err.message = `${err.message} Download ${label} in ${placeEn('openModels')} to keep working offline.`
   }
 }
 function replyFor(job) {
@@ -8763,10 +8765,20 @@ app.post('/api/consult', wrap((req) => {
 app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // The local model built in (llm.js): whether it's offered here and why not, the models that run here
 // and the one recommended, downloaded, downloading, loaded. The download starts only from a Download
-// button, never by itself; one for a model you named makes it the one you use (llmModel). Remove
-// stops it first, and a model you'd picked that's removed goes back to the one recommended.
-app.get('/api/llm', wrap(() => llm.status()))
-app.get('/api/llm/hf/search', wrap((req) => llm.searchHf(req.query.q)))
+// button, never by itself; the first one is what Bridge AI's own jobs use (llmModel), and another
+// after it comes beside it, for you to choose (Use for Bridge AI's Jobs on its row). Remove
+// (and a download's Cancel) stops it first, and a model you'd picked that's removed goes back to the
+// one recommended. Hugging Face is asked only by its search, Trending and files.
+// runsHosted: with your Hugging Face key, whether Hugging Face runs that model itself now, from the
+// list it gave for the key (livemodels.js; nothing is asked for here).
+const hostedNow = (id) => !!(id && hfHub.hasKey() && !labs.hiddenModel(`huggingface:${id}`) && listedLive('huggingface', id))
+const withHosted = (list) => list.map((m) => ({ ...m, runsHosted: hostedNow(m.hosted) }))
+const llmView = async () => { const s = await llm.status(); return { ...s, models: withHosted(s.models), hidden: withHosted(s.hidden) } }
+app.get('/api/llm', wrap(() => llmView()))
+app.get('/api/llm/hf/search', wrap(async (req) => {
+  const r = await llm.searchHub({ q: String(req.query.q || ''), trending: req.query.trending === '1' })
+  return { ...r, results: r.results.map((m) => ({ ...m, runsHosted: hostedNow(m.from || m.repo) })) }
+}))
 app.get('/api/llm/hf/files', wrap((req) => llm.listHfFiles(req.query.repo)))
 app.post('/api/llm/download', wrap(async (req) => {
   let id = req.body?.model ? String(req.body.model) : null
@@ -8774,14 +8786,19 @@ app.post('/api/llm/download', wrap(async (req) => {
     const entry = await llm.registerHfModel(req.body.hf)
     id = entry.id
   }
+  const had = await llm.current()
   await llm.fetchModel(id)
-  if (id && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
-  return llm.status()
+  if (id && !had && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
+  // (One in use that you never named stays so, unless this is the one for this computer.)
+  else if (id && had && !cfg.llmModel && id !== (await llm.fit()).recommended?.id) afterChange(settings.patch({ llmModel: had.replace(/^bridge:/, '') }))
+  return llmView()
 }))
+// Paused: what came stays, and Download again goes on from there.
+app.post('/api/llm/pause', wrap(async (req) => { await llm.pauseModel(String(req.body?.model || '')); return llmView() }))
 app.delete('/api/llm', wrap(async (req) => {
   const gone = await llm.removeModel(req.query.model ? String(req.query.model) : null)
   if (cfg.llmModel && cfg.llmModel === gone) afterChange(settings.patch({ llmModel: null }))
-  return llm.status()
+  return llmView()
 }))
 providerRoutes(app, { cfg, installed })
 mcpRoutes(app, { cfg, installed })

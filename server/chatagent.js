@@ -284,7 +284,7 @@ const NONE = `No model to talk to yet. Add an API key in ${placeEn('providers')}
 // chat going with no connection. Nothing where it can't run here (llm.js status: offered).
 async function localTip() {
   const st = await llm.status().catch(() => null)
-  return st?.offered && !st.using && st.model?.label ? ` Or download ${st.model.label} in ${placeEn('providers')}: it runs on this computer, even offline.` : ''
+  return st?.offered && !st.using && st.model?.label ? ` Or download ${st.model.label} in ${placeEn('openModels')}: it runs on this computer, even offline.` : ''
 }
 const MAX_STEPS = 40
 let using = null // the model answering now (Auto's pick for this step, else the chat's model)
@@ -490,7 +490,15 @@ async function step(signal, ask = null) {
 // been idle: letgo.js), saying so, so Chat shows "Loading the model…" rather than a silent wait.
 let waitingNow = false
 const waitLine = () => { const on = using || model; return /^bridge:/.test(String(on || '')) && letGo.loading().some((x) => x.kind === 'llm') ? `✻ Loading the model… (esc to interrupt) · ${describe(on)}` : `✻ Thinking… (esc to interrupt) · ${model === AUTO && on !== AUTO ? 'Auto: ' : ''}${named(on)}` }
-letGo.onChange(() => { if (waitingNow) status(waitLine()) })
+// One that takes more memory than is free now is said once, as it loads: the computer may slow down.
+let toldShort = null
+function sayShort() {
+  const s = llm.shortNow()
+  if (!s || toldShort === s.model) return
+  toldShort = s.model
+  say(dim(`${llm.labelOf(s.model)} takes about ${Math.ceil(s.need)} GB of memory, and about ${Math.floor(s.free)} GB is free, so this computer may slow down. Closing apps you don't need helps.`))
+}
+letGo.onChange(() => { if (waitingNow) { sayShort(); status(waitLine()) } })
 async function pump() {
   if (busy || !queue.length) return
   busy = true

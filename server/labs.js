@@ -17,10 +17,12 @@ const MODEL = /qwen|qwq|deepseek|kimi|moonshot|(^|[^a-z])glm|zhipu|z-ai\/|minima
 export const hiddenAgent = (kind) => !moreOn() && AGENTS.has(kind)
 export const hiddenProvider = (id) => !moreOn() && (PROVIDERS.has(id) || AGENTS.has(id))
 // A model id as chatmodels.js names it, "<route>:<model>" ("deepseek:deepseek-flash",
-// "openrouter:qwen/qwen3-coder", "cli:qwen").
+// "openrouter:qwen/qwen3-coder", "cli:qwen"). One you downloaded in Open Models ("bridge:…") never
+// is: you chose it by name, its maker beside it, and it runs on this computer.
 export function hiddenModel(id) {
   if (moreOn()) return false
   const [route, ...rest] = String(id || '').split(':')
+  if (route === 'bridge') return false
   const model = rest.join(':')
   return PROVIDERS.has(route) || (route === 'cli' && AGENTS.has(model)) || MODEL.test(model)
 }

@@ -55,7 +55,7 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
     return { levels: ['chat', ...can], on: p.kind, name, pick: (k) => onPick({ kind: k, model: row.id, account: null }) }
   }
   const chat = modelSources(data, {
-    files, on: p.any || p.localPick ? p.picked || null : null, runs, onAuto: p.picked === 'auto', auto: data.chat?.auto ? autoSays(data.chat.auto[files ? 'project' : 'chat']) : null,
+    close: onClose, files, on: p.any || p.localPick ? p.picked || null : null, runs, onAuto: p.picked === 'auto', auto: data.chat?.auto ? autoSays(data.chat.auto[files ? 'project' : 'chat']) : null,
     // (One picked while an agent runs on another of them: in that agent still, where it can.)
     pick: (row) => { onPick({ kind: p.localPick && row.agents?.includes(p.kind) ? p.kind : 'chat', model: row.id, account: null }); done() },
   }).filter(() => !only || only({ kind: 'chat' }))

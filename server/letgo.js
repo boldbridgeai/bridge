@@ -60,8 +60,9 @@ export function changed() {
   last = now
   for (const fn of listeners) { try { fn(loading()) } catch { /* a listener's problem */ } }
 }
-// The ones loading now: [{ kind, label }].
-export const loading = () => [...models].filter(([, m]) => safe(() => m.state()) === 'loading').map(([kind, m]) => ({ kind, label: m.label }))
+// The ones loading now: [{ kind, label, short }]. short: it takes more memory than is free now (the
+// local model, llm.js), so the computer may slow down, which is said with it.
+export const loading = () => [...models].filter(([, m]) => safe(() => m.state()) === 'loading').map(([kind, m]) => ({ kind, label: m.label, ...(safe(() => m.short?.()) ? { short: true } : {}) }))
 // The ones loaded (or loading): [{ kind, label, state, busy, pid, model }].
 export const held = () => [...models].map(([kind, m]) => ({ kind, label: m.label, state: safe(() => m.state()), busy: !!safe(() => m.busy()), pid: safe(() => m.pid()) || null, model: safe(() => m.model?.()) || null })).filter((x) => x.state)
 const safe = (f) => { try { return f() } catch { return null } }

@@ -112,7 +112,7 @@ export function route({ job, set = 'auto', first = null, cloud = null, local = n
     const use = here || local
     if (use) return { id: use.id, where: 'local', auto: false, kept: true, why: 'kept' }
     const why = missing?.why || 'there\'s no model on this computer'
-    const fix = missing?.code === 'not_downloaded' ? `Download it in ${placeEn('providers')}, or set ${name} to Auto in ${placeEn('models')}.` : missing?.code === 'downloading' ? 'It runs once the download is done.' : `Set ${name} to Auto in ${placeEn('models')} to use your cloud model.`
+    const fix = missing?.code === 'not_downloaded' ? `Download it in ${placeEn('openModels')}, or set ${name} to Auto in ${placeEn('models')}.` : missing?.code === 'downloading' ? 'It runs once the download is done.' : `Set ${name} to Auto in ${placeEn('models')} to use your cloud model.`
     return { error: Object.assign(new Error(`${name} is set to run on this computer, but ${why}. ${fix}`), { code: 'local_missing' }) }
   }
   const isCloudBetter = better || !!JOBS.find((j) => j.id === job)?.cloud
