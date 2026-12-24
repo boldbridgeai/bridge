@@ -164,7 +164,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     }
     // (Told it runs in Bridge AI, where its manual is and what "that" means: agentnote.js. Not a bot's run.)
     const agyVersion = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
-    args = [...agentNote.flags({ kind, access, cwd, env, version: agyVersion, codexHome: accounts.envFor(kind, account)?.CODEX_HOME }), ...agentNote.attached({ kind, access, version: agyVersion }), ...args]
+    args = [...agentNote.flags({ kind, access, cwd, env, version: agyVersion, codexHome: accounts.envFor(kind, account)?.CODEX_HOME }), ...args]
     // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
     const tools = screenTools.flags({ kind, access, paneId })

@@ -25,7 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { ROOT, IS_WIN, DATA, cacheFile, writeFileAtomic } from './paths.js'
+import { ROOT, IS_WIN, DATA, writeFileAtomic } from './paths.js'
 import { atLeast } from './agents.js'
 import { FOR_AGENTS } from './pointers.js'
 import * as projMemory from './projmemory.js'
@@ -158,15 +158,6 @@ export function memoryFor({ cwd = null, env = null } = {}) {
 }
 // (A path as the line may carry it: no straight double quotes or percent signs, one line.)
 const lineSafe = (p) => !/["%\r\n]/.test(p)
-
-// What you attach (pictures, files), where Antigravity CLI may read it without asking: a folder of its
-// workspace, as docs/permissions has it. Claude Code's and Codex's read it as they are.
-export function attached({ kind, access: lvl = null, version = null } = {}) {
-  if (kind !== 'agy' || BOT_RUNS.has(lvl) || !version || !atLeast(version, AGY_FOLDER_MIN)) return []
-  const dir = cacheFile('uploads')
-  try { fs.mkdirSync(dir, { recursive: true }) } catch { return [] }
-  return ['--add-dir', dir]
-}
 
 // The arguments for one agent's start: [] when it isn't told. env: what it starts with (a chief's
 // helper's role and project for its memory).

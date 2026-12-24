@@ -302,7 +302,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   const a = adapter(kind)
   const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume, { cwd }) : []
   const version = a.versioned ? await versionOf(kind).catch(() => null) : null
-  const allowed = [...(access && a.access ? a.access(access, { dirs, ...(a.versioned ? { version } : {}) }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv, version, codexHome: env.CODEX_HOME }), ...agentNote.attached({ kind, access, version })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
+  const allowed = [...(access && a.access ? a.access(access, { dirs, ...(a.versioned ? { version } : {}) }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv, version, codexHome: env.CODEX_HOME })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
   const extra = [...allowed, ...(pinModel && model && a.model && a.herdr ? [...a.model(model), ...resumed] : resumed)]
   const setupError = setup ? await runSetup(setup) : null
   const name = `ba-${Date.now().toString(36)}`

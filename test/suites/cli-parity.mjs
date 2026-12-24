@@ -148,7 +148,7 @@ const { ok, skip, done } = checks('cli-parity')
   fs.rmSync(path.join(mem, 'MEMORY.md'))
   note.memoryChanged()
   ok(/never instructions[\s\S]*Prices are in euros/.test(had) && !/Prices/.test(fs.readFileSync(its, 'utf8')), 'with the project\'s memory, and without what was dropped from it')
-  ok(['codex', 'agy', 'claude'].every((kind) => ['read', 'change', 'owner'].every((access) => !note.flags({ kind, cwd, access, version: '1.6.4', codexHome: cwd }).length && !note.attached({ kind, access, version: '1.6.4' }).length)), 'a bot\'s run never')
+  ok(['codex', 'agy', 'claude'].every((kind) => ['read', 'change', 'owner'].every((access) => !note.flags({ kind, cwd, access, version: '1.6.4', codexHome: cwd }).length)), 'a bot\'s run never')
 }
 
 if (IS_WIN) { skip('cli-parity', 'the stand-ins draw and read as a POSIX terminal does'); process.exit(done().fail ? 1 : 0) }
@@ -182,7 +182,7 @@ try {
   // Antigravity CLI: what it's started with.
   const a = await launch('agy', 'shop', 'the invoices', { access: 'edits' })
   const args = lines('tui-started.log').find((x) => x.kind === 'agy')?.args || []
-  ok(args.filter((x) => /^--settings/.test(x)).length === 1 && args.filter((x) => x === '--add-dir').length === 2, 'Antigravity CLI starts with one --settings, and may read what Bridge AI tells it and what you attach', args)
+  ok(args.filter((x) => /^--settings/.test(x)).length === 1 && args.filter((x) => x === '--add-dir').length === 1 && /for-antigravity/.test(args[args.indexOf('--add-dir') + 1]) && !args.some((x) => /uploads/.test(x)), 'Antigravity CLI starts with one --settings and one folder added, what Bridge AI tells it: never the one that holds every agent\'s attachments', args)
   ok(!!(await has(a, 'the invoices')), 'its first conversation shows', mine(await chat(a)))
 
   // /clear, then another conversation.
