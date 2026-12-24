@@ -98,6 +98,7 @@ export function normalizeHandoffFlow(raw) {
 const LIMIT_PATTERNS = [
   { re: /\b(?:you(?:'ve| have)\s+)?hit\s+(?:your|the)\s+(org(?:anization)?'?s?\s+(?:monthly\s+|weekly\s+|daily\s+)?spend|monthly\s+spend|spend|session|5-hour|five[- ]hour|weekly|daily|monthly|usage|rate|plan|credit|token|message)\s+limit\b/i, windowGroup: 1 },
   { re: /\b(?:org(?:anization)?'?s?\s+)?monthly\s+spend\s+limit\b/i, window: "org's monthly spend" },
+  { re: /\b(?:hit|reached)\s+(?:your|the)\s+spend\s+cap\b/i, window: 'spend' },
   { re: /\bspend\s+limit\s+(?:has\s+been\s+)?(?:reached|exceeded|hit)\b/i, window: 'spend' },
   { re: /\b(?:reached|exceeded)\s+(?:your|the|its)\s+(?:(org(?:anization)?'?s?\s+(?:monthly\s+)?spend|monthly\s+spend|spend|usage|rate|session|5-hour|weekly|daily|monthly|token|credit|plan|billing)\s+)?limit\b/i, windowGroup: 1 },
   { re: /\b(usage|rate|spend|credit|plan|session|5-hour|weekly|daily|monthly|token|billing)\s+limit\s+(?:has\s+been\s+)?(?:reached|exceeded|hit)\b/i, windowGroup: 1 },

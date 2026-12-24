@@ -41,6 +41,11 @@ const enc = encodeURIComponent
   const ev = (n, type, p) => ({ timestamp: at(n), type, payload: p })
   const x = (list) => signInOf('codex', list)
   ok(!!x([ev(1, 'event_msg', { type: 'user_message', message: 'hi' }), ev(2, 'event_msg', { type: 'error', message: 'Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.' })]).ended, 'Codex\'s own error is one')
+  // (Where Codex keeps an error: in its task_complete, codex-rs/protocol/src/protocol.rs 0.150 to 0.180.)
+  const over = (n, message, info = 'other') => ev(n, 'event_msg', { type: 'task_complete', turn_id: 't', last_agent_message: null, error: { message, codex_error_info: info } })
+  ok(x([ev(1, 'event_msg', { type: 'user_message', message: 'hi' }), over(2, 'Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again.', 'unauthorized')]).ended?.at === Date.parse(at(2)), 'and one its turn ended with, where Codex keeps it now')
+  ok(!x([ev(1, 'event_msg', { type: 'user_message', message: 'hi' }), over(2, 'Incorrect API key provided', 'unauthorized')]).ended, 'not a key of yours that\'s wrong')
+  ok(!x([over(1, 'stream disconnected before completion')]).ended, 'nor another error its turn ended with')
   ok(!x([ev(1, 'event_msg', { type: 'agent_message', message: 'Please sign in again.' })]).ended, 'a reply of Codex\'s that says it isn\'t')
   ok(!x([ev(1, 'event_msg', { type: 'error', message: 'stream disconnected before completion' })]).ended, 'nor its other errors')
 }
