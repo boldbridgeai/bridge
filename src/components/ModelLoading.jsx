@@ -27,8 +27,8 @@ export default function ModelLoading() {
   // (It takes more memory than is free: said, with one that's here and takes less.)
   const short = list.find((x) => x.short)
   const slow = !short ? '' : short.smaller
-    ? t('Little memory is free, so this computer may slow down. {model} is downloaded and takes less: change it in Open Models.', { model: short.smaller })
-    : t('Little memory is free, so this computer may slow down.')
+    ? t('Little memory is free, so the computer may slow down. {model} is downloaded and takes less: change it in Open Models.', { model: short.smaller })
+    : t('Little memory is free, so the computer may slow down.')
   return (
     <div className="model-loading" role="status" aria-live="polite">
       <Icon name="refresh" size={12} className="spin" />
