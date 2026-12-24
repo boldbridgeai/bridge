@@ -67,7 +67,13 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   const m4 = { gpu: 'Apple M4' }
   ok(level('gemma-4-26b-a4b', MAC(16), m4) === 'no' && level('gemma-4-26b-a4b', MAC(24), m4) === 'tight' && level('gemma-4-26b-a4b', MAC(32), m4) === 'good', 'a 14.6 GB model: too big with 16 GB, tight with 24, a good fit with 32')
   const card = { gpu: 'NVIDIA GeForce RTX 4070', gpuMB: 12282 }
-  ok(level('gemma-4-e4b', PC(16), card) === 'good' && level('gemma-4-31b', PC(32), card) === 'tight' && level('llama-3.3-70b', PC(32), card) === 'no' && !llm.fitNeeds(of('gemma-4-26b-a4b'), PC(32), { gpu: null }).ok, 'with a graphics card: what fits in its memory is a good fit, what spills far out of it is tight, and what needs one is no fit without', [level('gemma-4-e4b', PC(16), card), level('gemma-4-31b', PC(32), card), level('llama-3.3-70b', PC(32), card)])
+  ok(level('gemma-4-e4b', PC(16), card) === 'good' && level('gemma-4-31b', PC(32), card) === 'good' && level('gpt-oss-120b', PC(64), { gpu: 'NVIDIA GeForce RTX 4060', gpuMB: 8188 }) === 'tight' && level('llama-3.3-70b', PC(32), card) === 'no' && !llm.fitNeeds(of('gemma-4-26b-a4b'), PC(32), { gpu: null }).ok, 'with a graphics card: what fits in its memory is a good fit, what spills out of it goes by how much of the computer\'s memory it takes, and what needs one is no fit without', [level('gemma-4-e4b', PC(16), card), level('gemma-4-31b', PC(32), card), level('llama-3.3-70b', PC(32), card)])
+  // How fast it is isn't how it fits: one that fits and writes slower than people read is said to be slow.
+  const pace = (id, m, o) => fitting.inWords(fitting.speedRange(of(id), m, { ...o, need: fitting.fitOf(of(id), m, o).need }))
+  ok(fitting.isSlow(pace('llama-3.3-70b', PC(64), card)) && !fitting.isSlow(pace('gemma-4-26b-a4b', PC(32), card)) && !fitting.isSlow(null), 'a 42 GB model beside a 12 GB card fits in 64 GB of memory and is slow; the 14.6 GB one isn\'t', [pace('llama-3.3-70b', PC(64), card), pace('gemma-4-26b-a4b', PC(32), card)])
+  const pick = (m, gpu, gpuMB) => llm.recommend(m, { gpu, gpuMB })?.id
+  ok(pick(PC(8), 'NVIDIA GeForce RTX 4070', 12282) === 'gemma-4-e4b' && pick(PC(16), 'NVIDIA GeForce RTX 4070', 12282) === 'gemma-4-e4b' && pick(PC(16), 'NVIDIA GeForce RTX 4080', 16376) === 'gpt-oss-20b' && pick(PC(24), 'NVIDIA GeForce RTX 4090', 24564) === 'gemma-4-26b-a4b', 'a larger one than the computer\'s memory asks for is recommended only where the card holds all of it')
+  ok(pick(PC(64), 'NVIDIA GeForce RTX 4070', 12282) === 'gemma-4-26b-a4b' && pick(PC(96), 'NVIDIA GeForce RTX 4070', 12282) === 'gpt-oss-120b', 'and never one that would be slow')
   const small = fitting.fitOf(of('gemma-4-e2b'), MAC(8), { gpu: 'Apple M2' })
   ok(small.level === 'good' && small.ctx === 16384 && fitting.pagesOf(32768) === 40, 'less to read at a time where there\'s less memory; 32K of it is about 40 pages', small)
   const up = [8, 16, 24, 32, 64].map((g) => fitting.largestGB(MAC(g), m4))
@@ -76,9 +82,11 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   ok(llm.MODELS.every((m) => !m.agents), 'no model is said to be good for coding agents yet')
   // The measured ones (1 November, an M4 with 24 GB): tokens a second.
   const M4 = [MAC(24), { gpu: 'Apple M4', gpuMB: 16384 }]
-  const MEASURED = [['Gemma 4 E2B', of('gemma-4-e2b'), 48], ['Qwen3.5 4B', { bytes: 2.74e9 }, 27], ['Qwen3.5 2B', { bytes: 1.28e9 }, 54.5]]
+  const MEASURED = [['Gemma 4 E2B', of('gemma-4-e2b'), 48], ['Qwen3.5 4B', { bytes: 2.74e9 }, 27], ['Qwen3.5 2B', { bytes: 1.28e9 }, 54.5], ['GPT-OSS 20B', of('gpt-oss-20b'), 28]]
   const est = MEASURED.map(([n, m, was]) => [n, Math.round(fitting.tokensPerSecond(m, ...M4) * 10) / 10, was])
   ok(est.every(([, e, was]) => near(e, was, 0.15)), 'the estimates are within 15% of what was measured on an M4', est)
+  const oss = fitting.fitOf(of('gpt-oss-20b'), ...M4)
+  ok(oss.level === 'good' && oss.ctx === 32768 && fitting.roomToStart(oss.need) >= 14.9, 'GPT-OSS 20B on it: a good fit, as measured (24 December), and the 14.9 GB it took is asked to be free before it starts', oss)
   const range = fitting.inWords(fitting.speedRange(of('gemma-4-e2b'), ...M4))
   ok(range.low < range.high && range.low <= 48 * 0.75 && range.high >= 48 * 0.75, 'said as a round range, in words, with the measured speed inside it', range)
 }
@@ -113,6 +121,7 @@ const kitEnv = (site, { machine = {}, none = false, hosted = false, two = false,
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, m.files[0].name), SMALL)
   }
+  if (two) fs.writeFileSync(path.join(data, 'models', 'llm', 'speeds.json'), JSON.stringify({ 'gemma-4-26b-a4b': { read: 60, write: 4, gpu: 'Apple M4' } }))
   if (hosted) {
     fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
     const at = Date.now()
@@ -367,6 +376,7 @@ try {
     const { ctx: c4, p: p4 } = await page(b, two.url)
     await p4.locator('.rail [data-place="models"]').first().click()
     await opened(p4)
+    ok(/Tight and slow\s*·?\s*3 words a second here/.test((await mod(p4, 'gemma-4-26b-a4b').innerText()).replace(/\s+/g, ' ')), 'one measured here writing slower than people read says it\'s slow', await mod(p4, 'gemma-4-26b-a4b').innerText())
     await press(mod(p4, 'gemma-4-26b-a4b'), 'Chat')
     const box = mod(p4, 'gemma-4-26b-a4b').locator('.om-ask')
     ok(/about 6 GB is free now, so this computer would slow down\. Gemma 4 E2B, which you have too, fits in what's free\./.test(await box.innerText()) && (await box.getByRole('button').allInnerTexts()).join('|') === 'Chat with Gemma 4 E2B|Chat Anyway|Not Now', 'with a smaller one here that fits in what\'s free, that one is offered first', await box.innerText())

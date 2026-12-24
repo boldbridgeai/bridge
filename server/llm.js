@@ -42,11 +42,12 @@ import { placeEn } from '../shared/places.js'
 import * as letGo from './letgo.js'
 import * as hub from './hfhub.js'
 import { NOT_TALK, RUNS } from './gguf.js'
-import { bytesOf, fitOf, gpuKind, inWords, largestGB, memoryFor, mostContext, pagesOf, speedRange, tokensPerSecond, wordsOf } from './modelfit.js'
+import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, memoryFor, mostContext, pagesOf, roomToStart, speedRange, tokensPerSecond, wordsOf } from './modelfit.js'
 
 // Curated US open-source models, for computers with 8 GB of memory to 96 and more, smallest first. Each is pinned to a verified Hugging Face commit revision, exact byte
 // size, and LFS SHA-256 checksum, and runs on llama.cpp b11960+.
 //   active: billions of parameters at work per token (governs speed on MoE & dense models).
+//   mix: true for a mixture of experts, which uses a part of itself for each token (modelfit.js).
 //   memGB: the memory a computer needs to run it well (modelfit.js memoryFor works it out from its
 //   size; builtin-model.mjs holds the two together).
 //   gpu: true where a GPU llama.cpp can use is needed for practical speed.
@@ -119,7 +120,7 @@ export const MODELS = [
     files: [{ name: 'phi-4-Q4_0.gguf', bytes: 8383418560, sha256: '367a3576b66530fac1cee6c3f47b52e7bbfb003de6cc18e2e2c9a2cc2ad89fe6' }],
   },
   {
-    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true,
+    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true,
     good: ['reasoning', 'coding'], cache: { per: 24576, slide: 24576, window: 128 }, hosted: 'openai/gpt-oss-20b',
     repo: 'ggml-org/gpt-oss-20b-GGUF', rev: '41e8a94d15d62070b36cf4553a0250717ecf46b8',
     files: [{ name: 'gpt-oss-20b-MXFP4.gguf', bytes: 12109566624, sha256: '27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901' }],
@@ -127,13 +128,13 @@ export const MODELS = [
 
   // ---------- 32 GB GPU tier ----------
   {
-    id: 'gemma-4-26b-a4b', label: 'Gemma 4 26B-A4B', by: 'Google', license: 'Apache-2.0', mb: 14618, billions: 25.2, active: 3.8, context: 262144, memGB: 32, gpu: true, pick: true,
+    id: 'gemma-4-26b-a4b', label: 'Gemma 4 26B-A4B', by: 'Google', license: 'Apache-2.0', mb: 14618, billions: 25.2, active: 3.8, mix: true, context: 262144, memGB: 32, gpu: true, pick: true,
     good: ['writing', 'summaries', 'long'], cache: { per: 20480, slide: 204800, window: 1024 }, hosted: 'google/gemma-4-26B-A4B-it',
     repo: 'ggml-org/gemma-4-26B-A4B-it-GGUF', rev: '9cf8c8db0f83fb4582f15381f8fb1a7c1b0b9ca2',
     files: [{ name: 'gemma-4-26B-A4B-it-Q4_0.gguf', bytes: 14618145824, sha256: 'd208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03' }],
   },
   {
-    id: 'nemotron-3.5-lightning-30b', label: 'Nemotron 3.5 Lightning 30B', by: 'NVIDIA', license: 'OpenMDW-1.1', mb: 18898, billions: 31.6, active: 3.5, context: 262144, memGB: 32, gpu: true,
+    id: 'nemotron-3.5-lightning-30b', label: 'Nemotron 3.5 Lightning 30B', by: 'NVIDIA', license: 'OpenMDW-1.1', mb: 18898, billions: 31.6, active: 3.5, mix: true, context: 262144, memGB: 32, gpu: true,
     good: ['reasoning', 'long'], cache: { per: 6144, slide: 0, window: 0 }, hosted: 'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16',
     repo: 'ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF', rev: '75d8aba6a80eb9481ae3802f39ed8abb06d6e2e0',
     files: [{ name: 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf', bytes: 18898091616, sha256: 'b09a3de2c7459c63590e23f4ddc52670d12dc7c28fd834e71cb6c917423b133b' }],
@@ -159,7 +160,7 @@ export const MODELS = [
     files: [{ name: 'Llama-3.3-70B-Instruct-Q4_K_M.gguf', bytes: 42520398816, sha256: '32df3baccb556f9840059b2528b2dee4d3d516b24afdfb9d0c56ff5f63e3a664' }],
   },
   {
-    id: 'gpt-oss-120b', label: 'GPT-OSS 120B', by: 'OpenAI', license: 'Apache-2.0', mb: 63387, billions: 116.8, active: 5.1, context: 131072, memGB: 96, gpu: true, pick: true, reasoningEffort: true,
+    id: 'gpt-oss-120b', label: 'GPT-OSS 120B', by: 'OpenAI', license: 'Apache-2.0', mb: 63387, billions: 116.8, active: 5.1, mix: true, context: 131072, memGB: 96, gpu: true, pick: true, reasoningEffort: true,
     good: ['reasoning', 'coding'], cache: { per: 36864, slide: 36864, window: 128 }, hosted: 'openai/gpt-oss-120b',
     repo: 'ggml-org/gpt-oss-120b-GGUF', rev: 'f59990363fbbb67f01bce03e5e7bf0929e3e320b',
     files: [{ name: 'gpt-oss-120b-MXFP4.gguf', bytes: 63387346208, sha256: '582bd40f6886200101f4c4ed9f25f3fe80cc14c86e9e2b37746cd8904a0c622d' }],
@@ -279,16 +280,16 @@ const SIZES = [2, 4, 6, 8, 12, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 51
 export const sizeGB = (memGB) => { const g = (memGB || 0) / 1.073741824; return SIZES.find((x) => Math.abs(g - x) / x <= 0.07) || Math.max(1, Math.round(g)) }
 // The model recommended for this computer (m: machine(); gpu, gpuMB: the GPU found), and why: the
 // largest pick (pick: true) that runs well here: a good fit, reading a fair amount at a time, and
-// writing at least as fast as people read. Where none does, the largest that fits, else the smallest
-// that runs. { id, label, memGB, gpu, held, why: "16 GB of memory: Gemma 4 E4B" }, or null where
+// writing at least as fast as people read, on a computer with the memory it asks for, or with a
+// graphics card that holds all of it. Where none does, the largest that fits, else the smallest that
+// runs. { id, label, memGB, gpu, held, why: "16 GB of memory: Gemma 4 E4B" }, or null where
 // none runs. Pure, so tests can ask it about any computer.
-const PACE = 5 // words a second
 export function recommend(m, { gpu = null, gpuMB = null } = {}) {
   const o = { gpu, gpuMB }
   const runs = MODELS.map((x) => ({ x, f: fitNeeds(x, m, o) })).filter((r) => r.f.ok)
   if (!runs.length) return null
   const good = runs.filter((r) => r.f.level === 'good')
-  const well = good.filter(({ x, f }) => f.ctx >= Math.min(16384, x.context) && (tokensPerSecond(x, m, { ...o, need: f.need }) ?? Infinity) * 0.75 >= PACE)
+  const well = good.filter(({ x, f }) => (sizeGB(m.memGB) >= (x.memGB || 0) || allOnCard(x, m, o)) && f.ctx >= Math.min(16384, x.context) && (tokensPerSecond(x, m, { ...o, need: f.need }) ?? Infinity) * 0.75 >= PACE)
   const from = well.length ? well : good
   const best = (from.filter((r) => r.x.pick).at(-1) || from.at(-1) || runs[0]).x
   const onGpu = gpuPath(m, gpu)
@@ -747,18 +748,19 @@ async function plan(m, o = {}) {
   const usual = runsHere(f, m.id)
   return usual.ok && usual.ctx >= Math.min(o.ctx, m.context) ? usual : fitNeeds(m, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB, ctx: o.ctx })
 }
-// The memory a model would take against what's free now: { need, free, smaller } (GB) when that's too
-// little (it would take what other apps have open, and the computer would slow down), else null.
+// The memory a model would take (roomToStart) against what's free now: { need, free, smaller } (GB)
+// when that's too little (it would take what other apps have open, and the computer would slow down),
+// else null.
 // smaller: the largest other one that's downloaded and fits in what's free, to offer instead.
 async function shortOf(m, need) {
   const free = need ? await freeMemory().catch(() => null) : null
-  if (free == null || need <= free + 0.5) return null
+  if (free == null || roomToStart(need) <= free) return null
   const f = await fit()
   const less = allModels()
     .map((x) => ({ x, here: x.id !== m.id && have(x.id) ? runsHere(f, x.id) : null }))
-    .filter((y) => y.here?.ok && y.here.need < need && y.here.need <= free)
+    .filter((y) => y.here?.ok && y.here.need < need && roomToStart(y.here.need) <= free)
     .sort((a, b) => b.here.need - a.here.need)[0]?.x
-  return { need: Math.round(need * 10) / 10, free, smaller: less ? { id: less.id, label: less.label } : null }
+  return { need: roomToStart(need), free, smaller: less ? { id: less.id, label: less.label } : null }
 }
 export async function stop() {
   const s = server
@@ -953,14 +955,14 @@ letGo.register('llm', {
 })
 
 // ---------- What Open Models shows ----------
-// How a model fits here, for people: level (good, tight or no), pages (how many it reads at a time),
-// takes (GB of memory), needs (GB of memory it runs well with), words (a second: { low, high,
+// How a model fits here, for people: level (good, tight or no), slow (slower than people read), pages (how many it reads at a time),
+// takes (GB of memory), room (GB to have free as it starts), needs (GB of memory it runs well with), words (a second: { low, high,
 // measured }, or null when there's nothing to go by until it's answered once).
 function fitShape(mod, check, f) {
   const o = { gpu: f.gpu, gpuMB: f.gpuMB }
   const told = mod.id ? speedOf(mod.id)?.write : null
   const words = told ? { low: wordsOf(told), high: wordsOf(told), measured: true } : f.runtime.ok && check.ok ? inWords(speedRange(mod, f.machine, { ...o, need: check.need })) : null
-  return { level: check.ok ? check.level : 'no', code: check.code || null, takes: check.need ? Math.round(check.need * 10) / 10 : null, pages: check.ctx ? pagesOf(check.ctx) : null, needs: needsGB(mod), words: words ? { measured: false, ...words } : null }
+  return { level: check.ok ? check.level : 'no', slow: check.ok && isSlow(words), code: check.code || null, takes: check.need ? Math.round(check.need * 10) / 10 : null, room: check.need ? roomToStart(check.need) : null, pages: check.ctx ? pagesOf(check.ctx) : null, needs: needsGB(mod), words: words ? { measured: false, ...words } : null }
 }
 const shape = (m) => ({
   id: m.id, label: m.label, by: m.by, license: m.license, mb: m.mb, context: m.context, memGB: needsGB(m),
@@ -975,6 +977,7 @@ export async function noteFor(id) {
   if (!m || !f.runtime.ok) return null
   const x = fitShape(m, runsHere(f, m.id), f)
   if (x.level === 'tight') return 'Tight'
+  if (x.slow) return 'Slow'
   return x.words ? `about ${x.words.low}${x.words.high > x.words.low ? ` to ${x.words.high}` : ''} words a second` : null
 }
 // Hidden (offered: false) where none can run; why says why, for diagnostics. model: the one
@@ -1000,6 +1003,7 @@ export async function status() {
       const bActive = b.using || b.have || !!b.downloading || !!b.paused || b.custom
       if (aActive !== bActive) return Number(bActive) - Number(aActive)
       if (a.using !== b.using) return Number(b.using) - Number(a.using)
+      if (a.slow !== b.slow) return Number(a.slow) - Number(b.slow)
       if (a.level !== b.level) return a.level === 'good' ? -1 : 1
       return (b.memGB || 0) - (a.memGB || 0) || (a.mb || 0) - (b.mb || 0)
     })

@@ -10,7 +10,7 @@ export const demoModels = () => {
     computer: { memGB: 24, chip: 'Apple M4', card: null, cardGB: null, processorOnly: false, upToGB: 14, freeDisk: 312e9, freeMemGB: null },
     models: [
       using,
-      m('gpt-oss-20b', 'GPT-OSS 20B', 'OpenAI', 'Apache-2.0', 12.1, { recommended: true, words: about(20, 30), good: ['reasoning', 'coding'], pages: 80, takes: 13 }),
+      m('gpt-oss-20b', 'GPT-OSS 20B', 'OpenAI', 'Apache-2.0', 12.1, { recommended: true, words: about(15, 25), good: ['reasoning', 'coding'], pages: 40, takes: 13.6 }),
       m('phi-4', 'Phi-4 14B', 'Microsoft', 'MIT', 8.4, { words: about(6, 9), good: ['reasoning', 'writing'], pages: 20, takes: 12 }),
       m('gemma-4-e2b', 'Gemma 4 E2B', 'Google', 'Apache-2.0', 3.2, { words: about(30, 45), good: ['quick', 'writing'], pages: 40, takes: 4.2 }),
     ],
