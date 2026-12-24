@@ -210,7 +210,7 @@ import * as earlyAccess from './earlyaccess.js'
 import * as crashes from './crashes.js'
 import * as failures from './failures.js'
 import * as cloud from './cloud.js'
-import { makeModels, forLaunch, validModel, remember as rememberModel } from './models.js'
+import { makeModels, forLaunch, validModel, standsFor, remember as rememberModel } from './models.js'
 // Recommended Settings: the table by plan and the effort for a task, shared with the UI.
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
@@ -2705,6 +2705,7 @@ app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req
 makeModels({
   rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet(), autoOf: (a) => chatAuto({ project: chatInFolder(a.cwd) }),
   onPane, holdFor, drafting, noteSent: (pane) => { wentIn.set(pane, Date.now()); drafts.sent(pane) }, hold: (req, pane) => inputHold(req, pane, { keys: ['enter'] }),
+  claudeCloud: () => viaCloud,
 }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 // (A space with its own account stays on it: spaceaccounts.js.)
@@ -3125,7 +3126,11 @@ app.post('/api/agents/:pane/continue', wrap(async (req) => {
   // Code's working line stays up after "You've hit your weekly limit"): that's when it's wanted.
   const atLimit = () => { try { return !!transcript(a, 1).limit } catch { return false } }
   if (a.status === 'working' && !atLimit()) throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
-  const out = await restartAgent(a, { account: id })
+  // (On another model there too, picked with the account in the message box's picker.)
+  const model = typeof req.body?.model === 'string' && req.body.model ? req.body.model.slice(0, 100) : null
+  if (model && !validModel(model)) throw new Error('That isn\'t a model name')
+  const out = await restartAgent(a, { account: id, ...(model ? { model } : {}) })
+  if (model && out?.paneId) rememberModel({ kind: a.kind, sessionId: a.sessionId, paneId: out.paneId }, model)
   counts.add('accounts.switched.manual')
   // Stopped by a usage limit: tell it to carry on, once it's ready on the new account.
   if (req.body?.nudge && out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
@@ -7764,6 +7769,8 @@ app.get('/api/config', (req, res) => res.json({
   // The effort and model each agent starts with (Settings › Agents), for a task's chips to say.
   efforts: Object.fromEntries(AGENTS.filter((a) => a.effort && isEffort(cfg.agents?.[a.kind]?.effort)).map((a) => [a.kind, cfg.agents[a.kind].effort])),
   models: Object.fromEntries(AGENTS.filter((a) => a.model && typeof cfg.agents?.[a.kind]?.model === 'string' && cfg.agents[a.kind].model).map((a) => [a.kind, cfg.agents[a.kind].model])),
+  // The models starred in the model picker (src/components/picker/), the same on your phone.
+  favoriteModels: Array.isArray(cfg.favoriteModels) ? cfg.favoriteModels.filter((x) => typeof x === 'string').slice(0, 60) : [],
   featuresAuto: featureOn('meeting-insights') && meetInsights.autoOn() ? { 'meeting-insights': meetInsights.autoOn().at } : {}, // the ones that turned themselves on, when
 }))
 // The speaker in the top bar: notifications (this computer's, a browser's, your phones') come with a
@@ -7999,8 +8006,18 @@ app.get('/api/agent-models/:kind', wrap(async (req) => {
   const kind = String(req.params.kind || '')
   if (!AGENTS.some((x) => x.kind === kind)) throw Object.assign(new Error('Unknown agent'), { status: 404 })
   const { models, labels } = await modelsFor(kind, { refresh: req.query.refresh === '1' })
-  return { kind, models, labels, modelFlag: !!adapter(kind).model, defaultModel: cfg.agents?.[kind]?.model || null }
+  // (stands: what its short names and its own default are now, so a picker names the model.)
+  const cloud = kind === 'claude' && await claudeCloud()
+  return { kind, models, labels, modelFlag: !!adapter(kind).model, defaultModel: cfg.agents?.[kind]?.model || null, stands: standsFor(kind, { cloud }), ...(cloud && { cloud }) }
 }))
+// Whether Claude Code reaches Claude through a cloud (Bedrock, Vertex AI, Foundry), where its short
+// names are other models: from its sign-in (accounts.js keeps the answer), and what it was last.
+let viaCloud = false
+async function claudeCloud() {
+  const s = await accounts.signInOf('claude').catch(() => null)
+  if (s) viaCloud = planOf('claude', s) === 'cloud'
+  return viaCloud
+}
 
 // ---------- Your own agents (Settings › Agents & Models › Agents › Your Own Agents) ----------
 // Added, changed and taken out here, each checked as shared/ownagents.js says (a program and its

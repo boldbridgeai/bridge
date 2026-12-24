@@ -14,6 +14,8 @@
 // What you pick is kept per conversation in the data folder (models.json), so a restart, a
 // resume from Closed agents, or Continue on another account keeps it.
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { adapter, modelsFor } from './agents.js'
 import { modelOf, locate } from './transcripts.js'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
@@ -21,6 +23,7 @@ import { promptSafe, readsBox } from './promptsafe.js'
 import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
 import { BUILTINS } from './commands.js'
+import { NAMES as KNOWN } from './livemodels.js'
 import { effortsFor, defaultEffort, agyParts, CODEX_MODELS, EFFORTS } from '../src/recommended.js'
 
 // How a running agent's model, reasoning level and speed change in place: its own /model, as its
@@ -96,6 +99,64 @@ function learn(asked, reply) {
   if (!SHORT.has(short) || !/^claude-[\w.-]+$/.test(id) || !reply.at) return
   if (named[short] && (named[short].id === id || named[short].at >= reply.at)) return
   named[short] = { id, at: reply.at }
+  try { ensureDir(DATA); writeFileAtomic(NAMES_FILE, JSON.stringify(named, null, 2)) } catch { /* read-only disk: keep going */ }
+}
+
+// What an agent's short names, and starting it with no model at all ('default'), stand for, as far
+// as can be told, so a picker names the model and never says just "Opus" or "Default"
+// (src/models.js): what a reply has shown (learn, above; learnDefault, for any agent), else for
+// Claude Code the newest model of each kind the catalog knows, and Opus, its own default; for Codex
+// its catalog's first. The model saved in the agent's own settings comes before those: Claude
+// Code's settings.json ("model"), Codex's config.toml (model = "…"). Only that field is read, again
+// only when the file changed. cloud: Claude Code through a cloud (Bedrock, Vertex AI, Foundry), whose
+// short names are other models, so only what's been seen is said.
+const FAMILY = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?$/
+const newest = () => {
+  const out = {}
+  for (const id of Object.keys(KNOWN)) {
+    const m = FAMILY.exec(id)
+    if (!m) continue
+    const v = Number(m[2]) * 100 + Number(m[3] || 0)
+    if (!out[m[1]] || v > out[m[1]].v) out[m[1]] = { id, v }
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, x]) => [k, x.id]))
+}
+const read = new Map() // settings file -> { at, model }
+function savedModel(kind) {
+  const file = kind === 'claude' ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json')
+    : kind === 'codex' ? path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml') : null
+  if (!file) return null
+  try {
+    const at = fs.statSync(file).mtimeMs
+    if (read.get(file)?.at !== at) {
+      const text = fs.readFileSync(file, 'utf8')
+      // (Codex's: a key at the top of the file, before its first [section].)
+      const model = kind === 'claude' ? JSON.parse(text)?.model : /^\s*model\s*=\s*["']([^"'\n]+)["']/m.exec(text.split(/^\s*\[/m)[0])?.[1]
+      read.set(file, { at, model: validModel(model) && model !== 'default' ? model : null })
+    }
+    return read.get(file).model
+  } catch { return null } // none, or not one that can be read
+}
+export function standsFor(kind, { cloud = false } = {}) {
+  const seen = named[`${kind}:default`]?.id || null
+  const saved = savedModel(kind)
+  if (kind !== 'claude') {
+    const dflt = saved || seen || (kind === 'codex' ? Object.keys(CODEX_MODELS)[0] : null)
+    return dflt ? { default: dflt } : {}
+  }
+  const learnt = Object.fromEntries(Object.entries(named).filter(([k]) => SHORT.has(k)).map(([k, v]) => [k, v.id]))
+  const out = { ...(cloud ? {} : newest()), ...learnt }
+  const short = String(saved || '').replace(/\[1m\]$/i, '').toLowerCase()
+  const wide = /\[1m\]$/i.test(saved || '') ? '[1m]' : ''
+  const dflt = saved ? (out[short] ? `${out[short]}${wide}` : saved) : learnt.default || out.opus
+  if (dflt) out.default = dflt
+  return out
+}
+// An agent started on its own default (no model asked for) that says which it's on: what that is.
+function learnDefault(kind, id) {
+  const key = `${kind}:default`
+  if (!validModel(id) || named[key]?.id === id) return
+  named[key] = { id, at: new Date().toISOString() }
   try { ensureDir(DATA); writeFileAtomic(NAMES_FILE, JSON.stringify(named, null, 2)) } catch { /* read-only disk: keep going */ }
 }
 
@@ -198,7 +259,7 @@ const speedOf = (tier) => (tier == null ? null : /^(priority|fast)$/i.test(tier)
 // in its terminal and not sent it (drafts.js; null: Bridge AI can't tell, as with herdr); noteSent(pane),
 // one went in now; hold(req, pane), the check typing that answers something gets (inputHold: with
 // someone at this computer while an agent has its screen).
-export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null, onPane = (id, fn) => fn(), holdFor = () => null, drafting = () => false, noteSent = () => {}, hold = async () => {} }) {
+export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = null, onPane = (id, fn) => fn(), holdFor = () => null, drafting = () => false, noteSent = () => {}, hold = async () => {}, claudeCloud = null }) {
   // A switch in progress or just finished, per pane: { model, effort, speed, at, state, said, queueId }.
   // state: queued (waiting for the agent to be free), sent, confirm (the agent asks you to
   // confirm), done, failed, unconfirmed (no word back), replaced (another set in its terminal since),
@@ -427,6 +488,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     else if (a.kind === 'codex' && setAt > pickAt && m?.switched?.model) checked = m.switched.model
     // A reply since it was last asked for a short name says what that name stands for now.
     if (a.kind === 'claude' && replyAt > Math.max(setAt, pickAt)) learn(checked, m.reply)
+    // (Any other agent on its own default that says which it's on. Codex's footer says it at once.)
+    if (a.kind !== 'claude' && a.kind !== 'chat' && !pick && !a.model && !cfg.agents?.[a.kind]?.model && !setAt && !s && source === 'agent') learnDefault(a.kind, current)
     // A chat with any model: every model you can reach now, by name ("gpt-5 (OpenAI)"), and Auto
     // (chatagent.js: your smartest model first, the next at a limit or with no connection).
     const reach = a.kind === 'chat' ? await chatModels.models().catch(() => []) : null
@@ -460,7 +523,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       ...(level && { level }),
       ...(reach && { chatItems: reach.map((x) => ({ id: x.id, label: x.label, provider: x.provider, route: x.id.split(':')[0], via: x.via || null, builtin: !!x.builtin })) }),
       ...(auto?.first && { auto: { first: auto.first, local: auto.local } }),
-      ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).map(([k, v]) => [k, v.id])) }),
+      ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).filter(([k]) => SHORT.has(k)).map(([k, v]) => [k, v.id])) }),
+      ...(a.kind !== 'chat' && { stands: standsFor(a.kind, { cloud: a.kind === 'claude' && !!claudeCloud?.() }) }),
       ...(a.modelFallback && { modelFallback: a.modelFallback }),
       ...(mode !== 'switch' && mode !== 'restart' && { picker: pickerOf(a.kind) }),
       canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel?.dflt),

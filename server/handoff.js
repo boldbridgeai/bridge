@@ -33,7 +33,7 @@ import { question } from './notify.js'
 import { promptSafe } from './promptsafe.js'
 import { gitReady } from './gitready.js'
 import { git as gitSafe, withFiles, SKIPPED_WHY } from './gitsafe.js'
-import { validModel, remember } from './models.js'
+import { validModel, remember, standsFor } from './models.js'
 
 const HOME = os.homedir()
 const MAX = 9000 // the whole handover, in characters (about 2,000 tokens)
@@ -286,6 +286,8 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
         accounts: g && g.accounts.length > 1 ? g.accounts.map((x) => ({ id: x.id, label: x.label, named: x.named, signedIn: x.signedIn, active: x.active, isDefault: !!x.isDefault })) : null,
         // (space: where it starts unless you pick another: its space's own account.)
         setting: g?.setting || null, ...(own?.[k.kind] ? { space: { id: own[k.kind].id, label: own[k.kind].label, problem: own[k.kind].problem } } : {}), modelFlag: !!ad.model, models: ml.models || [],
+        // (What its short names and its own default stand for, and the model your settings start it with.)
+        stands: standsFor(k.kind), ...(cfg.agents?.[k.kind]?.model ? { defaultModel: cfg.agents[k.kind].model } : {}),
         ...(ml.labels && Object.keys(ml.labels).length ? { modelLabels: ml.labels } : {}),
       }
     })
