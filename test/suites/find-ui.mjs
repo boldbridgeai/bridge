@@ -41,6 +41,7 @@ try {
   // ---------- What's on each ----------
   const here = writeLog(studio, 'codex', { cwd: dirOf(studio, 'shop'), at: daysAgo(1), say: [['user', 'Check the shop'], ['assistant', 'I fixed the invoices bug: totals were rounded twice.']] })
   for (let i = 0; i < 6; i++) writeLog(studio, 'claude', { cwd: dirOf(studio, 'site'), at: daysAgo(9 + i * 6), say: [['user', `Site job ${i + 1}`], ['assistant', `The invoices page is done, and a bug fixed with it (${i + 1}).`]] })
+  writeLog(studio, 'agy', { cwd: dirOf(studio, 'site'), at: daysAgo(2), say: [['user', 'Go'], ['assistant', 'Invoices.']] })
   const there = uuid()
   const thereDir = dirOf(laptop, 'billing')
   writeLog(laptop, 'claude', { id: there, cwd: thereDir, at: daysAgo(3), say: [['user', 'Germany first'], ['assistant', 'Done for Germany.']] })
@@ -236,6 +237,7 @@ try {
     await p.locator('.palette input').fill('invoices bug')
     const off = await until(async () => { const x = await p.locator('.finder-notes').innerText().catch(() => ''); return /Attic is offline: not searched/.test(x) ? x : null }, 70000, 500)
     ok(!!off, 'one that\'s offline is said', await p.locator('.finder-notes').innerText().catch(() => ''))
+    ok(/Antigravity CLI: only conversations of agents/.test(await p.locator('.finder-notes').innerText()), 'and of Antigravity CLI\'s, which weren\'t looked at')
     await shot(p, `${tag}find-palette-notes`)
     await ctx.close()
   }
