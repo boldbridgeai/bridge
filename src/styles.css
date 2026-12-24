@@ -1606,7 +1606,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .modal.new-agent.na-project { height: min(760px, 78vh); }
 .modal.new-agent > * { flex-shrink: 0; }
 .new-agent .modal-foot { margin-top: auto !important; }
-.new-agent .na-effort { min-height: 28px; }
 .new-agent .modal-foot { position: sticky; bottom: -18px; z-index: 2; margin: 0 0 -18px; padding: 10px 0 18px; background: var(--pane); border-top: 1px solid var(--line); }
 /* Move to another folder (MoveFolder.jsx): a few lines, kept together at the top of a phone's full-height sheet. */
 .move-folder { align-content: start; }
@@ -3006,7 +3005,6 @@ select.st-input:hover { border-color: var(--ink-3); }
 .st-agent-row.off .agent-mark, .st-agent-row.off > :first-child { opacity: .75; }
 .st-agent-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .st-agent-text b { font-size: 13.5px; }
-.st-caps { width: 100%; }
 .st-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 550; background: var(--pane-3); color: var(--ink-2); }
 .st-chip.good { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
 .st-chip.warn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
