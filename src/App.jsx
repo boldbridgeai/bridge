@@ -880,6 +880,8 @@ function App() {
       }
       if (!id) return
       if (id === 'view:map') { openMapRef.current?.(); return }
+      // (Asked for from Settings, or a list over the page: it comes to the front.)
+      if (id === 'view:models') { setSettings(null); setInbox(null) }
       // From a "needs you" notification: at its Chat, where the question card is. From a finished
       // one about a video it made: its Files, at the video.
       if (e.detail.view === 'files') return openFilesRef.current?.(id, e.detail.path || undefined)

@@ -20,11 +20,11 @@
 //   llama-server: started on first use, on 127.0.0.1 with a key in its environment (not on its
 //   command line), thinking off, kept a while and let go when idle, started again when it stops,
 //   and a request it stopped in the middle of asked again. Remove stops it and takes the file away.
-//   Settings › Agents & Models › Model Providers: the one recommended and why, a row for each model
-//   this computer runs with its size and what it's good for, Download with progress, In use and
-//   Remove; and the next tab, Which Model Does What: where each task runs (Models for Each Task),
-//   with what Auto does now; none of it on a computer with 4 GB of memory, where the tasks have no
-//   On this computer to put them on.
+//   Settings › Agents & Models › Model Providers: one row, what's in use and the way to Open Models
+//   (the page itself, Hugging Face and the fit in detail: open-models.mjs); and the next tab, Which
+//   Model Does What: where each task runs (Models for Each Task), with what Auto does now; on a
+//   computer with 4 GB of memory the row says why they can't run, and the tasks have no On this
+//   computer to put them on.
 // BRIDGE_REAL_LLAMA=1: also the real thing, once, by hand: this computer's llama-server (node
 // scripts/llama.js native/llama puts it there) and the real Gemma 4 E2B (downloaded from Hugging Face
 // into test/.out/real-models, kept for next time), asked to rewrite a sentence and for JSON.
@@ -82,7 +82,7 @@ const llama70 = llm.MODELS.find((m) => m.id === 'llama-3.3-70b')
 const gpt120 = llm.MODELS.find((m) => m.id === 'gpt-oss-120b')
 const US_MAKERS = new Set(['Google', 'OpenAI', 'Meta', 'Microsoft', 'NVIDIA', 'IBM'])
 ok(llm.MODELS.length === 16
-  && llm.MODELS.every((m) => US_MAKERS.has(m.by) && /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(m.repo) && /^[0-9a-f]{40}$/.test(m.rev) && m.files.length === 1 && /^[0-9a-f]{64}$/.test(m.files[0].sha256) && m.files[0].bytes > 1e9 && m.note)
+  && llm.MODELS.every((m) => US_MAKERS.has(m.by) && /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(m.repo) && /^[0-9a-f]{40}$/.test(m.rev) && m.files.length === 1 && /^[0-9a-f]{64}$/.test(m.files[0].sha256) && m.files[0].bytes > 1e9 && m.good.length > 0 && m.cache)
   && llm.MODELS.every((m, i) => i === 0 || m.memGB >= llm.MODELS[i - 1].memGB),
   '16 curated US open-source models (Google, OpenAI, Meta, Microsoft, NVIDIA, IBM), smallest memory tier first, each pinned to a Hugging Face revision, exact size and SHA-256', llm.MODELS.map((m) => [m.id, m.by, m.memGB]))
 ok(e4b?.files[0].name === 'gemma-4-E4B-it-Q4_0.gguf' && e4b.files[0].bytes === 4590807392 && e4b.files[0].sha256 === 'a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2' && e4b.rev === 'a69f018d7678a2b9f5e705f8903d6fb29b9b25dc' && e4b.gpu && e4b.active === 4.5, 'Gemma 4 E4B: 4.6 GB, for 16 GB with a GPU', e4b)
@@ -96,7 +96,8 @@ const RECOMMEND = [
   ['a 24 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 25.8 }, 'Apple M4', 'gpt-oss-20b', '24 GB of memory: GPT-OSS 20B'],
   ['a 32 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 34.4 }, 'Apple M4 Pro', 'gemma-4-26b-a4b', '32 GB of memory: Gemma 4 26B-A4B'],
   ['a 48 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 51.5 }, 'Apple M4 Pro', 'gemma-4-26b-a4b', '48 GB of memory: Gemma 4 26B-A4B'],
-  ['a 64 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 68.7 }, 'Apple M4 Max', 'llama-3.3-70b', '64 GB of memory: Llama 3.3 70B'],
+  // (Llama 3.3 70B fits there too, reading a few pages at a time: too little to be the one recommended.)
+  ['a 64 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 68.7 }, 'Apple M4 Max', 'gemma-4-26b-a4b', '64 GB of memory: Gemma 4 26B-A4B'],
   ['a 96 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 103.1 }, 'Apple M4 Max', 'gpt-oss-120b', '96 GB of memory: GPT-OSS 120B'],
   ['a 128 GB Mac', { platform: 'darwin', arch: 'arm64', memGB: 137.4 }, 'Apple M4 Max', 'gpt-oss-120b', '128 GB of memory: GPT-OSS 120B'],
   ['an Intel Mac with 16 GB (Metal unused there)', { platform: 'darwin', arch: 'x64', memGB: 17.2 }, 'AMD Radeon Pro 5500M', 'gemma-4-e2b', '16 GB of memory, processor only: Gemma 4 E2B'],
@@ -116,8 +117,10 @@ const onCpu = llm.fitModel(e4b, { platform: 'win32', arch: 'x64', memGB: 34.3 },
 ok(!onCpu.ok && /Gemma 4 E4B needs a GPU llama\.cpp can use/.test(onCpu.why || ''), 'Gemma 4 E4B on a PC without a GPU: hidden, saying why', onCpu)
 const intelMac = llm.fitModel(e4b, { platform: 'darwin', arch: 'x64', os: '14.7', memGB: 34.4 }, { build: buildFor({ platform: 'darwin', arch: 'x64' }), gpu: 'AMD Radeon Pro 5500M' })
 ok(!intelMac.ok && /needs a GPU/.test(intelMac.why || ''), 'and on an Intel Mac, whose GPU llama.cpp doesn\'t use', intelMac)
-const tooSmall = llm.fitModel(big, { platform: 'darwin', arch: 'arm64', os: '15.4', memGB: 25.8 }, { build: buildFor({ platform: 'darwin', arch: 'arm64' }), gpu: 'Apple M4' })
-ok(!tooSmall.ok && /Gemma 4 26B-A4B needs 32 GB of memory; this computer has 25\.8 GB/.test(tooSmall.why || ''), 'Gemma 4 26B-A4B on a 24 GB Mac: hidden, saying why', tooSmall)
+const onMac = (m, memGB) => llm.fitModel(m, { platform: 'darwin', arch: 'arm64', os: '15.4', memGB }, { build: buildFor({ platform: 'darwin', arch: 'arm64' }), gpu: 'Apple M4' })
+const tooSmall = onMac(big, 17.2)
+ok(!tooSmall.ok && tooSmall.level === 'no' && /^Gemma 4 26B-A4B needs 32 GB of memory; this computer has 16 GB$/.test(tooSmall.why || ''), 'Gemma 4 26B-A4B on a 16 GB Mac: hidden, saying why', tooSmall)
+ok(onMac(big, 25.8).level === 'tight' && onMac(big, 34.4).level === 'good', 'on a 24 GB Mac it runs, tight, and on a 32 GB one it\'s a good fit', [onMac(big, 25.8), onMac(big, 34.4)])
 ok(llm.fitModel(gemma, { platform: 'win32', arch: 'x64', memGB: 8.5 }, { build: buildFor({ platform: 'win32', arch: 'x64' }), gpu: null }).ok, 'Gemma 4 E2B runs on a processor alone')
 
 // ---------- Which jobs run here (modeljobs.js) ----------
@@ -148,50 +151,21 @@ ok(r.id === 'cli:claude' && !r.auto, 'Cloud first: Claude, as before', r)
 r = jobs.route({ ...both, set: 'local', need: 90000 })
 ok(r.id === here.id && r.kept, 'On this computer: the local model, however long', r)
 r = jobs.route({ ...both, set: 'local', local: null, missing: { code: 'not_downloaded', why: 'Gemma 4 E4B isn\'t downloaded yet' } })
-ok(r.error?.code === 'local_missing' && r.error.message === 'Meeting notes is set to run on this computer, but Gemma 4 E4B isn\'t downloaded yet. Download it in Settings › Agents & Models › Model Providers, or set Meeting notes to Auto in Settings › Agents & Models › Which Model Does What.', 'On this computer with the model not downloaded: an error that says so, and what to do', r.error?.message)
+ok(r.error?.code === 'local_missing' && r.error.message === 'Meeting notes is set to run on this computer, but Gemma 4 E4B isn\'t downloaded yet. Download it in Open Models, or set Meeting notes to Auto in Settings › Agents & Models › Which Model Does What.', 'On this computer with the model not downloaded: an error that says so, and what to do', r.error?.message)
 r = jobs.route({ ...both, job: 'mail', set: 'local', local: null, missing: { code: 'not_here', why: 'Gemma 4 E2B needs 8 GB of memory; this computer has 4 GB' } })
 ok(/^Mail is set to run on this computer, but Gemma 4 E2B needs 8 GB of memory; this computer has 4 GB\. Set Mail to Auto/.test(r.error?.message || ''), 'and on a computer it can\'t run on, why not', r.error?.message)
 
-// ---------- A small fake model & Hugging Face stand-in, served from this computer ----------
+// ---------- A small fake model, served from this computer ----------
 const fake = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 37 + 11) & 255; return b }
 const MODEL = fake(3_000_000)
 const SHA = crypto.createHash('sha256').update(MODEL).digest('hex')
-const HF_CUSTOM_REPO = 'bartowski/Llama-3.2-1B-Instruct-GGUF'
-const HF_CUSTOM_REV = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
-const HF_CUSTOM_FILE = 'Llama-3.2-1B-Instruct-Q4_K_M.gguf'
 const files = { asked: [], cut: 0, slow: 0 }
 const srv = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1')
   const p = u.pathname
-  // Stand-in Hugging Face API endpoints for search + repo inspection.
-  if (p === '/api/models') {
-    const q = (u.searchParams.get('search') || '').toLowerCase()
-    const list = /llama|1b/.test(q) ? [
-      { id: HF_CUSTOM_REPO, downloads: 305886, likes: 420, tags: ['license:llama3.2'], gated: false },
-      { id: 'meta-llama/Llama-Gated-Test-GGUF', downloads: 1200, likes: 10, tags: ['license:other'], gated: true },
-    ] : []
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(list))
-    return
-  }
-  if (p === `/api/models/${HF_CUSTOM_REPO}`) {
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ id: HF_CUSTOM_REPO, sha: HF_CUSTOM_REV, gated: false, tags: ['license:llama3.2'], gguf: { context_length: 131072 } }))
-    return
-  }
-  if (p === `/api/models/${HF_CUSTOM_REPO}/tree/${HF_CUSTOM_REV}`) {
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify([
-      { type: 'file', path: HF_CUSTOM_FILE, size: MODEL.length, lfs: { oid: SHA } },
-      { type: 'file', path: 'Llama-3.2-1B-Instruct-BF16-Huge.gguf', size: 65_000_000_000, lfs: { oid: '1'.repeat(64) } },
-      { type: 'file', path: 'mmproj-ignore.gguf', size: 500_000, lfs: { oid: '2'.repeat(64) } },
-    ]))
-    return
-  }
-  const hfResolve = p === `/${HF_CUSTOM_REPO}/resolve/${HF_CUSTOM_REV}/${HF_CUSTOM_FILE}`
   const [, id, name] = p.split('/')
-  files.asked.push({ id: hfResolve ? HF_CUSTOM_REPO : id, name: hfResolve ? HF_CUSTOM_FILE : name, range: req.headers.range || null })
-  if (!hfResolve && (id !== 'gemma-4-e2b' || name !== gemma.files[0].name)) { res.writeHead(404); res.end(); return }
+  files.asked.push({ id, name, range: req.headers.range || null })
+  if (id !== 'gemma-4-e2b' || name !== gemma.files[0].name) { res.writeHead(404); res.end(); return }
   const m = /bytes=(\d+)-/.exec(req.headers.range || '')
   const from = m ? Number(m[1]) : 0
   const part = MODEL.subarray(from)
@@ -288,7 +262,7 @@ try {
   // Meeting notes set to stay here, with nothing here: why it didn't run, and no going elsewhere.
   await kit.api('/settings', { modelJobs: { notes: 'local' } }, 'PATCH')
   const kept = await notesBy(kit)
-  ok(kept.error === 'Meeting notes is set to run on this computer, but Gemma 4 E4B isn\'t downloaded yet. Download it in Settings › Agents & Models › Model Providers, or set Meeting notes to Auto in Settings › Agents & Models › Which Model Does What.' && kept.model === null, 'Meeting notes set to On this computer, with no model here: the meeting says why they weren\'t written', kept)
+  ok(kept.error === 'Meeting notes is set to run on this computer, but Gemma 4 E4B isn\'t downloaded yet. Download it in Open Models, or set Meeting notes to Auto in Settings › Agents & Models › Which Model Does What.' && kept.model === null, 'Meeting notes set to On this computer, with no model here: the meeting says why they weren\'t written', kept)
   const jobsHere = await kit.api('/model-jobs')
   ok(jobsHere.jobs.length === (process.platform === 'darwin' ? 6 : 5) && jobsHere.jobs.find((j) => j.id === 'notes').set === 'local' && jobsHere.jobs.filter((j) => j.id !== 'notes').every((j) => j.set === 'cloud') && jobsHere.missing?.code === 'not_downloaded' && jobsHere.offered, 'Settings is told which jobs are set how (the rest Cloud first, the default), and what\'s missing here', jobsHere)
   await kit.api('/settings', { modelJobs: null }, 'PATCH')
@@ -407,21 +381,6 @@ try {
   ok(!(await builtinListed(kit)), 'and it\'s out of the model lists')
   r = await edit(kit)
   ok(/Pick the model/.test(r.error || ''), 'edit by voice with none picked then asks for a model', r)
-
-  // ---------- Download another GGUF model from Hugging Face ----------
-  const hfSearch = await kit.api('/llm/hf/search?q=llama')
-  ok(hfSearch.results.length === 2 && hfSearch.results[0].repo === HF_CUSTOM_REPO && hfSearch.results[1].gated === true, 'Hugging Face search finds GGUF repos and flags gated ones', hfSearch)
-  const hfRepo = await kit.api(`/llm/hf/files?repo=${encodeURIComponent(HF_CUSTOM_REPO)}`)
-  const hfFit = hfRepo.files.find((f) => f.file === HF_CUSTOM_FILE)
-  const hfTooBig = hfRepo.files.find((f) => /Huge/.test(f.file))
-  ok(hfRepo.files.length === 2 && hfFit?.fits && hfFit.recommended && hfTooBig && !hfTooBig.fits && /needs 96 GB of memory/.test(hfTooBig.why || ''), 'Hugging Face repo inspection skips mmproj, marks best-fitting quant, and flags oversized quants with hardware reason', hfRepo)
-  await kit.api('/llm/download', { hf: { repo: hfRepo.repo, rev: hfRepo.rev, files: hfFit.files, label: hfFit.label, by: hfRepo.author, license: hfRepo.license, context: hfRepo.context } })
-  const hfDone = await until(async () => { const x = await kit.api('/llm'); const m = x.models.find((y) => y.id === hfFit.id); return m?.have && x }, 20000, 150)
-  const hfEntry = hfDone?.models.find((y) => y.id === hfFit.id)
-  const hfListed = (await kit.api('/chat/models?refresh=1')).models.find((m) => m.id === `bridge:${hfFit.id}`)
-  ok(!!hfEntry?.have && hfEntry.custom && hfEntry.using && hfListed?.via === 'local' && hfListed.builtin, 'custom Hugging Face GGUF downloads with SHA-256 verification, becomes active, and appears in every model list', { hfEntry, hfListed })
-  const hfRemoved = await kit.api(`/llm?model=${encodeURIComponent(hfFit.id)}`, null, 'DELETE')
-  ok(!hfRemoved.models.some((y) => y.id === hfFit.id) && !fs.existsSync(path.join(kit.data, 'models', 'llm', hfFit.id)), 'removing a custom Hugging Face model deletes its files and clears it from custom.json', hfRemoved.models.map((m) => m.id))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))
@@ -515,43 +474,7 @@ try {
   const row = p.locator('[data-builtin-model]')
   await row.waitFor({ timeout: 15000 })
   let text = await row.innerText()
-  const small2 = row.locator('[data-llm="gemma-4-e2b"]')
-  const firstItem = await row.locator('.pv-builtin-models > li').first().getAttribute('data-llm')
-  ok(firstItem === 'gemma-4-e4b' && /Local model on this computer/.test(text) && /Recommended here: Gemma 4 E4B \(16 GB of memory\)/.test(text) && /Gemma 4 E2B\s+By Google, 2\.8 GB, Apache-2\.0/.test(await small2.innerText()) && /By Google, 4\.6 GB, Apache-2\.0/.test(await row.locator('[data-llm="gemma-4-e4b"]').innerText()) && /Llama 3\.1 8B/.test(text) && /Download \(2\.8 GB\)/.test(await small2.innerText()), 'Settings › Model Providers: recommended model appears first at top, with all runnable US open-source models (Gemma 4, Llama, Phi-4, Granite), sizes, licences and Download', text)
-  ok(/Recommended/.test(await row.locator('[data-llm="gemma-4-e4b"]').innerText()), 'the recommended one marked')
-  // Maker filter and collapsible larger-hardware models list.
-  await row.locator('.pv-builtin-filters button', { hasText: 'Meta' }).click()
-  ok((await row.locator('[data-llm]').count()) === 2 && /Llama 3\.1 8B/.test(await row.locator('.pv-builtin-models').first().innerText()), 'maker filter narrows runnable local models to Meta Llama options')
-  await row.locator('.pv-builtin-filters button', { hasText: /^All/ }).click()
-  const larger = row.locator('[data-builtin-larger]')
-  await larger.locator('summary').click()
-  ok(/GPT-OSS 20B/.test(await larger.innerText()) && /GPT-OSS 120B/.test(await larger.innerText()) && /Gemma 4 26B-A4B/.test(await larger.innerText()) && /needs 96 GB of memory/.test(await larger.innerText()), 'Models for larger hardware reveals larger US open-source models (GPT-OSS, Gemma 4 26B-A4B, Llama 3.3 70B) with exact memory requirements')
-  await larger.locator('summary').click()
-  // Hugging Face GGUF browser inside Settings: search -> pick file -> hardware fit -> download -> remove.
-  const hfBox = row.locator('[data-hf-browser]')
-  await hfBox.locator('summary').click()
-  await hfBox.locator('input[type="search"]').fill('llama')
-  await hfBox.getByRole('button', { name: 'Search' }).click()
-  await hfBox.locator(`[data-hf-result="${HF_CUSTOM_REPO}"]`).waitFor({ timeout: 10000 })
-  await hfBox.locator(`[data-hf-result="${HF_CUSTOM_REPO}"]`).getByRole('button', { name: 'Pick file' }).click()
-  await hfBox.locator(`[data-hf-file="${HF_CUSTOM_FILE}"]`).waitFor({ timeout: 10000 })
-  ok(/Fits best/.test(await hfBox.locator(`[data-hf-file="${HF_CUSTOM_FILE}"]`).innerText()) && /needs 96 GB of memory/.test(await hfBox.innerText()), 'Hugging Face browser lists repo GGUF files with Fits best and oversized hardware warnings')
-  await hfBox.locator(`[data-hf-file="${HF_CUSTOM_FILE}"]`).getByRole('button', { name: /Download/ }).click()
-  const customRow = row.locator('[data-llm^="hf-"]').first()
-  ok(!!(await until(async () => /In use/.test(await customRow.innerText().catch(() => '')), 20000, 200)), 'custom Hugging Face model downloads from the UI and becomes In use', await customRow.innerText().catch(() => ''))
-  await customRow.getByRole('button', { name: /Remove/ }).click()
-  ok(!!(await until(async () => (await row.locator('[data-llm^="hf-"]').count()) === 0, 10000, 200)), 'removing custom Hugging Face model from UI cleans it up')
-  await hfBox.locator('summary').click()
-  // What it's good for, the rest of its line (on hover, or under More); that it downloads only when
-  // asked, and stays private, in the line.
-  const more = async () => {
-    const t0 = await row.locator('p[title]').first().getAttribute('title', { timeout: 1000 }).catch(() => null)
-    if (t0) return t0
-    const btn = row.locator('.st-more[aria-expanded="false"]').first()
-    if (await btn.count()) await btn.click()
-    return row.locator('.st-more-text').first().innerText({ timeout: 2000 }).catch(() => '')
-  }
-  ok(/rewriting text, Edit by voice, questions about a meeting/.test(await more()) && /only when you click Download/.test(text) && /never leaves this computer/.test(text), 'with what it\'s good for, and that it downloads only when asked', [text, await more()])
+  ok(/Free, private and offline, on this computer\. None downloaded yet\./.test(text) && (await row.count()) === 1 && (await row.getByRole('button').count()) === 1, 'Settings, Model Providers: one row for the open models, saying what they are and that none is here yet', text)
   await row.scrollIntoViewIfNeeded()
   await shot(p, `${which}-builtin-1-offered`)
   // Which jobs run here, the next tab: each kind, Auto, and what Auto does with no model here yet.
@@ -562,13 +485,17 @@ try {
   ok((await jobsBox.locator('li[data-job="live"] option[value="local"]').count()) === 1, 'On this computer offered for live suggestions here (it has a GPU)')
   await tab(p, 'providers')
   await row.waitFor({ timeout: 10000 })
-  files.slow = 40
+  // Its button opens the page over Settings; Gemma 4 E2B is downloaded there.
+  await row.getByRole('button', { name: 'Open Models' }).click()
+  const small2 = p.locator('.om [data-om-model="gemma-4-e2b"]')
+  await p.locator('.om [data-om-model="gemma-4-e4b"]').waitFor({ timeout: 10000 })
+  ok((await p.locator('.modal.settings').count()) === 0, 'its button closes Settings and opens Open Models')
+  if (!(await small2.count())) await p.locator('#om-fit .om-all').click()
   await small2.getByRole('button', { name: /Download/ }).click()
-  ok(!!(await until(async () => /Downloading \d+%/.test(await small2.innerText()) && (await small2.locator('[role=progressbar]').count()) === 1, 10000, 100)), 'Download: its progress shows', await row.innerText())
-  ok(!!(await until(async () => /In use/.test(await small2.innerText()), 20000, 200)), 'then In use (the one downloaded is the one used)', await row.innerText())
-  files.slow = 0
-  text = await row.innerText()
-  ok(/Remove/.test(await small2.innerText()) && /Gemma 4 E2B is in use, in every model list/.test(text) && /With Auto, Bridge AI runs short jobs on it/.test(await more()), 'with Remove, and how it\'s used: in every list, short jobs on Auto', [text, await more()])
+  ok(!!(await until(async () => /In use for Bridge AI's jobs/.test(await small2.innerText()), 20000, 200)), 'one downloaded there is the one Bridge AI\'s jobs use', await small2.innerText())
+  await openProviders(p)
+  await row.waitFor({ timeout: 10000 })
+  ok(!!(await until(async () => /Gemma 4 E2B is in use for Bridge AI's jobs\./.test(await row.innerText()), 15000, 200)), 'and the row in Settings says it\'s in use', await row.innerText())
   await row.scrollIntoViewIfNeeded()
   await shot(p, `${which}-builtin-2-ready`)
   await tab(p, 'models')
@@ -578,9 +505,10 @@ try {
   ok(!!(await until(async () => (await ui.api('/settings')).user.modelJobs?.notes === 'local' && /Always on this computer, with Gemma 4 E2B/.test(await jobsBox.locator('li[data-job="notes"]').innerText()), 10000, 200)), 'Meeting notes set to On this computer, there and in the settings', (await ui.api('/settings')).user.modelJobs)
   await jobsBox.scrollIntoViewIfNeeded()
   await shot(p, `${which}-builtin-3-jobs`)
+  // Taken off the computer (from the page, or a phone's) with Settings open: said the next time it's looked at.
+  await ui.api('/llm?model=gemma-4-e2b', null, 'DELETE')
   await tab(p, 'providers')
-  await small2.getByRole('button', { name: /Remove/ }).click()
-  ok(!!(await until(async () => /Download \(2\.8 GB\)/.test(await small2.innerText()), 10000, 200)), 'Remove: back to Download')
+  ok(!!(await until(async () => /None downloaded yet/.test(await row.innerText()), 15000, 200)), 'removed: the row says none is here again', await row.innerText())
   await tab(p, 'models')
   ok(!!(await until(async () => /Set to stay here, but Gemma 4 E4B isn't downloaded yet/.test(await jobsBox.locator('li[data-job="notes"]').innerText()), 10000, 200)), 'and a job set to stay here says why it can\'t run now', await jobsBox.locator('li[data-job="notes"]').innerText())
   await ui.api('/settings', { modelJobs: null }, 'PATCH')
@@ -590,11 +518,11 @@ try {
   await openProviders(s2.p)
   await s2.p.locator('.pv-group', { hasText: /run locally/i }).first().waitFor({ timeout: 10000 }).catch(() => {})
   await sleep(800)
-  const noRow = (await s2.p.locator('[data-builtin-model]').count()) === 0
+  const says = await s2.p.locator('[data-builtin-model]').innerText().catch((e) => e.message)
   await tab(s2.p, 'models')
   await s2.p.locator('[data-model-jobs] li[data-job]').first().waitFor({ timeout: 10000 }).catch(() => {})
   await sleep(800)
-  ok(noRow && (await s2.p.locator('[data-model-jobs] li[data-job]').count()) === (IS_MAC ? 6 : 5) && (await s2.p.locator('[data-model-jobs] select').count()) === 0, 'a computer with 4 GB of memory: no row for it at all, and the tasks with no On this computer to put them on')
+  ok(/They can't run on this computer: .*needs 8 GB of memory/.test(says) && (await s2.p.locator('[data-model-jobs] li[data-job]').count()) === (IS_MAC ? 6 : 5) && (await s2.p.locator('[data-model-jobs] select').count()) === 0, 'a computer with 4 GB of memory: the row says why they can\'t run, and the tasks have no On this computer to put them on', says)
   await s2.ctx.close()
 } finally {
   await b.close()

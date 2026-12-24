@@ -8630,7 +8630,7 @@ app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // one recommended. Hugging Face is asked only by its search, Trending and files.
 // runsHosted: with your Hugging Face key, whether Hugging Face runs that model itself now, from the
 // list it gave for the key (livemodels.js; nothing is asked for here).
-const hostedNow = (id) => !!(id && hfHub.hasKey() && listedLive('huggingface', id))
+const hostedNow = (id) => !!(id && hfHub.hasKey() && !labs.hiddenModel(`huggingface:${id}`) && listedLive('huggingface', id))
 const withHosted = (list) => list.map((m) => ({ ...m, runsHosted: hostedNow(m.hosted) }))
 const llmView = async () => { const s = await llm.status(); return { ...s, models: withHosted(s.models), hidden: withHosted(s.hidden) } }
 app.get('/api/llm', wrap(() => llmView()))
