@@ -2,12 +2,26 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.2
+## 3.30.0-beta.3
 
-Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
+Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
 ### Changes
 
+- **Quiet agents move to Earlier**: an agent with nothing new for 3 days, or an idle one whose pull request was merged, moves under Earlier in its space, in the sidebar, on the Agents board, on the phone and in Devices. Nothing is stopped or deleted, and it comes back when something happens on it or you write to it. One that needs you never moves. Choose 1, 3 or 7 days, or Never, in Settings › General.
+- **Settle and Snooze** are in every agent's ⋯ menu. Snooze until later today, tomorrow, next week or a time you pick.
+- **Find a thread by what it was about**: type what you remember in ⌘K (Search on a phone) or History. It looks at names, spaces, folders, branches and what was said, in any order, in open and closed threads, on this computer and your linked ones. Each result says its computer and when it was last used, and a computer that couldn't be searched is named.
+- **More conversations are searched**: Claude Code, Codex, Gemini CLI, Cursor Agent, Copilot CLI, Qwen Code and Bridge AI's own chats, and Antigravity CLI's for agents open or closed in Bridge AI. Ones too long to read are counted as not read.
+- **History** lists your latest threads by date when nothing is typed.
+- **Chief of Staff finds threads** by what they were about, and messages or resumes one on its own computer.
+- **The sidebar shows how long ago** something last happened on each agent. An offline computer in Devices keeps its agents listed, with when it was last seen.
+- **Closing an agent** says whether its conversation is kept, and the note has Undo.
+- **Meetings has its own icon**, and so do starting a recording and asking out loud. The microphone means dictation.
+- **The phone's Agents**: a box to find an agent by name, New Agent beside the title, and Group and Sort under ⋯. In an agent, Files, Changes and Preview are under ⋯ by name, the buttons are larger, and its status is a word.
+- **Permission requests on a phone** show every answer at once.
+- **Codex's questions with no answers to pick from** have a text box in Chat, on a computer or phone. Codex's `/` menu has permissions, fork, usage and goal.
+- **Codex and Antigravity CLI are told** they run in Bridge AI and where the project's memory is. Codex isn't on Windows, or when you have your own `developer_instructions`; Antigravity CLI is from 1.5.32 on.
+- **`@screen` with Antigravity CLI** says that it can't be given the screen.
 - **An account for each space**: with more than one Claude Code or Codex account, a space's ⋯ menu has a line for each agent to choose the account for that space. New agents and terminals there start on it, and Auto, usage limits and Hand Off don't move it to another. An account picked for one agent still wins, also through its restarts. Agents already running keep theirs, with Restart to carry on the same conversation on the space's. If that account is removed or signed out, the space says so, and nothing there starts on another by itself. On the phone too.
 - **AI Assist uses the space's account too** for work that belongs to a space: Studio, whiteboards, a pull request's draft, Tools that write with a model, and `bridge ask`. What isn't about one space, such as meeting notes and summaries, uses your default account.
 - **When a sign-in ends**, Chat, the sidebar and Needs You say which account, once for all its agents, with Sign In. While the account's own check says it's signed out, your messages wait and go in after you sign in, or at Send now.
@@ -32,6 +46,11 @@ Project memory: what's decided in your meetings and conversations is kept per pr
 
 ### Fixes
 
+- **Codex in Chat**: each command, edit, diff and plan of its code mode is shown, and why a turn stopped, including usage limits and an ended sign-in.
+- **Antigravity CLI in Chat**: it follows `/clear` and `/new`, says when a turn stopped with an error, and shows Sign In when it's signed out.
+- **Done stays Done**: finished work you haven't read is still Done after Bridge AI restarts or updates, and work you've read or cleared stays read.
+- **On a phone**, dictation's message sits above the tabs, and menus near the bottom of the screen open upwards.
+- **On an iPhone or in Safari**, an answer from another computer that isn't in the expected form no longer shows as no answer.
 - **Sign-ins while agents run**: with usage reading on, Bridge AI no longer renews a sign-in while one of its own agents, terminals or questions is using it, and an agent that starts during a renewal waits for it, 20 seconds at most.
 - **More on a phone** stays open when it's tapped again while the last place is still opening.
 - **New Agent**: when the agent you last used isn't installed any more, it says so before it starts another one, and keeps what you typed.
