@@ -12,6 +12,7 @@ import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { preview, modelOf } from './transcripts.js'
 import { nameOf, projectOf } from './needsyou.js'
+import { tucked } from './settled.js'
 
 const FILE = cacheFile('agent-runs.json')
 const GONE_MS = 15 * 60 * 1000 // an agent missing this long has ended
@@ -87,7 +88,8 @@ export function make({ cfg = {} }) {
   // This computer's agents for the map (and for your other devices' maps), from a fleet
   // (index.js fleetView).
   async function agents(f, { cloudSaid = null } = {}) {
-    const list = (f?.agents || []).filter((a) => a.kind !== 'shell')
+    // (Those under Earlier last: what's cut from a long list is them.)
+    const list = (f?.agents || []).filter((a) => a.kind !== 'shell').sort((a, b) => tucked(a) - tucked(b))
     observe(list)
     for (const m of [looked, models]) for (const k of m.keys()) if (!list.some((a) => a.paneId === k)) m.delete(k)
     // The Chief of Staff's threads, by id, for who handed an agent its work.
@@ -104,6 +106,7 @@ export function make({ cfg = {} }) {
         cloud: a.cloud ? { label: a.cloud.label, repo: a.cloud.repo || null, prUrl: a.cloud.prUrl || null, state: a.cloud.state || null, failed: !!a.cloud.failed } : null,
         asking: a.asking ? clip(a.asking.title, 140) : a.cloud?.ask ? clip(a.cloud.ask, 140) : null,
         doing: v.doing, subagents: subagentsOf(a),
+        activity: a.activity || null, ...(a.settled ? { settled: a.settled } : a.snoozed ? { snoozed: a.snoozed } : {}),
         since: r ? new Date(r.start).toISOString() : null, statusSince: r ? new Date(r.at).toISOString() : null,
       }
     }))

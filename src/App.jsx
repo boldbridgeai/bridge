@@ -53,6 +53,7 @@ import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
+import { SettleHost, PinsSaid } from './settled.jsx'
 import { openComputerUse } from './components/remote/remote.js'
 import { heard as heardKey } from './computerUseKey.js'
 import { takeReturn } from './permissions.js'
@@ -1347,6 +1348,8 @@ function App() {
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
+      <SettleHost />
+      {fleet && !cloudOnly && <PinsSaid panes={(W.pinned || []).filter((id) => byId[id] && !byId[id].remote && !byId[id].view)} />}
       <CallPrompt />
       {/* A feature's first use without what it needs: the Permissions panel at its rows (askPermissions). */}
       {permAsk && <ErrorBoundary name="Permissions"><PermissionsSheet ask={permAsk} onClose={() => setPermAsk(null)} /></ErrorBoundary>}
@@ -1717,7 +1720,7 @@ function App() {
                 ? <ErrorBoundary name="This terminal" resetKey={mAgent.paneId}><ShellTab key={mAgent.paneId} tab={mAgent} onBack={() => { phoneBackward(); setMobileAgent(null) }} /></ErrorBoundary>
                 : <ErrorBoundary name="This agent's view" resetKey={mAgent.paneId}><Console key={mAgent.paneId} agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} /></ErrorBoundary>
             : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent}
-              action={<AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} />} onNewHere={(init) => setNewAgent({ mode: 'project', ...init })} /></ErrorBoundary></>)}
+              action={(more) => <AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} more={more} />} onNewHere={(init) => setNewAgent({ mode: 'project', ...init })} /></ErrorBoundary></>)}
           {shownTab === 'meetings' && (
             <div className="m-view m-meetings">
               {/* Meetings, with Dictations a tab of it (Meetings.jsx), or a meeting. */}

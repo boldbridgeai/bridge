@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon, { StatusDot, NavIcon } from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
@@ -22,6 +22,7 @@ import { plainOf } from '../../shared/excerpt.js'
 import { openComputerUse } from './remote/remote.js'
 import { openProjectMemory } from './memory/open.js'
 import { useFocus } from '../focusmode.js'
+import { tucked, say, split, settleItems, EarlierFold, Since } from '../settled.jsx'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -92,6 +93,16 @@ const closedNote = (label, r) => [t('Closed {name}.', { name: label }), ...(r?.w
 // Small dropdown that closes on outside click or Esc.
 export function Menu({ items, onClose, align = 'right' }) {
   const ref = useRef(null)
+  // Upwards where what it's in ends just below (the last row of a list, over a phone's tabs).
+  const [up, setUp] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    let box = el.parentElement
+    while (box && box !== document.body && !/auto|scroll|hidden|clip/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+    const r = el.getBoundingClientRect(), in_ = box && box !== document.body ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+    const from = el.parentElement.getBoundingClientRect()
+    if (r.bottom > Math.min(in_.bottom, window.innerHeight) && from.top - r.height > Math.max(in_.top, 0)) setUp(true)
+  }, [])
   useEffect(() => {
     const down = (e) => { if (!ref.current?.contains(e.target)) onClose() }
     const key = (e) => { if (e.key === 'Escape') onClose() }
@@ -100,7 +111,7 @@ export function Menu({ items, onClose, align = 'right' }) {
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [onClose])
   return (
-    <div className={`menu ${align}`} ref={ref} role="menu">
+    <div className={`menu ${align}${up ? ' up' : ''}`} ref={ref} role="menu">
       {items.filter(Boolean).map((it, i) => it === '-' ? <div key={i} className="menu-sep" /> : (
         <button key={it.label} role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
           <Icon name={it.icon} size={13} /> {it.label}
@@ -253,9 +264,16 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const helpersAtWork = (fleet?.agents || []).filter((a) => a.helper && a.status === 'working').length
   const goBoard = () => { setChiefKnown(true); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: chief.paneId, view: 'tasks' } })) }
   const chiefTab = chief && (fleet?.tabs || []).find((x) => x.tabId === chief.tabId)
-  const allClosed = groups.length > 0 && groups.every((g) => closedWs[g.id])
-  const setAll = (closed) => setClosedWs(closed ? Object.fromEntries(groups.map((g) => [g.id, true])) : {})
-  const toggleWs = (id) => setClosedWs((c) => { const n = { ...c }; if (n[id]) delete n[id]; else n[id] = true; return n })
+  // A space's quiet agents fold under one line, Earlier (settled.jsx), closed to start with; a space
+  // with nothing else in it folds to its heading, until you open it (closedWs[id] false).
+  const [earlierOpen, setEarlierOpen] = usePersisted('cc-rail-earlier', {})
+  const allQuiet = (g) => { const rows = rowsOf(g); return rows.length > 0 && rows.every((r) => tucked(r.agent)) }
+  const isClosed = (g) => (g.id in closedWs ? !!closedWs[g.id] : allQuiet(g))
+  const earlierShown = (g) => (g.id in earlierOpen ? !!earlierOpen[g.id] : allQuiet(g))
+  const toggleEarlier = (g) => { const v = !earlierShown(g); setEarlierOpen((o) => ({ ...o, [g.id]: v })) }
+  const allClosed = groups.length > 0 && groups.every(isClosed)
+  const setAll = (closed) => setClosedWs(Object.fromEntries(groups.map((g) => [g.id, closed])))
+  const toggleWs = (g) => { const v = !isClosed(g); setClosedWs((c) => ({ ...c, [g.id]: v })) }
 
   // ok: the note to show after, or a function of the reply that makes it.
   const act = async (fn, ok) => { try { const r = await fn(); if (ok) setFlash(typeof ok === 'function' ? ok(r) : ok) } catch (e) { setFlash(e.message) } }
@@ -266,11 +284,35 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     if (!label) return
     await act(() => api(r.kind === 'ws' ? `/workspaces/${encodeURIComponent(r.id)}/rename` : `/tabs/${encodeURIComponent(r.id)}/rename`, { method: 'POST', body: { label } }))
   }
+  // What closing does to the agents in it: each one's conversation is kept, or why it can't be opened
+  // again. (Not said by a Bridge AI from before: reopens isn't there.)
+  const keptWords = (list) => {
+    const agents = list.filter((a) => !a.cloud && a.reopens !== undefined)
+    if (!agents.length) return ''
+    const lost = agents.filter((a) => !a.reopens)
+    if (!lost.length) return agents.length === 1 ? t('Its conversation is kept, and you can open it again from History.') : t('Their conversations are kept, and you can open them again from History.')
+    const names = lost.map(agentName).join(', ')
+    const why = lost.length > 1 ? t("These can't be opened again once closed: {names}.", { names }) : lost[0].sessionId ? t("{name} can't be opened again once closed: {kind} doesn't go back to an earlier conversation.", { name: names, kind: lost[0].kindLabel || lost[0].kind }) : t("{name} can't be opened again once closed: Bridge AI knows of no conversation of its own to go back to.", { name: names })
+    return lost.length < agents.length ? `${why} ${t('The others are kept, and you can open them again from History.')}` : why
+  }
+  const closeAndSay = async (path, label) => {
+    try {
+      const r = await api(path, { method: 'POST' })
+      const kept = r?.closed || []
+      say(closedNote(label, r), kept.length ? async () => {
+        let first = null, fresh = 0
+        for (const c of kept) { const out = await api('/sessions/resume', { method: 'POST', body: c }); first ||= out.paneId; if (out.fresh) fresh++ }
+        if (first) onOpen(first)
+        say(fresh ? t('Opened {name} again. It had no conversation yet, so it starts fresh.', { name: label }) : t('Opened {name} again, in its conversation.', { name: label }))
+      } : null)
+    } catch (e) { say(e.message) }
+  }
   const closeTab = (tab) => {
     const n = tab.panes.length
     const own = tab.panes.some((p) => p.worktree)
-    if (!window.confirm(`${t('Close the tab "{name}"?', { name: tab.label })}\n\n${n === 1 ? t('This ends the process running in it, the same as closing it in the terminal.') : t('This ends all {n} processes running in it, the same as closing it in the terminal.', { n })}${own ? `\n\n${t('Its own branch stays. Its folder is removed only if nothing would be lost (no uncommitted changes, no commits that are only there).')}` : ''}`)) return
-    act(() => api(`/tabs/${encodeURIComponent(tab.tabId)}/close`, { method: 'POST' }), (r) => closedNote(tab.label, r))
+    const kept = keptWords((fleet?.agents || []).filter((a) => a.tabId === tab.tabId))
+    if (!window.confirm(`${t('Close the tab "{name}"?', { name: tab.label })}\n\n${n === 1 ? t('This ends the process running in it, the same as closing it in the terminal.') : t('This ends all {n} processes running in it, the same as closing it in the terminal.', { n })}${kept ? `\n\n${kept}` : ''}${own ? `\n\n${t('Its own branch stays. Its folder is removed only if nothing would be lost (no uncommitted changes, no commits that are only there).')}` : ''}`)) return
+    closeAndSay(`/tabs/${encodeURIComponent(tab.tabId)}/close`, tab.label)
   }
   // Reorder spaces (and tabs inside a space); herdr gets the same order.
   const moveWs = (id, to) => {
@@ -318,6 +360,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
       c.prUrl && c.url && { icon: 'external', label: c.urlLabel || t('Open in {name}', { name: c.label }), run: () => window.open(c.url, '_blank', 'noopener') },
       { icon: a.muted ? 'bell' : 'bell-off', label: a.muted ? t('Unmute notifications') : t('Mute notifications'),
         run: () => act(() => api(`/agents/${pid}/mute`, { method: 'POST', body: { muted: !a.muted } }), a.muted ? t('Notifications back on') : t('Muted until you unmute it')) },
+      ...settleItems(a),
       a.status === 'working' && c.canStop && { icon: 'stop', label: t('Stop'), run: () => act(() => api(`/cloud/agents/${pid}/stop`, { method: 'POST' }), t('Asked it to stop')) },
       '-',
       { icon: 'x', label: t('Remove from Bridge AI…'), danger: true, run: () => {
@@ -328,8 +371,8 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   }
 
   const closeWs = (g) => {
-    if (!window.confirm(`${t('Close the space "{name}" and all {n} of its tabs?', { name: g.label, n: g.rows.length })}\n\n${t('Everything running in it stops, the same as closing it in the terminal.')}`)) return
-    act(() => api(`/workspaces/${encodeURIComponent(g.id)}/close`, { method: 'POST' }), (r) => closedNote(g.label, r))
+    if (!window.confirm(`${t('Close the space "{name}" and all {n} of its tabs?', { name: g.label, n: g.rows.length })}\n\n${t('Everything running in it stops, the same as closing it in the terminal.')}${keptWords(g.agents) ? `\n\n${keptWords(g.agents)}` : ''}`)) return
+    closeAndSay(`/workspaces/${encodeURIComponent(g.id)}/close`, g.label)
   }
 
   const spaceOf = (id) => (fleet?.workspaces || []).find((w) => w.id === id) || { id }
@@ -347,10 +390,10 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
-          {groups.filter((g) => rowsOf(g).length).map((g) => (
+          {groups.map((g) => [g, split(rowsOf(g), (x) => x.agent).shown]).filter(([, rows]) => rows.length).map(([g, rows]) => (
             <div key={g.id} className="mini-ws">
               <span className="mini-num" title={g.label}>{g.number}</span>
-              {rowsOf(g).map((r) => (
+              {rows.map((r) => (
                 <button key={r.id} className={`mini-agent ${selected === r.id ? 'on' : ''}`} onClick={() => onOpen(r.id)} aria-label={rowName(r)}
                   onMouseEnter={(e) => setHover({ row: r, rect: e.currentTarget.getBoundingClientRect() })} onFocus={(e) => setHover({ row: r, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}>
                   {r.kind === 'agent' ? <StatusDot status={r.agent.status} size={9} /> : <Icon name="terminal" size={11} />}
@@ -498,8 +541,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             </button>
           )}
           {groups.filter(listed).map((g) => {
-            const closed = !!closedWs[g.id]
+            const closed = isClosed(g)
             const rows = rowsOf(g)
+            const { shown, earlier } = split(rows, (x) => x.agent)
             const needs = g.agents.filter((a) => a.status === 'blocked' && !a.chief).length
             return (
               <section key={g.id} className={`ws ${closed ? 'is-closed' : ''} ${drag?.kind === 'tab' && over?.id === `into:${g.id}` && drag.ws !== g.id ? 'drop-into' : ''} ${drag?.kind === 'ws' && drag.id === g.id ? 'dragging' : ''} ${drag?.kind === 'ws' && over?.id === g.id ? (over.after ? 'drop-after' : 'drop-before') : ''}`}
@@ -525,7 +569,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                 <div className={`ws-row ${rows.length ? '' : 'empty'} ${g.cloud ? 'ws-cloud' : ''}`} draggable={!renaming && !g.cloud}
                   onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.label); setDrag({ kind: 'ws', id: g.id }) }} onDragEnd={endDrag}
                   title={t('Drag to reorder')}>
-                  <button className="ws-fold" onClick={() => toggleWs(g.id)} aria-expanded={!closed} aria-label={closed ? t('Expand {name}', { name: g.label }) : t('Collapse {name}', { name: g.label })} title={closed ? t('Expand') : t('Collapse')}>
+                  <button className="ws-fold" onClick={() => toggleWs(g)} aria-expanded={!closed} aria-label={closed ? t('Expand {name}', { name: g.label }) : t('Collapse {name}', { name: g.label })} title={closed ? t('Expand') : t('Collapse')}>
                     <Icon name="chevron" size={11} className={`caret ${closed ? '' : 'rot90'}`} />
                   </button>
                   <StatusDot status={g.status} />
@@ -555,12 +599,13 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                   )}
                 </div>
                 {!g.cloud && <SpaceAccountTag space={spaceOf(g.id)} />}
-                {!closed && rows.map((r) => {
+                {!closed && [...shown, ...(earlier.length ? [null] : []), ...(earlierShown(g) ? earlier : [])].map((r) => {
+                  if (!r) return <EarlierFold key="earlier" n={earlier.length} open={earlierShown(g)} onToggle={() => toggleEarlier(g)} />
                   const cwd = rowCwd(r)
                   const tab = r.tab
                   const isRen = renaming?.kind === 'tab' && tab && renaming.id === tab.tabId
                   return (
-                    <div key={r.id} className={`tab-row ${r.kind === 'shell' ? 'shell' : ''} ${selected === r.id ? 'on' : ''} ${drag?.kind === 'tab' && tab && drag.id === tab.tabId ? 'dragging' : ''} ${drag?.kind === 'tab' && over?.id === r.id ? (over.after ? 'drop-after' : 'drop-before') : ''}`}
+                    <div key={r.id} className={`tab-row ${r.kind === 'shell' ? 'shell' : ''} ${tucked(r.agent) ? 'tucked' : ''} ${selected === r.id ? 'on' : ''} ${drag?.kind === 'tab' && tab && drag.id === tab.tabId ? 'dragging' : ''} ${drag?.kind === 'tab' && over?.id === r.id ? (over.after ? 'drop-after' : 'drop-before') : ''}`}
                       draggable={!!tab && !isRen}
                       onDragStart={(e) => { if (!tab) return; e.stopPropagation(); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', rowName(r)); setDrag({ kind: 'tab', id: tab.tabId, ws: g.id, name: rowName(r), rowId: r.id }) }}
                       onDragEnd={endDrag}
@@ -587,6 +632,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                             {r.kind === 'agent' && r.agent.muted && <Icon name="bell-off" size={11} className="muted" />}
                             {r.kind === 'agent' && r.agent.subagents?.running > 0 && !focused && <span className="tab-subs" title={r.agent.subagents.items.map((i) => i.title).join('\n')} aria-label={r.agent.subagents.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: r.agent.subagents.running })}><Icon name="layers" size={10} />{r.agent.subagents.running}</span>}
                             {r.kind === 'shell' && tab.panes.length > 1 && !focused && <span className="tab-count">{tab.panes.length}</span>}
+                            {r.kind === 'agent' && !isRen && <Since agent={r.agent} />}
                           </span>
                           {r.agent?.cloud
                             ? <span className="tab-path"><span className="tp-dir cloud-where"><CloudMark provider={r.agent.cloud.provider} label={r.agent.cloud.label} size={12} />{r.agent.cloud.repo ? r.agent.cloud.repo.split('/').pop() : r.agent.cloud.label}</span>{r.agent.cloud.branch && <span className="git-bit own" title={t('Branch {name}', { name: r.agent.cloud.branch })}><Icon name="branch" size={10} /><span className="gb-name">{r.agent.cloud.branch}</span></span>}</span>
@@ -607,6 +653,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                           r.kind === 'agent' && r.agent.move && { icon: 'folder-open', label: t('Move to another folder…'), run: () => setMovingFolder(r.agent) },
                           r.kind === 'agent' && { icon: r.agent.muted ? 'bell' : 'bell-off', label: r.agent.muted ? t('Unmute notifications') : t('Mute notifications'),
                             run: () => act(() => api(`/agents/${encodeURIComponent(r.id)}/mute`, { method: 'POST', body: { muted: !r.agent.muted } }), r.agent.muted ? t('Notifications back on') : t('Muted until you unmute it')) },
+                          ...(r.kind === 'agent' ? settleItems({ ...r.agent, name: rowName(r) }) : []),
                           tab && '-',
                           tab && { icon: 'edit', label: t('Rename tab'), run: () => setRenaming({ kind: 'tab', id: tab.tabId }) },
                           tab && { icon: 'layers', label: t('Move to space…'), run: () => setMoving({ rowId: r.id, id: tab.tabId, ws: g.id, name: rowName(r) }) },

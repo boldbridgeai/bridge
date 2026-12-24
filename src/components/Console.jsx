@@ -24,6 +24,8 @@ import CloudConsole from './CloudConsole.jsx'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { PaneHeader } from './layout.jsx'
 import { tildePath, Menu } from './Rail.jsx'
+import { useRead } from '../readit.js'
+import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
@@ -1008,6 +1010,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const [flash, setFlash] = useState(null)
   const [opening, setOpening] = useState(false) // Open in your terminal app, waiting to hear it did
   const [atLimit, setAtLimit] = useState(false) // stopped at its usage limit (its chat says, from its log)
+  useRead(agent, !controls.minimized && !atLimit && (view === 'chat' || view === 'terminal'))
   const [btw, setBtw] = useState(null) // a /btw side question and its answer
   // Editing a sent message: it goes into the message box; sending it rewinds the agent to just
   // before it. { original, back, undoFiles }, and prefill puts the text in the box.
@@ -1332,6 +1335,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     agent.muted
       ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) }
       : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
+    ...(steer ? [] : settleItems({ ...agent, name: title })),
     others.length > 0 && '-',
     ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) })),
   ]

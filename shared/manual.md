@@ -626,6 +626,7 @@ Its Agents tab:
 - [Default agent](#setting-default-agent): Settings › Agents & Models › Agents › Default agent. Found by: claude codex gemini new agents chats routines.
 - [Default model](#setting-default-model): Settings › Agents & Models › Agents › Default model. Found by: model opus sonnet gpt flag.
 - [Pick up unfinished work after an update, a crash or a restart](#setting-resume-work): Settings › Agents & Models › Agents › Pick up unfinished work after an update, a crash or a restart. Found by: resume continue crash restart update.
+- [Move quiet agents to Earlier after](#setting-settle-after): Settings › Agents & Models › Agents › Move quiet agents to Earlier after. Found by: settle settled snooze earlier old idle quiet agents hide sidebar archive tidy days.
 - [Chief of Staff runs on](#setting-chief): Settings › Agents & Models › Agents › Chief of Staff runs on. Found by: chief of staff agent.
 - [Helpers at once](#setting-chief-helpers): Settings › Agents & Models › Agents › Helpers at once. Found by: chief of staff helpers delegate parallel queue queued at once.
 - [Helpers may edit in their own work folder](#setting-chief-helpers-edit): Settings › Agents & Models › Agents › Helpers may edit in their own work folder. Found by: chief of staff helpers edit permission ask work folder.
