@@ -86,7 +86,7 @@ export function signInItem(a) {
   return {
     ...itemOf({ ...a, status: 'done', cloud: null }, {}), id: `signin:${account}@${Date.parse(since)}`, type: 'signin', pr: null,
     // (out: its own check says so too; else only the agent does.)
-    text: out ? `${a.kindLabel || a.kind} is signed out of ${label}` : `${a.kindLabel || a.kind} says to sign in to ${label} again`, signIn: { kind: a.kind, account, label, color, agents: others + 1, out: !!out },
+    text: a.signIn.own ? `${label} is signed out` : out ? `${a.kindLabel || a.kind} is signed out of ${label}` : `${a.kindLabel || a.kind} says to sign in to ${label} again`, signIn: { kind: a.kind, account, label, color, agents: others + 1, out: !!out },
   }
 }
 

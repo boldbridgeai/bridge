@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { startsNew } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
@@ -82,7 +83,7 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
+import { AGENTS, atLeast, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
 import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
@@ -92,7 +93,7 @@ import { prepareChief } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
 import { makeDelegate } from './delegate.js'
-import { providerRoutes, providerEnv, subscriptions, signedInNow } from './providers.js'
+import { providerRoutes, providerEnv, subscriptions, signedInNow, agySignedIn } from './providers.js'
 import { signInScreen, SIGN_IN_ENDED, firstRun, knows } from './firstrun.js'
 import * as settings from './settings.js'
 import * as aiConsent from './aiconsent.js'
@@ -302,7 +303,7 @@ pointers.useCli(agentNote.CLI)
 // proposes merging, retiring and settling them.
 projMemory.configure(cfg, {
   chief: CHIEF_DIR,
-  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
   computer: (req) => atComputer(req),
   // Only a person keeps, edits or drops: the app's own window here (not while an agent has this
   // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
@@ -326,7 +327,7 @@ agentMemory.configure({
   fleet: () => fleetView(), agentOf: (pane) => findAgent(pane), computer: (req) => atComputer(req),
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
-  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
   // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
   shareAbout: () => cfg.memory?.shareAboutYou === true, persona: () => meetMemory.persona(), agentFiles: () => agentNote.writeFiles(),
 })
@@ -1001,6 +1002,7 @@ async function fleetView() {
     }
   }
   signedOut.decorate(f.agents)
+  agyChat.signIns(f.agents)
   threads.decorate(f)
   delegate.decorate(f)
   screenUse.decorate(f.agents) // each agent using this screen for @screen, for its own view
@@ -1200,9 +1202,16 @@ const whose = makeWhoseChat({
     else if (a.sessionId || whose.since(a.paneId)) console.log(`${name} goes on in another conversation's log now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
   },
 })
+// Antigravity CLI's: agychat.js.
+const agyChat = makeAgyChat({ rt, sentTo: termChat.sentTo, signedIn: agySignedIn, changed: () => pushFleet(), moved: (a, id, ago) => {
+  for (const push of chatStreams.get(a.paneId) || []) push()
+  pushFleet()
+  console.log(`chat: ${adapter(a.kind).label} (${a.paneId}) goes on in another conversation now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
+} })
+const lookFor = (a, o) => (a.kind === 'agy' ? agyChat.look(a) : whose.look(a, o))
 const typedLooks = new Map() // pane -> the look due after an Enter in it
 rt.useFinder?.({
-  seek: (paneId) => { findAgent(paneId).then((a) => whose.look(a)).catch(() => { /* closed since */ }) },
+  seek: (paneId) => { findAgent(paneId).then((a) => lookFor(a)).catch(() => { /* closed since */ }) },
   notIts: (a, others) => {
     const mine = termChat.sentTo(a.paneId).flatMap((n) => [...asLogged(n)])
     if (!mine.length) return false
@@ -1210,7 +1219,7 @@ rt.useFinder?.({
     return !mine.some((w) => said.has(w)) && others.some((id) => termChat.sentTo(id).some((n) => [...asLogged(n)].some((w) => said.has(w))))
   },
   // Enter pressed in its terminal: a /clear typed there, say, with its Chat closed.
-  typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => whose.look(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
+  typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => lookFor(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
 })
 onTyped((paneId, text, agent, entered = Date.now()) => {
   if (!agent || agent.kind === 'chat') return
@@ -1222,7 +1231,7 @@ onTyped((paneId, text, agent, entered = Date.now()) => {
   }
   if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
   // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
-  if (ownLog(agent.kind)) for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await whose.look(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
+  if (ownLog(agent.kind) || agent.kind === 'agy') for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await lookFor(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
 })
 const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n), { ...o, since: whose.since(a.paneId) || 0 })
 // conv: which conversation this is, and since: when it began, if one was before it in its terminal, so
@@ -1233,18 +1242,21 @@ async function chatOf(a, ...more) {
   if (a.kind === 'chat') return withTidy(transcript(a, ...more), a)
   if (!readsLog(a.kind)) return fromTerminal(a)
   if (a.reopening || a.cantReopen) return is(transcript(a, ...more), a) // (nothing of it runs: what it has)
-  a = await whose.look(a)
+  a = await lookFor(a)
   let t = transcript(a, ...more)
   const own = ownLog(a.kind)
-  if (own && t.supported && !t.why && behind(a)) t = { ...t, why: 'stale' }
+  if (own ? t.supported && !t.why && behind(a) : a.kind === 'agy' && t.supported && !t.why && agyChat.behind(a, LOG_LATE)) t = { ...t, why: 'stale' }
+  // (Its turn ended in an error: said last, as its log says nothing of it.)
+  const stopped = a.kind === 'agy' ? await agyChat.stopped(a) : null
+  const saying = (x) => (stopped ? { ...x, messages: [...(x.messages || []), { id: `stopped-${stopped.ts}`, role: 'event', status: 'failed', error: true, ...stopped }] } : x)
   if (own && !a.sessionId && whose.unsure(a.paneId)) t = { ...t, why: 'unsure' }
   else if (own && !a.sessionId && whose.unreadable(a.paneId)) t = { ...t, why: 'unreadable' }
-  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))))) return is(withTidy(t, a), a)
+  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages, whose.since(a.paneId) || 0))))) return is(saying(withTidy(t, a)), a)
   const problem = await chatProblem(a, t)
   // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
   if (own && !problem) return is(t, a)
   const tc = await fromTerminal(a, { screen: !!problem })
-  return is(problem ? { ...tc, problem } : tc, a)
+  return is(saying(problem ? { ...tc, problem } : tc), a)
 }
 // The message Bridge AI last sent an agent whose own log it reads isn't in the log it has for it,
 // LOG_LATE after it went in, with the agent not working (one it takes in at its next step, as Codex
@@ -1267,7 +1279,9 @@ async function chatProblem(a, t) {
   const own = ownLog(a.kind) && !!rt.whence?.(a.paneId)
   const since = whose.since(a.paneId) || 0
   const typed = rt.submittedAt?.(a.paneId) || 0
-  const sent = own ? Math.max(whose.last(a)?.at || 0, typed < Math.max(since, whose.lastIn(a)) + 1500 ? 0 : typed) : Math.max(termChat.lastSent(a.paneId), typed)
+  const sent = own ? Math.max(whose.last(a)?.at || 0, typed < Math.max(since, whose.lastIn(a)) + 1500 ? 0 : typed)
+    // (After its /clear, only what was said since.)
+    : since ? Math.max(termChat.sentTo(a.paneId).filter((n) => n.in > since && !startsNew(a.kind, n.text)).at(-1)?.in || 0, typed < since + 1500 ? 0 : typed) : Math.max(termChat.lastSent(a.paneId), typed)
   const reason = t.why === 'unreadable' ? 'unreadable' : t.why === 'stale' || t.why === 'unsure' ? t.why : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
   if (!reason) return null
   const version = await versionOf(a.kind).catch(() => null)
@@ -8301,7 +8315,9 @@ app.post('/api/signin/:kind', wrap(async (req) => {
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
   noteSignIn(out.paneId, kind)
-  await typeLine(out.paneId, signInLine(quoteCommand(bin, a.login)))
+  // (Antigravity CLI's own login command, where it has one: 1.5.28.)
+  const version = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
+  await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : a.login)))
   closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
   pushFleet()
   const openId = await openIdOf(out.paneId)

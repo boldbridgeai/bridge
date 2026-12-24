@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process'
 import * as cli from './herdr-cli.js'
 import * as sock from './herdr-socket.js'
 import { answers } from './herdr-sessions.js'
-import { AGENTS, adapter, newSessionId } from '../agents.js'
+import { AGENTS, adapter, newSessionId, versionOf } from '../agents.js'
 import { quoteCommand, runSetup, forCommandLine } from './spawn.js'
 import { makeSeen } from './herdr-seen.js'
 import * as spaceAccounts from '../spaceaccounts.js'
@@ -325,7 +325,8 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   const env = { ...(kept ? blanked(kind, { ...process.env, ...providerEnv() }) : {}), ...envFor(kind, account), ...envForAll(terminal), ...extraEnv } // a second account's config folder, if one was picked
   const a = adapter(kind)
   const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume, { cwd }) : []
-  const allowed = [...(access && a.access ? a.access(access, { dirs }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
+  const version = a.versioned ? await versionOf(kind).catch(() => null) : null
+  const allowed = [...(access && a.access ? a.access(access, { dirs, ...(a.versioned ? { version } : {}) }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv, version, codexHome: env.CODEX_HOME })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
   const extra = [...allowed, ...(pinModel && model && a.model && a.herdr ? [...a.model(model), ...resumed] : resumed)]
   const setupError = setup ? await runSetup(setup) : null
   const name = `ba-${Date.now().toString(36)}`

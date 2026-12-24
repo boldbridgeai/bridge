@@ -69,7 +69,8 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   const may = (a) => !!a && tools.canHave(a.kind, a.access) && builtin()
   const windowWhy = () => `An agent is given ${thisName()}'s screen from the Bridge AI app there, or from a phone or computer paired with it.`
   const refuseErr = (code, why, more = {}) => Object.assign(new Error(why), { code: 'screenUse', data: { screen: { code, ...more } } })
-  const toolsWhy = (a) => (!tools.canHave(a.kind, a.access) ? `${a.kindLabel || label(a.kind)} can't be given ${thisName()}'s screen: only ${os === 'windows' ? 'Claude Code and Antigravity CLI' : 'Claude Code, Antigravity CLI and Codex'} agents can.`
+  const toolsWhy = (a) => (a.kind === 'agy' && !tools.canHave(a.kind, a.access) ? `Antigravity CLI can't be given ${thisName()}'s screen: this version has no way to add a tool for one session. Use a ${os === 'windows' ? 'Claude Code' : 'Claude Code or Codex'} agent for it.`
+    : !tools.canHave(a.kind, a.access) ? `${a.kindLabel || label(a.kind)} can't be given ${thisName()}'s screen: only ${os === 'windows' ? 'Claude Code' : 'Claude Code and Codex'} agents can.`
     : !builtin() ? `Agents started by herdr can't be given ${thisName()}'s screen: Bridge AI gives the screen tools to the agents it starts itself.`
       : 'This agent started before it could have the screen tools. Start it again in its conversation to give it them.')
 

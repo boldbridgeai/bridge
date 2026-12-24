@@ -511,6 +511,12 @@ const agy = {
   diffs: agyDiffs,
 }
 
+// Antigravity CLI's conversations written to since then (ms), for agychat.js.
+export function agySince(since) {
+  const root = agyRoot()
+  return list(root).filter((id) => { if (!/^[\w-]{8,64}$/.test(id)) return false; const f = agyFile(id); try { return !!f && fs.statSync(f).mtimeMs >= since } catch { return false } })
+}
+
 export const OTHER = { gemini, agy, qwen, copilot, cursor }
 // Where each keeps its logs, every folder's together (agenttokens.js reads the tokens in them):
 // Gemini CLI's tmp/<project>/chats, Antigravity CLI's brain/<id>/.system_generated/logs, Qwen

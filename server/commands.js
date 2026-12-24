@@ -41,9 +41,10 @@ const CLAUDE_BUILTINS = [
   { name: 'help', description: 'All commands', mode: 'terminal' },
 ]
 
+// (Each is in Codex 0.174 to 0.180: codex-rs/tui/src/slash_command.rs.)
 const CODEX_BUILTINS = [
   { name: 'model', description: 'Choose model and reasoning effort', mode: 'terminal' },
-  { name: 'approvals', description: 'What Codex may do without asking', mode: 'terminal' },
+  { name: 'permissions', description: 'What Codex may do without asking', mode: 'terminal' },
   { name: 'plan', description: 'Plan changes before editing files', mode: 'fill', hint: 'what to plan' },
   { name: 'new', description: 'Start a new chat', mode: 'fill' },
   { name: 'compact', description: 'Summarize to free context', mode: 'fill' },
@@ -52,7 +53,9 @@ const CODEX_BUILTINS = [
   { name: 'review', description: 'Review current changes', mode: 'fill' },
   { name: 'init', description: 'Write an AGENTS.md', mode: 'fill' },
   { name: 'mcp', description: 'MCP tools', mode: 'terminal' },
-  { name: 'help', description: 'Show all commands', mode: 'terminal' },
+  { name: 'goal', description: 'Set or view the goal for a long-running task', mode: 'fill', hint: 'the goal' },
+  { name: 'fork', description: 'Copy this chat into a new one, here', mode: 'terminal' },
+  { name: 'usage', description: 'Your account\'s usage', mode: 'terminal' },
 ]
 
 const AGY_BUILTINS = [

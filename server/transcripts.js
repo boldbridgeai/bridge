@@ -7,7 +7,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import zlib from 'node:zlib'
-import { CLAUDE_EDITS, claudeEdit, codexPatch, codexFailed, stepPlan, stepTask } from './edits.js'
+import { CLAUDE_EDITS, claudeEdit, codexPatch, codexPatches, codexChanges, codexFailed, stepPlan, stepTask } from './edits.js'
+import { isCode, codeCalls, codePlan, patchOf, hintOf, itemStep, sameStep } from './codexcode.js'
 import { dataFile } from './paths.js'
 import { OTHER } from './otherlogs.js'
 import { readAdded } from './logread.js'
@@ -525,9 +526,25 @@ function answeredBy(p) {
 // your AGENTS.md, a side conversation's start), each a block of its own between its tags
 // (codex-rs/context-fragments), or AGENTS.md's heading.
 const CODEX_CONTEXT = /^(?:<environment_context>|<user_instructions>|<([a-z][a-z0-9_]*)>[\s\S]*<\/\1>$|# AGENTS\.md instructions for )/
+// An error that ended a Codex turn, { text, info }, or null: in its task_complete, the only place it
+// keeps one (error: ErrorEvent, codex-rs/protocol/src/protocol.rs; policy.rs keeps no error events),
+// or an error event of its own. info: its codex_error_info, one word ("usage_limit_exceeded").
+function codexError(e) {
+  if (e.type !== 'event_msg') return null
+  const p = e.payload || {}
+  const x = p.type === 'error' ? p : p.type === 'task_complete' || p.type === 'turn_complete' ? p.error : null
+  const text = String((x && typeof x === 'object' ? x.message : x) || '').trim()
+  if (!text) return null
+  const i = x.codex_error_info
+  return { text, info: typeof i === 'string' ? i : i && typeof i === 'object' ? Object.keys(i)[0] || '' : '' }
+}
 function codexMessages(entries) {
   const out = []
   const calls = new Map() // apply_patch call id -> its message
+  // Steps by their call's id, and those read from its code (code mode) that no logged step is yet:
+  // each takes its place when it's logged, as the id it has is its own.
+  const direct = new Map()
+  let guessed = []
   for (const e of entries) {
     const p = e.payload || {}
     // Rolled back (thread/rollback): its last turns taken off, your message and what followed it.
@@ -538,6 +555,12 @@ function codexMessages(entries) {
       if (!n) out.length = i
       continue
     }
+    const err = codexError(e)
+    if (err) {
+      const text = err.text.split('\n')[0].slice(0, 300)
+      if (!(out.at(-1)?.error && out.at(-1).text === text)) out.push({ role: 'event', status: 'failed', error: true, text, ts: e.timestamp })
+      continue
+    }
     if (e.type === 'response_item' && p.type === 'message' && (p.role === 'user' || p.role === 'assistant')) {
       let text = (p.content || []).map((c) => c.text || '').join('').trim()
       if (p.role === 'user') text = replyText(text) || text
@@ -546,18 +569,43 @@ function codexMessages(entries) {
     } else if (e.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'AgentMessage' && p.item.delivery === 'async') {
       const text = asyncText(p.item)
       if (text) out.push({ role: 'assistant', text, ts: e.timestamp, ...(p.item.questions?.length && { asked: true }) })
+    } else if (e.type === 'event_msg' && p.type === 'item_completed') {
+      const step = itemStep(p.item)
+      if (!step) continue
+      const g = guessed.filter((x) => sameStep(x.m.tool, step))
+      const from = direct.get(step.id) || (step.cmd ? g.find((x) => x.cmd === step.cmd) || g.find((x) => x.cmd == null) : g[0])?.m
+      const m = from || { role: 'tool', tool: step.tool, hint: '', ts: e.timestamp }
+      if (from) guessed = guessed.filter((x) => x.m !== from); else out.push(m)
+      if (step.hint) m.hint = step.hint
+      if (step.changes) { m.call = step.id; m.changes = step.failed ? [] : changesOf(codexChanges(step.changes)) }
     } else if (e.type === 'response_item' && (p.type === 'function_call' || p.type === 'custom_tool_call') && ASYNC_TOOLS.has(p.name)) {
       continue
+    } else if (e.type === 'response_item' && p.type === 'function_call' && p.name === 'wait' && /"cell_id"/.test(p.arguments || '')) {
+      continue // (for one of its own calls still running)
+    } else if (e.type === 'response_item' && isCode(p)) {
+      const steps = codeCalls(p.input)
+      let n = 0
+      for (const { tool, input } of steps) {
+        const found = codexPatch({ type: p.type, input: patchOf({ tool, input }) })
+        const patch = found?.length ? found : null
+        const plan = stepPlan(tool, input)
+        const m = { role: 'tool', tool, hint: patch ? patch.map((f) => f.path).join(', ').slice(0, 140) : hintOf(tool, input), ...(patch && { call: `${p.call_id}~${n++}`, changes: changesOf(patch) }), ...(plan && { plan }), ts: e.timestamp }
+        out.push(m)
+        if (patch) calls.set(p.call_id, [...(calls.get(p.call_id) || []), m])
+        if (!plan) guessed.push({ m, cmd: typeof input?.cmd === 'string' ? input.cmd : null })
+      }
+      if (!steps.length) { const m = { role: 'tool', tool: 'exec', hint: '', ts: e.timestamp }; out.push(m) }
     } else if (e.type === 'response_item' && (p.type === 'function_call' || p.type === 'custom_tool_call')) {
       const patch = codexPatch(p)
       let hint = patch ? patch.map((f) => f.path).join(', ') : typeof p.input === 'string' ? p.input.split('\n')[0] : ''
-      if (!patch && p.type === 'function_call') { try { const a = JSON.parse(p.arguments); hint = Array.isArray(a.command) ? a.command.join(' ') : a.command || '' } catch { /* keep empty */ } }
+      if (!patch && p.type === 'function_call') { try { const a = JSON.parse(p.arguments); hint = Array.isArray(a.command) ? a.command.join(' ') : a.command || a.cmd || '' } catch { /* keep empty */ } }
       let plan = null
       if (p.name === 'update_plan') { try { plan = stepPlan(p.name, JSON.parse(p.arguments || '{}')) } catch { /* not JSON */ } }
       out.push({ role: 'tool', tool: p.name, hint: String(hint).slice(0, 140), ...(patch?.length && { call: p.call_id, changes: changesOf(patch) }), ...(plan && { plan }), ts: e.timestamp })
-      if (patch?.length) calls.set(p.call_id, out.at(-1))
+      if (p.call_id) direct.set(p.call_id, out.at(-1))
+      if (patch?.length) calls.set(p.call_id, [out.at(-1)])
     } else if (e.type === 'response_item' && (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') && calls.has(p.call_id) && codexFailed(p.output)) {
-      calls.get(p.call_id).changes = [] // the patch didn't apply
+      for (const m of calls.get(p.call_id)) if (!m.call?.startsWith('exec-')) m.changes = [] // the patch didn't apply
     }
   }
   return out
@@ -645,14 +693,19 @@ function codexSignIn(entries) {
     if (said) return { ended, ok: ms(e) }
     if (over || ended || e.type !== 'event_msg') continue
     if (p.type === 'user_message') over = true
-    else if (p.type === 'error') { const text = String(p.message || '').split('\n')[0].trim().slice(0, 300); if (CODEX_SIGN_IN.test(text)) ended = { at: ms(e), text }; else over = true }
+    else if (codexError(e)) {
+      const { text: full, info } = codexError(e)
+      const text = full.split('\n')[0].trim().slice(0, 300)
+      if (CODEX_SIGN_IN.test(text) || (info === 'unauthorized' && !/\bapi key\b/i.test(text) && !REFUSED.test(text))) ended = { at: ms(e), text }; else over = true
+    }
   }
   return { ended, ok: 0 }
 }
 // (For a test: from a log's entries.)
 export const signInOf = (kind, entries) => (kind === 'codex' ? codexSignIn(entries) : claudeSignIn(entries))
-// Codex's: an error event saying so ("You've reached your usage limit… Try again at 3:05 PM."),
-// or an offline/spend-limit error, with nothing from it since.
+// Codex's: a turn that ended saying so ("You’ve hit your usage limit… or try again at 3:05 PM."), or an
+// offline/spend-limit error, with nothing from it since, nor asked again.
+const LIMIT_INFO = /(?:usage|rate|spend)_limit_exceeded$/
 function codexLimit(entries) {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]
@@ -663,11 +716,16 @@ function codexLimit(entries) {
       if (hit) return { text: msg.split('\n')[0].trim().slice(0, 200), kind: hit.kind, window: hit.window || null, resets: hit.resets || null, auto: null, at: e.timestamp || null }
       return null
     }
-    if (e.type === 'event_msg' && p.type === 'agent_message') return null
-    if (e.type === 'event_msg' && p.type === 'error') {
-      const hit = detectLimitOrOffline(p.message || '')
+    if (e.type === 'event_msg' && (p.type === 'agent_message' || p.type === 'user_message')) return null
+    if (e.type === 'response_item' && p.type === 'message' && p.role === 'user') {
+      const said = (p.content || []).map((c) => c.text || '').join('').trim()
+      if (said && !CODEX_CONTEXT.test(said)) return null
+    }
+    const err = codexError(e)
+    if (err) {
+      const hit = detectLimitOrOffline(err.text) || (LIMIT_INFO.test(err.info) ? { kind: 'limit' } : null)
       if (hit) {
-        const text = String(p.message).split('\n')[0].trim()
+        const text = err.text.split('\n')[0].trim()
         return { text: text.slice(0, 200), kind: hit.kind, window: hit.window || null, resets: /try again (?:at|in) (.+?)\.?$/i.exec(text)?.[1] || hit.resets || null, auto: null, at: e.timestamp || null }
       }
     }
@@ -858,7 +916,7 @@ function scanBack(file, ids, each, done) {
 // reply is quick in a log of hundreds of MB.
 const MAX_DIFF_LINES = 1500
 export function replyDiffs({ kind, sessionId, cwd }, ids) {
-  const want = [...new Set(ids)].filter((id) => /^[\w-]{4,100}$/.test(id)).slice(0, 500)
+  const want = [...new Set(ids)].filter((id) => /^[\w-]{4,100}(?:~\d{1,3})?$/.test(id)).slice(0, 500)
   if (!sessionId || !want.length) return { files: [] }
   const file = locate(kind, sessionId, cwd)
   if (!file) return { files: [] }
@@ -879,7 +937,9 @@ export function replyDiffs({ kind, sessionId, cwd }, ids) {
   const call = new Map() // id -> the call (Claude) or its patch (Codex)
   const failed = new Set()
   const result = new Map() // Claude: id -> toolUseResult
-  scanBack(file, want, (e) => {
+  // (Codex's code mode: a call's patches one by one, "<call id>~<which>".)
+  const logged = new Set(want.map((id) => id.split('~')[0]))
+  scanBack(file, [...logged], (e) => {
     if (kind === 'claude') {
       // Only the conversation's own entries: newer Claude versions also log each API request
       // (api-request-blob), with copies of the calls and results.
@@ -890,10 +950,15 @@ export function replyDiffs({ kind, sessionId, cwd }, ids) {
       }
     } else {
       const p = e.payload || {}
-      if (want.includes(p.call_id) && (p.type === 'function_call' || p.type === 'custom_tool_call')) call.set(p.call_id, codexPatch(p) || [])
-      else if (want.includes(p.call_id) && /_output$/.test(p.type || '') && codexFailed(p.output)) failed.add(p.call_id)
+      if (p.type === 'item_completed' && p.item?.type === 'FileChange' && logged.has(p.item.id)) {
+        call.set(p.item.id, codexChanges(p.item.changes))
+        if (itemStep(p.item)?.failed) failed.add(p.item.id)
+      } else if (logged.has(p.call_id) && (p.type === 'function_call' || p.type === 'custom_tool_call')) {
+        if (isCode(p)) codexPatches(p).forEach((x, i) => call.set(`${p.call_id}~${i}`, x))
+        else if (!call.has(p.call_id)) call.set(p.call_id, codexPatch(p) || [])
+      } else if (logged.has(p.call_id) && /_output$/.test(p.type || '') && codexFailed(p.output)) for (const id of want) if (id.split('~')[0] === p.call_id) failed.add(id)
     }
-  }, () => call.size >= want.length)
+  }, () => want.every((id) => call.has(id)))
   const files = new Map()
   for (const id of want) {
     const c = call.get(id)
@@ -1112,7 +1177,8 @@ function previewOf(kind, sessionId, file) {
     try { lines = file.endsWith('.zst') ? unpacked(file).toString('utf8').split('\n').slice(-2000) : tailLines(file, 256 * 1024) } catch { return null }
     msgs = kind === 'claude' ? parseClaude(lines, sessionId) : parseCodex(lines)
   }
-  const last = [...msgs].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
+  // (An error its last turn ended with is what it said last.)
+  const last = [...msgs].reverse().find((m) => m.role === 'assistant' || m.role === 'user' || m.error)
   const lastTool = msgs.at(-1)?.role === 'tool' ? msgs.at(-1) : null
   if (!last && !lastTool) return null
   // Its words: Claude Code's "[Request interrupted by user]", logged as yours when a turn is
@@ -1122,7 +1188,7 @@ function previewOf(kind, sessionId, file) {
   return {
     text: words ? excerpt(words.text, 220) : '',
     said: words ? words.text.slice(0, 4000) : '',
-    role: last?.role || null,
+    role: last?.error ? 'assistant' : last?.role || null,
     tool: lastTool ? `${lastTool.tool}${lastTool.hint ? `: ${lastTool.hint}` : ''}` : null,
     ts: msgs.at(-1)?.ts || null,
   }
@@ -1171,8 +1237,8 @@ export function planOf({ kind, sessionId, cwd }) {
     }
     if (kind === 'codex') {
       const p = e.payload || {}
-      if (p.type !== 'function_call' || p.name !== 'update_plan') continue
-      try { const a = JSON.parse(p.arguments || '{}'); if (Array.isArray(a.plan)) plan = a.plan.map((x) => ({ text: String(x.step || ''), status: String(x.status || 'pending') })) } catch { /* not JSON */ }
+      if (!isCode(p) && (p.type !== 'function_call' || p.name !== 'update_plan')) continue
+      try { const a = isCode(p) ? { plan: codePlan(p.input) } : JSON.parse(p.arguments || '{}'); if (Array.isArray(a.plan)) plan = a.plan.map((x) => ({ text: String(x.step || ''), status: String(x.status || 'pending') })) } catch { /* not JSON */ }
       continue
     }
     if (e.type !== 'assistant' || e.isSidechain || !Array.isArray(e.message?.content)) continue
@@ -1228,6 +1294,8 @@ export function usedPaths({ kind, sessionId, cwd }) {
   const dir = (p) => { if (p) dirs.add(p) }
   const walk = (v, base, key, depth) => {
     if (depth > 14 || v == null) return
+    // (Codex's code mode: what its code gives each tool, not the code.)
+    if (isCode(v)) { for (const { input } of codeCalls(v.input)) walk(input, base, '', depth + 1); return }
     if (typeof v === 'string') {
       if (!v || v.length > 200000) return
       if (DIR_KEYS.has(key)) return dir(full(base, v))

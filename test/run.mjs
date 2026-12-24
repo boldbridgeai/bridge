@@ -142,6 +142,9 @@ const SUITES = [
   // Chat from each agent's own log as its CLI's current version writes it (Codex 0.174's found among
   // others made meanwhile, rewound, packed), and never a silent blank: its terminal and why instead.
   { name: 'chat-logs', build: 'dist', browser: true, covers: [/^server\/(transcripts|otherlogs|termchat|rewind|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/Console\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/codex\.cjs$/] },
+  // Codex and Antigravity CLI as they are now, beside Claude Code: Codex's code mode and errors,
+  // Antigravity CLI's /clear, idle and errors, their commands, questions and what they're told.
+  { name: 'cli-parity', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(transcripts|codexcode|edits|insights|otherlogs|whosechat|commands|agents|agentnote|screentools|cuagent|signins|agychat|providers|screenuse|needsyou|index)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^shared\/(newchat|router)\.js$/, /^src\/steps\.js$/, /^src\/components\/(Console|Question|ScreenUse|SpaceAccounts)\.jsx$/, /^src\/components\/questionParse\.js$/, /^test\/stand-ins\/(agent-tui|codex)\.cjs$/] },
   // Each agent's Chat its own conversation, and all of it: two in one folder, /clear and /new, a
   // dropped connection, a message not taken in yet.
   { name: 'chat-right', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(whosechat|transcripts|termchat|queue|promptsafe|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/newchat\.js$/, /^src\/(sendbox|api)\.js$/, /^src\/components\/Console\.jsx$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
