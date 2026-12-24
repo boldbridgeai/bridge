@@ -34,7 +34,13 @@ const is = (k, id, pred, ms = 30000) => until(async () => { const a = await agen
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const row = (p, name) => p.locator('.rail .tab-row', { hasText: name })
-const menuOn = async (p, name) => { await row(p, name).hover(); await row(p, name).locator('.tab-act').click() }
+// (Pointed at again when the list moved under the pointer: its ⋯ shows only on the row pointed at.)
+const menuOn = async (p, name) => {
+  for (let i = 0; ; i++) {
+    await row(p, name).hover()
+    try { return await row(p, name).locator('.tab-act').click({ timeout: 2000 }) } catch (e) { if (i > 4) throw e; await p.mouse.move(700, 300) }
+  }
+}
 const item = (p, name) => p.locator('.menu .menu-item', { hasText: name })
 const gone = (l, ms = 6000) => until(async () => (await l.count()) === 0, ms, 100)
 const there = (l, ms = 8000) => l.first().waitFor({ timeout: ms }).then(() => true, () => false)
@@ -208,7 +214,7 @@ try {
   await c.stop()
   const o = await page(b, a.url, { width: 1280, height: 800 })
   const off = o.p.locator('.rmc.off')
-  ok(await there(off, 60000) && await there(off.locator('.rmc-row', { hasText: 'Webhooks' })) && /Offline, seen/.test(await off.locator('.rmc-sub').innerText()), 'Desk off: its agents stay, greyed, with when it was last seen', await off.innerText().catch(() => ''))
+  ok(await there(off, 60000) && await there(off.locator('.rmc-row', { hasText: 'Webhooks' })) && /Last seen/.test(await off.locator('.rmc-sub').innerText()), 'Desk off: its agents stay, greyed, with when it was last seen', await off.innerText().catch(() => ''))
   ok(await off.locator('.rmc-agent').first().isDisabled(), 'and don\'t open meanwhile')
   await shot(o.p, `${tag}settled-devices-off-light`)
   await o.ctx.close()
