@@ -8111,7 +8111,7 @@ async function recommendedFor(kind, { fresh = false } = {}) {
     kind, label: adapter(kind).label, signedIn: s?.signedIn ?? null, plan, rec: recommend(kind, plan),
     answered: set.recommended?.plan === plan ? set.recommended.choice : null,
     model: set.model || null, effort: isEffort(set.effort) ? set.effort : null,
-    models: ml.models || [], ...(ml.labels && Object.keys(ml.labels).length ? { labels: ml.labels } : {}),
+    models: ml.models || [], stands: standsFor(kind, { cloud: kind === 'claude' && !!(await claudeCloud().catch(() => null)) }), ...(ml.labels && Object.keys(ml.labels).length ? { labels: ml.labels } : {}),
   }
 }
 app.get('/api/recommended', wrap(async (req) => {
