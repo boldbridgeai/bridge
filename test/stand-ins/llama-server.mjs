@@ -5,6 +5,8 @@
 //                    whose libraries don't load would; with BRIDGE_LLAMA_FAIL=slow-once, the first
 //                    takes 30 s (a file beside the log remembers), as a slow Mac compiling
 //                    llama.cpp's GPU shaders the first time can
+//                    (BRIDGE_LLAMA_GPU: another GPU in its place, "NVIDIA GeForce RTX 4070|12282", its
+//                    memory in MiB; or "none")
 //   -m <file> --host <h> --port <p> -c <n> ...   serves, with the key from LLAMA_API_KEY (as the
 //                    real one reads it): /health (loading for a moment, then ok), /props, and
 //                    /v1/chat/completions, which turns away a request without the key (401). A
@@ -32,7 +34,8 @@ if (args.includes('--list-devices')) {
   log({ probe: true })
   if (process.env.BRIDGE_LLAMA_FAIL === 'load') { console.error('dyld: Library not loaded: @rpath/libggml-metal.0.dylib (stand-in)'); process.exit(1) }
   if (process.env.BRIDGE_LLAMA_FAIL === 'slow-once' && LOG && !fs.existsSync(`${LOG}.slow`)) { fs.writeFileSync(`${LOG}.slow`, ''); await new Promise((r) => setTimeout(r, 30000)) }
-  console.log('Available devices:\n  MTL0: Apple M4 (16384 MiB, 16000 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)')
+  const [gpu, mib] = (process.env.BRIDGE_LLAMA_GPU || 'Apple M4|16384').split('|')
+  console.log(`Available devices:\n${gpu === 'none' ? '' : `  ${/^Apple/.test(gpu) ? 'MTL0' : 'Vulkan0'}: ${gpu} (${mib} MiB, ${mib} MiB free)\n`}  BLAS: Accelerate (0 MiB, 0 MiB free)`)
   process.exit(0)
 }
 

@@ -27,7 +27,7 @@ export default function ModelLoading() {
   return (
     <div className="model-loading" role="status" aria-live="polite">
       <Icon name="refresh" size={12} className="spin" />
-      <span>{[...new Set(list.map((x) => t(WHAT[x.kind] || tx('Loading the model…'))))].join(' ')}</span>
+      <span>{[...new Set(list.map((x) => t(WHAT[x.kind] || tx('Loading the model…'))))].join(' ')}{list.some((x) => x.short) ? ` ${t('Little memory is free, so this computer may slow down.')}` : ''}</span>
     </div>
   )
 }

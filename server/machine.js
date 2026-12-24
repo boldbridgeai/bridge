@@ -16,11 +16,15 @@ const out = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeou
 // macOS jumped to 26 (Darwin 25). Near enough for what it's used for.
 const fromDarwin = (r) => { const n = Number(String(r).split('.')[0]); return n >= 25 ? `${Math.max(26, n)}.0` : n >= 20 ? `${n - 9}.0` : null }
 
+// The processor's name as people know it: "Intel Core i7-1185G7", not "11th Gen Intel(R) Core(TM)
+// i7-1185G7 @ 3.00GHz".
+export const chipName = (s) => String(s || '').replace(/\((R|TM|C)\)/gi, '').replace(/\s*@.*$/, '').replace(/^\d+th Gen\s+/i, '').replace(/\s+(CPU|Processor|\d+-Core Processor|with Radeon.*)$/i, '').replace(/\s+/g, ' ').trim().slice(0, 60) || null
+
 let found = null
 async function detect() {
   const platform = process.platform
   const arch = process.arch
-  const m = { platform, arch, os: null, glibc: null, rosetta: false, emulated: false, docker: false, memGB: Math.round(os.totalmem() / 1e8) / 10, cores: os.cpus().length }
+  const m = { platform, arch, os: null, glibc: null, rosetta: false, emulated: false, docker: false, memGB: Math.round(os.totalmem() / 1e8) / 10, cores: os.cpus().length, cpu: chipName(os.cpus()[0]?.model) }
   if (platform === 'darwin') {
     m.os = (await out('sw_vers', ['-productVersion'])) || fromDarwin(os.release())
     // The Intel build on an Apple Silicon Mac: its x64 code runs under Rosetta.
@@ -50,6 +54,28 @@ export async function freeBytes(dir) {
     try { const s = await fs.promises.statfs(d); return s.bavail * s.bsize } catch (e) { if (e.code !== 'ENOENT') return null }
   }
   return null
+}
+
+// Memory free for something new without taking it from what's open, in GB, or null when it can't be
+// read: what nothing uses, and what the system keeps only until something needs it (files it read).
+// Asked before a large model is loaded (llm.js). BRIDGE_MACHINE's freeMemGB stands in for it in
+// tests; for another computer stood in for, it isn't known.
+export async function freeMemory() {
+  let over = {}
+  try { over = JSON.parse(process.env.BRIDGE_MACHINE || '{}') } catch { /* ignored */ }
+  if (over.freeMemGB != null) return over.freeMemGB
+  if (over.memGB != null || over.platform) return null
+  if (process.platform === 'darwin') {
+    const said = await out('vm_stat', [])
+    const page = Number(/page size of (\d+) bytes/.exec(said)?.[1])
+    const pages = (name) => Number(new RegExp(`^${name}:\\s+(\\d+)`, 'm').exec(said)?.[1]) || 0
+    return page ? Math.round(((pages('Pages free') + pages('File-backed pages') + pages('Pages purgeable')) * page) / 1e8) / 10 : null
+  }
+  if (process.platform === 'linux') {
+    const kb = Number(/^MemAvailable:\s+(\d+) kB/m.exec(await fs.promises.readFile('/proc/meminfo', 'utf8').catch(() => ''))?.[1])
+    return kb ? Math.round(kb / 1e5) / 10 : null
+  }
+  return Math.round(os.freemem() / 1e8) / 10
 }
 
 // "2.31" < "2.32", "13.7" >= "13": versions compared number by number.
