@@ -18,8 +18,8 @@
 //   Apple Silicon: github.com/ggml-org/llama.cpp/discussions/4167
 //   Graphics cards on Windows and Linux (Vulkan): github.com/ggml-org/llama.cpp/discussions/10879
 // scaled to this model's size. On an M4 with 24 GB it says 49, 27 and 49 tokens a second for three
-// models measured there at 46 to 50, 27 and 53 to 56 (bridge-utils research, 1 November). It's an
-// estimate and shown as one, a round range; once the model has written something here, the speed it
+// models measured there at 46 to 50, 27 and 53 to 56 (bridge-utils research, 1 November), and 29 for
+// GPT-OSS 20B, measured at 24 to 32. It's an estimate and shown as one, a round range; once the model has written something here, the speed it
 // had takes its place (llm.js noteSpeed).
 import { cacheBytes } from './gguf.js'
 
@@ -31,6 +31,9 @@ const itself = (T) => Math.min(12, Math.max(4, 0.3 * T))
 const atLeast = (T) => Math.min(8, Math.max(3.5, 0.2 * T))
 // Beside its file and what it reads: llama.cpp's own working memory.
 const working = (bytes) => 0.5 + 0.015 * (bytes / GB)
+// The memory to have free as one starts, in GB: a tenth more than worked out. (GPT-OSS 20B took 14.9
+// GB where this says 13.6, on an M4 with 24 GB, 24 December; small ones took a little less than it says.)
+export const roomToStart = (need) => Math.round(need * 11) / 10
 // The most Apple Silicon's graphics may use, where llama.cpp hasn't said.
 const appleMost = (T) => (T <= 39 ? 2 / 3 : 3 / 4) * T
 
@@ -69,10 +72,10 @@ function levelAt(mod, ctx, m, o, room) {
   const need = needGB(mod, ctx)
   if (room.card != null) {
     if (need <= room.card) return (m.memGB || 0) >= 6 ? 'good' : 'tight'
-    // Part on the card, the rest on the processor: well while most of it's on the card and it keeps up.
+    // Part on the card, the rest in the computer's memory and on its processor. (That it's slower for
+    // it is the speed's to say.)
     const rest = need - room.card
-    if (rest <= room.good && room.card / need >= 0.6 && (tokensPerSecond(mod, m, { ...o, need }) || 0) >= 6) return 'good'
-    return rest <= room.tight ? 'tight' : 'no'
+    return rest <= room.good ? 'good' : rest <= room.tight ? 'tight' : 'no'
   }
   return need <= room.good ? 'good' : need <= room.tight ? 'tight' : 'no'
 }
@@ -140,10 +143,12 @@ export function chipSpeed(gpu) {
   return /laptop|mobile|max-q/i.test(name) && !/^RTX (4060|4050)$/.test(card[0]) ? card[1] * 0.65 : card[1]
 }
 // The part of the file at work for each token: all of it, less what a model looks up rather than
-// works through (Gemma's small ones), or the few experts it uses at a time and what they share.
+// works through (Gemma's small ones), or the few experts it uses at a time and what they share. (A
+// mixture of experts (mix) has a quarter more at work than its active parameters say: GPT-OSS 20B
+// wrote 24 to 32 tokens a second on an M4, 24 December.)
 export function activeGB(mod) {
   const gb = bytesOf(mod) / GB
-  if (mod.active && mod.billions) return gb * Math.min(1, mod.active / mod.billions)
+  if (mod.active && mod.billions) return gb * Math.min(1, (mod.active / mod.billions) * (mod.mix ? 1.25 : 1))
   if (mod.experts?.all && mod.experts.used) return gb * Math.min(1, 0.1 + 0.9 * (mod.experts.used / mod.experts.all))
   return gb
 }
@@ -184,5 +189,10 @@ export function inWords(range) {
   return { low, high: Math.max(low, round(range.high * WORDS)) }
 }
 export const wordsOf = (tokens) => round(tokens * WORDS)
+// Words a second under which one is said to be slow: slower than people read.
+export const PACE = 5
+export const isSlow = (words) => !!words && words.high < PACE
+// Whether all of it goes in the graphics card's own memory, leaving the computer's alone.
+export const allOnCard = (mod, m, o) => { const { card } = roomFor(m, o); return card != null && needGB(mod, Math.min(16384, mod.context || 16384)) <= card }
 // Pages it reads at a time (500 words each), leaving room to answer: 32K tokens are about 40.
 export const pagesOf = (ctx) => { const p = ((ctx - 4096) * WORDS) / 500; return p >= 15 ? Math.round(p / 10) * 10 : Math.max(1, Math.round(p / 2) * 2) }

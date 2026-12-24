@@ -34,13 +34,13 @@ const GOOD = {
 }
 // On a phone it's the computer it's paired with that they run on: "your computer", not "this".
 const OnPhone = createContext(false)
-const fitSaid = (level, phone) => (level === 'good' ? t('Good fit') : level === 'tight' ? t('Tight') : phone ? t('Too big for your computer') : t('Too big for this computer'))
+const fitSaid = (level, phone, slow) => (level === 'good' ? (slow ? t('Fits, but slow') : t('Good fit')) : level === 'tight' ? (slow ? t('Tight and slow') : t('Tight')) : phone ? t('Too big for your computer') : t('Too big for this computer'))
 const joined = (list) => list.filter(Boolean).join(' · ')
 const goodAt = (codes) => {
   const said = (codes || []).filter((c) => GOOD[c]).map((c) => t(GOOD[c]))
   return said.length ? t('Good at {list}', { list: new Intl.ListFormat(locale(), { type: 'conjunction' }).format(said) }) : null
 }
-const speedSaid = (w) => (!w ? null : w.measured ? t('{n} words a second here', { n: w.low }) : w.low === w.high ? t('about {n} words a second', { n: w.low }) : t('about {low} to {high} words a second', { low: w.low, high: w.high }))
+const speedSaid = (w) => (!w ? null : w.high <= 1 ? t('about a word a second') : w.measured ? t('{n} words a second here', { n: w.low }) : w.low === w.high ? t('about {n} words a second', { n: w.low }) : t('about {low} to {high} words a second', { low: w.low, high: w.high }))
 const leftSaid = (s) => (s == null || !Number.isFinite(s) ? null : s < 60 ? t('less than a minute left') : s < 5400 ? t('about {n} min left', { n: Math.round(s / 60) }) : t('about {n} hours left', { n: Math.round(s / 3600) }))
 const byline = (m) => joined([m.packager ? t('{maker}, packaged by {packager}', { maker: m.by, packager: m.packager }) : m.basedOn ? t('{maker}, from a model by {other}', { maker: m.by, other: m.basedOn }) : m.by, m.license])
 
@@ -52,7 +52,7 @@ function How({ m, plain }) {
   const needs = m.needs ? t('Runs well with {n} GB of memory', { n: m.needs }) : t('Needs more than 512 GB of memory')
   return (
     <p className="om-how">
-      <span className={`om-fit ${m.level}`}>{m.level === 'good' ? <Icon name="check" size={13} /> : <i aria-hidden="true" />}{m.code === 'gpu' ? t('Too slow without a graphics card') : big && plain ? needs : fitSaid(m.level, phone)}</span>
+      <span className={`om-fit ${m.level}`}>{m.level === 'good' && !m.slow ? <Icon name="check" size={13} /> : <i aria-hidden="true" />}{m.code === 'gpu' ? t('Too slow without a graphics card') : big && plain ? needs : fitSaid(m.level, phone, m.slow)}</span>
       {big && !plain && m.code !== 'gpu' && <span>{needs}</span>}
       {m.words && <span title={m.words.measured ? t('Measured here, as it answered') : t('An estimate, until it has answered here once')}>{speedSaid(m.words)}</span>}
       {goodAt(m.good) && <span className="om-good">{goodAt(m.good)}</span>}
@@ -69,7 +69,7 @@ function More({ m, children }) {
         <ul>
           {m.pages && m.level !== 'no' && <li>{t('Reads about {n} pages at a time', { n: m.pages })}</li>}
           {m.takes && <li>{m.level === 'no' ? t('Would take about {n} GB of memory', { n: Math.ceil(m.takes) }) : t('Takes about {n} GB of memory while it runs', { n: m.takes < 10 ? m.takes.toLocaleString(locale()) : Math.round(m.takes) })}</li>}
-          {m.words && !m.words.measured && <li>{t("Its speed is an estimate, from how fast this computer's memory is. Once it has answered here, it's what was measured.")}</li>}
+          {m.words && !m.words.measured && <li>{t("Its speed is an estimate, from how fast the computer's memory is. Once it has answered here, it's what was measured.")}</li>}
           {m.rough && <li>{t("Packed small to fit, so its answers are rougher than the full model's")}</li>}
           {m.file && <li className="om-file">{joined([m.file, m.quant])}</li>}
         </ul>
@@ -81,14 +81,15 @@ function More({ m, children }) {
 }
 
 // Something to agree to before it's done, in place: what it means, and Yes or Not Now.
-function Ask({ text, yes, onYes, onNo, busy, danger = false }) {
+function Ask({ text, yes, onYes, onNo, busy, danger = false, instead = null }) {
   const first = useRef(null)
   useEffect(() => { first.current?.focus() }, [])
   return (
     <div className="om-ask" role="group" aria-label={text}>
       <p>{text}</p>
       <span className="om-acts">
-        <button type="button" ref={first} className={`btn small${danger ? ' danger-soft' : ''}`} disabled={busy} onClick={onYes}>{yes}</button>
+        {instead && <button type="button" ref={first} className="btn small" disabled={busy} onClick={instead.go}>{instead.label}</button>}
+        <button type="button" ref={instead ? null : first} className={instead ? 'ghost-btn' : `btn small${danger ? ' danger-soft' : ''}`} disabled={busy} onClick={onYes}>{yes}</button>
         <button type="button" className="ghost-btn" onClick={onNo}>{t('Not Now')}</button>
       </span>
     </div>
@@ -164,7 +165,7 @@ function Files({ repo, act, busy, models }) {
         const mine = models.find((x) => x.id === f.id)
         return (
           <li key={f.id} data-om-file={f.file}>
-            <span className="om-file-name"><b>{f.quant}</b> <span title={f.file}>{joined([gb(f.bytes), fitSaid(f.level, phone), f.fits ? speedSaid(f.words) : f.needs ? t('Runs well with {n} GB of memory', { n: f.needs }) : null, f.recommended ? t('The one picked') : null])}</span></span>
+            <span className="om-file-name"><b>{f.quant}</b> <span title={f.file}>{joined([gb(f.bytes), fitSaid(f.level, phone, f.slow), f.fits ? speedSaid(f.words) : f.needs ? t('Runs well with {n} GB of memory', { n: f.needs }) : null, f.recommended ? t('The one picked') : null])}</span></span>
             {f.fits && (mine && (mine.have || mine.downloading || mine.paused)
               ? <span className="om-done"><Icon name="check" size={13} /> {mine.have ? t('Downloaded') : t('On its way')}</span>
               : <button type="button" className="ghost-btn" disabled={busy} aria-label={t('Download {name}', { name: f.file })} onClick={() => act(repo, () => api('/llm/download', { method: 'POST', body: { hf: { repo: s.repo, rev: s.rev, files: f.files } } }))}><Icon name="download" size={12} /> {t('Download')}</button>)}
@@ -180,7 +181,7 @@ function Found({ r, s, act, busy, err, chat, asked, setAsked }) {
   const p = r.pick
   const mine = p && s.models.find((x) => x.id === p.id)
   const here = mine && (mine.have || mine.downloading || mine.paused)
-  const m = { ...r, label: r.name, ...(p ? { size: gb(p.bytes), level: p.level, code: p.code, needs: p.needs, words: mine?.words || p.words, pages: p.pages, takes: p.takes, rough: p.rough, file: p.file, quant: p.quant } : {}) }
+  const m = { ...r, label: r.name, ...(p ? { size: gb(p.bytes), level: p.level, slow: p.slow, code: p.code, needs: p.needs, words: mine?.words || p.words, pages: p.pages, takes: p.takes, rough: p.rough, file: p.file, quant: p.quant } : {}) }
   const get = () => act(r.repo, () => api('/llm/download', { method: 'POST', body: { hf: { repo: r.repo, rev: r.rev, files: p.files } } }))
   return (
     <Row
@@ -315,15 +316,18 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
 
   const c = s.computer
   const shown = (m) => ({ ...m, size: gb(m.disk || m.mb * 1e6), file: null })
-  const here = [...s.models.filter((m) => m.have || m.downloading || m.paused), ...s.hidden.filter((m) => m.have)]
-  const good = s.models.filter((m) => !m.custom && !here.includes(m)).sort((a, b) => b.recommended - a.recommended || (a.level === 'tight') - (b.level === 'tight'))
+  // (One from Hugging Face that nothing has come of yet is here too, to be started again or taken off.)
+  const here = [...s.models.filter((m) => m.have || m.downloading || m.paused || m.custom), ...s.hidden.filter((m) => m.have)]
+  const good = s.models.filter((m) => !m.custom && !here.includes(m)).sort((a, b) => b.recommended - a.recommended || !!a.slow - !!b.slow || (a.level === 'tight') - (b.level === 'tight'))
   // (No llama.cpp here at all, as in the Docker image: none is "too big", and only what Hugging Face
   // could run in its place is worth showing.)
   const cant = !s.runtime?.ok
   const big = s.hidden.filter((m) => !m.have && (!cant || m.hosted)).map((m) => (cant ? { ...m, level: null, takes: null } : m))
   const theirs = (others.data?.models || []).filter((m) => !m.builtin)
   const hasOne = here.some((m) => m.have && m.level !== 'no')
-  const short = (m) => c.freeMemGB != null && m.takes && s.loadedModel !== m.id && m.takes > c.freeMemGB + 0.5
+  const short = (m) => c.freeMemGB != null && m.room && s.loadedModel !== m.id && m.room > c.freeMemGB
+  // (The largest one that's here and fits in what's free, to offer instead of one that doesn't.)
+  const lighter = (m) => s.models.filter((x) => x.have && x.room && x.room < m.room && x.room <= c.freeMemGB).sort((a, b) => b.room - a.room)[0]
   const talk = (m) => (short(m) && asked !== `chat:${m.id}` ? setAsked(`chat:${m.id}`) : chat(m.id, `bridge:${m.id}`))
   const list = all ? good : good.slice(0, FIRST)
   const bigList = allBig ? big : big.slice(0, 3)
@@ -337,7 +341,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
         <p>{!s.offered ? <><Icon name="alert" size={13} /> {t("Open models can't run here: {why}.", { why: s.why })}</>
           : c.processorOnly ? t("Runs small models well, up to about {n} GB: there's no graphics card it can use, so they run on its processor.", { n: c.upToGB.toLocaleString(locale()) })
             : t('Runs models up to about {n} GB well.', { n: c.upToGB.toLocaleString(locale()) })}</p>
-        {s.short && <p className="om-problem"><Icon name="alert" size={13} /> <span>{t("{model} is loaded with little memory free, so this computer may be slow until it lets go. Closing apps you don't need helps.", { model: s.models.find((m) => m.id === s.short.model)?.label || t('A model') })}</span></p>}
+        {s.short && <p className="om-problem"><Icon name="alert" size={13} /> <span>{t("{model} is loaded with little memory free, so the computer may be slow until it lets go. Closing apps you don't need helps.", { model: s.models.find((m) => m.id === s.short.model)?.label || t('A model') })}</span></p>}
       </section>
 
       {(s.offered || here.length > 0) && (
@@ -349,7 +353,12 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
                 <Row
                   key={m.id} m={shown(m)} data-om-model={m.id}
                   tag={m.using ? <span className="om-tag on" title={jobs}><Icon name="check" size={12} /> {t("In use for Bridge AI's jobs")}</span> : null}
-                  acts={!m.have ? null : (
+                  acts={!m.have ? (m.downloading || m.paused ? null : (
+                    <>
+                      <button type="button" className="btn small" disabled={busy} onClick={() => act(m.id, () => api('/llm/download', { method: 'POST', body: { model: m.id } }))}><Icon name="download" size={12} /> {t('Download')}</button>
+                      <button type="button" className="ghost-btn" disabled={busy} aria-label={t('Remove {name}', { name: m.label })} onClick={() => act(m.id, () => api(`/llm?model=${enc(m.id)}`, { method: 'DELETE' }))}>{t('Remove')}</button>
+                    </>
+                  )) : (
                     <>
                       {m.level !== 'no' && <button type="button" className={`btn small${m.using ? ' primary' : ''}`} disabled={busy} onClick={() => talk(m)}><Icon name="chat" size={12} /> {t('Chat')}</button>}
                       {m.level !== 'no' && !m.using && <button type="button" className="btn small" disabled={busy} title={jobs} onClick={() => act(m.id, async () => { await api('/settings', { method: 'PATCH', body: { llmModel: m.id } }); return api('/llm') })}>{t("Use for Bridge AI's Jobs")}</button>}
@@ -359,7 +368,18 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
                   below={<>
                     {(m.downloading || m.paused) && <Progress m={m} act={act} busy={busy} />}
                     {asked === `remove:${m.id}` && <Ask danger busy={busy} text={t('Remove {name}? It frees {size}. Having it back is another download.', { name: m.label, size: gb(m.disk || m.mb * 1e6) })} yes={t('Remove')} onYes={() => act(m.id, () => api(`/llm?model=${enc(m.id)}`, { method: 'DELETE' }))} onNo={() => setAsked(null)} />}
-                    {asked === `chat:${m.id}` && <Ask busy={busy} text={t("It takes about {n} GB of memory, and about {free} GB is free now, so this computer would slow down. Close apps you don't need first, or go ahead.", { n: Math.ceil(m.takes), free: Math.floor(c.freeMemGB) })} yes={t('Chat Anyway')} onYes={() => talk(m)} onNo={() => setAsked(null)} />}
+                    {asked === `chat:${m.id}` && (() => {
+                      const less = lighter(m)
+                      const o = { n: Math.ceil(m.room), free: Math.floor(c.freeMemGB), model: less?.label }
+                      return (
+                        <Ask
+                          busy={busy} yes={t('Chat Anyway')} onYes={() => talk(m)} onNo={() => setAsked(null)}
+                          instead={less && { label: t('Chat with {model}', { model: less.label }), go: () => chat(m.id, `bridge:${less.id}`) }}
+                          text={less ? t('It takes about {n} GB of memory, and about {free} GB is free now, so the computer would slow down. {model}, which you have too, fits in what\'s free.', o)
+                            : t("It takes about {n} GB of memory, and about {free} GB is free now, so the computer would slow down. Close apps you don't need first, or go ahead.", o)}
+                        />
+                      )
+                    })()}
                     {err?.id === m.id && <Problem text={err.message} code={err.code} url={err.url} />}
                   </>}
                 />
@@ -408,7 +428,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
         <section className="om-sec" id="om-big" aria-labelledby="om-big-h">
           <div className="om-sec-head"><h3 id="om-big-h">{cant ? t('On Hugging Face instead') : phone ? t('Too big for your computer') : t('Too big for this computer')}</h3></div>
           {canHost && <p className="om-note">{s.hubKey
-            ? t('Some of these can run on Hugging Face instead, with your key: not free, and not on this computer.')
+            ? t('Some of these can run on Hugging Face instead, with your key: not free, and not on your own computer.')
             : <>{t('Some of these can run on Hugging Face instead, with a key of yours. Hugging Face bills it.')} <button type="button" className="link-btn" onClick={() => openSettings('providers-hosted')}>{t('Add a Hugging Face key')}</button></>}</p>}
           <ul className="om-list">
             {bigList.map((m) => (

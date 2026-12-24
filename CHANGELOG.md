@@ -35,13 +35,13 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Settings, Meetings, Studio, Whiteboards, Dictation, Routines, Computer Use and Insights** choose a model from the same list, by provider, with a search.
 - **In a chat**, a model picked on another account continues the conversation there on that model; one picked on another agent opens the hand off with it chosen.
 - **Open Models**: a page of its own in the sidebar, under More on the phone and in ⌘K, for the open models that run on this computer. It has this computer's chip, memory and the size of model it runs well; what's downloaded, with Chat, Use for Bridge AI's Jobs, Remove and the room left on the disk; and the curated models that fit, the recommended one first. Settings › Agents & Models › Model Providers keeps one row that opens it.
-- **How a model fits**: Good fit, Tight or too big, worked out from the model's file, the memory it needs for what it reads and what the computer needs for itself. It was a fixed memory tier per model. Gemma 4 26B-A4B is now offered with 24 GB, as Tight; Gemma 4 31B is a good fit from 48 GB; with 64 GB the recommended model is Gemma 4 26B-A4B.
+- **How a model fits**: Good fit, Tight or too big, worked out from the model's file, the memory it needs for what it reads and what the computer needs for itself. It was a fixed memory tier per model. Gemma 4 26B-A4B is now offered with 24 GB, as Tight; Gemma 4 31B is a good fit from 48 GB; with 64 GB the recommended model is Gemma 4 26B-A4B; and a graphics card with room for all of a larger model gets that one recommended. A model that would write slower than people read says it's slow.
 - **How fast here**: an estimated range in words a second before a download, and the speed measured on this computer once the model has answered.
 - **From Hugging Face**: search or Trending, each only when pressed. Each model says who made it and who packaged it, how it fits, and has its file picked for this computer. Models that aren't for chatting are left out.
 - **Downloads** can be paused, resumed and cancelled, from the phone too, and show the time left. A second model downloaded no longer replaces the one Bridge AI's own jobs use.
 - **Models that ask you to agree first** say what to do. Your Hugging Face key is used when you've added one, and is sent only to huggingface.co.
 - **Run on Hugging Face**: with your Hugging Face key, some models too big for this computer can be chatted with at Hugging Face. It says first that what you write leaves the computer and that Hugging Face bills your account.
-- **Little memory free**: a chat with a model that would slow the computer down says so before it starts.
+- **Little memory free**: before a model starts, the memory free then is checked. With too little for it, Open Models says so first and offers a smaller one you have downloaded that fits; a chat or a job that loads one anyway says the computer may slow down.
 - **Fixed**: a Qwen, DeepSeek or other model downloaded from Hugging Face was missing from the model lists while More Models was off.
 
 ## 3.30.0-beta.3

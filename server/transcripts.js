@@ -521,7 +521,7 @@ function answeredBy(p) {
   if (!by) return null
   const i = p.instead
   const instead = i?.name && ['limit', 'overload', 'offline', 'error'].includes(i.kind) ? { name: clip(i.name), kind: i.kind, resets: i.resets ? clip(i.resets, 60) : null } : null
-  return { by, ...(p.auto && { auto: true }), ...(instead && { instead }), ...(p.auto && p.short && !instead && { short: true }) }
+  return { by, ...(p.auto && { auto: true }), ...(instead && { instead }), ...(p.auto && p.short && !instead && { short: true }), ...(p.tight && { tight: { smaller: p.tight.smaller ? clip(p.tight.smaller) : null } }) }
 }
 // What Codex puts in the conversation as your words but you didn't say: its context (the folder,
 // your AGENTS.md, a side conversation's start), each a block of its own between its tags

@@ -489,14 +489,16 @@ async function step(signal, ask = null) {
 // While it waits: thinking, or, while the local model loads again (it lets go of its memory when it's
 // been idle: letgo.js), saying so, so Chat shows "Loading the model…" rather than a silent wait.
 let waitingNow = false
-const waitLine = () => { const on = using || model; return /^bridge:/.test(String(on || '')) && letGo.loading().some((x) => x.kind === 'llm') ? `✻ Loading the model… (esc to interrupt) · ${describe(on)}` : `✻ Thinking… (esc to interrupt) · ${model === AUTO && on !== AUTO ? 'Auto: ' : ''}${named(on)}` }
+const waitLine = () => { const on = using || model; return /^bridge:/.test(String(on || '')) && letGo.loading().some((x) => x.kind === 'llm') ? (llm.shortNow() ? '✻ Loading with little memory free, so it may be slow… (esc to interrupt)' : `✻ Loading the model… (esc to interrupt) · ${describe(on)}`) : `✻ Thinking… (esc to interrupt) · ${model === AUTO && on !== AUTO ? 'Auto: ' : ''}${named(on)}` }
 // One that takes more memory than is free now is said once, as it loads: the computer may slow down.
 let toldShort = null
+let tight = null // { smaller }, for the answer it loads for
 function sayShort() {
   const s = llm.shortNow()
   if (!s || toldShort === s.model) return
   toldShort = s.model
-  say(dim(`${llm.labelOf(s.model)} takes about ${Math.ceil(s.need)} GB of memory, and about ${Math.floor(s.free)} GB is free, so this computer may slow down. Closing apps you don't need helps.`))
+  tight = { ...(s.smaller && { smaller: s.smaller.label }) } // (and under its answer in Chat)
+  say(dim(`${llm.labelOf(s.model)} takes about ${Math.ceil(s.need)} GB of memory, and about ${Math.floor(s.free)} GB is free, so this computer may slow down. ${s.smaller ? `${s.smaller.label} is downloaded and takes less: /model ${llm.idOf(s.smaller.id)}` : 'Closing apps you don\'t need helps.'}`))
 }
 letGo.onChange(() => { if (waitingNow) { sayShort(); status(waitLine()) } })
 async function pump() {
@@ -525,7 +527,7 @@ async function pump() {
       const r = await step(ctrl.signal, steps === 1 ? { text, before } : null).finally(() => { waitingNow = false })
       status('') // done before the answer shows in Chat, so it never looks still busy
       last = r.model
-      if (r.text) { said('assistant', r.text, { model: r.model, by: r.by, ...(r.auto && { auto: true }), ...(r.instead && { instead: r.instead }), ...(r.short && { short: true }) }); say(r.text) }
+      if (r.text) { said('assistant', r.text, { model: r.model, by: r.by, ...(r.auto && { auto: true }), ...(r.instead && { instead: r.instead }), ...(r.short && { short: true }), ...(tight && { tight }) }); say(r.text); tight = null }
       remember({ role: 'assistant', text: r.text || '', ...(r.calls.length && { calls: r.calls }) })
       if (!r.calls.length) break
       let stop = false

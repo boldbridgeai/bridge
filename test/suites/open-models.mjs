@@ -67,7 +67,13 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   const m4 = { gpu: 'Apple M4' }
   ok(level('gemma-4-26b-a4b', MAC(16), m4) === 'no' && level('gemma-4-26b-a4b', MAC(24), m4) === 'tight' && level('gemma-4-26b-a4b', MAC(32), m4) === 'good', 'a 14.6 GB model: too big with 16 GB, tight with 24, a good fit with 32')
   const card = { gpu: 'NVIDIA GeForce RTX 4070', gpuMB: 12282 }
-  ok(level('gemma-4-e4b', PC(16), card) === 'good' && level('gemma-4-31b', PC(32), card) === 'tight' && level('llama-3.3-70b', PC(32), card) === 'no' && !llm.fitNeeds(of('gemma-4-26b-a4b'), PC(32), { gpu: null }).ok, 'with a graphics card: what fits in its memory is a good fit, what spills far out of it is tight, and what needs one is no fit without', [level('gemma-4-e4b', PC(16), card), level('gemma-4-31b', PC(32), card), level('llama-3.3-70b', PC(32), card)])
+  ok(level('gemma-4-e4b', PC(16), card) === 'good' && level('gemma-4-31b', PC(32), card) === 'good' && level('gpt-oss-120b', PC(64), { gpu: 'NVIDIA GeForce RTX 4060', gpuMB: 8188 }) === 'tight' && level('llama-3.3-70b', PC(32), card) === 'no' && !llm.fitNeeds(of('gemma-4-26b-a4b'), PC(32), { gpu: null }).ok, 'with a graphics card: what fits in its memory is a good fit, what spills out of it goes by how much of the computer\'s memory it takes, and what needs one is no fit without', [level('gemma-4-e4b', PC(16), card), level('gemma-4-31b', PC(32), card), level('llama-3.3-70b', PC(32), card)])
+  // How fast it is isn't how it fits: one that fits and writes slower than people read is said to be slow.
+  const pace = (id, m, o) => fitting.inWords(fitting.speedRange(of(id), m, { ...o, need: fitting.fitOf(of(id), m, o).need }))
+  ok(fitting.isSlow(pace('llama-3.3-70b', PC(64), card)) && !fitting.isSlow(pace('gemma-4-26b-a4b', PC(32), card)) && !fitting.isSlow(null), 'a 42 GB model beside a 12 GB card fits in 64 GB of memory and is slow; the 14.6 GB one isn\'t', [pace('llama-3.3-70b', PC(64), card), pace('gemma-4-26b-a4b', PC(32), card)])
+  const pick = (m, gpu, gpuMB) => llm.recommend(m, { gpu, gpuMB })?.id
+  ok(pick(PC(8), 'NVIDIA GeForce RTX 4070', 12282) === 'gemma-4-e4b' && pick(PC(16), 'NVIDIA GeForce RTX 4070', 12282) === 'gemma-4-e4b' && pick(PC(16), 'NVIDIA GeForce RTX 4080', 16376) === 'gpt-oss-20b' && pick(PC(24), 'NVIDIA GeForce RTX 4090', 24564) === 'gemma-4-26b-a4b', 'a larger one than the computer\'s memory asks for is recommended only where the card holds all of it')
+  ok(pick(PC(64), 'NVIDIA GeForce RTX 4070', 12282) === 'gemma-4-26b-a4b' && pick(PC(96), 'NVIDIA GeForce RTX 4070', 12282) === 'gpt-oss-120b', 'and never one that would be slow')
   const small = fitting.fitOf(of('gemma-4-e2b'), MAC(8), { gpu: 'Apple M2' })
   ok(small.level === 'good' && small.ctx === 16384 && fitting.pagesOf(32768) === 40, 'less to read at a time where there\'s less memory; 32K of it is about 40 pages', small)
   const up = [8, 16, 24, 32, 64].map((g) => fitting.largestGB(MAC(g), m4))
@@ -76,9 +82,11 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   ok(llm.MODELS.every((m) => !m.agents), 'no model is said to be good for coding agents yet')
   // The measured ones (1 November, an M4 with 24 GB): tokens a second.
   const M4 = [MAC(24), { gpu: 'Apple M4', gpuMB: 16384 }]
-  const MEASURED = [['Gemma 4 E2B', of('gemma-4-e2b'), 48], ['Qwen3.5 4B', { bytes: 2.74e9 }, 27], ['Qwen3.5 2B', { bytes: 1.28e9 }, 54.5]]
+  const MEASURED = [['Gemma 4 E2B', of('gemma-4-e2b'), 48], ['Qwen3.5 4B', { bytes: 2.74e9 }, 27], ['Qwen3.5 2B', { bytes: 1.28e9 }, 54.5], ['GPT-OSS 20B', of('gpt-oss-20b'), 28]]
   const est = MEASURED.map(([n, m, was]) => [n, Math.round(fitting.tokensPerSecond(m, ...M4) * 10) / 10, was])
   ok(est.every(([, e, was]) => near(e, was, 0.15)), 'the estimates are within 15% of what was measured on an M4', est)
+  const oss = fitting.fitOf(of('gpt-oss-20b'), ...M4)
+  ok(oss.level === 'good' && oss.ctx === 32768 && fitting.roomToStart(oss.need) >= 14.9, 'GPT-OSS 20B on it: a good fit, as measured (24 December), and the 14.9 GB it took is asked to be free before it starts', oss)
   const range = fitting.inWords(fitting.speedRange(of('gemma-4-e2b'), ...M4))
   ok(range.low < range.high && range.low <= 48 * 0.75 && range.high >= 48 * 0.75, 'said as a round range, in words, with the measured speed inside it', range)
 }
@@ -98,18 +106,22 @@ const STAND_IN = path.join(TEST, 'stand-ins', 'llama-server.mjs')
 const KEY = 'hf_let-me-in'
 const SMALL = crypto.randomBytes(2_000_000)
 const E2B = llm.MODELS.find((m) => m.id === 'gemma-4-e2b')
+const BIG = llm.MODELS.find((m) => m.id === 'gemma-4-26b-a4b')
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 // A computer: 24 GB unless said, Hugging Face's stand-in, Gemma 4 E2B already downloaded (a small
 // file standing in for it) unless none, and the models Hugging Face runs for a key as had just now.
-const kitEnv = (site, { machine = {}, none = false, hosted = false, ...more } = {}) => ({ data, bin }) => {
+// two: Gemma 4 26B-A4B downloaded as well.
+const kitEnv = (site, { machine = {}, none = false, hosted = false, two = false, ...more } = {}) => ({ data, bin }) => {
   const own = path.join(data, 'catalog.json')
   fs.mkdirSync(data, { recursive: true })
-  fs.writeFileSync(own, JSON.stringify({ 'gemma-4-e2b': { files: [{ name: E2B.files[0].name, bytes: SMALL.length, sha256: sha(SMALL) }] } }))
-  if (!none) {
-    const dir = path.join(data, 'models', 'llm', 'gemma-4-e2b')
+  const small = (m) => ({ files: [{ name: m.files[0].name, bytes: SMALL.length, sha256: sha(SMALL) }] })
+  fs.writeFileSync(own, JSON.stringify({ 'gemma-4-e2b': small(E2B), ...(two ? { 'gemma-4-26b-a4b': small(BIG) } : {}) }))
+  for (const m of none ? [] : two ? [E2B, BIG] : [E2B]) {
+    const dir = path.join(data, 'models', 'llm', m.id)
     fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, E2B.files[0].name), SMALL)
+    fs.writeFileSync(path.join(dir, m.files[0].name), SMALL)
   }
+  if (two) fs.writeFileSync(path.join(data, 'models', 'llm', 'speeds.json'), JSON.stringify({ 'gemma-4-26b-a4b': { read: 60, write: 4, gpu: 'Apple M4' } }))
   if (hosted) {
     fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
     const at = Date.now()
@@ -220,6 +232,7 @@ try {
 const ui = await startKit('open-models-ui', { env: kitEnv(site, { hosted: true }) })
 const fresh = await startKit('open-models-new', { env: kitEnv(site, { none: true, machine: { freeMemGB: 14 } }) })
 const full = await startKit('open-models-full', { env: kitEnv(site, { machine: { freeMemGB: 1 } }) })
+const two = await startKit('open-models-two', { env: kitEnv(site, { two: true, machine: { freeMemGB: 6 } }) })
 const cpu = await startKit('open-models-cpu', { env: kitEnv(site, { none: true, machine: { platform: 'win32', arch: 'x64', memGB: 17.2, cpu: 'Intel Core i5-1335U' }, BRIDGE_LLAMA_GPU: 'none' }) })
 const docker = await startKit('open-models-docker', { env: kitEnv(site, { none: true, machine: { platform: 'linux', arch: 'x64', glibc: '2.36', docker: true }, BRIDGE_LLAMA_SERVER: '' }) })
 const { b, which } = await browser()
@@ -229,7 +242,7 @@ const press = (at, name) => at.getByRole('button', { name, exact: true }).first(
 const opened = (p) => p.locator('.om .om-this').waitFor({ timeout: 20000 })
 const primaries = (p) => p.locator('.om .btn.primary:visible').count()
 try {
-  for (const k of [ui, fresh, full, cpu, docker]) await k.api('/setup', { name: 'Tester' })
+  for (const k of [ui, fresh, full, two, cpu, docker]) await k.api('/setup', { name: 'Tester' })
   site.asked.length = 0
   site.set.slow = 0
 
@@ -296,6 +309,17 @@ try {
   await why.waitFor({ timeout: 10000 })
   ok(/agree to their terms first/.test(await why.innerText()) && (await why.locator('a').getAttribute('href')) === `https://huggingface.co/${GATED}`, 'one that asks you to agree first says what to do, with its page to open', await why.innerText())
 
+  // One stopped before anything came of it stays in sight, to be started again or taken off.
+  site.set.slow = 120
+  await press(hit(p, QWEN), 'Download')
+  const lone = await until(async () => (await ui.api('/llm')).models.find((m) => m.custom && m.downloading), 10000, 60)
+  await ui.api('/llm/pause', { model: lone.id })
+  for (const f of fs.readdirSync(path.join(ui.data, 'models', 'llm', lone.id))) fs.rmSync(path.join(ui.data, 'models', 'llm', lone.id, f))
+  site.set.slow = 0
+  ok(!!(await until(async () => (await mine.getByRole('button', { name: 'Download', exact: true }).count()) === 1, 20000, 200)), 'one from Hugging Face with nothing come of it yet stays in the list, with Download', await mine.innerText().catch((e) => e.message))
+  await press(mine, 'Remove Qwen3.5 4B')
+  ok(!!(await until(async () => !(await ui.api('/llm')).models.some((m) => m.custom), 10000, 100)), 'and Remove')
+
   // Too big: with no key, how to add one; with one, what it means first.
   const huge = mod(p, 'gpt-oss-120b')
   if (!(await huge.count())) await p.locator('#om-big .om-all').click()
@@ -340,10 +364,34 @@ try {
     await opened(p3)
     await press(mod(p3, 'gemma-4-e2b'), 'Chat')
     const box = mod(p3, 'gemma-4-e2b').locator('.om-ask')
-    ok(/about 1 GB is free now, so this computer would slow down/.test(await box.innerText()) && !(await full.api('/fleet')).agents.some((a) => a.kind === 'chat'), 'with little memory free, Chat says it would slow the computer down before it starts anything', await box.innerText())
+    ok(/about 1 GB is free now, so the computer would slow down/.test(await box.innerText()) && !(await full.api('/fleet')).agents.some((a) => a.kind === 'chat'), 'with little memory free, Chat says it would slow the computer down before it starts anything', await box.innerText())
     await press(box, 'Chat Anyway')
     ok(!!(await until(async () => (await full.api('/fleet')).agents.some((a) => a.kind === 'chat'), 15000, 200)), 'and Chat Anyway goes ahead')
     await c3.close()
+  }
+  // The same with a smaller one here that does fit in what's free: that one is offered first. And
+  // where the big one is started all the same, or from anywhere else, the chat says it as it loads
+  // and under its answer, and so does a job.
+  {
+    const { ctx: c4, p: p4 } = await page(b, two.url)
+    await p4.locator('.rail [data-place="models"]').first().click()
+    await opened(p4)
+    ok(/Tight and slow\s*·?\s*3 words a second here/.test((await mod(p4, 'gemma-4-26b-a4b').innerText()).replace(/\s+/g, ' ')), 'one measured here writing slower than people read says it\'s slow', await mod(p4, 'gemma-4-26b-a4b').innerText())
+    await press(mod(p4, 'gemma-4-26b-a4b'), 'Chat')
+    const box = mod(p4, 'gemma-4-26b-a4b').locator('.om-ask')
+    ok(/about 6 GB is free now, so the computer would slow down\. Gemma 4 E2B, which you have too, fits in what's free\./.test(await box.innerText()) && (await box.getByRole('button').allInnerTexts()).join('|') === 'Chat with Gemma 4 E2B|Chat Anyway|Not Now', 'with a smaller one here that fits in what\'s free, that one is offered first', await box.innerText())
+    await shot(p4, `${which}-openmodels-short`)
+    await press(box, 'Chat with Gemma 4 E2B')
+    const chatOf = async () => (await two.api('/fleet')).agents.find((a) => a.kind === 'chat')
+    ok(!!(await until(async () => /gemma-4-e2b/i.test(JSON.stringify(await chatOf() || '')), 15000, 200)), 'and it\'s the one the chat starts on', await chatOf())
+    const big = await two.api('/chats', { kind: 'chat', model: 'bridge:gemma-4-26b-a4b', prompt: 'Hello there' })
+    const by = await until(async () => (await two.api(`/agents/${encodeURIComponent(big.paneId)}/transcript`).catch(() => null))?.messages?.find((m) => m.role === 'assistant' && m.tight), 20000, 300)
+    ok(by?.tight?.smaller === 'Gemma 4 E2B' && by.by?.name, 'a chat started on the big one elsewhere says under its answer that little memory was free, and which one takes less', by)
+    await two.api('/settings', { llmModel: 'gemma-4-26b-a4b' }, 'PATCH')
+    await two.api('/dictation/tidy/warm?wait=1', {})
+    const now = await until(async () => { const x = await two.api('/llm'); return x.short && x }, 15000, 200)
+    ok(now?.short?.model === 'gemma-4-26b-a4b' && now.short.smaller?.id === 'gemma-4-e2b' && now.short.need > now.short.free, 'and a job\'s model says so while it\'s loaded', now?.short)
+    await c4.close()
   }
   // Where llama.cpp isn't (the Docker image): why, and only what could run at Hugging Face instead.
   {
@@ -362,6 +410,20 @@ try {
     const text = await p4.locator('.om').innerText()
     ok(/Intel Core i5-1335U · 16 GB of memory/.test(text) && /there's no graphics card it can use, so they run on its processor/.test(text) && /Too slow without a graphics card/.test(text), 'a PC with no graphics card: small models, and why the rest aren\'t for it', text.slice(0, 260))
     await c4.close()
+  }
+
+  // Chat from the phone, with the model on the computer.
+  {
+    const chats = async () => (await ui.api('/fleet')).agents.filter((a) => a.kind === 'chat').length
+    const was = await chats()
+    const { ctx: c7, p: p7, errors: e7 } = await page(b, ui.url, { phone: true })
+    await tapPlace(p7, 'models')
+    await opened(p7)
+    await mod(p7, 'gemma-4-e2b').getByRole('button', { name: 'Chat', exact: true }).tap()
+    ok(!!(await until(async () => (await chats()) === was + 1, 15000, 200)) && !!(await until(async () => !(await p7.locator('.om').isVisible().catch(() => false)) && (await p7.locator('textarea:visible').count()) > 0, 15000, 200)), 'Chat on the phone opens a chat there with the model on the computer')
+    await shot(p7, `${which}-openmodels-phone-chat`)
+    ok(!withoutCutOff(e7).length, 'no page errors opening it', e7)
+    await c7.close()
   }
 
   // The phone: the paired computer's.
@@ -388,7 +450,7 @@ try {
   }
 } catch (e) { ok(false, `crashed: ${e.stack}`); console.log(ui.log().slice(-1500)) } finally {
   await b.close()
-  for (const k of [ui, fresh, full, cpu, docker]) k.stop()
+  for (const k of [ui, fresh, full, two, cpu, docker]) k.stop()
   site.stop()
 }
 process.exit(done().fail ? 1 : 0)
