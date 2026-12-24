@@ -157,7 +157,7 @@ try {
     await acts.locator('.m-acts-more').waitFor({ timeout: 15000 })
     ok((await names(acts.locator(':scope > button, :scope > span > button'))).join('|') === 'New Agent|More', "the phone's Agents: New Agent and ⋯", await names(acts.locator(':scope > button, :scope > span > button')))
     await acts.locator('.m-acts-more').click()
-    ok((await menuOf(p, '.m-acts')).join('|') === 'Issues|Agent Map', "its ⋯: Issues and Agent Map", await menuOf(p, '.m-acts'))
+    ok((await menuOf(p, '.m-acts')).join('|') === 'Issues|Agent Map|Group and sort…', "its ⋯: Issues, Agent Map, Group and sort", await menuOf(p, '.m-acts'))
     const box = await p.locator('.m-acts .menu').boundingBox()
     ok(!!box && box.x >= 0 && box.x + box.width <= 390, 'its menu on the screen, not past its edge', box)
     await shot(p, `${tag}fewer-buttons-agents-menu-390`)

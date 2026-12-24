@@ -322,7 +322,7 @@ function RailRemote({ m, a }) {
   const items = m.online && m.id !== undefined ? settleItems({ ...a, title: a.name || a.title }, { where: { machine: m.id, name: m.name }, done: machinesChanged }) : []
   return (
     <div className={`rmc-row ${tucked(a) ? 'tucked' : ''}`}>
-      <button type="button" className="rmc-agent" disabled={!m.online} onClick={() => openRemote(m, { ...a, title: a.name || a.title })} title={m.online ? t('{title} · {kind} on {name}. Opens in a tab here', { title: a.name || a.title, kind: a.kindLabel || a.kind, name: m.name }) : t('{title}, as {name} last said. It opens once that computer is back.', { title: a.name || a.title, name: m.name })}>
+      <button type="button" className="rmc-agent" disabled={!m.online} onClick={() => openRemote(m, { ...a, title: a.name || a.title })} title={m.online ? t('{title} · {kind} on {name}. Opens in a tab here', { title: a.name || a.title, kind: a.kindLabel || a.kind, name: m.name }) : `${a.name || a.title} · ${t('Offline')}`}>
         <StatusDot status={m.online ? a.status : 'unknown'} size={7} />
         <span className="rmc-title">{a.name || a.title}</span>
         <Since agent={a} />
@@ -384,7 +384,7 @@ export function RailMachines() {
               <button type="button" className="rmc-head" onClick={() => goMachine(m.id)} title={m.online ? t('Show {name}', { name: m.name }) : m.error || t('{name} is offline', { name: m.name })}>
                 <span className={`mc-dot ${m.online ? 'on' : ''}`} />
                 <span className="rmc-name">{m.name}</span>
-                <span className="rmc-sub muted">{m.online ? counts(m.counts) || (total ? (total === 1 ? t('{n} agent', { n: total }) : t('{n} agents', { n: total })) : t('No agents')) : (m.why && m.why !== 'offline' && whyNot(m)) || (seenAt ? t('Last seen {when}', { when: Date.now() - Date.parse(seenAt) < 60000 ? t('just now') : fmtRelative(seenAt) }) : whyNot(m) || t('Offline'))}</span>
+                <span className="rmc-sub muted">{m.online ? counts(m.counts) || (total ? (total === 1 ? t('{n} agent', { n: total }) : t('{n} agents', { n: total })) : t('No agents')) : (m.why && m.why !== 'offline' && whyNot(m)) || (seenAt ? t('Offline, seen {when}', { when: Date.now() - Date.parse(seenAt) < 60000 ? t('just now') : fmtRelative(seenAt) }) : whyNot(m) || t('Offline'))}</span>
               </button>
               {m.online && <button type="button" className="rmc-win" onClick={() => goMachine(m.id, { own: true })} aria-label={t('Open {name} in a window of its own', { name: m.name })} title={t('Open {name} in a window of its own, beside this one', { name: m.name })}><Icon name="popout" size={12} /></button>}
             </div>

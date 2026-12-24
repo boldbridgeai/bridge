@@ -208,7 +208,7 @@ try {
   await c.stop()
   const o = await page(b, a.url, { width: 1280, height: 800 })
   const off = o.p.locator('.rmc.off')
-  ok(await there(off, 60000) && await there(off.locator('.rmc-row', { hasText: 'Webhooks' })) && /last seen/i.test(await off.locator('.rmc-sub').innerText()), 'Desk off: its agents stay, greyed, with when it was last seen', await off.innerText().catch(() => ''))
+  ok(await there(off, 60000) && await there(off.locator('.rmc-row', { hasText: 'Webhooks' })) && /Offline, seen/.test(await off.locator('.rmc-sub').innerText()), 'Desk off: its agents stay, greyed, with when it was last seen', await off.innerText().catch(() => ''))
   ok(await off.locator('.rmc-agent').first().isDisabled(), 'and don\'t open meanwhile')
   await shot(o.p, `${tag}settled-devices-off-light`)
   await o.ctx.close()

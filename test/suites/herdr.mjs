@@ -43,6 +43,46 @@ try {
   old.stop()
 }
 
+// ---------- Finished work read in Bridge AI ----------
+// herdr as a stand-in that answers with a snapshot from a file: an agent that finished stops being
+// Done once it's read here, still after Bridge AI starts again, and is Done again at its next finish.
+{
+  let snap, socket
+  const say = (status, seq) => fs.writeFileSync(snap, JSON.stringify({ result: { snapshot: {
+    workspaces: [{ workspace_id: 'w1', label: 'shop' }], tabs: [{ tab_id: 'w1:t1', workspace_id: 'w1', label: 'Cart' }], layouts: [],
+    panes: [{ pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', agent: 'claude', agent_status: status, cwd: '/' }],
+    agents: [{ pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', agent: 'claude', agent_status: status, cwd: '/', state_change_seq: seq, agent_session: { value: '0b7f3f0e-1111-4222-8333-444455556666' } }],
+  } } }))
+  const kit = await startKit('herdr-read', {
+    config: { runtime: 'herdr' },
+    env: ({ bin }) => {
+      snap = path.join(bin, 'snapshot.json')
+      socket = path.join(bin, 'herdr.sock')
+      fs.writeFileSync(socket, '')
+      say('done', 4)
+      fs.writeFileSync(path.join(bin, 'herdr'), `#!/bin/sh\ncase "$1 $2" in\n"--version ") echo "herdr 0.9.5";;\n"api snapshot") cat "${snap}";;\n*) echo '{"result":{}}';;\nesac\n`, { mode: 0o755 })
+      return { BRIDGE_RUNTIME: 'herdr', HERDR_BIN: path.join(bin, 'herdr'), HERDR_SOCKET_PATH: socket }
+    },
+  })
+  const status = async () => (await kit.api('/fleet')).agents?.find((a) => a.paneId === 'w1:p1')?.status
+  const is = (want) => until(async () => (await status()) === want, 15000).catch(() => false)
+  try {
+    ok(await is('done'), 'herdr says an agent is done: Done here too', await status())
+    await kit.api(`/agents/${encodeURIComponent('w1:p1')}/focus`, {})
+    ok(await is('idle'), 'read in Bridge AI: no longer Done, though herdr still says so', await status())
+    await kit.restart()
+    ok(await is('idle'), 'and still read after Bridge AI starts again', await status())
+    say('working', 5)
+    ok(await is('working'), 'it works again', await status())
+    say('done', 6)
+    ok(await is('done'), 'and its next finish is Done', await status())
+  } catch (e) {
+    ok(false, `the part with work read crashed: ${e.message}`)
+  } finally {
+    kit.stop()
+  }
+}
+
 // ---------- The real herdr ----------
 const which = (name) => (process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, name)).find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return true } catch { return false } })
 const HERDR = process.env.BRIDGE_TEST_HERDR || which('herdr')
