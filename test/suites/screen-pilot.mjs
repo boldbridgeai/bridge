@@ -303,13 +303,9 @@ try {
     ok((await su.act('p1', { do: 'computer', commands: 'click 1,1' }, true)).error, 'its grant over: refused')
   }
 
-  // ---------- Antigravity CLI gets the tools as Claude Code and Codex do ----------
-  ok(screenTools.canHave('agy') === true && screenTools.canHave('agy', 'read') === false, 'Antigravity CLI may have the screen tools; a bot\'s run never')
+  // ---------- Antigravity CLI has no way to be given them for one session ----------
   screenTools.configure({ key: () => 'test-secret-key-123', url: () => 'http://127.0.0.1:7420', trialOn: () => true })
-  const agyFlags = screenTools.flags({ kind: 'agy', paneId: `test-agy-${process.pid}` })
-  const settingsFlag = agyFlags.find((x) => x.startsWith('--settings='))
-  const agyCfg = settingsFlag ? JSON.parse(fs.readFileSync(settingsFlag.slice('--settings='.length), 'utf8')) : null
-  ok(agyFlags.length === 1 && agyCfg?.mcpServers?.bridge_screen?.type === 'stdio' && agyCfg.mcpServers.bridge_screen.args?.[0]?.endsWith('screenmcp.js') && !agyFlags.join(' ').includes('test-secret-key-123'), 'its session\'s settings file (--settings=), never saved in its own, no key on its command line', agyFlags)
+  ok(screenTools.canHave('agy') === false && screenTools.canHave('claude') === true && !screenTools.flags({ kind: 'agy', paneId: `test-agy-${process.pid}` }).length, 'Antigravity CLI isn\'t started with the screen tools: its --settings takes no MCP server, and nothing else is for one session')
   await screenTools.prune([])
 
   // ---------- the review's proofs (scratchpad/sec527-poc), as checks ----------
@@ -1158,7 +1154,7 @@ try {
     ok(cx.args[0] === 'exec' && cx.args.includes('--json') && at(cx.args, '-s') === 'read-only' && cx.args.includes('features.shell_tool=false') && cx.args.includes('web_search="disabled"') && cx.args.includes('mcp_servers.bridge_screen.enabled_tools=["computer"]') && cx.args.includes('mcp_servers.bridge_screen.default_tools_approval_mode="approve"') && cx.args.includes('mcp_servers.bridge_screen.tool_timeout_sec=600') && cx.args.includes('--image=/run/screen.jpg') && cx.args.at(-1) === '-' && cx.stdin.startsWith('You are Bridge AI\'s Computer Use') && !cx.args.some((a) => /Pay the invoice/.test(a)), 'Codex: exec, its shell and web search off, read-only, the server for this run with its computer tool alone, the screenshot by --image=, the rules and task on its input', cx.args)
     const ag = cuagent.specFor('agy', o)
     const ge = cuagent.specFor('gemini', o)
-    ok(ag.args.includes('--settings=/run/agy-settings.json') && at(ag.args, '--output-format') === 'stream-json' && at(ge.args, '--allowed-mcp-server-names') === 'bridge_screen' && at(ge.args, '--output-format') === 'stream-json' && ge.own && ge.stdin.includes('Pay the invoice'), 'Antigravity CLI and Gemini CLI: print mode, stream-json, the screen server for this run only', { ag: ag.args.slice(-3), ge: ge.args })
+    ok(ag.args.includes('--settings=/run/agy-settings.json') && ag.own && at(ag.args, '--output-format') === 'stream-json' && at(ge.args, '--allowed-mcp-server-names') === 'bridge_screen' && at(ge.args, '--output-format') === 'stream-json' && ge.own && ge.stdin.includes('Pay the invoice'), 'Antigravity CLI and Gemini CLI: print mode, stream-json, the screen server for this run only', { ag: ag.args.slice(-3), ge: ge.args })
     const w = (said, more) => cuagent.whyNot('claude', said, more)
     ok(w('You\'ve hit your weekly limit · resets 4am (America/Los_Angeles)').code === 'limit' && w('Invalid API key · Please run /login').code === 'signin' && w('Invalid API key · Please run /login').fix === 'signin' && w("error: unknown option '--tools'").code === 'old' && /update it \(claude update\)/.test(w("error: unknown option '--tools'").message) && w('', { mcp: 'down' }).code === 'mcp' && w('Something else broke').code === 'failed', 'why one couldn\'t: its limit, not signed in (Sign In), too old (how to update), the screen tool not up, else what it said', ['limit', 'signin', 'old', 'mcp', 'failed'].map((x) => x))
   }
