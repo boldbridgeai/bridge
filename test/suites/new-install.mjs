@@ -392,7 +392,8 @@ try {
         fs.mkdirSync(path.join(at, '.git'), { recursive: true })
         const log = path.join(k.home, '.claude', 'projects', at.replace(/[^a-zA-Z0-9]/g, '-'))
         fs.mkdirSync(log, { recursive: true })
-        fs.writeFileSync(path.join(log, `0000000${i}-0000-4000-8000-000000000000.jsonl`), [{ type: 'user', cwd: at, timestamp: new Date().toISOString(), message: { role: 'user', content: 'hello' } }, { type: 'assistant', cwd: at, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] } }].map((x) => JSON.stringify(x)).join('\n') + '\n')
+        // (Three conversations each: one worked in once or twice is listed, not ticked.)
+        for (const c of [1, 2, 3]) fs.writeFileSync(path.join(log, `0000000${i}-0000-4000-800${c}-000000000000.jsonl`), [{ type: 'user', cwd: at, timestamp: new Date().toISOString(), message: { role: 'user', content: 'hello' } }, { type: 'assistant', cwd: at, timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] } }].map((x) => JSON.stringify(x)).join('\n') + '\n')
       }
       await k.api('/setup/agents?fresh=1')
       for (const phone of [true, false]) {
@@ -461,12 +462,11 @@ try {
         const card = rowOf(p, 'claude')
         ok(await stateIs(card, 'signedout', 15000) && /Not signed in/.test(await card.innerText()) && await card.locator('button', { hasText: 'Sign in' }).count() === 1, 'Claude Code here, signed out: its row says so, with Sign in', await card.innerText().catch(() => ''))
         await start(p)
-        await until(async () => !(await p.$('.wiz')), 10000)
+        const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.home && !f.new && f }, 10000)
+        ok(!!at, 'an agent that was here already, and not signed in during setup: setup ends on Home', await front(p))
         // (For agents alone: its Home has Start an Agent.)
         await k.api('/setup/use', { use: 'agents' })
         await p.reload()
-        const at = await until(async () => { const f = await front(p); return !(await p.$('.wiz')) && f.home && !f.new && f }, 10000)
-        ok(!!at, 'an agent that was here already, and not signed in during setup: setup ends on Home', await front(p))
         // Home's Start an Agent tile: the same, in one line that fits it.
         const tileBtn = p.locator('.home.in-tile .home-signin button')
         const fits = await until(async () => {
