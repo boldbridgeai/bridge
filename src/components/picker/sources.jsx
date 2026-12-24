@@ -36,7 +36,9 @@ export function SetupHere({ kind, label, account = null, onReady }) {
 export function LimitLine({ a, off, auto = null, onAuto = null, note = null }) {
   const ws = windowsOf(a)
   const tight = ws.reduce((m, w) => (!m || w.pct < m.pct ? w : m), null)
-  const says = tight ? t(tight.of, { pct: String(tight.pct) }) : a ? statusText(a, off) : ''
+  // (Signed in or not shows already: what's under the models is only how much is left, or why it can't be said.)
+  const status = tight || !a || a.signedIn === false ? '' : statusText(a, off)
+  const says = tight ? t(tight.of, { pct: String(tight.pct) }) : status === t('signed in') ? '' : status
   if (!says && auto === null && !note) return null
   return (
     <>

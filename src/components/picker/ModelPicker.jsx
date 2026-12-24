@@ -96,7 +96,7 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
   // Over what its button is in, when that's over everything already (a dialog of a meeting's, say).
   const [over] = useState(() => { let z = 0; for (let el = anchor?.current; el; el = el.parentElement) z = Math.max(z, Number(getComputedStyle(el).zIndex) || 0); return z >= 215 ? { zIndex: z + 1 } : null })
   const box = (
-    <div ref={ref} className={`mpk ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at ? { ...at, ...over } : { visibility: 'hidden' }}>
+    <div ref={ref} className={`mpk ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at ? { ...at, ...over } : { opacity: 0 }}>
       {children}
     </div>
   )
@@ -175,7 +175,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
   const go = (key) => { setAt(key); setQ('') }
 
   // Typing goes to the search at once; on a phone its keyboard would cover the list, so it waits to be tapped.
-  useEffect(() => { if (touch()) box.current?.closest('.mpk')?.focus(); else input.current?.focus() }, [])
+  useEffect(() => { (touch() ? box.current?.closest('.mpk') : input.current)?.focus({ preventScroll: true }) }, [])
   // Esc and ⌘1 to ⌘9 wherever the focus is, before anything else in the window hears them.
   const latest = useRef(null)
   latest.current = (e) => {

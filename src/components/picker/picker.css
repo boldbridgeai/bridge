@@ -30,7 +30,7 @@
 .mpk-clear:hover { background: var(--pane-3); color: var(--ink); }
 .mpk-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
 .mpk-head { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 5px 8px 6px; font-size: 13.5px; font-weight: 600; }
-.mpk-head-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpk-head-name { min-width: 0; overflow-wrap: anywhere; }
 .mpk-head-sub { font-weight: 500; color: var(--ink-2); }
 .mpk-head .plan-tag { flex: none; }
 .mpk-group { padding: 10px 8px 3px; font-size: 12px; font-weight: 600; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -78,6 +78,7 @@
 .mpk-says { flex-basis: 100%; font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
 .mpk-says .link-btn { font-size: inherit; }
 .mpk-foot { flex: none; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
+.mpk-foot:empty { display: none; }
 .mpk-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .mpk-left .u-bar { flex: none; width: 44px; height: 5px; overflow: hidden; }
 .mpk-left .u-fill { display: block; background: var(--ink-3); }

@@ -153,7 +153,7 @@ export default function AddAccount({ initial = {}, onClose, onStart }) {
               <Icon name="check" size={15} />
               <div>
                 <b>{t('Signed in as {name}', { name })}{plan && <span className="plan-tag">{plan}</span>}</b>
-                <span>{given?.back ? t('Your {agent} agents on {name} can carry on where they stopped. Messages you sent them meanwhile go in now.', { agent: agentName, name }) : t('Pick it beside the model when you start an agent, or in the top bar to start new ones on it.')}</span>
+                <span>{given?.back ? t('Your {agent} agents on {name} can carry on where they stopped. Messages you sent them meanwhile go in now.', { agent: agentName, name }) : initial.picker ? t('The next agent you start here is on it.') : t('Pick it beside the model when you start an agent, or in the top bar to start new ones on it.')}</span>
               </div>
             </div>
             {allow && <AllowKeychain id={acct.id} onDone={() => setAllow(false)} />}
