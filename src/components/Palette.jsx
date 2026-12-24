@@ -11,8 +11,7 @@ import { copyText } from '../copy.js'
 import { add as countUse } from '../counts.js'
 import { screenActions } from '../screenActions.js'
 import { useFinder, openThread, cantResume, targetsOf } from '../finder.js'
-import { FoundWhy, FinderNotes, placeOfThread } from './FoundThread.jsx'
-import { ago } from './Machines.jsx'
+import { FoundWhy, FinderNotes, placeOfThread, ago } from './FoundThread.jsx'
 import { carryDraft } from './Composer.jsx'
 import { parse, hasAll } from '../../shared/findwords.js'
 import './filemap.css'
@@ -120,7 +119,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     const d = finder.machines
     if (!d || cloudOnly) return []
     const by = new Map((d.machines || []).map((m) => [m.id, m]))
-    return targetsOf(d).filter((m) => m.id && !m.why && m.id !== machineId).map((m) => ({ ...m, agents: by.get(m.id)?.agents || [] }))
+    return targetsOf(d).filter((m) => m.id && !m.why && m.id !== machineId).map((m) => ({ ...m, agents: Array.isArray(by.get(m.id)?.agents) ? by.get(m.id).agents : [] }))
   }, [finder.machines])
   const mine = !cloudOnly && finder.many ? (machineId ? finder.machines?.machines?.find((m) => m.id === machineId)?.name : finder.machines?.here?.name) || null : null
 

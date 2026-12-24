@@ -1,11 +1,20 @@
 // A thread that was found (src/finder.js), as ⌘K and History show it: why it matched, with its words
 // marked; where it is and how long ago; and, under the list, who's still being asked and what
 // couldn't be looked at.
-import { t } from '../i18n/index.js'
+import { locale, t } from '../i18n/index.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { marks as marksIn } from '../../shared/findwords.js'
-import { ago } from './Machines.jsx'
 import './found.css'
+
+// How long ago, in days up to a month: a thread is remembered by that.
+export function ago(when) {
+  const s = (Date.now() - (typeof when === 'number' ? when : Date.parse(when))) / 1000
+  if (!Number.isFinite(s)) return ''
+  if (s < 3600) return t('{n}m ago', { n: Math.max(1, Math.round(s / 60)) })
+  if (s < 86400) return t('{n}h ago', { n: Math.round(s / 3600) })
+  if (s < 86400 * 30) return t('{n}d ago', { n: Math.round(s / 86400) })
+  return new Date(Date.now() - s * 1000).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })
+}
 
 export function Marked({ text, marks = [] }) {
   const out = []
@@ -30,7 +39,7 @@ export function FoundWhy({ r, more = false }) {
 
 export const stateOfThread = (r) => (r.state === 'settled' ? t('settled') : r.paneId ? t('open') : t('closed'))
 // "Laptop · Billing › invoices · closed · 3d ago"
-export const placeOfThread = (r, { many = false } = {}) => [many && r.device, [...new Set([r.workspace, r.project || r.cwd])].filter(Boolean).join(' › '), r.branch, stateOfThread(r), r.last && ago(new Date(r.last).toISOString())].filter(Boolean).join(' · ')
+export const placeOfThread = (r, { many = false } = {}) => [many && r.device, [...new Set([r.workspace, r.project || r.cwd])].filter(Boolean).join(' › '), r.branch, stateOfThread(r), r.last && ago(r.last)].filter(Boolean).join(' · ')
 
 export function FinderNotes({ finder }) {
   const { asking, notes, more } = finder

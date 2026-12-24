@@ -7,6 +7,7 @@ import { Menu } from './Rail.jsx'
 import { api, usePoll, fmtRelative } from '../api.js'
 import { t, tx, renamed } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
+import AgentFind, { SearchEverything, matchesAgent } from './AgentFind.jsx'
 import { plainOf } from '../../shared/excerpt.js'
 import './board-mobile.css'
 
@@ -96,7 +97,7 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
 // doing rather than how many run, as agents in the cloud end): the phone's Cloud agents.
 // onMap: the agent map, with every computer's agents (AgentMap.jsx). onIssues: Issues, the GitHub
 // issues and pull requests of the repos these agents work in (Issues.jsx).
-export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, onNewHere = null, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
+export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, onNewHere = null, minimized, maximized, onMinimize, onMaximize, compact, onSearch = null, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
   const [rawFilter, setFilter] = usePersisted('cc-board-filter', 'all')
   const [rawSpace, setSpace] = usePersisted('cc-board-space', 'all')
   const [rawGroup, setGroup] = usePersisted(compact ? 'cc-board-group-phone' : 'cc-board-group', compact ? 'status' : 'none')
@@ -106,6 +107,10 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const [newSpaceName, setNewSpaceName] = useState('')
   const [savingSpace, setSavingSpace] = useState(false)
   const [spaceErr, setSpaceErr] = useState('')
+
+  // On a phone, the box at the top: agents by name, whatever space or state is picked (AgentFind.jsx).
+  const [find, setFind] = useState('')
+  const finding = !!onSearch && !!find.trim()
 
   const filter = FILTERS.some(([id]) => id === rawFilter) ? rawFilter : 'all'
   const groupBy = GROUP_MODES.some(([id]) => id === rawGroup) ? rawGroup : (compact ? 'status' : 'none')
@@ -143,7 +148,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const titleOf = (a) => (ownTitle(a) || a.tab || '').toLowerCase()
   const spaceIdxOf = (a) => (spaceOrder.has(a.workspaceId) ? spaceOrder.get(a.workspaceId) : 9999)
 
-  const shown = (filter === 'all' ? inSpace : inSpace.filter((a) => bucket(a.status) === filter))
+  const shown = (finding ? all.filter((a) => matchesAgent(a, find)) : filter === 'all' ? inSpace : inSpace.filter((a) => bucket(a.status) === filter))
     .slice()
     .sort((x, y) => {
       if (sortBy === 'recent') {
@@ -258,9 +263,10 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
         )}
         {action}
       </PaneHeader>
+      {!minimized && onSearch && <AgentFind value={find} onChange={setFind} />}
       {!minimized && compact && <SignedOutNotes agents={fleet?.agents} />}
       {/* Spaces strip on phone (where there is no desktop sidebar) so users can browse, filter, and create Spaces. */}
-      {!minimized && compact && hasSpaces && (
+      {!minimized && compact && !finding && hasSpaces && (
         <>
           <div className="board-spaces" role="tablist" aria-label={t('Spaces')}>
             <button type="button" role="tab" aria-selected={activeSpace === 'all'} className={`bspace-chip ${activeSpace === 'all' ? 'on' : ''}`} onClick={() => setSpace('all')}>
@@ -300,7 +306,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
         </>
       )}
       {/* A phone: every state at a glance, all five in one row that fits, each a filter. */}
-      {!minimized && compact && (
+      {!minimized && compact && !finding && (
         <div className="board-stats" role="tablist" aria-label={t('Filter agents')}>
           {FILTERS.map(([id, label]) => {
             const n = id === 'all' ? inSpace.length : counts[id] || 0
@@ -313,7 +319,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
         </div>
       )}
       {/* Group by & Sort by controls (compact/phone always when agents exist, plus desktop when > 1 agent). */}
-      {!minimized && (compact || all.length > 1) && (
+      {!minimized && !finding && (compact || all.length > 1) && (
         <div className="board-controls" aria-label={t('Group and sort agents')}>
           <label className="board-ctrl">
             <Icon name="layers" size={13} />
@@ -337,8 +343,8 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
       )}
       {!minimized && (
         <div className={`board-grid ${compact ? 'compact' : ''}`}>
-          {renderGrouped()}
-          {fleet && !shown.length && (filter === 'all' && activeSpace === 'all' && empty ? empty
+          {finding ? <>{shown.map(tile)}<SearchEverything q={find.trim()} none={!shown.length} onSearch={onSearch} /></> : renderGrouped()}
+          {fleet && !finding && !shown.length && (filter === 'all' && activeSpace === 'all' && empty ? empty
             : activeSpace !== 'all' ? (
               <NextStep inline className="empty-note" icon="folder" color="gray" title={t('No agents in this space right now.')}
                 actions={<button type="button" className="btn small" onClick={() => setSpace('all')}>{t('Show all spaces')}</button>}>

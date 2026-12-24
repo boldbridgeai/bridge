@@ -9,3 +9,23 @@
   .pal-thread .found-why { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .finder-notes .link-btn { min-height: 40px; }
 }
+/* History, by date */
+.modal.history .hist-search { flex: none; }
+.hist-day { display: grid; gap: 6px; }
+.hist-day h4 { margin: 10px 2px 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.hist-day:first-child h4 { margin-top: 2px; }
+.hist-where .icon { vertical-align: -1px; }
+.hist-hit .found-why { display: block; }
+/* The phone's Agents list: find one by name */
+.agent-find { display: flex; align-items: center; gap: 8px; flex: none; height: 44px; margin: 10px 14px 2px; padding: 0 4px 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink-3); }
+.agent-find input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font: 16px var(--font); -webkit-appearance: none; appearance: none; }
+.agent-find input::-webkit-search-cancel-button { display: none; }
+.agent-find:focus-within { border-color: var(--accent); }
+.agent-find button { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; color: var(--ink-3); }
+.agent-find-more { grid-column: 1 / -1; display: grid; justify-items: center; gap: 8px; padding: 14px 16px; text-align: center; }
+.agent-find-more p { margin: 0; overflow-wrap: anywhere; }
+.agent-find-more .btn { min-height: 44px; padding: 0 18px; }
+@media (max-width: 760px) {
+  .palette .pal-input input { height: 100%; }
+  .modal.history .hist-item .btn { min-height: 40px; }
+}
