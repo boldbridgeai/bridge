@@ -271,7 +271,7 @@ try {
   await ws('Head office').locator('.ws-new').click()
   const na = p.locator('.modal.new-agent')
   await na.waitFor({ timeout: 5000 })
-  ok(!!(await until(async () => /Work/.test(await na.locator('.acct-btn').innerText().catch(() => '')) && /account this space uses/.test(await na.innerText()), 8000)), 'New Agent from that space starts at its account', await na.innerText())
+  ok(!!(await until(async () => /Work/.test(await na.locator('.na-pick-btn').innerText().catch(() => '')) && /account this space uses/.test(await na.innerText()), 8000)), 'New Agent from that space starts at its account', await na.innerText())
   await shot(p, `${tag}space-accounts-new-agent-light`)
   await p.keyboard.press('Escape')
 

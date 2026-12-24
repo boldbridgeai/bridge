@@ -742,7 +742,7 @@ try {
     ok(rows.map((r) => r[0]).join() === 'combined,summary,transcript,notes,pictures,videos,smaller,sound' && rows.filter((r) => r[1]).map((r) => r[0]).join() === 'combined,summary,transcript,notes,pictures,videos' && rows.filter((r) => r[0] !== 'smaller').every((r) => /\d+(\.\d+)? (KB|MB|GB)$/.test(r[2])),
       'each part a tick-box with its size: everything but the sound (and smaller videos) ticked', rows)
     const smart = await dlg.locator('.mt-x-smart').innerText().catch(() => '')
-    ok(/written first, with gpt-5\./.test(smart), 'what\'s written first by AI, and with which model, said before it starts', smart)
+    ok(/written first, with gpt-5\./i.test(smart), 'what\'s written first by AI, and with which model, said before it starts', smart)
     const t0 = await total()
     await dlg.locator('.mt-x-row[data-part="videos"] input').uncheck()
     const t1 = await settle(async () => { const x = await total(); return x !== t0 && x })
@@ -818,7 +818,7 @@ try {
     const parts = await dlg.locator('.mt-x-row').evaluateAll((els) => els.map((e) => e.dataset.part))
     ok(pkg === 'doc' && parts.join() === 'summary,transcript,notes', 'one meeting: one document to start with, and only what a document holds', { pkg, parts })
     const smartLine = await dlg.locator('.mt-x-smart').innerText().catch(() => '')
-    ok(/^1 meeting has no Smart Summary yet\. It's written first, with gpt-5\.$/.test(smartLine.trim()), 'its Smart Summary missing: said, with the model, before it starts', smartLine)
+    ok(/^1 meeting has no Smart Summary yet\. It's written first, with gpt-5\.$/i.test(smartLine.trim()), 'its Smart Summary missing: said, with the model, before it starts', smartLine)
     await dlg.locator('.mt-x-go').click()
     const saved = await said(/^Saved to .*\.docx/, 90000)
     const want = `${W1.title} (${W1.at.getDate()} ${MON[W1.at.getMonth()]} ${W1.at.getFullYear()}).docx`

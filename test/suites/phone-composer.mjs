@@ -14,6 +14,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST, listening } from '../lib/harness.mjs'
+import { pickerSides } from '../lib/picker.mjs'
 
 const { ok, done } = checks('phone-composer')
 const MODEL = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
@@ -109,16 +110,17 @@ try {
       await p.locator('.comp-more > button').click()
       await until(async () => !(await p.locator('.comp-more .menu').count()), 4000)
 
-      // The model's menu: its models, the account, hand off; whole rows, the long names whole.
+      // The model picker: its models, its accounts and the other agents down its side; whole rows, the long name whole.
       await p.locator('.model-chip').click()
-      await p.locator('.model-pop').waitFor({ timeout: 4000 })
-      const menu = await rows('.model-pop', '.acct-item')
-      const whole = await p.evaluate((names) => names.map((n) => [...document.querySelectorAll('.model-pop .acct-name')].some((e) => e.innerText.includes(n) && e.scrollWidth <= e.clientWidth + 1)), who === 'agent' ? [MODEL, ACCOUNT] : [MODEL])
-      ok(menu && menu.wide && menu.inside && menu.rows.length >= 4 && menu.rows.every((x) => x.h >= 44) && whole.every(Boolean),
-        `${at}, ${name}'s model menu: a list of whole rows (44 px or more), as wide as the box, ${who === 'agent' ? 'the model and the account' : 'the model'} named whole`, { menu, whole })
-      await fits(`${name}'s model menu`, '.model-pop', `composer-${who}-model`)
+      await p.locator('.mpk').waitFor({ timeout: 4000 })
+      await p.waitForTimeout(300)
+      const menu = await p.evaluate(() => { const r = document.querySelector('.mpk').getBoundingClientRect(); return { sheet: Math.abs(r.left) <= 1 && Math.abs(r.right - innerWidth) <= 1 && Math.abs(r.bottom - innerHeight) <= 1, rows: [...document.querySelectorAll('.mpk-item')].map((e) => ({ text: e.innerText.replace(/\s+/g, ' ').trim().slice(0, 40), h: Math.round(e.getBoundingClientRect().height) })) } })
+      const whole = await p.evaluate((n) => { const e = [...document.querySelectorAll('.mpk-name')].find((x) => x.innerText.includes(n)); return !!e && e.scrollWidth <= e.clientWidth + 1 }, MODEL)
+      ok(menu.sheet && menu.rows.length >= 4 && menu.rows.every((x) => x.h >= 44) && whole && (who !== 'agent' || (await pickerSides(p)).some((x) => x.name.includes(ACCOUNT))),
+        `${at}, ${name}'s model picker: a sheet from the bottom, whole rows (44 px or more), ${who === 'agent' ? 'the model named whole, and the account at its side' : 'the model named whole'}`, { menu, whole })
+      await fits(`${name}'s model menu`, '.mpk', `composer-${who}-model`)
       await p.keyboard.press('Escape')
-      await until(async () => !(await p.locator('.model-pop').count()), 4000)
+      await until(async () => !(await p.locator('.mpk').count()), 4000)
     }
 
     // Saved prompts, from the + menu: as wide as the box, its field 16 px.

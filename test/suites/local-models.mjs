@@ -91,7 +91,7 @@ try {
   ok(s.length === 1 && s[0].num_ctx === 16384 && s[0].tokens <= s[0].num_ctx && s[0].cut === false, 'a long question (about 8,000 tokens) gets a context that holds it: 16K, not Ollama\'s 4,096, and nothing is cut', s[0])
   n = ollama.sent().length
   const e = await err('/consult', { who: 'local', prompt: `Summarize this:\n${long}\n${long}\n${long}` })
-  ok(/llama3\.2:3b takes 16K tokens at a time, and this needs about \d+K/.test(e || '') && /longer context/.test(e), 'one too long for the model here is said, with what to do', e)
+  ok(/Llama 3\.2 3B takes 16K tokens at a time, and this needs about \d+K/.test(e || '') && /longer context/.test(e), 'one too long for the model here is said, with what to do', e)
   ok(since(ollama, n).length === 0, 'and nothing is sent (it would come back as an answer to part of it)')
 
   // ---------- Answers in JSON, held to a schema the second time ----------

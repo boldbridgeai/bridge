@@ -38,6 +38,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced, listening } from '../lib/harness.mjs'
+import { openPicker, pickModel, pickerRows } from '../lib/picker.mjs'
 
 const { ok, skip, done } = checks('dictation-ui')
 const kit = await startKit('dictation-ui', { env: { CLAUDE_STAND_IN: 'fresh' } })
@@ -581,15 +582,17 @@ try {
     const box = s.locator('.dict-edit input')
     ok(await box.count() === 1 && !(await box.isChecked()) && await s.locator('.dict-edit-model').count() === 0, 'a Mac: Edit by voice offered, off until it\'s turned on', await s.innerText())
     await box.click()
-    const sel = s.locator('.dict-edit-model select')
+    const sel = s.locator('.dict-edit-model .ms-btn')
     ok(!!(await until(() => sel.isVisible(), 4000, 100)) && (await kit.api('/settings')).effective?.dictation?.edit === true && !!(await until(() => d.p.evaluate(() => window.__ed.asked === 1), 3000, 100)), 'turned on: kept, the model to rewrite with asked for, and Accessibility asked for right then', await s.innerText())
     // (Asked from the Permissions panel at dictation's rows: put away to carry on here.)
     ok(!!(await until(() => d.p.locator('.perm-sheet .perm-row[data-pane="accessibility"]').isVisible(), 4000, 100)), 'asked from the Permissions panel, at dictation\'s rows')
     await d.p.locator('.perm-sheet button', { hasText: 'Not Now' }).click().catch(() => {})
-    ok(/llama3 · on this computer/.test(await sel.innerText()) && /gpt-5 · text leaves this computer/.test(await sel.innerText()), 'each model says whether the text stays on this computer', await sel.innerText())
-    await sel.selectOption('openai:gpt-5')
+    await openPicker(d.p, sel)
+    const offered = await pickerRows(d.p)
+    ok(offered.find((x) => x.id === 'ollama:llama3')?.note === 'on this computer' && offered.find((x) => x.id === 'openai:gpt-5')?.note === 'text leaves this computer', 'each model says whether the text stays on this computer', offered)
+    await pickModel(d.p, sel, 'openai:gpt-5')
     ok(!!(await until(async () => /What you select and what you say go to OpenAI/.test(await s.innerText()), 4000, 100)) && (await kit.api('/settings')).effective?.dictation?.editModel === 'openai:gpt-5', 'one that sends it out: said so, plainly', await s.innerText())
-    await sel.selectOption('ollama:llama3')
+    await pickModel(d.p, sel, 'ollama:llama3')
     ok(!!(await until(async () => /Rewritten on this computer\. Nothing is sent anywhere/.test(await s.innerText()), 4000, 100)) && !/go to OpenAI/.test(await s.innerText()), 'one on this computer: said so')
     await shot(d.p, `${tag}settings-edit-by-voice`)
     await d.ctx.close()
@@ -599,9 +602,9 @@ try {
     const r = await editApp({ ...HELD, platform: 'darwin', background: true, paste: { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: true }, edit: { can: true, via: 'bridgekeys', asks: 'accessibility', on: true } })
     await voice(r.p)
     const rs = await advanced(r.p)
-    const rsel = rs.locator('.dict-edit-model select')
+    const rsel = rs.locator('.dict-edit-model .ms-btn')
     const rnote = rs.locator('[data-retired-note="openai:gpt-5-mini"]')
-    ok(!!(await until(async () => /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(await rnote.innerText().catch(() => '')), 6000, 100)) && await rsel.evaluate((x) => x.options[x.selectedIndex]?.text) === 'gpt-5-mini (retired)' && /What you select and what you say go to OpenAI/.test(await rs.innerText()), 'a pick its provider retired: still shown as picked, and said once, with what rewrites in its place', await rs.locator('.dict-edit-model').evaluate((x) => x.parentElement.innerText).catch(() => ''))
+    ok(!!(await until(async () => /^GPT-5 mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(await rnote.innerText().catch(() => '')), 6000, 100)) && /^GPT-5 mini \(retired\)$/i.test((await rsel.innerText()).trim()) && /What you select and what you say go to OpenAI/.test(await rs.innerText()), 'a pick its provider retired: still shown as picked, and said once, with what rewrites in its place', await rs.locator('.dict-edit-model').evaluate((x) => x.parentElement.innerText).catch(() => ''))
     await rnote.scrollIntoViewIfNeeded()
     await shot(r.p, `${tag}settings-edit-by-voice-retired`)
     await r.ctx.close()

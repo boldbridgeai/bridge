@@ -427,7 +427,7 @@ try {
   let els = boardEls(lb.id)
   const heads = els.filter((e) => e.customData?.bridge?.meeting?.heading).map((e) => [e.text, e.x])
   ok(fs.existsSync(boardFile(lb.id)) && /^Launch sync, /.test(lb.id) && JSON.stringify(heads) === JSON.stringify([['Decisions', 0], ['Timeline', 300], ['Who does what', 600], ['Open questions', 900]]), 'a whiteboard of its own, named after the meeting, with a column for each part', { id: lb.id, heads })
-  ok(lb.items.every((x) => { const n = noteOf(els, x.key); return n && n.strokeStyle === 'dashed' && n.customData.bridge.suggestion?.by === 'gpt-5' && n.x === { decision: 0, step: 300, action: 600, question: 900 }[x.part] }), 'each note in its column, dashed and marked as a suggestion from the model, by name', els.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.strokeStyle, e.customData?.bridge?.suggestion?.by]))
+  ok(lb.items.every((x) => { const n = noteOf(els, x.key); return n && n.strokeStyle === 'dashed' && n.customData.bridge.suggestion?.by === 'GPT-5' && n.x === { decision: 0, step: 300, action: 600, question: 900 }[x.part] }), 'each note in its column, dashed and marked as a suggestion from the model, by name', els.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.strokeStyle, e.customData?.bridge?.suggestion?.by]))
   ok((await kit.api(`/meetings/${LB.id}`)).boardId === lb.id, 'and the meeting links to it')
 
   // Batching: lines that come within its minute (2 s here) wait, then go in one look, with only
@@ -722,7 +722,7 @@ try {
     const seen = parts.flatMap((x) => x.read || [])
     ok(parts.length >= 2 && seen.length === N && new Set(seen).size === N, `the meeting goes in ${parts.length} pieces, and the model reads every line, each in exactly one of them`, { parts: parts.length, lines: seen.length, distinct: new Set(seen).size })
     ok(/Notes on this computer/.test(lm?.summary || '') && lm.summaryModel === 'ollama:llama3.2:3b', 'and the notes are written by it', { summary: lm?.summary, error: lm?.summaryError })
-    ok(/llama3\.2:3b takes 8192 tokens at a time, so it read the meeting in \d+ parts/.test(lm?.summaryNote || ''), 'saying it read the meeting in parts, as its context is short', lm?.summaryNote)
+    ok(/Llama 3\.2 3B takes 8192 tokens at a time, so it read the meeting in \d+ parts/.test(lm?.summaryNote || ''), 'saying it read the meeting in parts, as its context is short', lm?.summaryNote)
   } finally { local.stop() }
 
   // ---------- Folders and the archive ----------

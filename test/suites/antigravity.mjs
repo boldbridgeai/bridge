@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, OUT, TEST } from '../lib/harness.mjs'
+import { fieldValue, openPicker, pickerRows, pickerSide } from '../lib/picker.mjs'
 
 const { ok, done } = checks('antigravity')
 
@@ -488,42 +489,39 @@ try {
   ok(!!provText && /Each model group has its own 5-hour and weekly limit/.test(provText) && !/resets in now/i.test(provText),
     'Usage details clearly explains Antigravity model groups and labels unused windows "starts on first use"', provText)
 
-  // Open Home ("New") -> verify Provider -> Hover/Flyout for Any model, then open New agent dialog.
+  // Open Home ("New") -> its picker's Any model, then New Agent's.
   await p.evaluate(() => {
     const btn = document.querySelector('[data-tour="new-agent"]')
     if (btn) btn.click()
   })
-  const homeChip = p.locator('.home-chips .home-chip').first()
+  const homeChip = p.locator('.home-chips .home-chip-model').first()
   if (await homeChip.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
-    await homeChip.click()
-    const anthropicRow = p.locator('.home-pop [data-mf-group="anthropic"]')
-    await anthropicRow.waitFor({ timeout: 5000 })
-    await anthropicRow.hover()
-    const fly = p.locator('.mf-flyout[data-mf-flyout="anthropic"]')
-    await fly.waitFor({ timeout: 5000 })
-    const flyText = await fly.innerText()
-    ok(/Claude Opus 5\.5/.test(flyText) && /Claude Sonnet 5\.5/.test(flyText),
-      'Home Any model picker shows provider rows and opens a hover flyout with that provider\'s models', flyText)
-    await fly.locator('[data-mf-model="anthropic:claude-sonnet-5-5"]').click()
-    ok(/Claude Sonnet 5\.5/.test(await homeChip.innerText()),
-      'clicking a model inside Home\'s provider flyout selects it', await homeChip.innerText())
+    await openPicker(p, homeChip)
+    await pickerSide(p, 'chat')
+    const rows = await until(async () => { const x = await pickerRows(p); return x.some((y) => y.id === 'anthropic:claude-sonnet-5-5') && x }, 8000) || await pickerRows(p)
+    ok(rows.some((x) => x.name === 'Opus 5.5') && rows.some((x) => x.name === 'Sonnet 5.5') && (await p.locator('.mpk-group').allInnerTexts()).includes('Anthropic'),
+      'Home\'s picker, under Any model, lists each provider\'s models under its name', rows)
+    await p.locator('.mpk [data-model="anthropic:claude-sonnet-5-5"]').click()
+    ok((await homeChip.locator('.mpk-btn-name').innerText()).trim() === 'Sonnet 5.5',
+      'clicking a model there selects it', await homeChip.innerText())
   }
   const more = p.locator('.home-more')
   if (await more.waitFor({ timeout: 5000 }).then(() => true, () => false)) await more.click()
   const dlg = p.locator('.modal.new-agent')
   await dlg.waitFor({ timeout: 10000 })
-  await dlg.locator('.na-kind', { hasText: 'Antigravity CLI' }).click()
+  await openPicker(p, dlg.locator('.na-pick-btn'))
+  await pickerSide(p, /^Antigravity CLI/)
   const opts = await until(async () => {
-    const sel = dlg.locator('#na-cli-model option')
-    const list = await sel.allInnerTexts().catch(() => [])
-    return list.some((x) => /Gemini 4 Neon \(XHigh\)/.test(x)) ? list : null
+    const list = (await pickerRows(p)).map((x) => x.name)
+    return list.some((x) => /^Gemini 4 Neon/.test(x)) ? list : null
   }, 8000)
-  ok(!!opts && opts.includes('Gemini 4 Neon (XHigh)') && opts.includes('Claude Opus 5.5 (High)'),
-    'New agent dialog shows Antigravity CLI models with clean readable names', opts)
+  ok(!!opts && opts.includes('Gemini 4 Neon') && opts.includes('Opus 5.5') && !opts.some((x) => /\((XHigh|High|Medium|Low)\)|gemini-|claude-/.test(x)),
+    'New Agent\'s picker shows Antigravity CLI\'s models by name, each once (its levels are the effort row\'s)', opts)
+  await p.keyboard.press('Escape')
   await dlg.locator('button[aria-label="Close"]').click().catch(() => p.keyboard.press('Escape'))
 
   // Open the Demo Agy agent in the UI -> opens in Chat view with live messages, edit diff,
-  // ModelFlyout family menu, and composer send.
+  // its model picker, and composer send.
   await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agyLaunched.paneId)
   const chatView = p.locator('.chat')
   await chatView.waitFor({ timeout: 10000 })
@@ -534,49 +532,40 @@ try {
   ok(!!initialChatText && /check tests/.test(initialChatText) && !/Chat isn't available/.test(initialChatText),
     'Antigravity agent opens in Chat view with messages and Changed file summary', initialChatText)
 
-  // Open ModelChip on Demo Agy -> verify ModelFlyout family grouping, hover flyout, and search bar.
+  // Open ModelChip on Demo Agy -> its models and search.
   const agyModelChip = p.locator('.model-chip').first()
   await agyModelChip.waitFor({ timeout: 8000 })
   await agyModelChip.click()
-  const agyPop = p.locator('.model-pop')
+  const agyPop = p.locator('.mpk')
   await agyPop.waitFor({ timeout: 5000 })
-  const claudeFam = agyPop.locator('[data-mf-group="claude"]')
-  const gemFam = agyPop.locator('[data-mf-group="gemini4"]')
-  const orchFam = agyPop.locator('[data-mf-group="orchestrator"]')
-  ok((await gemFam.count()) === 1 && (await claudeFam.count()) === 1 && (await orchFam.count()) === 1,
-    'ModelChip groups Antigravity CLI models into Gemini 4, Orchestrator, and Claude families',
-    await agyPop.innerText())
-  await claudeFam.hover()
-  const agyFly = p.locator('.mf-flyout[data-mf-flyout="claude"]')
-  await agyFly.waitFor({ timeout: 5000 })
-  ok(/Claude Opus 5\.5/.test(await agyFly.innerText()) && !/\((High|Low)\)/.test(await agyFly.innerText()),
-    'hovering a family row in Antigravity ModelChip opens its portaled flyout submenu (each model once: its level beside, model-sync)', await agyFly.innerText())
-  const mfSearch = agyPop.locator('.mf-search input')
-  await mfSearch.fill('orchestrator')
-  const searchRes = await agyPop.locator('.mf-results').innerText()
-  ok(/Orchestrator \(Neon\)/.test(searchRes) && !/Claude Opus/.test(searchRes),
-    'typing in ModelFlyout search filters across all families immediately', searchRes)
+  const own = await pickerRows(p)
+  const fams = await agyPop.locator('.mpk-group').allInnerTexts()
+  ok(own.some((x) => /^Gemini 4 Neon/.test(x.name)) && own.some((x) => x.name === 'Opus 5.5') && own.some((x) => /Orchestrator/.test(x.name)) && !own.some((x) => /\((High|Low)\)/.test(x.name)) && new Set(own.map((x) => x.name)).size === own.length,
+    'its chat\'s picker lists Antigravity CLI\'s Gemini, Orchestrator and Claude models, each once (its level beside, model-sync)', { own, fams })
+  await agyPop.locator('.mpk-search input').fill('orchestrator')
+  const searchRes = (await pickerRows(p)).map((x) => x.name)
+  ok(searchRes.some((x) => /Orchestrator/.test(x)) && !searchRes.some((x) => /Opus/.test(x)),
+    'typing in its search filters at once', searchRes)
   await p.keyboard.press('Escape') // clears search
   await p.keyboard.press('Escape') // closes menu
 
-  // Open Demo Claude -> hover Antigravity CLI in Handoff section -> click model in flyout ->
-  // HandoffPanel opens prefilled with that agent AND model!
+  // Open Demo Claude -> Antigravity CLI at the picker's side -> click one of its models: the hand off
+  // opens prefilled with that agent and model.
   await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), cl.paneId)
   await until(async () => /Claude/i.test(await p.locator('.model-chip').first().getAttribute('aria-label').catch(() => '') || ''), 10000)
   await p.locator('.model-chip').first().click()
-  const clPop = p.locator('.model-pop')
+  const clPop = p.locator('.mpk')
   await clPop.waitFor({ timeout: 5000 })
-  const hoAgy = clPop.locator('.ho-item[data-ho-kind="agy"]')
-  await hoAgy.waitFor({ timeout: 8000 })
-  await hoAgy.hover()
-  const hoFly = p.locator('.mf-flyout.mf-handoff[data-mf-flyout="ho-agy"]')
-  await hoFly.waitFor({ timeout: 5000 })
-  await hoFly.locator('[data-mf-ho-model="claude-opus-5-5-high"]').click()
+  await pickerSide(p, /^Hand off to Antigravity CLI/)
+  const hoRow = clPop.locator('.mpk-item', { has: p.locator('.mpk-name', { hasText: /^Opus 5\.5$/ }) })
+  await hoRow.waitFor({ timeout: 8000 })
+  await until(async () => !(await hoRow.isDisabled()), 8000)
+  await hoRow.click()
   const hoPanel = p.locator('.ho-pop')
   await hoPanel.waitFor({ timeout: 5000 })
-  const prefilled = await hoPanel.locator('#ho-model').inputValue()
-  ok(prefilled === 'claude-opus-5-5-high',
-    'hovering an agent in Handoff shows its models in a flyout and clicking one prefills HandoffPanel', prefilled)
+  const prefilled = await fieldValue(hoPanel.locator('#ho-model'))
+  ok(/^claude-opus-5-5/.test(prefilled || '') && /Opus 5\.5/.test(await hoPanel.locator('#ho-model').innerText()),
+    'another agent at the picker\'s side offers its models, and clicking one prefills the hand off with it', prefilled)
   await p.keyboard.press('Escape')
   await p.keyboard.press('Escape')
 
@@ -601,8 +590,7 @@ try {
   }, 10000)
   ok(!!followUp, 'sending a follow-up message from Bridge AI Chat to Antigravity streams the reply live', followUp)
 
-  // Home's Start an Agent tile: portaled chip menu stays unclipped over the tile and supports
-  // both Any-model provider flyouts and Antigravity CLI multi-family model picking.
+  // Home's Start an Agent tile: the same picker, not clipped by the tile.
   await kit.api('/settings', { home: { on: true } }, 'PATCH')
   await kit.api('/home-layout', { for: 'computer', tiles: ['start', 'now'], size: { start: [3, 2] } })
   const homeNav = p.locator('.rail-nav-btn', { hasText: 'Home' }).first()
@@ -610,38 +598,26 @@ try {
   await homeNav.click()
   const startTile = p.locator('[data-tile="start"]')
   await startTile.waitFor({ timeout: 10000 })
-  const tileAgentChip = startTile.locator('.home-chips .home-chip').first()
-  await tileAgentChip.click()
-  const tilePop = p.locator('.home-pop.home-pop-portal')
-  await tilePop.waitFor({ timeout: 5000 })
-  const tilePopBox = await tilePop.boundingBox()
-  const tileAnthropic = tilePop.locator('[data-mf-group="anthropic"]')
-  await tileAnthropic.waitFor({ timeout: 5000 })
-  await tileAnthropic.hover()
-  const tileFly = p.locator('.mf-flyout[data-mf-flyout="anthropic"]')
-  await tileFly.waitFor({ timeout: 5000 })
-  ok(!!tilePopBox && tilePopBox.height >= 120 && /Claude Opus 5\.5/.test(await tileFly.innerText()),
-    'Home Start an Agent tile portals its agent/model menu unclipped with working provider flyouts', tilePopBox)
-  await tilePop.locator('button', { hasText: 'Antigravity CLI' }).click()
-  const tileModelChip = startTile.locator('.home-chip-model .home-chip')
-  await tileModelChip.waitFor({ timeout: 5000 })
-  await tileModelChip.click()
-  const tileCliPop = p.locator('.home-pop.home-pop-portal')
-  await tileCliPop.waitFor({ timeout: 5000 })
-  const tileClaudeFam = tileCliPop.locator('[data-mf-group="claude"]')
-  await tileClaudeFam.waitFor({ timeout: 5000 })
-  await tileClaudeFam.hover()
-  const tileCliFly = p.locator('.mf-flyout[data-mf-flyout="claude"]')
-  await tileCliFly.waitFor({ timeout: 5000 })
-  await tileCliFly.locator('[data-mf-model="claude-opus-5-5-high"]').click()
-  ok(/Claude Opus 5\.5 \(High\)/.test(await tileModelChip.innerText()),
-    'Home Start an Agent tile lets you pick an Antigravity CLI model from its portaled flyout', await tileModelChip.innerText())
+  const tileChip = startTile.locator('.home-chips .home-chip-model')
+  await openPicker(p, tileChip)
+  await pickerSide(p, 'chat')
+  await until(async () => (await pickerRows(p)).some((x) => x.name === 'Opus 5.5'), 8000)
+  const tileBox = await p.locator('.mpk').boundingBox()
+  const clipped = await p.evaluate(() => { const r = document.querySelector('.mpk').getBoundingClientRect(); return !!document.querySelector('[data-tile="start"]').contains(document.querySelector('.mpk')) || r.bottom > innerHeight || r.right > innerWidth })
+  ok(!!tileBox && tileBox.height >= 200 && !clipped && (await pickerRows(p)).some((x) => x.name === 'Opus 5.5'),
+    'Home\'s Start an Agent tile opens the same picker, whole, over the tile', { tileBox, clipped })
+  await pickerSide(p, /^Antigravity CLI/)
+  const tileRow = p.locator('.mpk .mpk-item', { has: p.locator('.mpk-name', { hasText: /^Opus 5\.5$/ }) })
+  await tileRow.waitFor({ timeout: 8000 })
+  await tileRow.click()
+  ok((await tileChip.locator('.mpk-btn-name').innerText()).trim() === 'Opus 5.5',
+    'and lets you pick an Antigravity CLI model there', await tileChip.innerText())
   await kit.api('/settings', { home: { on: false } }, 'PATCH')
 
   ok(errors.length === 0, 'desktop: no page errors', errors)
   await ctx.close()
 
-  // Phone (.app.narrow) drill-in check: tapping a family drills in with Back · <Family> and 48px targets.
+  // The phone: the same picker, as a sheet.
   const { ctx: pCtx, p: pp, errors: pErrs } = await page(b, kit.url, { phone: true })
   await pp.locator('.tabbar').waitFor({ timeout: 15000 })
   await until(async () => {
@@ -651,22 +627,12 @@ try {
   }, 15000, 0)
   await pp.locator('.model-chip').first().waitFor({ timeout: 5000 })
   await pp.locator('.model-chip').first().click()
-  const pPop = pp.locator('.model-pop')
+  const pPop = pp.locator('.mpk.sheet')
   await pPop.waitFor({ timeout: 5000 })
-  const pClaude = pPop.locator('[data-mf-group="claude"]')
-  await pClaude.waitFor({ timeout: 5000 })
-  const rowHeight = await pClaude.evaluate((el) => el.getBoundingClientRect().height)
-  await pClaude.click()
-  const backBtn = pPop.locator('[data-mf-back]')
-  await backBtn.waitFor({ timeout: 5000 })
-  const backText = await backBtn.innerText()
-  const drillText = await pPop.locator('.mf-drill').innerText()
-  ok(rowHeight >= 48 && /Back\s*·\s*Claude/.test(backText) && /Claude Opus 5\.5/.test(drillText) && (await pp.locator('.mf-flyout').count()) === 0,
-    'mobile (.app.narrow) uses 48px drill-in with Back · <Provider> header and no hover flyout',
-    { rowHeight, backText, drillText })
-  // First Escape exits the mobile drill-in; second closes the model popover.
-  await pp.keyboard.press('Escape')
-  await pClaude.waitFor({ timeout: 5000 })
+  await until(async () => (await pickerRows(pp)).some((x) => x.name === 'Opus 5.5'), 8000)
+  const heights = await pPop.locator('.mpk-item, .mpk-tab').evaluateAll((els) => Math.min(...els.map((e) => e.getBoundingClientRect().height)))
+  ok(heights >= 44 && (await pickerRows(pp)).some((x) => x.name === 'Opus 5.5'),
+    'on a phone the same picker is a sheet, its rows and icons whole targets', { heights, rows: await pickerRows(pp) })
   await pp.keyboard.press('Escape')
   await pPop.waitFor({ state: 'hidden', timeout: 5000 })
 

@@ -76,7 +76,7 @@ export function DefaultAgent({ s, save, agents, onMore }) {
         <button type="button" className="st-agent ghost" onClick={onMore}><Icon name="plus" size={14} /><span>{t('More agents')}</span></button>
       </div>
       {defAgent && (defAgent.modelFlag
-        ? <Line setting="default-model" label={t('Default model for {agent}', { agent: defAgent.label })} hint={t("Empty: {agent}'s own default.", { agent: defAgent.label })}
+        ? <Line setting="default-model" label={t('Default model for {agent}', { agent: defAgent.label })} hint={t("What new ones start on, unless you pick another.")}
             title={eff.runtime === 'herdr' ? t("Any model name the CLI accepts works. With herdr, agents herdr starts itself (Claude, Codex, Gemini, Grok, Cursor) use the model set in the agent's own settings.") : t('Any model name the CLI accepts works.')}>
             <ModelField key={def} kind={def} label={defAgent.label} value={model} models={defAgent.models} onSave={(v) => save({ agents: { ...(eff.agents || {}), [def]: { ...(eff.agents?.[def] || {}), model: v || undefined } } })} />
           </Line>
@@ -253,7 +253,7 @@ function ModelField({ kind, label, value, models = [], onSave }) {
   return (
     <div className="st-row">
       <ModelSelect className="st-input" label={t('Default model for {agent}', { agent: label || kind })} kind={kind} info={live || { models: list }} value={value} onChange={onSave} typed
-        tops={[{ id: '', name: usual ? modelLabel(usual, live?.labels) : label || kind, sub: t("{agent}'s default", { agent: label || kind }) }]} />
+        name={!value && usual ? modelLabel(usual, live?.labels) : null} tops={[{ id: '', name: t("{agent}'s own default", { agent: label || kind }), sub: usual ? t('{model} now', { model: modelLabel(usual, live?.labels) }) : null }]} />
     </div>
   )
 }

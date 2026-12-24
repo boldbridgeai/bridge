@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
+import { AcctDot } from '../AccountMenu.jsx'
 import ProviderIcon, { AgentIcon } from '../settings/ProviderIcon.jsx'
 import { useMedia } from '../layout.jsx'
 import { modKey } from '../../enter.js'
@@ -37,9 +38,9 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
 // What a source is, drawn: the agent's or the provider's mark, with its account's letter on it.
 export function SourceMark({ s, size = 22 }) {
   return (
-    <span className="mp-mark">
+    <span className="mpk-mark">
       {s.kind ? <AgentIcon kind={s.kind} size={size} name={s.kindLabel || s.label} /> : s.provider ? <ProviderIcon id={s.provider} size={size} name={s.label} /> : <Icon name={s.icon || 'layers'} size={Math.round(size * .8)} />}
-      {s.letter && <span className="mp-letter" aria-hidden="true">{s.letter}</span>}
+      {s.letter && <span className="mpk-letter" aria-hidden="true">{s.letter}</span>}
     </span>
   )
 }
@@ -68,7 +69,10 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
       const up = below < tall && above > below
       const height = Math.max(200, Math.min(tall, up ? above : below))
       const width = Math.min(wide, window.innerWidth - 16)
-      setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), [fit ? 'maxHeight' : 'height']: height })
+      // (By the button's right edge where its left would put it past what the button is in: a dialog, or the window.)
+      const edge = Math.min(window.innerWidth, el.closest('.modal, .panel')?.getBoundingClientRect().right || Infinity) - 8
+      const left = r.left + width <= edge ? r.left : Math.min(r.right, window.innerWidth - 8) - width
+      setAt({ left: Math.max(8, left), width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), [fit ? 'maxHeight' : 'height']: height })
     }
     place()
     const moved = (e) => { if (!ref.current?.contains(e.target)) place() }
@@ -83,7 +87,7 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
   closing.current = onClose
   useEffect(() => {
     const down = (e) => { if (!ref.current?.contains(e.target) && !anchor?.current?.contains(e.target)) closing.current() }
-    const el = ref.current?.closest('.mp-back') || ref.current
+    const el = ref.current?.closest('.mpk-back') || ref.current
     const kept = (e) => { e.stopPropagation(); if (e.type === 'mousedown' && e.target === el && el !== ref.current) closing.current() }
     document.addEventListener('mousedown', down)
     for (const x of ['mousedown', 'pointerdown']) el?.addEventListener(x, kept)
@@ -92,11 +96,11 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
   // Over what its button is in, when that's over everything already (a dialog of a meeting's, say).
   const [over] = useState(() => { let z = 0; for (let el = anchor?.current; el; el = el.parentElement) z = Math.max(z, Number(getComputedStyle(el).zIndex) || 0); return z >= 215 ? { zIndex: z + 1 } : null })
   const box = (
-    <div ref={ref} className={`mp ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at ? { ...at, ...over } : { visibility: 'hidden' }}>
+    <div ref={ref} className={`mpk ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at ? { ...at, ...over } : { visibility: 'hidden' }}>
       {children}
     </div>
   )
-  return createPortal(phone ? <div className="mp-back" style={over || undefined}>{box}</div> : box, document.querySelector('.app') || document.body)
+  return createPortal(phone ? <div className="mpk-back" style={over || undefined}>{box}</div> : box, document.querySelector('.app') || document.body)
 }
 
 export default function ModelPicker({ sources, start, anchor, onClose, label, favorites = true, placeholder = null, size = null }) {
@@ -171,7 +175,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
   const go = (key) => { setAt(key); setQ('') }
 
   // Typing goes to the search at once; on a phone its keyboard would cover the list, so it waits to be tapped.
-  useEffect(() => { if (touch()) box.current?.closest('.mp')?.focus(); else input.current?.focus() }, [])
+  useEffect(() => { if (touch()) box.current?.closest('.mpk')?.focus(); else input.current?.focus() }, [])
   // Esc and ⌘1 to ⌘9 wherever the focus is, before anything else in the window hears them.
   const latest = useRef(null)
   latest.current = (e) => {
@@ -190,7 +194,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
     window.addEventListener('keydown', k, true)
     return () => window.removeEventListener('keydown', k, true)
   }, [])
-  const rail = () => box.current?.querySelector('.mp-side [aria-selected="true"]')
+  const rail = () => box.current?.querySelector('.mpk-side [aria-selected="true"]')
   const levels = () => box.current?.querySelector('.mc-lvl[aria-checked="true"]') || box.current?.querySelector('.mc-lvl')
   const onSearchKey = (e) => {
     const el = e.currentTarget
@@ -217,16 +221,16 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
     const isFav = star && fav.has(x.s.fav, r)
     const sub = x.from ? [fullName(x.s), r.sub].filter(Boolean).join(' · ') : x.maker && r.group ? [t(r.group.label), r.sub].filter(Boolean).join(' · ') : r.sub
     return (
-      <div key={keyOf(x)} className={`mp-row ${here === x ? 'at' : ''} ${on ? 'on' : ''}`} role="presentation" onMouseMove={() => { if (here !== x) setActive(keyOf(x)) }}>
-        <button type="button" id={`${id}-${i}`} role="option" aria-selected={on} tabIndex={-1} className={`mp-item ${x.top || (r.sub && !x.from && !x.maker) || sub ? 'two' : ''}`} data-model={r.id} data-source={x.s.key} disabled={!can(x)} onClick={() => pick(x)}
+      <div key={keyOf(x)} className={`mpk-row ${here === x ? 'at' : ''} ${on ? 'on' : ''}`} role="presentation" onMouseMove={() => { if (here !== x) setActive(keyOf(x)) }}>
+        <button type="button" id={`${id}-${i}`} role="option" aria-selected={on} tabIndex={-1} className={`mpk-item ${x.top || (r.sub && !x.from && !x.maker) || sub ? 'two' : ''}`} data-model={r.id} data-source={x.s.key} disabled={!can(x)} onClick={() => pick(x)}
           title={r.id && r.id !== r.name && !x.top ? `${r.name} (${r.id})` : r.name}>
-          <span className="mp-check">{on && <Icon name="check" size={13} />}</span>
+          <span className="mpk-check">{on && <Icon name="check" size={13} />}</span>
           {x.from ? <SourceMark s={x.s} size={16} /> : r.mark && <SourceMark s={r.mark} size={16} />}
-          <span className="mp-text"><span className="mp-name">{r.name}</span>{sub && <span className="mp-sub">{sub}</span>}</span>
-          {r.note && <span className="mp-note">{r.note}</span>}
+          <span className="mpk-text"><span className="mpk-name">{r.name}</span>{sub && <span className="mpk-sub">{sub}</span>}</span>
+          {r.note && <span className="mpk-note">{r.note}</span>}
         </button>
-        {star && <button type="button" tabIndex={-1} className={`mp-star ${isFav ? 'on' : ''}`} aria-pressed={!!isFav} aria-label={isFav ? t('Take {name} out of Favorites', { name: r.name }) : t('Add {name} to Favorites', { name: r.name })} title={isFav ? t('Take out of Favorites') : t('Add to Favorites')} onClick={() => fav.toggle(x.s.fav, r)}><Icon name="star" size={13} /></button>}
-        {i < 9 && !touch() && <kbd className="mp-key" aria-hidden="true">{modKey() === '⌘' ? `⌘${i + 1}` : i + 1}</kbd>}
+        {star && <button type="button" tabIndex={-1} className={`mpk-star ${isFav ? 'on' : ''}`} aria-pressed={!!isFav} aria-label={isFav ? t('Take {name} out of Favorites', { name: r.name }) : t('Add {name} to Favorites', { name: r.name })} title={isFav ? t('Take out of Favorites') : t('Add to Favorites')} onClick={() => fav.toggle(x.s.fav, r)}><Icon name="star" size={13} /></button>}
+        {i < 9 && !touch() && <kbd className="mpk-key" aria-hidden="true">{modKey() === '⌘' ? `⌘${i + 1}` : i + 1}</kbd>}
       </div>
     )
   }
@@ -234,41 +238,41 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
   const searching = !!(s?.find && query.length >= 2 && found?.q !== query)
   return (
     <PickerFrame anchor={anchor} onClose={() => close(false)} label={label} {...size}>
-      <div className="mp-body" ref={box}>
+      <div className="mpk-body" ref={box}>
         {all.length > 1 && (
-          <div className="mp-side" role="tablist" aria-orientation="vertical" aria-label={t('Agents and accounts')} onKeyDown={onSideKey}>
+          <div className="mpk-side" role="tablist" aria-orientation="vertical" aria-label={t('Agents and accounts')} onKeyDown={onSideKey}>
             {all.map((x) => (
-              <button type="button" key={x.key} role="tab" data-key={x.key} aria-selected={s.key === x.key} tabIndex={s.key === x.key ? 0 : -1} className={`mp-tab ${s.key === x.key ? 'on' : ''} ${x.dim ? 'dim' : ''} ${x.gap ? 'gap' : ''} ${x.on != null && !x.favorites ? 'now' : ''}`}
+              <button type="button" key={x.key} role="tab" data-key={x.key} aria-selected={s.key === x.key} tabIndex={s.key === x.key ? 0 : -1} className={`mpk-tab ${s.key === x.key ? 'on' : ''} ${x.dim ? 'dim' : ''} ${x.gap ? 'gap' : ''} ${x.on != null && !x.favorites ? 'now' : ''}`}
                 aria-label={[x.tip || fullName(x), x.dim].filter(Boolean).join(', ')} title={[x.tip || fullName(x), x.dim].filter(Boolean).join(' · ')} onClick={() => go(x.key)}>
                 <SourceMark s={x} />
               </button>
             ))}
           </div>
         )}
-        <div className="mp-main" role={all.length > 1 ? 'tabpanel' : undefined} aria-label={s ? fullName(s) : undefined}>
-          {lists && <div className="mp-search">
+        <div className="mpk-main" role={all.length > 1 ? 'tabpanel' : undefined} aria-label={s ? fullName(s) : undefined}>
+          {lists && <div className="mpk-search">
             <Icon name="search" size={14} />
             <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={placeholder || (s?.typed ? t('Search, or type a model name') : t('Search models'))} aria-label={t('Search models')} role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={here ? `${id}-${items.indexOf(here)}` : undefined}
               autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            {q && <button type="button" className="mp-clear" aria-label={t('Clear search')} onClick={() => { setQ(''); input.current?.focus() }}><Icon name="x" size={12} /></button>}
+            {q && <button type="button" className="mpk-clear" aria-label={t('Clear search')} onClick={() => { setQ(''); input.current?.focus() }}><Icon name="x" size={12} /></button>}
           </div>}
-          <div className="mp-scroll">
-            {s && all.length > 1 && !query && <div className="mp-head"><span className="mp-head-name">{s.label}{s.sub && <span className="mp-head-sub"> · {s.sub}</span>}</span>{s.plan && <span className="plan-tag">{s.plan}</span>}</div>}
-            {s?.setup && !query && <div className="mp-setup">{s.setup}</div>}
+          <div className="mpk-scroll">
+            {s && all.length > 1 && !query && <div className="mpk-head"><span className="mpk-head-name">{s.label}{s.sub && <span className="mpk-head-sub"> · {s.acct && <AcctDot a={s.acct} />}{s.sub}</span>}</span>{s.plan && <span className="plan-tag">{s.plan}</span>}</div>}
+            {s?.setup && !query && <div className="mpk-setup">{s.setup}</div>}
             {s?.blocked && <p className="model-note" role="status">{s.blocked}</p>}
-            {s?.note && !query && <div className="mp-says-over">{s.note}</div>}
-            {s?.none && !query && <div className="mp-none">{s.none}</div>}
+            {s?.note && !query && <div className="mpk-says-over">{s.note}</div>}
+            {s?.none && !query && <div className="mpk-none">{s.none}</div>}
             {s && !s.none && !s.setup && s.rows === null && <p className="model-note muted" role="status">{t('Looking for its models…')}</p>}
-            <div className="mp-list" ref={listRef} id={`${id}-list`} role="listbox" aria-label={s ? t('{name} models', { name: fullName(s) }) : t('Models')}>
-              {items.map((x, i) => [x.head && <div key={`h-${x.s.key}-${x.head}`} className="mp-group" role="presentation">{x.head}</div>, row(x, i)])}
+            <div className="mpk-list" ref={listRef} id={`${id}-list`} role="listbox" aria-label={s ? t('{name} models', { name: fullName(s) }) : t('Models')}>
+              {items.map((x, i) => [x.head && <div key={`h-${x.s.key}-${x.head}`} className="mpk-group" role="presentation">{x.head}</div>, row(x, i)])}
             </div>
             {searching && <p className="model-note muted" role="status">{t('Searching models…')}</p>}
             {query && !items.length && !searching && <p className="model-note muted" role="status">{t('No matching models')}</p>}
             {s?.favorites && !query && !items.length && <p className="model-note muted">{t('Star a model to keep it here.')}</p>}
-            {s?.more && !query && <div className="mp-more">{s.more}</div>}
+            {s?.more && !query && <div className="mpk-more">{s.more}</div>}
           </div>
           {!s?.favorites && [['effort', s?.effort], ['speed', s?.speed], ['runs', s?.runs]].map(([what, e]) => e && <Levels key={what} e={e} name={what === 'effort' ? t('Effort') : what === 'speed' ? t('Speed') : t('Run with')} back={() => input.current?.focus()} off={!!s.blocked} />)}
-          {s?.foot && <div className="mp-foot">{s.foot}</div>}
+          {s?.foot && <div className="mpk-foot">{s.foot}</div>}
         </div>
       </div>
     </PickerFrame>
@@ -286,8 +290,8 @@ function Levels({ e, name, back, off }) {
     else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); back() }
   }
   return (
-    <div className="mp-effort">
-      <span className="mp-effort-name" aria-hidden="true">{name}</span>
+    <div className="mpk-effort">
+      <span className="mpk-effort-name" aria-hidden="true">{name}</span>
       {e.levels.length > 0 && (
         <div className="mc-levels" role="radiogroup" aria-label={name} onKeyDown={onKeyDown}>
           {e.levels.map((x) => (
@@ -295,7 +299,7 @@ function Levels({ e, name, back, off }) {
           ))}
         </div>
       )}
-      {(e.says || e.act) && <span className="mp-says">{e.says}{e.says && e.act ? ' ' : ''}{e.act}</span>}
+      {(e.says || e.act) && <span className="mpk-says">{e.says}{e.says && e.act ? ' ' : ''}{e.act}</span>}
     </div>
   )
 }

@@ -27,6 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
 import { startKit, startModel, startLocalModel, checks, until, freePort, browser, page, shot, phoneFaults, TEST, OUT } from '../lib/harness.mjs'
+import { pickerRows } from '../lib/picker.mjs'
 
 const { ok, done } = checks('chat-auto')
 const router = await import('../../shared/router.js')
@@ -155,7 +156,7 @@ try {
   door.mode = 'limit'
   runs = printed()
   const third = await ask(chat.paneId, 'Third question')
-  ok(third.by?.name === 'gemma3:4b' && third.by.local && third.instead?.name === 'Claude' && third.instead.kind === 'limit' && /local answer from gemma3:4b/.test(third.text),
+  ok(third.by?.name === 'Gemma 3 4B' && third.by.local && third.instead?.name === 'Claude' && third.instead.kind === 'limit' && /local answer from gemma3:4b/.test(third.text),
     'every model elsewhere at its limit: gemma3:4b on this computer answers, saying Claude\'s limit is reached', third)
   ok(printed() === runs, 'and Claude, still at its limit, isn\'t asked again for a while', { before: runs, after: printed() })
   const lastAsked = ollama.sent().at(-1)
@@ -175,7 +176,7 @@ try {
   door.mode = 'down'
   const work = await kit.api('/agents/launch', { kind: 'chat', model: 'auto', cwd: dir, prompt: 'Look at the shop' })
   const offline = await until(async () => (await said(work.paneId)).at(-1), 30000, 300)
-  ok(offline && offline.by?.name === 'gemma3:4b' && offline.by.local && offline.instead?.name === gpt.label && offline.instead.kind === 'offline',
+  ok(offline && offline.by?.name === 'Gemma 3 4B' && offline.by.local && offline.instead?.name === gpt.label && offline.instead.kind === 'offline',
     'in a folder, with no connection: gemma3:4b on this computer answers, saying OpenAI\'s couldn\'t be reached', offline)
 
   // No connection and no model on this computer: said, with what to do.
@@ -202,7 +203,7 @@ try {
   runs = printed()
   const { c: busyChat, a: busyA } = await firstAnswer({ prompt: 'Overloaded question' })
   door.mode = 'ok'
-  ok(busyA?.by?.name === 'gemma3:4b' && busyA.by.local && busyA.instead?.name === gpt.label && busyA.instead.kind === 'overload' && /local answer from gemma3:4b/.test(busyA.text),
+  ok(busyA?.by?.name === 'Gemma 3 4B' && busyA.by.local && busyA.instead?.name === gpt.label && busyA.instead.kind === 'overload' && /local answer from gemma3:4b/.test(busyA.text),
     'OpenAI overloaded (529): gemma3:4b on this computer answers, saying OpenAI\'s was too busy', busyA)
   ok(printed() === runs, 'and Claude, outside your flow, isn\'t asked', { before: runs, after: printed() })
   const noted = await until(async () => usage().find((x) => x.route === 'ollama' && x.feature === 'chat' && x.instead === gpt.id && /Overloaded/.test(x.why || '')), 10000, 300)
@@ -215,7 +216,7 @@ try {
   const localBefore = ollama.sent().length
   const { a: capped } = await firstAnswer({ prompt: 'Limit question' })
   door.mode = 'ok'
-  ok(capped?.failed && capped.text.includes(`${gpt.label}: at its limit`) && /Your flow doesn't fall back to gemma3:4b on this computer/.test(capped.text) && /Default Model Flow in .*Which Model Does What/.test(capped.text),
+  ok(capped?.failed && capped.text.includes(`${gpt.label}: at its limit`) && /Your flow doesn't fall back to Gemma 3 4B on this computer/.test(capped.text) && /Default Model Flow in .*Which Model Does What/.test(capped.text),
     'flow\'s local fallback off: at OpenAI\'s limit the chat says so, that the flow doesn\'t fall back to gemma3:4b, and where to change it', capped)
   ok(printed() === runs && ollama.sent().length === localBefore, 'and neither Claude nor the model here was asked', { claude: printed() - runs, local: ollama.sent().length - localBefore })
 
@@ -229,7 +230,7 @@ try {
   await flow({ localForShort: true })
   const asked0 = door.asked
   const { c: quick, a: shortA } = await firstAnswer({ prompt: 'What is 2 + 2?' })
-  ok(shortA?.by?.name === 'gemma3:4b' && shortA.by.local && shortA.short && !shortA.instead && door.asked === asked0,
+  ok(shortA?.by?.name === 'Gemma 3 4B' && shortA.by.local && shortA.short && !shortA.instead && door.asked === asked0,
     'a short question: gemma3:4b on this computer answers it, labelled so, and OpenAI isn\'t asked', { shortA, openai: door.asked - asked0 })
   const longA = await ask(quick.paneId, 'Analyze and design a system for our billing, step by step')
   ok(longA?.by?.name === gpt.label && !longA.short && !longA.instead, 'a long one, in the same chat: OpenAI\'s answers', longA)
@@ -265,7 +266,7 @@ try {
       return p.locator('.msg-by').first().waitFor({ timeout: 2000 }).then(() => true, () => false)
     }, 20000, 200)
     const labels = await until(async () => { const l = await p.locator('.msg-by').allInnerTexts(); return l.length >= 4 && l }, 15000, 300)
-    ok(labels && labels[0] === 'Claude' && labels[1] === `Answered by ${gpt.label}: Claude's limit is reached until 4am` && labels[2] === 'Answered by gemma3:4b, on this computer: Claude\'s limit is reached until 4am' && labels[3] === 'Claude',
+    ok(labels && labels[0] === 'Claude' && labels[1] === `Answered by ${gpt.label}: Claude's limit is reached until 4am` && labels[2] === 'Answered by Gemma 3 4B, on this computer: Claude\'s limit is reached until 4am' && labels[3] === 'Claude',
       `${at}: under each reply, the model that gave it; when Auto went past Claude, which answered and why`, labels)
     const shown = await p.evaluate(() => [...document.querySelectorAll('.msg-by')].every((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && +getComputedStyle(e).opacity > 0 && r.right <= innerWidth + 1 }))
     ok(shown, `${at}: the labels show without hovering, inside the screen`)
@@ -278,19 +279,15 @@ try {
     // Its model button: Auto, and Auto first in its menu, ticked, saying what it does.
     await until(async () => (await p.locator('.model-chip .mc-name').innerText().catch(() => '')) === 'Auto', 15000, 300)
     await p.locator('.model-chip').click()
-    await p.locator('.model-pop').waitFor({ timeout: 5000 })
-    const menu = await p.evaluate(() => {
-      const items = [...document.querySelectorAll('.model-pop [role="menuitemradio"], .model-pop [data-mf-group]')]
-      const a = items[0]
-      return { first: a?.querySelector('.acct-name')?.innerText.trim(), checked: a?.getAttribute('aria-checked'), says: a?.querySelector('.acct-desc')?.innerText.trim(), h: Math.round(a?.getBoundingClientRect().height || 0),
-        autos: [...document.querySelectorAll('.model-pop .acct-name')].filter((e) => e.innerText.trim() === 'Auto').length, head: document.querySelector('.model-pop .acct-sec')?.textContent.trim() }
-    })
-    ok(menu.first === 'Auto' && menu.checked === 'true' && menu.says === 'Claude first, then gemma3:4b on this computer at a limit or offline' && menu.autos === 1 && menu.head === 'Which model answers' && (!phone || menu.h >= 44),
-      `${at}: the model menu, Which model answers, has Auto first (once), ticked, saying what it starts with and falls back on${phone ? ', a whole 44 px row' : ''}`, menu)
+    await p.locator('.mpk').waitFor({ timeout: 5000 })
+    const rows = (await pickerRows(p))
+    const menu = { ...rows[0], autos: rows.filter((x) => x.name === 'Auto').length, h: Math.round((await p.locator('.mpk-item').first().boundingBox())?.height || 0), head: await p.locator('.mpk-head-name').innerText() }
+    ok(menu.name === 'Auto' && menu.on && menu.sub === 'Claude first, then Gemma 3 4B on this computer at a limit or offline' && menu.autos === 1 && menu.head === 'Any model' && (!phone || menu.h >= 44),
+      `${at}: the picker's Any model has Auto first (once), ticked, saying what it starts with and falls back on${phone ? ', a whole 44 px row' : ''}`, menu)
     await p.waitForTimeout(400) // (its opening fade done)
     await p.screenshot({ path: shots(`${phone ? 'phone' : 'computer'}-${mode}-menu`) })
     if (phone) {
-      const f = await phoneFaults(p, '.model-pop')
+      const f = await phoneFaults(p, '.mpk')
       ok(!Object.keys(f).length, `${at}: the menu fits the phone (nothing wider, past its edge, sideways or cut off; each row a whole target)`, f)
     }
     await p.keyboard.press('Escape')
@@ -308,10 +305,10 @@ try {
       return l.length && l
     }, 20000, 300)
     const busyL = await labelsOf(busyChat.paneId)
-    ok(busyL && busyL[0] === `Answered by gemma3:4b, on this computer: ${gpt.label} is too busy to answer now`, 'Chat: the model here answered, saying OpenAI\'s was too busy', busyL)
+    ok(busyL && busyL[0] === `Answered by Gemma 3 4B, on this computer: ${gpt.label} is too busy to answer now`, 'Chat: the model here answered, saying OpenAI\'s was too busy', busyL)
     // (The busy chat has one label; the short-question one two.)
     const quickL = await until(async () => { const l = await labelsOf(quick.paneId); return l && l.length >= 2 && l }, 20000, 300)
-    ok(quickL && quickL[0] === 'gemma3:4b, on this computer, for a short question' && quickL[1] === gpt.label, 'Chat: a short question labelled as answered here for a short question; the long one by OpenAI\'s', quickL)
+    ok(quickL && quickL[0] === 'Gemma 3 4B, on this computer, for a short question' && quickL[1] === gpt.label, 'Chat: a short question labelled as answered here for a short question; the long one by OpenAI\'s', quickL)
     ok(!errors.length, 'labels: no page errors', errors)
     await ctx.close()
   }
@@ -319,25 +316,23 @@ try {
   // Home: Auto first in Any model's list, the default as it was until it's picked.
   {
     const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-home': { project: null, kind: 'chat', model: '', access: 'ask' } } })
-    const chip = p.locator('.home-chips .home-chip').first()
+    const chip = p.locator('.home-chips .home-chip-model').first()
     await until(async () => {
       await p.evaluate(() => document.querySelector('[data-tour="new-agent"]')?.click())
       return chip.waitFor({ timeout: 2000 }).then(() => true, () => false)
     }, 20000, 300)
-    const before = await chip.innerText()
+    const name = () => chip.locator('.mpk-btn-name').innerText().then((x) => x.trim())
+    const before = await name()
     await chip.click()
-    await p.locator('.mf-auto').waitFor({ timeout: 10000 })
-    const list = await p.evaluate(() => {
-      const root = document.querySelector('.mf-auto').closest('[data-mf-root]')
-      const rows = [...root.querySelectorAll('.mf-auto, [data-mf-group]')]
-      return { first: rows[0]?.classList.contains('mf-auto'), says: document.querySelector('.mf-auto .mf-item-sub')?.innerText.trim(), on: document.querySelector('.mf-auto').getAttribute('aria-checked') }
-    })
-    ok(before.trim() !== 'Auto' && list.first && list.on === 'false' && [`Claude first, then gemma3:4b on this computer at a limit or offline`, `${gpt.label} first, then gemma3:4b on this computer at a limit or offline`].includes(list.says),
+    await p.locator('.mpk [data-model="auto"]').waitFor({ timeout: 10000 })
+    const first = (await pickerRows(p))[0]
+    const list = { first: first.id === 'auto', on: first.on, says: first.sub }
+    ok(before.trim() !== 'Auto' && list.first && !list.on && [`Claude first, then Gemma 3 4B on this computer at a limit or offline`, `${gpt.label} first, then Gemma 3 4B on this computer at a limit or offline`].includes(list.says),
       'Home: Auto is the first entry in Any model\'s list, saying what it does; a new chat\'s default stays your first model until you pick it', { before, list })
     await p.waitForTimeout(400)
     await p.screenshot({ path: shots('home-list') })
-    await p.locator('.mf-auto').click()
-    ok(await until(async () => (await chip.innerText()).trim() === 'Auto', 5000), 'picked: Home\'s chip says Auto', await chip.innerText())
+    await p.locator('.mpk [data-model="auto"]').click()
+    ok(await until(async () => (await name()) === 'Auto', 5000), 'picked: Home\'s chip says Auto', await chip.innerText())
     ok(!errors.length, 'Home: no page errors', errors)
     await ctx.close()
   }

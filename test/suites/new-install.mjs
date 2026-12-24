@@ -21,6 +21,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { startKit, startModel, checks, until, browser, page, shot, noServiceWorker, IS_WIN, IS_MAC, TEST, devToolsStandIn, listening, pastUse } from '../lib/harness.mjs'
+import { openPicker, pickerRows, pickerSide, pickerSides } from '../lib/picker.mjs'
 import { signInScreen, firstRun, SIGN_IN_ENDED } from '../../server/firstrun.js'
 
 const { ok, skip, done } = checks('new-install')
@@ -484,9 +485,9 @@ try {
         const line = p.locator('section.pane.home .home-signin')
         const said = await until(async () => { const x = await line.innerText().catch(() => ''); return /Sign in first: Claude Code isn't signed in on this computer yet\./.test(x) && x }, 10000)
         ok(!!said && await line.locator('button', { hasText: /^\s*Sign in\s*$/ }).count() === 1, 'New with Claude Code signed out: sign in first, with Sign in, before a chat starts', said || (await p.innerText('section.pane.home').catch(() => '')))
-        await p.click('section.pane.home .home-chip-wrap:first-child .home-chip', { timeout: 10000 })
-        const pick = p.locator('.home-pop button', { hasText: 'Claude Code' })
-        ok(/Sign in first/.test(await pick.innerText().catch(() => '')), 'its picker says so too', await pick.innerText().catch(() => ''))
+        await openPicker(p, p.locator('section.pane.home .home-chip-model'))
+        const at0 = (await pickerSides(p)).find((x) => /^Claude Code/.test(x.name))
+        ok(at0?.dim && /signed out/.test(at0.name) && await until(async () => await p.locator('.mpk .as-row[data-agent="claude"]').getByRole('button', { name: 'Sign in' }).count() === 1, 8000), 'its picker says so too, dimmed, with Sign in right there', [at0, await p.locator('.mpk').innerText().catch(() => '')])
         await p.keyboard.press('Escape')
         await shot(p, `${tag}new-signed-out`)
         await line.locator('button', { hasText: 'Sign in' }).click({ timeout: 5000 }).catch(() => {})
@@ -532,10 +533,16 @@ try {
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.waitForSelector('.home-title', { timeout: 8000 })
     ok(!!(await until(async () => /What should we work on\?/.test(await p.innerText('.home-title')), 8000)) && /More options/.test(await p.innerText('.home-sub')), `${t}: Home with no projects: What should we work on?`)
-    await p.click('.home-chip-wrap:first-child .home-chip')
-    // Its models load once it's open.
-    const menu = (await until(async () => { const x = await p.innerText('.home-pop'); return /No model yet/.test(x) && x }, 8000)) || (await p.innerText('.home-pop'))
-    ok(/No agents installed yet/.test(menu) && /Install one/.test(menu) && /No model yet/.test(menu), `${t}: Home's chip: no agents yet, Install one, no model yet`, menu)
+    // Nothing here yet: Claude Code and Codex at its side, dimmed, each set up right there; no model yet.
+    await openPicker(p, p.locator('.home-chip-model'))
+    const sides = await until(async () => { const x = await pickerSides(p); return x.some((y) => /^Claude Code/.test(y.name)) && x }, 8000) || await pickerSides(p)
+    await pickerSide(p, /^Claude Code/)
+    const setUp = await until(async () => await p.locator('.mpk .as-row[data-agent="claude"]').getByRole('button', { name: 'Set up' }).count() === 1, 8000)
+    ok(['Claude Code', 'Codex'].every((n) => sides.some((x) => x.name.startsWith(n) && x.dim && /not installed/.test(x.name))) && setUp, `${t}: Home's picker: Claude Code and Codex, not installed yet, each set up right there`, [sides, await p.locator('.mpk').innerText()])
+    await shot(p, `${tag}new-${t}-3a-picker`)
+    await pickerSide(p, 'chat')
+    const menu = await until(async () => { const x = await p.locator('.mpk-main').innerText(); return /Add an API Key/.test(x) && x }, 8000) || await p.locator('.mpk-main').innerText()
+    ok(/Add an API Key/.test(menu), `${t}: and Any model says how to add one`, menu)
     await p.keyboard.press('Escape')
     await p.fill('.home-box textarea', 'hello')
     await p.keyboard.press('Enter')
@@ -569,14 +576,17 @@ try {
     await p.click('.na-mode button:has-text("Plain chat")')
     await p.waitForTimeout(1200)
     text = await p.innerText('.new-agent')
-    ok((await p.$eval('.na-kind.on', (x) => x.innerText)).includes('Any model') && /No model to talk to yet/.test(text) && await p.$eval('.new-agent button[type=submit]', (x) => x.disabled), `${t}: a chat: Any model, and it says there's nothing to talk to yet`, text.slice(0, 300))
+    ok(/No model to talk to yet/.test(text) && await p.$eval('.new-agent button[type=submit]', (x) => x.disabled), `${t}: a chat: it says there's nothing to talk to yet`, text.slice(0, 300))
     await shot(p, `${tag}new-${t}-4-newchat-empty`)
     // A key (to the stand-in provider), then Check again: its models to pick from.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
     await p.click('.new-agent button:has-text("Check again")')
-    await p.waitForSelector('.new-agent select[aria-label="Model"]', { timeout: 8000 }).catch(() => {})
-    const opts = await p.$$eval('.new-agent select[aria-label="Model"] option', (l) => l.map((o) => o.value))
-    ok(opts.includes('openai:gpt-5'), `${t}: the key's model is offered`, opts)
+    await until(async () => /GPT-5/.test(await p.innerText('.new-agent .na-pick-btn').catch(() => '')), 8000)
+    await openPicker(p, p.locator('.new-agent .na-pick-btn'))
+    await pickerSide(p, 'chat')
+    const opts = await pickerRows(p)
+    ok(opts.some((x) => x.id === 'openai:gpt-5' && x.name === 'GPT-5'), `${t}: the key's model is offered`, opts)
+    await p.keyboard.press('Escape')
     await p.fill('.new-agent textarea', `Hi from ${t}`)
     await p.click('.new-agent button[type=submit]')
     ok(!!(await until(async () => (await p.innerText('body')).includes(`echo: Hi from ${t}`), 20000)), `${t}: the chat starts and the answer shows in Chat`)
@@ -584,7 +594,7 @@ try {
     ok(!tabs.some((x) => /Files|Changes|Preview/.test(x)) && tabs.some((x) => /Chat/.test(x)), `${t}: a chat has no Files, Changes or Preview`, tabs)
     const sub = await p.$eval('.sub-where', (x) => x.innerText).catch(() => '')
     ok(/Any model/.test(sub) && !(await p.$('.path-chip')), `${t}: its header says Any model, no folder`, sub)
-    const chip = await until(async () => { const c = await p.$eval('.model-chip .mc-name', (x) => x.innerText).catch(() => ''); return c === 'gpt-5 (OpenAI)' && c }, 6000)
+    const chip = await until(async () => { const c = await p.$eval('.model-chip .mc-name', (x) => x.innerText).catch(() => ''); return c === 'GPT-5' && c }, 6000)
     ok(!!chip, `${t}: the model button names the model in use`, await p.$eval('.model-chip .mc-name', (x) => x.innerText).catch(() => ''))
     ok(!!(await until(async () => !(await p.$('.state-tag.st-working')), 6000)), `${t}: done answering, not shown as working`)
     await shot(p, `${tag}new-${t}-5-chat`)

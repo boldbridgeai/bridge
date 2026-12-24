@@ -315,10 +315,10 @@ try {
     // The model menu: its models, its own list a click away, or why it can't be changed here.
     const chip = p.locator('.model-chip').first()
     await chip.click()
-    const pop = p.locator('.model-pop')
-    const menu = await until(async () => { const tx = await pop.innerText().catch(() => ''); return tx && tx }, 5000, 100) || ''
+    const pop = p.locator('.mpk')
+    const menu = await until(async () => { const tx = await pop.locator('.mpk-main').innerText().catch(() => ''); return tx && tx }, 5000, 100) || ''
     const wantModel = MODEL[a.kind] || 'said it can\'t'
-    const shows = wantModel === 'switch' || wantModel === 'restart' ? /Other…/.test(menu)
+    const shows = wantModel === 'switch' || wantModel === 'restart' ? (await pop.locator('.mpk-search input').getAttribute('placeholder')) === 'Search, or type a model name'
       : wantModel === 'said it can\'t' ? /picks its own model\. Bridge AI can't change it from here\./.test(menu) && !(await pop.locator('.mc-picker').count())
       : (await pop.locator('.mc-picker').innerText().catch(() => '')).includes(wantModel.startsWith('its /') ? `Choose in its ${wantModel.slice(4)}` : `Choose in its model list (${wantModel.slice(4)})`) && /switches its model with its own list, in its Terminal tab/.test(menu)
     ok(shows, `${n}: its model menu ${wantModel === 'switch' || wantModel === 'restart' ? 'lists its models' : wantModel === 'said it can\'t' ? 'says Bridge AI can\'t change its model' : 'offers its own model list, in its terminal'}`, menu)

@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startModel, startSpeechModels, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerRows } from '../lib/picker.mjs'
 
 const { ok, skip, done } = checks('transcribe-files-ui')
 const models = await startSpeechModels('transcribe-files-ui')
@@ -72,9 +73,13 @@ try {
     await fc.setFiles(interview)
     const dlg = p.locator('.mt-dialog', { hasText: 'Transcribe interview.wav' })
     ok(!!(await until(() => dlg.isVisible(), 5000)), 'the dialog asks how to transcribe it')
-    await until(async () => (await dlg.locator('select[aria-label="Transcribe with"] option').count()) > 1, 8000)
-    const withs = await dlg.locator('select[aria-label="Transcribe with"] option').allInnerTexts()
-    ok(withs[0] === 'On this computer: Parakeet (downloads 670 MB first)' && withs.some((x) => /Whisper large turbo \(downloads 1\.0 GB first\)/.test(x)) && withs.some((x) => /^OpenAI/.test(x)) && !withs.some((x) => /Mac's own/.test(x)), 'with the speech models this computer runs, each download said, and the service with a key', withs)
+    const withField = dlg.locator('button[aria-label^="Transcribe with"]')
+    await withField.waitFor({ timeout: 8000 })
+    await openPicker(p, withField)
+    const withs = (await pickerRows(p)).map((x) => `${x.name}${x.sub ? ` (${x.sub})` : ''}`)
+    await shot(p, `${tag}transcribe-with`)
+    await p.keyboard.press('Escape')
+    ok(withs[0] === 'Parakeet (Downloads 670 MB first)' && withs.some((x) => /Whisper large turbo \(Downloads 1\.0 GB first\)/.test(x)) && withs.some((x) => /^OpenAI/.test(x)) && !withs.some((x) => /Mac's own/.test(x)), 'with the speech models this computer runs, each download said, and the service with a key', withs)
     const langs = await dlg.locator('select[aria-label="Language spoken"] option').allInnerTexts()
     ok(langs[0] === 'Detect it' && langs.length > 90 && langs.includes('Japanese') && langs.includes('Swahili'), 'every language Whisper hears, named by the browser', langs.length)
     ok(/Tell speakers apart/.test(await dlg.innerText()) && /voice model downloads once \(26 MB\)/.test(await dlg.innerText()), 'Tell speakers apart, its download said')
@@ -164,7 +169,7 @@ try {
     const file = which === 'webkit' ? path.join(TEST, 'fixtures', 'clip.mp4') : path.join(TEST, 'fixtures', 'tone.ogg')
     await (await chooser).setFiles(file)
     const dlg = p.locator('.mt-dialog')
-    await until(async () => (await dlg.locator('select[aria-label="Transcribe with"] option').count()) > 0, 8000)
+    await dlg.locator('button[aria-label^="Transcribe with"]').waitFor({ timeout: 8000 })
     await dlg.locator('button[type="submit"]').click()
     const ln = line(p, path.basename(file))
     const seen = new Set()
