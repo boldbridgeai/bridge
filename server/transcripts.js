@@ -15,6 +15,7 @@ import { readAdded } from './logread.js'
 import { tally } from './perf.js'
 import { excerpt } from '../shared/excerpt.js'
 import { detectLimitOrOffline } from '../shared/router.js'
+import { nameOfId } from '../src/models.js'
 
 const HOME = os.homedir()
 const HOME_REAL = (() => { try { return fs.realpathSync(HOME) } catch { return HOME } })()
@@ -516,7 +517,7 @@ const clip = (v, n = 80) => String(v ?? '').slice(0, n)
 function answeredBy(p) {
   if (p.bridge_error) return { failed: true }
   const id = typeof p.model === 'string' ? p.model : ''
-  const by = p.by?.name ? { name: clip(p.by.name), local: !!p.by.local } : id ? { name: clip(id.split(':').slice(1).join(':') || id), local: LOCAL_ID.test(id) } : null
+  const by = p.by?.name ? { name: clip(p.by.name), local: !!p.by.local } : id ? { name: clip(nameOfId(id)), local: LOCAL_ID.test(id) } : null
   if (!by) return null
   const i = p.instead
   const instead = i?.name && ['limit', 'overload', 'offline', 'error'].includes(i.kind) ? { name: clip(i.name), kind: i.kind, resets: i.resets ? clip(i.resets, 60) : null } : null

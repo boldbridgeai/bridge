@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { startKit, startModel, startLocalModel, checks, until, OUT, freePort, browser, page, shot } from '../lib/harness.mjs'
+import { fieldValue, pickModel } from '../lib/picker.mjs'
 
 const { ok, done } = checks('model-router')
 
@@ -582,11 +583,11 @@ try {
 
   // Add two models to Default Model Flow chain & reorder
   const addSel = p.locator('[data-router-add-select]')
-  await addSel.selectOption('anthropic:claude-opus-5-5')
+  await pickModel(p, addSel, 'anthropic:claude-opus-5-5')
   await p.locator('[data-router-add-btn]').click()
   ok(!!(await until(async () => (await p.locator('[data-router-chain] li').count()) === 1, 8000, 150)), 'added first model to Default Model Flow')
 
-  await addSel.selectOption('openai:gpt-5')
+  await pickModel(p, addSel, 'openai:gpt-5')
   await p.locator('[data-router-add-btn]').click()
   ok(!!(await until(async () => (await p.locator('[data-router-chain] li').count()) === 2, 8000, 150)), 'added second model to Default Model Flow')
 
@@ -597,7 +598,7 @@ try {
   }, 8000, 150)), 'reordering chain persists new order to settings')
 
   // Toggle localForShort & pick fastModel
-  await p.locator('[data-router-opt="fastModel"]').selectOption('openai:gpt-5')
+  await pickModel(p, p.locator('[data-router-opt="fastModel"]'), 'openai:gpt-5')
   ok(!!(await until(async () => (await kit.api('/settings')).user.modelRouter?.fastModel === 'openai:gpt-5', 8000, 150)), 'selecting fastModel persists')
 
   // Autonomous Agent Handoff: Build default sequence + add step + cooldown
@@ -608,7 +609,7 @@ try {
   } else {
     await hfBox.locator('[data-handoff-opt="enabled"]').click()
     await hfBox.locator('[data-handoff-add="kind"]').selectOption('chat')
-    await hfBox.locator('[data-handoff-add="model"]').selectOption('openai:gpt-5')
+    await pickModel(p, hfBox.locator('[data-handoff-add="model"]'), 'openai:gpt-5')
     await hfBox.locator('[data-handoff-add-btn]').click()
     ok(!!(await until(async () => (await kit.api('/settings')).user.handoffFlow?.steps?.length === 1, 8000, 150)), 'manual step add works when no preset')
   }
@@ -621,7 +622,7 @@ try {
   await openRouter(p)
   ok(
     (await p.locator('[data-router-chain] li').count()) === 2
-    && (await p.locator('[data-router-opt="fastModel"]').inputValue()) === 'openai:gpt-5'
+    && (await fieldValue(p.locator('[data-router-opt="fastModel"]'))) === 'openai:gpt-5'
     && (await p.locator('[data-handoff-opt="enabled"]').isChecked()) === true
     && (await p.locator('[data-handoff-opt="cooldownMin"]').inputValue()) === '30',
     'Default Model Flow and Autonomous Agent Handoff persist cleanly across page reload',

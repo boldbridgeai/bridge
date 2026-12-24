@@ -226,7 +226,7 @@ INSERT INTO messages VALUES (141, 0, 0, 0, ${t2 + 6}, ${t2 + 1}, 1, 1, 91, 141, 
   let d = await api('/mail/1/draft', {})
   const asked = model.requests().filter((x) => DRAFT_ASK.test(JSON.stringify(x.messages))).at(-1)
   const user = asked?.messages.find((x) => x.role === 'user')?.content || ''
-  ok(d.draft.startsWith('Hi Dana,') && !d.draft.includes('```') && d.model === 'openai:gpt-5' && /gpt-5/.test(d.modelLabel) && d.local === false, 'a draft in your voice, by the model for meeting notes, saying which', d)
+  ok(d.draft.startsWith('Hi Dana,') && !d.draft.includes('```') && d.model === 'openai:gpt-5' && /gpt-5/i.test(d.modelLabel) && d.local === false, 'a draft in your voice, by the model for meeting notes, saying which', d)
   ok(/Can you review the launch plan by today/.test(user) && /Send it over when it's ready/.test(user) && /Writes short, friendly replies/.test(user) && /Hey Lee, works for me/.test(user) && /item 1 this afternoon/.test(user),
     'what went to the model: the email, what it quotes, your How You Write profile and your replies (one to Dana)', user.slice(0, 900))
   ok(!/Rollout call|budget sheet|Big savings/.test(user), 'and nothing from other mail', user.slice(0, 300))

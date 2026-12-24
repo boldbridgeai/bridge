@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, solid, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerLevels } from '../lib/picker.mjs'
 import { suggestEffort, filesIn } from '../../src/recommended.js'
 
 const { ok, done } = checks('recommended-settings')
@@ -211,9 +212,9 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { ...look, ...(look.phone ? { store: { 'cc-mtab': 'agents' } } : {}) })
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click({ timeout: 15000 })
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
-    const chips = async () => [await words(p.locator('.home-box .home-chip-model .home-chip')), await words(p.locator('.home-box .eff-chip'))]
-    const said = await until(async () => { const x = await chips(); return /^Opus\b/.test(x[0]) && x[1] === 'High effort' && x }, 10000)
-    ok(!!said, `${t}: after Use these, New says what it starts with: Opus and High effort, not Default model and Usual effort`, said || (await chips()))
+    const chips = async () => [await words(p.locator('.home-box .home-chip-model .mpk-btn-name')), await words(p.locator('.home-box .home-chip-model .mpk-btn-level'))]
+    const said = await until(async () => { const x = await chips(); return /^Opus\b/.test(x[0]) && x[1] === 'High' && x }, 10000)
+    ok(!!said, `${t}: after Use these, New says what it starts with: Opus and High, not Default model and Usual effort`, said || (await chips()))
     await shot(p, `${tag}recommended-new-after-use-${t}`)
     ok(errors.length === 0, `${t}: New after Use these: no page errors`, errors)
     await ctx.close()
@@ -227,19 +228,20 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, look)
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
-    const chip = p.locator('.home-box .eff-chip')
-    ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && !!(await until(async () => (await words(chip)) === 'High effort', 5000)), `${t}: Home's box: an effort chip, the usual one by name (High, as set) until something's typed`, await chip.innerText().catch(() => ''))
+    const chip = p.locator('.home-box .home-chip-model')
+    const level = () => words(chip.locator('.mpk-btn-level'))
+    const says = () => words(p.locator('.mpk .mpk-says'))
+    ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && !!(await until(async () => (await level()) === 'High', 5000)), `${t}: Home's box: the effort on its model button, the usual one by name (High, as set) until something's typed`, await chip.innerText().catch(() => ''))
     await p.fill('.home-box textarea', 'Refactor the billing module across all the files that call it')
-    ok(!!(await until(async () => /High effort: a refactor across many files/.test(await words(chip)), 5000)), `${t}: a refactor across many files: High`, await words(chip))
-    await chip.click()
-    const menu = p.locator('.home-box .eff-pop')
-    await menu.waitFor({ timeout: 5000 })
-    ok(await solid(p, '.eff-pop'), `${t}: its menu is solid`)
-    const items = await menu.locator('[role="menuitemradio"]').allInnerTexts()
-    ok(items.length === 6 && /^Usual/.test(items[0]) && /High\s*Suggested/.test(items[3]) && await menu.locator('[aria-checked="true"]').innerText().then((x) => /^High/.test(x)), `${t}: Usual and the five levels, the suggested one ticked`, items)
+    await openPicker(p, chip)
+    ok(!!(await until(async () => /^Suggested for a refactor across many files\. Use the usual one$/.test(await says()), 5000)) && await level() === 'High', `${t}: a refactor across many files: High, and why, with a way back to the usual one`, await says())
+    ok(await solid(p, '.mpk'), `${t}: the picker is solid`)
+    const items = await pickerLevels(p)
+    ok(items.join(' ') === 'low medium high+ xhigh max', `${t}: the five levels, the suggested one ticked`, items)
     await shot(p, `${tag}recommended-home-${t}`)
-    await menu.locator('[role="menuitemradio"]', { hasText: 'Low' }).click()
-    ok(/Low effort: you picked it/.test(await words(chip)), `${t}: picked: Low, and it says you picked it`, await words(chip))
+    await p.locator('.mpk .mc-levels [data-level="low"]').click()
+    ok(!!(await until(async () => await level() === 'Low' && /^Use the suggested one$/.test(await says()), 4000)), `${t}: picked: Low on the button, with a way back to the suggested one`, [await level(), await says()])
+    await p.keyboard.press('Escape')
     const before = started().length
     // Enter, Smart (src/enter.js): with the caret back in the words, a new line there (nothing starts)
     // and the hint beside Start says ⌘⏎ sends.
@@ -268,10 +270,11 @@ try {
     await p.locator('.na-mode button', { hasText: 'In a project folder' }).click()
     await p.locator('.new-agent .na-dir input').fill(dir)
     await p.locator('.new-agent textarea').fill('Why does the checkout test fail on CI sometimes?')
-    const chip = p.locator('.new-agent .eff-chip')
-    ok(!!(await until(async () => /High effort: tracking down a bug/.test(await words(chip)), 8000)), 'New: the chip under the first message: High, tracking down a bug', await words(chip))
-    await chip.click()
-    await p.locator('.new-agent .eff-pop [role="menuitemradio"]', { hasText: 'Extra high' }).click()
+    const chip = p.locator('.new-agent .na-pick-btn')
+    await openPicker(p, chip)
+    ok(!!(await until(async () => /Suggested for tracking down a bug/.test(await words(p.locator('.mpk .mpk-says'))) && await words(chip.locator('.mpk-btn-level')) === 'High', 8000)), 'New: High, suggested for tracking down a bug', [await words(chip), await words(p.locator('.mpk .mpk-says'))])
+    await p.locator('.mpk .mc-levels [data-level="xhigh"]').click()
+    await p.keyboard.press('Escape')
     await shot(p, `${tag}recommended-new-light`)
     const before = started().length
     await p.locator('.new-agent button[type=submit]').click()
@@ -282,9 +285,9 @@ try {
     const mc = p.locator('.model-chip').first()
     if (await mc.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
       await mc.click()
-      const lv = () => p.locator('.model-pop .mc-levels[aria-label="Effort"] [data-level]').evaluateAll((els) => els.map((e) => `${e.dataset.level}${e.getAttribute('aria-checked') === 'true' ? '*' : ''}`).join(' '))
+      const lv = () => p.locator('.mpk .mc-levels[aria-label="Effort"] [data-level]').evaluateAll((els) => els.map((e) => `${e.dataset.level}${e.getAttribute('aria-checked') === 'true' ? '*' : ''}`).join(' '))
       const said = await until(async () => { const x = await lv().catch(() => ''); return x === 'low medium high xhigh* max' && x }, 8000)
-      ok(!!said && /Sent as \/model and \/effort/.test(await p.locator('.model-pop').innerText()), "the agent's model menu ticks the effort it started with, among the levels to change it to", said || await lv().catch(() => '') || await p.locator('.model-pop').innerText().catch(() => ''))
+      ok(!!said && /Sent as \/model and \/effort/.test(await p.locator('.mpk').innerText()), "the agent's model menu ticks the effort it started with, among the levels to change it to", said || await lv().catch(() => '') || await p.locator('.mpk').innerText().catch(() => ''))
       await p.keyboard.press('Escape')
     } else ok(false, 'the new agent opens with its model chip')
     ok(errors.length === 0, 'New: no page errors', errors)
@@ -298,8 +301,8 @@ try {
     const box = p.locator('.home-box textarea')
     if (await box.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
       await box.fill('Refactor the billing module across all the files that call it')
-      const fits = await until(() => p.evaluate(() => { const c = document.querySelector('.home-box .eff-chip'); if (!c) return false; const r = c.getBoundingClientRect(); return r.right <= window.innerWidth + 0.5 && /High effort/.test(c.textContent) }), 5000)
-      ok(!!fits, 'phone: Home\'s effort chip fits')
+      const fits = await until(() => p.evaluate(() => { const c = document.querySelector('.home-box .home-chip-model'); if (!c) return false; const r = c.getBoundingClientRect(); return r.right <= window.innerWidth + 0.5 && c.querySelector('.mpk-btn-level')?.textContent === 'High' }), 5000)
+      ok(!!fits, 'phone: Home\'s model button fits, with its effort')
       await shot(p, `${tag}recommended-home-phone`)
     } else ok(false, 'phone: Home opens')
     ok(errors.length === 0, 'phone Home: no page errors', errors)
@@ -316,7 +319,7 @@ try {
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
     await p.fill('.home-box textarea', 'Refactor the billing module across all the files that call it')
-    ok(!!(await until(async () => (await p.locator('.eff-chip').count()) > 0, 4000)), "and Home's box has its effort chip")
+    ok(!!(await until(async () => (await words(p.locator('.home-box .mpk-btn-level'))) === 'High', 4000)), "and Home's button says its effort")
     ok(errors.length === 0, 'saved off: no page errors', errors)
     await ctx.close()
   }

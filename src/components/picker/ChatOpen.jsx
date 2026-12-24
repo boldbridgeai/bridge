@@ -48,7 +48,7 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
     : own === 'codex' ? t('Sent as /model, as if typed in its terminal. For this session only.')
     : own === 'agy' ? t('Sent as /model and /effort, as if typed in its terminal. It keeps them as your default.')
     : own === 'aider' ? t('Sent as /model, like typing it in the terminal.') : t('Sent as its switch command, like typing it in the terminal.')
-  const tail = (link) => <>{link}<p className="model-note muted mp-how">{how}</p></>
+  const tail = (link) => <>{link}<p className="model-note muted mpk-how">{how}</p></>
 
   const rows = switches && own !== 'chat' ? agentRows(own, data, [on, data.checked !== 'default' && data.checked].filter(Boolean)) : []
   const known = usual ? rowOf(rows, usual) : null
@@ -77,7 +77,7 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
     blocked: a.signedIn === false ? null : working ? t("It's working. Another account can pick it up once it's done (or press Stop).") : null,
     note: a.signedIn === false || working ? null : <>
       <p>{account?.atLimit ? t('It stopped at its usage limit. Another account can pick it up now, where it stopped.') : t('Another account picks up this conversation where it is: {agent} starts again signed in as it.', vars)}</p>
-      <button type="button" className="btn small mp-continue" onClick={() => onAccount(a)}>{t('Continue on {name}', { name: nameOf(a) })}</button>
+      <button type="button" className="btn small mpk-continue" onClick={() => onAccount(a)}>{t('Continue on {name}', { name: nameOf(a) })}</button>
     </>,
     pick: (row) => onAccount(a, !row.id || row.ids.includes(on) ? {} : { model: row.id }),
     foot: <LimitLine a={a} off={more.quotaOff} />,
@@ -106,7 +106,7 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
   })
   const list = []
   if (own === 'chat') {
-    const chat = modelSources({ chatRows: chatRows(data.chatItems), loadChat: () => {} }, { on, onAuto: on === 'auto', auto: data.auto ? autoSays(data.auto) : null, pick, more: { blocked, more: null } })
+    const chat = modelSources({ chatRows: chatRows(data.chatItems), loadChat: () => {} }, { on, close: onClose, onAuto: on === 'auto', auto: data.auto ? autoSays(data.auto) : null, pick, more: { blocked, more: null } })
     list.push(...chat.map((s, i) => ({ ...s, usual: true, gap: i === 0, more: chat[i].key === 'local' ? s.more : tail(null) })), ...agents.map((s, i) => ({ ...s, gap: i === 0 })))
   } else {
     // (On a login that isn't in the list, or an agent that's no longer installed: its own row all the same.)

@@ -2,6 +2,7 @@ import { api, viaRelay, embedded, machineId, signsLive } from './api.js'
 import { hasScreen } from '../shared/remote.js'
 import { handed } from './screenHanded.js'
 import { openInsights } from './components/insights/open.js'
+import { openModels } from './components/models/open.js'
 
 // Bridge AI as an app on your phone (or in your browser): the service worker, push notifications
 // for this device, and links from notifications. The desktop app has its own notifications, so
@@ -33,7 +34,7 @@ function screenDraft(pane) {
 // there; ?meeting=<id> opens that meeting; ?sign=<id> the pad your computer asked this phone to sign
 // on (Sign on Phone); ?issues=<repo>#<n> Issues at that pull request; ?tools=<job> what a long job
 // that ended made, its form as it was in the window that started it, else Tools, where it is;
-// ?insights=week Insights (Monday's recap). Used by notifications.
+// ?insights=week Insights (Monday's recap), ?models= Open Models. Used by notifications.
 // &screen=1 with ?agent: that agent's message box with @screen in it (Remote Screen's Hand to an
 // agent, from another of your devices).
 export function openLink(href = location.href) {
@@ -68,8 +69,11 @@ export function openLink(href = location.href) {
   // ?insights=learned, at that section (Meeting Insights, What You Learned).
   const insights = url.searchParams.get('insights')
   if (insights != null) openInsights(/^(meetings|learned)$/.test(insights) ? insights : null)
+  // ?models=: Open Models; ?models=hub, at that section (models/open.js).
+  const models = url.searchParams.get('models')
+  if (models != null) openModels(/^(here|fit|hub|big)$/.test(models) ? models : null)
   // (What history keeps for this page stays: Back and Forward's step, src/backForward.js.)
-  if (agent || card || settings || meeting || sign || issues != null || tools != null || insights != null) history.replaceState(history.state, '', url.pathname)
+  if (agent || card || settings || meeting || sign || issues != null || tools != null || insights != null || models != null) history.replaceState(history.state, '', url.pathname)
 }
 
 // Say when you're using Bridge AI on this computer (its window in front, or you typed or clicked in

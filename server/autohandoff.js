@@ -18,6 +18,7 @@ import { DATA, dataFile as defaultDataFile, ensureDir, writeFileAtomic } from '.
 import { adapter as defaultAdapter, installed as defaultInstalled } from './agents.js'
 import * as defaultAccounts from './accounts.js'
 import * as defaultChatModels from './chatmodels.js'
+import { nameOfId } from '../src/models.js'
 import * as defaultLlm from './llm.js'
 import { transcript as defaultTranscript, preview as defaultPreview, readsLog as defaultReadsLog } from './transcripts.js'
 import * as defaultQueue from './queue.js'
@@ -140,7 +141,7 @@ export function makeAutoHandoff({
   const describeStep = (s, av) => {
     if (!s) return ''
     if (s.kind === 'chat') {
-      const ml = s.model ? (av?.modelLabels?.get(s.model) || s.model.split(':').slice(1).join(':') || s.model) : 'Any model'
+      const ml = s.model ? (av?.modelLabels?.get(s.model) || nameOfId(s.model)) : 'Any model'
       return isLocalModel(s.model) ? `${ml} (local)` : ml
     }
     const base = adapter(s.kind)?.label || s.kind

@@ -11,6 +11,7 @@ import { t } from '../../i18n/index.js'
 import { ago } from '../Machines.jsx'
 import RetiredNote, { retiredText, retiredOption } from '../RetiredNote.jsx'
 import { MAX_CHAIN, MAX_STEPS, isLocalModel, stepKey } from '../../../shared/router.js'
+import { openModels } from '../models/open.js'
 import ModelSelect from '../picker/ModelSelect.jsx'
 import { modelLabel as nameOfModel } from '../../models.js'
 
@@ -244,7 +245,7 @@ export default function ModelRouter({ stamp = '' }) {
         {localMissing && (
           <div className="mr-local-hint" data-router-local-hint>
             <span className="small muted">{t('Download {name} on this computer for automatic offline failover and fast local work.', { name: localLabel })}</span>
-            <button type="button" className="btn small" onClick={() => go('providers-local')}>
+            <button type="button" className="btn small" onClick={() => openModels('fit', { model: data.local?.model?.id || null })}>
               <Icon name="download" size={12} /> {t('Download {name}', { name: localLabel })}
             </button>
           </div>
@@ -327,7 +328,7 @@ export default function ModelRouter({ stamp = '' }) {
 
             {selectedAgent && selectedAgent.kind !== 'chat' && selectedAgent.models?.length > 0 && (
               <ModelSelect className="st-input" label={t('Model')} value={stepModel} onChange={setStepModel} disabled={busy} kind={selectedAgent.kind} info={selectedAgent} data-handoff-add="model"
-                tops={[{ id: '', name: selectedAgent.stands?.default ? nameOfModel(selectedAgent.stands.default, selectedAgent.labels) : t('Agent default model'), sub: selectedAgent.stands?.default ? t("{agent}'s default", { agent: selectedAgent.label }) : null }]} />
+                name={!stepModel && selectedAgent.stands?.default ? nameOfModel(selectedAgent.stands.default, selectedAgent.labels) : null} tops={[{ id: '', name: t("{agent}'s own default", { agent: selectedAgent.label }), sub: selectedAgent.stands?.default ? t('{model} now', { model: nameOfModel(selectedAgent.stands.default, selectedAgent.labels) }) : null }]} />
             )}
 
             <button type="button" className="btn small" onClick={addStep} disabled={busy || !stepKind || stepExists} data-handoff-add-btn>

@@ -294,10 +294,10 @@ try {
   ok(/at list prices as of [A-Z][a-z]+ \d{4};/.test(await view.locator('.us-src').innerText()), "the prices' month by name, not 2026-10", await view.locator('.us-src').innerText())
   // A provider picked: the rest of the view is its alone, and it says so.
   await view.locator('[data-source="cli:qwen"] button').click()
-  ok(!!(await until(async () => /qwen3-coder-plus/.test(await view.locator('.ue-part').nth(1).innerText()) && !/gpt-5/.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'a provider picked: its models alone')
+  ok(!!(await until(async () => /qwen3-coder-plus/.test(await view.locator('.ue-part').nth(1).innerText()) && !/gpt-5/i.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'a provider picked: its models alone')
   ok(/Showing Qwen Code only/.test(await view.locator('.ue-picked').innerText().catch(() => '')), 'and it says whose numbers these are', await view.locator('.ue-picked').innerText().catch(() => ''))
   await view.locator('.ue-picked button', { hasText: 'Show every provider' }).click()
-  ok(!!(await until(async () => !(await view.locator('.ue-picked').count()) && /gpt-5/.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'Show every provider: all of them again')
+  ok(!!(await until(async () => !(await view.locator('.ue-picked').count()) && /gpt-5/i.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'Show every provider: all of them again')
   await shot(p, `${tag}usage-everywhere`)
   ok(w.errors.length === 0, 'no page errors', w.errors)
 

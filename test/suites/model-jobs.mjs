@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
 import { startKit, startModel, startLocalModel, checks, until, OUT, IS_MAC, freePort, browser, page, shot } from '../lib/harness.mjs'
+import { pickerRows } from '../lib/picker.mjs'
 
 const { ok, done } = checks('model-jobs')
 const KINDS = IS_MAC ? 6 : 5 // (Mail's only where there's Mail)
@@ -35,8 +36,8 @@ const jobs = await import('../../server/modeljobs.js')
 const botanswer = await import('../../server/botanswer.js')
 const reached = [{ id: 'openai:gpt-5', label: 'gpt-5', provider: 'OpenAI', via: 'key' }, { id: 'ollama:gemma3:4b', label: 'gemma3:4b', provider: 'Ollama, on this computer', via: 'local' }]
 const named = (route) => ({ groq: 'Groq', together: 'Together AI' }[route] || route)
-ok(list.whyNot('openai:gpt-5', reached) === null && list.whyNot('groq:llama-3.3-70b-versatile', reached, named) === 'llama-3.3-70b-versatile isn\'t set up here: no Groq key for it in Model Providers', 'why one can\'t run: none for one reached; no key, by its provider\'s name', list.whyNot('groq:llama-3.3-70b-versatile', reached, named))
-ok(/isn't running on this computer$/.test(list.whyNot('lmstudio:gemma3', reached)) && /gemma-4-e2b isn't downloaded on this computer$/.test(list.whyNot('bridge:gemma-4-e2b', reached)) && /isn't signed in here$/.test(list.whyNot('cli:codex', reached)), 'its server here not running, the local model built in not downloaded, a sign-in not signed in')
+ok(list.whyNot('openai:gpt-5', reached) === null && list.whyNot('groq:llama-3.3-70b-versatile', reached, named) === 'Llama 3.3 70B Versatile isn\'t set up here: no Groq key for it in Model Providers', 'why one can\'t run: none for one reached; no key, by its provider\'s name', list.whyNot('groq:llama-3.3-70b-versatile', reached, named))
+ok(/isn't running on this computer$/.test(list.whyNot('lmstudio:gemma3', reached)) && /Gemma 4 E2B isn't downloaded on this computer$/.test(list.whyNot('bridge:gemma-4-e2b', reached)) && /isn't signed in here$/.test(list.whyNot('cli:codex', reached)), 'its server here not running, the local model built in not downloaded, a sign-in not signed in')
 ok(botanswer.notReady(botanswer.entryOf('model:groq:llama-3.3-70b-versatile'), { models: reached }) === list.whyNot('groq:llama-3.3-70b-versatile', reached) && botanswer.labelOf(botanswer.entryOf('model:openai:gpt-5'), reached) === list.labelOf('openai:gpt-5', reached), 'a bot\'s What Answers says the same, from the same list (botanswer.js)')
 ok(JSON.stringify(list.after(['a:1', 'b:2', 'c:3'], 'b:2')) === '["c:3"]' && list.after(['a:1'], 'z:9') === null && list.after(null, 'a:1') === null, 'the rest of a list after one in it; none when it isn\'t in it')
 let r = await list.inTurn(['groq:x', 'openai:gpt-5', 'ollama:gemma3:4b'], async (id) => { if (id === 'openai:gpt-5') throw new Error('HTTP 503'); return { text: `from ${id}` } }, { ready: reached, provider: named })
@@ -181,7 +182,7 @@ try {
   let drawn = await kit.api('/boards/draw', { prompt: 'a flowchart of how we ship' })
   let last = (await jobOf('diagrams')).last
   ok(drawn.model === 'openai:gpt-5' && anth.asked > asked && !!drawn.mermaid, 'Diagrams: its model over its limit, so the next in its list drew it', drawn)
-  ok(last?.model === 'openai:gpt-5' && last.passed?.[0]?.id === 'anthropic:claude-opus-5-5' && /^Claude Opus 5\.5 · Anthropic couldn't answer: Anthropic says you're over your limit for now \(Rate limited\)/.test(last.passed[0].why), 'its last run: what drew it, and what couldn\'t and why', last)
+  ok(last?.model === 'openai:gpt-5' && last.passed?.[0]?.id === 'anthropic:claude-opus-5-5' && /^Opus 5\.5 · Anthropic couldn't answer: Anthropic says you're over your limit for now \(Rate limited\)/.test(last.passed[0].why), 'its last run: what drew it, and what couldn\'t and why', last)
   await until(() => usage().some((l) => l.feature === 'board' && l.model === 'gpt-5' && l.instead === 'anthropic:claude-opus-5-5'), 5000, 200)
   const line = usage().find((l) => l.feature === 'board' && l.instead === 'anthropic:claude-opus-5-5')
   ok(!!line && /over your limit/.test(line.why), 'and the usage log: the answer that stood in, for which, and why', line)
@@ -208,7 +209,7 @@ try {
   await own('assist', ['anthropic:claude-opus-5-5', 'openai:gpt-5'])
   anth.down = true
   const stood = await kit.api('/studio/deck/ai', { mode: 'deck', prompt: 'Shipping on Friday', model: 'anthropic:claude-opus-5-5' })
-  ok(/gpt-5/.test(stood.stoodIn?.by || '') && /Opus 5\.5/.test(stood.stoodIn?.model || '') && /Couldn't reach Anthropic/.test(stood.stoodIn?.why || ''), 'another model wrote it than the one asked: the answer says which, and why', stood.stoodIn)
+  ok(/gpt-5/i.test(stood.stoodIn?.by || '') && /Opus 5\.5/.test(stood.stoodIn?.model || '') && /Couldn't reach Anthropic/.test(stood.stoodIn?.why || ''), 'another model wrote it than the one asked: the answer says which, and why', stood.stoodIn)
   anth.down = false
   ok(!(await kit.api('/studio/deck/ai', { mode: 'deck', prompt: 'Shipping on Friday', model: 'openai:gpt-5' })).stoodIn, 'and nothing when the one asked wrote it')
   // Its only model's provider not reached, then turning the key down: said as such, through the
@@ -232,7 +233,7 @@ try {
   asked = anth.asked
   let sent = ollama.sent().length
   m = await notes('No key yet')
-  ok(/^Meeting notes can't run: openai\/gpt-oss-120b isn't set up here: no Groq key for it in Model Providers\. Set it up in Settings › Agents & Models › Model Providers, or set Meeting notes to Automatic in Settings › Agents & Models › Which Model Does What\./.test(m.summaryError || '') && !m.summaryModel, 'Meeting notes with only a model whose key isn\'t there: the meeting says it can\'t run, and why', m.summaryError)
+  ok(/^Meeting notes can't run: GPT-OSS 120B isn't set up here: no Groq key for it in Model Providers\. Set it up in Settings › Agents & Models › Model Providers, or set Meeting notes to Automatic in Settings › Agents & Models › Which Model Does What\./.test(m.summaryError || '') && !m.summaryModel, 'Meeting notes with only a model whose key isn\'t there: the meeting says it can\'t run, and why', m.summaryError)
   ok(openaiAsked() === n && anth.asked === asked && ollama.sent().length === sent, 'and nothing else wrote it')
 
   // A model on this computer that can't run never goes elsewhere, unless its list says so.
@@ -242,10 +243,10 @@ try {
   n = openaiAsked()
   asked = anth.asked
   m = await notes('Ollama is closed')
-  ok(/^Meeting notes can't run: gemma3:4b isn't running on this computer\./.test(m.summaryError || '') && !m.summaryModel && openaiAsked() === n && anth.asked === asked, 'Ollama closed, with only it in the list: no notes, saying why, and no cloud model wrote them', m.summaryError)
+  ok(/^Meeting notes can't run: Gemma 3 4B isn't running on this computer\./.test(m.summaryError || '') && !m.summaryModel && openaiAsked() === n && anth.asked === asked, 'Ollama closed, with only it in the list: no notes, saying why, and no cloud model wrote them', m.summaryError)
   await own('notes', ['ollama:gemma3:4b', 'openai:gpt-5'])
   m = await notes('Ollama is closed, the cloud next')
-  ok(m.summaryModel === 'openai:gpt-5' && /gemma3:4b isn't running on this computer, so openai:gpt-5, next in Meeting notes' list, wrote it\./.test(m.summaryNote || ''), 'with the cloud model next in its list: that one, as the list says, and the notes say why', { model: m.summaryModel, note: m.summaryNote })
+  ok(m.summaryModel === 'openai:gpt-5' && /Gemma 3 4B isn't running on this computer, so GPT-5, next in Meeting notes' list, wrote it\./.test(m.summaryNote || ''), 'with the cloud model next in its list: that one, as the list says, and the notes say why', { model: m.summaryModel, note: m.summaryNote })
   last = (await jobOf('notes')).last
   ok(last?.model === 'openai:gpt-5' && last.passed?.[0]?.id === 'ollama:gemma3:4b', 'its last run says the one on this computer couldn\'t', last)
 
@@ -274,17 +275,17 @@ try {
   const box = p.locator('[data-model-jobs]')
   const row = box.locator('li[data-job="notes"]')
   ok(/Models for Each Task/.test(await box.locator('h4').innerText()) && /Automatic/.test(await row.locator('.pv-job-model').innerText()) && (await row.locator('select').count()) === (here ? 1 : 0) && /\S/.test(await row.locator('[data-job-now]').innerText()), 'Models for Each Task: Meeting notes on Automatic, with where it runs and what it runs on now', await row.innerText())
-  ok(/Last run .* on gpt-5: openai\/gpt-oss-120b isn't set up here: no Groq key/i.test(await box.locator('li[data-job="diagrams"] [data-job-last]').innerText()), 'Diagrams\' last run: what ran it, and why the one before it couldn\'t', await box.locator('li[data-job="diagrams"]').innerText())
+  ok(/Last run .* on GPT-5: GPT-OSS 120B isn't set up here: no Groq key/i.test(await box.locator('li[data-job="diagrams"] [data-job-last]').innerText()), 'Diagrams\' last run: what ran it, and why the one before it couldn\'t', await box.locator('li[data-job="diagrams"]').innerText())
   await row.locator('.pv-job-model').click()
-  const picker = row.locator('[data-model-pick]')
+  const picker = p.locator('.mpk')
   await picker.waitFor({ timeout: 5000 })
-  const heads = await picker.locator('.pv-pick-head').allInnerTexts()
-  ok(['OpenAI', 'Anthropic', 'Groq', 'Together AI'].every((h) => heads.some((x) => x.toLowerCase() === h.toLowerCase())) && (await picker.locator('[data-pick="openai:gpt-5"]').count()) === 1 && (await picker.locator('[data-pick="auto"]').count()) === 1, 'the picker: Automatic, then every model by its provider, and the providers with no key yet', heads)
-  ok(/No key yet/.test(await picker.locator(`[data-pick="${GROQ}"]`).innerText()) && (await picker.locator('[data-key="together"]').count()) === 1, 'Groq\'s model marked No key yet; Together AI, with no model to name yet, to add a key for')
+  const heads = await picker.locator('.mpk-group').allInnerTexts()
+  ok(['OpenAI', 'Anthropic', 'Groq', 'Together AI'].every((h) => heads.some((x) => x.toLowerCase() === h.toLowerCase())) && (await picker.locator('[data-model="openai:gpt-5"]').count()) === 1 && (await pickerRows(p))[0]?.name === 'Automatic', 'the picker: Automatic, then every model by its provider, and the providers with no key yet', heads)
+  ok(/No key yet/.test(await picker.locator(`[data-model="${GROQ}"]`).innerText()) && (await picker.locator('[data-model="key:together"]').count()) === 1, 'Groq\'s model marked No key yet; Together AI, with no model to name yet, to add a key for')
   await picker.locator('input[type="search"]').fill('groq')
-  ok(!!(await until(async () => (await picker.locator('[data-pick]').count()) === 1 && (await picker.locator(`[data-pick="${GROQ}"]`).count()) === 1, 5000, 100)), 'searching "groq": only Groq\'s', await picker.locator('.pv-pick-list').innerText())
+  ok(!!(await until(async () => (await picker.locator('.mpk-item').count()) === 1 && (await picker.locator(`[data-model="${GROQ}"]`).count()) === 1, 5000, 100)), 'searching "groq": only Groq\'s', await picker.innerText())
   await shot(p, `model-jobs-${which}-1-picker`)
-  await picker.locator(`[data-pick="${GROQ}"]`).click()
+  await picker.locator(`[data-model="${GROQ}"]`).click()
   ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify([GROQ]), 8000, 200)), 'picked: saved as Meeting notes\' model', await saved())
   const keyForm = row.locator('[data-key-form="groq"]')
   ok(!!(await until(async () => (await keyForm.count()) === 1 && (await keyForm.locator('input[type="password"]').count()) === 1, 8000, 200)), 'its provider has no key: Groq\'s key form, there in the row')
@@ -293,19 +294,19 @@ try {
   await keyForm.getByRole('button', { name: 'Close' }).click()
   // One to fall back on, moved up, the first taken off, then Automatic again.
   await row.getByRole('button', { name: 'Add one to fall back on…' }).click()
-  await row.locator('[data-model-pick] [data-pick="openai:gpt-5"]').click()
+  await p.locator('.mpk [data-model="openai:gpt-5"]').click()
   ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify([GROQ, 'openai:gpt-5']) && /gpt-5 runs for now\./i.test(await row.innerText()), 8000, 200)), 'a model to fall back on, after it: gpt-5 runs for now', await row.innerText())
-  ok((await row.locator('[data-model-pick] [data-pick="auto"]').count()) === 0, 'the picker closed')
+  ok((await p.locator('.mpk').count()) === 0, 'the picker closed')
   await row.getByRole('button', { name: 'Move gpt-5 up' }).click()
   ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify(['openai:gpt-5', GROQ]), 8000, 200)), 'moved up: first choice', await saved())
   await row.getByRole('button', { name: 'Remove openai/gpt-oss-120b' }).click()
   ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify(['openai:gpt-5']) && !/Can't run/.test(await row.innerText()), 8000, 200)), 'removed', await saved())
   await row.locator('.pv-job-model').click()
-  await row.locator('[data-model-pick] [data-pick="auto"]').click()
+  await p.locator('.mpk [data-model=""]').click()
   ok(!!(await until(async () => !(await saved()).notes && /Automatic/.test(await row.locator('.pv-job-model').innerText()) && (await row.locator('[data-job-now]').count()) === 1, 8000, 200)), 'back to Automatic', await saved())
   // A provider with no model to name yet: its key form.
   await row.locator('.pv-job-model').click()
-  await row.locator('[data-model-pick] [data-key="together"]').click()
+  await p.locator('.mpk [data-model="key:together"]').click()
   ok(!!(await until(async () => (await row.locator('[data-key-form="together"]').count()) === 1, 5000, 100)) && !(await saved()).notes, 'Together AI: its key form, and nothing picked until there\'s a model')
   // Settings › Meetings & Voice: which model writes the notes, as this row has it, and Change it to
   // come here: no picker of its own.
@@ -327,18 +328,17 @@ try {
   await pbox.scrollIntoViewIfNeeded()
   const prow = pbox.locator('li[data-job="assist"]')
   await prow.locator('.pv-job-model').click()
-  await prow.locator('[data-model-pick] [data-pick="openai:gpt-5"]').click()
+  await ph.p.locator('.mpk [data-model="openai:gpt-5"]').click()
   ok(!!(await until(async () => JSON.stringify((await saved()).assist) === JSON.stringify(['openai:gpt-5']), 8000, 200)), 'on a phone: a model picked for AI Assist', await saved())
   await prow.getByRole('button', { name: 'Add one to fall back on…' }).click()
-  await prow.locator('[data-model-pick]').waitFor({ timeout: 5000 })
+  await ph.p.locator('.mpk').waitFor({ timeout: 5000 })
   const wide = await ph.p.evaluate(() => {
-    const box = document.querySelector('[data-model-jobs]')
-    const out = [...box.querySelectorAll('*')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) }).map((el) => el.className || el.tagName)
+    const out = [...document.querySelectorAll('[data-model-jobs] *, .mpk, .mpk *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) }).map((el) => el.className || el.tagName)
     return { out: out.slice(0, 5), scroll: document.documentElement.scrollWidth - innerWidth }
   })
   ok(!wide.out.length && wide.scroll <= 0, 'and nothing in it wider than the screen, the picker open', wide)
   await shot(ph.p, `model-jobs-${which}-3-phone`)
-  await prow.locator(`[data-model-pick] [data-pick="${GROQ}"]`).click()
+  await ph.p.locator(`.mpk [data-model="${GROQ}"]`).click()
   ok(!!(await until(async () => (await prow.locator('[data-key-form="groq"]').count()) === 1, 8000, 200)), 'and its key form for a model with no key yet, on the phone too')
   ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
   await ph.ctx.close()

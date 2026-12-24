@@ -308,7 +308,7 @@ try {
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
     const readyNow = await until(async () => !(await p.locator('.sp-setup').count()) && /Ready\. Say what you want done\./.test(await p.locator('.sp-ready').innerText().catch(() => '')), 15000, 200)
     ok(!!readyNow, 'a model of yours that can see: the last ticked by itself, the list gone, and Ready')
-    ok(/gpt-5 · OpenAI/i.test(await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '')), 'with that model picked for it', await p.locator('.sp-select').evaluate((e) => [...e.options].map((o) => o.textContent)))
+    ok(/GPT-5/i.test(await p.locator('.sp-select').innerText()), 'with that model picked for it', await p.locator('.sp-select').innerText())
     ok(!(await p.locator('.sp-need').count()), 'and nothing left to say under it, with Remote Screen and Preview off')
     // Drive is a string of its own ('Drive|Computer Use mode', not the disk): in English, just Drive.
     const modeNames = await p.locator('.sp-modes button').allInnerTexts().catch(() => [])
@@ -799,7 +799,7 @@ try {
     })
     await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
     await opened(p)
-    const pickedNow = async () => (await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '').catch(() => ''))
+    const pickedNow = async () => (await p.locator('.sp-select').innerText().catch(() => '')).trim()
     ok(!!(await until(async () => /^Automatic \(Claude Code, your sign-in\)$/.test(await pickedNow()), 8000, 150)), 'nothing else can see: Automatic, your signed-in Claude Code', await pickedNow())
     ok(!(await p.locator('.sp-setup-item[data-item="model"]').count()), 'and no model row: it\'s ready')
     const uses = p.locator('.sp-uses')

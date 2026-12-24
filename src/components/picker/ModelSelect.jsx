@@ -42,7 +42,7 @@ export default function ModelSelect({ value = '', onChange, items, kind = null, 
   }
   return (
     <span className="ms" ref={wrap}>
-      <button type="button" id={id} className={`ms-btn ${className}`} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} data-value={v} aria-label={label ? t('{label}: {value}', { label, value: says1 }) : undefined} title={title || (row && v && v !== row.name && !top ? `${row.name} (${v})` : undefined)} onClick={() => show(!open)}
+      <button type="button" id={id} className={`ms-btn ${className}`} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} data-value={v} aria-label={label && !says1.startsWith(label) ? t('{label}: {value}', { label, value: says1 }) : undefined} title={title || (row && v && v !== row.name && !top ? `${row.name} (${v})` : undefined)} onClick={() => show(!open)}
         onKeyDown={(e) => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !open) { e.preventDefault(); show(true) } }} {...rest}>
         {icon && row?.group?.icon && <ProviderIcon id={row.group.icon} size={15} name={row.group.label} />}
         {row?.mark && (row.mark.kind ? <AgentIcon kind={row.mark.kind} size={16} name="" /> : <ProviderIcon id={row.mark.provider} size={16} name="" />)}

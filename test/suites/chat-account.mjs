@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { startKit, checks, until, browser, page, shot, solid, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerRows, pickerSide, pickerSides } from '../lib/picker.mjs'
 
 const { ok, done } = checks('chat-account')
 const kit = await startKit('chat-account')
@@ -65,16 +66,13 @@ try {
     const draft = `Then the ${t} invoices`
     await typeDraft(p, one.paneId, draft)
     await chip.click()
-    const menu = p.locator('.model-pop')
-    await menu.waitFor({ timeout: 5000 }).catch(() => {})
-    ok(await solid(p, '.model-pop'), `${t}: its menu is solid`)
-    const rows = menu.locator('.acct-item', { has: p.locator('.acct-left') })
-    // Each name without its plan tag (the stand-in Claude Code says it's on Max once it's asked).
-    const names = (await rows.locator('.acct-name').allInnerTexts()).map((x) => x.split('\n')[0].trim())
-    ok(/Claude Code account/i.test(await menu.innerText()) && names.join('|') === 'Your usual login|Work', `${t}: the menu lists its accounts under its models`, names)
-    ok(await rows.nth(0).getAttribute('aria-checked') === 'true' && await rows.nth(0).isDisabled() && !(await rows.nth(1).isDisabled()), `${t}: the one it's on is ticked, the other can be picked`)
+    await openPicker(p, chip)
+    ok(await solid(p, '.mpk'), `${t}: its picker is solid`)
+    const sides = (await pickerSides(p)).filter((x) => /Claude Code|Continue on/.test(x.name))
+    ok(sides.map((x) => x.name).join('|') === 'Claude Code, Your usual login|Continue on Work' && sides[0].on && new Set(sides.map((x) => x.letter)).size === 2, `${t}: its accounts are at its side, each with a letter of its own, the one it's on first shown`, sides)
+    await pickerSide(p, 'Continue on Work')
     await shot(p, `${tag}account-menu-${t}`)
-    await rows.nth(1).click()
+    await p.locator('.mpk').getByRole('button', { name: 'Continue on Work', exact: true }).click()
     // It starts again on Work, the same conversation, and the app opens it.
     const moved = await until(() => agentOf((a) => a.sessionId === first.sessionId && a.paneId !== first.paneId && a.accountId === work.id), 30000, 500)
     ok(!!moved, `${t}: the conversation continues on Work`, ((await kit.api('/fleet')).agents || []).map((a) => ({ pane: a.paneId, session: a.sessionId, account: a.accountId })))
@@ -87,9 +85,10 @@ try {
     await p.locator('.tab-main', { hasText: `${label} busy` }).first().click({ timeout: 20000 })
     await until(async () => (await p.locator('.model-chip .mc-acct').count()) > 0 && (await p.locator('.state-tag.st-working').count()) > 0, 15000)
     await p.locator('.model-chip').first().click()
-    const m2 = p.locator('.model-pop')
+    const m2 = p.locator('.mpk')
     await m2.waitFor({ timeout: 5000 }).catch(() => {})
-    ok(/It's working\. Another account can pick it up once it's done/.test(await m2.innerText().catch(() => '')) && await m2.locator('.acct-item', { hasText: 'Work' }).isDisabled(), `${t}: while it's working the other account waits, and says why`)
+    await pickerSide(p, 'Continue on Work')
+    ok(/It's working\. Another account can pick it up once it's done/.test(await m2.innerText().catch(() => '')) && !(await m2.getByRole('button', { name: 'Continue on Work', exact: true }).count()) && (await pickerRows(p)).every((x) => x.off), `${t}: while it's working the other account waits, and says why`)
     await p.keyboard.press('Escape')
     // The top bar's menu is for new agents (from usage, in its Status menu).
     await p.locator('.topbar .status-btn').click()
@@ -150,10 +149,11 @@ try {
     await p.locator('.tab-main', { hasText: 'Billing stuck' }).first().click({ timeout: 20000 })
     ok(!!(await until(async () => /weekly limit/.test(await card.innerText().catch(() => '')), 15000)) && (await p.locator('.chat-live, .live-activity').count()) === 0, 'Chat says it hit its weekly limit, not that it is working', await p.locator('.console-body').innerText().catch(() => ''))
     await p.locator('.model-chip').first().click()
-    const m = p.locator('.model-pop')
+    const m = p.locator('.mpk')
     await m.waitFor({ timeout: 5000 }).catch(() => {})
+    await pickerSide(p, 'Continue on Work')
     const said = await m.innerText().catch(() => '')
-    const toWork = m.locator('.acct-item', { hasText: 'Work' })
+    const toWork = m.getByRole('button', { name: 'Continue on Work', exact: true })
     ok(/stopped at its usage limit/.test(said) && !/It's working/.test(said) && !(await toWork.isDisabled()), 'the account menu: another account can pick it up now', said)
     await toWork.click()
     const moved = await until(() => agentOf((a) => a.sessionId === stuck.sessionId && a.paneId !== stuck.paneId && a.accountId === work.id), 30000, 500)
@@ -216,9 +216,8 @@ try {
     const tabIdxBefore = await p.locator('.ws-tab').evaluateAll((els) => els.findIndex((e) => /Ledger/.test(e.textContent || '')))
     await typeDraft(p, l.paneId, 'Then the March ledger')
     await p.locator('.model-chip').first().click()
-    await p.locator('.model-pop button', { hasText: 'Other…' }).click()
-    await p.locator('.model-other input').fill('gemini-4-carbon')
-    await p.locator('.model-other button', { hasText: 'Restart' }).click()
+    await p.locator('.mpk-search input').fill('gemini-4-carbon')
+    await p.locator('.mpk [data-model="gemini-4-carbon"]').click()
     const back = await until(() => agentOf((a) => a.sessionId === cx?.sessionId && a.paneId !== l.paneId), 30000, 500)
     const started = () => { try { return fs.readFileSync(path.join(kit.home, 'tui-started.log'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)).filter((x) => x.kind === 'gemini').map((x) => x.args) } catch { return [] } }
     // The new pane is listed before its Gemini CLI has started (on Windows, a while before), so wait for that.
@@ -243,11 +242,14 @@ try {
     await kit.api(`/workspaces/${encodeURIComponent(its)}/account`, { kind: 'codex', account: cxWork.id })
     const before = new Set(((await kit.api('/fleet')).agents || []).map((a) => a.paneId))
     await p.locator('.model-chip').first().click()
-    await p.locator('.model-pop .ho-item', { hasText: 'Codex' }).click()
+    // (At its side the space's own Codex account: one of its models picked, and the panel says what goes.)
+    await pickerSide(p, 'Hand off to Codex, Client')
+    await until(async () => (await pickerRows(p)).some((x) => !x.off), 8000)
+    await p.locator('.mpk .mpk-item:not(:disabled)').first().click()
     const acct = p.locator('.ho-pop .ho-pick select').first()
     await acct.waitFor({ timeout: 10000 })
     ok(await acct.inputValue() === cxWork.id && /account this space uses/.test(await p.locator('.ho-pop').innerText()), 'Hand Off starts at the space\'s own account, and says so', await acct.inputValue())
-    const tops = await p.locator('.ho-pop .ho-pick select').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().top)))
+    const tops = await p.locator('.ho-pop .ho-pick :is(select, .ms-btn)').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().top)))
     ok(tops.length === 2 && tops[0] === tops[1], 'with Account and Model in line, whatever is said under one', tops)
     await p.waitForTimeout(500)
     await shot(p, `${tag}hand-off-space-account`)

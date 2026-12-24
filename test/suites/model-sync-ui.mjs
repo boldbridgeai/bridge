@@ -37,23 +37,24 @@ const open = async (p, paneId) => {
   await p.locator('.model-chip').first().waitFor({ timeout: 20000 })
 }
 const chipText = (p) => p.locator('.model-chip').first().innerText().catch(() => '')
-const menu = async (p) => { const pop = p.locator('.model-pop'); if (!(await pop.isVisible().catch(() => false))) await p.locator('.model-chip').first().click(); await pop.waitFor({ timeout: 5000 }); await sleep(300); return pop }
-// The menu as it shows: each level button whole inside it (none past its edge, none over another),
-// and either all of it in view or a fade at the edge with more past it, its last line reached by
-// scrolling. { ok, ... } with what was measured.
+const menu = async (p) => { const pop = p.locator('.mpk'); if (!(await pop.isVisible().catch(() => false))) await p.locator('.model-chip').first().click(); await pop.waitFor({ timeout: 5000 }); await sleep(300); return pop }
+// The picker as it shows: each level button whole inside it (none past its edge, none over another),
+// under its models, which scroll by themselves, their last line reached by scrolling. { ok, ... } with
+// what was measured.
 const fits = (pop) => pop.evaluate((el) => {
   const box = el.getBoundingClientRect()
   const btns = [...el.querySelectorAll('.mc-levels [data-level]')].map((b) => b.getBoundingClientRect())
   const inside = btns.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.width > 0)
   const apart = btns.every((r, i) => btns.every((o, j) => i === j || r.right <= o.left + 0.5 || o.right <= r.left + 0.5 || r.bottom <= o.top + 0.5 || o.bottom <= r.top + 0.5))
-  const over = el.scrollHeight - el.clientHeight > 2
-  const cue = el.classList.contains('more-down')
-  el.scrollTop = el.scrollHeight
-  const last = [...el.querySelectorAll('.model-note')].pop()?.getBoundingClientRect()
-  const after = el.getBoundingClientRect()
+  const list = el.querySelector('.mpk-scroll')
+  const over = list.scrollHeight - list.clientHeight > 2
+  list.scrollTop = list.scrollHeight
+  const last = [...list.querySelectorAll('.model-note')].pop()?.getBoundingClientRect()
+  const after = list.getBoundingClientRect()
   const reached = !last || (last.bottom <= after.bottom + 0.5 && last.top >= after.top - 0.5)
-  el.scrollTop = 0
-  return { ok: inside && apart && (!over || cue) && reached, inside, apart, over, cue, reached, width: Math.round(box.width) }
+  const within = after.bottom <= box.bottom + 0.5 && btns.every((r) => r.top >= after.bottom - 0.5 && r.bottom <= box.bottom + 0.5)
+  list.scrollTop = 0
+  return { ok: inside && apart && reached && within, inside, apart, over, reached, within, width: Math.round(box.width) }
 })
 // No switch under way: the chip shows what it's on, not "Switching to …".
 const settledChip = (p) => until(async () => (await p.locator('.model-chip.busy').count()) === 0, 15000, 200)
@@ -81,7 +82,7 @@ try {
     let pop = await menu(p)
     const lv = await levelsIn(pop)
     ok(lv.map((x) => x.level).join(' ') === 'low medium high xhigh max' && (await ticked(pop)).join() === 'high', 'Claude Code: its menu offers its five levels beside its models, High ticked', lv)
-    ok((await pop.locator('.model-item').count()) >= 3 && /Sent as \/model and \/effort/.test(await pop.innerText()), 'Claude Code: its models in the same menu, and how a pick goes in', await pop.innerText())
+    ok((await pop.locator('.mpk-item').count()) >= 3 && /Sent as \/model and \/effort/.test(await pop.innerText()), 'Claude Code: its models in the same menu, and how a pick goes in', await pop.innerText())
     await pop.locator('[data-level="max"]').click()
     const sent = await until(() => lines('claude-commands.log').some((x) => x.session === cl.sessionId && x.text === '/effort max'), 15000, 200)
     const maxed = await until(async () => (await view(cl.paneId))?.switching?.state === 'done' && /Max/.test(await chipText(p)) && (await p.locator('.model-chip.busy').count()) === 0, 20000, 250)
@@ -119,7 +120,7 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { ...LOOKS[1], width: 1280, height: 800 })
     await open(p, cx.paneId)
-    ok(!!(await until(async () => /GPT-6\.3-Astra/.test(await chipText(p)) && /High/.test(await chipText(p)), 15000, 250)), 'Codex: the chip says its model and level, from its footer', await chipText(p))
+    ok(!!(await until(async () => /GPT-6\.3 Astra/.test(await chipText(p)) && /High/.test(await chipText(p)), 15000, 250)), 'Codex: the chip says its model and level, from its footer', await chipText(p))
     let pop = await menu(p)
     const lv = (await levelsIn(pop)).map((x) => x.level)
     ok(lv.join(' ') === 'low medium high xhigh max ultra persistent' && (await ticked(pop)).join() === 'high' && (await levelsIn(pop, 'Speed')).map((x) => x.level).join(' ') === 'standard fast', 'Codex: its menu offers GPT-6.3-Astra\'s levels (Ultra and Persistent too) and its speeds', { lv, speed: await levelsIn(pop, 'Speed') })
@@ -134,7 +135,7 @@ try {
     // Typed in its terminal.
     const t0 = Date.now()
     await typeIn(cx.paneId, '/model gpt-6-luna --reasoning=max')
-    const seen = await until(async () => /GPT-6-Luna/.test(await chipText(p)) && /Max/.test(await chipText(p)), 10000, 200)
+    const seen = await until(async () => /GPT-6 Luna/.test(await chipText(p)) && /Max/.test(await chipText(p)), 10000, 200)
     ok(!!seen && Date.now() - t0 < 8000, `Codex: /model typed in its terminal shows in the chip within seconds (${Math.round((Date.now() - t0) / 100) / 10} s)`, await chipText(p))
     pop = await menu(p)
     ok(!(await levelsIn(pop)).some((x) => x.level === 'ultra'), 'Codex: on GPT-6-Luna, only the levels it has')
@@ -177,12 +178,12 @@ try {
     const lv = await levelsIn(pop)
     ok(lv.length === 5 && box && box.x >= 0 && box.x + box.width <= 391, `phone ${look.mode}: the same levels in the menu, inside the screen`, { lv, box })
     const f = await fits(pop)
-    ok(f.ok, `phone ${look.mode}: every level whole in the menu, and the menu all in view or plainly scrolling to its last line`, f)
+    ok(f.ok, `phone ${look.mode}: every level whole in the picker, and its models scrolling to their last line above them`, f)
     await shot(p, `${tag}model-sync-phone-${look.mode}`)
-    await pop.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await pop.locator('.mpk-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight })
     await sleep(200)
     await shot(p, `${tag}model-sync-phone-${look.mode}-end`)
-    await pop.evaluate((el) => { el.scrollTop = 0 })
+    await pop.locator('.mpk-scroll').evaluate((el) => { el.scrollTop = 0 })
     const n0 = lines('claude-commands.log').filter((x) => x.text === '/effort xhigh').length
     await pop.locator('[data-level="xhigh"]').tap()
     ok(!!(await until(() => lines('claude-commands.log').filter((x) => x.text === '/effort xhigh').length > n0, 15000, 200)) && !!(await until(async () => (await view(cl.paneId))?.level?.current === 'xhigh', 15000, 300)), `phone ${look.mode}: a level picked on the phone changes it the same way`)
@@ -199,9 +200,9 @@ try {
     await settledChip(p)
     const pop = await menu(p)
     const f = await fits(pop)
-    ok(f.ok, `desktop ${look.mode}: Claude Code's five levels whole in the menu, and the menu all in view or plainly scrolling to its last line`, f)
+    ok(f.ok, `desktop ${look.mode}: Claude Code's five levels whole in the menu, and its models scrolling to their last line above them`, f)
     await shot(p, `${tag}model-sync-desktop-${look.mode}`)
-    await pop.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await pop.locator('.mpk-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight })
     await sleep(200)
     await shot(p, `${tag}model-sync-desktop-${look.mode}-end`)
     await ctx.close()

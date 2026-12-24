@@ -3,7 +3,7 @@ import Icon from '../Icon.jsx'
 import { AgentIcon } from '../settings/ProviderIcon.jsx'
 import { LaunchOpen } from '../../lazy.jsx'
 import { rowsFor, usePickerData } from './data.js'
-import { nameOf } from '../AccountMenu.jsx'
+import { AcctDot, nameOf } from '../AccountMenu.jsx'
 import { launchEffort } from '../Recommended.jsx'
 import { defaultEffort, effortsFor, EFFORT_LABEL, suggestEffort, agyParts } from '../../recommended.js'
 import { chatModelName, modelLabel, modelToStart, rowOf } from '../../models.js'
@@ -85,15 +85,15 @@ export function useLaunch({ value, text = '', files = true, spaces = null, enabl
 export default function LaunchPicker({ pick: p, onPick, open, setOpen, only = null, className = '', long = false }) {
   const wrap = useRef(null)
   return (
-    <span className="mp-wrap" ref={wrap}>
-      <button type="button" className={`mp-btn ${className}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} title={p.says} aria-label={t('{what}. Change the agent, model, effort or account', { what: p.says || t('Choose a model') })}
+    <span className="mpk-wrap" ref={wrap}>
+      <button type="button" className={`mpk-btn ${className}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} title={p.says} aria-label={t('{what}. Change the agent, model, effort or account', { what: p.says || t('Choose a model') })}
         onKeyDown={(e) => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !open) { e.preventDefault(); setOpen(true) } }}>
         {p.any ? <Icon name={p.usable.find((r) => r.id === p.picked)?.local ? 'laptop' : 'layers'} size={15} /> : <AgentIcon kind={p.kind} size={long ? 18 : 15} name={p.label} />}
-        {long && !p.any && p.model && <span className="mp-btn-agent">{p.label}</span>}
-        <span className="mp-btn-name">{p.name}</span>
-        {p.level && !p.any && <span className="mp-btn-level">{levelShort(p.level)}</span>}
-        {p.account && <span className="mp-btn-acct">{p.auto ? t('Auto, {account} now', { account: nameOf(p.account) }) : nameOf(p.account)}</span>}
-        <Icon name="down" size={11} className="mp-caret" />
+        {long && !p.any && p.model && <span className="mpk-btn-agent">{p.label}</span>}
+        <span className="mpk-btn-name">{p.name}</span>
+        {p.level && !p.any && <span className="mpk-btn-level">{levelShort(p.level)}</span>}
+        {p.account && <span className="mpk-btn-acct"><AcctDot a={p.account} />{p.auto ? t('Auto, {account} now', { account: nameOf(p.account) }) : nameOf(p.account)}</span>}
+        <Icon name="down" size={11} className="mpk-caret" />
       </button>
       {open && <LaunchOpen p={p} onPick={onPick} only={only} anchor={wrap} onClose={() => setOpen(false)} />}
     </span>

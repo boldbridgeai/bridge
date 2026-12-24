@@ -10,7 +10,8 @@
 .na-field .ms { display: flex; }
 .na-field .ms-btn { width: 100%; height: 36px; padding: 0 10px; border-radius: 9px; font-size: 13.5px; }
 .app.narrow .ms-btn { height: 40px; font-size: 16px; }
-.app.narrow .modal .ms-btn { height: 44px; }
+.app.narrow .modal .ms-btn { height: 40px; }
+@media (max-width: 640px) { .mt-dialog .ms-btn { height: 40px; font-size: 16px; } }
 /* As wide, or as small, as the fields it's among: a panel's, a toolbar's, a menu's. */
 :is(.sd-ai-field, .sd-model, .fa-pick, .sp-field, .r-form label, .mt-fix label) .ms { display: flex; }
 :is(.sd-ai-field, .sd-model, .fa-pick, .sp-field, .r-form label, .mt-fix label) .ms-btn { width: 100%; }

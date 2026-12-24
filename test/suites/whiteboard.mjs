@@ -282,7 +282,7 @@ try {
     ok(kinds.has('rectangle') && kinds.has('diamond') && kinds.has('arrow') && !kinds.has('image'), 'as shapes, not a picture', [...kinds])
     const startBox = els.find((e) => e.type === 'rectangle' && (e.boundElements || []).some((x) => els.find((t) => t.id === x.id)?.text === 'Start'))
     ok(!!startBox && els.some((e) => e.type === 'arrow' && e.startBinding?.elementId === startBox.id), 'with its words inside the boxes and arrows joined to them, to edit and move', els.map((e) => [e.type, e.text, e.containerId]))
-    ok(await p.locator('.wb-note').innerText().then((s) => /Drawn by gpt-5/.test(s)).catch(() => false), 'the panel says which model drew it')
+    ok(await p.locator('.wb-note').innerText().then((s) => /Drawn by gpt-5/i.test(s)).catch(() => false), 'the panel says which model drew it')
   }
   ok((await p.locator('.wb-privacy').innerText()).includes('go to gpt-5 (OpenAI). Nothing else leaves this computer.'), 'and before drawing, where the words go', await p.locator('.wb-privacy').innerText())
   await shot(p, `${tag}whiteboard-drawn`)
@@ -318,7 +318,7 @@ try {
   const two = readBoard(board)
   ok(sugIds(two).length === 2 && marked(two).every((e) => e.customData.bridge.suggestion.by === 'gpt-5') && marked(two).filter((e) => e.type === 'rectangle' || e.type === 'diamond' || e.type === 'arrow').every((e) => e.strokeStyle === 'dashed'), 'each drawing is a suggestion: marked in the board\'s file with the model that made it, its shapes and arrows dashed', { ids: sugIds(two), styles: marked(two).map((e) => [e.type, e.strokeStyle]).slice(0, 8) })
   ok(await until(async () => (await p.locator('.wb-sug').count()) === 2, 5000), 'the board outlines each', await p.locator('.wb-sugs').innerText().catch(() => ''))
-  ok(/Suggested by gpt-5/.test(await p.locator('.wb-sug-tag').first().innerText()) && (await p.locator('.wb-sug-tag').first().locator('button').allInnerTexts()).join('|') === 'Keep|Discard', 'each outline says who made it, with Keep and Discard', await p.locator('.wb-sug-tag').first().innerText())
+  ok(/Suggested by gpt-5/i.test(await p.locator('.wb-sug-tag').first().innerText()) && (await p.locator('.wb-sug-tag').first().locator('button').allInnerTexts()).join('|') === 'Keep|Discard', 'each outline says who made it, with Keep and Discard', await p.locator('.wb-sug-tag').first().innerText())
   ok((await p.locator('.wb-draw .wb-sug-acts button').allInnerTexts()).map((x) => x.trim()).join('|') === 'Keep|Discard|Keep all 2' && !(await p.locator('.wb-sug-bar').count()), 'AI Assist\'s panel keeps or discards the last, or keeps all of them, in place of the board\'s bar it would cover', await p.locator('.wb-draw .wb-sug-acts').innerText().catch(() => ''))
   await shot(p, `${tag}whiteboard-suggestions`)
   // Opened again, they're still suggestions, and the board's bar says how many, with Keep all.

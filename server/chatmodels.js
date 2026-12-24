@@ -291,7 +291,7 @@ export async function models({ fresh = false } = {}) {
   for (const l of lists) out.push(...l)
   // The local model built in, last: only once it's downloaded (nothing is tried before that). The one
   // in use first, then any other downloaded that runs here.
-  for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true })
+  for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true, ...(m.agents?.length ? { agents: m.agents } : {}), ...(await llm.noteFor(m.id).then((note) => (note ? { note } : {}), () => ({}))) })
   const list = out.filter((m) => !hiddenModel(m.id)).map(named)
   cache = { at: Date.now(), list, keys: keysStamp(), more: moreOn(), llm: llm.listStamp() }
   return list
@@ -705,9 +705,9 @@ export async function contextOf(id) {
 const ctxFor = (need, i, cap) => (i?.loaded && i.loaded >= need ? i.loaded : Math.min(cap, STEPS.find((s) => s >= need) || cap))
 const fmtK = (n) => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n))
 function tooLong(id, ctx, need) {
-  const [route, ...rest] = String(id).split(':')
+  const route = String(id).split(':')[0]
   const how = route === 'lmstudio' ? 'Load it with a longer context in LM Studio (the model\'s Context Length), or pick another model.' : 'Pick a model with a longer context, or one on a computer with more memory.'
-  const name = route === 'bridge' ? llm.labelOf(id) || 'The local model' : rest.join(':')
+  const name = route === 'bridge' ? llm.labelOf(id) || 'The local model' : nameOfId(id)
   return Object.assign(new Error(`${name} takes ${fmtK(ctx)} tokens at a time, and this needs about ${fmtK(need)}. ${how}`), { code: 'too_long', context: ctx, need })
 }
 const tooLongSaid = (j) => /context (length|size|window)|exceeds the available context|longer than the context|too many tokens|n_ctx/i.test(JSON.stringify(j?.error || j?.message || ''))
@@ -718,6 +718,8 @@ const tooLongSaid = (j) => /context (length|size|window)|exceeds the available c
 // whether there's a GPU it can use shows once a model is running.
 const speeds = new Map() // id -> { read, write } tokens a second
 function measured(id, read, write) {
+  // (The built-in one's are kept, for Open Models and the next time: llm.js.)
+  if (llm.isOurs(id)) llm.noteSpeed(id, { read, write }).catch(() => {})
   const was = speeds.get(id)
   const mix = (a, b) => (a && b ? Math.round((a + b) / 2) : Math.round(a || b || 0) || null)
   speeds.set(id, { read: mix(was?.read, read), write: mix(was?.write, write) })
@@ -727,8 +729,8 @@ async function pace(id) {
   const i = await localInfo(id)
   const appleGpu = m.platform === 'darwin' && (m.arch === 'arm64' || m.rosetta)
   const gpu = i?.gpu ?? (m.platform === 'darwin' ? appleGpu : m.docker ? false : null)
-  const s = speeds.get(id)
-  if (s?.read && s?.write) return { ...s, measured: true, gpu }
+  const s = speeds.get(id) || (llm.isOurs(id) ? llm.speedOf(id) : null)
+  if (s?.read && s?.write) return { read: s.read, write: s.write, measured: true, gpu }
   const scale = Math.max(1, (i?.billions || 4) / 4)
   const guess = gpu ? { read: 300, write: 25 } : { read: 40, write: 8 }
   return { read: Math.round(guess.read / scale), write: Math.round(guess.write / scale), measured: false, gpu, sure: gpu != null }
