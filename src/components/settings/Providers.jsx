@@ -20,6 +20,8 @@ import { useSettings, useSwitch } from './General.jsx'
 import { useFeature } from '../../trials.js'
 import { ago } from '../Machines.jsx'
 import './providers.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
+import { chatRows } from '../../models.js'
 
 // The groups that are under Advanced, and where.
 const LATER = { clouds: 40, hosted: 50, speech: 60 }
@@ -560,7 +562,7 @@ function BuiltinModel({ onChange }) {
 // (Auto: short ones here, long meetings and diagrams on your cloud model; On this computer; Cloud
 // first, with what Auto does on this computer now: offered where a model can run here, and for live
 // suggestions only with a GPU), or on a model of its own from any provider, with others to fall back
-// on, in order (ModelPick). One from a provider with no key yet opens that provider's key form
+// on, in order (ModelSelect). One from a provider with no key yet opens that provider's key form
 // (Editor) right there, and the row says it can't run until there's one. Under each, its last run:
 // the model that answered, and what was passed over first and why.
 const JOB_TEXT = {
@@ -573,51 +575,23 @@ const JOB_TEXT = {
 }
 const isLocalId = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
 
-// Every model to pick from, by provider, searchable: the ones you reach now, then the providers a key
-// would reach (a model they use unless told, marked No key yet, or Add a key). taken: in the list
-// already. onPick(model): { id, label, provider, route, nokey }; onAuto: back to Automatic (the
-// main pick only); onKey(route): a provider's key form, for one with no model to name yet.
-function ModelPick({ d, taken = [], auto = false, onPick, onAuto = null, onKey, onClose }) {
-  const [q, setQ] = useState('')
-  const words = q.trim().toLowerCase()
-  const hits = (...s) => !words || s.some((x) => String(x || '').toLowerCase().includes(words))
-  const groups = []
-  const group = (name, local) => { let g = groups.find((x) => x.name === name); if (!g) { g = { name, local, items: [] }; groups.push(g) } return g }
-  for (const m of d.models || []) if (hits(m.label, m.provider, m.id)) group(m.provider, m.via === 'local').items.push({ id: m.id, label: m.label, provider: m.provider, route: m.route })
-  for (const u of d.unkeyed || []) if (hits(u.label, u.model, u.route)) group(u.label, false).items.push(u.model ? { id: u.model, label: u.name || u.model.split(':').slice(1).join(':'), provider: u.label, route: u.route, nokey: true } : { id: null, provider: u.label, route: u.route, nokey: true })
-  const showAuto = onAuto && hits(t('Automatic'))
-  return (
-    <div className="pv-pick" data-model-pick onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
-      <div className="pv-pick-top">
-        <input type="search" className="st-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search models')} aria-label={t('Search models')} autoFocus spellCheck={false} />
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
-      </div>
-      <div className="pv-pick-list">
-        {showAuto && <button type="button" className={`pv-pick-item${auto ? ' on' : ''}`} onClick={onAuto} data-pick="auto"><b>{t('Automatic')}</b></button>}
-        {groups.map((g) => (
-          <div key={g.name} className="pv-pick-group">
-            <span className="pv-pick-head">{g.name}</span>
-            {g.items.map((m) => (m.id
-              ? <button key={m.id} type="button" className="pv-pick-item" data-pick={m.id} disabled={taken.includes(m.id)} onClick={() => onPick(m)}>
-                  <span className="pv-pick-label">{m.label}</span>
-                  {m.nokey && <span className="pv-chip pv-chip-warn">{t('No key yet')}</span>}
-                </button>
-              : <button key={`key-${m.route}`} type="button" className="pv-pick-item" data-key={m.route} onClick={() => onKey(m.route)}>
-                  <span className="pv-pick-label muted">{t('Add a key to see its models')}</span>
-                </button>))}
-          </div>
-        ))}
-        {!showAuto && !groups.length && <p className="muted small">{t('No model matches.')}</p>}
-      </div>
-    </div>
-  )
+// Every model to pick from, for a ModelSelect: the ones you reach now, a provider at a time, then the
+// providers a key would reach (a model they use unless told, marked No key yet, or Add a key, whose id
+// is "key:<route>"). taken: in the list already.
+function jobRows(d, taken = []) {
+  const have = chatRows(d.models || []).map((r) => ({ ...r, note: taken.includes(r.id) ? t('in the list') : null, off: taken.includes(r.id) }))
+  const more = (d.unkeyed || []).map((u) => {
+    const group = { id: `nokey-${u.route}`, label: u.label }
+    return u.model ? { id: u.model, name: u.name || u.model.split(':').slice(1).join(':'), note: t('No key yet'), group, route: u.route, nokey: true, off: taken.includes(u.model) }
+      : { id: `key:${u.route}`, name: t('Add a key to see its models'), group, route: u.route, add: true }
+  })
+  return [...have, ...more]
 }
 
 function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
   const [d, setD] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const [pick, setPick] = useState(null) // { job, add }: the picker open, for its model or one more to fall back on
   const [keyOf, setKeyOf] = useState(null) // { job, route }: a provider's key form open
   const load = useCallback(() => api('/model-jobs').then(setD).catch(() => setD(null)), [])
   useEffect(() => { load() }, [load, stamp])
@@ -653,9 +627,11 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
     if (r.passed?.length) return t('Last run {when} on {model}: {why}', { when: ago(r.at), model: nameOf(r.model), why: r.passed[0].why })
     return t('Last run {when} on {model}.', { when: ago(r.at), model: nameOf(r.model) })
   }
+  // m: one of jobRows', or Automatic (no id). add: one more to fall back on.
   const chosen = async (j, m, add) => {
     const ids = (j.own || []).map((e) => e.id)
-    setPick(null)
+    if (m.add) { setKeyOf({ job: j.id, route: m.route }); return }
+    if (!m.id) { setKeyOf(null); await setList(j.id, []); return }
     if (m.nokey && keyless(m.route)) setKeyOf({ job: j.id, route: m.route })
     await setList(j.id, add ? [...ids, m.id] : [m.id, ...ids.slice(1).filter((x) => x !== m.id)])
   }
@@ -675,17 +651,12 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
           const ready = own?.find((e) => !e.why)
           const first = own?.[0]
           const firstKey = first && keyless(first.route)
-          const picking = pick?.job === j.id
           const key = keyOf?.job === j.id ? provider(keyOf.route) : null
-          // (Under its model's button, or under its list for one more to fall back on.)
-          const picker = picking && <ModelPick d={d} auto={!own} taken={pick.add ? ids : []} onAuto={pick.add ? null : () => { setPick(null); setKeyOf(null); setList(j.id, []) }} onPick={(m) => chosen(j, m, pick.add)} onKey={(route) => { setPick(null); setKeyOf({ job: j.id, route }) }} onClose={() => setPick(null)} />
           return (
             <li key={j.id} data-job={j.id} data-set={j.set} data-own={own ? ids.join(' ') : undefined}>
               <span className="pv-job-name"><b>{(j.id === 'assist' || j.id === 'live') && <Icon name="wand" size={12} />}{t(label)}</b><span className="muted small">{t(about)}</span></span>
               <span className="pv-job-acts">
-                <button type="button" className="btn small pv-job-model" disabled={busy} aria-expanded={picking && !pick.add} onClick={() => setPick(picking && !pick.add ? null : { job: j.id, add: false })} aria-label={`${t('Model for {job}', { job: t(label) })}: ${own ? first.label : t('Automatic')}`}>
-                  <span className="pv-pick-label">{own ? first.label : t('Automatic')}</span><Icon name="down" size={11} />
-                </button>
+                <ModelSelect className="st-input pv-job-model" label={t('Model for {job}', { job: t(label) })} value={first?.id || ''} disabled={busy} rows={jobRows(d)} tops={[{ id: '', name: t('Automatic') }]} name={own ? first.label : null} onChange={(id, m) => chosen(j, m, false)} />
                 {!own && here && (
                   <select className="st-input" value={j.set} disabled={busy} onChange={(e) => set(j.id, e.target.value)} aria-label={t('Where {job} runs', { job: t(label) })}>
                     <option value="auto">{t('Auto')}</option>
@@ -694,7 +665,6 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
                   </select>
                 )}
               </span>
-              {picking && !pick.add && picker}
               {!own && <span className={`small pv-job-now${here && j.set === 'local' && !local && !d.anyHere ? ' pv-local-warn' : ' muted'}`} data-job-now>{now(j)}</span>}
               {own && (
                 <>
@@ -727,8 +697,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
                   {!ready
                     ? <span className="small pv-local-warn pv-job-now" data-job-now>{firstKey && own.length === 1 ? t('Can\'t run until there\'s a {provider} key.', { provider: firstKey.name }) : t('Can\'t run until one of these can.')}</span>
                     : ready.id !== first.id && <span className="small muted pv-job-now" data-job-now>{t('{model} runs for now.', { model: ready.label })}</span>}
-                  {picking && pick.add && picker}
-                  {own.length < (d.most || 6) && <button type="button" className="ghost-btn pv-job-add" disabled={busy} aria-expanded={picking && pick.add} onClick={() => setPick(picking && pick.add ? null : { job: j.id, add: true })}><Icon name="plus" size={12} />{t('Add one to fall back on…')}</button>}
+                  {own.length < (d.most || 6) && <ModelSelect className="pv-job-add" label={t('Add one to fall back on')} says={t('Add one to fall back on…')} value="" disabled={busy} rows={jobRows(d, ids)} onChange={(id, m) => chosen(j, m, true)} />}
                 </>
               )}
               {key && (
@@ -765,17 +734,13 @@ function LocalModels({ stamp }) {
     <div className="pv-local" data-local-models>
       <label className="pv-local-pick">
         <span>{t('Model on this computer for the Chief of Staff, Insights and pull requests')}</span>
-        <select className="st-input" value={d.pick || ''} onChange={(e) => pick(e.target.value)} disabled={busy}>
-          <option value="">{t('Any (one already running first)')}</option>
-          {d.pick && !d.models.some((m) => m.id === d.pick) && <option value={d.pick}>{name(d.pick)}</option>}
-          {d.models.map((m) => <option key={m.id} value={m.id}>{`${m.label} · ${m.provider}`}</option>)}
-        </select>
+        <ModelSelect className="st-input" label={t('Model on this computer')} value={d.pick || ''} onChange={pick} disabled={busy} items={d.models.map((m) => ({ ...m, via: 'local' }))} tops={[{ id: '', name: t('Any (one already running first)') }]} />
       </label>
       {d.pick && d.using && d.using !== d.pick && <p className="pv-note pv-local-warn">{t("{name} isn't running, so {other} answers for now.", { name: name(d.pick), other: name(d.using) })}</p>}
       <ul className="pv-local-list">
         {d.models.filter((m) => !m.builtin).map((m) => (
           <li key={m.id}>
-            <code>{m.label}</code>
+            <b className="small" title={m.id.replace(/^\w+:/, '')}>{m.label}</b>
             <span className="muted small">{[t('{n} tokens at a time', { n: kTokens(m.context) }), m.billions ? `${m.billions}B` : null, m.thinks ? t("thinks, but not for Bridge AI's own jobs") : null, m.speed?.write ? t('writes {n} tokens a second here', { n: m.speed.write }) : null].filter(Boolean).join(' · ')}</span>
             {m.context < d.smallest && <span className="pv-local-warn small">{/^lmstudio:/.test(m.id) ? t('Too small for meeting notes: load it with {n} or more in LM Studio', { n: kTokens(d.smallest) }) : t('Too small for meeting notes')}</span>}
             {m.gpu === false && m.billions >= 7 && <span className="pv-local-warn small">{t('No GPU for it here, so long jobs take minutes: a smaller model (2 to 4B) is much quicker')}</span>}

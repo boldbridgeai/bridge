@@ -8,6 +8,7 @@ import { makeRoutine, nameFrom, shortDir } from './routineDraft.js'
 import { where } from './settings/search.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { plainOf } from '../../shared/excerpt.js'
+import ModelSelect from './picker/ModelSelect.jsx'
 
 const EVERY = [['day', tx('Daily')], ['weekday', tx('Weekdays')], ['2d', tx('Every 2 days')], ['3d', tx('Every 3 days')], ['week', tx('Weekly')], ['2w', tx('Every 2 weeks')], ['month', tx('Monthly')]]
 const everyLabel = (e) => {
@@ -134,10 +135,7 @@ function RoutineForm({ initial, onSave, onCancel, beta = false, computer = null 
           </label>
           {!chief && (
             <label><span>{t('Agent')}</span>
-              <select value={f.kind} onChange={set('kind')}>
-                <option value="">{t('Your default agent')}</option>
-                {(kinds || []).map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
-              </select>
+              <ModelSelect label={t('Agent')} placeholder={t('Search agents')} value={f.kind} onChange={(id) => setF({ ...f, kind: id })} tops={[{ id: '', name: t('Your default agent') }]} rows={(kinds || []).map((k) => ({ id: k.kind, name: k.label, mark: { kind: k.kind } }))} />
             </label>
           )}
         </div>

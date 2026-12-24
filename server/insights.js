@@ -710,7 +710,7 @@ export async function writers() {
   return (await consult.options()).filter((c) => c.available).map((c) => {
     const kind = c.via === 'cli' ? c.cli : null
     const acct = kind && accounts.supports(kind) ? accounts.nameOf(kind, accounts.activeId(kind)) : null
-    return { id: c.id, label: c.via === 'cli' ? `${labelOf(kind)}${acct ? ` (${acct})` : ''}` : `${c.label}, ${c.route}`, via: c.via }
+    return { id: c.id, label: c.via === 'cli' ? `${labelOf(kind)}${acct ? ` (${acct})` : ''}` : `${c.label}, ${c.route}`, via: c.via, ...(kind && { kind }) }
   })
 }
 

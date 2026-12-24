@@ -9,6 +9,7 @@ import { find, findKey, patternOf } from './search.js'
 import { lineDiff } from './diff.js'
 import { assistKept } from '../../counts.js'
 import { retiredText, retiredOption } from '../RetiredNote.jsx'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // What a document's editor is made of besides the page: its toolbar's pieces (a button, a menu, a
 // colour picker), find and replace, the outline, the word count, and asking for a change in place.
@@ -566,11 +567,7 @@ export function AskInPlace({ editor, file, selection, apply, scroller, hook, onC
               {writer?.models?.length > 0 && (
                 <label className="sd-ask-model" title={t('The model that rewrites what you pick')}>
                   <span className="muted small">{t('Model')}</span>
-                  <select value={writer.model?.id || ''} onChange={(e) => pickModel(e.target.value)}>
-                    {!writer.model && <option value="">—</option>}
-                    {writer.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.provider ? ` · ${m.provider}` : ''}</option>)}
-                    {writer.model?.retired && !writer.models.some((m) => m.id === writer.model.id) && <option value={writer.model.id}>{retiredOption(writer.model.retired)}</option>}
-                  </select>
+                  <ModelSelect label={t('Model')} value={writer.model?.id || ''} onChange={pickModel} items={writer.models} name={writer.model?.retired && !writer.models.some((m) => m.id === writer.model.id) ? retiredOption(writer.model.retired) : null} />
                 </label>
               )}
               {writer?.model?.retired && <p className="muted small sd-ask-retired" data-retired-note={writer.model.id}>{retiredText(writer.model.retired)}</p>}

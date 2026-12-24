@@ -76,17 +76,26 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
     window.visualViewport?.addEventListener('resize', place)
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', moved, true); window.visualViewport?.removeEventListener('resize', place) }
   }, [phone, anchor, tall, wide, fit])
+  // Pressed outside it: closed. A press in it isn't one outside whatever it was opened from (a menu, a
+  // panel), so that stays open behind it.
+  const closing = useRef(onClose)
+  closing.current = onClose
   useEffect(() => {
-    const down = (e) => { if (!ref.current?.contains(e.target) && !anchor?.current?.contains(e.target)) onClose() }
+    const down = (e) => { if (!ref.current?.contains(e.target) && !anchor?.current?.contains(e.target)) closing.current() }
+    const el = ref.current?.closest('.mp-back') || ref.current
+    const kept = (e) => { e.stopPropagation(); if (e.type === 'mousedown' && e.target === el && el !== ref.current) closing.current() }
     document.addEventListener('mousedown', down)
-    return () => document.removeEventListener('mousedown', down)
-  }, [onClose, anchor])
+    for (const x of ['mousedown', 'pointerdown']) el?.addEventListener(x, kept)
+    return () => { document.removeEventListener('mousedown', down); for (const x of ['mousedown', 'pointerdown']) el?.removeEventListener(x, kept) }
+  }, [phone]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Over what its button is in, when that's over everything already (a dialog of a meeting's, say).
+  const [over] = useState(() => { let z = 0; for (let el = anchor?.current; el; el = el.parentElement) z = Math.max(z, Number(getComputedStyle(el).zIndex) || 0); return z >= 215 ? { zIndex: z + 1 } : null })
   const box = (
-    <div ref={ref} className={`mp ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at || { visibility: 'hidden' }}>
+    <div ref={ref} className={`mp ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at ? { ...at, ...over } : { visibility: 'hidden' }}>
       {children}
     </div>
   )
-  return createPortal(phone ? <div className="mp-back">{box}</div> : box, document.querySelector('.app') || document.body)
+  return createPortal(phone ? <div className="mp-back" style={over || undefined}>{box}</div> : box, document.querySelector('.app') || document.body)
 }
 
 export default function ModelPicker({ sources, start, anchor, onClose, label, favorites = true, placeholder = null, size = null }) {
@@ -211,7 +220,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
         <button type="button" id={`${id}-${i}`} role="option" aria-selected={on} tabIndex={-1} className={`mp-item ${x.top || (r.sub && !x.from && !x.maker) || sub ? 'two' : ''}`} data-model={r.id} data-source={x.s.key} disabled={!can(x)} onClick={() => pick(x)}
           title={r.id && r.id !== r.name && !x.top ? `${r.name} (${r.id})` : r.name}>
           <span className="mp-check">{on && <Icon name="check" size={13} />}</span>
-          {x.from && <SourceMark s={x.s} size={16} />}
+          {x.from ? <SourceMark s={x.s} size={16} /> : r.mark && <SourceMark s={r.mark} size={16} />}
           <span className="mp-text"><span className="mp-name">{r.name}</span>{sub && <span className="mp-sub">{sub}</span>}</span>
           {r.note && <span className="mp-note">{r.note}</span>}
         </button>

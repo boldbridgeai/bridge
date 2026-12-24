@@ -193,8 +193,7 @@
 .pv-job-name .muted { overflow-wrap: anywhere; }
 .pv-job-acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .pv-job-acts select { width: auto; max-width: 100%; }
-.pv-job-model { display: inline-flex; align-items: center; gap: 6px; max-width: min(260px, 100%); min-width: 0; }
-.pv-pick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-job-model { max-width: min(260px, 100%); }
 .pv-job-now, .pv-job-last { overflow-wrap: anywhere; }
 .pv-job-add { justify-self: start; }
 /* Its own list: the model first, then each to fall back on. */
@@ -207,18 +206,6 @@
 .pv-job-full { flex-basis: 100%; overflow-wrap: anywhere; }
 .pv-job-entry-acts { display: flex; align-items: center; gap: 2px; flex: none; }
 /* The picker: a search, then the models by provider. */
-.pv-pick { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--pane); min-width: 0; }
-.pv-pick-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pv-pick-top .st-input { flex: 1; width: auto; min-width: 0; height: 32px; }
-.pv-pick-top .st-input::-webkit-search-cancel-button { display: none; }
-.pv-pick-list { display: grid; gap: 6px; max-height: 300px; overflow: auto; overscroll-behavior: contain; min-width: 0; }
-.pv-pick-group { display: grid; gap: 1px; min-width: 0; }
-.pv-pick-head { font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); padding: 4px 8px 2px; }
-.pv-pick-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: var(--r-sm); text-align: left; font-size: 12.5px; color: var(--ink); min-width: 0; }
-.pv-pick-item:hover:not(:disabled), .pv-pick-item:focus-visible { background: var(--pane-3); outline: none; }
-.pv-pick-item.on { background: var(--accent-soft); }
-.pv-pick-item:disabled { opacity: .5; cursor: default; }
-.pv-pick-item .pv-chip { margin-left: auto; flex: none; }
 /* A provider's key form, opened from a model that needs its key. */
 .pv-job-key { border: 1px solid var(--accent); border-radius: var(--r); background: var(--pane); box-shadow: 0 0 0 2px var(--accent-soft); min-width: 0; }
 .pv-job-key-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }

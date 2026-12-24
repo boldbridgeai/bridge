@@ -61,6 +61,7 @@ import { GranolaPanel, useGranolaOpen, openGranola, ImportedFrom } from './grano
 import { SmartView, SmartMany } from './smart.jsx'
 import { diskLowWords, diskStopWords, sleptWords, napsWords, awakeWords } from './safe.js'
 import ReportThis, { Failure } from '../ReportThis.jsx'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
 // summary, questions about it, and its action items for the Chief of Staff. The recording itself is
@@ -1663,10 +1664,7 @@ export function MeetingPage({ id, onBack }) {
               <select value={o.language} onChange={(e) => setOpts({ ...o, language: e.target.value })} aria-label={t('Language of the notes')}>{NOTE_LANGS.map(([v, l]) => <option key={v} value={v}>{v === 'auto' ? t('Auto') : t(l)}</option>)}</select>
             </label>
             <label className="mt-tool" title={t('The model that writes the notes')}><small>{t('Model')}</small>
-              <select value={o.model} onChange={(e) => setOpts({ ...o, model: e.target.value })} aria-label={t('Model for the notes')}>
-                <option value="">{t('Automatic')}</option>
-                {(models || []).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-              </select>
+              <ModelSelect label={t('Model for the notes')} value={o.model} onChange={(id) => setOpts({ ...o, model: id })} items={models} tops={[{ id: '', name: t('Automatic') }]} />
             </label>
             {!combined && <label className="mt-tool" title={t('What kind of meeting it was, for what the notes look for')}><small>{t('Template')}</small>
               <select value={o.kind} onChange={(e) => setOpts({ ...o, kind: e.target.value })} aria-label={t('Template')}>

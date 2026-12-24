@@ -4125,6 +4125,7 @@ app.get('/api/router', wrap(async () => {
         label: k.label || ad?.label || k.kind,
         installed: true,
         models: Array.isArray(k.models) ? k.models : (ad?.models || []),
+        stands: standsFor(k.kind),
         accounts: accts.map((a) => ({ id: a.id, label: a.label || a.id, isDefault: !!a.isDefault, signedIn: a.signedIn !== false })),
         signedIn: accts.length ? accts.some((a) => a.signedIn !== false) : true,
       }

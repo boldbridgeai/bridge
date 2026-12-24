@@ -44,6 +44,8 @@ import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
 import SignInButton from './SignIn.jsx'
 import { Failure } from './ReportThis.jsx'
 import { plainError } from '../../shared/failures.js'
+import ModelSelect from './picker/ModelSelect.jsx'
+import { cuModelName, cuModelRows } from './picker/cuModels.jsx'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -553,10 +555,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               <p className="sp-mode-desc">{t(MODES[mode].desc)}</p>
               <label className="sp-field">
                 <span className="sp-label">{t('Model')}</span>
-                <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Computer Use model')}>
-                  {choice?.auto && <option value="auto">{t('Automatic ({model})', { model: choice.auto.via === 'agent' ? t('{agent}, your sign-in', { agent: choice.auto.label }) : `${choice.auto.label}${choice.auto.provider ? ` · ${choice.auto.provider}` : ''}` })}</option>}
-                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : m.via === 'agent' ? t('{agent}, your sign-in', { agent: m.label }) : `${m.label}${m.provider ? ` · ${m.provider}` : ''}${m.endpoint ? ` · ${m.endpoint.host}` : ''}`}</option>)}
-                </select>
+                <ModelSelect className="sp-select" label={t('Computer Use model')} value={model} onChange={setModel}
+                  tops={[choice?.auto && { id: 'auto', name: t('Automatic'), sub: t('{model} now', { model: cuModelName(choice.auto) }) }, { id: 'demo', name: t('Demo (nothing is pressed)') }]} rows={cuModelRows((models || []).filter((m) => m.id !== 'demo'))} />
               </label>
               {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
               {endpoint && (

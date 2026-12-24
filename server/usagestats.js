@@ -15,6 +15,7 @@ import * as insights from './insights.js'
 import * as accounts from './accounts.js'
 import { usage } from './usage.js'
 import * as failures from './failures.js'
+import { modelLabel } from '../src/models.js'
 
 const BIN = localBin('ccusage')
 const HOME = os.homedir()
@@ -76,12 +77,8 @@ function projectPath(id) {
 }
 const tilde = (p) => (p === HOME ? '~' : p.startsWith(HOME + '/') ? `~${p.slice(HOME.length)}` : p)
 
-// Anthropic model ids to short names; others pass through.
-export const modelName = (m) => {
-  const x = /claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)/.exec(m) || /claude-(\d+)-(\d+)-(opus|sonnet|haiku)/.exec(m)
-  if (!x) { const y = /^claude-(opus|sonnet|haiku|fable)-(\d+)$/.exec(m); return y ? `${y[1][0].toUpperCase()}${y[1].slice(1)} ${y[2]}` : m }
-  return /^\d/.test(x[1]) ? `${x[3][0].toUpperCase()}${x[3].slice(1)} ${x[1]}.${x[2]}` : `${x[1][0].toUpperCase()}${x[1].slice(1)} ${x[2]}.${x[3]}`
-}
+// A model by the one name it has everywhere (src/models.js); what isn't a model's id is as it was.
+export const modelName = (m) => (/^<|\s/.test(String(m || '')) || !m ? m : modelLabel(m))
 
 function readStatsCache() {
   try { return JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'stats-cache.json'), 'utf8')) } catch { return null }

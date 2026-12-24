@@ -12,6 +12,7 @@ import { HOW, signedLine, placesLine } from './signed.js'
 import { KIND } from './Marks.jsx'
 import { AssistHead } from '../../AiAssist.jsx'
 import { where } from '../../settings/search.js'
+import ModelSelect from '../../picker/ModelSelect.jsx'
 
 // AI Assist's Sign this, beside a PDF: one step at a time, as calm as its suggestions in a meeting.
 //   1. What you're signing: the model you pick reads its text and says, in plain words, what it is,
@@ -163,10 +164,7 @@ function Explain({ file, pdf, setup, said, onSaid, onPoint, onNext, onSkip }) {
       {setup.err ? <p className="error-text small" role="alert">{setup.err}</p> : models === null || !setup.data ? <p className="muted small">{t('Opening…')}</p> : use ? (
         <>
           <label className="sd-field sd-model"><span className="muted small">{t('Read by')}</span>
-            <select value={use.id} onChange={(e) => choose(e.target.value)} disabled={!!busy}>
-              {!(models || []).some((m) => m.id === use.id) && <option value={use.id}>{name}</option>}
-              {(models || []).map((m) => <option key={m.id} value={m.id}>{m.label} ({m.provider.replace(/^Your /, '')})</option>)}
-            </select>
+            <ModelSelect label={t('Read by')} value={use.id} onChange={choose} disabled={!!busy} items={models || []} name={(models || []).some((m) => m.id === use.id) ? null : name} />
           </label>
           <p className="muted small sd-sent"><Icon name={local ? 'laptop' : 'cloud'} size={11} /> {local ? t('Its text goes to {model}, on this computer: it doesn\'t leave it. Your signature is never sent.', { model: name }) : t('Its text goes to {model} to be explained. Your signature is never sent.', { model: name })}</p>
         </>

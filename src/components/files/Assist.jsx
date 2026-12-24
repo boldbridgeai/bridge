@@ -21,6 +21,7 @@ import { t, tx, locale } from '../../i18n/index.js'
 import { where as placeIn } from '../settings/search.js'
 import './assist.css'
 import { plainError } from '../../../shared/failures.js'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 const enc = encodeURIComponent
 // The computer the folder is on: this one (or the one this window shows), or another through it.
@@ -418,10 +419,7 @@ function AskAI({ scan, machine, where, onScan }) {
           {info.models.length > 0 && (
             <label className="fa-pick">
               <span className="small muted">{t('Model')}</span>
-              <select value={m?.id || ''} onChange={(e) => pick(e.target.value)} aria-label={t('The model to ask')}>
-                {!m && <option value="">{t('Pick a model…')}</option>}
-                {info.models.map((x) => <option key={x.id} value={x.id}>{x.local ? t('{model}, on {computer}', { model: x.label, computer: machine ? place || t('that computer') : t('this computer') }) : t('{model}, {provider}', { model: x.label, provider: x.provider || '' })}</option>)}
-              </select>
+              <ModelSelect label={t('The model to ask')} value={m?.id || ''} onChange={pick} items={info.models.map((x) => ({ ...x, ...(x.local && { via: 'local' }), note: x.local ? t('names stay on {computer}', { computer: machine ? place || t('that computer') : t('this computer') }) : null }))} />
             </label>
           )}
           <button type="button" className="btn small primary fa-ask" disabled={!m || running} onClick={go}>

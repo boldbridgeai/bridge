@@ -8,6 +8,7 @@ import { whyNot } from './machineWhy.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
 import './agentmap.css'
+import { modelLabel } from '../models.js'
 
 // The agent map: what's running on which of your computers (server/agentmap.js), and in the
 // cloud. One lane per computer, this one first, then the others online, then those offline with
@@ -28,13 +29,6 @@ const FILTERS = [['all', tx('All')], ['blocked', tx('Waiting')], ['working', tx(
 const bucket = (s) => (s === 'blocked' || s === 'working' || s === 'done' ? s : 'idle')
 const OS = { mac: 'Mac', windows: 'Windows', linux: 'Linux' }
 const secs = (iso) => (iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null)
-
-// "claude-opus-5-5" -> "Opus 5.5"; other models as they're named.
-export function modelLabel(id) {
-  const m = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/i.exec(String(id || ''))
-  if (!m) return id || null
-  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${m[4] ? ' (1M)' : ''}`
-}
 
 // Its state, and for how long.
 function stateFor(a, off) {
