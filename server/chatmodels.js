@@ -285,7 +285,7 @@ export async function models({ fresh = false } = {}) {
   for (const l of lists) out.push(...l)
   // The local model built in, last: only once it's downloaded (nothing is tried before that). The one
   // in use first, then any other downloaded that runs here.
-  for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true, ...(await llm.noteFor(m.id).then((note) => (note ? { note } : {}), () => ({}))) })
+  for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true, ...(m.agents?.length ? { agents: m.agents } : {}), ...(await llm.noteFor(m.id).then((note) => (note ? { note } : {}), () => ({}))) })
   const list = out.filter((m) => !hiddenModel(m.id))
   cache = { at: Date.now(), list, keys: keysStamp(), more: moreOn(), llm: llm.listStamp() }
   return list

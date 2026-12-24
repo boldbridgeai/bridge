@@ -434,8 +434,8 @@ function sized(bytes, params, facts) {
 }
 // Why a model can't be used here at all, whatever the computer: { code, why }, or null.
 function notHere(arch, talks, label) {
-  if (talks === false || NOT_TALK.has(arch)) return { code: 'notalk', why: `${label} isn't a model to chat with` }
-  if (arch && !RUNS.has(arch)) return { code: 'new', why: `${label} is of a kind this version of Bridge AI can't run yet` }
+  if (talks === false || NOT_TALK.has(arch)) return { code: 'notalk', why: `${label} isn't a model to chat with.` }
+  if (arch && !RUNS.has(arch)) return { code: 'new', why: `${label} is of a kind this version of Bridge AI can't run yet.` }
   return null
 }
 // A repository's model files (split ones as one), each with how it fits this computer, the one
@@ -466,7 +466,7 @@ function entriesOf(info, tree, f, facts) {
     const check = f.runtime.ok ? fitNeeds(mod, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : f.runtime
     entries.push({
       id: mod.id, label: info.name, quant: quant || 'GGUF', file: first, parts: parts.length, bytes, mb: Math.round(bytes / 1e6), gpu: mod.gpu,
-      fits: check.ok, why: check.why, ...fitShape(mod, check, f), have: existing.has(`${info.repo}:${first}`),
+      fits: check.ok, why: check.why, ...(ROUGH.test(quant) ? { rough: true } : {}), ...fitShape(mod, check, f), have: existing.has(`${info.repo}:${first}`),
       files: parts.map(({ name, path: p, bytes: b, sha256 }) => ({ name, ...(p !== name ? { path: p } : {}), bytes: b, ...(sha256 ? { sha256 } : {}) })),
     })
   }
@@ -496,7 +496,7 @@ export async function searchHub({ q = '', trending = false } = {}) {
     try {
       const tree = await filesAt(m.repo, m.rev)
       const rough = pickOf(entriesOf(m, tree, f, null))
-      if (!rough) return { ...out, code: 'nofile', why: `${m.name} has no file Bridge AI can run` }
+      if (!rough) return { ...out, code: 'nofile', why: `${m.name} has no file Bridge AI can run.` }
       // (A model you have to be let in to doesn't say more until you are: its size says enough.)
       const facts = await headOf(m.repo, m.rev, rough.files[0].path || rough.files[0].name).catch(() => null)
       const no2 = notHere(facts?.arch, facts?.chat, m.name)
@@ -520,7 +520,7 @@ export async function listHfFiles(rawRepo) {
   const first = pickOf(entriesOf(info, tree, f, null))
   const facts = first ? await headOf(repo, info.rev, first.files[0].path || first.files[0].name).catch(() => null) : null
   const no = notHere(facts?.arch || info.arch, facts?.chat ?? info.talks, info.name)
-  return { repo, rev: info.rev, name: info.name, author: repo.split('/')[0], by: info.by, packager: info.packager, license: info.license, gated: info.gated, url: hub.repoUrl(repo), context: facts?.context || info.context || 32768, ...(no || {}), files: no ? [] : entriesOf(info, tree, f, facts) }
+  return { repo, rev: info.rev, name: info.name, author: repo.split('/')[0], by: info.by, packager: info.packager, basedOn: info.basedOn, license: info.license, gated: info.gated, url: hub.repoUrl(repo), context: facts?.context || info.context || 32768, ...(no || {}), files: no ? [] : entriesOf(info, tree, f, facts) }
 }
 
 function customId(repo, fileName) {
@@ -578,7 +578,7 @@ export async function registerHfModel(spec) {
   // (Its plain name; with how it's packed where another of the same name is here.)
   const label = allModels().some((m) => m.label === info.name) && quant ? `${info.name.slice(0, 80 - quant.length - 3)} (${quant})` : info.name
   const entry = {
-    id, label, by: info.by, ...(info.packager ? { packager: info.packager } : {}), ...(info.from ? { from: info.from } : {}), license: info.license, ...(info.gated ? { gated: true } : {}),
+    id, label, by: info.by, ...(info.packager ? { packager: info.packager } : {}), ...(info.from ? { from: info.from } : {}), ...(info.basedOn ? { basedOn: info.basedOn } : {}), license: info.license, ...(info.gated ? { gated: true } : {}),
     mb: Math.max(1, Math.round(bytes / 1e6)), ...sized(bytes, info.params, facts),
     context: Math.min(1e7, Math.max(512, facts.context || info.context || 32768)), gpu: bytes >= 3.5e9,
     ...(facts.cache ? { cache: facts.cache } : {}), custom: true, repo, rev, files,
@@ -952,13 +952,13 @@ letGo.register('llm', {
 function fitShape(mod, check, f) {
   const o = { gpu: f.gpu, gpuMB: f.gpuMB }
   const told = mod.id ? speedOf(mod.id)?.write : null
-  const words = told ? { low: wordsOf(told), high: wordsOf(told), measured: true } : f.runtime.ok ? inWords(speedRange(mod, f.machine, { ...o, need: check.need })) : null
+  const words = told ? { low: wordsOf(told), high: wordsOf(told), measured: true } : f.runtime.ok && check.ok ? inWords(speedRange(mod, f.machine, { ...o, need: check.need })) : null
   return { level: check.ok ? check.level : 'no', code: check.code || null, takes: check.need ? Math.round(check.need * 10) / 10 : null, pages: check.ctx ? pagesOf(check.ctx) : null, needs: needsGB(mod), words: words ? { measured: false, ...words } : null }
 }
 const shape = (m) => ({
   id: m.id, label: m.label, by: m.by, license: m.license, mb: m.mb, context: m.context, memGB: needsGB(m),
   gpu: !!m.gpu, active: m.active, good: m.good || [], agents: m.agents || null, quant: quantOf(m.files?.[0]?.name || ''),
-  ...(m.packager ? { packager: m.packager } : {}), ...(m.repo ? { repo: m.repo, url: hub.repoUrl(m.repo) } : {}), ...(m.gated ? { gated: true } : {}), ...(m.custom ? { custom: true } : {}),
+  ...(m.packager ? { packager: m.packager } : {}), ...(m.basedOn ? { basedOn: m.basedOn } : {}), ...(m.repo ? { repo: m.repo, url: hub.repoUrl(m.repo) } : {}), ...(m.gated ? { gated: true } : {}), ...(m.custom ? { custom: true } : {}),
   hosted: m.hosted || (m.custom ? m.from || null : null),
 })
 // A few words on how one is here, for the model picker: "Tight", "about 35 words a second".

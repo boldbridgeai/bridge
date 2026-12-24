@@ -105,22 +105,31 @@ const MAKERS = {
 }
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, n)
 export const makerOf = (owner) => MAKERS[String(owner || '').toLowerCase()] || text(owner, 48)
+// Words in a name that only say how a model is packed or published, not which it is.
+const PACKED = /^(gguf|i1|imatrix|ud|qat|mtp|it|instruct|chat|hf|bf16|fp16|fp8|f16|original|[iu]?q\d.*|\d+bit|k|m|s|l|xs|xl)$/
+const words = (name) => String(name).toLowerCase().split(/[-_\s.]+/).filter((w) => w && !PACKED.test(w))
+// Whether a repository's name is that model's, packed, and not one somebody made out of it.
+const sameModel = (name, of) => { const a = words(name); const b = words(of); return b.length > 0 && b.every((w) => a.includes(w)) && a.every((w) => b.includes(w)) }
 // Who made a model and who packed it for llama.cpp, from what its page says it was made from (its
-// packager says so: nobody checks it). { by, packager, from }: packager: null when the maker did.
+// packager says so: nobody checks it). { by, packager, from, basedOn }: packager: null when the
+// maker did; from: the model it is, at Hugging Face; basedOn: whose model somebody (by) changed to
+// make this one, so the credit for it isn't given to a maker who hasn't seen it.
 export function whoMade(repo, tags = [], card = null) {
   const owner = repo.split('/')[0]
   const tag = (kind) => tags.map(String).find((t) => t.startsWith(`base_model:${kind}:`))?.slice(12 + kind.length)
   const bases = [].concat(card?.base_model || []).map(String)
   const packed = tag('quantized') || (!tag('finetune') && !tag('merge') && !tag('adapter') ? bases[0] : null)
   const from = packed && REPO.test(packed) ? packed : null
-  if (!from) return { by: makerOf(owner), packager: null, from: null }
-  const by = makerOf(from.split('/')[0])
-  return { by, packager: by === makerOf(owner) ? null : text(owner, 48), from }
+  const maker = from ? makerOf(from.split('/')[0]) : null
+  if (from && sameModel(repo.split('/')[1], from.split('/')[1])) return { by: maker, packager: maker === makerOf(owner) ? null : text(owner, 48), from, basedOn: null }
+  const base = from || tag('finetune') || tag('merge') || tag('adapter') || bases[0]
+  const theirs = base && REPO.test(base) ? makerOf(base.split('/')[0]) : null
+  return { by: makerOf(owner), packager: null, from: null, basedOn: theirs && theirs !== makerOf(owner) ? theirs : null }
 }
 // A licence in a word or two.
 export function licenceOf(tags = [], card = null) {
   const tag = tags.map(String).find((t) => t.startsWith('license:'))?.slice(8) || ''
-  const raw = text(card?.license_name || tag || (typeof card?.license === 'string' ? card.license : ''), 32)
+  const raw = text(card?.license_name || tag || (typeof card?.license === 'string' ? card.license : ''), 60)
   if (!raw || raw === 'other') return 'Open weights'
   if (/^apache-2\.0$/i.test(raw)) return 'Apache-2.0'
   if (/^mit$/i.test(raw)) return 'MIT'
@@ -159,7 +168,8 @@ export async function search({ q = '', trending = false, limit = 30 } = {}) {
   if (!trending && !query) return []
   if (query.length > 160) throw problem('That\'s too long to search for. Try a model\'s name.', 'query')
   const list = await json(`${hub()}/api/models?${trending ? '' : `search=${encodeURIComponent(query)}&`}filter=gguf&apps=llama.cpp&sort=${trending ? 'trendingScore' : 'downloads'}&direction=-1&limit=${limit}&${EXPAND}`)
-  return (Array.isArray(list) ? list : []).filter((m) => typeof m?.id === 'string' && REPO.test(m.id)).slice(0, limit).map(shape)
+  // (Trending is Hugging Face's own order. Ones its page marks as not for all audiences are left to a search.)
+  return (Array.isArray(list) ? list : []).filter((m) => typeof m?.id === 'string' && REPO.test(m.id) && !(trending && Array.isArray(m.tags) && m.tags.includes('not-for-all-audiences'))).slice(0, limit).map(shape)
 }
 // One model: what its page says, and its files ([{ path, bytes, sha256 }]) at that version.
 export async function repoInfo(repo) {

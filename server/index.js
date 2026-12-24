@@ -8624,7 +8624,8 @@ app.post('/api/consult', wrap((req) => {
 app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // The local model built in (llm.js): whether it's offered here and why not, the models that run here
 // and the one recommended, downloaded, downloading, loaded. The download starts only from a Download
-// button, never by itself; one for a model you named makes it the one you use (llmModel). Remove
+// button, never by itself; the first one is what Bridge AI's own jobs use (llmModel), and another
+// after it comes beside it, for you to choose (Use for Bridge AI's Jobs on its row). Remove
 // (and a download's Cancel) stops it first, and a model you'd picked that's removed goes back to the
 // one recommended. Hugging Face is asked only by its search, Trending and files.
 // runsHosted: with your Hugging Face key, whether Hugging Face runs that model itself now, from the
@@ -8644,8 +8645,11 @@ app.post('/api/llm/download', wrap(async (req) => {
     const entry = await llm.registerHfModel(req.body.hf)
     id = entry.id
   }
+  const had = await llm.current()
   await llm.fetchModel(id)
-  if (id && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
+  if (id && !had && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
+  // (One in use that you never named stays so, unless this is the one for this computer.)
+  else if (id && had && !cfg.llmModel && id !== (await llm.fit()).recommended?.id) afterChange(settings.patch({ llmModel: had.replace(/^bridge:/, '') }))
   return llmView()
 }))
 // Paused: what came stays, and Download again goes on from there.
