@@ -83,7 +83,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import WebSocket, { WebSocketServer } from 'ws'
-import { startKit, startRelay, checks, until, browser, page, sleep, shot, asWindow, windowHeader, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, sleep, shot, asWindow, openView, windowHeader, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
 import { unpackFrame, keyFor, fitIn, pointAt, captureSize, bitrateFor, sdpBitrate } from '../../shared/remote.js'
@@ -2796,7 +2796,7 @@ try {
     const port = (await laptop.api('/machines')).machines.find((m) => m.id === S.id)?.port
     const { p, errors: e2 } = await page(b, `http://127.0.0.1:${port}/m/${S.id}/?window=${enc(pane)}`)
     errors.push(...e2)
-    await p.getByRole('tab', { name: 'Preview' }).or(p.getByRole('button', { name: 'Preview' })).first().click()
+    await openView(p, 'Preview')
     // Its server picked (on Windows, which can't tell which folder a server started in, every local one is listed).
     const chip = p.locator('.preview-chip', { hasText: `:${dport}` })
     await chip.waitFor({ timeout: 20000 })
@@ -2894,8 +2894,8 @@ try {
   await part('Preview, on a phone and on Laptop: the link dropping said, with View again', async () => {
     const r = await relayPhone()
     const { p, f } = r
-    await sendUntil(f, 'bridge-open-agent', { paneId: pane }, '[role="tab"][title="Preview"]')
-    await f.locator('[role="tab"][title="Preview"]').first().click()
+    await sendUntil(f, 'bridge-open-agent', { paneId: pane }, 'section.console .seg')
+    await openView(f, 'Preview')
     const pages = f.locator('.pv-pages')
     const phoneChip = f.locator('.preview-chip', { hasText: `:${dport}` })
     await phoneChip.waitFor({ timeout: 20000 })
@@ -2917,7 +2917,7 @@ try {
     const port = (await laptop.api('/machines')).machines.find((m) => m.id === S.id)?.port
     const L = await page(b, `http://127.0.0.1:${port}/m/${S.id}/?window=${enc(pane)}`)
     errors.push(...L.errors)
-    await L.p.getByRole('tab', { name: 'Preview' }).or(L.p.getByRole('button', { name: 'Preview' })).first().click()
+    await openView(L.p, 'Preview')
     const chip = L.p.locator('.preview-chip', { hasText: `:${dport}` })
     await chip.waitFor({ timeout: 20000 })
     await chip.click()

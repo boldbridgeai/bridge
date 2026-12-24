@@ -61,3 +61,7 @@
 .app.narrow .board .menu .menu-item { height: auto; min-height: 44px; font-size: 14px; }
 .app.narrow .m-acts > .btn, .app.narrow .m-acts .m-acts-more { min-height: 40px; min-width: 40px; }
 .menu.up { top: auto; bottom: calc(100% + 2px); }
+/* The phone's Agents: New Agent and ⋯ beside the title, so the list starts higher. */
+.app.narrow .pane.board > .pane-head:has(.m-acts) { flex-wrap: nowrap; }
+.app.narrow .pane.board > .pane-head:has(.m-acts) .pane-title { flex: 1 1 0; min-width: 0; }
+.app.narrow .pane.board > .pane-head:has(.m-acts) .pane-extras { order: 0; flex: 0 0 auto; }

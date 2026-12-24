@@ -175,7 +175,7 @@ try {
     await box.waitFor({ timeout: 20000 })
     await shot(p, `${tag}find-phone-agents-${mode}`)
     await box.fill('shop')
-    ok(!!(await until(async () => (await p.locator('.board-grid .tile').count()) === 1, 5000)) && !(await p.locator('.board-stats').count()), `${mode}: Agents: the box at the top finds by name`)
+    ok(!!(await until(async () => (await p.locator('.board-grid .tile, .board-grid .aline').count()) === 1, 5000)) && !(await p.locator('.board-stats').count()), `${mode}: Agents: the box at the top finds by name`)
     await box.fill('invoices bug')
     const everything = p.locator('.agent-find-more button')
     await everything.waitFor({ timeout: 5000 })

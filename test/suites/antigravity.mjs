@@ -677,7 +677,8 @@ try {
   const subResp = await until(async () => { const r = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/subagents`); return r.items?.length && r.approval ? r : null }, 15000, 300)
   ok(!!subResp && subResp.items.some((i) => i.description === 'Test Runner') && subResp.approval.actions.some((a) => a.key === 'ctrl+k'),
     '/api/agents/:pane/subagents exposes Antigravity subagent and Ctrl+K approval actions', subResp)
-  const mobileTray = pp.locator('.sa-tray').first()
+  // (On a phone the card asking for it says which subagent it is: no second list of them under it.)
+  const mobileTray = pp.locator('.sa-tray, .blocked-card').first()
   await mobileTray.waitFor({ timeout: 15000 })
   const mobileApprove = pp.locator('.blocked-card .q-opt, [data-subagent-approval] button').filter({ hasText: /Approve/ }).first()
   await mobileApprove.waitFor({ timeout: 15000 })

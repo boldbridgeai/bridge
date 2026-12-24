@@ -1148,3 +1148,13 @@ export async function advanced(p) {
   if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click()
   return d
 }
+
+// An agent's Files, Changes or Preview: in its header, or on a phone under its ⋯, by name.
+export async function openView(p, name, timeout = 15000) {
+  const tab = p.locator(`section.console .seg [role="tab"][title="${name}"]`).first()
+  const more = p.locator('section.console .pane-head [aria-label="More actions"]').first()
+  await tab.or(more).first().waitFor({ timeout })
+  if (await tab.count()) return tab.click({ timeout })
+  await more.click({ timeout })
+  await p.locator('[role="menuitem"]', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).click({ timeout })
+}

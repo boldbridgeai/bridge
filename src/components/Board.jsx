@@ -433,7 +433,7 @@ export function AgentsActs({ onIssues, onMap, onNew, more: extra = [] }) {
       <button type="button" className="btn small primary" onClick={onNew}><Icon name="agent-plus" size={13} /> {renamed(tx('New Agent'), tx('New agent'))}</button>
       <span className="menu-anchor">
         <button type="button" className="btn small m-acts-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues, the Agent Map, and how agents are grouped and sorted')}><Icon name="more" size={14} /></button>
-        {more && <Menu align="left" onClose={() => setMore(false)} items={[
+        {more && <Menu onClose={() => setMore(false)} items={[
           { icon: 'issue', label: t('Issues'), run: onIssues },
           { icon: 'map', label: t('Agent Map'), run: onMap },
           ...extra,
