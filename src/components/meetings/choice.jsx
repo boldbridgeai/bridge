@@ -36,7 +36,7 @@ export function CallChoice({ app, event, screen = true, busy = false, onChoose, 
   return (
     <div className={`cc-choice${compact ? ' compact' : ''}`} role="group" aria-label={t('What to capture')}>
       <div className="cc-choice-btns">
-        <button type="button" className="btn small primary" data-choice="notes" disabled={busy} onClick={() => onChoose('notes', always)} title={t('Your mic and the call, transcribed as you go, with your notes.')}><Icon name="mic" size={12} /> {busy === 'notes' ? t('Starting…') : t('Notes and sound')}</button>
+        <button type="button" className="btn small primary" data-choice="notes" disabled={busy} onClick={() => onChoose('notes', always)} title={t('Your mic and the call, transcribed as you go, with your notes.')}><Icon name="record" size={12} /> {busy === 'notes' ? t('Starting…') : t('Notes and sound')}</button>
         {screen && <button type="button" className="btn small" data-choice="screen" disabled={busy} onClick={() => onChoose('screen', always)} title={t('Your mic and the call, and the screen you pick: a picture is kept each time it changes.')}><Icon name="screen" size={12} /> {busy === 'screen' ? t('Starting…') : t('Notes, sound and screen')}</button>}
         <button type="button" className="btn small cc-skip" data-choice="skip" onClick={() => onChoose('skip', always)} title={t('Nothing is recorded for this call.')}>{t('Not this one')}</button>
       </div>
@@ -55,9 +55,9 @@ export function Skipped({ s, onTake, onClose, busy = false, className = '' }) {
   const what = s.browser ? t('A call in {app}', { app: s.app }) : t('{app} call', { app: s.app })
   return (
     <div className={`call-prompt cc-skipped ${className}`} role="status">
-      <Icon name="mic" size={15} />
+      <Icon name="meeting" size={15} />
       <span className="call-prompt-main"><b>{t('{what}: not taking notes', { what })}</b><small>{t('As you chose for {rule}. Settings › Meetings changes it.', { rule: ruleWords(s.rule) })}</small></span>
-      {onTake && <button type="button" className="btn small" disabled={busy} onClick={onTake}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Take notes')}</button>}
+      {onTake && <button type="button" className="btn small" disabled={busy} onClick={onTake}><Icon name="record" size={12} /> {busy ? t('Starting…') : t('Take notes')}</button>}
       <button type="button" className="ghost-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={13} /></button>
     </div>
   )
@@ -88,7 +88,7 @@ export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule
       {canScreen
         ? (
           <div className="cc-capture-seg" role="radiogroup" aria-label={t('What this meeting captures')}>
-            <button type="button" role="radio" data-choice="notes" aria-checked={!on} className={!on ? 'on' : ''} onClick={() => on && onScreen(false)}><Icon name="mic" size={11} /> {t('Notes and sound')}</button>
+            <button type="button" role="radio" data-choice="notes" aria-checked={!on} className={!on ? 'on' : ''} onClick={() => on && onScreen(false)}><Icon name="meeting" size={11} /> {t('Notes and sound')}</button>
             <button type="button" role="radio" data-choice="screen" aria-checked={on} className={on ? 'on' : ''} onClick={() => !on && onScreen(true)} {...(short ? { 'aria-label': t('Notes, sound and screen'), title: t('Notes, sound and screen') } : {})}><Icon name="screen" size={11} /> {short ? t('Screen') : t('Notes, sound and screen')}</button>
           </div>
         )

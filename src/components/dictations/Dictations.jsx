@@ -95,7 +95,7 @@ export default function Dictations({ toMeetings = null }) {
     <div className="dc-view" data-area="dictations">
       <PaneHeader icon="wave" title={t('Dictations')} subtitle={<span className="dc-count">{data ? (total === 1 ? t('{n} dictation', { n: total }) : t('{n} dictations', { n: total })) : t('Dictations')} · {elsewhere ? t('On {name}', { name: elsewhere }) : t('On this computer')}</span>}>
         <div className="seg" role="tablist" aria-label={t('Show')}>
-          {toMeetings && <button type="button" role="tab" data-view="meetings" data-kind="meetings" aria-selected={false} onClick={toMeetings}><Icon name="mic" size={14} /><span>{t('Meetings')}</span></button>}
+          {toMeetings && <button type="button" role="tab" data-view="meetings" data-kind="meetings" aria-selected={false} onClick={toMeetings}><Icon name="meeting" size={14} /><span>{t('Meetings')}</span></button>}
           {TABS.map(([v, icon, label]) => (
             <button key={v} type="button" role="tab" data-view={v} data-kind={v === 'list' ? 'dictations' : undefined} aria-selected={tab === v} className={tab === v ? 'on' : ''}
               title={v === 'memory' ? t('People, organizations and words from your meetings and dictations') : undefined}

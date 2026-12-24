@@ -122,7 +122,7 @@ export default function AskOutLoud({ agent, onSend }) {
       <button type="button" className={`ask-btn${listening ? ' on' : ''}`} onPointerDown={down}
         onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); stop(); unlock(); press({ kind: 'ask', id: pid }); release(Date.now()) } }}
         aria-pressed={listening} title={t('Hold to ask the Chief of Staff out loud; the answer is read to you')}>
-        <Icon name={listening ? 'wave' : 'mic'} size={14} /> <span>{t('Ask out loud')}</span>
+        <Icon name={listening ? 'wave' : 'talk-back'} size={14} /> <span>{t('Ask out loud')}</span>
       </button>
       <span className={`ask-line${state?.error ? ' error' : ''}`} role="status">{(state === 'waiting' || state === 'sending') && <Icon name="refresh" size={11} className="spin" />}{state?.queued && <Icon name="clock" size={11} />} {line}</span>
       {state === 'speaking' && <button type="button" className="ghost-btn ask-act" onClick={stop}><Icon name="stop" size={12} /> {t('Stop')}</button>}

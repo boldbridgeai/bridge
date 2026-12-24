@@ -60,6 +60,8 @@ button.dp-to:hover { background: var(--pane-2); color: var(--ink); }
 /* Inside Bridge AI, for something other than a message box (a terminal, a search box, notes): the
    pill at the bottom of the window, in the middle. */
 .dict-dock { position: fixed; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 400; display: flex; justify-content: center; pointer-events: none; }
+/* On a phone: over the tab bar, never on it, so its places can still be tapped. */
+body:has(.app.narrow > .tabbar) .dict-dock { bottom: calc(72px + env(safe-area-inset-bottom)); }
 .dict-dock > .dp { pointer-events: auto; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), var(--shadow-lg, 0 8px 28px rgb(0 0 0 / .18)); }
 .dict-dock .voice-setup { border: 0; padding: 2px 0; background: transparent; }
 .dict-row { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 12.5px; }

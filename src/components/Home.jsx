@@ -356,7 +356,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             )}
             {effortOn && <EffortChip kind={kind} model={cliModel || null} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
             <span className="home-grow" />
-            <button type="submit" className="home-send" disabled={!text.trim() || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'up'} size={15} className={busy || soon ? 'spin' : ''} /></button>
+            <button type="submit" className="home-send" disabled={!text.trim() || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>
           </div>
         </form>
         <div className="home-under">

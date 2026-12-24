@@ -82,7 +82,7 @@ const STEPS = { use: tx('What for'), setup: tx('Set up'), ai: tx('Your AI'), per
 // What you'll use Bridge AI for: each says what it turns on. Both is picked to start with.
 const USES = [
   ['agents', 'terminal', 'blue', tx('Agents'), tx('Claude Code, Codex and other agents at work in your projects.')],
-  ['meetings', 'mic', 'red', tx('Meetings'), tx('Notes and a transcript of your calls, made on this computer.')],
+  ['meetings', 'meeting', 'red', tx('Meetings'), tx('Notes and a transcript of your calls, made on this computer.')],
   ['both', 'grid', 'indigo', tx('Agents and meetings'), tx('Both of those, side by side.')],
   ['everything', 'sparkle', 'orange', tx('Everything'), tx('Both, with Tools, Bots and Scheduled Routines turned on too.')],
 ]

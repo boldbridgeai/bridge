@@ -230,7 +230,7 @@ function useFit(onFold) {
 // of your computers).
 // With Home on (a trial): Home (what needs you, NeedsHome.jsx) and Everything. Issues: the GitHub
 // issues and pull requests of the repos your agents work in (Issues.jsx), beside them.
-const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'mic' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' } }
+const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'meeting' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' } }
 // A whiteboard's place before whiteboards were in Studio (its id after it): placeNow.
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
@@ -561,7 +561,7 @@ function App() {
     if (id.startsWith(BOTS_VIEW)) return { paneId: id, view: true, title: t('Bots'), icon: 'bot' }
     if (id.startsWith(SESSION_VIEW)) return { paneId: id, view: true, title: sessionTitle(id.slice(SESSION_VIEW.length)) || t('Session'), icon: 'chat' }
     if (id.startsWith(BOT_VIEW)) return { paneId: id, view: true, title: id === botView('new') ? t('New bot') : bots.list?.find((b) => botView(b.id) === id)?.name || t('Bot'), icon: 'bot' }
-    return { paneId: id, view: true, title: VIEWS[id] ? t(VIEWS[id].title) : m?.title || t('Meeting'), icon: VIEWS[id]?.icon || 'mic' }
+    return { paneId: id, view: true, title: VIEWS[id] ? t(VIEWS[id].title) : m?.title || t('Meeting'), icon: VIEWS[id]?.icon || 'meeting' }
   })
   // Agents on your other devices, in tabs here: named from what each device last said about them
   // (or, while that's loading or the device is away, from when the tab was opened).
@@ -1254,8 +1254,8 @@ function App() {
     homeOn && { id: 'a:edithome', label: t('Edit Home'), icon: 'edit', keywords: 'arrange reorder order move hide show sections layout customize organize home screen wiggle', run: () => { editHome(); openHome() } },
     { id: 'a:home', label: t('New…'), icon: 'plus', keywords: 'new thread start build project agent chat what should we build', run: openNew },
     { id: 'a:new', label: t('New agent with all the options…'), icon: 'bot', keywords: 'launch start claude codex gemini copilot opencode project dialog compare account', run: () => setNewAgent({ mode: 'project' }) },
-    { id: 'a:record', label: t('Record a meeting'), icon: 'mic', keywords: 'meeting notes transcript record call granola minutes', run: () => meetings?.start().catch(() => openAgent('view:meetings')) },
-    { id: 'a:meetings', label: t('Meetings'), icon: 'mic', keywords: 'meeting notes transcripts summaries', run: openMeetings },
+    { id: 'a:record', label: t('Record a meeting'), icon: 'record', keywords: 'meeting notes transcript record call granola minutes', run: () => meetings?.start().catch(() => openAgent('view:meetings')) },
+    { id: 'a:meetings', label: t('Meetings'), icon: 'meeting', keywords: 'meeting notes transcripts summaries', run: openMeetings },
     // Transcribe a file or a folder (meetings/transcribefiles.js): the system's picker, straight
     // from the pick, so the browser lets it open; then how, and the file's line in Meetings.
     !cloudOnly && { id: 'a:transcribe', label: t('Transcribe a file…'), sub: t('In Meetings'), icon: 'upload', keywords: 'transcribe transcription audio video file recording mp3 m4a wav mp4 mov podcast interview lecture voice memo subtitles srt vtt captions whisper macwhisper speakers', run: () => pickToTranscribe() },
@@ -1645,7 +1645,7 @@ function App() {
       homeOn ? { id: 'home', icon: 'home', label: t('Home'), count: needN } : { id: 'today', icon: 'today', label: t('Today') },
       { id: 'mate', icon: 'helm', label: t('Chief'), tour: 'chief' },
       { id: 'agents', icon: 'grid', label: t('Agents'), count: homeOn ? 0 : needN, tour: 'agents' },
-      { id: 'meetings', icon: 'mic', label: t('Meetings'), rec: !!meetings?.rec, tour: 'meetings' },
+      { id: 'meetings', icon: 'meeting', label: t('Meetings'), rec: !!meetings?.rec, tour: 'meetings' },
     ]
     // (Devices is Settings at Devices & Access, as a computer's sidebar has it with no other device.)
     const moreItems = [

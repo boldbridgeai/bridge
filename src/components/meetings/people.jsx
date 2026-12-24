@@ -351,7 +351,7 @@ function Items({ title, list, onOpen, none }) {
             <li key={i}>
               <span>{x.who && x.whose !== 'you' ? <b>{x.who}: </b> : null}{x.text}</span>
               <span className="mi-item-from small">
-                <button type="button" className="mi-from" onClick={() => onOpen?.(x.meeting.id)} title={t('Open {name}', { name: x.meeting.title })}><Icon name="mic" size={11} /> {x.meeting.title} · {day(x.meeting.start)}</button>
+                <button type="button" className="mi-from" onClick={() => onOpen?.(x.meeting.id)} title={t('Open {name}', { name: x.meeting.title })}><Icon name="meeting" size={11} /> {x.meeting.title} · {day(x.meeting.start)}</button>
                 {x.meetings > 1 && <span className="muted">{t('and {n} earlier', { n: x.meetings - 1 })}</span>}
               </span>
             </li>

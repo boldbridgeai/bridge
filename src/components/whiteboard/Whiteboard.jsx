@@ -501,7 +501,7 @@ export function WhiteboardPage({ id, onBack, backLabel = null, tabs = null, onRe
 
   return (
     <div className="wb-view">
-      <PaneHeader icon="shapes" title={<EditableName name={id} onRename={rename} label={t('Name this whiteboard')} />} subtitle={<><SaveState status={d.status} />{meeting && <button type="button" className="link-btn small wb-meeting" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: meeting } }))} title={t('The meeting this board was kept from')}><Icon name="mic" size={11} /> {t('From the meeting')}</button>}</>}
+      <PaneHeader icon="shapes" title={<EditableName name={id} onRename={rename} label={t('Name this whiteboard')} />} subtitle={<><SaveState status={d.status} />{meeting && <button type="button" className="link-btn small wb-meeting" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: meeting } }))} title={t('The meeting this board was kept from')}><Icon name="meeting" size={11} /> {t('From the meeting')}</button>}</>}
         leading={onBack ? <button type="button" className="win-btn" onClick={onBack} aria-label={backLabel || t('All whiteboards')} title={backLabel || t('All whiteboards')}><Icon name="back" size={15} /></button> : null}>
         {tabs}
         <button type="button" className={`btn small${shapes ? ' on' : ''}`} onClick={() => setShapes(!shapes)} aria-pressed={!!shapes} disabled={!d.board.api} title={t('Shapes')}><Icon name="shapes" size={12} /> {wide ? t('Shapes') : ''}</button>

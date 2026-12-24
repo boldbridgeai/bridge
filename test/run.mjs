@@ -286,6 +286,7 @@ const SUITES = [
   // The phone page's service worker not getting there: Bridge AI opens with one that's active, or the page says why, with Try again.
   { name: 'phone-worker', build: 'dist', browser: true, covers: [/^relay\/web\/(shell|sw|index)\./, /^relay\/build\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'phone-meetings', build: 'dist', browser: true, covers: [/^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^src\/styles\.css$/, /^server\/(meetings|speech|index)\.js$/] },
+  { name: 'phone-clear', build: 'dist', browser: true, covers: [/^src\/components\/(Icon|Console|PhoneTabs|Composer)\.jsx$/, /^src\/(styles|dictation\/dictation)\.css$/, /^src\/App\.jsx$/] },
   { name: 'phone-composer', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^src\/components\/(Composer|ModelChip|Console|Handoff|Rail)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'mention-meetings', build: 'dist', browser: true, covers: [/^src\/components\/Composer\.jsx$/, /^src\/styles\.css$/, /^server\/(meetings|machines|index)\.js$/, /^shared\/mentions\.js$/, /^test\/stand-ins\/(relay|older-meetings)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   // Several meetings and files ticked in the @ list at once, at a desk and on a phone.

@@ -1228,7 +1228,7 @@ export function RecordingPill() {
           <div className="rec-menu-head"><span className="rec-menu-name"><MeetingName id={m.rec.id} title={m.rec.title} className="rec-menu-title" onRenamed={(v) => { setErr(null); m.retitle(v) }} onError={setErr} /></span>{err && <span className="error-text small" role="alert">{err}</span>}<span className="muted small">{m.rec.paused ? t('Paused') : t('Recording')} · {clock(elapsed)}{m.rec.section ? ` · ${m.rec.section}` : ''}</span></div>
           <div className="rec-menu-acts">
             {m.rec.paused
-              ? <button type="button" className="btn small" onClick={m.resume}><Icon name="mic" size={12} /> {t('Resume')}</button>
+              ? <button type="button" className="btn small" onClick={m.resume}><Icon name="record" size={12} /> {t('Resume')}</button>
               : <button type="button" className="btn small" onClick={m.pause}><Icon name="pause" size={12} /> {t('Pause')}</button>}
             <SectionButton m={m} />
             <button type="button" className="btn small danger-soft" onClick={() => { setOpen(false); m.stop() }}><Icon name="stop" size={12} /> {t('Stop')}</button>
@@ -1329,9 +1329,9 @@ const stoppedAt = (iso) => { const d = new Date(iso); return d.toLocaleString(lo
 function CarryOn({ c }) {
   return (
     <div className="call-prompt mt-carry" role="alertdialog" aria-label={t('Carry on recording?')}>
-      <Icon name="mic" size={15} />
+      <Icon name="meeting" size={15} />
       <span className="call-prompt-main"><b>{t('Recording of {title} stopped when Bridge AI closed at {time}', { title: c.m.title, time: stoppedAt(c.m.at) })}</b><small>{t('Carry on in that meeting, or start a new one?')}</small></span>
-      <button type="button" className="btn small primary" autoFocus onClick={() => c.done('resume')}><Icon name="mic" size={12} /> {t('Resume recording')}</button>
+      <button type="button" className="btn small primary" autoFocus onClick={() => c.done('resume')}><Icon name="record" size={12} /> {t('Resume recording')}</button>
       <button type="button" className="btn small" onClick={() => c.done('new')}>{t('New meeting')}</button>
       <button type="button" className="ghost-btn" onClick={() => c.done(null)} aria-label={t('Cancel')} title={t('Cancel')}><Icon name="x" size={13} /></button>
     </div>
@@ -1362,7 +1362,7 @@ function Stopped({ m }) {
       <Icon name="alert" size={15} />
       <span className="call-prompt-main"><b>{t('A meeting was cut short: {title}', { title: x.title })}</b><small>{t('Recording stopped when Bridge AI closed at {time}. What was recorded is kept: Recover transcribes the rest and writes its notes, or Resume recording carries on in it.', { time: stoppedAt(x.interrupted.at) })}</small></span>
       <button type="button" className="btn small primary" disabled={!!busy} onClick={recover}><Icon name="refresh" size={12} /> {busy === 'recover' ? t('Recovering…') : t('Recover')}</button>
-      {m?.recordAgain && <button type="button" className="btn small" disabled={!!busy} onClick={resume}><Icon name="mic" size={12} /> {busy === 'resume' ? t('Starting…') : t('Resume recording')}</button>}
+      {m?.recordAgain && <button type="button" className="btn small" disabled={!!busy} onClick={resume}><Icon name="record" size={12} /> {busy === 'resume' ? t('Starting…') : t('Resume recording')}</button>}
       <button type="button" className="btn small" onClick={() => { seen(); openMeeting(x.id) }}>{t('Open')}</button>
       <button type="button" className="ghost-btn" onClick={seen} aria-label={t('Got it')} title={t('Got it')}><Icon name="x" size={13} /></button>
       {err && <span className="error-text small" role="alert">{err}</span>}
@@ -1467,9 +1467,9 @@ export function CallPrompt() {
     const what = c.prompt.browser ? t('A call in {app} started.', { app: c.prompt.app }) : t('{app} call started.', { app: c.prompt.app })
     return (
       <div className="call-prompt" role="alertdialog" aria-label={t('A call started')}>
-        <Icon name="mic" size={15} />
+        <Icon name="meeting" size={15} />
         <span className="call-prompt-main"><b>{what}</b><small>{t('Recording of {title} stopped when Bridge AI closed at {time}. Carry on in that meeting, or start a new one?', { title: c.carryOn.title, time: stoppedAt(c.carryOn.at) })}</small></span>
-        <button type="button" className="btn small primary" disabled={!!busy} onClick={carryOn}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
+        <button type="button" className="btn small primary" disabled={!!busy} onClick={carryOn}><Icon name="record" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
         <button type="button" className="btn small" disabled={!!busy} onClick={() => act(async () => { const id = await m.startForCall(c.prompt.app, evs.n > 1 ? ev : null, { fresh: true }); if (id) openMeeting(id) })}>{t('New meeting')}</button>
         <button type="button" className="ghost-btn" onClick={notNow}>{t('Not this one')}</button>
         {err && <span className="error-text small">{err}</span>}
@@ -1484,7 +1484,7 @@ export function CallPrompt() {
     if (g && !g.failed && !g.late) {
       return (
         <div className="call-prompt cc-going" role="status">
-          <Icon name="mic" size={15} />
+          <Icon name="meeting" size={15} />
           <span className="call-prompt-main"><b>{what}</b><small>{startWords(g)}</small></span>
         </div>
       )
@@ -1493,7 +1493,7 @@ export function CallPrompt() {
     const said = g?.failed ? t("It didn't start by itself: {why}", { why: g.failed }) : g?.late ? t("Bridge AI's window on the computer didn't start it. Choose here, or open Bridge AI there.") : null
     return (
       <div className="call-prompt cc-prompt" role="alertdialog" aria-label={t('A call started')}>
-        <Icon name="mic" size={15} />
+        <Icon name="meeting" size={15} />
         <span className="call-prompt-main"><b>{what}</b><small>{ev ? t('Notes for "{title}"?', { title: ev.title }) : t('Take notes for this call?')}{away}</small></span>
         {/* More than one meeting on: which one the notes are for. */}
         <Among n={evs.n} i={evs.i} onStep={evs.step} disabled={!!busy} what={ev ? t('These notes are for {event}', { event: ev.title }) : null} />

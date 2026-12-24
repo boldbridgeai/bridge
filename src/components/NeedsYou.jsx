@@ -200,7 +200,7 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
     return (
       <li key={id} className={`ny-qrow ${on ? 'open' : ''} ${it.online === false ? 'off' : ''}`}>
         <button type="button" className="ny-qmain" aria-expanded={on} onClick={() => setOne(on ? null : id)}>
-          <span className="ny-qico">{task || met ? <Icon name={met ? 'mic' : 'helm'} size={12} /> : <StatusDot status={ty.status} size={8} />}</span>
+          <span className="ny-qico">{task || met ? <Icon name={met ? 'meeting' : 'helm'} size={12} /> : <StatusDot status={ty.status} size={8} />}</span>
           <span className="ny-qbody">
             <span className="ny-ql1"><b>{title}</b><span className="ny-qwhat">{met ? t('Meeting') : task ? t('Chief of Staff task') : t(ty.label)}</span></span>
             <span className="ny-qsub">{sub}</span>

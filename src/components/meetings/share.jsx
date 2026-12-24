@@ -30,7 +30,7 @@ export default function ShareMeeting({ id, title, onClose }) {
     { key: 'pdf', icon: 'file', label: t('Notes as PDF'), sub: t('About {size}', { size: mb(info.notes.pdf) }) + pics(info.notes.pictures), size: info.notes.pdf, item: notes('pdf') },
     { key: 'docx', icon: 'doc', label: t('Notes as Word'), sub: t('About {size}', { size: mb(info.notes.docx) }) + pics(info.notes.pictures), size: info.notes.docx, item: notes('docx') },
     info.sound && {
-      key: 'sound', icon: 'mic', label: t("The recording's sound"),
+      key: 'sound', icon: 'volume', label: t("The recording's sound"),
       sub: `${info.sound.exact ? mb(info.sound.size) : t('About {size}', { size: mb(info.sound.size) })} · ${length(info.sound.seconds)}`,
       why: info.recording ? t('Once it stops recording.') : info.sound.why || null,
       size: info.sound.size,
