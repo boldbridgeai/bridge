@@ -1,0 +1,11 @@
+.found-why mark { background: color-mix(in srgb, var(--warning) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.pal-thread .found-why { color: var(--ink-2); font-size: 12px; }
+.pal-do { flex: none; font-size: 11.5px; color: var(--ink-3); }
+.pal-item.on .pal-do { color: var(--ink-2); }
+.finder-notes { padding: 10px 12px 8px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.finder-notes p { margin: 0; overflow-wrap: anywhere; }
+.finder-notes .link-btn { margin-top: 4px; }
+@media (max-width: 640px) {
+  .pal-thread .found-why { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .finder-notes .link-btn { min-height: 40px; }
+}

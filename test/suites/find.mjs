@@ -95,6 +95,10 @@ try {
   ok(times.every((t, i) => !i || times[i - 1] >= t), 'the latest first', times)
   ok((await find('', '&limit=3')).results.length === 3, 'as many as asked for')
 
+  // Taken off the list: it stays off, though its conversation is still there to be found.
+  await kit.api(`/archive/${recent.results.find((x) => x.sessionId === byName).archiveId}`, undefined, 'DELETE')
+  ok(!(await find('', '&limit=100')).results.some((x) => x.sessionId === byName), 'one you took off the list isn\'t among the latest any more')
+
   // ---------- What isn't yours to find ----------
   const secret = (word) => [['user', 'Go'], ['assistant', `The ${word} is here.`]]
   writeLog(kit, 'claude', { cwd: path.join(kit.data, 'computer-use', 'x1'), say: secret('narwhal') })

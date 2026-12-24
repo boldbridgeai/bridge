@@ -1342,7 +1342,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
-      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
+      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}

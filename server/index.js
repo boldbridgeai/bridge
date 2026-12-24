@@ -2857,6 +2857,7 @@ const finder = makeFinder({
   fleet: fleetView, closed: () => archive.all(), describe: (cwd) => (cwd ? worktrees.describe(cwd) : null),
   projectOf: needsYou.projectOf, nameOf: needsYou.nameOf, canResume: (kind) => !!adapter(kind).resume, labelOf: (kind) => adapter(kind).label || kind,
   botRuns: () => new Set([...desk.runSessions(), ...delegate.sessionsOf('desk')]), cloud: (q) => cloud.search(q),
+  hidden: archive.hidden, sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
 })
 app.get('/api/find', wrap(async (req, res) => {
   const { q, names, all, id, limit } = req.query

@@ -32,5 +32,19 @@ export function add(a) {
   return item
 }
 
-export function remove(id) { save(load().filter((x) => x.id !== id)) }
-export function removeSession(sessionId) { const list = load(); const next = list.filter((x) => x.sessionId !== sessionId); if (next.length !== list.length) save(next) }
+// Taken off the list by you: its conversation stays on disk, and History's latest threads leave it
+// out from then on (hidden(), find.js), until it's resumed. Searching still finds it.
+const GONE = dataFile('archive-removed.json')
+const gone = () => { try { const d = JSON.parse(fs.readFileSync(GONE, 'utf8')); return Array.isArray(d) ? d : [] } catch { return [] } }
+const saveGone = (list) => { ensureDir(DATA); writeFileAtomic(GONE, JSON.stringify(list.slice(0, MAX)) + '\n', { mode: 0o600 }) }
+export const hidden = () => new Set(gone())
+export function hide(sessionId) { saveGone([sessionId, ...gone().filter((x) => x !== sessionId)]) }
+
+export function remove(id) { const x = find(id); if (x) hide(x.sessionId); save(load().filter((y) => y.id !== id)) }
+export function removeSession(sessionId) {
+  const off = gone()
+  if (off.includes(sessionId)) saveGone(off.filter((x) => x !== sessionId))
+  const list = load()
+  const next = list.filter((x) => x.sessionId !== sessionId)
+  if (next.length !== list.length) save(next)
+}

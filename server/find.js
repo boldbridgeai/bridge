@@ -327,8 +327,9 @@ const done = () => { going--; waiting.shift()?.() }
 
 // fleet(): the agents as the sidebar has them. closed(): the ones you closed (archive.js). describe(cwd):
 // a worktree's { repo, branch } (worktrees.js). projectOf, nameOf(agent), canResume(kind), labelOf(kind).
-// botRuns(): the sessions the bots answered other people in. cloud(q): cloud agents by what they said.
-export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResume, labelOf, botRuns = () => new Set(), cloud = () => [] }) {
+// hidden(): the sessions you took off History's list. sinceOf(agent): when it last had something from you
+// or started, in ms, for one with no log. botRuns(): the sessions the bots answered other people in. cloud(q): cloud agents by what they said.
+export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResume, labelOf, hidden = () => new Set(), sinceOf = () => 0, botRuns = () => new Set(), cloud = () => [] }) {
   // q: what's looked for (nothing: the latest threads). names: only what's known without reading a log
   // (open and closed agents), at once. all: take longer, to look at every log. id: that session alone.
   async function find({ q = '', limit = 30, names = false, all = false, id = null, signal = null, now = Date.now() } = {}) {
@@ -338,14 +339,15 @@ export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResu
     const base = { find: 1, q: asked.q, words }
     if (recent && asked.q && !id) return { ...base, results: [], total: 0, partial: [] } // (a letter typed: nothing yet)
     limit = Math.max(1, Math.min(100, Number(limit) || 30))
-    if (!(await turn(signal))) return { ...base, results: [], total: 0, partial: [{ code: 'stopped' }] }
-    try { return { ...base, ...(await look({ words, when: asked.when, recent, limit, names, all, id, signal, q: asked.q })) } } finally { done() }
+    if (!names && !(await turn(signal))) return { ...base, results: [], total: 0, partial: [{ code: 'stopped' }] }
+    try { return { ...base, ...(await look({ words, when: asked.when, recent, limit, names, all, id, signal, q: asked.q })) } } finally { if (!names) done() }
   }
 
   async function look({ words, when, recent, limit, names, all, id, signal, q }) {
     const until = Date.now() + (all ? BUDGET_ALL : BUDGET)
     const over = () => signal?.aborted || Date.now() > until
     const bots = botRuns()
+    const off = hidden()
     const f = await fleet()
     // (Those at work now, too: their conversation isn't in the bots' record until it ends.)
     for (const a of f.agents || []) if (a.helper?.list && a.sessionId) bots.add(a.sessionId)
@@ -407,6 +409,7 @@ export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResu
           known(h.cwd)
           let t = threads.get(key)
           if (!t) {
+            if (recent && !id && off.has(h.id)) continue
             if (recent && !id && (h.quiet || !h.first)) continue
             const w = describe(cwd)
             t = add(key, { kind: x.kind, id: h.id, name: null, space: null, cwd, project: cwd ? projectOf({ cwd, worktree: w, plainChat: inside(path.join(DATA, 'chats'), path.resolve(cwd)), chief: inside(path.join(DATA, 'chief'), path.resolve(cwd)) }) : null, branch: w?.branch || null })
@@ -444,7 +447,7 @@ export function makeFinder({ fleet, closed, describe, projectOf, nameOf, canResu
       const opening = fold([t.name, ...place(t), t.first].filter(Boolean).join('\n'))
       const rank = !words.length ? 0 : words.every((w) => name.includes(w)) ? 4 : words.every((w) => at.includes(w)) ? 3 : words.every((w) => opening.includes(w)) ? 2 : 1
       const file = t.files.sort((a, b) => b.mtime - a.mtime)[0] || null
-      rows.push({ key, t, rank, file, last: file?.mtime || t.last || Date.parse(t.closed?.closedAt || '') || (t.agent ? Date.now() : 0) })
+      rows.push({ key, t, rank, file, last: file?.mtime || t.last || Date.parse(t.closed?.closedAt || '') || (t.agent ? Number(sinceOf(t.agent)) || 0 : 0) })
     }
     const order = (a, b) => b.rank - a.rank || inWhen(when, b.last) - inWhen(when, a.last) || b.last - a.last
     rows.sort(order)
