@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import crypto from 'node:crypto'
 import { shiftedDate } from '../stand-ins/clock.mjs'
+import { watchStuck } from './stuck.mjs'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const TEST = path.join(ROOT, 'test')
@@ -661,6 +662,7 @@ export async function browser() {
     const ctx = await open(...a)
     contexts.add(ctx)
     ctx.on('close', () => contexts.delete(ctx))
+    watchStuck(ctx, OUT)
     await letIn(ctx)
     await ctx.addInitScript(() => {
       const heard = (window.__listening = new Set())
