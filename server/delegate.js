@@ -573,6 +573,8 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       return true
     },
 
+    // Still on the task it was given.
+    busyOn: (paneId) => data.helpers.some((h) => h.paneId === paneId && (h.state === 'working' || h.state === 'starting')),
     // Agents that are helpers say so (a.helper: { task, role }), for the sidebar and the board.
     decorate(f) {
       for (const a of f?.agents || []) {

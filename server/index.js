@@ -14,7 +14,7 @@ import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { startsNew } from '../shared/newchat.js'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -54,6 +54,7 @@ import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
 import * as servers from './servers.js'
 import * as archive from './archive.js'
+import { make as makeSettled, daysOf as settleDays } from './settled.js'
 import * as worktrees from './worktrees.js'
 import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
@@ -928,6 +929,29 @@ const restarting = new Map()
 const replaced = new Map()
 const pruneReplaced = () => { const cut = Date.now() - 120_000; for (const [k, v] of replaced) if (v.at < cut) replaced.delete(k) }
 
+// Quiet agents, listed under Earlier until they matter (settled.js). What it asks of each one:
+const typedIn = new Map() // pane -> when you last typed something and sent it, in its terminal here
+const looked = new Map() // pane -> when its terminal was last read, by a page showing it
+const LOOKING_MS = Number(process.env.BRIDGE_SETTLE_LOOKING_MS) || 60_000
+const upSince = Date.now()
+const settled = makeSettled({
+  days: () => settleDays(cfg),
+  said: (a) => (a.cloud ? cloud.previews()[a.paneId] : preview(a))?.ts,
+  began: (a) => (a.cloud ? a.cloud.startedAt : opening(a).find((m) => m.ts)?.ts),
+  started: (a) => (a.cloud ? a.cloud.startedAt : rt.whence?.(a.paneId)?.startedAt),
+  you: (a) => engaged.of(a).you,
+  sent: (a) => Math.max(wentIn.get(a.paneId) || 0, typedIn.get(a.paneId) || 0),
+  queued: (a) => (a.cloud?.held || 0) > 0 || !!queue.all()[a.paneId]?.length,
+  routine: (a) => routines.busyOn(a.paneId),
+  task: (a) => delegate.busyOn(a.paneId),
+  // (Bridge AI just started: the pages open on an agent are connecting again.)
+  front: (a) => Date.now() - upSince < LOOKING_MS || chatStreams.has(a.paneId) || Date.now() - (looked.get(a.paneId) || 0) < LOOKING_MS,
+  needs: (a) => !!autoHandoff.exhaustedOf(a.paneId) && !waiting.isCleared(a),
+  quiet: (a) => !!tidy?.busy(a.paneId) || !!tidy?.quiet(a.paneId),
+  pr: async (a) => (a.cloud ? pr.byUrl(a.cloud.prUrl) : (await pr.status(a.cwd)).pr),
+  agent: async (pane) => (await fleetView()).agents.find((x) => x.paneId === pane),
+})
+
 async function fleetView() {
   const f = await rt.fleet()
   seeSpaces(f)
@@ -996,6 +1020,8 @@ async function fleetView() {
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
   // Cloud agents you started from Bridge AI, in their own Cloud space.
   cloud.addTo(f, { isMuted: notify.isMuted })
+  // When something last happened on each, and whether it's under Earlier (settled.js).
+  if (!f.down) settled.decorate(f.agents)
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
@@ -1085,7 +1111,7 @@ async function screenOf(pane, lines, known, { delta = false } = {}) {
   const ch = was && listDiff(was, now)
   return ch && ch.add.length < now.length / 2 ? { from: known, d: ch.d, k: ch.k, add: ch.add, ...out } : { ansi, ...out }
 }
-app.get('/api/agents/:pane/screen', wrap((req) => screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''), { delta: req.query.delta === '1' })))
+app.get('/api/agents/:pane/screen', wrap((req) => looked.set(req.params.pane, Date.now()) && screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''), { delta: req.query.delta === '1' })))
 app.get('/api/agents/:pane/commands', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return slash.list(a.kind, a.cwd)
@@ -1128,7 +1154,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   if (!req.body?.setup) origin.typed(req, req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
-  if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps) }
+  if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
   if (!want) return { ok: true }
   const known = typeof want.known === 'string' ? want.known : ''
   const until = Date.now() + 250
@@ -2878,6 +2904,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const fresh = written({ kind, sessionId, cwd: dir }) === false
   const out = await launchAgent({ kind, cwd: dir, label: String(label || path.basename(dir)).slice(0, 60), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
   archive.removeSession(sessionId)
+  settled.wakeSession(sessionId)
   pushFleet()
   return fresh ? { ...out, fresh: true } : out
 }))
@@ -3346,7 +3373,7 @@ async function pollFleet() {
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -3395,7 +3422,7 @@ function nudge() {
   if (!to.length) return
   const keys = {}
   try {
-    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
+    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
   try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId), pqLocal.needs().map(nudgeId)]) } catch { /* not ready yet */ }
   for (const [what, k] of Object.entries(keys)) {
@@ -5963,6 +5990,25 @@ app.get('/api/agents/:pane/question', wrap(async (req) => {
   const q = notify.question(await rt.read(req.params.pane, 60))
   return { text: q?.text || null }
 }))
+// Settled: out of the way under Earlier, still open, until something happens on it (settled.js).
+// { settled: false } brings it back, from a snooze too. Refused, saying why, while it needs you or
+// does something. Finished work you settle is work you've seen.
+const tuckAway = (fn) => wrap(async (req) => {
+  const at = async () => (await fleetView()).agents.find((x) => x.paneId === req.params.pane)
+  let a = await at()
+  if (!a) throw Object.assign(new Error('That agent isn\'t open any more'), { status: 404 })
+  settled.activityOf(a, { fresh: true })
+  if (a.status === 'done' && !settled.holdsOf(a)) { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); a = await at() || a }
+  const r = fn(a, req.body || {})
+  await pushFleet()
+  return r
+})
+app.post('/api/agents/:pane/settle', tuckAway((a, b) => (b.settled === false ? settled.wake(a) : settled.settle(a))))
+app.post('/api/agents/:pane/snooze', tuckAway((a, b) => (b.until === null ? settled.wake(a) : settled.snooze(a, b.until))))
+// The tabs pinned in one of your windows, which don't settle by themselves (src/App.jsx).
+app.post('/api/settled/pins', wrap((req) => settled.pin(req.body?.window, req.body?.panes)))
+// The pull requests of quiet agents with a branch, now and then: one that's merged settles it.
+power.repeat(() => { fleetView().then((f) => !f.down && settled.lookMerged(f.agents)).then((any) => { if (any) pushFleet() }).catch(() => {}) }, Number(process.env.BRIDGE_SETTLE_ROUND_MS) || 10 * 60_000, { unref: true })
 // Mute an agent's notifications (its ⋯ menu), until unmuted.
 app.post('/api/agents/:pane/mute', wrap(async (req) => {
   notify.mute(req.params.pane, !!req.body?.muted, (await fleetView()).agents.map((a) => a.paneId))
