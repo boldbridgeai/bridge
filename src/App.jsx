@@ -1382,7 +1382,7 @@ function App() {
       {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpenOn={openOn} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
       {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
-      {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)} onOpenAgent={(id) => { setSettings(null); setNewAgent(null); openAgent(id) }}
+      {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
       {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
         onClose={endTour} onAction={() => { endTour(); setNewAgent({ mode: 'project' }) }} />}

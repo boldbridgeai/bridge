@@ -23,9 +23,10 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
     make: (k, a, group, several) => {
       const mine = k.kind === p.kind && (!several || a.id === p.account?.id)
       const info = data.infos[k.kind]
-      const start = p.kind === k.kind ? p.value.models?.[k.kind] || p.picked : p.value.models?.[k.kind]
+      const kept = p.value.models?.[k.kind] || (p.kind === k.kind ? p.picked : null)
+      const start = data.chatRows?.some((r) => r.local && r.id === kept) ? null : kept
       const usual = data.config?.models?.[k.kind] || info?.stands?.default || ''
-      const rows = k.modelFlag ? rowsFor(data, k.kind, [p.kind === k.kind ? p.picked : null, start, data.config?.models?.[k.kind]]) : []
+      const rows = k.modelFlag ? rowsFor(data, k.kind, [p.kind === k.kind && !p.localPick ? p.picked : null, start, data.config?.models?.[k.kind]]) : []
       const known = rows && usual ? rowOf(rows, usual) : null
       const pickRow = (row) => { onPick({ kind: k.kind, model: row.id, account: accountFor(k.kind, a, group) }); done() }
       // The one it starts with anyway: named, and a way back to it. Not known: the agent itself.
@@ -45,12 +46,21 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
       }
     },
   })
+  // A model on this computer that a coding agent can run on (its row says which): in Bridge AI's own
+  // chat, or in that agent.
+  const runs = (row) => {
+    const can = row?.agents?.filter((k) => data.kinds?.some((x) => x.kind === k) && (!only || only({ kind: k }))) || []
+    if (!can.length) return null
+    const name = (k) => (k === 'chat' ? t('Bridge AI') : data.kinds.find((x) => x.kind === k).label)
+    return { levels: ['chat', ...can], on: p.kind, name, pick: (k) => onPick({ kind: k, model: row.id, account: null }) }
+  }
   const chat = modelSources(data, {
-    files, on: p.any ? p.picked || null : null, onAuto: p.picked === 'auto', auto: data.chat?.auto ? autoSays(data.chat.auto[files ? 'project' : 'chat']) : null,
-    pick: (row) => { onPick({ kind: 'chat', model: row.id, account: null }); done() },
+    files, on: p.any || p.localPick ? p.picked || null : null, runs, onAuto: p.picked === 'auto', auto: data.chat?.auto ? autoSays(data.chat.auto[files ? 'project' : 'chat']) : null,
+    // (One picked while an agent runs on another of them: in that agent still, where it can.)
+    pick: (row) => { onPick({ kind: p.localPick && row.agents?.includes(p.kind) ? p.kind : 'chat', model: row.id, account: null }); done() },
   }).filter(() => !only || only({ kind: 'chat' }))
   const sources = [...agents, ...chat, addSource(data, onClose)]
-  const start = sources.find((s) => s.on != null) || sources.find((s) => s.kind === p.kind) || sources[0]
+  const start = sources.find((s) => p.localPick && s.key === 'local') || sources.find((s) => s.on != null) || sources.find((s) => s.kind === p.kind) || sources[0]
   return <ModelPicker sources={sources} start={start?.key} anchor={anchor} onClose={onClose} label={t('Agent, model and effort')} />
 }
 

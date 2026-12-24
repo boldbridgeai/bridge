@@ -131,7 +131,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   useEffect(() => {
     ask('/agent-kinds').then(setKinds).catch(() => setKinds([]))
     // (One installed or signed in to since, from the picker say.)
-    const again = () => { ask('/agent-kinds').then(setKinds).catch(() => {}); recheck() }
+    const again = (e) => {
+      // (One added from the picker here: the next one starts on it.)
+      const d = e?.detail
+      if (d?.ready && d.picker && d.id && !document.querySelector('.new-agent')) added.current?.(d)
+      ask('/agent-kinds').then(setKinds).catch(() => {})
+      recheck()
+    }
     window.addEventListener('bridge-accounts-changed', again)
     return () => window.removeEventListener('bridge-accounts-changed', again)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -156,6 +162,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     text, files: !!project, open: open === 'pick', spaces: space ? fleet?.workspaces?.find((w) => w.id === space)?.accounts : null,
     value: { kind, model: kind === 'chat' ? pref.model : pref.agentModels?.[kind] || '', account: accounts[kind] || null, effort, models: { ...(pref.agentModels || {}), chat: pref.model } },
   })
+  const added = useRef(null) // an account added from the picker, once it's signed in
+  added.current = (d) => setPick({ kind: d.kind, model: pref.agentModels?.[d.kind] || '', account: d.id })
   const setPick = (x) => {
     if ('model' in x) setPref((p) => ({ ...p, kind: x.kind, ...(x.kind === 'chat' ? { model: x.model } : { agentModels: { ...(p.agentModels || {}), [x.kind]: x.model } }) }))
     if ('account' in x) setAccounts((m) => ({ ...m, [x.kind]: x.account }))

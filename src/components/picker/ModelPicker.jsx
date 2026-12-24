@@ -24,6 +24,7 @@ import './picker.css'
 //     over its matches when another is searched,
 //     find(q): more models by name, typed: a model can be named, more: under the list,
 //     effort: { levels, on, name(l), title(l), says, act, pick(l) }, speed: the same,
+//     runs: the same, for what a model on this computer runs in (an agent, or a chat of Bridge AI's),
 //     foot: how much is left, fav: what a star on one of its models is kept as, pick(row) }
 //   gap: a space before it in the column.
 
@@ -266,7 +267,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
             {s?.favorites && !query && !items.length && <p className="model-note muted">{t('Star a model to keep it here.')}</p>}
             {s?.more && !query && <div className="mp-more">{s.more}</div>}
           </div>
-          {!s?.favorites && [['effort', s?.effort], ['speed', s?.speed]].map(([what, e]) => e && <Levels key={what} e={e} name={what === 'effort' ? t('Effort') : t('Speed')} back={() => input.current?.focus()} off={!!s.blocked} />)}
+          {!s?.favorites && [['effort', s?.effort], ['speed', s?.speed], ['runs', s?.runs]].map(([what, e]) => e && <Levels key={what} e={e} name={what === 'effort' ? t('Effort') : what === 'speed' ? t('Speed') : t('Run with')} back={() => input.current?.focus()} off={!!s.blocked} />)}
           {s?.foot && <div className="mp-foot">{s.foot}</div>}
         </div>
       </div>

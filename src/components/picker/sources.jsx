@@ -60,7 +60,7 @@ function AddHere({ data, onDone }) {
   const here = ACCOUNT_KINDS.filter((k) => data.kinds?.some((x) => x.kind === k))
   return (
     <div className="mp-adds">
-      {here.map((k) => <button type="button" key={k} className="mp-add" onClick={go(() => addAccount(k))}><Icon name="users" size={15} /><span>{t('Another {agent} account', { agent: data.kinds.find((x) => x.kind === k).label })}</span></button>)}
+      {here.map((k) => <button type="button" key={k} className="mp-add" onClick={go(() => addAccount(k, null, { picker: true }))}><Icon name="users" size={15} /><span>{t('Another {agent} account', { agent: data.kinds.find((x) => x.kind === k).label })}</span></button>)}
       <button type="button" className="mp-add" onClick={go(() => openSettings('agents'))}><Icon name="bot" size={15} /><span>{t('Another agent')}</span></button>
       <button type="button" className="mp-add" onClick={go(() => openSettings('providers'))}><Icon name="key" size={15} /><span>{t('An API key or a cloud')}</span></button>
       <button type="button" className="mp-add" onClick={go(() => openModels())}><Icon name="laptop" size={15} /><span>{t('An open model, on this computer')}</span></button>
@@ -100,7 +100,8 @@ export function agentSources(data, { only = null, make, onReady = data.reload })
 
 // Your other models (keys, clouds, sign-ins) and the ones on this computer. files: for a project,
 // where a model must be able to work on files, so a sign-in's (its agent does that) isn't offered.
-export function modelSources(data, { files = false, on = null, pick, auto = null, onAuto = false, more = {} }) {
+// runs(row): what a model on this computer can run in, for the one in use.
+export function modelSources(data, { files = false, on = null, pick, auto = null, onAuto = false, runs = null, more = {} }) {
   const all = data.chatRows && data.chatRows.filter((r) => !files || r.via !== 'sign-in')
   const other = all && all.filter((r) => !r.local)
   const here = all && all.filter((r) => r.local)
@@ -114,7 +115,7 @@ export function modelSources(data, { files = false, on = null, pick, auto = null
       foot: other?.length ? <span className="mp-left"><span>{t('What you ask goes to the model\'s provider, on your key or plan.')}</span></span> : null, ...more,
     },
     {
-      key: 'local', icon: 'laptop', label: t('On this computer'), fav: 'chat', on: on && here?.some((r) => r.ids.includes(on)) ? on : null, load: () => data.loadChat(), rows: here, pick,
+      key: 'local', icon: 'laptop', label: t('On this computer'), fav: 'chat', on: on && here?.some((r) => r.ids.includes(on)) ? on : null, runs: runs && runs(here?.find((r) => r.ids.includes(on))), load: () => data.loadChat(), rows: here, pick,
       note: here && !here.length ? t('No open model here yet. One you download runs on this computer, and what you ask it stays here.') : null,
       more: <button type="button" className="mp-add" onClick={() => openModels()}><Icon name="laptop" size={15} /><span>{t('More open models')}</span></button>,
       foot: here?.length ? <span className="mp-left"><span>{t('Runs on this computer. What you ask stays here.')}</span></span> : null, ...more,

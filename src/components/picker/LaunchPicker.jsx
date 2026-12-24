@@ -32,7 +32,7 @@ export const levelShort = (l) => (l === 'xhigh' ? 'XHigh' : levelName(l))
 
 export function useLaunch({ value, text = '', files = true, spaces = null, enabled = true, open = false }) {
   const kind = value.kind
-  const data = usePickerData({ open, kind, chat: kind === 'chat', enabled })
+  const data = usePickerData({ open, kind, chat: kind === 'chat' || /^(ollama|lmstudio|bridge):/.test(value.model || ''), enabled })
   const any = kind === 'chat'
   const info = any ? null : data.kinds?.find((k) => k.kind === kind) || null
   const label = any ? t('Any model') : info?.label || kind
@@ -45,7 +45,8 @@ export function useLaunch({ value, text = '', files = true, spaces = null, enabl
   const usual = any ? '' : data.config?.models?.[kind] || ''
   const own = models?.stands?.default || ''
   const model = picked || usual || own
-  const rows = any ? null : rowsFor(data, kind, [picked, usual])
+  const localPick = (!any && picked && usable.find((r) => r.local && r.id === picked)) || null // an agent on a model on this computer
+  const rows = any ? null : rowsFor(data, kind, [localPick ? null : picked, usual])
   const row = rows && rowOf(rows, model)
   const full = row?.id || model
   const list = models?.models || info?.models || null
@@ -63,13 +64,13 @@ export function useLaunch({ value, text = '', files = true, spaces = null, enabl
   const setting = value.account || space?.id || group?.setting || null
   const auto = setting === 'auto'
   const account = accounts ? accounts.find((a) => a.id === (auto ? group.pick : setting)) || accounts.find((a) => a.isDefault) || accounts[0] : null
-  const name = any ? (chatModel === 'auto' ? t('Auto') : chatModel ? rowOf(usable, chatModel).name : t('Choose a model')) : model ? row?.name || modelLabel(full, models?.labels) : label
+  const name = any ? (chatModel === 'auto' ? t('Auto') : chatModel ? rowOf(usable, chatModel).name : t('Choose a model')) : localPick ? localPick.name : model ? row?.name || modelLabel(full, models?.labels) : label
   const says = [
     any ? (chatModel ? name : null) : model ? t('{agent}, model: {model}', { agent: label, model: name }) : label,
     level && !any ? t('{effort} effort', { effort: levelName(level) }) : null, account ? t('on {account}', { account: nameOf(account) }) : null,
   ].filter(Boolean).join(', ')
   return {
-    data, kind, any, label, info, usable, rows, files, value, picked, model, usual, own, group, accounts, setting, auto, account, space, spaces, levels, level, effort, suggested, name, says, text,
+    data, kind, any, label, info, usable, rows, files, value, picked, model, usual, own, localPick, group, accounts, setting, auto, account, space, spaces, levels, level, effort, suggested, name, says, text,
     ready: any ? !!data.chatRows : !!data.kinds,
     // What a start sends: only what's picked or suggested, as what it starts with otherwise is the server's to know.
     send: any ? { model: chatModel } : {
