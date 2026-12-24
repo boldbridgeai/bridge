@@ -22,6 +22,13 @@ reported as flaky, not failed. A test named in `test/quarantine.json` (with the 
 is reported when it fails and doesn't fail the run. Logs and screenshots are in `test/.out`.
 When a wait of 8 seconds or more runs out, what the page showed then is in `test/.out/stuck`.
 
+What a test starts (servers, terminal hosts, agents, stand-ins, browsers) is ended with it, whether it
+passes, fails, throws, runs out of time or the run is stopped, and its log says what had to be
+(`lib/leftovers.mjs`). Each run writes down what its tests start, by pid and start time, so what a run
+killed outright leaves is ended by the next one, in any clone, or by `node test/run.mjs --clean`; a run
+still going, and anything no test started, is left alone. Not on Windows. A run starts with a line about
+the computer's memory, and stops, saying so once, when a browser can't be started on it.
+
 A kit starts with agents that stop with it (`keepAgents: false`) and with Home off (`home: { on:
 false }`, harness.mjs `startKit`), though Bridge AI has Home on for everyone. A page a test opens
 fresh has nowhere to go back to, so with Home on it would start at Home, full size, and every test

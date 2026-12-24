@@ -153,8 +153,8 @@ ok(/if \[ -n "\$ASKED" \]; then base="\$ASKED"/.test(scope) && /refs\/tags\/\*\ 
 }
 ok(/isn't a commit here, so every test runs/.test(scope), 'a base that isn\'t a commit here: every test, never none')
 ok(/schedule:\s*\n\s*- cron: '30 8 \* \* 0'/.test(test), 'each week (Sunday, 8:30 UTC): every test on main, on every platform')
-ok(/test:\n\s*name: Tests \(\$\{\{ matrix\.name \}\}\)\n\s*needs: scope\n\s*if: needs\.scope\.outputs\.count != '0'/.test(test) && /node test\/run\.mjs \$ARGS --lanes 2/.test(test), 'the test machines only when a test applies, running just those')
-ok(/- name: Tests\n\s*if: steps\.share\.outputs\.count != '0'\n\s*shell: bash\n\s*env:\n\s*ARGS: \$\{\{ needs\.scope\.outputs\.args \}\} \$\{\{ matrix\.share \}\}\n\s*run: node test\/run\.mjs \$ARGS /.test(test), 'the tests in bash on Windows too, where PowerShell reads $ARGS as its own empty list (and ran none, 16 Nov)')
+ok(/test:\n\s*name: Tests \(\$\{\{ matrix\.name \}\}\)\n\s*needs: scope\n\s*if: needs\.scope\.outputs\.count != '0'/.test(test) && /exec node test\/run\.mjs \$ARGS --lanes 2/.test(test), 'the test machines only when a test applies, running just those')
+ok(/- name: Tests\n\s*if: steps\.share\.outputs\.count != '0'\n\s*shell: bash\n\s*env:\n\s*ARGS: \$\{\{ needs\.scope\.outputs\.args \}\} \$\{\{ matrix\.share \}\}\n(?:\s*#[^\n]*\n)*\s*run: exec node test\/run\.mjs \$ARGS /.test(test), 'the tests in bash on Windows too, where PowerShell reads $ARGS as its own empty list (and ran none, 16 Nov)')
 const job = test.split('\n  test:\n')[1]?.split('\n  ios:\n')[0] || ''
 // The machines, as the scope picks them (its script run here on made-up counts of tests): those in no
 // browser on macOS; those in a browser in WebKit on macOS, a share for each 40 or so up to four, and
@@ -184,6 +184,8 @@ ok(/ARGS: \$\{\{ needs\.scope\.outputs\.args \}\} \$\{\{ matrix\.share \}\}/.tes
 const after = steps.split('\n      - id: share\n')[1]?.split('\n\n').slice(1).filter((x) => /^\s*(- uses: actions\/setup-node|- name: )/m.test(x) && !/upload-artifact/.test(x)) || []
 ok(after.length >= 6 && after.every((x) => /\n\s*if: steps\.share\.outputs\.count != '0'/.test(x)), 'and one with none (a WebKit share, for a change to no test in a browser) sets nothing up', after.map((x) => x.match(/name: (.+)|uses: (\S+)/)?.[0]))
 ok(/ios:\n\s*name: iPhone app\n\s*needs: scope\n\s*if: needs\.scope\.outputs\.mobile == 'true'/.test(test) && /android:\n\s*needs: scope\n\s*if: github\.ref_type != 'tag' && needs\.scope\.outputs\.mobile == 'true'/.test(test), 'the iPhone and Android builds with every test, or a change to mobile/')
+// What a killed run left on the owner's own Macs, ended as the job ends, however it ends.
+ok(/- name: What the tests left running\n\s*if: steps\.share\.outputs\.count != '0' && always\(\) && steps\.share\.outcome == 'success' && runner\.environment == 'self-hosted'\n\s*run: node test\/run\.mjs --clean\n/.test(steps) && steps.indexOf('- name: What the tests left running') > steps.indexOf('- name: Tests\n'), 'after the tests, on the owner\'s own Macs, what a killed run left running is ended')
 const release = yml('release.yml')
 ok(/test:\n\s*needs: guard\n\s*uses: \.\/\.github\/workflows\/test\.yml\n\s*with:\n\s*base: \$\{\{ needs\.guard\.outputs\.base \}\}\n\s*optional: false\n/.test(release), 'release.yml: every test for a release, only what changed since for a nightly or a beta (the guard says from where), without the machines that stop nothing')
 ok(/name: Build \(\$\{\{ matrix\.platform \}\}\)\n\s*needs: guard\n/.test(release) && /name: Android\n\s*needs: guard\n/.test(release) && /needs\.test\.result == 'success' && needs\.build\.result == 'success'/.test(release) && /needs: \[test, build, android\]/.test(release), 'release.yml: the builds while the tests run, and nothing published unless both pass')

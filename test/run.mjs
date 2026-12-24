@@ -12,6 +12,8 @@
 //   --browser-only   only the tests that run in a browser (CI's WebKit machines, and Linux's in
 //                    Chromium)
 //   --no-browser     only the tests that run in no browser (CI's macOS machine for them)
+//   --clean       only end what an earlier run that was itself killed left running (each run does
+//                 this first; lib/leftovers.mjs), and say so
 //   --shard I/N   the I-th of N shares of those tests, each about as long (CI splits them across
 //                 machines)
 // The app is built first when its source is newer than the build. A test that fails, then passes
@@ -25,6 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ROOT, OUT, stopTree } from './lib/harness.mjs'
 import { runnerChange, shareOf, pick as pickFor } from './lib/scope.mjs'
+import { startRun, sweep, tally, computer, programs } from './lib/leftovers.mjs'
 
 // Each test, what it needs built, and the files it covers (a change to one of them runs it).
 // uses: for a test that opens much of the app, the files it opens; it covers them and every file
@@ -167,6 +170,9 @@ const SUITES = [
   { name: 'terminal-scroll', build: 'dist', browser: true, covers: [/^src\/components\/(Terminal|LiveShell)\.jsx$/, /^src\/termTouch\.js$/, /^server\/runtime\/(builtin|screen|ptyhost)\.js$/, /^test\/stand-ins\/long-output\.cjs$/] },
   { name: 'terminal-gpu', build: 'dist', browser: true, covers: [/^src\/termGpu\.js$/, /^src\/components\/(Terminal|LiveShell|ShellTab|HerdrView)\.jsx$/, /^test\/stand-ins\/long-output\.cjs$/] },
   { name: 'ship', build: null, covers: [/^scripts\/(ship|nightly|release)\.js$/, /^\.github\/workflows\/release\.yml$/] },
+  // What a test starts ended with it, however it ends, what a killed run left ended by the next, and
+  // a browser that can't start said once (lib/leftovers.mjs).
+  { name: 'leftovers', build: null, minutes: 6, covers: [/^test\/lib\/(leftovers|browserstarts)\.mjs$/, /^test\/run\.mjs$/, /^server\/runtime\/(ptyhost|hostlink)\.js$/] },
   { name: 'test-scope', build: null, covers: [/^\.github\/workflows\/(test|release|nightly)\.yml$/, /^scripts\/nightly\.js$/, /^test\/run\.mjs$/] },
   // Releases started and moved on from GitHub itself (the admin view's buttons only start these).
   // Fresh install's first hour (scripts/firsthour.mjs) against this checkout's server, as the
@@ -568,9 +574,17 @@ const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] :
 const lanes = Math.max(1, Number(opt('--lanes', 3)))
 const engines = { both: ['chromium', 'webkit'], webkit: ['webkit'] }[opt('--browser', 'chromium')] || ['chromium']
 const named = args.filter((a, i) => !a.startsWith('--') && !['--lanes', '--browser', '--base', '--shard'].includes(args[i - 1]))
+if (flag('--clean')) {
+  const left = sweep()
+  console.log(left.length ? `Ended ${left.length} left running by earlier tests: ${tally(left)}` : 'Nothing left running by earlier tests.')
+  process.exit(0)
+}
 const git = (...a) => { try { return execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return [] } }
 const shard = opt('--shard')?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
 if (flag('--shard') && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) { console.error('--shard takes I/N, such as 1/2'); process.exit(2) }
+
+// (Made-up suites instead, for the test of how suites are run: a JSON file of [{ name, file, minutes, browser }].)
+if (process.env.BRIDGE_TEST_SUITES) SUITES.splice(0, Infinity, ...JSON.parse(fs.readFileSync(process.env.BRIDGE_TEST_SUITES, 'utf8')))
 
 let pick
 if (flag('--all')) pick = SUITES
@@ -632,13 +646,55 @@ for (const out of [...new Set(pick.flatMap((s) => [].concat(s.build || [])))]) {
 
 const jobs = pick.flatMap((s) => (s.browser ? engines.map((e) => ({ ...s, engine: e, label: e === 'chromium' ? s.name : `${s.name} (${e})` })) : [{ ...s, label: s.name }]))
 fs.mkdirSync(path.join(OUT, 'logs'), { recursive: true })
+
+// What the suites start is ended as each ends, and all of it if this run is stopped (GitHub cancels a
+// job with SIGINT, then SIGTERM 7.5 s later, then SIGKILL). One that's killed outright leaves its
+// record for the next run, which ends it first (lib/leftovers.mjs).
+const before = sweep()
+const run = startRun()
+const going = new Map() // the suites running: ChildProcess -> what it started
+const look = setInterval(() => { if (going.size) { const all = programs(); for (const [p, t] of going) t.look(p.pid, all) } }, 1000)
+look.unref()
+const track = (p) => { const t = run?.track(); if (t) { t.look(p.pid); going.set(p, t) } return t }
+const untrack = (p, o) => { const t = going.get(p); going.delete(p); return t ? t.end(o) : [] }
+process.on('exit', () => { for (const p of [...going.keys()]) untrack(p, { grace: 0, ask: 1000 }); run?.close() })
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.on(sig, () => { console.log(`Stopped by ${sig}`); process.exit(code) })
+
+console.log(`This computer: ${computer()}${before.length ? `. Ended ${before.length} left running by earlier tests: ${tally(before)}` : ''}`)
+
+// A browser that can't be started (a computer out of memory, one not installed) fails every suite that
+// opens it, each after Playwright's three minutes. So it's tried first, and again when a suite says it
+// couldn't start its own: when it doesn't start twice running, the run stops there and says so, once.
+const tryBrowser = (engine) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [path.join(ROOT, 'test', 'lib', 'browserstarts.mjs'), engine], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] })
+  track(p)
+  let said = ''
+  p.stdout.on('data', (d) => { said += d })
+  const limit = setTimeout(() => { said ||= 'it didn\'t answer in 90 seconds'; p.kill('SIGKILL') }, 90_000)
+  p.on('close', (code) => { clearTimeout(limit); untrack(p); resolve(code === 0 ? null : said.trim() || `exit code ${code}`) })
+})
+const trying = new Map()
+const checkBrowser = (engine) => {
+  if (!trying.has(engine)) trying.set(engine, (async () => {
+    const why = await tryBrowser(engine) && await tryBrowser(engine)
+    if (!why) return trying.delete(engine)
+    const name = engine === 'webkit' ? 'WebKit' : 'Chromium'
+    console.log(`${process.env.GITHUB_ACTIONS ? '::error::' : ''}${name} can't be started on this computer (${why}), so the tests stopped here: ${results.length} of ${jobs.length} had run. It's the computer, not the change: ${computer()}`)
+    process.exit(1)
+  })())
+  return trying.get(engine)
+}
+
 const runOne = (j, attempt) => new Promise((resolve) => {
   const t0 = Date.now()
   const log = path.join(OUT, 'logs', `${j.label.replace(/[^\w-]+/g, '-')}${attempt > 1 ? '-retry' : ''}.log`)
   // Opened to add to, so what's added here (that it was stopped) isn't written over by the suite.
   fs.writeFileSync(log, '')
   const out = fs.openSync(log, 'a')
-  const p = spawn(process.execPath, [path.join(ROOT, 'test', 'suites', `${j.name}.mjs`)], { cwd: ROOT, env: { ...process.env, BRIDGE_TEST_BROWSER: j.engine || '' }, stdio: ['ignore', out, out] })
+  const its = run?.track()
+  const p = spawn(process.execPath, [j.file || path.join(ROOT, 'test', 'suites', `${j.name}.mjs`)], { cwd: ROOT, env: { ...process.env, BRIDGE_TEST_BROWSER: j.engine || '', BRIDGE_TEST_RECORD: its ? `${process.pid}:${its.file}` : '' }, stdio: ['ignore', out, out] })
+  fs.closeSync(out)
+  if (its) { its.look(p.pid); going.set(p, its) }
   // Too long: stopped with everything it started (its server, its browser). Playwright catches a
   // plain stop to close its browser first, and a test stuck waiting would then never end.
   // Five minutes, or a suite's own (minutes). dead-clicks, which presses every button on every view in
@@ -648,9 +704,11 @@ const runOne = (j, attempt) => new Promise((resolve) => {
   // since it pictures the icons, the list and groups in light and dark, on a computer and a phone;
   // and Settings' sections, nine of them from 3.22, 273 s to past 300 there.
   const mins = j.minutes || 5
-  const limit = setTimeout(() => { fs.appendFileSync(log, `\nFAIL took more than ${mins} minutes, so it was stopped\n`); stopTree(p) }, mins * 60_000)
+  const limit = setTimeout(() => { fs.appendFileSync(log, `\nFAIL took more than ${mins} minutes, so it was stopped\n`); if (its) { its.look(p.pid); its.end({ grace: 0 }) } else stopTree(p) }, mins * 60_000)
   p.on('exit', (code, signal) => {
     clearTimeout(limit)
+    const left = untrack(p)
+    if (left.length) { fs.appendFileSync(log, `\nEnded what it left running: ${tally(left)}\n`); endedAfter.push(...left) }
     const text = fs.readFileSync(log, 'utf8')
     // One that ended with nothing to say: how it ended (stopped from outside, a crash, Windows'
     // 3221225786 for a console that went away), so the next one says what happened.
@@ -672,9 +730,12 @@ const runOne = (j, attempt) => new Promise((resolve) => {
   })
 })
 
+const results = []
+const endedAfter = [] // what suites left running
+for (const e of new Set(jobs.map((j) => j.engine).filter(Boolean))) await checkBrowser(e)
+
 console.log(`Running ${jobs.map((j) => j.label).join(', ')} (${Math.min(lanes, jobs.length)} at once)`)
 const t0 = Date.now()
-const results = []
 const queue = [...jobs]
 // A test that runs alone waits for the others running to end, and none starts beside it.
 // (Looked at and counted in one go, so two can't both see nothing running.)
@@ -687,6 +748,7 @@ await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, async () 
     while (j.alone ? running > 0 : alone > 0) await wait()
     running++
     let r = await runOne(j, 1)
+    if (!r.ok && j.engine && /browserType\.launch: /.test(fs.readFileSync(r.log, 'utf8'))) await checkBrowser(j.engine)
     if (!r.ok && !flag('--no-retry')) {
       const again = await runOne(j, 2)
       if (again.ok) r = { ...again, flaky: r }
@@ -712,4 +774,5 @@ for (const { j } of held) {
 }
 const failed = results.filter((x) => !x.r.ok && !quarantine[x.j.name])
 console.log(`\n${failed.length ? `${failed.length} of ${results.length} failed` : `All ${results.length - held.length} passed${held.length ? `; ${held.length} quarantined failed` : ''}`} in ${Math.round((Date.now() - t0) / 1000)} s on ${os.platform()}. Logs: ${path.relative(ROOT, path.join(OUT, 'logs'))}`)
+if (endedAfter.length) console.log(`Ended ${endedAfter.length} programs that tests left running (each one's log says which): ${tally(endedAfter)}`)
 process.exit(failed.length ? 1 : 0)
