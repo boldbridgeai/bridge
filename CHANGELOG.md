@@ -2,6 +2,16 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.0 (unreleased)
+
+### Changes
+
+- **Meeting Insights is in Insights**: it's Insights' Meetings section, after your agents', on the computer and on the phone (More › Insights). Meetings keeps People as a tab; its Insights tab is gone, and a Meetings window left at it opens at its list. ⌘K's Meeting Insights, Home's Meeting Insights tile, Meetings' note when it turns itself on (Show Insights) and `?insights=meetings` open Insights at Meetings. Its switch, and turning on by itself after 5 meetings, are as they were.
+- **Your Week counts meetings**: with Meeting Insights on, Your Week has the week's hours in meetings beside your agents', in one line with what's left of your working week (the working days and hours of Find a Time, in Settings › Mail & Calendar). Monday's notification and Home's Insights tile say the hours in meetings too. Share Your Week can add them, once ticked, as a number: never a meeting's name or anyone in it.
+- **What You Learned**: a section of Insights listing the week's decisions kept, open items closed and rules added in project memory, by project. Each opens its note in Memory. Only kept notes are listed, never proposals; a week with none says so in a line.
+- **Write insights reads your meetings too**: with Meeting Insights on, the write-up is given your meeting time beside your sessions, as numbers only (how many, how long, by week and weekday, how much in a series), with no titles, names or transcripts.
+- **Propose to memory**: each Try next item of the write-up proposes itself, in one click, to the project it's about (or the one you pick) as an open item from Insights. It waits in To Keep, where only you keep it, from Bridge AI's window or a paired phone. Proposing is taken from Bridge AI's own page only.
+
 ## 3.30.0-beta.3
 
 Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.

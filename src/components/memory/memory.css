@@ -287,6 +287,8 @@
 .mp-note { display: grid; gap: 5px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
 .mp-note p, .mp-note h4 { margin: 0; }
 .mp-note.past { opacity: .72; }
+.mp-note { transition: box-shadow .4s; }
+.mp-note.lit { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
 .mp-note.editing { padding: 0; border: 0; background: none; }
 .mp-note-line { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .mp-note-line h4 { flex: 1; min-width: 0; font: 600 13.5px/1.4 var(--font); overflow-wrap: anywhere; }

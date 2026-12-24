@@ -3,6 +3,7 @@ import Icon from '../Icon.jsx'
 import { t, tx } from '../../i18n/index.js'
 import { shortDay } from '../meetings/tools.jsx'
 import { openMeeting } from '../meetings/recording.jsx'
+import { openInsights } from '../insights/open.js'
 
 // What project memory's screens share (server/projmemory.js; BR-299, BR-301): a note's kind, who it
 // came from, its source as a link that opens it (a meeting at its minute, a file in Studio, the
@@ -22,6 +23,7 @@ export function whoOf(n) {
   if (n.by === 'chief') return t('Chief of Staff')
   if (n.by === 'vault') return t('Your vault')
   if (n.by === 'tidy') return t('Nightly tidy')
+  if (n.by === 'insights') return t('Insights')
   return n.by_name || (n.by === 'bot' ? t('A bot') : t('An agent'))
 }
 export const flagWords = (flags) => (Array.isArray(flags) ? flags : []).map((f) => FLAGS[f]).filter(Boolean).map((w) => t(w))
@@ -30,14 +32,15 @@ export const dayOf = (iso) => (iso ? shortDay(iso) : '')
 export const dateOf = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? shortDay(`${d}T12:00:00`) : d || '')
 // Who, then where from, without saying the same twice: a meeting's source names the meeting, and
 // yours is you.
-export const whoBesides = (n) => (n.by === 'you' || (n.by === 'meeting' && /^meeting:/.test(String(n.source || ''))) ? null : whoOf(n))
+export const whoBesides = (n) => (n.by === 'you' || (n.by === 'meeting' && /^meeting:/.test(String(n.source || ''))) || (n.by === 'insights' && /^insights:/.test(String(n.source || ''))) ? null : whoOf(n))
 // Who and by when, for a decision or an open item.
 export const ownerLine = (n) => (n.owner && n.due ? t('{who}, by {date}', { who: n.owner, date: dateOf(n.due) }) : n.owner || (n.due ? t('By {date}', { date: dateOf(n.due) }) : ''))
 // A folder, its last two parts (the whole of it said on hover).
 export const shortPath = (p) => { const parts = String(p || '').split(/[\\/]/).filter(Boolean); return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : String(p || '') }
 
 // A note's source, as something to open: a meeting at its minute (or the meeting), a file (in
-// Studio, inside the project's folder), the Chief's chat, a web page; else what it is, in words.
+// Studio, inside the project's folder), the Chief's chat, Insights, a web page; else what it is, in
+// words.
 // project: { path } of the note's project, for a file's folder.
 export function SourceLink({ n, project = null }) {
   const s = String(n?.source || '')
@@ -64,6 +67,7 @@ export function SourceLink({ n, project = null }) {
   if (/^helper:/.test(s)) return <span className="mn-src muted" data-source="helper"><Icon name="users" size={11} /> {whoOf({ ...n, by: 'helper' })}</span>
   if (/^bot:/.test(s)) return <span className="mn-src muted" data-source="bot"><Icon name="bot" size={11} /> {n.by_name || t('A bot')}</span>
   if (/^tidy:/.test(s)) return <span className="mn-src muted" data-source="tidy"><Icon name="sparkle" size={11} /> {t('Nightly tidy')}</span>
+  if (/^insights:/.test(s)) return <button type="button" className="link-btn mn-src" data-source="insights" onClick={() => openInsights()} title={t('Open Insights')}><Icon name="sparkle" size={11} /> {t('Insights\' write-up')}</button>
   return <span className="mn-src muted" data-source="you"><Icon name="user" size={11} /> {t('You')}</span>
 }
 

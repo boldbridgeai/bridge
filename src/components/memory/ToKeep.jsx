@@ -145,7 +145,7 @@ function Proposal({ x, s, g, keep, onKeep, onDrop }) {
           </div>
         )}
         <p className="mk-who muted small">
-          {x.by === 'meeting' && /^meeting:/.test(x.source || '') ? <SourceLink n={x} /> : <>
+          {(x.by === 'meeting' && /^meeting:/.test(x.source || '')) || (x.by === 'insights' && /^insights:/.test(x.source || '')) ? <SourceLink n={x} /> : <>
             <span>{t('From {who}', { who: whoOf(x) })}</span>
             {x.source && x.source !== 'you' && <> · <SourceLink n={x} /></>}
           </>}
