@@ -13,6 +13,7 @@
 //   From a phone paired through the relay (stand-ins/relay.mjs): Set up installs on the computer, and
 //   the sign-in's page opens on the phone, its code pasted there.
 // And where the first run's old questions went:
+//   A model on this computer: Start, then Open Models at what fits here, nothing downloaded.
 //   What you use Bridge AI for, in Settings › You: changes what it had set and nothing you changed.
 //   Keeping the computer awake, asked once a phone is paired, answered once, never from the phone.
 //   Your notes in Obsidian, one line under the first meeting's notes: once, with that meeting only,
@@ -20,6 +21,7 @@
 //   never where there's no vault or there are meetings from before.
 import fs from 'node:fs'
 import path from 'node:path'
+import { startHub } from '../stand-ins/huggingface.mjs'
 import { startKit, startRelay, checks, until, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('agent-setup')
@@ -186,6 +188,22 @@ try {
     ok(back.meetings?.detect !== false && back.routines?.on === true, 'and back: calls are noticed again', { meetings: back.meetings, routines: back.routines })
     ok(errs.length === 0, 'Settings › You: no page errors', errs)
     await c3.close()
+  }
+
+  // ---------- The first run's model on this computer: Start, then Open Models at what fits here ----------
+  {
+    const site = await startHub()
+    const k = await kitOf('agent-setup-model', { config: { home: undefined }, env: ({ bin }) => ({ BRIDGE_MACHINE: JSON.stringify({ memGB: 25.8, freeMB: 312_000, freeMemGB: 14 }), BRIDGE_MODELS_URL: site.url, HF_TOKEN: '', BRIDGE_LLAMA_SERVER: path.join(TEST, 'stand-ins', 'llama-server.mjs'), BRIDGE_LLAMA_LOG: path.join(path.dirname(bin), 'llama.log') }) })
+    const { ctx: c4, p: q, errors: errs } = await page(b, k.url, { mode: 'light', theme: 'sky' })
+    await q.locator('.wiz .as-fold > summary').click({ timeout: 20000 })
+    const own = q.locator('.wiz-part', { hasText: 'A model on this computer' })
+    ok(!!(await until(async () => /Free, private and works offline\. .+ suits this computer\./.test(await own.innerText()), 10000)), 'the first run: a model on this computer, with the one that suits it', await own.innerText())
+    await own.locator('button', { hasText: 'Start and choose a model' }).click()
+    ok(!!(await q.locator('.om #om-fit').waitFor({ timeout: 15000 }).then(() => true, () => false)) && !(await q.locator('.wiz').count()), 'Start and choose a model: setup done, and Open Models')
+    ok(site.asked.length === 0, 'with nothing asked of Hugging Face and nothing downloaded', site.asked)
+    await shot(q, `${tag}agent-setup-models`)
+    ok(errs.length === 0, 'a model on this computer: no page errors', errs)
+    await c4.close(); site.stop()
   }
 
   // ---------- From a paired phone; and keeping the computer awake, asked as it's paired ----------

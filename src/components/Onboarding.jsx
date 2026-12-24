@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { api, settingsChanged, refetch } from '../api.js'
-import { openSettings } from './SignIn.jsx'
+import { openModels } from './models/open.js'
 import { AgentSetupList } from './AgentSetup.jsx'
 import { useAgents, useAgentGroups, isReady, bestOf } from '../agentSetup.js'
 import { RecommendLine, useRecommended } from './Recommended.jsx'
@@ -23,9 +23,6 @@ import { t, locale } from '../i18n/index.js'
 
 // An API key instead of a plan: the providers people most often have one for.
 const KEYS = [['anthropic', 'Anthropic (Claude)', 'ANTHROPIC_API_KEY'], ['openai', 'OpenAI', 'OPENAI_API_KEY'], ['gemini', 'Google Gemini', 'GEMINI_API_KEY'], ['openrouter', 'OpenRouter', 'OPENROUTER_API_KEY'], ['xai', 'xAI (Grok)', 'XAI_API_KEY'], ['mistral', 'Mistral', 'MISTRAL_API_KEY']]
-// Open Models, where this build has it; else where models on this computer were set up before it.
-const models = Object.values(import.meta.glob('./models/open.js', { eager: true }))[0]
-const openModels = () => (models ? models.openModels('fit') : openSettings('providers'))
 // How long Start waits for the look at your projects, which is nearly always back by then.
 const SCAN_MS = 5000
 
@@ -216,7 +213,7 @@ export default function Onboarding({ onDone }) {
           <details className="as-fold" ref={fold} open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
             <summary><Icon name="chevron" size={13} /><span>{t('More agents, an API key, or a model on this computer')}</span></summary>
             <KeyQuick onConnected={connected} />
-            <LocalModel running={prov.running} busy={busy} onStart={() => finish({ importing: true, to: openModels })} />
+            <LocalModel running={prov.running} busy={busy} onStart={() => finish({ importing: true, to: () => openModels('fit') })} />
             {groups.more.length > 0 && <div className="wiz-part wiz-more"><b>{t('More agents')}</b><AgentSetupList kinds={groups.more} all={false} onKey={toKey} /></div>}
           </details>
           <section className="wiz-sec">
