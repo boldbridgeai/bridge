@@ -107,10 +107,13 @@ function geminiDirs(cwd) {
 // / command (it hides them in its own history: packages/core/src/utils/sessionUtils.ts).
 const GEMINI_HIDDEN = /^(?:<session_context>|<hook_context>|\/[a-z][\w-]*(?:\s|$))/
 const partsText = (c) => (Array.isArray(c) ? c.filter((p) => !p?.thought).map((p) => (typeof p === 'string' ? p : p?.text || '')).join('').trim() : textOf(c))
-const geminiId = (f) => (f.endsWith('.json') ? (() => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).sessionId } catch { return null } })() : firstLine(f)?.sessionId)
+// (One JSON file is read whole: not one longer than this.)
+export const MAX_WHOLE = 32 * 1024 * 1024
+const wholeJson = (f) => { if (fs.statSync(f).size > MAX_WHOLE) throw new Error('too long'); return JSON.parse(fs.readFileSync(f, 'utf8')) }
+const geminiId = (f) => (f.endsWith('.json') ? (() => { try { return wholeJson(f).sessionId } catch { return null } })() : firstLine(f)?.sessionId)
 function geminiRead(file) {
   let records
-  if (file.endsWith('.json')) { try { records = JSON.parse(fs.readFileSync(file, 'utf8')).messages || [] } catch { return [] } } else records = readLines(file)
+  if (file.endsWith('.json')) { try { records = wholeJson(file).messages || [] } catch { return [] } } else records = readLines(file)
   const order = []
   const byId = new Map()
   for (const r of records) {
@@ -350,12 +353,27 @@ function agyFile(id) {
   }
   return null
 }
-function agyUserText(raw) {
+// A text without one tag's parts, each from its opening to the next closing. (Looked for, not matched:
+// a message of openings with no closing would hold everything up.)
+function without(s, tag) {
+  const [open, close] = [`<${tag}>`, `</${tag}>`]
+  const out = []
+  let at = 0
+  for (;;) {
+    const a = s.indexOf(open, at)
+    const b = a < 0 ? -1 : s.indexOf(close, a + open.length)
+    if (b < 0) break
+    out.push(s.slice(at, a))
+    at = b + close.length
+  }
+  return out.length ? out.join('') + s.slice(at) : s
+}
+export function agyUserText(raw) {
   const s = String(raw || '')
   const a = s.indexOf('<USER_REQUEST>')
   const b = a >= 0 ? s.lastIndexOf('</USER_REQUEST>') : -1
   if (a >= 0 && b > a) return s.slice(a + 14, b).trim()
-  return s.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, '').replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, '').trim()
+  return without(without(s, 'ADDITIONAL_METADATA'), 'USER_SETTINGS_CHANGE').trim()
 }
 // A tool's arguments, each as itself: 1.5 writes each one JSON-encoded in either file ("Path":
 // "\"/a/b.js\"", "Edits": "[…]"; its issue 2473), older ones only in the compact one. A string is
@@ -523,3 +541,10 @@ export const OTHER = { gemini, agy, qwen, copilot, cursor }
 // Code's projects/<folder>/chats, Copilot CLI's session-state/<id>, Cursor Agent's
 // projects/<folder>/agent-transcripts/<id>.
 export const ROOTS = { gemini: () => path.join(geminiRoot(), 'tmp'), agy: agyRoot, qwen: qwenRoot, copilot: copilotDir, cursor: cursorRoot }
+// Gemini CLI's, wherever it kept them (in macOS's sandbox, under ~/.cache), and the folder each of its
+// projects is, as its own list says: [{ tmp, folders: { name: folder } }].
+export const geminiPlaces = () => geminiRoots().map((root) => {
+  const folders = {}
+  try { for (const [dir, name] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'projects.json'), 'utf8')).projects || {})) folders[String(name)] = dir } catch { /* none */ }
+  return { tmp: path.join(root, 'tmp'), folders }
+})

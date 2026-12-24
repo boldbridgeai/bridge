@@ -1,52 +1,45 @@
-// History: search every agent conversation on this computer, and the agents you closed. A
-// running agent opens; a closed or old one resumes with its full history (in its old space
-// when that's still open). One closed before it got as far as a conversation has none to resume:
-// its row says so, and it starts fresh under its name. With Scheduled Routines on, a second tab,
-// Commands: what you asked in Bridge AI's boxes (CommandHistory.jsx).
-import { useEffect, useRef, useState } from 'react'
+// History: every thread of yours, open or closed, on this computer and your linked ones, found by what
+// it was about (src/finder.js, as ⌘K finds them: its name, where it was, or anything said in it).
+// Nothing typed: the latest by date, each with its computer. A running agent opens where it is; a
+// closed or old one resumes there with its full history (in its old space when that's still open).
+// One closed before it got as far as a conversation has none to resume: its row says so, and it
+// starts fresh under its name. With Scheduled Routines on, a second tab, Commands: what you asked in
+// Bridge AI's boxes (CommandHistory.jsx).
+import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import CommandHistory from './CommandHistory.jsx'
+import { FinderNotes, FoundWhy, Marked, placeOfThread } from './FoundThread.jsx'
 import { carryDraft } from './Composer.jsx'
-import { api } from '../api.js'
+import { useFinder, openThread, forgetThread, cantResume } from '../finder.js'
 import { locale, t } from '../i18n/index.js'
 import { plainOf } from '../../shared/excerpt.js'
 
-const ago = (when) => {
-  const s = (Date.now() - (typeof when === 'number' ? when : Date.parse(when))) / 1000
-  if (!Number.isFinite(s)) return ''
-  if (s < 3600) return t('{n}m ago', { n: Math.max(1, Math.round(s / 60)) })
-  if (s < 86400) return t('{n}h ago', { n: Math.round(s / 3600) })
-  if (s < 86400 * 30) return t('{n}d ago', { n: Math.round(s / 86400) })
-  return new Date(Date.now() - s * 1000).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
-// The matched words in bold.
-function Snip({ text, q }) {
-  const i = text.toLowerCase().indexOf(q.toLowerCase())
-  if (i < 0 || !q) return <>{text}</>
-  return <>{text.slice(0, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>
+// The day a thread belongs under: Today, Yesterday, Earlier This Week, Last Week,
+// Earlier This Month, then its month.
+export function dayOf(at, now = Date.now()) {
+  if (!at) return t('Earlier')
+  const back = (n) => { const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime() }
+  const mon = (new Date(now).getDay() + 6) % 7
+  if (at >= back(0)) return t('Today')
+  if (at >= back(1)) return t('Yesterday')
+  if (at >= back(mon)) return t('Earlier This Week')
+  if (at >= back(mon + 7)) return t('Last Week')
+  const d = new Date(at)
+  if (d.getMonth() === new Date(now).getMonth() && now - at < 40 * 86400000) return t('Earlier This Month')
+  const month = d.toLocaleDateString(locale(), { month: 'long', ...(d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}) })
+  return month[0].toUpperCase() + month.slice(1)
 }
 
 // inline: the body of a phone's History tab (App.jsx), with no close.
-export default function History({ onClose, onOpen, commands = false, inline = false }) {
+// onOpenOn(machine, paneId, …): opens an agent wherever it runs (App.jsx openOn).
+export default function History({ onClose, onOpenOn, commands = false, inline = false }) {
   const [tab, setTab] = useState('conversations')
   const [q, setQ] = useState('')
-  const [closed, setClosed] = useState(null)
-  const [found, setFound] = useState(null) // { q, results, total }
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
-  const seq = useRef(0)
-
-  const loadClosed = () => api('/archive').then((d) => setClosed(d.items)).catch((e) => setErr(e.message))
-  useEffect(() => { loadClosed() }, [])
-  useEffect(() => {
-    const term = q.trim()
-    if (term.length < 2) { setFound(null); return }
-    const n = ++seq.current
-    const t = setTimeout(() => api(`/search?q=${encodeURIComponent(term)}`).then((d) => { if (n === seq.current) setFound({ q: term, ...d }) }).catch((e) => setErr(e.message)), 250)
-    return () => clearTimeout(t)
-  }, [q])
+  const finder = useFinder(q, { recent: true, limit: 40 })
+  const { results, term, many, asking } = finder
   useEffect(() => {
     if (inline) return undefined
     const k = (e) => { if (e.key === 'Escape') onClose() }
@@ -56,20 +49,31 @@ export default function History({ onClose, onOpen, commands = false, inline = fa
 
   // Resumed in a new pane: what was typed in its message box before it closed goes with it (the
   // server keeps the pane it closed in, oldPaneId, as drafts are kept by pane).
-  const resume = async (r, key) => {
-    setBusy(key); setErr(null)
-    try {
-      const out = await api('/sessions/resume', { method: 'POST', body: { kind: r.kind, sessionId: r.sessionId, cwd: r.fullCwd || r.cwd, label: r.label || r.title, workspace: r.workspace } })
-      carryDraft(r.oldPaneId, out.paneId)
-      onOpen(out.paneId, !out.already)
-      onClose()
-    } catch (e) { setErr(e.message) } finally { setBusy(null) }
+  const open = async (r) => {
+    setBusy(r.key); setErr(null)
+    try { await openThread(r, { openOn: onOpenOn, carry: carryDraft }); onClose() } catch (e) { setErr(e.message) } finally { setBusy(null) }
   }
-  const neverSaid = (name) => t('{name} never got as far as a conversation, so it starts fresh.', { name })
-  const forget = async (x) => { try { await api(`/archive/${x.id}`, { method: 'DELETE' }); loadClosed() } catch (e) { setErr(e.message) } }
-  const Act = ({ r, k }) => (r.paneId
-    ? <button className="btn small" onClick={() => { onOpen(r.paneId); onClose() }}>{t('Open')}</button>
-    : <button className="btn small primary" onClick={() => resume(r, k)} disabled={!!busy}>{busy === k ? (r.never ? t('Starting…') : t('Resuming…')) : r.never ? t('Start fresh') : t('Resume')}</button>)
+  const nameOf = (r) => r.name || t('Conversation')
+  const forget = async (r) => { try { await forgetThread(r); finder.refresh() } catch (e) { setErr(e.message) } }
+  const row = (r) => (
+    <div key={r.key} className="hist-item">
+      <AgentMark kind={r.kind} size={18} />
+      <div className="hist-body">
+        <div className="hist-title">{r.why?.where === 'name' ? <Marked text={nameOf(r)} marks={r.why.marks} /> : nameOf(r)}</div>
+        <div className="muted small hist-where">{r.why?.where === 'place' && <Icon name="folder" size={11} />} {placeOfThread(r, { many })}</div>
+        {r.never ? <div className="hist-hit hist-never muted">{t('{name} never got as far as a conversation, so it starts fresh.', { name: nameOf(r) })}</div>
+          : r.why && r.why.where !== 'name' && r.why.where !== 'place' ? <div className="hist-hit"><FoundWhy r={r} more /></div>
+          : r.said ? <div className="hist-hit muted">{plainOf(r.said)}</div> : null}
+        {r.cant && <div className="hist-hit hist-never muted">{cantResume(r)}</div>}
+      </div>
+      {r.paneId ? <button type="button" className="btn small" onClick={() => open(r)}>{t('Open')}</button>
+        : !r.cant && <button type="button" className="btn small primary" onClick={() => open(r)} disabled={!!busy}>{busy === r.key ? (r.never ? t('Starting…') : t('Resuming…')) : r.never ? t('Start fresh') : t('Resume')}</button>}
+      {!term && r.archiveId && !r.paneId && <button type="button" className="win-btn" onClick={() => forget(r)} title={t('Remove from this list (the conversation stays on disk)')} aria-label={t('Remove from list')}><Icon name="x" size={12} /></button>}
+    </div>
+  )
+  // Nothing typed: under the day each was last used.
+  const days = []
+  if (!term) for (const r of results) { const day = dayOf(r.last); if (days.at(-1)?.day !== day) days.push({ day, rows: [] }); days.at(-1).rows.push(r) }
 
   const box = (
     <div className={`modal history${inline ? ' in-tab' : ''}`} role={inline ? undefined : 'dialog'} aria-label={inline ? undefined : t('History')}>
@@ -87,45 +91,16 @@ export default function History({ onClose, onOpen, commands = false, inline = fa
       {commands && tab === 'commands' ? <CommandHistory onClose={onClose} onSettings={() => { onClose(); window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'commands' } })) }} /> : <>
       <div className="hist-search">
         <Icon name="search" size={14} />
-        <input autoFocus={!inline} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search every conversation: a customer, a file, an error…')} aria-label={t('Search conversations')} />
+        <input autoFocus={!inline} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('What was it about?')} aria-label={t('Search conversations')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
+        {q && <button type="button" className="win-btn" onClick={() => setQ('')} aria-label={t('Clear')}><Icon name="x" size={12} /></button>}
       </div>
       {err && <p className="error-text small">{err}</p>}
-      <div className="hist-list">
-        {found ? (
-          <>
-            <p className="muted small hist-sub">{!found.total ? t('Nothing mentions "{q}".', { q: found.q })
-              : found.total === 1 ? t('1 conversation mentions "{q}"', { q: found.q })
-              : found.total > found.results.length ? t('{n} conversations mention "{q}"; the {shown} most recent', { n: found.total, q: found.q, shown: found.results.length })
-              : t('{n} conversations mention "{q}"', { n: found.total, q: found.q })}</p>
-            {found.results.map((r) => (
-              <div key={r.sessionId} className="hist-item">
-                <AgentMark kind={r.kind} size={18} />
-                <div className="hist-body">
-                  <div className="hist-title">{r.label || r.title || t('Conversation')}{r.paneId && <span className="hist-live">{t('running')}</span>}</div>
-                  <div className="muted small mono hist-where">{[r.workspace, r.cwd].filter(Boolean).join(' › ')} · {ago(r.last)}</div>
-                  {r.hits.map((h, i) => <div key={i} className="hist-hit"><span className="muted small">{h.role === 'user' ? t('You') : t('Agent')}:</span> <Snip text={h.text} q={found.q} /></div>)}
-                </div>
-                <Act r={r} k={r.sessionId} />
-              </div>
-            ))}
-          </>
-        ) : (
-          <>
-            <p className="muted small hist-sub">{closed?.length ? t('Agents you closed. Resume one to pick up with its full history.') : closed ? t('Agents you close show up here, to resume later. Search above finds any conversation.') : t('Loading…')}</p>
-            {(closed || []).map((x) => (
-              <div key={x.id} className="hist-item">
-                <AgentMark kind={x.kind} size={18} />
-                <div className="hist-body">
-                  <div className="hist-title">{x.label || t('Agent')}{x.paneId && <span className="hist-live">{t('running')}</span>}</div>
-                  <div className="muted small mono hist-where">{[x.workspace, x.cwd].filter(Boolean).join(' › ')} · {t('closed {when}', { when: ago(x.closedAt) })}</div>
-                  {x.never ? <div className="hist-hit hist-never muted">{neverSaid(x.label || t('Agent'))}</div> : x.preview && <div className="hist-hit muted">{plainOf(x.preview)}</div>}
-                </div>
-                <Act r={x} k={x.id} />
-                <button className="win-btn" onClick={() => forget(x)} title={t('Remove from this list (the conversation stays on disk)')} aria-label={t('Remove from list')}><Icon name="x" size={12} /></button>
-              </div>
-            ))}
-          </>
-        )}
+      <div className="hist-list" onPointerMove={finder.hold} onScroll={(e) => { if (e.currentTarget.scrollTop > 0) finder.hold() }}>
+        {term ? <p className="muted small hist-sub">{results.length ? (results.length === 1 ? t('1 thread') : t('{n} threads', { n: results.length })) : asking.length ? t('Looking…') : t('Nothing mentions “{q}”.', { q: term })}</p>
+          : term == null ? <p className="muted small hist-sub">{t('Type a little more to search.')}</p>
+          : !results.length && <p className="muted small hist-sub">{asking.length ? t('Loading…') : t('Your threads show up here, open and closed, to come back to later.')}</p>}
+        {term ? results.map(row) : days.map((d, i) => <section key={`${d.day}-${i}`} className="hist-day" aria-label={d.day}><h4>{d.day}</h4>{d.rows.map(row)}</section>)}
+        {term != null && <FinderNotes finder={finder} />}
       </div>
       </>}
     </div>

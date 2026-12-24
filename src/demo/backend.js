@@ -20,6 +20,7 @@ import { nowOf } from '../../shared/now.js'
 import { clean as cleanWidget, cleanData, whatItDoes } from '../../shared/widgets.js'
 import { excerpt } from '../../shared/excerpt.js'
 import { placeEn } from '../../shared/places.js'
+import { parse, hasAll, inWhen, marks, sentence } from '../../shared/findwords.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -1240,6 +1241,29 @@ export function createDemo({ everything = true } = {}) {
     }).filter(Boolean)
     results.push(...cloud.search(q))
     return { results, total: results.length }
+  })
+  // Find a thread by what it was about (server/find.js): this demo's own agents, open and closed.
+  on('GET', '/find', ({ query }) => {
+    const { q, words, when } = parse(query.get('q') || '')
+    const base = { find: 1, q, words, computer: HERE.name, partial: [] }
+    if (q && !words.length) return { ...base, results: [], total: 0 }
+    const of = (x, name, workspace, cwd, log, more) => {
+      const said = (log || []).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text)
+      const place = [workspace, cwd].filter(Boolean).join(' › ')
+      const all = [name, place, ...said.map((m) => m.text)].join('\n')
+      if (words.length && !hasAll(all, words)) return null
+      const hit = said.map((m) => ({ m, s: sentence(m.text, words) })).filter((y) => y.s).sort((a, b) => b.s.words.length - a.s.words.length)[0]
+      const why = !words.length ? null : hasAll(name, words) ? { where: 'name', text: name, marks: marks(name, words) } : hasAll(`${name}\n${place}`, words) || !hit ? { where: 'place', text: place, marks: marks(place, words) } : { where: 'said', role: hit.m.role, text: hit.s.text, marks: hit.s.marks }
+      const last = Date.parse(more.closedAt || said.at(-1)?.ts || '') || Date.now()
+      return { kind: x.kind, sessionId: x.sessionId, name, workspace, project: cwd ? cwd.split('/').pop() : null, branch: null, cwd: tilde(cwd || ''), fullCwd: cwd, last, why, ...more }
+    }
+    const names = query.get('names') === '1'
+    const results = [...S.agents.values()].map((a) => of(a, a.chief ? 'Chief of Staff' : tabOf(a.tabId)?.label || a.title, spaceOf(a.workspaceId)?.label, a.cwd, names ? [] : a.log, { paneId: a.paneId, state: 'open', status: a.status, chief: !!a.chief }))
+      .concat(S.archive.map((x) => of(x, x.label, x.workspace, x.fullCwd, names ? [] : x.log || [{ role: 'assistant', text: x.preview, ts: x.closedAt }], { paneId: null, state: 'closed', archiveId: x.id, closedAt: x.closedAt, said: x.preview })))
+      .filter(Boolean)
+    const rank = (r) => ({ name: 4, place: 3, said: 1 })[r.why?.where] || 0
+    results.sort((a, b) => rank(b) - rank(a) || inWhen(when, b.last) - inWhen(when, a.last) || b.last - a.last)
+    return { ...base, results, total: results.length }
   })
   on('POST', '/sessions/resume', ({ body }) => {
     const x = S.archive.find((y) => y.sessionId === body?.sessionId) || fail("That conversation can't be resumed")

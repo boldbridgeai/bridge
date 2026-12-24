@@ -466,7 +466,7 @@ export function ToolPicker({ cat, files, door = 'menu', onPick, onClose }) {
         <div className="pal-input">
           <Icon name="toolbox" size={15} />
           <input ref={ref} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={t('Tools for {what}', { what: filesLabel(files) })} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
-          <button className="pal-close" onClick={onClose} aria-label={t('Close')}>Esc</button>
+          <button className="pal-close" onClick={onClose} aria-label={t('Close')}><span className="pal-esc" aria-hidden="true">Esc</span><Icon name="x" size={16} /></button>
         </div>
         <div className="pal-list" ref={listRef} role="listbox">
           {tools.length > 0 && <div className="pal-group">{t('Tools')}</div>}

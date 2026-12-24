@@ -417,6 +417,8 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       const h = data.helpers.find((x) => !x.list && (x.state === 'working' || x.state === 'starting') && same(key, memoryKey(x.id)))
       return h ? { id: h.id, role: memoryRole(h.role), project: h.project || null, cwd: h.cwd } : null
     },
+    // The conversations a list's helpers worked in (find.js leaves the bots' out).
+    sessionsOf: (list) => data.helpers.filter((h) => h.list === list && h.sessionId && h.sessionId !== h.fork).map((h) => h.sessionId),
     // Its opening's memory part, for a test or a look (memoryOf above).
     memoryOf: (id) => { const h = data.helpers.find((x) => x.id === id); return h ? memoryOf(h).text : '' },
     // Another task list for helpers (frontdesk.js): its tasks (chieftasks.js's makeTasks), the folder

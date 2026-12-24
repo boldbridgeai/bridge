@@ -1343,7 +1343,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
-      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
+      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
@@ -1371,7 +1371,7 @@ function App() {
           set up an agent in it, to start work with it. (With Home turned off, New.) */}
       {onboarding && <Onboarding onDone={(pane, { agent = false } = {}) => { setOnboarding(false); confPoll.refresh(); if (pane) setTimeout(() => openAgent(pane), 800); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
       {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onAddAccount={(kind) => setAddAcct({ kind })} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
-      {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
+      {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpenOn={openOn} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
       {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
       {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)} onOpenAgent={(id) => { setSettings(null); setNewAgent(null); openAgent(id) }}
@@ -1719,7 +1719,7 @@ function App() {
               : mAgent.shellTab
                 ? <ErrorBoundary name="This terminal" resetKey={mAgent.paneId}><ShellTab key={mAgent.paneId} tab={mAgent} onBack={() => { phoneBackward(); setMobileAgent(null) }} /></ErrorBoundary>
                 : <ErrorBoundary name="This agent's view" resetKey={mAgent.paneId}><Console key={mAgent.paneId} agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} /></ErrorBoundary>
-            : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent}
+            : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent} onSearch={(q) => setPalette(q)}
               action={(more) => <AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} more={more} />} onNewHere={(init) => setNewAgent({ mode: 'project', ...init })} /></ErrorBoundary></>)}
           {shownTab === 'meetings' && (
             <div className="m-view m-meetings">
@@ -1747,7 +1747,7 @@ function App() {
           )}
           {shownTab === 'insights' && <div className="m-view m-place">{viewFor('view:insights')}</div>}
           {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
-          {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
+          {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpenOn={openOn} commands={routinesOn} />}
           {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}
           {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>

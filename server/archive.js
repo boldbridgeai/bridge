@@ -14,7 +14,7 @@ function save(list) { ensureDir(DATA); writeFileAtomic(FILE, JSON.stringify(list
 export const all = () => load()
 export const find = (id) => load().find((x) => x.id === id) || null
 
-// An agent that's closing: { kind, sessionId, paneId, cwd, label, workspace, preview }. One entry per
+// An agent that's closing: { kind, sessionId, paneId, cwd, label, workspace, branch (its own, when it had one), preview }. One entry per
 // session (closing it again moves it back to the top). Its pane is kept as oldPaneId, so what was
 // typed in its message box (kept in the browser by pane) can follow it when it's resumed in a new
 // one; paneId in the list is the pane it's running in now, if it is.
@@ -24,6 +24,7 @@ export function add(a) {
   const item = {
     id: crypto.randomBytes(5).toString('hex'), kind: a.kind, sessionId: a.sessionId, cwd: a.cwd,
     label: String(a.label || '').slice(0, 120), workspace: String(a.workspace || '').slice(0, 120),
+    ...(a.branch ? { branch: String(a.branch).slice(0, 200) } : {}),
     preview: String(a.preview || '').slice(0, 300), closedAt: new Date().toISOString(),
     oldPaneId: a.paneId ? String(a.paneId).slice(0, 120) : null,
   }
@@ -31,5 +32,19 @@ export function add(a) {
   return item
 }
 
-export function remove(id) { save(load().filter((x) => x.id !== id)) }
-export function removeSession(sessionId) { const list = load(); const next = list.filter((x) => x.sessionId !== sessionId); if (next.length !== list.length) save(next) }
+// Taken off the list by you: its conversation stays on disk, and History's latest threads leave it
+// out from then on (hidden(), find.js), until it's resumed. Searching still finds it.
+const GONE = dataFile('archive-removed.json')
+const gone = () => { try { const d = JSON.parse(fs.readFileSync(GONE, 'utf8')); return Array.isArray(d) ? d : [] } catch { return [] } }
+const saveGone = (list) => { ensureDir(DATA); writeFileAtomic(GONE, JSON.stringify(list.slice(0, MAX)) + '\n', { mode: 0o600 }) }
+export const hidden = () => new Set(gone())
+export function hide(sessionId) { saveGone([sessionId, ...gone().filter((x) => x !== sessionId)]) }
+
+export function remove(id) { const x = find(id); if (x) hide(x.sessionId); save(load().filter((y) => y.id !== id)) }
+export function removeSession(sessionId) {
+  const off = gone()
+  if (off.includes(sessionId)) saveGone(off.filter((x) => x !== sessionId))
+  const list = load()
+  const next = list.filter((x) => x.sessionId !== sessionId)
+  if (next.length !== list.length) save(next)
+}
