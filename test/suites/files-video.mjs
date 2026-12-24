@@ -15,7 +15,7 @@
 // no MP4 at all, that's skipped and said.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, tapPlace, phoneSaw, browserNotice, withoutLinkDrop, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, tapPlace, phoneSaw, browserNotice, withoutLinkDrop, openView, TEST } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('files-video')
 const { b, which } = await browser()
@@ -98,7 +98,7 @@ try {
     await viewTab(p, 'Chat').click()
     const gone = await until(async () => (await v.count()) === 0, 5000, 100)
     await sleep(1000) // a second away, as a person would be
-    await viewTab(p, 'Files').click()
+    await openView(p, 'Files')
     return !!gone
   }
 
@@ -143,7 +143,7 @@ try {
       await viewTab(p, 'Chat').click()
       await until(async () => (await v.count()) === 0, 5000, 100)
       fs.writeFileSync(path.join(work, 'clip.mp4'), grown(4096))
-      await viewTab(p, 'Files').click()
+      await openView(p, 'Files')
       await v.waitFor({ timeout: 15000 }).catch(() => {})
       await until(() => v.evaluate((el) => el.readyState >= 1).catch(() => false), 8000, 100)
       await sleep(500)

@@ -14,6 +14,7 @@ import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
 import { signInTo } from './SpaceAccounts.jsx'
+import SignInButton from './SignIn.jsx'
 import { openTool } from './tools/toolsapi.js'
 import { openToKeep } from './memory/open.js'
 import './needsyou.css'
@@ -200,7 +201,7 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
     return (
       <li key={id} className={`ny-qrow ${on ? 'open' : ''} ${it.online === false ? 'off' : ''}`}>
         <button type="button" className="ny-qmain" aria-expanded={on} onClick={() => setOne(on ? null : id)}>
-          <span className="ny-qico">{task || met ? <Icon name={met ? 'mic' : 'helm'} size={12} /> : <StatusDot status={ty.status} size={8} />}</span>
+          <span className="ny-qico">{task || met ? <Icon name={met ? 'meeting' : 'helm'} size={12} /> : <StatusDot status={ty.status} size={8} />}</span>
           <span className="ny-qbody">
             <span className="ny-ql1"><b>{title}</b><span className="ny-qwhat">{met ? t('Meeting') : task ? t('Chief of Staff task') : t(ty.label)}</span></span>
             <span className="ny-qsub">{sub}</span>
@@ -317,7 +318,8 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         ))}
         {!off && isAsk(it) && it.qid && !it.old && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
-        {!off && !it.machine && it.signIn && <button type="button" className="btn small primary" onClick={() => signInTo(it.signIn.kind, it.signIn)}><Icon name="users" size={12} /> {t('Sign In')}</button>}
+        {!off && !it.machine && it.signIn?.kind === 'agy' && <SignInButton kind="agy" label={t('Sign In')} />}
+        {!off && !it.machine && it.signIn && it.signIn.kind !== 'agy' && <button type="button" className="btn small primary" onClick={() => signInTo(it.signIn.kind, it.signIn)}><Icon name="users" size={12} /> {t('Sign In')}</button>}
         {it.pr && <a className="ghost-btn" href={it.pr} target="_blank" rel="noopener noreferrer"><Icon name="external" size={12} /> {t('Pull request')}</a>}
         <span className="ny-grow" />
         {!off && (it.type === 'review' || it.type === 'failed' || quiet) && !it.old && <button type="button" className="ghost-btn" onClick={clear} title={isAsk(it) ? t('Take it off the list until it has something new. The agent still waits, in the sidebar.') : t('Take it off the list until it has something new')}><Icon name="check" size={12} /> {t('Clear')}</button>}

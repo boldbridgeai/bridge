@@ -37,7 +37,7 @@ const KIND = Object.fromEntries(KINDS)
 const WHY = { place: tx('A place'), language: tx('A language or nationality'), time: tx('A day, month or year'), common: tx('An everyday word or acronym'), once: tx('Came up once, over a month ago, with nothing to fix') }
 // Where it is, and what it says of what came up there.
 const HERE = {
-  meetings: { label: tx('From meetings'), find: tx('Nothing from meetings matches "{q}".'), none: tx('None of these from meetings yet.'), icon: 'mic', empty: tx('Nothing in memory has come up in a meeting yet.'), fills: tx('It fills as your meetings are summarized and as you fix a misheard word with Remember on.') },
+  meetings: { label: tx('From meetings'), find: tx('Nothing from meetings matches "{q}".'), none: tx('None of these from meetings yet.'), icon: 'meeting', empty: tx('Nothing in memory has come up in a meeting yet.'), fills: tx('It fills as your meetings are summarized and as you fix a misheard word with Remember on.') },
   dictations: { label: tx('From dictations'), find: tx('Nothing from dictations matches "{q}".'), none: tx('None of these from dictations yet.'), icon: 'wave', empty: tx('Nothing in memory has come up in a dictation yet.'), fills: tx('A name memory has counts here once you say it in a dictation.') },
 }
 // With no more than this many shown, every group is open.
@@ -282,7 +282,7 @@ function Item({ x, seen, dicts, onSave, onRemove, project = null, onProject }) {
       </div>
       {shown && (
         <div className="mt-mem-meetings">
-          {ms.slice(0, 12).map((m) => <button key={m.id} type="button" className="mt-mem-meeting small" onClick={() => openMeeting(m.id)} title={t('Open {name}', { name: m.title })}><Icon name="mic" size={11} /> <span>{m.title}</span> <span className="muted">{shortDay(m.startedAt)}</span></button>)}
+          {ms.slice(0, 12).map((m) => <button key={m.id} type="button" className="mt-mem-meeting small" onClick={() => openMeeting(m.id)} title={t('Open {name}', { name: m.title })}><Icon name="meeting" size={11} /> <span>{m.title}</span> <span className="muted">{shortDay(m.startedAt)}</span></button>)}
           {ms.length > 12 && <span className="muted small">{t('and {n} earlier', { n: ms.length - 12 })}</span>}
           {ds.slice(0, 12).map((d) => <button key={d.id} type="button" className="mt-mem-meeting small mm-dict" onClick={() => openDictations(d.id)} title={t('Open this dictation')}><Icon name="wave" size={11} /> <span>{around(d.text, [x.term, ...x.also])}</span> <span className="muted">{shortDay(d.at)}</span></button>)}
           {ds.length > 12 && <span className="muted small">{t('and {n} earlier', { n: ds.length - 12 })}</span>}

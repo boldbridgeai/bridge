@@ -18,7 +18,7 @@ import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, History, FileMapPanel, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -35,7 +35,6 @@ import NewAgent from './components/NewAgent.jsx'
 import AddAccount from './components/AddAccount.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
 import { warm } from './known.js'
-import History from './components/History.jsx'
 import { RoutineDialog } from './components/Routines.jsx'
 import UpdateChip, { withApp } from './components/UpdateChip.jsx'
 import RestartChip from './components/RestartChip.jsx'
@@ -46,13 +45,13 @@ import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
 import { CHANNEL, nameOf, popOut, tell } from './components/Solo.jsx'
 import Palette from './components/Palette.jsx'
-import FileMapPanel from './components/FileMapPanel.jsx'
 import Tour from './components/Tour.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
+import { SettleHost, PinsSaid } from './settled.jsx'
 import { openComputerUse } from './components/remote/remote.js'
 import { heard as heardKey } from './computerUseKey.js'
 import { takeReturn } from './permissions.js'
@@ -230,7 +229,7 @@ function useFit(onFold) {
 // of your computers).
 // With Home on (a trial): Home (what needs you, NeedsHome.jsx) and Everything. Issues: the GitHub
 // issues and pull requests of the repos your agents work in (Issues.jsx), beside them.
-const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'mic' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' } }
+const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'meeting' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' } }
 // A whiteboard's place before whiteboards were in Studio (its id after it): placeNow.
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
@@ -561,7 +560,7 @@ function App() {
     if (id.startsWith(BOTS_VIEW)) return { paneId: id, view: true, title: t('Bots'), icon: 'bot' }
     if (id.startsWith(SESSION_VIEW)) return { paneId: id, view: true, title: sessionTitle(id.slice(SESSION_VIEW.length)) || t('Session'), icon: 'chat' }
     if (id.startsWith(BOT_VIEW)) return { paneId: id, view: true, title: id === botView('new') ? t('New bot') : bots.list?.find((b) => botView(b.id) === id)?.name || t('Bot'), icon: 'bot' }
-    return { paneId: id, view: true, title: VIEWS[id] ? t(VIEWS[id].title) : m?.title || t('Meeting'), icon: VIEWS[id]?.icon || 'mic' }
+    return { paneId: id, view: true, title: VIEWS[id] ? t(VIEWS[id].title) : m?.title || t('Meeting'), icon: VIEWS[id]?.icon || 'meeting' }
   })
   // Agents on your other devices, in tabs here: named from what each device last said about them
   // (or, while that's loading or the device is away, from when the tab was opened).
@@ -1254,8 +1253,8 @@ function App() {
     homeOn && { id: 'a:edithome', label: t('Edit Home'), icon: 'edit', keywords: 'arrange reorder order move hide show sections layout customize organize home screen wiggle', run: () => { editHome(); openHome() } },
     { id: 'a:home', label: t('New…'), icon: 'plus', keywords: 'new thread start build project agent chat what should we build', run: openNew },
     { id: 'a:new', label: t('New agent with all the options…'), icon: 'bot', keywords: 'launch start claude codex gemini copilot opencode project dialog compare account', run: () => setNewAgent({ mode: 'project' }) },
-    { id: 'a:record', label: t('Record a meeting'), icon: 'mic', keywords: 'meeting notes transcript record call granola minutes', run: () => meetings?.start().catch(() => openAgent('view:meetings')) },
-    { id: 'a:meetings', label: t('Meetings'), icon: 'mic', keywords: 'meeting notes transcripts summaries', run: openMeetings },
+    { id: 'a:record', label: t('Record a meeting'), icon: 'record', keywords: 'meeting notes transcript record call granola minutes', run: () => meetings?.start().catch(() => openAgent('view:meetings')) },
+    { id: 'a:meetings', label: t('Meetings'), icon: 'meeting', keywords: 'meeting notes transcripts summaries', run: openMeetings },
     // Transcribe a file or a folder (meetings/transcribefiles.js): the system's picker, straight
     // from the pick, so the browser lets it open; then how, and the file's line in Meetings.
     !cloudOnly && { id: 'a:transcribe', label: t('Transcribe a file…'), sub: t('In Meetings'), icon: 'upload', keywords: 'transcribe transcription audio video file recording mp3 m4a wav mp4 mov podcast interview lecture voice memo subtitles srt vtt captions whisper macwhisper speakers', run: () => pickToTranscribe() },
@@ -1342,11 +1341,13 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
-      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenFile={openFiles} actions={actions} />}
+      {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
       {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
+      <SettleHost />
+      {fleet && !cloudOnly && <PinsSaid panes={(W.pinned || []).filter((id) => byId[id] && !byId[id].remote && !byId[id].view)} />}
       <CallPrompt />
       {/* A feature's first use without what it needs: the Permissions panel at its rows (askPermissions). */}
       {permAsk && <ErrorBoundary name="Permissions"><PermissionsSheet ask={permAsk} onClose={() => setPermAsk(null)} /></ErrorBoundary>}
@@ -1368,7 +1369,7 @@ function App() {
           set up an agent in it, to start work with it. (With Home turned off, New.) */}
       {onboarding && <Onboarding onDone={(pane, { agent = false } = {}) => { setOnboarding(false); confPoll.refresh(); if (pane) setTimeout(() => openAgent(pane), 800); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
       {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onAddAccount={(kind) => setAddAcct({ kind })} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
-      {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
+      {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpenOn={openOn} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
       {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
       {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)} onOpenAgent={(id) => { setSettings(null); setNewAgent(null); openAgent(id) }}
@@ -1645,7 +1646,7 @@ function App() {
       homeOn ? { id: 'home', icon: 'home', label: t('Home'), count: needN } : { id: 'today', icon: 'today', label: t('Today') },
       { id: 'mate', icon: 'helm', label: t('Chief'), tour: 'chief' },
       { id: 'agents', icon: 'grid', label: t('Agents'), count: homeOn ? 0 : needN, tour: 'agents' },
-      { id: 'meetings', icon: 'mic', label: t('Meetings'), rec: !!meetings?.rec, tour: 'meetings' },
+      { id: 'meetings', icon: 'meeting', label: t('Meetings'), rec: !!meetings?.rec, tour: 'meetings' },
     ]
     // (Devices is Settings at Devices & Access, as a computer's sidebar has it with no other device.)
     const moreItems = [
@@ -1716,8 +1717,8 @@ function App() {
               : mAgent.shellTab
                 ? <ErrorBoundary name="This terminal" resetKey={mAgent.paneId}><ShellTab key={mAgent.paneId} tab={mAgent} onBack={() => { phoneBackward(); setMobileAgent(null) }} /></ErrorBoundary>
                 : <ErrorBoundary name="This agent's view" resetKey={mAgent.paneId}><Console key={mAgent.paneId} agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} /></ErrorBoundary>
-            : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent}
-              action={<AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} />} onNewHere={(init) => setNewAgent({ mode: 'project', ...init })} /></ErrorBoundary></>)}
+            : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent} onSearch={(q) => setPalette(q)}
+              action={(more) => <AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} more={more} />} onNewHere={(init) => setNewAgent({ mode: 'project', ...init })} /></ErrorBoundary></>)}
           {shownTab === 'meetings' && (
             <div className="m-view m-meetings">
               {/* Meetings, with Dictations a tab of it (Meetings.jsx), or a meeting. */}
@@ -1744,7 +1745,7 @@ function App() {
           )}
           {shownTab === 'insights' && <div className="m-view m-place">{viewFor('view:insights')}</div>}
           {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
-          {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
+          {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpenOn={openOn} commands={routinesOn} />}
           {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}
           {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>

@@ -80,6 +80,15 @@ export function DefaultAgent({ s, save, agents, onMore }) {
             <ModelField key={def} kind={def} label={defAgent.label} value={model} models={defAgent.models} onSave={(v) => save({ agents: { ...(eff.agents || {}), [def]: { ...(eff.agents?.[def] || {}), model: v || undefined } } })} />
           </Line>
         : <p className="muted small" data-setting="default-model">{t("{agent} picks its model in its own settings; Bridge AI can't set it from here yet.", { agent: defAgent.label })}</p>)}
+      <Line setting="settle-after" label={t('Move quiet agents to Earlier after')} hint={t('They stay open, and come back when something happens.')}
+        title={t('An agent whose work you have seen, with nothing new for this long, is listed under Earlier in the sidebar, on Agents and on your phone. So is one whose pull request was merged. Never one that is working, asks you something, has a message waiting or is on a routine, and never Chief of Staff.')}>
+        <select className="st-input st-input-short" value={[1, 3, 7, 0].includes(eff.settleAfter) ? eff.settleAfter : 3} onChange={(e) => save({ settleAfter: Number(e.target.value) })} aria-label={t('Move quiet agents to Earlier after')}>
+          <option value={1}>{t('1 day')}</option>
+          <option value={3}>{t('3 days')}</option>
+          <option value={7}>{t('7 days')}</option>
+          <option value={0}>{t('Never')}</option>
+        </select>
+      </Line>
       {/* On unless turned off, and it has an agent carry on by itself: said here, not under Advanced. */}
       {eff.runtime !== 'herdr' && (
         <label className="st-check" data-setting="resume-work">

@@ -80,6 +80,15 @@ const FILES = {
   copilot: async (root) => (await ls(root)).map((id) => path.join(root, id, 'events.jsonl')),
   cursor: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'agent-transcripts'))).map((id) => path.join(root, p, 'agent-transcripts', id, `${id}.jsonl`))))).flat(),
 }
+// Every log of one agent's (find.js), and under another root of its (Gemini CLI's in macOS's sandbox):
+// only those really in it, so a link in there to a folder elsewhere isn't followed.
+export async function logsOf(kind, root = ROOTS[kind]()) {
+  const at = await fs.promises.realpath(root).catch(() => null)
+  if (!at) return []
+  const files = await FILES[kind](root)
+  const real = await Promise.all(files.map((f) => fs.promises.realpath(f).catch(() => null)))
+  return files.filter((_, i) => real[i]?.startsWith(at + path.sep))
+}
 const READ = { gemini, agy, qwen, copilot, cursor: null }
 export const KINDS = Object.keys(FILES)
 

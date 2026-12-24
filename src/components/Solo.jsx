@@ -3,6 +3,7 @@
 // The windows talk over a BroadcastChannel, so this works in the desktop app and in a browser.
 // Also an agent on another of your devices, in a tab of a window on this one (embedded): there
 // it's not a window, so it says nothing to the others and has nothing to close.
+import { SettleHost } from '../settled.jsx'
 import { useEffect, useRef, useState } from 'react'
 import Console, { carryAgentView } from './Console.jsx'
 import { carryDraft } from './Composer.jsx'
@@ -95,6 +96,7 @@ export default function Solo({ paneId: initialPaneId }) {
 
   return (
     <div className="solo">
+      <SettleHost />
       <Dictation conf={conf?.dictation} onScreen={() => paneId} looking={agent && !embedded ? { machine: machineId, pane: paneId, name: nameOf(agent) } : null} />
       {!fleet ? <div className="pad"><div className="skeleton-rows"><div /><div /></div></div>
         : agent

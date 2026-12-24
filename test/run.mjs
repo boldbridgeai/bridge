@@ -142,6 +142,9 @@ const SUITES = [
   // Chat from each agent's own log as its CLI's current version writes it (Codex 0.174's found among
   // others made meanwhile, rewound, packed), and never a silent blank: its terminal and why instead.
   { name: 'chat-logs', build: 'dist', browser: true, covers: [/^server\/(transcripts|otherlogs|termchat|rewind|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/Console\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/codex\.cjs$/] },
+  // Codex and Antigravity CLI as they are now, beside Claude Code: Codex's code mode and errors,
+  // Antigravity CLI's /clear, idle and errors, their commands, questions and what they're told.
+  { name: 'cli-parity', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(transcripts|codexcode|edits|insights|otherlogs|whosechat|commands|agents|agentnote|screentools|cuagent|signins|agychat|providers|screenuse|needsyou|index)\.js$/, /^server\/runtime\/(builtin|herdr)\.js$/, /^shared\/(newchat|router)\.js$/, /^src\/steps\.js$/, /^src\/components\/(Console|Question|ScreenUse|SpaceAccounts)\.jsx$/, /^src\/components\/questionParse\.js$/, /^test\/stand-ins\/(agent-tui|codex)\.cjs$/] },
   // Each agent's Chat its own conversation, and all of it: two in one folder, /clear and /new, a
   // dropped connection, a message not taken in yet.
   { name: 'chat-right', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(whosechat|transcripts|termchat|queue|promptsafe|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/newchat\.js$/, /^src\/(sendbox|api)\.js$/, /^src\/components\/Console\.jsx$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
@@ -149,6 +152,8 @@ const SUITES = [
   { name: 'whose-chat', build: null, covers: [/^server\/(whosechat|transcripts)\.js$/, /^server\/runtime\/(spawn|herdr[\w-]*)\.js$/, /^shared\/(newchat|plaintext)\.js$/] },
   // Bridge AI restarted while its agents take longer to reopen than it waits for them: their tabs, a
   // split, what was being written and what's sent meanwhile, on a window and a phone; and one that can't be.
+  { name: 'settled', build: null, minutes: 5, covers: [/^server\/(settled|routines|delegate|pr|needsyou|agentmap|cloud|index)\.js$/, /^server\/runtime\/(builtin|index)\.js$/, /^test\/stand-ins\/(claude|gh)\.cjs$/] },
+  { name: 'settled-ui', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(settled|agentmap|machines|index)\.js$/, /^src\/(settled\.(jsx|css)|readit\.js|App\.jsx)$/, /^src\/components\/(Rail|Board|Machines|Console|settings\/General)\.jsx$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'agents-reopen', build: 'dist', browser: true, minutes: 8, covers: [/^server\/runtime\/(builtin|index)\.js$/, /^server\/(queue|index|needsyou)\.js$/, /^src\/App\.jsx$/, /^src\/components\/(Reopening|Console|ShellTab|Rail|TabStrip|Board|AgentMap)\.jsx$/, /^test\/stand-ins\/slow-folder\.mjs$/] },
   { name: 'busy-queue', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^server\/(queue|subagents|agentmap|transcripts|promptsafe|index)\.js$/, /^src\/(sendbox|api|App)\.jsx?$/, /^src\/components\/(Console|Composer|Board|AgentMap|Subagents|Rail|NeedsYou|NeedsHome)\.jsx$/, /^src\/components\/dictations\//, /^src\/(dictation|voice)\//, /^src\/components\/agentmap\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^test\/lib\/busy\.mjs$/] },
   { name: 'no-prompts', build: null, covers: [/^server\/projects\.js$/, /^scripts\/tcc-sim\.mjs$/] },
@@ -260,6 +265,10 @@ const SUITES = [
   // Pass It's screens: Settings › Devices & Access › Pass It on the computer and on a phone paired
   // through the relay, and the phone apps' clipboard (stood in for), in both browsers.
   { name: 'pass-it-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/settings\/(PassIt\.jsx|passit\.css|search\.js)$/, /^src\/(passit|copy|download)\.js$/, /^src\/components\/Settings\.jsx$/, /^server\/(passit|clipboard)\.js$/, /^shared\/(passit|places)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
+  // Finding a thread by what it was about, on one computer (server/find.js): who may ask, too.
+  { name: 'find', build: null, covers: [/^server\/(find|search|otherlogs|agenttokens|archive|frontdesk|botruns|delegate|apiauth)\.js$/, /^shared\/(findwords|findclean)\.js$/, /^test\/lib\/findlogs\.mjs$/] },
+  // The Chief of Staff finding one, here and on linked computers, and resuming it.
+  { name: 'find-chief', build: null, covers: [/^server\/(find|machines)\.js$/, /^chief\//, /^test\/lib\/findlogs\.mjs$/] },
   { name: 'devices', build: null, covers: [/^server\/(machines|relay|index)\.js$/, /^relay\//, /^test\/stand-ins\/relay\.mjs$/] },
   // Another of your computers that can't reach this one: said as it is, and back by itself where it can.
   { name: 'devices-reach', build: null, covers: [/^server\/(machines|relay|letin|remote|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
@@ -286,6 +295,7 @@ const SUITES = [
   // The phone page's service worker not getting there: Bridge AI opens with one that's active, or the page says why, with Try again.
   { name: 'phone-worker', build: 'dist', browser: true, covers: [/^relay\/web\/(shell|sw|index)\./, /^relay\/build\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'phone-meetings', build: 'dist', browser: true, covers: [/^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^src\/styles\.css$/, /^server\/(meetings|speech|index)\.js$/] },
+  { name: 'phone-clear', build: 'dist', browser: true, covers: [/^src\/components\/(Icon|Console|PhoneTabs|Composer)\.jsx$/, /^src\/(styles|dictation\/dictation)\.css$/, /^src\/App\.jsx$/] },
   { name: 'phone-composer', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^src\/components\/(Composer|ModelChip|Console|Handoff|Rail)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'mention-meetings', build: 'dist', browser: true, covers: [/^src\/components\/Composer\.jsx$/, /^src\/styles\.css$/, /^server\/(meetings|machines|index)\.js$/, /^shared\/mentions\.js$/, /^test\/stand-ins\/(relay|older-meetings)\.mjs$/, /^test\/stand-ins\/claude\.cjs$/] },
   // Several meetings and files ticked in the @ list at once, at a desk and on a phone.
@@ -301,6 +311,7 @@ const SUITES = [
   // the screen's pictures leave out (desktop/remote.js, bridgecapture --exclude), Antigravity CLI's tools.
   { name: 'screen-pilot', build: null, minutes: 2, covers: [/^shared\/screenpilot\.js$/, /^server\/(screenpilot|screenexec|screentools|screenmcp|screenuse|applimits|signstore|cuagent)\.js$/, /^src\/components\/ScreenPilot\.jsx$/, /^desktop\/remote\.js$/, /^native\/bridgecapture\.swift$/, /^scripts\/calltap\.js$/] },
   { name: 'phone-tools', build: ['dist-tools', 'dist'], browser: true, minutes: 6, covers: [/^src\/phonetools\//, /^src\/(textkit|tools|calc|effwords|counts|download)\.js$/, /^src\/components\/tools\/(ToolsPage|ToolHost|Instant|fields|Calculate|CalcHost|JobTray)\.jsx$/, /^src\/components\/tools\/toolsapi\.js$/, /^shared\/calc\//, /^src\/components\/tools\/tools\.css$/, /^src\/components\/Icon\.jsx$/, /^shared\/pdfpages\.js$/, /^relay\/web\/(shell\.js|index\.html)$/, /^vite\.config\.js$/] },
+  { name: 'first-load', build: 'dist', browser: true, covers: [/^index\.html$/, /^src\/main\.jsx$/, /^shared\/firstload\.js$/, /^server\/builtpage\.js$/] },
   { name: 'lazy-retry', build: 'dist', browser: true, minutes: 5, covers: [/^src\/(lazyRetry\.js|lazy\.jsx|App\.jsx|api\.js)$/, /^src\/components\/tools\/(CalcHost|ToolHost|ToolsPage|Calculate)\.jsx$/, /^src\/components\/meetings\/transcribehost\.jsx$/, /^src\/components\/studio\/(Studio|pdf\/PdfView)\.jsx$/, /^src\/phonetools\/PhoneHost\.jsx$/, /^relay\/web\/(shell|sw)\.js$/] },
   { name: 'demo-ui', build: 'dist-demo', browser: true, covers: [/^src\/demo\//, /^src\/standalone\//, /^src\/components\/meetings\//, /^src\/(App|api)\.jsx?$/, /^src\/chatmd\.js$/, /^src\/components\/(AiConsent|NeedsHome|NeedsYou|Console)\.jsx$/, /^src\/components\/(needshome|needsyou)\.css$/, /^src\/components\/tools\/ToolsPage\.jsx$/, /^vite\.config\.js$/] },
   // What an agent's reply is made of, as Chat draws it: lists, nested, numbered, and what only looks like one.
@@ -425,6 +436,8 @@ const SUITES = [
   { name: 'api-key', build: 'dist', browser: true, covers: [/^server\/(apiauth|apitoken|guard|chief|relay|inbox|index|frames)\.js$/, /^src\/frameurl\.js$/, /^desktop\/(apitoken|main|preload)\.js$/, /^scripts\/cli\.js$/, /^chief\/bin\/bridge$/, /^src\/components\/Files\.jsx$/, /^test\/stand-ins\/desktop-windows\.cjs$/] },
   { name: 'device-isolation', build: 'dist', browser: true, covers: [/^desktop\/(senders|main|preload|dictation)\.js$/, /^server\/(machinepages|guard|machines|index)\.js$/, /^src\/(api|passed)\.js$/, /^src\/components\/(RemoteAgent|Machines)\.jsx$/, /^src\/dictation\/controller\.js$/] },
   { name: 'chat-files', build: 'dist', browser: true, covers: [/^server\/(filelinks|transcripts|files|explorer|index)\.js$/, /^src\/components\/(FileLinks|Console|Files|Lightbox)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^scripts\/tcc-sim\.mjs$/] },
+  // Finding a thread from ⌘K, the phone's Search and Agents, and History, on every linked computer.
+  { name: 'find-ui', build: 'dist', browser: true, minutes: 6, covers: [/^src\/finder\.js$/, /^src\/components\/(Palette|History|FoundThread|AgentFind|Board)\.jsx$/, /^src\/components\/found\.css$/, /^shared\/(findwords|findclean)\.js$/, /^server\/(find|machines|machinepages|letin)\.js$/, /^test\/lib\/findlogs\.mjs$/] },
   // A window showing another of your computers, left alone and come back to: live again by itself.
   { name: 'machine-window', build: 'dist', browser: true, minutes: 12, covers: [/^server\/(machines|machinepages|relay)\.js$/, /^relay\/web\/link\.js$/, /^src\/api\.js$/, /^src\/components\/Machines\.jsx$/, /^desktop\/main\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'remote-files', build: 'dist', browser: true, covers: [/^src\/components\/(Files|FileMedia|FileExtras)\.jsx$/, /^server\/(files|machines|relay|index)\.js$/, /^relay\/web\//, /^test\/fixtures\//] },

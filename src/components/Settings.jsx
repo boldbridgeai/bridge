@@ -51,7 +51,7 @@ export const SECTIONS = [
   { id: 'you', label: tx('You'), icon: 'user', hint: tx('Your name and place, and how Bridge AI looks') },
   { id: 'agents-models', label: tx('Agents & Models'), icon: 'bot', hint: tx('Your agents, model providers, which model does what, and MCP servers'),
     tabs: [{ id: 'agents', label: tx('Agents') }, { id: 'providers', label: tx('Model Providers') }, { id: 'models', label: tx('Which Model Does What') }, { id: 'mcp', label: tx('MCP Servers') }] },
-  { id: 'meetings-voice', label: tx('Meetings & Voice'), icon: 'mic', hint: tx('Meetings, dictation, the speech models that listen and the voice that answers'),
+  { id: 'meetings-voice', label: tx('Meetings & Voice'), icon: 'meeting', hint: tx('Meetings, dictation, the speech models that listen and the voice that answers'),
     tabs: [{ id: 'meetings', label: tx('Meetings') }, { id: 'dictation', label: tx('Dictation') }, { id: 'ask', label: tx('Ask From Any App'), desktop: true }, { id: 'voice', label: tx('Speech Models') }, { id: 'spoken', label: tx('Spoken Answers') }] },
   { id: 'mail', label: tx('Mail & Calendar'), icon: 'mail', hint: tx('How You Write, and the hours AI Assist offers times in'), mac: true },
   { id: 'studio', label: tx('Studio'), icon: 'signature', hint: tx('Your signatures and initials, and Ask Before Signing') },

@@ -20,6 +20,7 @@ import { nowOf } from '../../shared/now.js'
 import { clean as cleanWidget, cleanData, whatItDoes } from '../../shared/widgets.js'
 import { excerpt } from '../../shared/excerpt.js'
 import { placeEn } from '../../shared/places.js'
+import { parse, hasAll, inWhen, marks, sentence } from '../../shared/findwords.js'
 
 // What only a real computer can do. Said calmly, in one line.
 // Made-up month for the Insights card: every agent and account, and a write-up.
@@ -400,7 +401,8 @@ export function createDemo({ everything = true } = {}) {
       paneId: a.paneId, tabId: a.tabId, workspaceId: a.workspaceId, workspace: spaceOf(a.workspaceId)?.label || '', tab: t?.label || '',
       kind: a.kind, status: a.status, title: a.chief ? 'Chief of Staff' : t?.label || kindLabel(a.kind), cwd: a.cwd, account: accountLabel(a), accountId: a.account,
       sessionId: a.sessionId, focused: false, seq: a.seq, chief: a.chief, ...(a.chief ? { thread: { id: 'main', name: 'Main', main: true } } : {}), caps: F.CAPS[a.kind] || {}, kindLabel: kindLabel(a.kind), tabNumber: tabs.indexOf(t) + 1,
-      worktree: a.worktree, muted: a.muted,
+      worktree: a.worktree, muted: a.muted, reopens: true,
+      activity: a.log.at(-1)?.ts || null, ...(a.status === 'idle' && a.tucked ? a.tucked : {}),
     }
   }
   const rect = { x: 0, y: 0, width: COLS, height: ROWS }
@@ -1062,7 +1064,18 @@ export function createDemo({ everything = true } = {}) {
     return { paneId: b.paneId, closed: !keep, archived: !keep, chars: text.length }
   })
   on('POST', '/agents/:pane/mute', ({ p, body }) => { agent(p.pane).muted = !!body?.muted; bump(); return { ok: true, muted: !!body?.muted } })
-  on('POST', '/agents/:pane/focus', () => ok)
+  on('POST', '/agents/:pane/settle', ({ p, body }) => tuck(agent(p.pane), body?.settled === false ? null : { settled: { at: iso(), by: 'you' } }))
+  on('POST', '/agents/:pane/snooze', ({ p, body }) => tuck(agent(p.pane), body?.until ? { snoozed: { at: iso(), until: body.until } } : null))
+  const tuck = (a, how) => {
+    if (how && a.status === 'working') fail("It's working. It can go to Earlier once it's done.")
+    if (how && (a.status === 'blocked' || a.question)) fail("It's waiting on you. Answer it first.")
+    if (how && a.status === 'done') a.status = 'idle'
+    a.tucked = how
+    bump()
+    return ok
+  }
+  on('POST', '/settled/pins', () => ok)
+  on('POST', '/agents/:pane/focus', ({ p }) => { const a = S.agents.get(p.pane); if (a?.status === 'done') { a.status = 'idle'; bump() } return ok })
   on('POST', '/tabs/:tab/focus', () => ok)
   on('POST', '/panes/:pane/terminal', () => needs('Opening your terminal app'))
 
@@ -1228,6 +1241,29 @@ export function createDemo({ everything = true } = {}) {
     }).filter(Boolean)
     results.push(...cloud.search(q))
     return { results, total: results.length }
+  })
+  // Find a thread by what it was about (server/find.js): this demo's own agents, open and closed.
+  on('GET', '/find', ({ query }) => {
+    const { q, words, when } = parse(query.get('q') || '')
+    const base = { find: 1, q, words, computer: HERE.name, partial: [] }
+    if (q && !words.length) return { ...base, results: [], total: 0 }
+    const of = (x, name, workspace, cwd, log, more) => {
+      const said = (log || []).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text)
+      const place = [workspace, cwd].filter(Boolean).join(' › ')
+      const all = [name, place, ...said.map((m) => m.text)].join('\n')
+      if (words.length && !hasAll(all, words)) return null
+      const hit = said.map((m) => ({ m, s: sentence(m.text, words) })).filter((y) => y.s).sort((a, b) => b.s.words.length - a.s.words.length)[0]
+      const why = !words.length ? null : hasAll(name, words) ? { where: 'name', text: name, marks: marks(name, words) } : hasAll(`${name}\n${place}`, words) || !hit ? { where: 'place', text: place, marks: marks(place, words) } : { where: 'said', role: hit.m.role, text: hit.s.text, marks: hit.s.marks }
+      const last = Date.parse(more.closedAt || said.at(-1)?.ts || '') || Date.now()
+      return { kind: x.kind, sessionId: x.sessionId, name, workspace, project: cwd ? cwd.split('/').pop() : null, branch: null, cwd: tilde(cwd || ''), fullCwd: cwd, last, why, ...more }
+    }
+    const names = query.get('names') === '1'
+    const results = [...S.agents.values()].map((a) => of(a, a.chief ? 'Chief of Staff' : tabOf(a.tabId)?.label || a.title, spaceOf(a.workspaceId)?.label, a.cwd, names ? [] : a.log, { paneId: a.paneId, state: 'open', status: a.status, chief: !!a.chief }))
+      .concat(S.archive.map((x) => of(x, x.label, x.workspace, x.fullCwd, names ? [] : x.log || [{ role: 'assistant', text: x.preview, ts: x.closedAt }], { paneId: null, state: 'closed', archiveId: x.id, closedAt: x.closedAt, said: x.preview })))
+      .filter(Boolean)
+    const rank = (r) => ({ name: 4, place: 3, said: 1 })[r.why?.where] || 0
+    results.sort((a, b) => rank(b) - rank(a) || inWhen(when, b.last) - inWhen(when, a.last) || b.last - a.last)
+    return { ...base, results, total: results.length }
   })
   on('POST', '/sessions/resume', ({ body }) => {
     const x = S.archive.find((y) => y.sessionId === body?.sessionId) || fail("That conversation can't be resumed")

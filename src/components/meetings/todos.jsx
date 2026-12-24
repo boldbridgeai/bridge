@@ -122,7 +122,7 @@ export function TodosView({ onOpen, onMeetings = null }) {
       {msg && <p className={`small ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}</p>}
       {!data.open.length && (
         <NextStep className="td-empty" icon="check" color="green" title={t('Nothing of yours is open.')}
-          actions={onMeetings && <button type="button" className="btn small" onClick={onMeetings}><Icon name="mic" size={12} /> {t('Show meetings')}</button>}>
+          actions={onMeetings && <button type="button" className="btn small" onClick={onMeetings}><Icon name="meeting" size={12} /> {t('Show meetings')}</button>}>
           {t('When a meeting\'s notes are written, the action items that are yours ("You: send the quote") come here, due when their words say.')}
         </NextStep>
       )}

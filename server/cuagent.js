@@ -114,6 +114,7 @@ const SPEC = {
   agy: ({ files, prompt }) => ({
     args: ['-p', `${PILOT_AGENT_PROMPT}\n\n${prompt}`, '--output-format', 'stream-json', `--settings=${files.agy}`],
     stdin: null,
+    own: true, // (in a folder of the run's own, for its server there)
   }),
   gemini: ({ prompt }) => ({
     args: ['-p', 'Do the task above, as the rules above say.', '--output-format', 'stream-json', '--allowed-mcp-server-names', screenTools.SERVER],
@@ -254,7 +255,9 @@ export function start({ kind, pane, id, prompt, image = null, account = null, ma
       if (kind === 'claude') { files.claude = path.join(dir, 'claude-settings.json'); fs.writeFileSync(files.claude, JSON.stringify({ disableAllHooks: true, disableClaudeAiConnectors: true }), { mode: 0o600 }) }
       // (Antigravity CLI's for this run: the server, its computer tool allowed, and its own commands,
       // files and pages refused, as a -p run refuses what would ask: antigravity.google/docs/cli/permissions.)
-      if (kind === 'agy') { files.agy = path.join(dir, 'agy-settings.json'); fs.writeFileSync(files.agy, JSON.stringify({ mcpServers: { [screenTools.SERVER]: { command: files.server.command, args: files.server.args, env: files.server.env } }, permissions: { allow: [`mcp(${screenTools.SERVER}/computer)`], deny: ['command(*)', 'write_file(*)', 'read_file(*)', 'read_url(*)'] } }), { mode: 0o600 }) }
+      // (The server in the run's own folder, as it takes one for a project: .agents/mcp_config.json.)
+      if (kind === 'agy') { const at = path.join(dir, 'work', '.agents'); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'mcp_config.json'), JSON.stringify({ mcpServers: { [screenTools.SERVER]: { command: files.server.command, args: files.server.args, env: files.server.env } } }), { mode: 0o600 }) }
+      if (kind === 'agy') { files.agy = path.join(dir, 'agy-settings.json'); fs.writeFileSync(files.agy, JSON.stringify({ permissions: { allow: [`mcp(${screenTools.SERVER}/computer)`], deny: ['command(*)', 'write_file(*)', 'read_file(*)', 'read_url(*)'] } }), { mode: 0o600 }) }
       // (Gemini CLI's folder: its settings there, the key a folder above, outside what it may read.)
       if (kind === 'gemini') { fs.mkdirSync(path.join(dir, 'work', '.gemini'), { recursive: true }); fs.writeFileSync(path.join(dir, 'work', '.gemini', 'settings.json'), JSON.stringify({ mcpServers: { [screenTools.SERVER]: { command: files.server.command, args: files.server.args, env: files.server.env, trust: true, timeout: 600000, includeTools: ['computer'] } }, tools: { exclude: GEMINI_OWN } }), { mode: 0o600 }) }
       let shotFile = null

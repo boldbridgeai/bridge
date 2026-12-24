@@ -1051,7 +1051,14 @@ export const spills = (p, scope) => p.evaluate((scope) => {
       if (!n.textContent.trim() || !n.parentElement?.getClientRects().length) continue
       const range = document.createRange()
       range.selectNodeContents(n)
-      for (const q of range.getClientRects()) if (q.width) worst = Math.max(worst, q.right - r.right, r.left - q.left)
+      // (Words cut with "…" are seen only as far as the box that cuts them.)
+      let cut = null
+      for (let x = n.parentElement; x && x !== e && !cut; x = x.parentElement) { const c = getComputedStyle(x); if (c.textOverflow === 'ellipsis' && c.overflowX !== 'visible') cut = x.getBoundingClientRect() }
+      for (const q of range.getClientRects()) {
+        const left = cut ? Math.max(q.left, cut.left) : q.left
+        const right = cut ? Math.min(q.right, cut.right) : q.right
+        if (right > left) worst = Math.max(worst, right - r.right, r.left - left)
+      }
     }
     if (worst > 1) out.push(`${words(e)} +${Math.round(worst)}px`)
     // (Each box it's in, up to the first that's placed on its own (a menu's, over what opened it); a
@@ -1147,4 +1154,14 @@ export async function advanced(p) {
   await d.locator('summary').waitFor({ timeout: 8000 })
   if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click()
   return d
+}
+
+// An agent's Files, Changes or Preview: in its header, or on a phone under its ⋯, by name.
+export async function openView(p, name, timeout = 15000) {
+  const tab = p.locator(`section.console .seg [role="tab"][title="${name}"]`).first()
+  const more = p.locator('section.console .pane-head [aria-label="More actions"]').first()
+  await tab.or(more).first().waitFor({ timeout })
+  if (await tab.count()) return tab.click({ timeout })
+  await more.click({ timeout })
+  await p.locator('[role="menuitem"]', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).click({ timeout })
 }

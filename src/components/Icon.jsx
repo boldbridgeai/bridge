@@ -111,6 +111,10 @@ const PATHS = {
   'code-block': <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 9-3 3 3 3M14 15l3-3-3-3"/></>,
   table: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></>,
   mic: <><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></>,
+  // One meaning each: mic is "talk, and it becomes text"; a meeting, and Meetings, is its notes with
+  // someone speaking; talk-back is asking out loud and hearing the answer; starting a recording is record.
+  meeting: <><path d="M10.5 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M8 7.5h6M8 11.5h3"/><path d="M20 12h-5a1.5 1.5 0 0 0-1.5 1.5v3A1.5 1.5 0 0 0 15 18h.5v3l3-3H20a1.5 1.5 0 0 0 1.5-1.5v-3A1.5 1.5 0 0 0 20 12z"/></>,
+  'talk-back': <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8.5v3M12 6.5v7M16 8.5v3"/></>,
   wave: <path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/>,
   clipboard: <><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></>,
   grip: <><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></>,
@@ -139,6 +143,9 @@ const PATHS = {
   columns: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></>,
   flag: <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></>,
   archive: <><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></>,
+  // An agent put under Earlier (src/settled.jsx), and back in the list.
+  settle: <><path d="M12 3v8"/><path d="m8.5 8 3.5 3.5L15.5 8"/><path d="M3 14h5l1.5 2.5h5L16 14h5v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></>,
+  unsettle: <><path d="M12 11.5V3"/><path d="M8.5 6.5 12 3l3.5 3.5"/><path d="M3 14h5l1.5 2.5h5L16 14h5v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></>,
   record: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></>,
   // Tools (src/tools.js): the Tools page's own, and each tool's and job's.
   toolbox: <><rect x="2" y="8" width="20" height="13" rx="2"/><path d="M8 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3"/><path d="M2 13.5h20"/><path d="M9 12v3M15 12v3"/></>,
@@ -209,7 +216,7 @@ export function Gi({ icon, color, badge = 0, size = 15, onClick = null, title = 
 // Each place's colour, as its app tile on Home has it (tiles/tiles.js LOOK), by the icon it's shown
 // with: the same squircle in the sidebar, at the head of its pane, and in Settings.
 export const AREA_COLOR = {
-  home: 'blue', edit: 'blue', 'agent-plus': 'blue', helm: 'purple', mic: 'red', wave: 'red', layers: 'orange', toolbox: 'teal', laptop: 'green',
+  home: 'blue', edit: 'blue', 'agent-plus': 'blue', helm: 'purple', mic: 'red', meeting: 'red', wave: 'red', layers: 'orange', toolbox: 'teal', laptop: 'green',
   bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
   map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
   gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',

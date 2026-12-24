@@ -577,7 +577,7 @@ export default function FloatCard() {
     body = (
       <>
         <div className="fc-head fc-ask">
-          <span className="fc-badge"><Icon name="mic" size={15} /></span>
+          <span className="fc-badge"><Icon name="meeting" size={15} /></span>
           <span className="fc-ask-text">
             <b className="fc-title">{what}</b>
             {/* A meeting Bridge AI closed in the middle of, which these notes would carry on: Resume recording first. */}
@@ -594,7 +594,7 @@ export default function FloatCard() {
               <span className="fc-grow" />
               <button type="button" className="btn small" onClick={() => pick('skip', null)}>{t('Not this one')}</button>
               <button type="button" className="btn small" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: p.app, fresh: true, ...(evs.n > 1 ? { event: ev } : {}) }))}>{t('New meeting')}</button>
-              <button type="button" className="btn small primary" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: p.app, resume: c.carryOn.id }))}><Icon name="mic" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
+              <button type="button" className="btn small primary" disabled={busy} onClick={() => act(() => app().floatStart?.({ app: p.app, resume: c.carryOn.id }))}><Icon name="record" size={12} /> {busy ? t('Starting…') : t('Resume recording')}</button>
             </div>
           )
           : !going && (

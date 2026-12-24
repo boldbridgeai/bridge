@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, browser, page, shot, phoneFaults, asWindow, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, asWindow, openView, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('conductor-ui')
 const kit = await startKit('conductor-ui', { window: true, env: { CLAUDE_STAND_IN: 'fresh' } })
@@ -142,7 +142,7 @@ try {
         await until(async () => (await kit.api(`/agents/${agent.paneId}/servers`)).conductor?.setupRun?.status === 'done', 20000)
       }
       await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agent.paneId)
-      await p.locator('[role="tab"][title="Preview"]').first().click({ timeout: 15000 })
+      await openView(p, 'Preview')
       const bar = p.locator('.cd-bar')
       await bar.waitFor({ timeout: 15000 })
       const text = await bar.innerText()
@@ -191,7 +191,7 @@ try {
     const longAgent = await kit.api('/agents/launch', { kind: 'claude', cwd: LONG, label: 'Long', prompt: 'idle', ownBranch: true })
     const wt = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.paneId === longAgent.paneId)?.worktree?.folder, 15000)
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), longAgent.paneId)
-    await p.locator('[role="tab"][title="Preview"]').first().click({ timeout: 15000 })
+    await openView(p, 'Preview')
     await p.locator('.cd-bar button', { hasText: 'Review' }).click({ timeout: 15000 })
     const dlg = p.locator('.mt-dialog', { hasText: "Conductor's setup" })
     await dlg.waitFor({ timeout: 5000 })
@@ -251,7 +251,7 @@ try {
       ok(!Object.keys(faults).length, `${w} px phone: nothing too small to tap, cut short or off the screen`, faults)
       if (w === 390) await shot(p, `${tag}conductor-phone-spaces`)
       await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), agent.paneId)
-      await p.locator('[role="tab"][title="Preview"]').first().click({ timeout: 15000 })
+      await openView(p, 'Preview')
       const bar = p.locator('.cd-bar')
       await bar.waitFor({ timeout: 15000 })
       ok(/Run web/.test(await bar.innerText()), `${w} px phone: an agent's Preview has the Conductor bar`, await bar.innerText())

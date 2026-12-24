@@ -24,6 +24,8 @@ import CloudConsole from './CloudConsole.jsx'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { PaneHeader } from './layout.jsx'
 import { tildePath, Menu } from './Rail.jsx'
+import { useRead } from '../readit.js'
+import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
@@ -1008,6 +1010,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const [flash, setFlash] = useState(null)
   const [opening, setOpening] = useState(false) // Open in your terminal app, waiting to hear it did
   const [atLimit, setAtLimit] = useState(false) // stopped at its usage limit (its chat says, from its log)
+  useRead(agent, !controls.minimized && !atLimit && (view === 'chat' || view === 'terminal'))
   const [btw, setBtw] = useState(null) // a /btw side question and its answer
   // Editing a sent message: it goes into the message box; sending it rewinds the agent to just
   // before it. { original, back, undoFiles }, and prefill puts the text in the box.
@@ -1311,7 +1314,14 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   )
 
   // ⋯: what isn't the conversation itself. The same in ⌘K while this agent is in front.
+  // The views this agent has: a plain chat has no project; on the simple layout, neither has the chief
+  // of staff to show. Only the chief of staff has Tasks. On a phone the header has room to tap for
+  // two (and the one you're in); the others are under ⋯, by name.
+  const views = agent ? VIEWS.filter(([id]) => !((agent.plainChat || (simple && agent.chief)) && (id === 'files' || id === 'changes' || id === 'preview')) && (id !== 'tasks' || agent.chief) && (!steer || id === 'chat' || id === 'terminal')) : []
+  const inHead = ([id]) => variant !== 'mobile' || id === 'chat' || id === 'terminal' || id === view
   const moreItems = [
+    ...views.filter((v) => !inHead(v)).map(([id, icon, label]) => ({ icon, label: t(label), run: () => setView(id) })),
+    views.some((v) => !inHead(v)) && '-',
     // ⌘F does the same; on a phone this is the way in.
     view === 'chat' && agent.caps?.chat && { icon: 'search', label: t('Find in this chat'), run: () => { if (!openFind(paneRef.current)) setFlash(t('No messages to find in yet')) } },
     view === 'terminal' && { icon: 'search', label: t('Find in this terminal'), run: () => openFind(paneRef.current) },
@@ -1325,6 +1335,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     agent.muted
       ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) }
       : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
+    ...(steer ? [] : settleItems({ ...agent, name: title })),
     others.length > 0 && '-',
     ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) })),
   ]
@@ -1338,9 +1349,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
         {agent.muted && <span className="muted-tag" role="img" title={t('Notifications muted (⋯ to unmute)')} aria-label={t('Notifications muted')}><Icon name="bell-off" size={13} /></span>}
         {!minimized && (
           <div className="seg" role="tablist" data-tour="views">
-            {/* A plain chat has no project; on the simple layout, neither has the chief of staff to show.
-                Only the chief of staff has Tasks. */}
-            {VIEWS.filter(([id]) => !((agent.plainChat || (simple && agent.chief)) && (id === 'files' || id === 'changes' || id === 'preview')) && (id !== 'tasks' || agent.chief) && (!steer || id === 'chat' || id === 'terminal')).map(([id, icon, label]) => (
+            {views.filter(inHead).map(([id, icon, label]) => (
               <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} data-tour={id === 'changes' ? 'changes' : undefined} onClick={() => setView(id)}
                 title={(id === 'terminal' || id === 'chat') && variant !== 'mobile' ? t('{view} ({key} switches Chat and Terminal)', { view: t(label), key: SWITCH_KEY }) : t(label)} aria-keyshortcuts={id === 'terminal' || id === 'chat' ? 'Control+`' : undefined}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
             ))}
@@ -1386,7 +1395,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
-                  {agent.caps?.subagents && view === 'chat' && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
+                  {agent.caps?.subagents && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
                 <StatusDot status="blocked" />
@@ -1394,7 +1403,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <button className="btn small primary" onClick={() => setView('chat')}>{t('Answer')}</button>
               </div>
             )}
-            {keysOpen && (
+            {/* (While its question is on a card with its answers, a phone's room is the card's.) */}
+            {keysOpen && !(variant === 'mobile' && view === 'chat' && (showBlocked || agent.asking)) && (
               <div className="keybar" aria-label={t('Send keys')}>
                 {keysFor(agent.kind).map(([k, label]) => <button key={k} className="key" onClick={() => sendKeys([k])}>{label}</button>)}
                 {flash && <span className="flash">{flash}</span>}

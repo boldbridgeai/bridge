@@ -1,0 +1,67 @@
+/* Quiet agents under Earlier, Snooze's box and the note with Undo (settled.jsx). */
+.since { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 3px; padding-left: 4px; font: 500 10.5px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
+.earlier-fold { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 26px; margin-left: 16px; padding: 0 8px; border-radius: 8px; font: 500 11.5px var(--font); color: var(--ink-3); text-align: left; }
+.earlier-fold:hover { background: var(--pane); color: var(--ink-2); }
+.earlier-fold > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-row.tucked .tab-name, .rmc-row.tucked .rmc-title { color: var(--ink-3); }
+.tab-row.tucked.on .tab-name { color: var(--ink); }
+
+.snooze { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.mt-dialog:has(.snooze) { grid-template-columns: minmax(0, 1fr); }
+.snooze > p { margin: 0 0 4px; }
+.snooze-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); font: 500 13.5px var(--font); color: var(--ink); text-align: left; }
+.snooze-opt:hover, .snooze-opt:focus-visible { background: var(--pane-3); }
+.snooze-opt .muted { font-weight: 400; font-size: 12.5px; }
+.snooze-own { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.snooze-own input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 400 13.5px var(--font); }
+.snooze-own .btn { min-height: 40px; padding: 0 14px; }
+
+.undo-note { position: fixed; z-index: 95; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: min(520px, calc(100vw - 28px)); padding: 9px 14px; border-radius: 12px; background: var(--pane); border: 1px solid var(--line-2); box-shadow: 0 12px 32px rgb(0 0 0 / .2); font: 400 13px/1.4 var(--font); color: var(--ink); animation: fade-in .12s ease; }
+.undo-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+.undo-note .link-btn { flex: none; min-height: 28px; }
+@media (max-width: 899px) {
+  .undo-note { bottom: calc(66px + env(safe-area-inset-bottom)); width: max-content; }
+  .undo-note .link-btn { min-width: 44px; min-height: 40px; margin: -6px -6px -6px 0; }
+}
+
+/* The Agents board: an agent with nothing going on is one line. */
+.aline { grid-column: 1 / -1; display: flex; align-items: center; min-width: 0; min-height: 38px; padding-right: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); }
+.aline:hover { border-color: var(--line-2); }
+.aline.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.aline-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; align-self: stretch; padding: 0 4px 0 13px; text-align: left; color: var(--ink); }
+.aline .tile-title { flex: 0 1 auto; min-width: 0; font-weight: 500; }
+.aline.tucked .tile-title { color: var(--ink-2); font-weight: 400; }
+.aline-where { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-3); }
+.aline-more { flex: none; min-width: 30px; justify-content: center; color: var(--ink-3); }
+.board-earlier { grid-column: 1 / -1; gap: 6px; margin-top: 4px; }
+.board-earlier .earlier-fold { margin-left: 0; font-size: 12px; min-height: 30px; }
+.board-group > .aline + .aline { margin-top: -4px; }
+.mt-dialog .board-controls { padding: 0; }
+.app.narrow .aline { min-height: 46px; }
+.app.narrow .aline-more { min-width: 40px; min-height: 40px; }
+.app.narrow .earlier-fold { min-height: 40px; }
+.app.narrow .aline .since { font-size: 11.5px; }
+
+/* Another computer's agents in the sidebar's Devices. */
+.rmc-row { display: flex; align-items: center; min-width: 0; border-radius: 7px; position: relative; }
+.rmc-row:hover { background: var(--pane); }
+.rmc-row .rmc-agent { flex: 1; }
+.rmc-row:hover .tab-act { opacity: 1; }
+.rmc-row .tab-act { height: 22px; }
+.rmc-row .rmc-agent:disabled { cursor: default; }
+.rmc .earlier-fold { margin-left: 14px; min-height: 24px; }
+@media (hover: none) { .rmc-row .tab-act { opacity: 1; } }
+
+/* The time gives way to the row's ⋯ under the pointer, so the name keeps its room. */
+@media (hover: hover) {
+  .tab-row:not(:hover, :focus-within) > .tab-act, .rmc-row:not(:hover, :focus-within) > .tab-act { width: 0; margin: 0; overflow: hidden; }
+  .tab-row:hover .since, .rmc-row:hover .since { display: none; }
+}
+.tile-acts { align-items: center; }
+.app.narrow .board .menu .menu-item { height: auto; min-height: 44px; font-size: 14px; }
+.app.narrow .m-acts > .btn, .app.narrow .m-acts .m-acts-more { min-height: 40px; min-width: 40px; }
+.menu.up { top: auto; bottom: calc(100% + 2px); }
+/* The phone's Agents: New Agent and ⋯ beside the title, so the list starts higher. */
+.app.narrow .pane.board > .pane-head:has(.m-acts) { flex-wrap: nowrap; }
+.app.narrow .pane.board > .pane-head:has(.m-acts) .pane-title { flex: 1 1 0; min-width: 0; }
+.app.narrow .pane.board > .pane-head:has(.m-acts) .pane-extras { order: 0; flex: 0 0 auto; }

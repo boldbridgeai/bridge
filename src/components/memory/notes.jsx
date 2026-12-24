@@ -44,7 +44,7 @@ export function SourceLink({ n, project = null }) {
   let m = /^meeting:([\w-]{1,80})(?:@(\d{1,2}(?::\d{2}){1,2}))?$/.exec(s)
   if (m) {
     const label = m[2] ? t('{meeting} at {at}', { meeting: n.by === 'meeting' && n.by_name ? n.by_name : t('The meeting'), at: m[2] }) : (n.by === 'meeting' && n.by_name) || t('The meeting')
-    return <button type="button" className="link-btn mn-src" data-source="meeting" onClick={() => openMeeting(m[1], m[2] ? { at: m[2] } : {})} title={t('Open the meeting')}><Icon name="mic" size={11} /> {label}</button>
+    return <button type="button" className="link-btn mn-src" data-source="meeting" onClick={() => openMeeting(m[1], m[2] ? { at: m[2] } : {})} title={t('Open the meeting')}><Icon name="meeting" size={11} /> {label}</button>
   }
   m = /^file:(.+?)(?:#L(\d+))?$/.exec(s)
   if (m) {

@@ -349,7 +349,7 @@ try {
   const agyLaunched = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Demo Agy', model: 'gemini-4-neon-xhigh', prompt: 'check tests' })
   const launched = await (async () => {
     for (let i = 0; i < 40; i++) {
-      try { const s = fs.readFileSync(path.join(kit.home, 'agy-launch.log'), 'utf8'); if (s.trim()) return s } catch { /* waiting */ }
+      try { const s = fs.readFileSync(path.join(kit.home, 'agy-launch.log'), 'utf8'); if (/"--model"/.test(s)) return s } catch { /* waiting (or its version asked first) */ }
       await sleep(250)
     }
     return ''
@@ -677,7 +677,8 @@ try {
   const subResp = await until(async () => { const r = await kit.api(`/agents/${encodeURIComponent(agyLaunched.paneId)}/subagents`); return r.items?.length && r.approval ? r : null }, 15000, 300)
   ok(!!subResp && subResp.items.some((i) => i.description === 'Test Runner') && subResp.approval.actions.some((a) => a.key === 'ctrl+k'),
     '/api/agents/:pane/subagents exposes Antigravity subagent and Ctrl+K approval actions', subResp)
-  const mobileTray = pp.locator('.sa-tray').first()
+  // (On a phone the card asking for it says which subagent it is: no second list of them under it.)
+  const mobileTray = pp.locator('.sa-tray, .blocked-card').first()
   await mobileTray.waitFor({ timeout: 15000 })
   const mobileApprove = pp.locator('.blocked-card .q-opt, [data-subagent-approval] button').filter({ hasText: /Approve/ }).first()
   await mobileApprove.waitFor({ timeout: 15000 })

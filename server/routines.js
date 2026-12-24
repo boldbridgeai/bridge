@@ -210,7 +210,18 @@ export async function list(force = false) {
   cacheAt = Date.now()
   return cache
 }
-export const invalidate = () => { cacheAt = 0 }
+export const invalidate = () => { cacheAt = 0; busyAt = 0 }
+// Whether a run is still on an agent (settled.js asks of each one as the fleet goes by: the log is
+// read at most every two seconds).
+let busyAt = 0
+let busy = new Set()
+export function busyOn(paneId) {
+  if (Date.now() - busyAt > 2000) {
+    busyAt = Date.now()
+    busy = new Set(Object.values(readLog()).map((l) => (l?.runs || []).find((r) => r.paneId)).filter((r) => r && !r.ended).map((r) => r.paneId))
+  }
+  return busy.has(paneId)
+}
 
 export function markDone(id) {
   const log = readLog()

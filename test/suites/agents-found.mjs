@@ -35,7 +35,7 @@ try {
   const d = path.join(kit.home, 'code', 'site')
   fs.mkdirSync(d, { recursive: true })
   await kit.api('/agents/launch', { kind: 'agy', cwd: d, label: 'Site', prompt: 'fix the header' })
-  const said = await (async () => { for (let i = 0; i < 40; i++) { try { const t = fs.readFileSync(path.join(kit.home, 'agy-args.log'), 'utf8'); if (t) return t } catch { /* not yet */ } await sleep(250) } return '' })()
+  const said = await (async () => { for (let i = 0; i < 40; i++) { try { const t = fs.readFileSync(path.join(kit.home, 'agy-args.log'), 'utf8'); if (t.includes('"-i"')) return t } catch { /* not yet */ } await sleep(250) } return '' })()
   ok(/\["-i","fix the header"\]/.test(said), 'and starts with what to do first', said)
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

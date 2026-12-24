@@ -52,6 +52,12 @@ try {
     ok(spaceChips.some((x) => /All spaces/.test(x)) && spaceChips.some((x) => /Alpha/.test(x)) && spaceChips.some((x) => /Beta/.test(x)),
       'mobile Agents shows All spaces plus each workspace chip', spaceChips)
 
+    // Group and Sort are under the page's ⋯.
+    const arrange = async (on) => {
+      if (on) { await p.locator('.m-acts-more').click(); await p.locator('.menu .menu-item', { hasText: 'Group and sort' }).click(); await p.waitForSelector('.board-controls') } else await p.locator('.mt-dialog .btn', { hasText: 'Done' }).click()
+    }
+    ok((await p.locator('.board-controls').count()) === 0, 'Group and Sort take no room over the agents')
+    await arrange(true)
     // 16px+ font size on mobile Group & Sort selects (prevents iOS auto-zoom)
     const selectSizes = await p.$$eval('.board-controls select', (xs) => xs.map((x) => parseFloat(getComputedStyle(x).fontSize)))
     ok(selectSizes.length === 2 && selectSizes.every((sz) => sz >= 16), 'Group and Sort selects are >= 16px on phone', selectSizes)
@@ -70,6 +76,7 @@ try {
     const titlesAZ = await p.$$eval('.board-grid .tile-title', (xs) => xs.map((x) => x.innerText.trim()))
     ok(titlesAZ.length >= 2 && titlesAZ[0].localeCompare(titlesAZ[1]) <= 0, 'Sort by Name orders agents A-Z', titlesAZ)
 
+    await arrange(false)
     // Filter by Space (Beta)
     await p.locator('.board-spaces .bspace-chip', { hasText: 'Beta' }).click()
     await sleep(150)
@@ -86,6 +93,7 @@ try {
 
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     ok(overflow <= 1, '390px: Agents screen with Spaces/Group/Sort has zero horizontal overflow', overflow)
+    await arrange(true)
     // At 320px, Group/Sort labels collapse to icons so the 16px selects fit without clipping or overflow.
     await p.setViewportSize({ width: 320, height: 700 })
     await sleep(150)

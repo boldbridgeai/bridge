@@ -785,12 +785,12 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const meetOlder = meetHits.length > MEETINGS_N
   const meetAmong = meetHits.length > MEETINGS_AMONG ? MEETINGS_AMONG - 1 : MEETINGS_AMONG
   const meetItems = meetHits.slice(0, meetsOnly ? MEETINGS_N : meetAmong).map((m) => ({
-    key: `meeting:${m.machine || ''}:${m.id}`, kind: 'meeting', icon: 'mic', label: m.title, badge: t('meeting'), meeting: m, tick: true,
+    key: `meeting:${m.machine || ''}:${m.id}`, kind: 'meeting', icon: 'meeting', label: m.title, badge: t('meeting'), meeting: m, tick: true,
     description: m.device ? `${meetingWhen(m)} · ${m.device}` : meetingWhen(m),
   }))
-  const toMeetings = { key: 'meetings', kind: 'jump', icon: 'mic', label: t('Meetings'), description: t('Your recorded meetings, on every computer'), toMeetings: true }
+  const toMeetings = { key: 'meetings', kind: 'jump', icon: 'meeting', label: t('Meetings'), description: t('Your recorded meetings, on every computer'), toMeetings: true }
   const meetRest = Math.min(meetHits.length, MEETINGS_N) - meetItems.length
-  const meetMore = !meetsOnly && meetRest > 0 ? [{ key: 'meetings-more', kind: 'jump', icon: 'mic', label: t('{n} more meetings', { n: meetOlder ? `${meetRest}+` : meetRest }), description: t('Every meeting matching "{query}"', { query: meetQ }), toMeetings: true }] : []
+  const meetMore = !meetsOnly && meetRest > 0 ? [{ key: 'meetings-more', kind: 'jump', icon: 'meeting', label: t('{n} more meetings', { n: meetOlder ? `${meetRest}+` : meetRest }), description: t('Every meeting matching "{query}"', { query: meetQ }), toMeetings: true }] : []
   // Mail, mentioned with @ (Apple Mail, on this computer or a Mac linked to it): with @ and nothing
   // after it, Mail is a row under the files (and a tab over them), which makes the menu your latest
   // mail and then the threads that match what you type (Esc, or Backspace with nothing typed, goes
@@ -838,7 +838,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         : [...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
   const mentionScopes = !keyAt && (meetKey === '@' || hasMail) ? [
     { key: 'files', icon: 'folder', label: t('Files'), active: !onlyList, run: () => { setMeetAt(-1); setMailAt(-1); taRef.current?.focus() } },
-    ...(meetKey === '@' ? [{ key: 'meetings', icon: 'mic', label: t('Meetings'), active: onlyMeet, run: () => { setMailAt(-1); setMeetAt(atStart); setArmed(true); taRef.current?.focus() } }] : []),
+    ...(meetKey === '@' ? [{ key: 'meetings', icon: 'meeting', label: t('Meetings'), active: onlyMeet, run: () => { setMailAt(-1); setMeetAt(atStart); setArmed(true); taRef.current?.focus() } }] : []),
     ...(hasMail ? [{ key: 'mail', icon: 'mail', label: t('Mail'), active: onlyMail, run: () => { setMeetAt(-1); setMailAt(atStart); taRef.current?.focus() } }] : []),
   ] : []
   const menuOpen = keyAt ? meetQ != null : mentionQ != null

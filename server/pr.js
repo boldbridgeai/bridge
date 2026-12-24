@@ -106,11 +106,11 @@ export async function status(root, { refresh = false, branch = null } = {}) {
   const p = (async () => {
     const base = await defaultBase(r)
     // On the base branch itself there's no pull request to look for.
-    const x = r.branch === base ? { ok: false, err: 'no pull requests found' } : await gh(r.top, ['pr', 'view', r.branch, '--json', 'number,state,url,title,isDraft,statusCheckRollup'])
+    const x = r.branch === base ? { ok: false, err: 'no pull requests found' } : await gh(r.top, ['pr', 'view', r.branch, '--json', 'number,state,url,title,isDraft,statusCheckRollup,mergedAt'])
     let pr = null
     let error = null
     if (x.ok) {
-      try { const j = JSON.parse(x.out); pr = { number: j.number, state: j.state, url: j.url, title: j.title, draft: !!j.isDraft, checks: checks(j.statusCheckRollup) } } catch { error = "Couldn't read gh's answer" }
+      try { const j = JSON.parse(x.out); pr = { number: j.number, state: j.state, url: j.url, title: j.title, draft: !!j.isDraft, mergedAt: j.mergedAt || null, checks: checks(j.statusCheckRollup) } } catch { error = "Couldn't read gh's answer" }
     } else if (x.refused) error = `Bridge AI didn't ask GitHub about this branch: ${x.refused}. Use gh in a terminal`
     else if (!/no (open )?pull requests? found/i.test(x.err)) error = ghError(x.err)
     // signIn: gh needs signing in to GitHub (the app offers it in a terminal tab).
@@ -120,6 +120,16 @@ export async function status(root, { refresh = false, branch = null } = {}) {
   })().finally(() => inflight.delete(key))
   inflight.set(key, p)
   return p
+}
+
+// One by its address on GitHub (a cloud agent's, with no folder here): { number, state, mergedAt } or
+// null.
+export async function byUrl(url) {
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(String(url || ''))) return null
+  const bin = await ghPath()
+  if (!bin) return null
+  const x = await run(bin, ['pr', 'view', url, '--json', 'number,state,mergedAt'], { env: { ...process.env, PATH: await loginPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' } })
+  try { const j = x.ok && JSON.parse(x.out); return j ? { number: j.number, state: j.state, mergedAt: j.mergedAt || null } : null } catch { return null }
 }
 
 export const AUTH = /gh auth login|not logged in|authentication|HTTP 401/i

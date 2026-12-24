@@ -86,7 +86,7 @@ export function signInItem(a) {
   return {
     ...itemOf({ ...a, status: 'done', cloud: null }, {}), id: `signin:${account}@${Date.parse(since)}`, type: 'signin', pr: null,
     // (out: its own check says so too; else only the agent does.)
-    text: out ? `${a.kindLabel || a.kind} is signed out of ${label}` : `${a.kindLabel || a.kind} says to sign in to ${label} again`, signIn: { kind: a.kind, account, label, color, agents: others + 1, out: !!out },
+    text: a.signIn.own ? `${label} is signed out` : out ? `${a.kindLabel || a.kind} is signed out of ${label}` : `${a.kindLabel || a.kind} says to sign in to ${label} again`, signIn: { kind: a.kind, account, label, color, agents: others + 1, out: !!out },
   }
 }
 
@@ -172,7 +172,8 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     for (const i of out) if (!kept.since[i.id]) { kept.since[i.id] = now; dirty = true }
     // (One Bridge AI is still reopening hasn't stopped waiting: what was cleared of its stays cleared.)
     const away = new Set((f.agents || []).filter((a) => a.reopening).map((a) => a.paneId))
-    const over = (k) => !ids.has(k) && !away.has(k.slice(0, k.lastIndexOf('@')))
+    // (Nor has one that was cleared, and so is seen, until it does something new: its seq.)
+    const over = (k) => !ids.has(k) && !live.has(k) && !away.has(k.slice(0, k.lastIndexOf('@')))
     for (const k of Object.keys(kept.since)) if (over(k)) { delete kept.since[k]; dirty = true }
     const cleared = kept.cleared.filter((k) => !over(k))
     if (cleared.length !== kept.cleared.length) { kept.cleared = cleared; dirty = true }
@@ -210,5 +211,6 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     if (k && !kept.cleared.includes(k)) { kept.cleared.push(k); save() }
     return { ok: true }
   }
-  return { items, answer, clear, forget }
+  const isCleared = (a) => kept.cleared.includes(`${a.paneId}@${a.seq ?? 0}`)
+  return { items, answer, clear, forget, isCleared }
 }

@@ -115,7 +115,8 @@ const SETTLE = 1500
 // An answer's JSON, {} for one with none (empty, or not JSON). One whose body didn't come whole (the
 // link to the computer dropped while it came: a phone's link through the relay) fails, as the request
 // would have with no answer at all: taken as {}, a view got that where its list should be, and broke.
-const jsonOf = (res) => res.json().catch((e) => { if (e instanceof SyntaxError) return {}; throw e })
+// (Safari's, for one that isn't JSON, is a SyntaxError by its name only.)
+const jsonOf = (res) => res.json().catch((e) => { if (e instanceof SyntaxError || e?.name === 'SyntaxError') return {}; throw e })
 // A request that failed, said in words (shared/failures.js): the server's answer as it said it (in
 // words already, from a server as new as this page), else what it means; a request that got no
 // answer, that Bridge AI isn't answering (on this computer, or the one this page shows). failure: what

@@ -7,7 +7,7 @@ import { exportAndSay } from './exporting.js'
 import ShareMeeting from './share.jsx'
 import { canShareOut } from '../../share/out.js'
 import { MergePick } from './merge.jsx'
-import ExportDialog from './exportall.jsx'
+import { ExportDialog } from '../../lazy.jsx'
 import { t } from '../../i18n/index.js'
 
 // What can be done to a meeting from a list (right-click a meeting in the sidebar or on the

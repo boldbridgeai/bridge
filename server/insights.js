@@ -19,7 +19,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { DATA, dataFile, ensureDir } from './paths.js'
-import { CLAUDE_EDITS, codexPatch, codexFailed } from './edits.js'
+import { CLAUDE_EDITS, codexPatches, codexChanges, codexFailed } from './edits.js'
+import { isCode, itemStep } from './codexcode.js'
 import { adapter } from './agents.js'
 import * as accounts from './accounts.js'
 import * as consult from './consult.js'
@@ -247,6 +248,8 @@ async function readCodex(file, after = null, parent = null) {
   s.sessionId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1] || path.basename(file, '.jsonl')
   const edited = new Set()
   const patches = new Map()
+  const coded = new Set() // calls of its code mode, whose changes are also logged as steps, if any are
+  let steps = false
   let prev = null
   await lines(file, (line) => {
     let e
@@ -258,6 +261,13 @@ async function readCodex(file, after = null, parent = null) {
     if (e.timestamp) prev = tick(s, e.timestamp, prev)
     if (e.type === 'event_msg' && p.type === 'turn_aborted') { s.stopped++; return }
     if (e.type === 'event_msg' && p.type === 'token_count') { s.tokens += p.info?.last_token_usage?.total_tokens || 0; return }
+    if (e.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'FileChange') {
+      if (patches.has(p.item.id)) return // (one with a call of its own)
+      steps = true
+      if (itemStep(p.item)?.failed) s.failed++
+      else for (const f of codexChanges(p.item.changes)) edited.add(f.path)
+      return
+    }
     if (e.type !== 'response_item') return
     if (p.type === 'message' && (p.role === 'user' || p.role === 'assistant')) {
       const text = (p.content || []).map((x) => x.text || '').join('').trim()
@@ -266,15 +276,15 @@ async function readCodex(file, after = null, parent = null) {
       else s.reply = clip(text, 200)
     } else if (p.type === 'function_call' || p.type === 'custom_tool_call') {
       s.tools++
-      const patch = codexPatch(p)
-      if (patch?.length) patches.set(p.call_id, patch.map((f) => f.path))
+      const patch = codexPatches(p).flat()
+      if (patch.length) { patches.set(p.call_id, patch.map((f) => f.path)); if (isCode(p)) coded.add(p.call_id) }
     } else if ((p.type === 'function_call_output' || p.type === 'custom_tool_call_output') && patches.has(p.call_id)) {
-      if (codexFailed(p.output)) s.failed++
+      if (steps && coded.has(p.call_id)) { /* counted from its steps */ } else if (codexFailed(p.output)) s.failed++
       else for (const f of patches.get(p.call_id)) edited.add(f)
       patches.delete(p.call_id)
     }
   })
-  for (const files of patches.values()) for (const f of files) edited.add(f) // no result logged: assume it applied
+  if (!steps) for (const files of patches.values()) for (const f of files) edited.add(f) // no result logged: assume it applied
   s.files = edited.size
   return s
 }
@@ -316,7 +326,7 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 3
+const V = 4
 async function readAll(since) {
   const kept = readJSON(CACHE(), {})
   const cache = kept.v === V && kept.files && typeof kept.files === 'object' ? kept.files : {}

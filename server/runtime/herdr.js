@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process'
 import * as cli from './herdr-cli.js'
 import * as sock from './herdr-socket.js'
 import { answers } from './herdr-sessions.js'
-import { AGENTS, adapter, newSessionId } from '../agents.js'
+import { AGENTS, adapter, newSessionId, versionOf } from '../agents.js'
 import { quoteCommand, runSetup, forCommandLine } from './spawn.js'
 import { makeSeen } from './herdr-seen.js'
 import * as spaceAccounts from '../spaceaccounts.js'
@@ -84,12 +84,14 @@ function ownAgents(snap, have) {
     const p = panes.get(key.startsWith('@') ? paneId : key)
     if (!p) { delete own[key]; ownSeen.delete(key); gone = true; continue }
     if (have.has(p.pane_id)) continue
-    const st = ownSeen.get(key) || { status: 'idle', seen: true }
+    const st = ownSeen.get(key) || { status: o.status || 'idle', seen: o.seen !== false, seq: o.seq || 0 }
     let s = ['working', 'blocked'].includes(ownState(o)) ? ownState(o) : 'idle'
     if (s === 'working' && st.status !== 'working') st.seen = false
     if (s === 'idle' && !st.seen && (st.status === 'working' || st.status === 'done')) s = 'done'
-    const seq = (st.seq || 0) + (s !== st.status ? 1 : 0)
+    const seq = (st.seq || 0) + (s !== st.status && !(st.status === 'done' && s === 'idle') ? 1 : 0)
     ownSeen.set(key, { ...st, status: s, seq })
+    // (Kept with it, so finished work you haven't seen is still that once Bridge AI starts again.)
+    if (o.status !== s || (o.seen !== false) !== st.seen || o.seq !== seq) { Object.assign(o, { status: s, seen: st.seen, seq }); gone = true }
     out.push({
       paneId: p.pane_id, tabId: p.tab_id, workspaceId: p.workspace_id, workspace: ws[p.workspace_id]?.label || p.workspace_id, tab: tabs[p.tab_id]?.label || '',
       kind: o.kind, status: s, title: p.terminal_title_stripped || '', cwd: o.cwd || p.cwd, sessionId: o.sessionId, focused: !!p.focused, seq, own: true,
@@ -99,6 +101,22 @@ function ownAgents(snap, have) {
   return out
 }
 const isOwn = (paneId) => !!own[paneKey(paneId)]
+
+// Finished work of an agent herdr runs that you read in Bridge AI. herdr clears its own mark only when
+// its window goes to that agent, which would move what's on your herdr screen, so that it was read is
+// noted here, for that one finish (herdr's counter and the conversation), until it does something new.
+const READ = dataFile('herdr-read.json')
+let readHere = (() => { try { return JSON.parse(fs.readFileSync(READ, 'utf8')) } catch { return {} } })() // pane key -> which finish
+const saveRead = () => { try { writeFileAtomic(READ, JSON.stringify(readHere), { mode: 0o600 }) } catch { /* read-only disk */ } }
+const finishOf = (a) => `${a.seq || 0}|${a.sessionId || ''}`
+export async function sawAgent(paneId) {
+  if (isOwn(paneId)) return focusAgent(paneId)
+  const a = (await fleet()).agents.find((x) => x.paneId === paneId)
+  if (a?.status !== 'done') return undefined
+  readHere[paneKey(paneId)] = finishOf(a)
+  saveRead()
+  fresh()
+}
 
 // The panes Bridge AI started kept to their folders (a bot's answer or session: agents.js access
 // 'read' or 'change'), by pane, kept across Bridge AI starting again: herdr runs them, so what they
@@ -155,6 +173,8 @@ async function readFleet() {
   let gone = false
   for (const k of Object.keys(kept)) if (inView(k) && !live.has(k)) { delete kept[k]; gone = true }
   if (gone) saveKept()
+  let over = false
+  for (const k of Object.keys(readHere)) if (inView(k) && !live.has(k)) { delete readHere[k]; over = true }
   for (const a of f.agents || []) {
     a.access = kept[paneKey(a.paneId)]?.access || null
     a.free = kept[paneKey(a.paneId)] ? !!kept[paneKey(a.paneId)].free : true
@@ -164,7 +184,11 @@ async function readFleet() {
     a.accountId = accountOf(a.kind, a.paneId, a.sessionId)
     a.accountSure = !!a.accountId && a.accountId === startedOn(a.kind, a.paneId) // not only remembered for its conversation
     a.account = labelOf(a.accountId)
+    const read = a.own ? null : readHere[paneKey(a.paneId)]
+    if (read && a.status === 'done' && read === finishOf(a)) a.status = 'idle'
+    else if (read) { delete readHere[paneKey(a.paneId)]; over = true }
   }
+  if (over) saveRead()
   if (snap.panes?.length) keepPanes(new Set(snap.panes.map((p) => p.pane_id)))
   const ws = Object.fromEntries((snap.workspaces || []).map((w, i) => [w.workspace_id, { label: w.label, number: i + 1 }]))
   const tabs = Object.fromEntries((snap.tabs || []).map((t) => [t.tab_id, t.label]))
@@ -301,7 +325,8 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   const env = { ...(kept ? blanked(kind, { ...process.env, ...providerEnv() }) : {}), ...envFor(kind, account), ...envForAll(terminal), ...extraEnv } // a second account's config folder, if one was picked
   const a = adapter(kind)
   const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume, { cwd }) : []
-  const allowed = [...(access && a.access ? a.access(access, { dirs }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
+  const version = a.versioned ? await versionOf(kind).catch(() => null) : null
+  const allowed = [...(access && a.access ? a.access(access, { dirs, ...(a.versioned ? { version } : {}) }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv, version, codexHome: env.CODEX_HOME })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
   const extra = [...allowed, ...(pinModel && model && a.model && a.herdr ? [...a.model(model), ...resumed] : resumed)]
   const setupError = setup ? await runSetup(setup) : null
   const name = `ba-${Date.now().toString(36)}`

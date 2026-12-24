@@ -108,7 +108,7 @@ export default function RailMeetings({ selected, onOpen }) {
           clear(); onOpen(x.id)
         }}
         onContextMenu={(e) => menu.open(e, x)}>
-        {live ? <span className={`rec-dot${x.status === 'paused' ? ' paused' : ''}`} aria-label={x.status === 'paused' ? t('paused') : t('recording')} /> : <Icon name={sel.has(x.id) ? 'check' : x.parts ? 'layers' : x.hasSummary ? 'sparkle' : 'mic'} size={11} className="muted" />}
+        {live ? <span className={`rec-dot${x.status === 'paused' ? ' paused' : ''}`} aria-label={x.status === 'paused' ? t('paused') : t('recording')} /> : <Icon name={sel.has(x.id) ? 'check' : x.parts ? 'layers' : x.hasSummary ? 'sparkle' : 'meeting'} size={11} className="muted" />}
         <span className="rm-title">{x.title}</span>
         {x.parts && <span className="rm-parts muted">{t('{n} parts', { n: x.parts.length })}</span>}
         {whole && <Icon name="layers" size={10} className="rm-partof muted" />}

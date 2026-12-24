@@ -1,6 +1,7 @@
 // A cloud agent (Cursor, GitHub Copilot, Jules, Claude) opened from the sidebar: its conversation,
 // a box for follow-ups, Stop, and the pull request or the provider's own page. It runs on the
 // provider's computers, so there's no terminal, folder or changes view here.
+import { settleItems } from '../settled.jsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { PaneHeader } from './layout.jsx'
@@ -117,6 +118,7 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
             {menu && <Menu onClose={() => setMenu(false)} items={[
               c.prUrl && c.url && { icon: 'external', label: c.urlLabel || t('Open in {name}', { name: c.label }), run: () => window.open(c.url, '_blank', 'noopener') },
               agent.muted ? { icon: 'bell', label: t('Unmute notifications'), run: () => mute(false) } : { icon: 'bell-off', label: t('Mute notifications'), run: () => mute(true) },
+              ...settleItems(agent),
               { icon: 'refresh', label: t('Check now'), run: () => act('refresh', () => api(`/cloud/agents/${pid}?refresh=1`)) },
               '-',
               { icon: 'x', label: t('Remove from Bridge AI…'), danger: true, run: remove },

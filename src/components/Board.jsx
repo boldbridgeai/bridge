@@ -7,7 +7,10 @@ import { Menu } from './Rail.jsx'
 import { api, usePoll, fmtRelative } from '../api.js'
 import { t, tx, renamed } from '../i18n/index.js'
 import { ownTitle } from '../agentTitle.js'
+import AgentFind, { SearchEverything, matchesAgent } from './AgentFind.jsx'
 import { plainOf } from '../../shared/excerpt.js'
+import { split, settleItems, EarlierFold, Since } from '../settled.jsx'
+import { Dialog } from './meetings/tools.jsx'
 import './board-mobile.css'
 
 const FILTERS = [
@@ -60,6 +63,32 @@ export function SubagentRows({ s, className = 'tile-subs' }) {
   )
 }
 
+// An agent with nothing going on, idle or under Earlier: one line, with its ⋯.
+function Line({ a, selected, onOpen }) {
+  return (
+    <div className={`aline ${selected ? 'on' : ''} ${a.settled || a.snoozed ? 'tucked' : ''}`} data-agent-line={a.paneId}>
+      <button type="button" className="aline-main" onClick={() => onOpen(a.paneId)} title={awayWord(a) || undefined}>
+        <StatusDot status={a.status} />
+        <span className="tile-title">{ownTitle(a) || a.tab || t('Untitled')}</span>
+        <span className="aline-where">{awayWord(a) || a.workspace}</span>
+        <Since agent={a} />
+      </button>
+      <AgentMenu a={a} />
+    </div>
+  )
+}
+function AgentMenu({ a }) {
+  const [open, setOpen] = useState(false)
+  const items = settleItems({ ...a, name: ownTitle(a) || a.tab || a.title })
+  if (!items.length) return null
+  return (
+    <span className="menu-anchor">
+      <button type="button" className="ghost-btn aline-more" onClick={() => setOpen(!open)} aria-label={t('{name} actions', { name: ownTitle(a) || a.tab || t('Untitled') })} aria-haspopup="menu" aria-expanded={open} title={t('More')}><Icon name="more" size={14} /></button>
+      {open && <Menu onClose={() => setOpen(false)} items={items} />}
+    </span>
+  )
+}
+
 function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
   return (
     <article className={`tile tile-${a.status} ${selected ? 'on' : ''}`}>
@@ -81,11 +110,12 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
         <SubagentRows s={a.subagents} />
       </button>
       <footer className="tile-foot">
-        <span className="muted">{p?.ts ? fmtRelative(p.ts) : ''}</span>
+        <span className="muted">{a.activity || p?.ts ? fmtRelative(a.activity || p.ts) : ''}</span>
         <div className="tile-acts">
           {onOpenInHerdr && !a.cloud && <button className="ghost-btn" onClick={() => onOpenInHerdr(a.paneId)} title={t('Open in Herdr view')}><Icon name="external" size={12} /> Herdr</button>}
           {onOpenSide && <button className="ghost-btn" onClick={() => onOpenSide(a.paneId)} title={t('Open beside the current tab')}><Icon name="split" size={12} /> {t('Side')}</button>}
           <button className="ghost-btn strong" onClick={() => onOpen(a.paneId)}><Icon name="chat" size={12} /> {t('Open')}</button>
+          <AgentMenu a={a} />
         </div>
       </footer>
     </article>
@@ -96,7 +126,7 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
 // doing rather than how many run, as agents in the cloud end): the phone's Cloud agents.
 // onMap: the agent map, with every computer's agents (AgentMap.jsx). onIssues: Issues, the GitHub
 // issues and pull requests of the repos these agents work in (Issues.jsx).
-export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, onNewHere = null, minimized, maximized, onMinimize, onMaximize, compact, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
+export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, onIssues, onNewHere = null, minimized, maximized, onMinimize, onMaximize, compact, onSearch = null, title = t('Agents'), icon = 'grid', action = null, empty = null, tally = false }) {
   const [rawFilter, setFilter] = usePersisted('cc-board-filter', 'all')
   const [rawSpace, setSpace] = usePersisted('cc-board-space', 'all')
   const [rawGroup, setGroup] = usePersisted(compact ? 'cc-board-group-phone' : 'cc-board-group', compact ? 'status' : 'none')
@@ -106,6 +136,10 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const [newSpaceName, setNewSpaceName] = useState('')
   const [savingSpace, setSavingSpace] = useState(false)
   const [spaceErr, setSpaceErr] = useState('')
+
+  // On a phone, the box at the top: agents by name, whatever space or state is picked (AgentFind.jsx).
+  const [find, setFind] = useState('')
+  const finding = !!onSearch && !!find.trim()
 
   const filter = FILTERS.some(([id]) => id === rawFilter) ? rawFilter : 'all'
   const groupBy = GROUP_MODES.some(([id]) => id === rawGroup) ? rawGroup : (compact ? 'status' : 'none')
@@ -130,12 +164,16 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const activeSpace = rawSpace === 'all' || spaces.some((w) => w.id === rawSpace) ? rawSpace : 'all'
 
   // Counts for the status pills reflect the currently selected space (or all spaces).
-  const inSpace = activeSpace === 'all' ? all : all.filter((a) => a.workspaceId === activeSpace)
+  const everyone = activeSpace === 'all' ? all : all.filter((a) => a.workspaceId === activeSpace)
+  // The quiet ones (settled or snoozed) under one line at the end, Earlier; counted there, not above.
+  const { shown: inSpace, earlier } = split(everyone)
+  const [earlierOpen, setEarlierOpen] = usePersisted('cc-board-earlier', false)
+  const [arranging, setArranging] = useState(false) // the phone's Group and Sort, from its ⋯
   const here = activeSpace === 'all' ? null : spaces.find((w) => w.id === activeSpace)
   const counts = inSpace.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
 
   const tsOf = (a) => {
-    const raw = previews.data?.[a.paneId]?.ts
+    const raw = a.activity || previews.data?.[a.paneId]?.ts
     if (!raw) return 0
     const n = typeof raw === 'number' ? raw : Date.parse(raw)
     return Number.isFinite(n) ? n : 0
@@ -143,7 +181,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   const titleOf = (a) => (ownTitle(a) || a.tab || '').toLowerCase()
   const spaceIdxOf = (a) => (spaceOrder.has(a.workspaceId) ? spaceOrder.get(a.workspaceId) : 9999)
 
-  const shown = (filter === 'all' ? inSpace : inSpace.filter((a) => bucket(a.status) === filter))
+  const shown = (finding ? all.filter((a) => matchesAgent(a, find)) : filter === 'all' ? inSpace : inSpace.filter((a) => bucket(a.status) === filter))
     .slice()
     .sort((x, y) => {
       if (sortBy === 'recent') {
@@ -185,7 +223,32 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
     }
   }
 
-  const tile = (a) => <Tile key={a.paneId} a={a} p={previews.data?.[a.paneId]} selected={selected === a.paneId} onOpen={onOpen} onOpenInHerdr={onOpenInHerdr} onOpenSide={compact ? null : (id) => onOpen(id, { toSide: true })} />
+  const tile = (a) => bucket(a.status) === 'idle' ? <Line key={a.paneId} a={a} selected={selected === a.paneId} onOpen={onOpen} /> : <Tile key={a.paneId} a={a} p={previews.data?.[a.paneId]} selected={selected === a.paneId} onOpen={onOpen} onOpenInHerdr={onOpenInHerdr} onOpenSide={compact ? null : (id) => onOpen(id, { toSide: true })} />
+
+  const showEarlier = earlier.length > 0 && (filter === 'all' || filter === 'idle')
+  const underMore = compact && typeof action === 'function'
+  const controls = (
+    <div className="board-controls" aria-label={t('Group and sort agents')}>
+      <label className="board-ctrl">
+        <Icon name="layers" size={13} />
+        <span className="board-ctrl-label">{t('Group')}</span>
+        <select className="board-group-select" value={groupBy} onChange={(e) => setGroup(e.target.value)} aria-label={t('Group by')}>
+          {GROUP_MODES.filter(([id]) => id !== 'space' || hasSpaces).map(([id, label]) => (
+            <option key={id} value={id}>{t(label)}</option>
+          ))}
+        </select>
+      </label>
+      <label className="board-ctrl">
+        <Icon name="sort" size={13} />
+        <span className="board-ctrl-label">{t('Sort')}</span>
+        <select className="board-sort-select" value={sortBy} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort by')}>
+          {SORT_MODES.filter(([id]) => id !== 'space' || hasSpaces).map(([id, label]) => (
+            <option key={id} value={id}>{t(label)}</option>
+          ))}
+        </select>
+      </label>
+    </div>
+  )
 
   // Build grouped sections according to groupBy ('status' | 'space' | 'none').
   const renderGrouped = () => {
@@ -256,19 +319,20 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
             ]} />}
           </span>
         )}
-        {action}
+        {underMore ? action([{ icon: 'sort', label: t('Group and sort…'), run: () => setArranging(true) }]) : action}
       </PaneHeader>
+      {!minimized && onSearch && <AgentFind value={find} onChange={setFind} />}
       {!minimized && compact && <SignedOutNotes agents={fleet?.agents} />}
       {/* Spaces strip on phone (where there is no desktop sidebar) so users can browse, filter, and create Spaces. */}
-      {!minimized && compact && hasSpaces && (
+      {!minimized && compact && !finding && hasSpaces && (
         <>
           <div className="board-spaces" role="tablist" aria-label={t('Spaces')}>
             <button type="button" role="tab" aria-selected={activeSpace === 'all'} className={`bspace-chip ${activeSpace === 'all' ? 'on' : ''}`} onClick={() => setSpace('all')}>
               <span>{t('All spaces')}</span>
-              <span className="fcount">{all.length}</span>
+              <span className="fcount">{split(all).shown.length}</span>
             </button>
             {spaces.map((w) => {
-              const list = all.filter((a) => a.workspaceId === w.id)
+              const list = split(all).shown.filter((a) => a.workspaceId === w.id)
               const hasNeed = list.some((a) => bucket(a.status) === 'blocked')
               return (
                 <button key={w.id} type="button" role="tab" aria-selected={activeSpace === w.id} data-space-chip={w.id} className={`bspace-chip ${activeSpace === w.id ? 'on' : ''}`} title={w.label} onClick={() => setSpace(activeSpace === w.id ? 'all' : w.id)}>
@@ -300,7 +364,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
         </>
       )}
       {/* A phone: every state at a glance, all five in one row that fits, each a filter. */}
-      {!minimized && compact && (
+      {!minimized && compact && !finding && (
         <div className="board-stats" role="tablist" aria-label={t('Filter agents')}>
           {FILTERS.map(([id, label]) => {
             const n = id === 'all' ? inSpace.length : counts[id] || 0
@@ -312,33 +376,24 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
           })}
         </div>
       )}
-      {/* Group by & Sort by controls (compact/phone always when agents exist, plus desktop when > 1 agent). */}
-      {!minimized && (compact || all.length > 1) && (
-        <div className="board-controls" aria-label={t('Group and sort agents')}>
-          <label className="board-ctrl">
-            <Icon name="layers" size={13} />
-            <span className="board-ctrl-label">{t('Group')}</span>
-            <select className="board-group-select" value={groupBy} onChange={(e) => setGroup(e.target.value)} aria-label={t('Group by')}>
-              {GROUP_MODES.filter(([id]) => id !== 'space' || hasSpaces).map(([id, label]) => (
-                <option key={id} value={id}>{t(label)}</option>
-              ))}
-            </select>
-          </label>
-          <label className="board-ctrl">
-            <Icon name="sort" size={13} />
-            <span className="board-ctrl-label">{t('Sort')}</span>
-            <select className="board-sort-select" value={sortBy} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort by')}>
-              {SORT_MODES.filter(([id]) => id !== 'space' || hasSpaces).map(([id, label]) => (
-                <option key={id} value={id}>{t(label)}</option>
-              ))}
-            </select>
-          </label>
-        </div>
+      {/* Group by and Sort by: under the phone's ⋯, so its agents start near the top; here otherwise. */}
+      {!minimized && !underMore && !finding && (compact || all.length > 1) && controls}
+      {!minimized && underMore && arranging && (
+        <Dialog title={t('Group and sort')} onClose={() => setArranging(false)}>
+          {controls}
+          <div className="mt-dialog-acts"><button type="button" className="btn small primary" onClick={() => setArranging(false)}>{t('Done')}</button></div>
+        </Dialog>
       )}
       {!minimized && (
         <div className={`board-grid ${compact ? 'compact' : ''}`}>
-          {renderGrouped()}
-          {fleet && !shown.length && (filter === 'all' && activeSpace === 'all' && empty ? empty
+          {finding ? <>{shown.map(tile)}<SearchEverything q={find.trim()} none={!shown.length} onSearch={onSearch} /></> : renderGrouped()}
+          {showEarlier && !finding && (
+            <section className="board-group board-earlier" aria-label={t('Earlier')}>
+              <EarlierFold n={earlier.length} open={earlierOpen} onToggle={() => setEarlierOpen(!earlierOpen)} />
+              {earlierOpen && earlier.map((a) => <Line key={a.paneId} a={a} selected={selected === a.paneId} onOpen={onOpen} />)}
+            </section>
+          )}
+          {fleet && !finding && !shown.length && !showEarlier && (filter === 'all' && activeSpace === 'all' && empty ? empty
             : activeSpace !== 'all' ? (
               <NextStep inline className="empty-note" icon="folder" color="gray" title={t('No agents in this space right now.')}
                 actions={<button type="button" className="btn small" onClick={() => setSpace('all')}>{t('Show all spaces')}</button>}>
@@ -371,16 +426,17 @@ function summary(c) {
 }
 
 // The phone's Agents tab: New, its one main action, and Issues and the Agent Map under ⋯ (in ⌘K too).
-export function AgentsActs({ onIssues, onMap, onNew }) {
+export function AgentsActs({ onIssues, onMap, onNew, more: extra = [] }) {
   const [more, setMore] = useState(false)
   return (
     <span className="m-acts">
       <button type="button" className="btn small primary" onClick={onNew}><Icon name="agent-plus" size={13} /> {renamed(tx('New Agent'), tx('New agent'))}</button>
       <span className="menu-anchor">
-        <button type="button" className="btn small m-acts-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
-        {more && <Menu align="left" onClose={() => setMore(false)} items={[
+        <button type="button" className="btn small m-acts-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues, the Agent Map, and how agents are grouped and sorted')}><Icon name="more" size={14} /></button>
+        {more && <Menu onClose={() => setMore(false)} items={[
           { icon: 'issue', label: t('Issues'), run: onIssues },
           { icon: 'map', label: t('Agent Map'), run: onMap },
+          ...extra,
         ]} />}
       </span>
     </span>

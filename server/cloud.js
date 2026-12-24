@@ -78,6 +78,7 @@ export function addTo(f, opts) {
 }
 export const previews = () => cloud.previews()
 export const search = (q) => cloud.search(q)
+export const saw = (pane) => cloud.seen(cloud.need(pane))
 
 // ---------- Keys ----------
 function saveKey(id, key, slot = id) {
@@ -131,7 +132,7 @@ export function routes(app, { pushFleet = () => {}, onComputer: here = null } = 
   app.all('/api/agents/:pane/*rest', wrap(async (req, res, next) => {
     if (!isCloud(req.params.pane)) return next()
     const what = [].concat(req.params.rest || []).join('/')
-    if (what === 'mute') return next() // index.js, the same as local agents
+    if (['mute', 'settle', 'snooze'].includes(what)) return next() // index.js, the same as local agents
     return cloud.agentRoute(req.params.pane, req.method, what, req.body)
   }))
 

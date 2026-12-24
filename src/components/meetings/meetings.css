@@ -1199,7 +1199,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-tool.lead { margin-bottom: 3px; }
 /* Each choice a whole row, its name small over what's picked, so the whole row opens it; drawn by
    the app (its own chevron), so every browser keeps to the same room for the name. */
-.app.narrow .mt-view .mt-tools > label.mt-tool { position: relative; min-height: 52px; padding: 0; border-radius: 0; }
+.app.narrow .mt-view label.mt-tool { position: relative; }
+.app.narrow .mt-view .mt-tools > label.mt-tool { min-height: 52px; padding: 0; border-radius: 0; }
 .app.narrow .mt-view label.mt-tool + label.mt-tool { border-top: 1px solid var(--line); }
 .app.narrow .mt-view label.mt-tool small { display: block; position: absolute; top: 8px; left: 12px; right: 36px; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; line-height: 1.2; pointer-events: none; }
 .app.narrow .mt-view .mt-tool select { appearance: none; -webkit-appearance: none; field-sizing: fixed; width: 100%; min-width: 0; max-width: none; height: 52px; padding: 17px 34px 0 12px; font-size: 16px; }

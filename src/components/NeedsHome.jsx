@@ -55,7 +55,7 @@ const KINDS = [['all', tx('All')], ['agent', tx('Agents')], ['meeting', tx('Meet
 const HOME_CATS = [
   { id: 'all', label: tx('All'), icon: 'grid' },
   { id: 'agents', label: tx('Agents'), icon: 'bot' },
-  { id: 'meetings', label: tx('Meetings'), icon: 'mic' },
+  { id: 'meetings', label: tx('Meetings'), icon: 'meeting' },
   { id: 'studio', label: tx('Studio'), icon: 'layers' },
   { id: 'tools', label: tx('Tools'), icon: 'toolbox' },
   { id: 'devices', label: tx('Devices'), icon: 'laptop' },
@@ -69,7 +69,7 @@ const CAT_TILES = {
 }
 const CAT_INFO = {
   agents: { title: tx('Agents'), sub: tx('Start an agent, check what needs you, and manage Chief of Staff'), icon: 'bot', color: 'blue' },
-  meetings: { title: tx('Meetings & Voice'), sub: tx('Live meetings, calendar, to-dos, dictation and insights'), icon: 'mic', color: 'red' },
+  meetings: { title: tx('Meetings & Voice'), sub: tx('Live meetings, calendar, to-dos, dictation and insights'), icon: 'meeting', color: 'red' },
   studio: { title: tx('Studio'), sub: tx('Files, documents, whiteboards and share links across your computers'), icon: 'layers', color: 'orange' },
   tools: { title: tx('Tools'), sub: tx('Everyday jobs on PDFs, pictures, text, audio and files, on this computer'), icon: 'toolbox', color: 'teal' },
   devices: { title: tx('Devices & Sharing'), sub: tx('Your other computers, paired phone, remote screen, links and backup'), icon: 'laptop', color: 'green' },
@@ -345,7 +345,7 @@ function sortBy(list, by) {
   const order = by === 'newest' ? (x, y) => time(y) - time(x) || urgent(x, y) : by === 'oldest' ? (x, y) => time(x) - time(y) || urgent(x, y) : urgent
   return [...list].sort(order)
 }
-const KIND_ICON = { agent: 'bot', meeting: 'mic', chief: 'helm', board: 'shapes' }
+const KIND_ICON = { agent: 'bot', meeting: 'meeting', chief: 'helm', board: 'shapes' }
 // By computer or by kind: a group for each, this computer first or in the tabs' order.
 function groupsOf(rows, by, devices) {
   if (by !== 'device' && by !== 'kind') return [{ key: 'all', rows }]
@@ -535,7 +535,7 @@ function MeetingTrouble({ it, onOpenMeeting, onGone, setNote, pin, top = false }
       </div>
       {top && <Why it={it} />}
       <p className="ny-text">{troubleWords(it)}{it.trouble.why && it.trouble.what !== 'model' ? ` ${it.trouble.why}` : ''}</p>
-      <div className="ny-meta"><Icon name="mic" size={11} /><b className="hm-clamp">{m.title}</b></div>
+      <div className="ny-meta"><Icon name="meeting" size={11} /><b className="hm-clamp">{m.title}</b></div>
       <div className="ny-acts">
         {!off && it.trouble.again && <button type="button" className="ghost-btn" onClick={go('retry', t('Transcribing it again'))} disabled={busy}><Icon name="refresh" size={12} /> {t('Transcribe Again')}</button>}
         {!off && <button type="button" className="ghost-btn" onClick={go('trouble-seen', null)} disabled={busy} title={t("It's fine as it is: off this list. The meeting stays as it is.")}><Icon name="check" size={12} /> {t('Clear')}</button>}
@@ -588,7 +588,7 @@ function useReady(it, { phone, h, onRead }) {
   const dueOn = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' })
   // kind: what it is, on its card; what: beside its title, on its row.
   const l = it.kind === 'agent' ? { dot: 'done', kind: t('Finished'), title: a.title || t('Agent'), what: same(a.project, a.title) ? null : a.project, sub: gist(it.text, phone ? 90 : 140) || t('Finished, with nothing more to say.'), full: whole(it.text) }
-    : it.kind === 'meeting' ? { icon: 'mic', kind: t('Meeting notes'), title: m.title, what: t('Meeting notes'), sub: sent || (left === 1 ? t('1 action item not handed on yet') : left > 1 ? t('{n} action items not handed on yet', { n: left }) : m.hasSummary ? t('The summary is ready') : m.status === 'recording' ? t('Recording') : t('No summary yet')) }
+    : it.kind === 'meeting' ? { icon: 'meeting', kind: t('Meeting notes'), title: m.title, what: t('Meeting notes'), sub: sent || (left === 1 ? t('1 action item not handed on yet') : left > 1 ? t('{n} action items not handed on yet', { n: left }) : m.hasSummary ? t('The summary is ready') : m.status === 'recording' ? t('Recording') : t('No summary yet')) }
       : it.kind === 'board' ? { icon: 'shapes', kind: t('Whiteboard'), title: it.board.title, what: t('Whiteboard'), sub: it.board.changed === false ? t('Changed {when}', { when: ago(it.at) }) : t('Changed since you last looked') }
         : tk.status === 'done' ? { icon: 'helm', kind: t('Chief of Staff finished'), title: tk.title, what: t('Chief of Staff finished'), sub: whole(outcomeOf(tk.outcome)) || tk.link || t('Done'), full: [whole(outcomeOf(tk.outcome)), tk.link].filter(Boolean).join('\n') }
           : { icon: 'helm', kind: t('Chief of Staff task'), title: tk.title, what: t('Chief of Staff task'), sub: tk.status === 'doing' ? t('On it now') : !tk.due ? t('To do') : tk.due < dayKey(Date.now()) ? t('Was due {date}', { date: dueOn(tk.due) }) : t('Due {date}', { date: dueOn(tk.due) }) }
@@ -1328,7 +1328,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
             )}
             {cat === 'meetings' && (
               <>
-                <button type="button" className="btn small primary" onClick={() => onView('view:meetings')}><Icon name="mic" size={12} /> {t('Open Meetings')}</button>
+                <button type="button" className="btn small primary" onClick={() => onView('view:meetings')}><Icon name="meeting" size={12} /> {t('Open Meetings')}</button>
                 {calendar && <button type="button" className="btn small" onClick={onCalendar}><Icon name="calendar" size={12} /> {t('Calendar')}</button>}
               </>
             )}
@@ -1628,7 +1628,7 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
   const line = (x) => {
     if (x.lane === 'agent') return { dot: x.a.status, title: [same(x.a.project, x.a.name || x.a.title) ? null : x.a.project, x.a.name || x.a.title].filter(Boolean).join(' · '), sub: whole(x.a.asking) || whole(x.a.doing?.text) || x.a.kindLabel || x.a.kind }
     if (x.lane === 'needs') return { dot: x.type === 'failed' ? 'unknown' : 'blocked', title: [same(x.agent?.project, x.agent?.title) ? null : x.agent?.project, x.agent?.title].filter(Boolean).join(' · '), sub: whole(x.text) || t('Waiting on you') }
-    if (x.lane === 'meeting') return { icon: 'mic', title: x.meeting.title, sub: x.meeting.status === 'recording' ? t('Recording') : x.trouble ? troubleWords(x) : x.unsent ? (x.unsent === 1 ? t('1 action item not handed on yet') : t('{n} action items not handed on yet', { n: x.unsent })) : x.meeting.hasSummary ? t('Notes ready') : ago(x.meeting.startedAt) }
+    if (x.lane === 'meeting') return { icon: 'meeting', title: x.meeting.title, sub: x.meeting.status === 'recording' ? t('Recording') : x.trouble ? troubleWords(x) : x.unsent ? (x.unsent === 1 ? t('1 action item not handed on yet') : t('{n} action items not handed on yet', { n: x.unsent })) : x.meeting.hasSummary ? t('Notes ready') : ago(x.meeting.startedAt) }
     if (x.lane === 'board') return { icon: 'shapes', title: x.board.title, sub: x.board.changed ? t('Changed {when}, since you last looked', { when: ago(x.at) }) : t('Changed {when}', { when: ago(x.at) }) }
     return { icon: 'helm', title: x.task.title, sub: x.task.status === 'waiting' ? x.task.needs || t('Waiting on you') : x.task.status === 'done' ? outcomeOf(x.task.outcome) || t('Done') : x.task.status === 'doing' ? t('On it now') : t('To do') }
   }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { tildePath } from './Rail.jsx'
-import { api, cloudOnly, usePoll, onThisComputer } from '../api.js'
+import { api, cloudOnly, usePoll, onThisComputer, machineId } from '../api.js'
 import { t, locale } from '../i18n/index.js'
 import { findable, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
@@ -10,6 +10,10 @@ import { TOOLS } from '../tools.js'
 import { copyText } from '../copy.js'
 import { add as countUse } from '../counts.js'
 import { screenActions } from '../screenActions.js'
+import { useFinder, openThread, cantResume, targetsOf } from '../finder.js'
+import { FoundWhy, FinderNotes, placeOfThread, ago } from './FoundThread.jsx'
+import { carryDraft } from './Composer.jsx'
+import { parse, hasAll } from '../../shared/findwords.js'
 import './filemap.css'
 
 const extBadge = (name, ext) => {
@@ -32,7 +36,11 @@ const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} �
 // loan typed here is worked out as it's typed, on this device, and shown first, as a card; Return
 // copies the answer, ⌘Return it with its working; its calculators by name open at their form. It
 // needs nothing of the computer's, so it answers with Tools off, and on a phone with no computer.
-// Fuzzy, keyboard-first; full screen on the phone.
+// Agents on your other computers are listed with this one's, at once, from what's known of each here;
+// then, as each computer answers (finder.js), the threads you closed and those found by what was said
+// in them, below everything else. What comes late goes under what's there once you move through the
+// list, and the row picked stays picked. A thread opens where it is; a closed one resumes there.
+// Fuzzy, keyboard-first; full screen on the phone, with a Close button.
 function score(q, text) {
   if (!q) return 1
   const t = text.toLowerCase()
@@ -41,6 +49,9 @@ function score(q, text) {
   // Every word of the query appears somewhere ("ops refresh")
   const words = q.split(/\s+/).filter(Boolean)
   if (words.length > 1 && words.every((w) => t.includes(w))) return 60
+  // The words of it that tell which one, accents aside ("the invoices thread", "café").
+  const telling = parse(q).words
+  if (telling.length && hasAll(text, telling)) return 60
   // Loose letters-in-order match, only when they sit close together
   let pos = 0
   let gaps = 0
@@ -53,9 +64,9 @@ function score(q, text) {
   return gaps <= q.length ? 30 - gaps : 0
 }
 
-export default function Palette({ fleet, activeId, screenId = activeId, onClose, onOpen, onOpenFile, actions }) {
-  const [q, setQ] = useState('')
-  const [sel, setSel] = useState(0)
+export default function Palette({ fleet, activeId, screenId = activeId, onClose, onOpen, onOpenOn, onOpenFile, actions, initial = '' }) {
+  const [q, setQ] = useState(initial)
+  const [selId, setSelId] = useState(null) // the row picked, by its id (null: the first)
   const [routines, setRoutines] = useState([])
   const [files, setFiles] = useState([])
   const [mapFiles, setMapFiles] = useState([])
@@ -65,10 +76,13 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
   const [ratesAt, setRatesAt] = useState(0) // when currency rates were got, here
   const inputRef = useRef(null)
   const listRef = useRef(null)
+  const opening = useRef(false)
   // Where the pointer was last seen over the list: the list appearing under a pointer that hasn't
   // moved (Safari says it moved) doesn't pick what's under it, so Enter is still the first one.
   const pointer = useRef(null)
-  const pointed = (e, i) => { const was = pointer.current; pointer.current = [e.clientX, e.clientY]; if (was && (was[0] !== e.clientX || was[1] !== e.clientY)) setSel(i) }
+  const pointed = (e, i) => { const was = pointer.current; pointer.current = [e.clientX, e.clientY]; if (was && (was[0] !== e.clientX || was[1] !== e.clientY)) { hold(); setSelId(items[i]?.id ?? null) } }
+  const finder = useFinder(q, { quick: true, limit: 20 })
+  const [order, setOrder] = useState(null) // the rows as they stood when you first moved: they stay so
   const cat = useTools()
   const [sel0] = useState(() => selection()) // the files picked when it opened
   const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
@@ -100,7 +114,16 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     return () => clearTimeout(id)
   }, [q])
 
-  const items = useMemo(() => {
+  // The computers besides the one this window shows, with their agents; and this one's name, once there's another.
+  const elsewhere = useMemo(() => {
+    const d = finder.machines
+    if (!d || cloudOnly) return []
+    const by = new Map((d.machines || []).map((m) => [m.id, m]))
+    return targetsOf(d).filter((m) => m.id && !m.why && m.id !== machineId).map((m) => ({ ...m, agents: Array.isArray(by.get(m.id)?.agents) ? by.get(m.id).agents : [] }))
+  }, [finder.machines])
+  const mine = !cloudOnly && finder.many ? (machineId ? finder.machines?.machines?.find((m) => m.id === machineId)?.name : finder.machines?.here?.name) || null : null
+
+  const base = useMemo(() => {
     const ql = q.trim().toLowerCase()
     const out = []
     // What's under the ⋯ of the screen in front (src/screenActions.js), first.
@@ -112,7 +135,12 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     for (const a of fleet?.agents || []) {
       if (a === main && actions.some((x) => x.id === 'a:mate')) continue
       const label = a.chief ? chiefName(a) : a.title || a.tab
-      out.push({ id: a.paneId, group: t('Agents'), label, sub: `${a.workspace} › ${a.tab} · ${tildePath(a.cwd)}`, status: a.status, text: `${label} ${a.workspace} ${a.tab} ${a.cwd}`, run: () => onOpen(a.paneId) })
+      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
+    }
+    // Your other computers', as this one last heard of them (only those that are on).
+    for (const m of elsewhere) for (const a of m.agents) {
+      const label = a.name || a.title || a.kindLabel
+      out.push({ id: `m:${m.id || ''}:${a.paneId}`, group: t('Agents'), label, sub: [m.name, [a.workspace, a.project].filter(Boolean).join(' › '), ago(a.doing?.at || a.statusSince)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.workspace || ''} ${a.project || ''} ${a.branch || ''} ${m.name}`, run: () => onOpenOn(m.id, a.paneId, { device: m.name, title: label, kind: a.kind }) })
     }
     for (const tab of fleet?.tabs || []) {
       if (!tab.panes.some((p) => !p.agent) || tab.panes.some((p) => p.agent)) continue
@@ -221,10 +249,40 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     const best = {}
     for (const it of scored) best[it.group] = Math.max(best[it.group] || 0, it.s)
     return scored.sort((a, b) => (best[b.group] - best[a.group]) || (a.group === b.group ? b.s - a.s : a.group.localeCompare(b.group))).slice(0, 40)
-  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat, calc, ratesAt, screenId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat, calc, ratesAt, screenId, elsewhere, mine]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setSel(0) }, [q])
-  useEffect(() => { listRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
+  // What the computers found, under the rest: closed ones by name, then what was said.
+  const found = []
+  if (finder.term) {
+    const listed = new Set(base.map((it) => it.id))
+    const row = (r, group) => ({
+      id: `th:${r.key}`, group, thread: r, label: r.name || t('Conversation'), status: r.paneId ? r.status || 'idle' : null, icon: 'clock', sub: placeOfThread(r, { many: finder.many }),
+      hint: r.paneId ? null : r.cant ? null : r.never ? t('Start fresh') : t('Resume'),
+      run: async () => {
+        if (!r.paneId && r.cant) { setFlash(cantResume(r)); return 'keep' }
+        if (opening.current) return 'keep'
+        opening.current = true
+        if (!r.paneId) setFlash(finder.many ? t('Resuming {name} on {computer}…', { name: r.name || t('Conversation'), computer: r.device }) : t('Resuming {name}…', { name: r.name || t('Conversation') }))
+        try { await openThread(r, { openOn: onOpenOn, carry: carryDraft }); return undefined } catch (e) { setFlash(e.message); return 'keep' } finally { opening.current = false }
+      },
+    })
+    const here = (r) => (r.machine || null) === (machineId || null)
+    const fresh = finder.results.filter((r) => !(r.paneId && listed.has(here(r) ? r.paneId : `m:${r.machine || ''}:${r.paneId}`)) && !(r.chief && here(r) && r.paneId && base.some((it) => it.id === 'a:mate')))
+    const named = (r) => ['name', 'place'].includes(r.why?.where)
+    // (One open, but not listed above yet: opened a moment ago.)
+    found.push(...fresh.filter((r) => named(r) && r.paneId).map((r) => row(r, t('Agents'))), ...fresh.filter((r) => named(r) && !r.paneId).map((r) => row(r, t('Closed'))), ...fresh.filter((r) => !named(r)).map((r) => row(r, t('In Conversations'))))
+  }
+  // (The manual's parts after them: a thread that says the words is likelier meant than a page on it.)
+  const help = found.length ? base.filter((it) => it.id.startsWith('m:') && !it.thread && it.group === t('Manual')) : []
+  const now = help.length ? [...base.filter((it) => !help.includes(it)), ...found, ...help] : [...base, ...found]
+  // Once you're moving through it, nothing in it moves: what's new goes at its end.
+  const items = !order ? now : (() => { const by = new Map(now.map((it) => [it.id, it])); const was = order.filter((id) => by.has(id)); const had = new Set(was); return [...was.map((id) => by.get(id)), ...now.filter((it) => !had.has(it.id))] })()
+  const hold = () => { if (!order && items.length) { setOrder(items.map((it) => it.id)); finder.hold() } }
+  const at = items.findIndex((it) => it.id === selId)
+  const sel = at < 0 ? 0 : at
+
+  useEffect(() => { setSelId(null); setOrder(null) }, [q])
+  useEffect(() => { listRef.current?.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' }) }, [selId])
 
   const run = async (it, { reveal = false } = {}) => {
     if (!it) return
@@ -232,8 +290,8 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     if (r !== 'keep') onClose()
   }
   const onKey = (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
+    if (e.key === 'ArrowDown') { e.preventDefault(); hold(); setSelId(items[Math.min(sel + 1, items.length - 1)]?.id ?? null) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); hold(); setSelId(items[Math.max(sel - 1, 0)]?.id ?? null) }
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && items[sel]?.more) {
       // ⌘Return: the answer with its working.
       e.preventDefault()
@@ -249,13 +307,13 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
         <div className="pal-input">
           <Icon name="search" size={15} />
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={cat ? t('Jump to an agent, find a file or a tool…') : t('Jump to an agent, run a routine, find a file…')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
-          <button className="pal-close" onClick={onClose} aria-label={t('Close')}>Esc</button>
+          <button className="pal-close" onClick={onClose} aria-label={t('Close')}><span className="pal-esc" aria-hidden="true">Esc</span><Icon name="x" size={16} /></button>
         </div>
         {flash && <div className="pal-flash">{flash}</div>}
-        <div className="pal-list" ref={listRef} role="listbox">
-          {items.length === 0 && <p className="muted small pad">{t('Nothing matches “{q}”.', { q })}</p>}
+        <div className="pal-list" ref={listRef} role="listbox" onScroll={(e) => { if (e.currentTarget.scrollTop > 0 && matchMedia('(pointer: coarse)').matches) hold() }}>
+          {items.length === 0 && finder.asking.length === 0 && <p className="muted small pad">{t('Nothing matches “{q}”.', { q })}</p>}
           {items.map((it, i) => {
-            const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}`}>{it.group}</div> : null
+            const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}-${i}`}>{it.group}</div> : null
             lastGroup = it.group
             // (Calculate and Convert's answer: a card, with Open Calculator in it.)
             if (it.calc && calc) {
@@ -293,6 +351,15 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
                 </div>
               )]
             }
+            if (it.thread) {
+              return [head, (
+                <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item pal-thread ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
+                  <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon} size={13} />}</span>
+                  <span className="pal-text"><b>{it.label}</b><FoundWhy r={it.thread} /><span>{it.sub}</span></span>
+                  {it.hint && <span className="pal-do">{it.hint}</span>}
+                </button>
+              )]
+            }
             return [head, (
               <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
@@ -301,6 +368,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
               </button>
             )]
           })}
+          {finder.term && <FinderNotes finder={finder} />}
         </div>
       </div>
     </div>

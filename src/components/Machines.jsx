@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot, NavIcon } from './Icon.jsx'
-import { api, hostApi, machineId, machineUrl, apart, phoneComputers, phoneDevicesChanged, phoneApp, viaRelay, feed } from '../api.js'
+import { api, hostApi, machineId, machineUrl, apart, phoneComputers, phoneDevicesChanged, phoneApp, viaRelay, feed, fmtRelative } from '../api.js'
+import { Menu } from './Rail.jsx'
+import { usePersisted } from './layout.jsx'
+import { tucked, split, settleItems, EarlierFold, Since } from '../settled.jsx'
 import { passOn } from '../passed.js'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -313,6 +316,22 @@ export function MiniMachines({ selected }) {
 }
 
 const rank = { blocked: 0, working: 1, done: 2, idle: 3, unknown: 4 }
+// One agent on another of your computers: opens in a tab here; its ⋯ settles or snoozes it there.
+function RailRemote({ m, a }) {
+  const [menu, setMenu] = useState(false)
+  const items = m.online && m.id !== undefined ? settleItems({ ...a, title: a.name || a.title }, { where: { machine: m.id, name: m.name }, done: machinesChanged }) : []
+  return (
+    <div className={`rmc-row ${tucked(a) ? 'tucked' : ''}`}>
+      <button type="button" className="rmc-agent" disabled={!m.online} onClick={() => openRemote(m, { ...a, title: a.name || a.title })} title={m.online ? t('{title} · {kind} on {name}. Opens in a tab here', { title: a.name || a.title, kind: a.kindLabel || a.kind, name: m.name }) : `${a.name || a.title} · ${t('Offline')}`}>
+        <StatusDot status={m.online ? a.status : 'unknown'} size={7} />
+        <span className="rmc-title">{a.name || a.title}</span>
+        <Since agent={a} />
+      </button>
+      {items.length > 0 && <button type="button" className="tab-act" onClick={() => setMenu(!menu)} aria-label={t('{name} actions', { name: a.name || a.title })} title={t('More')}><Icon name="more" size={13} /></button>}
+      {menu && <Menu onClose={() => setMenu(false)} items={items} />}
+    </div>
+  )
+}
 export function RailMachines() {
   const { data } = useMachines()
   const [open, setOpen] = useState(() => { try { return localStorage.getItem('cc-rail-machines') !== '0' } catch { return true } })
@@ -324,6 +343,7 @@ export function RailMachines() {
     const t = setInterval(() => { if (!document.hidden) load() }, 15000)
     return () => clearInterval(t)
   }, [])
+  const [earlierOpen, setEarlierOpen] = usePersisted('cc-rail-machines-earlier', {})
   const fold = (v) => { setOpen(v); try { localStorage.setItem('cc-rail-machines', v ? '1' : '0') } catch { /* no storage */ } }
   const rows = [
     ...(machineId && own ? [{ id: null, name: own.name, os: own.os, online: true, state: 'linked', counts: own.counts, agents: own.agents }] : []),
@@ -353,25 +373,25 @@ export function RailMachines() {
         </button>
       </div>
       {open && rows.map((m) => {
-        const agents = [...(m.agents || [])].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9)).slice(0, 6)
+        const { shown, earlier } = split([...(m.agents || [])].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9)))
+        const agents = shown.slice(0, 6)
         const total = m.agents?.length || 0
+        const key = m.id || 'here'
+        const seenAt = m.at || m.lastSeen
         return (
           <div key={m.id || 'here'} className={`rmc ${m.online ? '' : 'off'}`}>
             <div className="rmc-top">
               <button type="button" className="rmc-head" onClick={() => goMachine(m.id)} title={m.online ? t('Show {name}', { name: m.name }) : m.error || t('{name} is offline', { name: m.name })}>
                 <span className={`mc-dot ${m.online ? 'on' : ''}`} />
                 <span className="rmc-name">{m.name}</span>
-                <span className="rmc-sub muted">{m.online ? counts(m.counts) || (total ? (total === 1 ? t('{n} agent', { n: total }) : t('{n} agents', { n: total })) : t('No agents')) : whyNot(m) || t('Offline')}</span>
+                <span className="rmc-sub muted">{m.online ? counts(m.counts) || (total ? (total === 1 ? t('{n} agent', { n: total }) : t('{n} agents', { n: total })) : t('No agents')) : (m.why && m.why !== 'offline' && whyNot(m)) || (seenAt ? `${t('Last seen')} ${Date.now() - Date.parse(seenAt) < 60000 ? t('just now') : fmtRelative(seenAt)}` : whyNot(m) || t('Offline'))}</span>
               </button>
               {m.online && <button type="button" className="rmc-win" onClick={() => goMachine(m.id, { own: true })} aria-label={t('Open {name} in a window of its own', { name: m.name })} title={t('Open {name} in a window of its own, beside this one', { name: m.name })}><Icon name="popout" size={12} /></button>}
             </div>
-            {m.online && agents.map((a) => (
-              <button type="button" key={a.paneId} className="rmc-agent" onClick={() => openRemote(m, { ...a, title: a.name || a.title })} title={t('{title} · {kind} on {name}. Opens in a tab here', { title: a.name || a.title, kind: a.kindLabel || a.kind, name: m.name })}>
-                <StatusDot status={a.status} size={7} />
-                <span className="rmc-title">{a.name || a.title}</span>
-              </button>
-            ))}
-            {m.online && total > agents.length && <button type="button" className="rmc-more link-btn small" onClick={() => goMachine(m.id)}>{t('All {n} agents', { n: total })}</button>}
+            {agents.map((a) => <RailRemote key={a.paneId} m={m} a={a} />)}
+            {m.online && shown.length > agents.length && <button type="button" className="rmc-more link-btn small" onClick={() => goMachine(m.id)}>{t('All {n} agents', { n: total })}</button>}
+            {earlier.length > 0 && <EarlierFold n={earlier.length} open={!!earlierOpen[key]} onToggle={() => setEarlierOpen((o) => ({ ...o, [key]: !o[key] }))} />}
+            {earlierOpen[key] && earlier.map((a) => <RailRemote key={a.paneId} m={m} a={a} />)}
           </div>
         )
       })}

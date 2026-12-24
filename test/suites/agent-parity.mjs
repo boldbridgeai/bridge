@@ -211,7 +211,7 @@ try {
     fs.mkdirSync(dir, { recursive: true })
     const e = await kit.api('/agents/launch', { kind: 'codex', cwd: dir, label: 'codex-effort', newSpace: 'codex-effort', prompt: 'Start codex-effort', effort: 'xhigh' }).catch((x) => ({ error: x.message }))
     const args = await until(() => lines('codex-started.log').find((x) => x.includes('Start codex-effort')), 15000, 200)
-    ok(!!e.paneId && !!args && args.includes('-c') && args[args.indexOf('-c') + 1] === 'model_reasoning_effort="xhigh"' && (await agentOf(e.paneId))?.effort === 'xhigh', 'Codex started at an effort: given as its model_reasoning_effort for that session, and the agent says which', { args, effort: (await agentOf(e.paneId))?.effort })
+    ok(!!e.paneId && !!args && args[args.indexOf('model_reasoning_effort="xhigh"') - 1] === '-c' && (await agentOf(e.paneId))?.effort === 'xhigh', 'Codex started at an effort: given as its model_reasoning_effort for that session, and the agent says which', { args, effort: (await agentOf(e.paneId))?.effort })
   }
 
   // ---------- each one, all at once ----------
@@ -300,9 +300,9 @@ try {
     await box.fill('')
     await box.pressSequentially('@screen', { delay: 25 })
     const r = await until(async () => { const x = await rows(); return x[0]?.screen && x[0].badge && x }, 10000, 100) || await rows()
-    const can = ['claude', 'codex', 'agy'].includes(a.kind)
-    const only = IS_WIN ? /only Claude Code and Antigravity CLI agents can/ : /only Claude Code, Antigravity CLI and Codex agents can/
-    const want = can ? r[0]?.badge === 'Start Again' && /started before it could have the screen tools/.test(r[0].desc) : r[0]?.badge === 'Not available' && only.test(r[0].desc)
+    const can = ['claude', 'codex'].includes(a.kind)
+    const only = IS_WIN ? /only Claude Code agents can/ : /only Claude Code and Codex agents can/
+    const want = can ? r[0]?.badge === 'Start Again' && /started before it could have the screen tools/.test(r[0].desc) : r[0]?.badge === 'Not available' && (a.kind === 'agy' ? /no way to add a tool for one session/ : only).test(r[0].desc)
     ok(!!r[0]?.screen && r[0].label === 'Computer Use' && want, `${n}: "@screen" typed, Computer Use is the first row, saying ${can ? 'what it needs' : 'why it can\'t have it'}`, r.slice(0, 3))
     if (a.kind === 'gemini') {
       await shot(p, `${tag}agent-parity-screen-row`)

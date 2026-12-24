@@ -4,6 +4,8 @@
 // patch Claude applied). Codex: apply_patch (the patch is in the call itself).
 // Each edit is { path, add, del, lines }, lines in unified diff form: "@@ ...", " same", "-old", "+new".
 
+import { isCode, codeCalls, patchOf } from './codexcode.js'
+
 export const CLAUDE_EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
 const linesOf = (s) => { const t = String(s ?? ''); return t ? t.replace(/\n$/, '').split('\n') : [] }
@@ -37,6 +39,18 @@ export function claudeEdit(name, input = {}, result = null) {
   return { path, ...count(lines), lines }
 }
 
+// The patches in a Codex call, each its files: apply_patch as its own tool, a shell command that runs
+// it, or those in a call of its code mode (codexcode.js).
+export const codexPatches = (p) => (isCode(p) ? codeCalls(p.input).map((c) => codexPatch({ type: p.type, input: patchOf(c) })) : [codexPatch(p)]).filter((x) => x?.length)
+// A change Codex logged itself (an item's changes, codex-rs/protocol/src/protocol.rs FileChange):
+// { path: { type: 'add'|'delete', content } | { type: 'update', unified_diff, move_path } }.
+export const codexChanges = (changes) => Object.entries(changes || {}).map(([path, c]) => {
+  const lines = c?.type === 'add' ? ['@@ new file @@', ...linesOf(c.content).map((l) => `+${l}`)]
+    : c?.type === 'delete' ? ['@@ file deleted @@', ...linesOf(c.content).map((l) => `-${l}`)]
+    : [...(c?.move_path ? [`@@ moved from ${path} @@`] : []), ...linesOf(c?.unified_diff).filter((l) => !l.startsWith('\\'))]
+  return { path: String(c?.move_path || path), ...count(lines), lines: lines[0]?.startsWith('@@') ? lines : ['@@', ...lines] }
+})
+
 // The patch in a Codex call: apply_patch as its own tool, or a shell command that runs it.
 export function codexPatch(p) {
   if (p.type !== 'custom_tool_call' && p.type !== 'function_call') return null
@@ -68,8 +82,9 @@ function parsePatch(body) {
 // A Codex call's output says the patch didn't apply (exit code, or the error apply_patch prints).
 export function codexFailed(output) {
   if (output?.success === false) return true
-  let text = typeof output === 'string' ? output : output?.content || ''
+  let text = typeof output === 'string' ? output : Array.isArray(output) ? output.map((x) => x?.text || '').join('') : output?.content || ''
   try { const o = JSON.parse(text); if (typeof o?.metadata?.exit_code === 'number') return o.metadata.exit_code !== 0; text = o?.output || text } catch { /* plain text */ }
+  if (/^Script failed\n[\s\S]*\b(?:apply_patch verification failed|rejected by (?:the )?user)/.test(text)) return true // (in its code mode)
   return /^(apply_patch verification failed|Invalid patch|Failed to (apply|find|read))|rejected by (the )?user/i.test(String(text).trim())
 }
 

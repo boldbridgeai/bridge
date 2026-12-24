@@ -3,6 +3,7 @@ import Icon from './Icon.jsx'
 import { AcctDot, nameOf } from './AccountMenu.jsx'
 import { addAccount } from './AddAccount.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import SignInButton from './SignIn.jsx'
 import { carryDraft } from './Composer.jsx'
 import { ownTitle } from '../agentTitle.js'
 import { api, usePoll } from '../api.js'
@@ -138,7 +139,8 @@ export function SpaceAccounts({ workspaceId, kind: first, fleet, onClose }) {
 // ---------- A sign-in that ended (server/signins.js) ----------
 // out: its own check says it's signed out, and what you send waits. Else only the agent said to sign in,
 // which may be over by now: a message goes in as the next try.
-const saysOut = (kind, s) => t(s.out ? tx('{agent} is signed out of {name}') : tx('{agent} says to sign in to {name} again'), { agent: agentName(kind), name: s.label })
+// own: an agent with one sign-in for all of it (Antigravity CLI), done in its own login.
+const saysOut = (kind, s) => s.own ? t('{agent} is signed out', { agent: s.label }) : t(s.out ? tx('{agent} is signed out of {name}') : tx('{agent} says to sign in to {name} again'), { agent: agentName(kind), name: s.label })
 export const signInTo = (kind, s) => addAccount(kind, { id: s.account, kind, label: s.label, back: true })
 // Once for each account, whichever of its agents said so: in the sidebar, and over the phone's agents.
 export function SignedOutNotes({ agents }) {
@@ -147,7 +149,7 @@ export function SignedOutNotes({ agents }) {
     <div key={a.signIn.account} className="signed-out-note" role="status">
       <Icon name="alert" size={13} />
       <span title={saysOut(a.kind, a.signIn)}>{saysOut(a.kind, a.signIn)}</span>
-      <button type="button" className="btn small primary" onClick={() => signInTo(a.kind, a.signIn)}>{t('Sign In')}</button>
+      {a.signIn.own ? <SignInButton kind={a.kind} label={t('Sign In')} /> : <button type="button" className="btn small primary" onClick={() => signInTo(a.kind, a.signIn)}>{t('Sign In')}</button>}
     </div>
   ))
 }
@@ -162,8 +164,8 @@ export function SignInCard({ agent, held = 0, onContinue }) {
   return (
     <div className="chat-limit chat-signin" role="status">
       <div className="cl-head"><Icon name="alert" size={14} /><b>{saysOut(agent.kind, s)}</b>
-        <button type="button" className="btn small primary" onClick={() => signInTo(agent.kind, s)}><Icon name="users" size={12} /> {t('Sign In')}</button></div>
-      <p>{!s.out ? t('It may have passed: send a message to try again. If it says so again, sign in.') : s.others > 0 ? tn('One sign-in covers this agent and {n} more. What you send now goes in after it.', { n: s.others }) : t('This conversation carries on after it. What you send now goes in then.')}</p>
+        {s.own ? <SignInButton kind={agent.kind} label={t('Sign In')} /> : <button type="button" className="btn small primary" onClick={() => signInTo(agent.kind, s)}><Icon name="users" size={12} /> {t('Sign In')}</button>}</div>
+      <p>{s.own ? t('Sign in, then send your message again.') : !s.out ? t('It may have passed: send a message to try again. If it says so again, sign in.') : s.others > 0 ? tn('One sign-in covers this agent and {n} more. What you send now goes in after it.', { n: s.others }) : t('This conversation carries on after it. What you send now goes in then.')}</p>
     </div>
   )
 }

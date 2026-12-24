@@ -383,7 +383,7 @@ function Signals({ s, prev, days }) {
   const list = [
     { id: 'questions', icon: 'chat', name: t('Questions you asked'), value: s.questions.meetings ? t('{n} a meeting', { n: per(s.questions).toLocaleString(locale()) }) : '–',
       trend: prev?.questions.meetings && s.questions.meetings ? <Trend now={per(s.questions)} before={per(prev.questions)} days={days} /> : null, how: t('Your lines with a question mark, in meetings where who spoke is known.') },
-    { id: 'longest', icon: 'mic', name: t('Your longest stretch'), value: s.longest.meetings ? span(s.longest.s) : '–',
+    { id: 'longest', icon: 'meeting', name: t('Your longest stretch'), value: s.longest.meetings ? span(s.longest.s) : '–',
       trend: prev?.longest.meetings && s.longest.meetings ? <Trend now={s.longest.s} before={prev.longest.s} days={days} /> : null, how: t('Your longest run of talking with nobody else between, on average.') },
     { id: 'ranOver', icon: 'clock', name: t('Meetings that ran over'), value: s.ranOver.of ? t('{n} of {of}', { n: s.ranOver.n, of: s.ranOver.of }) : '–', of: s.ranOver.of ? s.ranOver.n / s.ranOver.of : null,
       how: t("The recording's end against the invite's, 5 minutes or more past it. Only meetings with an invite's times.") },

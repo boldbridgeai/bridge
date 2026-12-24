@@ -12,9 +12,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { startsNew } from '../shared/newchat.js'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
 import { listSubagents, runningFor, forgetExcept } from './subagents.js'
@@ -54,10 +55,13 @@ import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
 import * as servers from './servers.js'
 import * as archive from './archive.js'
+import { make as makeSettled, daysOf as settleDays } from './settled.js'
 import * as worktrees from './worktrees.js'
 import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
+import { makeFinder } from './find.js'
+import { SESSION_ID } from '../shared/findclean.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
 import * as calcRates from './rates.js'
@@ -81,7 +85,7 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
+import { AGENTS, atLeast, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
 import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
@@ -91,7 +95,7 @@ import { prepareChief } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
 import { makeDelegate } from './delegate.js'
-import { providerRoutes, providerEnv, subscriptions, signedInNow } from './providers.js'
+import { providerRoutes, providerEnv, subscriptions, signedInNow, agySignedIn } from './providers.js'
 import { signInScreen, SIGN_IN_ENDED, firstRun, knows } from './firstrun.js'
 import * as settings from './settings.js'
 import * as aiConsent from './aiconsent.js'
@@ -301,7 +305,7 @@ pointers.useCli(agentNote.CLI)
 // proposes merging, retiring and settling them.
 projMemory.configure(cfg, {
   chief: CHIEF_DIR,
-  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
   computer: (req) => atComputer(req),
   // Only a person keeps, edits or drops: the app's own window here (not while an agent has this
   // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
@@ -325,7 +329,7 @@ agentMemory.configure({
   fleet: () => fleetView(), agentOf: (pane) => findAgent(pane), computer: (req) => atComputer(req),
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
-  changed: (scope) => { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
   // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
   shareAbout: () => cfg.memory?.shareAboutYou === true, persona: () => meetMemory.persona(), agentFiles: () => agentNote.writeFiles(),
 })
@@ -928,6 +932,29 @@ const restarting = new Map()
 const replaced = new Map()
 const pruneReplaced = () => { const cut = Date.now() - 120_000; for (const [k, v] of replaced) if (v.at < cut) replaced.delete(k) }
 
+// Quiet agents, listed under Earlier until they matter (settled.js). What it asks of each one:
+const typedIn = new Map() // pane -> when you last typed something and sent it, in its terminal here
+const looked = new Map() // pane -> when its terminal was last read, by a page showing it
+const LOOKING_MS = Number(process.env.BRIDGE_SETTLE_LOOKING_MS) || 60_000
+const upSince = Date.now()
+const settled = makeSettled({
+  days: () => settleDays(cfg),
+  said: (a) => (a.cloud ? cloud.previews()[a.paneId] : preview(a))?.ts,
+  began: (a) => (a.cloud ? a.cloud.startedAt : opening(a).find((m) => m.ts)?.ts),
+  started: (a) => (a.cloud ? a.cloud.startedAt : rt.whence?.(a.paneId)?.startedAt),
+  you: (a) => engaged.of(a).you,
+  sent: (a) => Math.max(wentIn.get(a.paneId) || 0, typedIn.get(a.paneId) || 0),
+  queued: (a) => (a.cloud?.held || 0) > 0 || !!queue.all()[a.paneId]?.length,
+  routine: (a) => routines.busyOn(a.paneId),
+  task: (a) => delegate.busyOn(a.paneId),
+  // (Bridge AI just started: the pages open on an agent are connecting again.)
+  front: (a) => Date.now() - upSince < LOOKING_MS || chatStreams.has(a.paneId) || Date.now() - (looked.get(a.paneId) || 0) < LOOKING_MS,
+  needs: (a) => !!autoHandoff.exhaustedOf(a.paneId) && !waiting.isCleared(a),
+  quiet: (a) => !!tidy?.busy(a.paneId) || !!tidy?.quiet(a.paneId),
+  pr: async (a) => (a.cloud ? pr.byUrl(a.cloud.prUrl) : (await pr.status(a.cwd)).pr),
+  agent: async (pane) => (await fleetView()).agents.find((x) => x.paneId === pane),
+})
+
 async function fleetView() {
   const f = await rt.fleet()
   seeSpaces(f)
@@ -944,6 +971,7 @@ async function fleetView() {
     a.plainChat = path.resolve(a.cwd || '') === path.join(DATA, 'chats') // a New chat, in the folder Bridge AI made for chats
     a.caps = caps(a.kind)
     a.kindLabel = adapter(a.kind).label
+    a.reopens = !!(a.sessionId && adapter(a.kind).resume) // closed, its conversation can be opened again
     a.tabNumber = f.tabs.find((t) => t.tabId === a.tabId)?.number ?? 0
     // On its own branch: the repo and branch, since its folder is in the data folder.
     a.worktree = worktrees.describe(a.cwd)
@@ -976,6 +1004,7 @@ async function fleetView() {
     }
   }
   signedOut.decorate(f.agents)
+  agyChat.signIns(f.agents)
   threads.decorate(f)
   delegate.decorate(f)
   screenUse.decorate(f.agents) // each agent using this screen for @screen, for its own view
@@ -996,6 +1025,8 @@ async function fleetView() {
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
   // Cloud agents you started from Bridge AI, in their own Cloud space.
   cloud.addTo(f, { isMuted: notify.isMuted })
+  // When something last happened on each, and whether it's under Earlier (settled.js).
+  if (!f.down) settled.decorate(f.agents)
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
@@ -1085,7 +1116,7 @@ async function screenOf(pane, lines, known, { delta = false } = {}) {
   const ch = was && listDiff(was, now)
   return ch && ch.add.length < now.length / 2 ? { from: known, d: ch.d, k: ch.k, add: ch.add, ...out } : { ansi, ...out }
 }
-app.get('/api/agents/:pane/screen', wrap((req) => screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''), { delta: req.query.delta === '1' })))
+app.get('/api/agents/:pane/screen', wrap((req) => looked.set(req.params.pane, Date.now()) && screenOf(req.params.pane, Math.min(Number(req.query.lines) || 300, 20000), String(req.query.known || ''), { delta: req.query.delta === '1' })))
 app.get('/api/agents/:pane/commands', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return slash.list(a.kind, a.cwd)
@@ -1128,7 +1159,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   if (!req.body?.setup) origin.typed(req, req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
-  if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps) }
+  if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
   if (!want) return { ok: true }
   const known = typeof want.known === 'string' ? want.known : ''
   const until = Date.now() + 250
@@ -1173,9 +1204,16 @@ const whose = makeWhoseChat({
     else if (a.sessionId || whose.since(a.paneId)) console.log(`${name} goes on in another conversation's log now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
   },
 })
+// Antigravity CLI's: agychat.js.
+const agyChat = makeAgyChat({ rt, sentTo: termChat.sentTo, signedIn: agySignedIn, changed: () => pushFleet(), moved: (a, id, ago) => {
+  for (const push of chatStreams.get(a.paneId) || []) push()
+  pushFleet()
+  console.log(`chat: ${adapter(a.kind).label} (${a.paneId}) goes on in another conversation now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
+} })
+const lookFor = (a, o) => (a.kind === 'agy' ? agyChat.look(a) : whose.look(a, o))
 const typedLooks = new Map() // pane -> the look due after an Enter in it
 rt.useFinder?.({
-  seek: (paneId) => { findAgent(paneId).then((a) => whose.look(a)).catch(() => { /* closed since */ }) },
+  seek: (paneId) => { findAgent(paneId).then((a) => lookFor(a)).catch(() => { /* closed since */ }) },
   notIts: (a, others) => {
     const mine = termChat.sentTo(a.paneId).flatMap((n) => [...asLogged(n)])
     if (!mine.length) return false
@@ -1183,7 +1221,7 @@ rt.useFinder?.({
     return !mine.some((w) => said.has(w)) && others.some((id) => termChat.sentTo(id).some((n) => [...asLogged(n)].some((w) => said.has(w))))
   },
   // Enter pressed in its terminal: a /clear typed there, say, with its Chat closed.
-  typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => whose.look(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
+  typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => lookFor(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
 })
 onTyped((paneId, text, agent, entered = Date.now()) => {
   if (!agent || agent.kind === 'chat') return
@@ -1195,7 +1233,7 @@ onTyped((paneId, text, agent, entered = Date.now()) => {
   }
   if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
   // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
-  if (ownLog(agent.kind)) for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await whose.look(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
+  if (ownLog(agent.kind) || agent.kind === 'agy') for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await lookFor(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
 })
 const fromTerminal = (a, o) => termChat.transcript(a, (id, n) => rt.read(id, n), { ...o, since: whose.since(a.paneId) || 0 })
 // conv: which conversation this is, and since: when it began, if one was before it in its terminal, so
@@ -1206,18 +1244,21 @@ async function chatOf(a, ...more) {
   if (a.kind === 'chat') return withTidy(transcript(a, ...more), a)
   if (!readsLog(a.kind)) return fromTerminal(a)
   if (a.reopening || a.cantReopen) return is(transcript(a, ...more), a) // (nothing of it runs: what it has)
-  a = await whose.look(a)
+  a = await lookFor(a)
   let t = transcript(a, ...more)
   const own = ownLog(a.kind)
-  if (own && t.supported && !t.why && behind(a)) t = { ...t, why: 'stale' }
+  if (own ? t.supported && !t.why && behind(a) : a.kind === 'agy' && t.supported && !t.why && agyChat.behind(a, LOG_LATE)) t = { ...t, why: 'stale' }
+  // (Its turn ended in an error: said last, as its log says nothing of it.)
+  const stopped = a.kind === 'agy' ? await agyChat.stopped(a) : null
+  const saying = (x) => (stopped ? { ...x, messages: [...(x.messages || []), { id: `stopped-${stopped.ts}`, role: 'event', status: 'failed', error: true, ...stopped }] } : x)
   if (own && !a.sessionId && whose.unsure(a.paneId)) t = { ...t, why: 'unsure' }
   else if (own && !a.sessionId && whose.unreadable(a.paneId)) t = { ...t, why: 'unreadable' }
-  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages))))) return is(withTidy(t, a), a)
+  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages, whose.since(a.paneId) || 0))))) return is(saying(withTidy(t, a)), a)
   const problem = await chatProblem(a, t)
   // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
   if (own && !problem) return is(t, a)
   const tc = await fromTerminal(a, { screen: !!problem })
-  return is(problem ? { ...tc, problem } : tc, a)
+  return is(saying(problem ? { ...tc, problem } : tc), a)
 }
 // The message Bridge AI last sent an agent whose own log it reads isn't in the log it has for it,
 // LOG_LATE after it went in, with the agent not working (one it takes in at its next step, as Codex
@@ -1240,7 +1281,9 @@ async function chatProblem(a, t) {
   const own = ownLog(a.kind) && !!rt.whence?.(a.paneId)
   const since = whose.since(a.paneId) || 0
   const typed = rt.submittedAt?.(a.paneId) || 0
-  const sent = own ? Math.max(whose.last(a)?.at || 0, typed < Math.max(since, whose.lastIn(a)) + 1500 ? 0 : typed) : Math.max(termChat.lastSent(a.paneId), typed)
+  const sent = own ? Math.max(whose.last(a)?.at || 0, typed < Math.max(since, whose.lastIn(a)) + 1500 ? 0 : typed)
+    // (After its /clear, only what was said since.)
+    : since ? Math.max(termChat.sentTo(a.paneId).filter((n) => n.in > since && !startsNew(a.kind, n.text)).at(-1)?.in || 0, typed < since + 1500 ? 0 : typed) : Math.max(termChat.lastSent(a.paneId), typed)
   const reason = t.why === 'unreadable' ? 'unreadable' : t.why === 'stale' || t.why === 'unsure' ? t.why : sent && Date.now() - sent > LOG_LATE ? 'no-log' : null
   if (!reason) return null
   const version = await versionOf(a.kind).catch(() => null)
@@ -2167,9 +2210,11 @@ app.post('/api/conductor/worktrees/add', cdWrap(async (req) => {
   return out
 }))
 
+// You read it, in a window or on a phone (src/readit.js): finished work isn't Done any more.
 app.post('/api/agents/:pane/focus', wrap(async (req) => {
-  await rt.focusAgent(req.params.pane)
+  await rt.sawAgent(req.params.pane)
   touched(req.params.pane)
+  pushFleet()
   return { ok: true }
 }))
 
@@ -2724,13 +2769,17 @@ async function launchFrom(body, { env = null } = {}) {
 }
 app.post('/api/tabs/:tab/rename', wrap(async (req) => { await rt.renameTab(req.params.tab, String(req.body?.label || '').trim()); nameTab(req.params.tab); pushFleet(); return { ok: true } }))
 // Closing ends the terminal; the conversation is kept in "Closed agents" to find and resume.
+// (Given back: what's needed to open each again, for the note's Undo.)
 async function archiveWhere(match) {
+  const closed = []
   for (const a of (await rt.fleet()).agents.filter(match)) {
     if (!a.sessionId || !adapter(a.kind).resume) continue
     let last = ''
     try { last = preview(a)?.text || '' } catch { /* no transcript */ }
-    archive.add({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId, cwd: a.cwd, label: a.chief ? 'Chief of Staff' : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace, preview: last })
+    archive.add({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId, cwd: a.cwd, label: a.chief ? 'Chief of Staff' : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace, branch: a.worktree?.branch || worktrees.describe(a.cwd)?.branch, preview: last })
+    closed.push({ kind: a.kind, sessionId: a.sessionId, cwd: a.cwd, label: a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace })
   }
+  return closed
 }
 // The Bridge-made worktrees of the panes about to close; once they have, each one no other pane
 // still works in is removed if nothing would be lost (worktrees.tidy says what it kept and why).
@@ -2743,11 +2792,11 @@ async function tidyTrees(folders) {
 app.post('/api/tabs/:tab/close', wrap(async (req) => {
   const match = (a) => a.tabId === req.params.tab
   const trees = await treesWhere(match)
-  await archiveWhere(match).catch(() => {})
+  const closed = await archiveWhere(match).catch(() => [])
   await rt.closeTab(req.params.tab)
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
-  return { ok: true, ...(await tidyTrees(trees)) }
+  return { ok: true, closed, ...(await tidyTrees(trees)) }
 }))
 // A space's own account for one agent ({ kind, account }; account null: none, your default again).
 // What's there already stays as it is: the answer lists the agents of that kind on another account,
@@ -2819,10 +2868,10 @@ app.post('/api/workspaces', wrap(async (req) => {
 app.post('/api/workspaces/:ws/close', wrap(async (req) => {
   const match = (a) => a.workspaceId === req.params.ws
   const trees = await treesWhere(match)
-  await archiveWhere(match).catch(() => {})
+  const closed = await archiveWhere(match).catch(() => [])
   await rt.closeWorkspace(req.params.ws)
   pushFleet()
-  return { ok: true, ...(await tidyTrees(trees)) }
+  return { ok: true, closed, ...(await tidyTrees(trees)) }
 }))
 
 // ---------- Saved prompts ----------
@@ -2834,7 +2883,8 @@ app.delete('/api/prompts/:id', wrap((req) => { savedPrompts.remove(req.params.id
 
 // ---------- History: search every conversation, closed agents, resume and fork ----------
 const liveBySession = async () => Object.fromEntries(((await rt.fleet()).agents || []).filter((a) => a.sessionId).map((a) => [a.sessionId, a.paneId]))
-app.get('/api/search', wrap(async (req) => {
+app.get('/api/search', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
   const out = await searchSessions(String(req.query.q || '').slice(0, 200))
   const live = await liveBySession()
   const closed = Object.fromEntries(archive.all().map((x) => [x.sessionId, x]))
@@ -2848,6 +2898,24 @@ app.get('/api/search', wrap(async (req) => {
   if (fromCloud.length) { out.results = [...fromCloud, ...out.results]; out.total = (out.total || 0) + fromCloud.length }
   return out
 }))
+// Find a thread by what it was about, open or closed, on this computer (find.js): every word, in any
+// order. Called by whoever may call /api/search, and it shows less: never a bot's answers to others.
+// ?q= (nothing: the latest threads), names=1 (at once, no conversation read), all=1 (take longer, look
+// at every log), id= (that conversation alone), limit=. partial: what it couldn't look at, and why.
+const finder = makeFinder({
+  chiefDir: CHIEF_DIR,
+  fleet: fleetView, closed: () => archive.all(), describe: (cwd) => (cwd ? worktrees.describe(cwd) : null),
+  projectOf: needsYou.projectOf, nameOf: needsYou.nameOf, canResume: (kind) => !!adapter(kind).resume, labelOf: (kind) => adapter(kind).label || kind,
+  botRuns: () => new Set([...desk.runSessions(), ...delegate.sessionsOf('desk')]), cloud: (q) => cloud.search(q),
+  hidden: archive.hidden, sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
+})
+app.get('/api/find', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  const { q, names, all, id, limit } = req.query
+  if (id && !SESSION_ID.test(String(id))) throw new Error("That isn't a conversation")
+  const out = await finder.find({ q: String(q || ''), names: names === '1', all: all === '1', id: id ? String(id) : null, limit, signal: leaving(req, res) })
+  return { ...out, computer: relay.thisName() }
+}))
 // never: an agent closed before it got as far as a conversation (its log was never written), which
 // Resume starts fresh, as History says.
 app.get('/api/archive', wrap(async () => {
@@ -2860,7 +2928,7 @@ app.delete('/api/archive/:id', wrap((req) => { archive.remove(req.params.id); re
 // message): it starts fresh under its name, and says so (fresh).
 app.post('/api/sessions/resume', wrap(async (req) => {
   const { kind, sessionId, cwd, label, workspace } = req.body || {}
-  if (!adapter(kind).resume || !/^[\w-]{8,64}$/.test(String(sessionId || ''))) throw new Error("That conversation can't be resumed")
+  if (!adapter(kind).resume || !SESSION_ID.test(String(sessionId || ''))) throw new Error("That conversation can't be resumed")
   const live = (await liveBySession())[sessionId]
   if (live) return { paneId: live, already: true }
   if (kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
@@ -2876,6 +2944,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const fresh = written({ kind, sessionId, cwd: dir }) === false
   const out = await launchAgent({ kind, cwd: dir, label: String(label || path.basename(dir)).slice(0, 60), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
   archive.removeSession(sessionId)
+  settled.wakeSession(sessionId)
   pushFleet()
   return fresh ? { ...out, fresh: true } : out
 }))
@@ -3344,7 +3413,7 @@ async function pollFleet() {
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -3393,7 +3462,7 @@ function nudge() {
   if (!to.length) return
   const keys = {}
   try {
-    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
+    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
   try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId), pqLocal.needs().map(nudgeId)]) } catch { /* not ready yet */ }
   for (const [what, k] of Object.entries(keys)) {
@@ -5961,6 +6030,25 @@ app.get('/api/agents/:pane/question', wrap(async (req) => {
   const q = notify.question(await rt.read(req.params.pane, 60))
   return { text: q?.text || null }
 }))
+// Settled: out of the way under Earlier, still open, until something happens on it (settled.js).
+// { settled: false } brings it back, from a snooze too. Refused, saying why, while it needs you or
+// does something. Finished work you settle is work you've seen.
+const tuckAway = (fn) => wrap(async (req) => {
+  const at = async () => (await fleetView()).agents.find((x) => x.paneId === req.params.pane)
+  let a = await at()
+  if (!a) throw Object.assign(new Error('That agent isn\'t open any more'), { status: 410 })
+  settled.activityOf(a, { fresh: true })
+  if (a.status === 'done' && !settled.holdsOf(a)) { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); a = await at() || a }
+  const r = fn(a, req.body || {})
+  await pushFleet()
+  return r
+})
+app.post('/api/agents/:pane/settle', tuckAway((a, b) => (b.settled === false ? settled.wake(a) : settled.settle(a))))
+app.post('/api/agents/:pane/snooze', tuckAway((a, b) => (b.until === null ? settled.wake(a) : settled.snooze(a, b.until))))
+// The tabs pinned in one of your windows, which don't settle by themselves (src/App.jsx).
+app.post('/api/settled/pins', wrap((req) => settled.pin(req.body?.window, req.body?.panes)))
+// The pull requests of quiet agents with a branch, now and then: one that's merged settles it.
+power.repeat(() => { fleetView().then((f) => !f.down && settled.lookMerged(f.agents)).then((any) => { if (any) pushFleet() }).catch(() => {}) }, Number(process.env.BRIDGE_SETTLE_ROUND_MS) || 10 * 60_000, { unref: true })
 // Mute an agent's notifications (its ⋯ menu), until unmuted.
 app.post('/api/agents/:pane/mute', wrap(async (req) => {
   notify.mute(req.params.pane, !!req.body?.muted, (await fleetView()).agents.map((a) => a.paneId))
@@ -6772,7 +6860,17 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
 }))
-app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
+// Cleared: its finished work is seen, so it isn't Done in the sidebar and on the board either.
+app.post('/api/needs-you/clear', wrap(async (req) => {
+  const id = String(req.body?.id || '')
+  const r = waiting.clear(id)
+  const at = id.lastIndexOf('@')
+  if (at > 0 && !id.startsWith('signin:')) {
+    const a = (await fleetView().catch(() => null))?.agents.find((x) => x.paneId === id.slice(0, at) && String(x.seq ?? 0) === id.slice(at + 1))
+    if (a?.status === 'done') { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); pushFleet() }
+  }
+  return r
+}))
 
 // ---------- Home (home.js; home.on: on unless you turn it off) ----------
 // What needs you, what's ready to look at and what's coming up, on this device and your others (from
@@ -8238,7 +8336,9 @@ app.post('/api/signin/:kind', wrap(async (req) => {
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
   noteSignIn(out.paneId, kind)
-  await typeLine(out.paneId, signInLine(quoteCommand(bin, a.login)))
+  // (Antigravity CLI's own login command, where it has one: 1.5.28.)
+  const version = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
+  await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : a.login)))
   closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
   pushFleet()
   const openId = await openIdOf(out.paneId)

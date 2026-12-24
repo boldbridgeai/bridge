@@ -14,7 +14,7 @@ export const NAMES = {
 export const LOOK = {
   now: ['calendar', 'red'], needs: ['bell', 'blue'], ready: ['star', 'green'], coming: ['calendar', 'indigo'], chief: ['helm', 'purple'],
   todos: ['list', 'orange'], issues: ['issue', 'blue'], start: ['edit', 'blue'], usage: ['bar-chart', 'indigo'], recap: ['sparkle', 'purple'], agents: ['terminal', 'blue'],
-  away: ['laptop', 'gray'], tools: ['toolbox', 'teal'], meetings: ['mic', 'red'], studio: ['layers', 'orange'], dictation: ['keyboard', 'red'],
+  away: ['laptop', 'gray'], tools: ['toolbox', 'teal'], meetings: ['meeting', 'red'], studio: ['layers', 'orange'], dictation: ['keyboard', 'red'],
   links: ['link', 'green'], phone: ['phone', 'green'], remote: ['screen', 'green'], bots: ['bot', 'purple'], insights: ['trend', 'red'],
   routines: ['repeat', 'indigo'], backup: ['archive', 'gray'], mcp: ['braces', 'gray'], mail: ['mail', 'blue'],
   pdf: ['file', 'orange'], pictures: ['image', 'pink'], text: ['type', 'teal'],

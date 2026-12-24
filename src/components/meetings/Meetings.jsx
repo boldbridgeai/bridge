@@ -173,7 +173,7 @@ function RecordingBar({ id, data }) {
       <ScreenButton m={m} />
       <SectionButton m={m} />
       {r.paused
-        ? <button type="button" className="btn small" onClick={m.resume}><Icon name="mic" size={13} /> {t('Resume')}</button>
+        ? <button type="button" className="btn small" onClick={m.resume}><Icon name="record" size={13} /> {t('Resume')}</button>
         : <button type="button" className="btn small" onClick={m.pause}><Icon name="pause" size={13} /> {t('Pause')}</button>}
       <button type="button" className="btn small danger-soft" onClick={m.stop}><Icon name="stop" size={13} /> {t('Stop')}</button>
       {r.trouble && <p className="mt-trouble small" role="status">{r.trouble}</p>}
@@ -258,7 +258,7 @@ function Elsewhere({ id, paused, strain, disk, slept, awake, videos = [], onDone
     <div className="mt-elsewhere" role="group" aria-label={t('Recording')}>
       <span className="muted small">{t('This meeting is recording in another window.')}{awake && !paused ? ` ${t('Its computer stays awake while it records.')}` : ''}</span>
       {paused
-        ? <button type="button" className="btn small" disabled={!!busy} onClick={go('resume')}><Icon name="mic" size={13} /> {t('Resume')}</button>
+        ? <button type="button" className="btn small" disabled={!!busy} onClick={go('resume')}><Icon name="record" size={13} /> {t('Resume')}</button>
         : <button type="button" className="btn small" disabled={!!busy} onClick={go('pause')}><Icon name="pause" size={13} /> {t('Pause')}</button>}
       <button type="button" className="btn small danger-soft" disabled={!!busy} onClick={go('stop')}><Icon name="stop" size={13} /> {t('Stop')}</button>
       {film && (
@@ -363,7 +363,7 @@ const SETUP = 'cc-meet-setup'
 // (dictations/Dictations.jsx), shown instead of all these with Meetings, Dictations and its own Memory
 // as its tabs. One row of tabs either way.
 // To-dos: the action items that are yours, from every meeting (todos.jsx), always.
-const HOME_TABS = [['list', 'mic', tx('Meetings')], ['todos', 'check', tx('To-dos')], ['insights', 'trend', tx('Insights')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
+const HOME_TABS = [['list', 'meeting', tx('Meetings')], ['todos', 'check', tx('To-dos')], ['insights', 'trend', tx('Insights')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
 const ASK_ALL = [tx('What did I agree to do this week?'), tx("What's still open from this week?"), tx('Write my weekly update from these meetings')]
 const ASK_ONE = [tx('Draft a follow-up email'), tx('What did I agree to do?'), tx("What's still open?")]
 // A file you transcribed: a recording, nobody's meeting.
@@ -481,7 +481,7 @@ export function MeetingsHome({ onOpen }) {
   screenActs.current = homeItems
   return (
     <div className="mt-view">
-      <PaneHeader icon="mic" title={t('Meetings')} subtitle={(
+      <PaneHeader icon="meeting" title={t('Meetings')} subtitle={(
         <>
           <span className="sub-where mt-when">{data ? (n === 1 ? t('{n} meeting', { n }) : t('{n} meetings', { n })) : t('Meetings')}</span>
           {data?.folder && <button type="button" className="path-chip" onClick={() => api('/meetings/folder/open', { method: 'POST' }).catch((e) => setErr(e))} onContextMenu={(e) => { e.preventDefault(); navigator.clipboard?.writeText(data.folder) }} title={`${t('Where notes are saved: {path}', { path: data.folder })}\n${t('Click to open it; right-click to copy')}`}><Icon name="folder" size={10} /> <span>{data.folder.replace(/^\/Users\/[^/]+/, '~')}</span></button>}
@@ -496,7 +496,7 @@ export function MeetingsHome({ onOpen }) {
           ])}
         </div>
         {!m?.rec && <VideoChoice m={m} hint={false} />}
-        {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})} aria-label={t('Start recording')}><Icon name="mic" size={13} /> <span className="mt-rec-word">{t('Start recording')}</span></button>}
+        {!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})} aria-label={t('Start recording')}><Icon name="record" size={13} /> <span className="mt-rec-word">{t('Start recording')}</span></button>}
         {/* Start recording is the one main action; transcribing a file and the rest are under ⋯. */}
         <span className="menu-anchor">
           <button type="button" className="win-btn mt-home-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('More')}><Icon name="more" size={14} /></button>
@@ -526,8 +526,8 @@ export function MeetingsHome({ onOpen }) {
       {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert"><Failure error={err} /></p>)}
       {error && !data && <p className="error-text small">{error}</p>}
       {data && !all.length && !first && (
-        <NextStep className="mt-empty" icon="mic" title={t('Record a meeting, get notes you can act on.')}
-          actions={!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})}><Icon name="mic" size={13} /> {t('Record a meeting')}</button>}>
+        <NextStep className="mt-empty" icon="meeting" title={t('Record a meeting, get notes you can act on.')}
+          actions={!m?.rec && <button type="button" className="btn small primary" onClick={() => go({})}><Icon name="record" size={13} /> {t('Record a meeting')}</button>}>
           <p>{t("Your mic and the call's sound, turned into a transcript as you talk, then a summary with decisions and action items. Write your own notes alongside if you like; they shape the summary.")}</p>
           <p className="muted small">{touch ? t('Or transcribe a recording on this device: tap ⋯, then Transcribe a file.') : t('Or transcribe a recording you have: drop audio or video here, or use Transcribe a file under ⋯.')}</p>
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
@@ -1383,7 +1383,7 @@ export function MeetingPage({ id, onBack }) {
   const names = [...new Set([...(data.event?.attendees || []), ...lines.map((l) => l.name).filter(Boolean)])]
   const voiceItems = (l) => [
     ...names.filter((x) => x !== l.name && x !== data.me).slice(0, 12).map((x) => ({ icon: 'users', label: x, run: () => nameVoice(l.voice, { name: x }) })),
-    !l.me && l.src === 'you' && { icon: 'mic', label: t("That's me"), run: () => nameVoice(l.voice, { me: true }) },
+    !l.me && l.src === 'you' && { icon: 'user', label: t("That's me"), run: () => nameVoice(l.voice, { me: true }) },
     { icon: 'edit', label: t('Someone else…'), run: () => setNaming({ l, name: '', voice: l.voice }) },
     'sep',
     { icon: 'edit', label: t('Only this line…'), run: () => setNaming({ l, name: '' }) },
@@ -1502,7 +1502,7 @@ export function MeetingPage({ id, onBack }) {
   // file's.
   const canResume = done && !combined && !fromFile && !!m?.recordAgain
   const recent = Date.now() - Date.parse(data.endedAt || data.startedAt) < RESUME_MS
-  const resumeBtn = <button type="button" className="btn small mt-resume" onClick={resumeRec} disabled={busy === 'resume'} title={t('Carry on recording this meeting from where it stopped. Nothing recorded is lost, and the summary is written again when it ends.')}><Icon name="mic" size={12} /> {busy === 'resume' ? t('Starting…') : t('Resume recording')}</button>
+  const resumeBtn = <button type="button" className="btn small mt-resume" onClick={resumeRec} disabled={busy === 'resume'} title={t('Carry on recording this meeting from where it stopped. Nothing recorded is lost, and the summary is written again when it ends.')}><Icon name="record" size={12} /> {busy === 'resume' ? t('Starting…') : t('Resume recording')}</button>
   // The meetings that can join a combined one: not recording, archived, combined or in one already.
   const every = list?.meetings || []
   const addable = combined ? every.filter((x) => x.id !== id && !x.parts && !x.archived && x.status !== 'recording' && x.status !== 'paused' && !every.some((y) => y.id === x.partOf && y.parts?.includes(x.id))) : []
@@ -1516,7 +1516,7 @@ export function MeetingPage({ id, onBack }) {
     data.saved && here() && { icon: 'folder-open', label: t('Show saved notes in Finder'), run: reveal },
     atActions(data.summary) && { icon: 'helm', label: t('Send action items to Chief of Staff'), run: toChief },
     '-',
-    canResume && { icon: 'mic', label: t('Resume recording'), run: resumeRec },
+    canResume && { icon: 'record', label: t('Resume recording'), run: resumeRec },
     done && !combined && !fromFile && { icon: 'branch', label: t('Merge with…'), run: () => setDialog('merge') },
     combined && { icon: 'plus', label: t('Add a meeting…'), run: () => setDialog('add') },
     !combined && { icon: 'edit', label: t('Fix a word everywhere'), run: () => setFix({ from: '' }) },
@@ -1537,8 +1537,8 @@ export function MeetingPage({ id, onBack }) {
   ]
   screenActs.current = moreItems
   const head = (
-    <PaneHeader icon="mic" title={<input className="mt-title" value={title ?? data.title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(null); e.currentTarget.blur() } }} aria-label={t('Meeting title')} title={t('Click to rename')} />}
-      leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon="mic" color="red" size={14} className="pane-icon" /></>}
+    <PaneHeader icon="meeting" title={<input className="mt-title" value={title ?? data.title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(null); e.currentTarget.blur() } }} aria-label={t('Meeting title')} title={t('Click to rename')} />}
+      leading={onBack && <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('All meetings')} title={t('All meetings')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon="meeting" color="red" size={14} className="pane-icon" /></>}
       subtitle={phone ? null : meta}>
       <span className={`state-tag mt-state st-${state[0]}`}>{state[0] === 'rec' ? <span className="rec-dot" aria-hidden="true" /> : <StatusDot status={state[0] === 'paused' ? 'idle' : state[0]} size={7} />}{state[1]}</span>
       {canResume && recent && !phone && resumeBtn}
@@ -1793,7 +1793,7 @@ export function MeetingPage({ id, onBack }) {
             <div className="mt-fix mt-add-part">
               {addable.length ? (
                 <div className="mt-pick-list" role="menu" aria-label={t('Add a meeting')}>
-                  {addable.slice(0, 60).map((x) => <button key={x.id} type="button" role="menuitem" className="mt-pick-opt" onClick={() => { setDialog(null); addPart(x.id) }}><Icon name="mic" size={16} /><span>{x.title} <small className="muted">{day(x.startedAt)}, {timeOf(x.startedAt)} · {length(x.seconds)}</small></span></button>)}
+                  {addable.slice(0, 60).map((x) => <button key={x.id} type="button" role="menuitem" className="mt-pick-opt" onClick={() => { setDialog(null); addPart(x.id) }}><Icon name="meeting" size={16} /><span>{x.title} <small className="muted">{day(x.startedAt)}, {timeOf(x.startedAt)} · {length(x.seconds)}</small></span></button>)}
                 </div>
               ) : <p className="muted small">{t('No other meeting can be added: each one is recording, archived, or part of a combined meeting already.')}</p>}
               <div className="mt-dialog-acts"><button type="button" className="ghost-btn" onClick={() => setDialog(null)}>{t('Cancel')}</button></div>

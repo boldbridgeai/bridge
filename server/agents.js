@@ -827,7 +827,7 @@ export async function versionOf(kind) {
   versions.set(kind, { key, at: Date.now(), look })
   return look
 }
-const atLeast = (v, min) => { const a = v.split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return true }
+export const atLeast = (v, min) => { const a = v.split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return true }
 
 // The oldest CLI a run kept to its folders starts on, and how it's updated. Claude Code 2.1.257: the
 // first whose file tools take blockReadsOutsideWorkingDirectories (KEPT_SETTINGS), and past the

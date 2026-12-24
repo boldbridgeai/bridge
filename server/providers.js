@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { DATA, HOME, IS_MAC, IS_WIN, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { AGENTS, installed as installedAgents } from './agents.js'
+import { AGENTS, installed as installedAgents, versionOf, atLeast } from './agents.js'
 import { hiddenAgent, hiddenProvider } from './labs.js'
 import { machine } from './machine.js'
 import { kept as keptList } from './livemodels.js'
@@ -446,12 +446,15 @@ export const DETECT = {
     if (/oauth|login/i.test(type)) return S(null, 'subscription')
     return S(false)
   },
-  async agy() {
+  async agy(isInstalled, bin) {
     const dir = path.join(HOME, '.gemini', 'antigravity-cli')
     const s = readJSON(path.join(dir, 'settings.json')) || {}
     if (s.modelProvider === 'gemini' && anyEnv('GEMINI_API_KEY', 'GOOGLE_API_KEY')) return S(true, 'api key')
     if (s.enableAdc || valueOf('AGY_ADC_AUTH') || (s.gcp && typeof s.gcp === 'object' && Object.keys(s.gcp).length)) return S(true, 'cloud', 'Google Cloud')
     const hasState = (f) => { try { return fs.statSync(path.join(dir, f)).size > 0 } catch { return false } }
+    // (Its own word, from 1.5.28: exit 0 signed in, 1 not. What it leaves on disk outlives a sign-in.)
+    const own = await agySignedIn(bin)
+    if (own != null) return own ? S(true, 'subscription', 'Google account') : S(false)
     if (hasState('jetski_state.pbtxt') || exists(path.join(dir, 'oauth_creds.json'))) return S(true, 'subscription', 'Google account')
     return S(false)
   },
@@ -582,6 +585,14 @@ export const HINTS = {
 }
 
 // One agent's sign-in, checked now (a Sign in tab closes once this says yes).
+// Antigravity CLI's own `agy login --status`: true, false, or null when it can't say.
+export async function agySignedIn(bin = null) {
+  const at = bin || (await installedAgents().catch(() => [])).find((a) => a.kind === 'agy')?.path
+  const v = at && await versionOf('agy').catch(() => null)
+  if (!v || !atLeast(v, '1.5.28')) return null
+  const { code, out } = await run(at, ['login', '--status'], 8000)
+  return code === 0 ? true : code === 1 && !/unknown|usage:|timed? ?out|network|connect/i.test(out) ? false : null
+}
 export async function signedInNow(kind) {
   subsCache.list = null
   const bin = (await installedAgents().catch(() => [])).find((a) => a.kind === kind)?.path

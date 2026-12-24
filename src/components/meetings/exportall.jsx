@@ -34,7 +34,7 @@ import { makeExportMany, keepExportMany, studioExportMany, leftOut, tilde, revea
 
 const PARTS = ['combined', 'summary', 'transcript', 'notes', 'pictures', 'videos', 'sound']
 const ZIP_ONLY = ['pictures', 'videos', 'sound']
-const ICONS = { combined: 'layers', summary: 'sparkle', transcript: 'doc', notes: 'edit', pictures: 'image', videos: 'video', sound: 'mic' }
+const ICONS = { combined: 'layers', summary: 'sparkle', transcript: 'doc', notes: 'edit', pictures: 'image', videos: 'video', sound: 'volume' }
 // The formats by their own names, the same in every language (t('Word') is Dictation's word for a word).
 const FORMATS = [{ f: 'docx', icon: 'doc', label: 'Word' }, { f: 'pdf', icon: 'file', label: 'PDF' }, { f: 'md', icon: 'download', label: 'Markdown' }]
 const TYPES = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', md: 'text/markdown', zip: 'application/zip' }
