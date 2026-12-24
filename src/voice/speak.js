@@ -1,4 +1,4 @@
-// Answers read aloud (the Chief of Staff's, asked out loud: AskOutLoud.jsx), by a voice on the
+// Answers read aloud (the Chief of Staff's, talked to: talk.js), by a voice on the
 // device you're using: the system's own voices that run on it (macOS's, Windows', the phone's), never
 // one the browser fetches from the internet (Chrome's "Google" voices say localService: false and
 // are left out), the most natural first. Or by the natural voice your computer makes, once it's
@@ -112,8 +112,10 @@ export function forEar(text, more = 'There\'s more in the chat.') {
     .replace(/^\s*[-*•]\s+/gm, '')
     .replace(/^\s*\d+[.)]\s+/gm, '')
     .replace(/[*_~]{1,3}([^*_~\n]+)[*_~]{1,3}/g, '$1')
-    // Pane ids, as the Chief of Staff names agents: (w1:2), (%12), (pane 3).
+    // Pane ids, as the Chief of Staff names agents: (w1:2), (%12), (pane 3), and as Talk's snapshot
+    // does, [w1:2].
     .replace(/\s*\((?:w\d+:\d+|%\d+|pane \d+)\)/g, '')
+    .replace(/\s*\[(?:w\d+:p?\d+|%\d+)\]/g, '')
   // Each line its own sentence.
   s = s.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/[.!?:;,]$/.test(l) ? l : `${l}.`)).join(' ').replace(/\s+/g, ' ').trim()
   if (s.length <= 600) return s
@@ -137,6 +139,51 @@ export function pieces(text) {
     else out.push(x)
   }
   return out
+}
+
+// The end of the last whole sentence in some text (after its full stop and the space after it), or
+// 0: what can be said of an answer still being written (Talk, talk.js). A blank line ends one too.
+export function sentenceEnd(text) {
+  const s = String(text || '')
+  let end = 0
+  for (const m of s.matchAll(/[.!?…]+["')\]]*(?:\s+|$)|\n\s*\n/g)) end = m.index + m[0].length
+  return end
+}
+
+// One thing after another, read aloud: Talk's answer a few sentences at a time as it's written, and
+// what it's doing ("Sending the payments agent…") first. add(text, { first }); stop() at once, the
+// rest dropped; busy(). onState(speaking, stopped) as it starts and once it's all been heard (or
+// stopped: stopped true);
+// onNote(why): the natural voice didn't work, so this device's did; onError(why): nothing was heard.
+export function speaker({ onState = () => {}, onNote = () => {}, onError = () => {} } = {}) {
+  let queue = []
+  let cur = null
+  let on = false
+  const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
+  const next = async () => {
+    if (cur || !queue.length) return
+    const text = queue.shift()
+    let s
+    try { s = say(text) } catch (e) { onError(e?.message || null); queue = []; state(false); return }
+    cur = s
+    state(true)
+    const ok = await s.done
+    if (cur !== s) return
+    cur = null
+    if (!ok && !s.stopped) { onError(s.error || null); queue = [] } else if (s.note) onNote(s.note)
+    if (queue.length) next()
+    else state(false)
+  }
+  return {
+    add(text, { first = false } = {}) {
+      const x = String(text || '').trim()
+      if (!x) return
+      if (first) queue.unshift(x); else queue.push(x)
+      next()
+    },
+    stop() { queue = []; const s = cur; cur = null; s?.stop(); state(false, true) },
+    busy: () => !!cur || queue.length > 0,
+  }
 }
 
 // The sound the computer makes plays here, on one player, so a phone that let it play once (as you

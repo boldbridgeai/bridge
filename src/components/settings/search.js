@@ -150,7 +150,11 @@ export const SETTINGS = [
     ['whisper', tx('Whisper, for other languages'), 'whisper whisper.cpp languages', { near: 'speech-model' }],
   ]),
   ...at('spoken', [
-    ['spoken-answers', tx('Spoken Answers'), 'read aloud voice speed speak answers ask out loud speaking'],
+    ['talk', tx('Talk to Chief of Staff'), 'talk voice push to talk chief of staff conversation speak ask out loud hands free'],
+    ['talk-key', tx('Talk key'), 'talk key shortcut hold control shift space', { when: 'wide', near: 'talk' }],
+    ['talk-follow', tx('Listen for a follow-up'), 'follow up listen conversation hands free keep talking', { near: 'talk' }],
+    ['talk-reports', tx('Say reports aloud'), 'reports aloud spoken update helper finished stuck', { near: 'talk' }],
+    ['spoken-answers', tx('Spoken Answers'), 'read aloud voice speed speak answers talk out loud speaking'],
   ]),
   ...at('mail', [
     ['how-you-write', tx('How You Write'), 'tone voice profile replies drafts learn'],

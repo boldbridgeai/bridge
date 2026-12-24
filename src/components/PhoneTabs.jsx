@@ -20,12 +20,15 @@ import './phonetabs.css'
 // color, label, count }], in order (one turned off isn't given). on: the slot lit, a tab's id or
 // 'more'; current: the item of More's showing, if one is. onPick(id): a tab or an item tapped, again
 // too (one tapped again goes to its top). held: kept out of sight until the settings say which tabs
-// there are.
+// there are. onHold: what a tab does held down rather than tapped, by its id ({ down(at), up(at),
+// label }): the Chief tab held is Talk to Chief of Staff (voice/talk.js), listening till it's let go,
+// and the tap after it doesn't open the tab.
 const COLS = 3 // the sheet's places a row
 const SWIPE = 56 // how far down the sheet is pulled to close it
+const HOLD = 350 // a tab held this long is held, not tapped
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-export default function PhoneTabs({ tabs, items = [], on, current = null, onPick, held = false }) {
+export default function PhoneTabs({ tabs, items = [], on, current = null, onPick, held = false, onHold = null }) {
   const [open, setOpen] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [drag, setDrag] = useState(0) // how far the sheet is pulled down, in px
@@ -34,6 +37,7 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
   const row = useRef(null)
   const pull = useRef(null) // { y, id, moved }: a finger on the sheet
   const leaveTimer = useRef(0)
+  const press = useRef(null) // { id, timer, held }: a finger on a tab that does something held
   const slots = [...tabs.map((x) => ({ ...x, place: true })), { id: 'more', icon: 'more', label: t('More'), count: items.reduce((n, x) => n + (x.count > 0 ? x.count : 0), 0) }]
 
   const shut = (back = false) => {
@@ -72,7 +76,26 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A tab with something to do held: after HOLD, that, until let go; the tap that ends it isn't a tap.
+  const holdDown = (e, id) => {
+    const h = onHold?.[id]
+    if (!h || e.button !== 0 || e.isPrimary === false) return
+    clearTimeout(press.current?.timer)
+    const p = { id, held: false, timer: 0 }
+    press.current = p
+    const up = (u) => {
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      clearTimeout(p.timer)
+      if (p.held) h.up(Date.now() - Math.max(0, performance.now() - (u?.timeStamp ?? performance.now())))
+      setTimeout(() => { if (press.current === p) press.current = null }, 0)
+    }
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    p.timer = setTimeout(() => { p.held = true; navigator.vibrate?.(12); h.down(Date.now()) }, HOLD)
+  }
   const pick = (id) => {
+    if (press.current?.held && press.current.id === id) return
     if (id === 'more') {
       if (open) shut(true)
       else { setLeaving(false); setDrag(0); setOpen(true) }
@@ -148,7 +171,8 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
             return (
               <button key={x.id} id={`m-tab-${x.id}`} type="button" role="tab" data-tab={x.id} data-tour={x.tour} aria-selected={lit} aria-controls="m-panel" tabIndex={lit ? 0 : -1}
                 aria-haspopup={more ? 'dialog' : undefined} aria-expanded={more ? open : undefined} ref={more ? moreBtn : undefined}
-                className={lit ? 'on' : ''} onClick={() => pick(x.id)}>
+                className={lit ? 'on' : ''} onClick={() => pick(x.id)}
+                {...(onHold?.[x.id] ? { onPointerDown: (e) => holdDown(e, x.id), onContextMenu: (e) => e.preventDefault(), title: onHold[x.id].label, 'data-holds': '' } : {})}>
                 <span className="tab-icon">
                   <Icon name={x.icon} size={20} />
                   {x.count > 0 && <span className="badge">{x.count > 99 ? '99+' : x.count}</span>}

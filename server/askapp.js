@@ -43,7 +43,7 @@ const oneLine = (v, n) => clean(typeof v === 'string' ? v.replace(/[\s\u2028\u20
 // a space, Gemini CLI anywhere it isn't escaped): all but an e-mail address's (letters before it, a
 // domain after). And a line of copied text starting with dashes, which could look like the block's
 // own mark lines, starts with en dashes instead.
-const neutral = (t) => String(t || '').replace(/(?<![\p{L}\p{N}_.+-])@|@(?![\p{L}\p{N}-]+\.[\p{L}\p{N}])/gu, '＠').replace(/^(\s*)(-{3,})/gm, (_, s, d) => s + '–'.repeat(d.length))
+export const neutral = (t) => String(t || '').replace(/(?<![\p{L}\p{N}_.+-])@|@(?![\p{L}\p{N}-]+\.[\p{L}\p{N}])/gu, '＠').replace(/^(\s*)(-{3,})/gm, (_, s, d) => s + '–'.repeat(d.length))
 // An app's name as it may go outside the block, in the message's first line: plain letters, digits
 // and . & ' + - only, 40 at most. Any other, as a program's maker can name it anything, goes in the
 // block, and the first line says "another app".

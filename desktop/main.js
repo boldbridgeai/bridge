@@ -1791,6 +1791,12 @@ const macMode = macModeDesk.create({
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''}${gone ? ', gone: true' : ''} } }))`, false).catch(() => {})
     if (tap) { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) }
   },
+  // The Talk key (macmode.js), as the Computer Use Key: down and let go, told to the main window's page
+  // (src/voice/Talk.jsx TalkKeys), which talks to Chief of Staff without coming forward, so the app
+  // you're in stays in front; heard only as a press, a tap each time (it listens till the next).
+  talkDown: (at) => { desktopLog(`Talk key: down${oursInFront() ? ' in Bridge AI' : ''}.`); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${Number(at) || 0} } }))`, false, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {}) },
+  talkUp: (at, { tap = false, gone = false } = {}) => { if (gone) desktopLog('Talk key: it stopped being heard while it was held.'); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''} } }))`, false).catch(() => {}) },
+  talkPress: () => { const at = Date.now(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${at} } })); window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: ${at + 1}, tap: true } }))`, false, true).catch(() => {}) },
   listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })

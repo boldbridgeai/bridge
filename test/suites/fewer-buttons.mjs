@@ -145,7 +145,7 @@ try {
     await tapPlace(p, 'home')
     const top = p.locator('.hm-bar-top .hm-acts')
     await top.locator('.hm-menu-btn').waitFor({ timeout: 15000 })
-    ok((await names(top.locator('button'))).join('|') === 'Add to Home|More', "the phone's Home: Add and ⋯ at the top", await names(top.locator('button')))
+    ok((await names(top.locator('button'))).join('|') === 'Talk to Chief of Staff|Add to Home|More', "the phone's Home: Talk, Add and ⋯ at the top", await names(top.locator('button')))
     ok((await p.locator('.hm-bar .btn').count()) === 0, 'and no See Everything in the bar over the tiles')
     await top.locator('.hm-menu-btn').click()
     ok((await menuOf(p, '.hm-bar-top')).join('|') === 'Edit Home|See Everything', "its ⋯: Edit Home and See Everything", await menuOf(p, '.hm-bar-top'))

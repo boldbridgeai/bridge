@@ -251,8 +251,9 @@ a file. Usage counts, when you share them, say how many tiles were added, hidden
 built-in tile, how many widgets were made and added by kind and view, and why a widget couldn't read
 (missing, signed out, timed out, other): never a widget's words or what it reads.
 
-When you ask the Chief of Staff out loud, what you said goes to it as any message you type does,
-and its answer is read to you by a voice on the device you're using (its own voices, never one
+When you talk to the Chief of Staff (Talk), what you said goes to it as any message you type does,
+with a summary Bridge AI makes on your computer of what it shows (your agents, what they were last
+asked and said, what waits on you, the agent on your screen), and its answer is read to you by a voice on the device you're using (its own voices, never one
 fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
 Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak

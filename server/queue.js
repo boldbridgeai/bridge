@@ -7,7 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
-import { current as sentBy } from './runtime/origin.js'
+import { current as sentBy, spokenNow } from './runtime/origin.js'
 import { boxUp } from './promptsafe.js'
 
 const FILE = cacheFile('queue.json')
@@ -65,8 +65,9 @@ export function add(paneId, text, { now = false, cid = null, pick = false } = {}
     const had = (q[k] || []).find((x) => x.cid === cid) || (sent.get(k) || []).find((x) => x.cid === cid)
     if (had) return had
   }
-  // (origin: a person's, when a person's request held it, runtime/origin.js; else Bridge AI's.)
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}) }
+  // (origin: a person's, when a person's request held it, runtime/origin.js; else Bridge AI's.
+  // spoken: said out loud, Talk to Chief of Staff's.)
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}), ...(spokenNow() ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }

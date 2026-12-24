@@ -31,7 +31,7 @@ import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
-import AskOutLoud from '../voice/AskOutLoud.jsx'
+import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
 import { pageFinder, openFind } from '../find.js'
 import { t, tx } from '../i18n/index.js'
@@ -380,12 +380,18 @@ const sameMsg = (a, b) => {
 // A user message with its attachments shown as chips instead of raw markers and paths.
 const IMG = /\.(png|jpe?g|gif|webp)$/i
 const uploadUrl = (p) => `${BASE}/api/upload/raw?path=${encodeURIComponent(p)}`
+// Said to the Chief of Staff with Talk (voice/talk.js, server/talk.js): your words, marked as said,
+// without what Bridge AI copied for it to answer from (its pane ids among it); and a report to be
+// said aloud without its mark.
+const SAID = /^\(Said out loud\) ([\s\S]*?)(?:\n\nWhat Bridge AI shows now, copied by Bridge AI[\s\S]*)?$/
+const REPORTED = /^\(Spoken report\) /
 // Your message, with what you attached still there to look at: images as thumbnails that open
 // full size (pasted into the agent, read back from its transcript; or attached here), other
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  const split = splitAttached(String(text).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
+  const said = SAID.exec(String(text))
+  const split = splitAttached((said ? said[1] : String(text).replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
   const body = split.body.trim()
   const pics = [
     ...images.map((im) => ({ src: `${BASE}/api/agents/${encodeURIComponent(paneId)}/image?uuid=${encodeURIComponent(im.uuid)}&i=${im.i}`, name: t('Pasted image') })),
@@ -396,6 +402,7 @@ function UserText({ text, images = [], paneId }) {
   const others = split.files.filter((f) => !IMG.test(f))
   return (
     <>
+      {said && <span className="msg-said"><Icon name="mic" size={11} /> {t('Said out loud')}</span>}
       {body && <RichText text={body} />}
       {pics.length > 0 && (
         <div className="msg-pics">
@@ -1178,7 +1185,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // Something covered the agent's input box; the server holds the message until it's back.
       if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
-      // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
+      // Your computer's answer, for what says how it went (queued or sent).
       return r || true
     } catch (e) {
       // Not Now on the line asking for your OK for its provider: it says itself that nothing
@@ -1426,8 +1433,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <div className="btw-a">{btw.a ? <RichText text={btw.a} /> : <span className="muted"><Icon name="refresh" size={11} className="spin" /> {t('Thinking…')}</span>}</div>
               </div>
             )}
-            {/* The Chief of Staff: ask it out loud, and hear the answer (voice/AskOutLoud.jsx). */}
-            {agent.chief && view === 'chat' && <AskOutLoud agent={agent} onSend={send} />}
+            {/* The Chief of Staff: talk to it, and hear the answer (voice/Talk.jsx). */}
+            {agent.chief && view === 'chat' && <TalkBar />}
             {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}

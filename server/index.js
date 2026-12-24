@@ -244,6 +244,7 @@ import { makeScreenPilot } from './screenpilot.js'
 import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
+import * as talkJs from './talk.js'
 
 ownDataFolder()
 // Meetings, transcripts, settings and keys: for you only, not other people with an account on this
@@ -352,6 +353,9 @@ let tidy = null
 const threads = makeThreads()
 // Main, the chief you get by default (requests from the Tasks panel and the ideas go to it).
 const mainChief = (f) => f?.agents.find((a) => a.chief && a.thread?.main) || f?.agents.find((a) => a.chief)
+// Talk to Chief of Staff (talk.js): the sends it holds a moment while it answers something said out
+// loud, shown in every window (the fleet's talkSends), and its reports said aloud while you talk.
+const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
 const delegate = makeDelegate({
@@ -359,7 +363,8 @@ const delegate = makeDelegate({
   resolve: (p) => places.resolveDir(p),
   launch: (o) => launchHelper(o),
   link: async (thread, paneId) => { const r = threads.link(thread, paneId, await fleetView()); if (r) pushFleet(); return r },
-  tell: (text, thread) => tellChief(text, { thread }),
+  // (Said aloud too while you're talking to it: talk.js report.)
+  tell: (text, thread) => tellChief(talk.report(text), { thread }),
   said: (h) => helperSaid(h),
   replied: (a, since) => { try { const p = preview(a); return p?.role === 'assistant' && !!p.ts && Date.parse(p.ts) >= Date.parse(since) } catch { return false } },
   held: (paneId) => (queue.all()[paneId] || []).length,
@@ -623,8 +628,32 @@ app.use((req, res, next) => {
 // or not), so a Chief of Staff turn no person sent is told apart from one you sent (project
 // memory's rules, the playbook guard).
 // (Not an ask from another app: what it carries was copied from outside, so it isn't attended.)
-const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks)$/
+const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks|talk)$/
 app.use((req, res, next) => (req.method === 'POST' && PERSON_SENDS.test(req.path) ? origin.asPerson(req, next) : next()))
+// Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
+// naming its thread) while its last line is one said out loud is held a moment, shown everywhere
+// with Stop and Send now, then sent; stopped, the command is answered that it wasn't. Never a
+// person's own send, nor one that names no thread of a Chief of Staff's.
+const TALK_HOLDS = /^\/api\/(agents\/[^/]+\/(prompt|queue)|agents\/launch|chief\/delegate)$/
+const talkTold = new Map() // a Chief of Staff's pane -> when Bridge AI last told it something (tellChief)
+app.use(async (req, res, next) => {
+  if (req.method !== 'POST' || !TALK_HOLDS.test(req.path)) return next()
+  const thread = typeof req.body?.thread === 'string' ? req.body.thread.slice(0, 80) : null
+  if (!thread || req.viaPage) return next()
+  let how = 'sent'
+  try {
+    const f = await fleetView()
+    const mate = f.agents.find((a) => a.chief && a.thread?.id === thread)
+    const said = mate && origin.of(mate.paneId)
+    if (!said || !origin.spokenTurn(mate.paneId, talkJs.TURN_MS) || said.at < (talkTold.get(mate.paneId) || 0)) return next()
+    const b = req.body || {}
+    const pane = /^\/api\/agents\/([^/]+)\/(prompt|queue)$/.exec(req.path)?.[1]
+    const to = pane ? talkJs.nameOf(f.agents.find((a) => a.paneId === decodeURIComponent(pane))) : req.path === '/api/chief/delegate' ? `a ${String(b.role || 'new').slice(0, 24)} helper` : String(b.label || '').trim() || (b.newSpace ? `a new agent in ${String(b.newSpace).slice(0, 40)}` : 'a new agent')
+    how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '' })
+  } catch { return next() }
+  if (how === 'stopped') return res.status(409).json({ error: talk.stopped(), code: 'stopped' })
+  next()
+})
 
 // A phone's request held to your OK for each AI provider it would send to (aiconsent.js): kept in
 // your settings (aiConsent), refused with 409 (code 'consent') until allowed. isPhone is below.
@@ -1035,6 +1064,8 @@ async function fleetView() {
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
   f.queue = queue.all()
+  // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
+  f.talkSends = talk.sends()
   // (A model menu's held change, once it's gone in, isn't a message in the chat: its chip says how it went.)
   f.delivered = Object.fromEntries(Object.entries(queue.delivered()).map(([k, list]) => [k, list.filter((x) => !x.pick)]).filter(([, list]) => list.length))
   pruneReplaced()
@@ -2352,6 +2383,70 @@ async function chiefFor({ prompt, said }) {
   if (!out.existing) { queue.add(out.paneId, prompt); pushFleet(); insights.noteSent(out.paneId, said) }
   return out
 }
+
+// ---------- Talk to Chief of Staff (talk.js) ----------
+// From Bridge AI's own page only (a window, a tab let in, a paired phone: req.viaPage), never a
+// program with the key: what's said, how it's going, and a held send stopped, hurried or waited for.
+const talkPage = (req) => { if (!req.viaPage) throw Object.assign(new Error('Talk to Chief of Staff works in Bridge AI itself, on this computer or a phone paired with it'), { status: 403, code: 'page' }) }
+// What an agent was last asked and its last reply, for the snapshot (an agent whose conversation
+// Bridge AI can't read: the last thing in its chat).
+const talkWords = (a) => {
+  let msgs = []
+  try { msgs = transcript(a).messages || [] } catch { msgs = [] }
+  const ask = [...msgs].reverse().find((m) => m.role === 'user' && String(m.text || '').trim() && !String(m.text).startsWith('<'))
+  const reply = [...msgs].reverse().find((m) => m.role === 'assistant' && String(m.text || '').trim())
+  if (ask || reply) return { ask: ask?.text || null, reply: reply?.text || null }
+  try { const p = preview(a); return p?.text ? (p.role === 'user' ? { ask: p.text } : { reply: p.text }) : null } catch { return null }
+}
+// What you said: to the main Chief of Staff (started for it when it isn't running), with the
+// snapshot, marked said out loud through to when it goes in. { paneId, turn, at, queued, started }.
+app.post('/api/talk', wrap(async (req) => {
+  talkPage(req)
+  const words = String(req.body?.text || '').trim().slice(0, 4000)
+  if (!words) throw Object.assign(new Error('Nothing was said'), { status: 400 })
+  const screen = typeof req.body?.screen === 'string' ? req.body.screen.slice(0, 200) : null
+  return onlyOnce(cidOf(req), async () => {
+    const f = await fleetView()
+    const mate = mainChief(f)
+    let tasks = []
+    try { tasks = chiefTasks.list().items || [] } catch { tasks = [] }
+    const text = talkJs.compose(words, talkJs.snapshot({ agents: shownFleet(f).agents, queue: f.queue, tasks, screen, words: talkWords }))
+    talk.open()
+    const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
+    const paneId = mate?.paneId || r.paneId
+    if (isPhone(req)) counts.add('phone.messages')
+    // (at: this computer's time, from which reports are said aloud: a phone's clock may differ.)
+    return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
+  })
+}))
+// How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
+// as it's written, and reports to say aloud since a time (since). open=1: a conversation is open
+// on this device, so reports go aloud for a while yet.
+app.get('/api/talk', wrap(async (req) => {
+  talkPage(req)
+  if (req.query.open === '1') talk.open()
+  const f = await fleetView()
+  const turn = talk.turnOf(req.query.turn)
+  const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
+  const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends() }
+  const since = Number(req.query.since) || 0
+  if (!mate || (!turn && !since)) return out
+  const t = await chatOf(mate).catch(() => null)
+  const msgs = t?.messages || []
+  const names = (p) => { const a = f.agents.find((x) => x.paneId === p); return a ? talkJs.nameOf(a) : null }
+  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names })
+  if (since) out.reports = talkJs.reportsOf(msgs, since)
+  return out
+}))
+// A held send: stopped, sent now, or waited for while you're talking.
+app.post('/api/talk/sends/:id', wrap(async (req) => {
+  talkPage(req)
+  const what = String(req.body?.do || '')
+  if (!['stop', 'now', 'wait'].includes(what)) throw Object.assign(new Error('Say stop, now or wait'), { status: 400 })
+  if (!talk.act(req.params.id, what)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
+  return { ok: true, sends: talk.sends() }
+}))
+
 // Its routes answer the desktop app's own window on this computer (windowkey.js), as @screen's and
 // signing's do: not another program holding Bridge AI's key (an agent), nor a page through the relay.
 askApp.routes(app, {
@@ -2738,7 +2833,7 @@ async function launchFrom(body, { env = null } = {}) {
     ? { env: { ...(pickedModel ? { BRIDGE_CHAT_MODEL: pickedModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(pickedModel ? { model: pickedModel } : {}) }
     : (pickedModel ? { model: pickedModel, pinModel: pickedModel !== 'default' } : {})
   const dir = await places.resolveDir(cwd)
-  const name = String(label || path.basename(dir)).trim().slice(0, 60)
+  const name = cutName(label || path.basename(dir))
   const space = String(newSpace || '').trim()
   // The dialog's Own branch choice (and setup command) is remembered per repo; the chief's isn't.
   if (remember) await worktrees.remember(dir, { own: !!ownBranch, setup: ownBranch ? setup : undefined })
@@ -2943,7 +3038,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const ws = workspace ? (await rt.fleet()).workspaces.find((w) => w.label === workspace) : null
   const model = forLaunch(kind, sessionId) // the model you last picked for it, if any
   const fresh = written({ kind, sessionId, cwd: dir }) === false
-  const out = await launchAgent({ kind, cwd: dir, label: String(label || path.basename(dir)).slice(0, 60), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
+  const out = await launchAgent({ kind, cwd: dir, label: cutName(label || path.basename(dir)), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -3001,7 +3096,7 @@ async function restartAgent(a, o = {}) {
     await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
     // Its space goes with its last tab; open a new one by the same name then.
     const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), ...(o.account ? { account: o.account } : o.again ? accountFor(a) : { account: a.accountId || undefined, asBefore: a.paneId }), model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: cutName(name), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), ...(o.account ? { account: o.account } : o.again ? accountFor(a) : { account: a.accountId || undefined, asBefore: a.paneId }), model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
     if (!o.fresh) archive.removeSession(a.sessionId)
     // Back where its tab was, under the name you gave it.
     const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
@@ -3278,6 +3373,8 @@ async function tellChief(text, { thread = null } = {}) {
       if (mate.status === 'blocked' || holdFor(mate.paneId, mate, text)) return held()
       await promptSafe(rt, mate.paneId, text, mate)
       wentIn.set(mate.paneId, Date.now())
+      // (What it hands out answering this isn't answering something said out loud: talk.js.)
+      talkTold.set(mate.paneId, Date.now())
       for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
       return { sent: true }
     })
@@ -3424,7 +3521,7 @@ async function pollFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
@@ -4655,8 +4752,9 @@ app.get('/api/calls', wrap(() => {
     // set; heard: whether the app has said what came of them since this server started. pilotPicked:
     // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
     // on from to the next when macOS or another app won't give it); pilotAvoid: your dictation and Ask
-    // keys, which it never moves to.
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    // keys, which it never moves to; talkKey: the Talk key, heard from any app (null: off, or one of
+    // your other keys).
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), talkKey: talkKeyNow(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -5567,6 +5665,23 @@ function pilotClash() {
   return null
 }
 const pilotKey = () => (pilotClash() ? null : pilotPicked())
+// The Talk key (Talk to Chief of Staff, talk.js): held anywhere in Bridge AI's window, and from any
+// app in the desktop app on a Mac (desktop/macmode.js, as the Computer Use Key is heard), you talk to
+// your Chief of Staff; tapped, it listens until it's pressed again. The first of TALK_KEYS unless
+// another is picked, or 'off'. ⌃⇧Space, beside dictation's ⌥Space and Computer Use's ⌥⇧Space: none of
+// them is macOS's or its own apps' (see PILOT_KEYS above). One that's your dictation or Computer Use
+// key too isn't used (talkClash): Settings says so, to pick another.
+const TALK_KEYS = ['Control+Shift+Space', 'Control+Alt+Shift+Space', 'Control+Alt+Command+K']
+const talkPicked = () => (cfg.talk?.key === 'off' ? null : TALK_KEYS.includes(cfg.talk?.key) ? cfg.talk.key : TALK_KEYS[0])
+function talkClash() {
+  const k = keyParts(talkPicked())
+  if (!k) return null
+  if (cfg.dictation?.on !== false && keyParts(cfg.dictation?.key || (IS_MAC ? 'Alt+Space' : 'Control+Alt+Space')) === k) return 'dictation'
+  if (IS_MAC && pilotKey() && keyParts(pilotKey()) === k) return 'computerUse'
+  return null
+}
+function talkKeyOf() { return talkPicked() || 'off' }
+const talkKeyNow = () => (talkClash() ? null : talkPicked())
 let macSaid = null
 // ...and the one the app has on now: another of PILOT_KEYS when macOS or another app wouldn't give it
 // that one (desktop/macmode.js), as the box says to hold.
@@ -5639,7 +5754,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, talkKey: TALK_KEYS.includes(b.talkKey) ? b.talkKey : null, talkKeyOk: typeof b.talkKeyOk === 'boolean' ? b.talkKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -5807,10 +5922,15 @@ app.get('/api/news', wrap((req) => news(req.query.refresh === '1')))
 // CLAUDE.md / AGENTS.md knows who you are). Email text is untrusted: the prompt says so, and
 // nothing is sent without your OK.
 const ASSIST_DIR = expand(cfg.assistant?.cwd || '~')
+// An agent's name, at most n long: a longer one ends in "…", never mid-word with nothing to say so.
+function cutName(v, n = 60) {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t
+}
 async function launchInSpace(spaceName, tabLabel, prompt) {
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label.toLowerCase() === spaceName.toLowerCase())
-  const label = String(tabLabel).replace(/\s+/g, ' ').trim().slice(0, 48) || spaceName
+  const label = cutName(tabLabel, 48) || spaceName
   const out = await launchAgent({ kind: cfg.assistant?.kind || cfg.defaultAgent || 'claude', cwd: (await exists(ASSIST_DIR)) ? ASSIST_DIR : os.homedir(), label, workspaceId: ws?.id || null, newSpace: ws ? undefined : spaceName, prompt })
   pushFleet()
   return out
@@ -6389,6 +6509,8 @@ const PHONE_GATES = [
   [/^POST \/api\/(mail\/[^/]+\/agent|mail\/triage|calendar\/prep)$/, () => kindGoes(kindOr(cfg.assistant?.kind), null, 'mail')],
   // The Chief of Staff: started, a new thread, a task or an idea sent, a task answered, a helper.
   [/^POST \/api\/chief\/(launch|threads)$/, () => chiefGoes()],
+  // Talk to Chief of Staff (talk.js): what's said goes to it.
+  [/^POST \/api\/talk$/, () => chiefGoes()],
   [/^POST \/api\/chief\/tasks$/, (req) => (req.body?.send ? chiefGoes() : null)],
   [/^POST \/api\/chief\/tasks\/[^/]+\/reply$/, async () => [await chiefGoes(), await jobGoes('notes', 'meetings')]],
   [/^POST \/api\/ideas\/[^/]+\/send$/, () => chiefGoes()],
@@ -7628,6 +7750,10 @@ app.get('/api/config', (req, res) => res.json({
   dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup') },
   // Settings › Meetings & Voice › Ask From Any App (askapp.js): its keys, and Mail's switch.
   ask: cfg.ask || {},
+  // Settings › Meetings & Voice › Spoken Answers › Talk to Chief of Staff (talk.js): the Talk key
+  // ('off', or one of TALK_KEYS), listening for a follow-up, and reports said aloud.
+  // anyApp: whether the desktop app hears it from any app (null: not said, or not that app).
+  talk: { key: talkKeyOf(), keys: TALK_KEYS, clash: talkClash(), anyApp: macSaid && macSaid.talkKey && macSaid.talkKey === talkKeyNow() ? macSaid.talkKeyOk : null, follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones

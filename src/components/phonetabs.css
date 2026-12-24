@@ -38,3 +38,6 @@
 @media (prefers-reduced-motion: reduce) {
   .more-back, .more-sheet { animation: none; transition: none; }
 }
+
+/* A tab that does something held (the Chief tab: Talk): no callout or selection under a long press. */
+.tabbar-row > [role="tab"][data-holds] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }

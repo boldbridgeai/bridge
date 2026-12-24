@@ -16,6 +16,13 @@
 //   Where it can't be heard let go (o.listen missing or failing to start), Electron's globalShortcut:
 //   a press is a tap. What came of it is written in the app's log (o.log), once each time it changes,
 //   never on every look: on, which key, and why not.
+//   The Talk key (Talk to Chief of Staff, src/voice/talk.js): ⌃⇧Space unless another of TALK_KEYS
+//   is picked, or off (the server leaves it off when it's your dictation or Computer Use key too).
+//   Heard as the Computer Use Key is, held and let go from any app (o.listen): talkDown(at) as it goes
+//   down, talkUp(at, { tap }) as it's let go, and the main window's page listens and talks to Chief of
+//   Staff without coming forward. Where it can't be heard let go, Electron's shortcut, each press a
+//   tap (talkPress: it listens until the next). It's never moved to another key: one macOS or another
+//   app won't give it is written in the log and told (talkKeyOk false), for Settings to say.
 //   The menu bar only: no Dock icon, Bridge AI in the menu bar alone, with its windows as ever (the
 //   menu bar's Open Bridge AI, the show-or-hide key, or opening the app bring them forward). Only
 //   while the menu bar has Bridge AI: off, the Dock icon is back, so there's always a way in.
@@ -26,6 +33,7 @@
 // create({ app, globalShortcut, platform, openTools, openPilot, pilotDown, pilotUp, listen, now,
 // report, log, wait, again }): Electron's (a test's stand-ins); openTools(): the main window in front,
 // at Tools; openPilot(): in front with the Computer Use box (a press heard only as a press);
+// talkDown(at), talkUp(at, { tap, gone }), talkPress(): the Talk key, held or pressed;
 // pilotDown(at, info, key), pilotUp(at, { tap, key }): the Computer Use Key gone down (at: when; info:
 // the app in front, as bridgekeys says) and let go; listen({ code, mods, onDown, onUp, onState, onExit }):
 // a key heard down and up (dictation.js helperSource: { stop() }), or null; report(said): what's on now
@@ -39,6 +47,9 @@ const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt
 // Each as native/bridgekeys takes it: macOS's key code and Carbon's modifiers (shared/dictation/keys.js
 // macKey, which the tests check these against).
 const PILOT_CODES = { 'Alt+Shift+Space': { code: 49, mods: 2048 | 512 }, 'Control+Alt+Command+Space': { code: 49, mods: 4096 | 2048 | 256 }, 'Control+Alt+Command+P': { code: 35, mods: 4096 | 2048 | 256 } }
+// The Talk key's (the server's TALK_KEYS), each with its code, as PILOT_CODES.
+const TALK_KEYS = ['Control+Shift+Space', 'Control+Alt+Shift+Space', 'Control+Alt+Command+K']
+const TALK_CODES = { 'Control+Shift+Space': { code: 49, mods: 4096 | 512 }, 'Control+Alt+Shift+Space': { code: 49, mods: 4096 | 2048 | 512 }, 'Control+Alt+Command+K': { code: 40, mods: 4096 | 2048 | 256 } }
 // Held this long, it's a hold (the task said); let go sooner, a tap (the box). Dictation's own
 // (src/dictation/controller.js HOLD_MS).
 const HOLD_MS = 300
@@ -187,9 +198,77 @@ function create(o = {}) {
     return k
   }
   const pilot = held()
+  // The Talk key: heard held and let go where it can be, else as a press (keyed).
+  const talkLog = (line) => { try { o.log?.(`Talk key: ${line}`) } catch { /* not this time */ } }
+  const talker = () => {
+    const k = { wanted: null, ok: null, src: null, fallback: null, downAt: null, waitT: null }
+    const drop = () => {
+      clearTimeout(k.waitT)
+      k.waitT = null
+      if (k.downAt != null) { k.downAt = null; o.talkUp?.(now(), { tap: false, gone: true }) }
+      if (k.src) { try { k.src.stop() } catch { /* gone */ } }
+      k.src = null
+      k.fallback?.stop()
+      k.fallback = null
+    }
+    const pressOnly = (key, why) => {
+      k.fallback = keyed(() => o.talkPress?.())
+      k.fallback.set(key)
+      k.ok = k.fallback.ok
+      talkLog(k.ok ? `${mark(key)} is on, heard only as a press (${why}): each press starts or ends the talking.` : `${mark(key)} couldn't be taken (${why}), so it works only in Bridge AI's window: pick another in Settings › Meetings & Voice › Spoken Answers.`)
+      tell()
+    }
+    k.set = (want) => {
+      if (want === k.wanted) return
+      drop()
+      k.wanted = want
+      k.ok = null
+      if (!want) { talkLog('off, so it works only in Bridge AI\'s window, if at all.'); tell(); return }
+      const c = TALK_CODES[want]
+      if (!c || typeof o.listen !== 'function') { pressOnly(want, typeof o.listen !== 'function' ? 'nothing here hears it let go' : 'no key code for it'); return }
+      let settled = false
+      let me = null
+      const onState = (st) => {
+        if (k.wanted !== want || settled || (me && k.src !== me)) return
+        settled = true
+        clearTimeout(k.waitT)
+        k.waitT = null
+        if (st?.ready) { k.ok = true; talkLog(`${mark(want)} is on: held in any app, you talk to your Chief of Staff; tapped, it listens until it's pressed again.`); tell(); return }
+        const why = st?.error === 'taken' ? (st.by ? `${st.by} uses it` : 'another app has it') : `macOS said ${st?.error || 'no'}${st?.status != null ? ` (${st.status})` : ''}`
+        if (k.src) { try { k.src.stop() } catch { /* gone */ } }
+        k.src = null
+        if (st?.error === 'taken') { k.ok = false; talkLog(`${mark(want)} couldn't be taken (${why}), so it works only in Bridge AI's window: pick another in Settings › Meetings & Voice › Spoken Answers.`); tell(); return }
+        pressOnly(want, why)
+      }
+      try {
+        const got = o.listen({
+          code: c.code, mods: c.mods, onState,
+          onDown: (at) => { if (k.downAt != null) return; k.downAt = typeof at === 'number' ? at : now(); o.talkDown?.(k.downAt) },
+          onUp: (at) => { if (k.downAt == null) return; const t = typeof at === 'number' ? at : now(); const tap = t - k.downAt < HOLD_MS; k.downAt = null; o.talkUp?.(t, { tap }) },
+          onExit: (code) => {
+            if (!me || k.src !== me || !settled) return
+            k.src = null
+            k.ok = false
+            if (k.downAt != null) { k.downAt = null; o.talkUp?.(now(), { tap: false, gone: true }) }
+            talkLog(`${mark(want)} stopped being heard (its listener ended${code != null ? `, ${code}` : ''}): it's heard again when Bridge AI opens or the key is picked again.`)
+            tell()
+          },
+        })
+        if (settled && !k.ok) { try { got?.stop() } catch { /* gone */ } return }
+        k.src = me = got
+        if (!me) { pressOnly(want, 'nothing here hears it let go'); return }
+        if (settled) return
+        k.waitT = setTimeout(() => onState({ ready: true }), o.wait ?? 3000)
+        k.waitT.unref?.()
+      } catch (e) { k.src = null; pressOnly(want, e?.message || 'its listener didn\'t start') }
+    }
+    k.stop = () => { drop(); k.wanted = null }
+    return k
+  }
+  const talk = talker()
   let hidden = false
   let told = null
-  const said = () => ({ toolsKey: tools.wanted, toolsKeyOk: tools.ok, pilotKey: pilot.wanted, pilotKeyOk: pilot.ok, pilotKeyUsed: pilot.used, dockHidden: hidden })
+  const said = () => ({ toolsKey: tools.wanted, toolsKeyOk: tools.ok, pilotKey: pilot.wanted, pilotKeyOk: pilot.ok, pilotKeyUsed: pilot.used, talkKey: talk.wanted, talkKeyOk: talk.ok, dockHidden: hidden })
   const tell = () => { const s = JSON.stringify(said()); if (s !== told) { told = s; o.report?.(said()) } }
   function setDock(hide) {
     if (hide === hidden || !o.app?.dock) return
@@ -202,6 +281,7 @@ function create(o = {}) {
       if (!MAC || !c || typeof c !== 'object') return
       tools.set(TOOLS_KEYS.includes(c.mac?.toolsKey) ? c.mac.toolsKey : null)
       pilot.set(PILOT_KEYS.includes(c.mac?.pilotKey) ? c.mac.pilotKey : null, c.mac?.pilotPicked === true, c.mac?.pilotAvoid)
+      talk.set(TALK_KEYS.includes(c.mac?.talkKey) ? c.mac.talkKey : null)
       setDock(c.mac?.dockHidden === true && c.menuBar !== false)
       // (A server that hasn't heard since it started is told again.)
       if (c.mac?.heard === false) told = null
@@ -210,8 +290,8 @@ function create(o = {}) {
     said,
     // Whether the Dock icon is hidden now: a window brought forward has the app come forward with it.
     hidden: () => hidden,
-    stop() { tools.stop(); pilot.stop() },
+    stop() { tools.stop(); pilot.stop(); talk.stop() },
   }
 }
 
-module.exports = { create, TOOLS_KEYS, PILOT_KEYS, PILOT_CODES, HOLD_MS }
+module.exports = { create, TOOLS_KEYS, PILOT_KEYS, PILOT_CODES, TALK_KEYS, TALK_CODES, HOLD_MS }
