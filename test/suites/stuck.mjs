@@ -9,7 +9,12 @@ const { ok, done } = checks('stuck')
 const dir = path.join(OUT, 'stuck')
 const mine = () => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(`stuck-${process.pid}-`))
 const note = (n) => { try { return fs.readFileSync(path.join(dir, `stuck-${process.pid}-${n}.txt`), 'utf8') } catch { return '' } }
-const srv = http.createServer((q, r) => { if (!q.url.startsWith('/held')) r.setHeader('content-type', 'text/html').end('<title>t</title><p>Loading your agents</p>') })
+const srv = http.createServer((q, r) => {
+  if (q.url.startsWith('/held')) return
+  if (q.url.startsWith('/gone.js')) return void q.socket.destroy()
+  r.setHeader('content-type', 'text/html').end(q.url.startsWith('/blank') ? '<title>t</title><div id="root"></div><iframe src="/framed"></iframe><script src="/gone.js"></script>'
+    : q.url.startsWith('/framed') ? "<p>Studio's screens</p>" : '<title>t</title><p>Loading your agents</p>')
+})
 await new Promise((r) => srv.listen(0, '127.0.0.1', r))
 const url = `http://127.0.0.1:${srv.address().port}/`
 const { b } = await browser()
@@ -27,10 +32,17 @@ try {
   ok(/without an answer \(1\)/.test(s) && /GET http:\/\/127\.0\.0\.1:\d+\/held$/m.test(s) && !/secret-1/.test(s), 'and the request still open, without what follows its "?"', s)
   ok(/no agents yet/.test(s) && mine().includes(`stuck-${process.pid}-1.png`), 'and its last errors, and a picture', mine())
 
+  // A page with nothing on it, whose script didn't come, and another page in a frame of it.
+  await p.goto(`${url}blank?key=secret-2`)
+  e = await why(p.locator('#none').waitFor({ timeout: 8200 }))
+  s = note(2)
+  ok(/, 0 characters shown\)/.test(s) && /Drawn by the app: 0;/.test(s) && /didn't load: GET http:\/\/127\.0\.0\.1:\d+\/gone\.js \(/.test(s) && !/secret-/.test(s), 'a page with nothing on it: that the app drew nothing, and which script didn\'t come', s)
+  ok(/\/framed: Studio's screens/.test(s), 'and what a frame of it shows', s)
+
   await p.evaluate(() => { setTimeout(() => { for (;;) { /* stopped */ } }, 0) })
   const from = Date.now()
   e = await why(p.locator('#none').click({ timeout: 8200 }))
-  s = note(2)
+  s = note(3)
   ok(e?.name === 'TimeoutError' && /the page didn't answer: no answer in 5 s/.test(s), 'a page that has stopped is said to have stopped', s)
   ok(Date.now() - from < 25000, 'and finding out doesn\'t hold the test up', Date.now() - from)
 } finally {
