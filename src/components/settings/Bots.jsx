@@ -16,6 +16,7 @@ import { SwitchCard, useFeatureSwitch } from './Beta.jsx'
 import { where as placeIn } from './search.js'
 import { t } from '../../i18n/index.js'
 import './bots.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // A bot's settings, as its page in Bots shows them (bots/BotPage.jsx: Overview, Settings, Memory,
 // Activity), and Settings › Bots, which is only Bots' switch, New bot and Open Bots now.
@@ -1205,6 +1206,11 @@ function Channels({ d, save }) {
 //   options   [{ id, label, local, installed, changes }]: what can be picked
 //   automatic the ids Automatic would use, in order
 //   state     [{ id, why }]: why one can't answer now
+// One of them in the list to add from: your agents, then the models, a provider at a time.
+const answererRow = (o) => {
+  const [what, ...rest] = o.id.split(':')
+  return { id: o.id, name: o.label, note: o.local ? t('On this computer') : null, ...(what === 'agent' ? { mark: { kind: rest[0] }, group: { id: 'agents', label: t('Your agents') } } : { group: { id: rest[0], label: o.provider || t('Models') } }) }
+}
 export function AnswererList({ value, options = [], automatic = [], fallback = true, state = [], onChange }) {
   const auto = !value?.length
   const ids = auto ? automatic : value
@@ -1248,10 +1254,7 @@ export function AnswererList({ value, options = [], automatic = [], fallback = t
         )
         : <p className="error-text small">{t('Nothing here can answer for it: install Claude Code or Codex ({agents}), or add a model in {place}.', { agents: placeIn('agents'), place: placeIn('providers') })}</p>}
       {!auto && free.length > 0 && (
-        <select className="st-input sb-ans-add" value="" onChange={(e) => e.target.value && set([...ids, e.target.value])} aria-label={t('Add one to fall back on')}>
-          <option value="">{t('Add one to fall back on…')}</option>
-          {free.map((o) => <option key={o.id} value={o.id}>{`${o.label} · ${o.local ? t('Local') : t('Cloud')}`}</option>)}
-        </select>
+        <ModelSelect className="st-input sb-ans-add" label={t('Add one to fall back on')} value="" says={t('Add one to fall back on…')} onChange={(id) => set([...ids, id])} rows={free.map(answererRow)} />
       )}
       <label className="st-check"><input type="checkbox" checked={fallback !== false} onChange={(e) => set(auto ? null : ids, e.target.checked)} /><span className="small">{t('When one can\'t answer, try the next')}</span></label>
     </div>

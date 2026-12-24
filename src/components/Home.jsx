@@ -1,15 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
-import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll } from '../api.js'
 import { notHere } from './NewAgent.jsx'
 import { ask, known } from '../known.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
-import { EffortChip, launchEffort, useUsualModel } from './Recommended.jsx'
-import { modelLabel, modelOption } from './ModelChip.jsx'
-import ModelFlyout, { groupChatModels, groupCliModels, AutoItem } from './ModelFlyout.jsx'
+import LaunchPicker, { useLaunch } from './picker/LaunchPicker.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
@@ -18,11 +15,11 @@ import { Dialog } from './meetings/tools.jsx'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
-// Code. The project's name is the picker; the agent (or any model), how much it may do without
-// asking, and where it works are small chips on the box; Enter starts it in that project and opens
-// it. With no project, it's a chat. The full New agent dialog (cloud agents, comparing two agents,
-// an account, the space it goes in) is under More options. An effort chip too, suggested from what
-// you type (Recommended Settings, Recommended.jsx).
+// Code. The project's name is the picker; the agent, its model, effort and account are one button
+// with one picker behind it (picker/LaunchPicker.jsx; the effort suggested from what you type), and
+// how much it may do without asking, and where it works, are small chips on the box; Enter starts
+// it in that project and opens it. With no project, it's a chat. The full New agent dialog (cloud
+// agents, comparing two agents, the space it goes in) is under More options.
 
 // How much it may do without asking (server: agents.js access()).
 const ACCESS = [
@@ -38,7 +35,7 @@ const ANY = { kind: 'chat', label: tx('Any model'), access: true }
 
 // A small menu under a chip: Escape or a click outside closes it.
 // portal: inside Home's Start an Agent tile (.ht has overflow: hidden and .ht-b scrolls), render in
-// a fixed portal anchored to the chip wrapper so ModelFlyout and long lists are never clipped.
+// a fixed portal anchored to the chip wrapper so long lists are never clipped.
 function Pop({ open, onClose, children, className = '', portal = false }) {
   const ref = useRef(null)
   const anchor = useRef(null)
@@ -79,7 +76,6 @@ function Pop({ open, onClose, children, className = '', portal = false }) {
   useEffect(() => {
     if (!open) return
     const down = (e) => {
-      if (e.target.closest?.('.mf-flyout')) return
       if (ref.current?.contains(e.target)) return
       const wrap = portal ? anchor.current?.parentElement : ref.current?.parentElement
       if (wrap?.contains(e.target)) return
@@ -119,22 +115,32 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [pref, setPref] = usePersisted('cc-home', { project: null, kind: null, model: '', access: 'ask' })
   const [noProject, setNoProject] = useState(false)
   const [text, setText] = useState('')
-  const [open, setOpen] = useState(null) // which chip's menu: project | agent | access | where
+  const [open, setOpen] = useState(null) // which one's open: project | pick | access | where
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const [models, setModels] = useState(null)
-  const [autoInfo, setAutoInfo] = useState(null) // what Auto starts with and falls back on: { chat, project }
-  const [agentModels, setAgentModels] = useState({}) // kind -> { models, labels, defaultModel }
   const [repo, setRepo] = useState(undefined) // undefined: not known yet; null: not one
   const [own, setOwn] = useState(false)
   const [cdTick, setCdTick] = useState(0) // its Conductor scripts OK'd: asked again (its own branch left as picked)
   const ownOf = useRef(null) // the project whose remembered choice own was set from
   const [cdOpen, setCdOpen] = useState(false)
-  const [effort, setEffort] = useState(null) // the effort chip's pick for this message (null: as suggested)
+  const [effort, setEffort] = useState(null) // the effort picked for this message (null: as suggested)
+  const [accounts, setAccounts] = useState({}) // kind -> the account picked for this message (none: its space's, else your default)
   const box = useRef(null)
   const pickFolder = window.bridgeApp?.pickFolder
 
-  useEffect(() => { ask('/agent-kinds').then(setKinds).catch(() => setKinds([])) }, [])
+  useEffect(() => {
+    ask('/agent-kinds').then(setKinds).catch(() => setKinds([]))
+    // (One installed or signed in to since, from the picker say.)
+    const again = (e) => {
+      // (One added from the picker here: the next one starts on it.)
+      const d = e?.detail
+      if (d?.ready && d.picker && d.id && !document.querySelector('.new-agent')) added.current?.(d)
+      ask('/agent-kinds').then(setKinds).catch(() => {})
+      recheck()
+    }
+    window.addEventListener('bridge-accounts-changed', again)
+    return () => window.removeEventListener('bridge-accounts-changed', again)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Which agents are signed out (/subscriptions): picked, one says to sign in first, with the sign-in
   // right there, as setup's card does, rather than a chat that starts at the agent's own sign-in.
   const [subs, setSubs] = useState(() => known('/subscriptions'))
@@ -145,30 +151,25 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const choices = [...(kinds || []), ANY]
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
   const agent = choices.find((k) => k.kind === kind) || ANY
-  const effortOn = !!agent.effort
-  const hasModels = kind !== 'chat' && !!agent.modelFlag && (agent.models?.length > 0 || (agentModels[kind]?.models?.length > 0))
-  useEffect(() => {
-    if (kind === 'chat' || !agent.modelFlag || agentModels[kind]) return
-    if (open !== 'model' && !pref.agentModels?.[kind]) return
-    let gone = false
-    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) setAgentModels((m) => ({ ...m, [kind]: r })) }).catch(() => {})
-    return () => { gone = true }
-  }, [kind, agent.modelFlag, open, pref.agentModels]) // eslint-disable-line react-hooks/exhaustive-deps
-  const cliInfo = agentModels[kind] || { models: agent.models || [], labels: {}, defaultModel: null }
-  const cliModel = kind !== 'chat' ? (pref.agentModels?.[kind] || '') : ''
-  // With none picked here: the one it starts with (Use these, Settings › Agents), by name.
-  const usualModel = useUsualModel(kind)
+  // The space it goes in: the one already working in this project, else a new one named for it.
+  const space = useMemo(() => {
+    if (!project) return null
+    const a = (fleet?.agents || []).find((x) => !x.chief && !x.cloud && (x.cwd === project.path || x.worktree?.repo === project.path))
+    return a?.workspaceId || null
+  }, [fleet, project])
   // Any model: in a project it needs a model that can use tools (not a sign-in's one-shot mode).
-  useEffect(() => {
-    if ((kind === 'chat' || open === 'agent') && !models) {
-      api('/chat/models').then((r) => { setModels(r.models || []); setAutoInfo(r.auto || null) }).catch(() => setModels([]))
-    }
-  }, [kind, open, models])
-  const usable = (models || []).filter((m) => noProject || !project || m.via !== 'sign-in')
-  // Auto (your smartest model first, the next at a limit or offline) once there's a model for it.
-  const model = pref.model === 'auto' && usable.length ? 'auto' : usable.find((m) => m.id === pref.model)?.id || usable[0]?.id || ''
-  const chatGroups = useMemo(() => groupChatModels(usable, kind === 'chat' ? model : ''), [usable, kind, model])
-  const cliGroups = useMemo(() => (hasModels ? groupCliModels(kind, cliInfo.models, cliInfo.labels, cliModel, modelLabel) : null), [hasModels, kind, cliInfo.models, cliInfo.labels, cliModel])
+  const pick = useLaunch({
+    text, files: !!project, open: open === 'pick', spaces: space ? fleet?.workspaces?.find((w) => w.id === space)?.accounts : null,
+    value: { kind, model: kind === 'chat' ? pref.model : pref.agentModels?.[kind] || '', account: accounts[kind] || null, effort, models: { ...(pref.agentModels || {}), chat: pref.model } },
+  })
+  const added = useRef(null) // an account added from the picker, once it's signed in
+  added.current = (d) => setPick({ kind: d.kind, model: pref.agentModels?.[d.kind] || '', account: d.id })
+  const setPick = (x) => {
+    if ('model' in x) setPref((p) => ({ ...p, kind: x.kind, ...(x.kind === 'chat' ? { model: x.model } : { agentModels: { ...(p.agentModels || {}), [x.kind]: x.model } }) }))
+    if ('account' in x) setAccounts((m) => ({ ...m, [x.kind]: x.account }))
+    if ('effort' in x) setEffort(x.effort)
+    setErr(null)
+  }
   const access = agent.access && project ? (ACCESS.find((a) => a.id === pref.access) || ACCESS[0]) : ACCESS[0]
   useEffect(() => {
     if (!project) { setRepo(null); return }
@@ -178,13 +179,6 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
   // (Not from a dialog over it, or another box being typed in: its projects can come in late.)
   useEffect(() => { const at = document.activeElement; if (autoFocus && !document.querySelector('.modal-backdrop') && !(at !== box.current && at?.matches?.('input, textarea, [contenteditable]'))) box.current?.focus() }, [autoFocus, project?.path])
-
-  // The space it goes in: the one already working in this project, else a new one named for it.
-  const space = useMemo(() => {
-    if (!project) return null
-    const a = (fleet?.agents || []).find((x) => !x.chief && !x.cloud && (x.cwd === project.path || x.worktree?.repo === project.path))
-    return a?.workspaceId || null
-  }, [fleet, project])
 
   const addProject = async (dir) => {
     try { await api('/projects', { method: 'POST', body: { path: dir } }); reloadProjects(); setPref((p) => ({ ...p, project: dir })); setNoProject(false) } catch (e) { setErr(e.message) }
@@ -199,7 +193,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     // The agent you use here isn't installed any more: what's picked now is another, which only you
     // can say yes to, however long it has been shown. Said once; sent again, it starts that one.
     if (pref.kind && pref.kind !== 'chat' && kinds?.length && !kinds.some((k) => k.kind === pref.kind)) { setErr(notHere(pref.kind)); setPref((p) => ({ ...p, kind })); return }
-    if (kind === 'chat' && !model) {
+    if (kind === 'chat' && !pick.send.model) {
       // With no agent either, the plan you already pay for comes first: an agent installs in one click.
       setErr(kinds && !kinds.length
         ? tn('Nothing to talk to yet. {install} to use the plan you already pay for (Claude Code with Claude, Codex with ChatGPT), or {add}.', { install: <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{t('Install an agent')}</button>, add: addKey })
@@ -210,18 +204,19 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     try {
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
-          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...(kind === 'chat' ? { model } : cliModel ? { model: cliModel } : {}), ...(effortOn ? { effort: launchEffort(prompt, effort, kind, cliModel || null) } : {}),
+          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...pick.send,
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model, typed: 'new' } : { kind, prompt, ...(cliModel ? { model: cliModel } : {}), typed: 'new', ...(effortOn ? { effort: launchEffort(prompt, effort, kind, cliModel || null) } : {}) } })
+        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...pick.send } })
       setText('')
       setEffort(null)
+      setAccounts({})
       onLaunched?.(out)
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
 
-  const ready = !!(kinds && (pj || pjError)) && !(project && repo === undefined)
+  const ready = !!(kinds && (pj || pjError)) && !(project && repo === undefined) && (kind !== 'chat' || pick.ready)
   const [soon, setSoon] = useState(false)
   useEffect(() => {
     if (!soon || !ready) return
@@ -263,75 +258,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               onKeyDown={enter.onKeyDown} {...enter.box} aria-label={t('Your message')} />
           </EnterAt>
           <div className="home-chips">
-            <span className="home-chip-wrap">
-              <button type="button" className="home-chip" onClick={() => setOpen(open === 'agent' ? null : 'agent')} aria-haspopup="menu" aria-expanded={open === 'agent'}>
-                <AgentMark kind={kind} label={agent.label} size={15} /><span>{kind === 'chat' ? (model === 'auto' ? t('Auto') : usable.find((m) => m.id === model)?.label || t('Any model')) : agent.label}</span><Icon name="down" size={11} />
-              </button>
-              <Pop open={open === 'agent'} onClose={() => setOpen(null)} portal={tile}>
-                {(kinds || []).map((k) => (
-                  <button type="button" key={k.kind} role="menuitemradio" aria-checked={kind === k.kind} className={kind === k.kind ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, kind: k.kind })); setOpen(null) }}>
-                    <AgentMark kind={k.kind} label={k.label} size={16} /><span className="home-pop-main"><b>{k.label}</b>{signedOut(k.kind) && <small>{t('Sign in first')}</small>}</span>
-                  </button>
-                ))}
-                {kinds && !kinds.length && <p className="muted small home-pop-note">{t('No agents installed yet.')} {tn('{install}, or use any model below.', { install: <button type="button" className="link-btn" onClick={() => openSettings('agents')}>{t('Install one')}</button> })}</p>}
-                <div className="home-pop-sep">{t('Any model')}</div>
-                {models === null && <p className="muted small home-pop-note">{t('Loading models…')}</p>}
-                {chatGroups.length > 0 && (
-                  <ModelFlyout
-                    groups={chatGroups}
-                    selectedId={kind === 'chat' ? model : ''}
-                    compact
-                    onSelect={(id) => { setPref((x) => ({ ...x, kind: 'chat', model: id })); setOpen(null) }}
-                    onSearch={(q) => api(`/chat/models?q=${encodeURIComponent(q)}${project && !noProject ? '&tools=1' : ''}`).then((r) => r.models || [])}
-                    ariaLabel={t('Any model')}
-                    header={<AutoItem auto={autoInfo?.[project ? 'project' : 'chat']} on={kind === 'chat' && model === 'auto'} onPick={() => { setPref((x) => ({ ...x, kind: 'chat', model: 'auto' })); setOpen(null) }} />}
-                  />
-                )}
-                {models && !usable.length && <p className="muted small home-pop-note">{project ? tn('No model that can work on files yet: {add} or start Ollama or LM Studio.', { add: addKey }) : tn('No model yet: {add} or start Ollama or LM Studio.', { add: addKey })}</p>}
-              </Pop>
-            </span>
-            {hasModels && (
-              <span className="home-chip-wrap home-chip-model">
-                <button type="button" className="home-chip" onClick={() => setOpen(open === 'model' ? null : 'model')} aria-haspopup="menu" aria-expanded={open === 'model'}
-                  title={cliModel ? t('Model: {model}', { model: modelLabel(cliModel, cliInfo.labels) }) : t('Pick a model for {agent}', { agent: agent.label })}>
-                  <Icon name="sparkle" size={13} /><span>{cliModel || usualModel ? modelLabel(cliModel || usualModel, cliInfo.labels) : t('Default model')}</span><Icon name="down" size={11} />
-                </button>
-                <Pop open={open === 'model'} onClose={() => setOpen(null)} portal={tile}>
-                  {cliGroups ? (
-                    <ModelFlyout
-                      groups={cliGroups}
-                      selectedId={cliModel}
-                      compact
-                      onSelect={(m) => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: m } })); setOpen(null) }}
-                      ariaLabel={t('{agent} model', { agent: agent.label })}
-                      header={(
-                        <button type="button" role="menuitemradio" aria-checked={!cliModel} className={`mf-item ${!cliModel ? 'on' : ''}`} onClick={() => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: '' } })); setOpen(null) }}>
-                          <span className="mf-check">{!cliModel && <Icon name="check" size={13} />}</span>
-                          <span className="mf-item-main">
-                            <span className="mf-item-name">{t('Default')}</span>
-                            <span className="mf-item-sub">{cliInfo.defaultModel ? modelLabel(cliInfo.defaultModel, cliInfo.labels) : t("{agent}'s own default", { agent: agent.label })}</span>
-                          </span>
-                        </button>
-                      )}
-                    />
-                  ) : (
-                    <>
-                      <button type="button" role="menuitemradio" aria-checked={!cliModel} className={!cliModel ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: '' } })); setOpen(null) }}>
-                        <span className="home-pop-main">
-                          <b>{t('Default')}</b>
-                          <small>{cliInfo.defaultModel ? modelLabel(cliInfo.defaultModel, cliInfo.labels) : t("{agent}'s own default", { agent: agent.label })}</small>
-                        </span>
-                      </button>
-                      {(cliInfo.models || []).map((m) => (
-                        <button type="button" key={m} role="menuitemradio" aria-checked={cliModel === m} className={cliModel === m ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, agentModels: { ...(x.agentModels || {}), [kind]: m } })); setOpen(null) }}>
-                          <span className="home-pop-main"><b>{modelOption(m, cliInfo.labels)}</b></span>
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </Pop>
-              </span>
-            )}
+            <LaunchPicker pick={pick} onPick={setPick} open={open === 'pick'} setOpen={(on) => setOpen(on ? 'pick' : null)} className="home-chip home-chip-model" />
             {project && (
               <span className="home-chip-wrap">
                 <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(noteOf(access, agent.kind)) : t('{agent} asks before it acts', { agent: agent.label })}>
@@ -354,7 +281,6 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
                 <Icon name="folder" size={13} /><span>{t('Add folder')}</span>
               </button>
             )}
-            {effortOn && <EffortChip kind={kind} model={cliModel || null} label={agent.label} text={text} value={effort} onPick={setEffort} className="home-chip" />}
             <span className="home-grow" />
             <button type="submit" className="home-send" disabled={!text.trim() || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>
           </div>

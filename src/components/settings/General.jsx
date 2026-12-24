@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import AgentMark from './agentMark.jsx'
 import { USAGE_OFF_WHY } from '../Usage.jsx'
-import { modelOption } from '../ModelChip.jsx'
+import ModelSelect from '../picker/ModelSelect.jsx'
+import { learnNames, modelLabel } from '../../models.js'
 import { t, tn, tx } from '../../i18n/index.js'
 import { api, settingsChanged, refetch } from '../../api.js'
 import { useFeature } from '../../trials.js'
@@ -230,17 +231,16 @@ function HerdrSession({ value, onSave }) {
 function ModelField({ kind, label, value, models = [], onSave }) {
   const [live, setLive] = useState(null)
   const [v, setV] = useState(value)
-  const [other, setOther] = useState(false)
   useEffect(() => { setV(value) }, [value])
   useEffect(() => {
     if (!kind) return
     let gone = false
-    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) setLive(r) }).catch(() => {})
+    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) { learnNames(r); setLive(r) } }).catch(() => {})
     return () => { gone = true }
   }, [kind])
   const list = live?.models?.length ? live.models : models
-  const labels = live?.labels || null
-  const custom = other || (!!value && list.length > 0 && !list.includes(value))
+  // What it starts with when nothing's picked, by name where it's known.
+  const usual = live?.stands?.default
   if (!list.length) {
     return (
       <div className="st-row">
@@ -252,19 +252,8 @@ function ModelField({ kind, label, value, models = [], onSave }) {
   }
   return (
     <div className="st-row">
-      <select className="st-input" value={custom ? '\u0000other' : value} aria-label={t('Default model for {agent}', { agent: label || kind })}
-        onChange={(e) => {
-          if (e.target.value === '\u0000other') { setOther(true); setV(value) }
-          else { setOther(false); setV(e.target.value); onSave(e.target.value) }
-        }}>
-        <option value="">{t("{agent}'s default", { agent: label || kind })}</option>
-        {list.map((m) => <option key={m} value={m}>{modelOption(m, labels)}</option>)}
-        <option value={'\u0000other'}>{t('Other…')}</option>
-      </select>
-      {custom && (
-        <input className="st-input mono" autoFocus={other} value={v} onChange={(e) => setV(e.target.value)} placeholder={t('A model name')} aria-label={t('Model name')}
-          onBlur={() => { const next = v.trim(); if (next !== value) onSave(next); if (!next) setOther(false) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} spellCheck={false} />
-      )}
+      <ModelSelect className="st-input" label={t('Default model for {agent}', { agent: label || kind })} kind={kind} info={live || { models: list }} value={value} onChange={onSave} typed
+        tops={[{ id: '', name: usual ? modelLabel(usual, live?.labels) : label || kind, sub: t("{agent}'s default", { agent: label || kind }) }]} />
     </div>
   )
 }

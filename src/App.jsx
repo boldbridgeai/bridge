@@ -1379,11 +1379,11 @@ function App() {
       {/* Setup ends on Home (Today, with what to do next), whatever you came for; on New only when you
           set up an agent in it, to start work with it. (With Home turned off, New.) */}
       {onboarding && <Onboarding onDone={(pane, { agent = false, to = null } = {}) => { setOnboarding(false); confPoll.refresh(); if (to) to(); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
-      {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onAddAccount={(kind) => setAddAcct({ kind })} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
+      {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
       {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpenOn={openOn} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
       {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
-      {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)} onOpenAgent={(id) => { setSettings(null); setNewAgent(null); openAgent(id) }}
+      {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
       {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
         onClose={endTour} onAction={() => { endTour(); setNewAgent({ mode: 'project' }) }} />}

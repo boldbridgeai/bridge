@@ -14,6 +14,7 @@ import { where } from './search.js'
 import RetiredNote, { retiredOption } from '../RetiredNote.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
 import '../../dictation/dictation.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // Settings › Meetings & Voice › Dictation (dictation/controller.js): on or off, the key, whether it works from
 // other apps too (the desktop app, where this computer lets it: desktop/dictation.js says how), where
@@ -294,6 +295,8 @@ function DictationNotes({ on, set }) {
 // computer (the local model built in, Ollama, LM Studio) keeps what you select here; any other is said
 // to send it out. None picked: the local model built in, once it's downloaded (server/index.js). One
 // its provider has retired stays picked, and its successor rewrites, said here (RetiredNote).
+// Where what you say goes with a model, said beside it in its list.
+const whereTo = (m) => ({ ...m, note: m.via === 'local' ? null : t('text leaves this computer') })
 function EditModel({ value, onPick }) {
   const [models, setModels] = useState(null)
   const [retired, setRetired] = useState({})
@@ -306,11 +309,8 @@ function EditModel({ value, onPick }) {
   return (
     <>
       <div className="st-row dict-edit-model"><span>{t('Rewritten by')}</span>
-        <select value={value || ''} onChange={(e) => onPick(e.target.value || null)} aria-label={t('Rewritten by')}>
-          <option value="">{builtin ? t('{model}, on this computer (the default)', { model: builtin.label }) : t('Pick a model')}</option>
-          {models.filter((m) => !(m.builtin && !value)).map((m) => <option key={m.id} value={m.id}>{`${m.label} · ${m.via === 'local' ? t('on this computer') : t('text leaves this computer')}`}</option>)}
-          {gone && !models.some((m) => m.id === value) && <option value={value}>{retiredOption(gone)}</option>}
-        </select>
+        <ModelSelect className="st-input" label={t('Rewritten by')} value={value || ''} onChange={(id) => onPick(id || null)} items={models.filter((m) => !(m.builtin && !value)).map(whereTo)}
+          tops={builtin ? [{ id: '', name: builtin.label, sub: t('On this computer (the default)') }] : []} name={gone && !models.some((m) => m.id === value) ? retiredOption(gone) : null} />
       </div>
       <RetiredNote r={gone} />
       {cur && cur.via !== 'local' && <p className="st-note warn"><Icon name="alert" size={13} /> {t('What you select and what you say go to {provider}.', { provider: cur.provider })}</p>}
@@ -349,11 +349,8 @@ function TidyModel({ value, st, onPick }) {
   return (
     <>
       <div className="st-row dict-tidy-model"><span>{t('Tidied by')}</span>
-        <select className="st-input" value={value || ''} onChange={(e) => onPick(e.target.value || null)} aria-label={t('Tidied by')}>
-          <option value="">{st.auto ? t('{model}, on this computer (the default)', { model: st.auto.label }) : t('Pick a model')}</option>
-          {models.filter((m) => !(m.id === st.auto?.id && !value)).map((m) => <option key={m.id} value={m.id}>{`${m.label} · ${m.via === 'local' ? t('on this computer') : t('text leaves this computer')}`}</option>)}
-          {value && !models.some((m) => m.id === value) && <option value={value}>{gone ? retiredOption(gone) : st.model.label}</option>}
-        </select>
+        <ModelSelect className="st-input" label={t('Tidied by')} value={value || ''} onChange={(id) => onPick(id || null)} items={models.filter((m) => !(m.id === st.auto?.id && !value)).map(whereTo)}
+          tops={st.auto ? [{ id: '', name: st.auto.label, sub: t('On this computer (the default)') }] : []} name={value && !models.some((m) => m.id === value) ? (gone ? retiredOption(gone) : st.model.label) : null} />
       </div>
       <RetiredNote r={gone} />
       {st.model.missing && <p className="st-note warn"><Icon name="alert" size={13} /> {t('{model} isn\'t there now, so what you say goes as you said it until it\'s back.', { model: st.model.label })}</p>}

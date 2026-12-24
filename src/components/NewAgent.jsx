@@ -2,17 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
 import { tildePath } from './Rail.jsx'
-import { api, cloudOnly, usePoll } from '../api.js'
+import { api, cloudOnly } from '../api.js'
 import { ask, known } from '../known.js'
 import { spaceAccounts } from './SpaceAccounts.jsx'
 import PermissionFix, { protectedFolder } from './PermissionFix.jsx'
 import { InstallAgentButton, openSettings } from './SignIn.jsx'
 import AgentMark from './settings/agentMark.jsx'
-import { AccountPicker, nameOf } from './AccountMenu.jsx'
-import { modelLabel, modelOption } from './ModelChip.jsx'
-import { autoSays } from './ModelFlyout.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
-import { EffortChip, launchEffort } from './Recommended.jsx'
+import LaunchPicker, { autoSays, useLaunch } from './picker/LaunchPicker.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -29,9 +26,9 @@ const named = (kind) => AGENT_LABEL[kind] || kind
 // Or in the cloud: on Cursor, Copilot, Jules or Claude's computers, with your key (NewCloudAgent).
 // It opens at the first message, ready to type in: what it needs to know (the agents here, your
 // accounts) is what was known last, or comes in under it, and Start waits for what it must have.
-// The first message has an effort chip, suggested from what it says (Recommended Settings,
-// Recommended.jsx).
-export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onAddAccount, onCloudSettings }) {
+// The agent, its account, its model and its effort (suggested from what the first message says) are
+// one button, with one picker behind it (picker/LaunchPicker.jsx).
+export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onCloudSettings }) {
   const [kinds, setKinds] = useState(() => known('/agent-kinds'))
   const box = useRef(null)
   const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
@@ -57,7 +54,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const [spaceName, setSpaceName] = useState('')
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [effort, setEffort] = useState(null) // the effort chip's pick (null: as suggested from the first message)
+  const [effort, setEffort] = useState(null) // the effort picked (null: as suggested from the first message)
+  const [picking, setPicking] = useState(false) // the picker shows
   // Compare: the same first message to a second agent, side by side.
   const [also, setAlso] = useState('')
   const [dirs, setDirs] = useState({ dirs: [], exists: true })
@@ -71,33 +69,26 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const dirRef = useRef(null)
   // Agents with more than one sign-in (Settings › Providers › Accounts): which one to use. Starts
   // at your choice for that agent (an account, or Auto), for this agent only.
-  const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: !cloudOnly })
-  const [loaded, setAccts] = useState(null)
-  const accts = loaded || quota.data?.accounts || []
   const [account, setAccount] = useState(initial.kind && initial.account ? { [initial.kind]: initial.account } : {}) // kind -> 'auto' or an account id
   useEffect(() => { if (initial.kind) setKind(initial.kind) }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  // An account added meanwhile (Add another account, over this dialog): list it, and once it's
-  // signed in, start on it.
+  // An account added meanwhile (Add an Account, over this dialog): once it's signed in, start on it.
+  // One installed meanwhile, from the picker: it's one of the agents here now.
+  const changed = useRef(null)
+  changed.current = (e) => {
+    const d = e?.detail
+    if (d?.ready && d.kind && d.id) { setKind(d.kind); setAccount((m) => ({ ...m, [d.kind]: d.id })) }
+    reloadKinds()
+  }
   useEffect(() => {
-    const load = (e) => {
-      api('/accounts').then(setAccts).catch(() => {})
-      const d = e?.detail
-      if (d?.ready && d.kind && d.id) { setKind(d.kind); setAccount((m) => ({ ...m, [d.kind]: d.id })) }
-    }
-    load()
-    window.addEventListener('bridge-accounts-changed', load)
-    return () => window.removeEventListener('bridge-accounts-changed', load)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    const on = (e) => changed.current(e)
+    window.addEventListener('bridge-accounts-changed', on)
+    return () => window.removeEventListener('bridge-accounts-changed', on)
+  }, [])
   // Any model (Bridge AI's own chat, kind 'chat'): nothing to install. In a project folder it reads
   // and changes files and runs commands, asking first, through models that can use tools (an API
   // key or a model on this computer; a sign-in's models work through their own agent instead).
-const ANY = { kind: 'chat', label: t('Any model') }
-  const shown = kinds ? [...kinds, ANY] : kind === 'chat' ? [ANY] : [{ kind, label: named(kind) }, ANY] // (the one you used last, till they're known)
   const none = mode !== 'chat' && !!kinds && !kinds.length && kind !== 'chat' // no agent installed here yet
-  const [chatModels, setChatModels] = useState(null) // { models, runtime }
   const [chatModel, setChatModel] = usePersisted('cc-chat-model', '')
-  const loadModels = (fresh) => api(`/chat/models${fresh ? '?refresh=1' : ''}`).then(setChatModels).catch(() => setChatModels({ models: [], runtime: null }))
-  useEffect(() => { if (kind === 'chat' && !chatModels) loadModels() }, [mode, kind]) // eslint-disable-line react-hooks/exhaustive-deps
   // To a project folder with nothing installed: installing an agent comes first, and Any model is
   // the link under it (it stays picked when you pick it there).
   const anyHere = useRef(false)
@@ -105,39 +96,22 @@ const ANY = { kind: 'chat', label: t('Any model') }
   useEffect(() => { if (mode === 'project' && kinds && !kinds.length && kind === 'chat' && !anyHere.current) setKind('claude') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
   // Nothing installed: a chat can still be with any model.
   useEffect(() => { if (mode === 'chat' && kinds && !kinds.length && kind !== 'chat') setKind('chat') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
-  const modelList = (chatModels?.models || []).filter((m) => mode === 'chat' || m.via !== 'sign-in')
-  // (Auto: your smartest model first, the next at a limit or offline; server/chatagent.js.)
-  const pickedModel = chatModel === 'auto' && modelList.length ? 'auto' : modelList.some((m) => m.id === chatModel) ? chatModel : modelList[0]?.id || ''
-  const anyBlocked = kind === 'chat' && (!chatModels || !modelList.length)
-  const kindInfo = (kinds || []).find((k) => k.kind === kind)
-  // Models for CLI agents that accept --model (e.g. Antigravity CLI, Claude Code, Codex, Gemini, Grok).
-  const [agentModels, setAgentModels] = useState({}) // kind -> { models, labels, defaultModel }
-  const [cliModel, setCliModel] = useState({}) // kind -> '' (default) | model id
-  const [cliOther, setCliOther] = useState({}) // kind -> null | typed custom model id
-  useEffect(() => {
-    if (kind === 'chat' || !kindInfo?.modelFlag || agentModels[kind]) return
-    let gone = false
-    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => {
-      if (!gone) setAgentModels((m) => ({ ...m, [kind]: r }))
-    }).catch(() => {
-      if (!gone) setAgentModels((m) => ({ ...m, [kind]: { models: kindInfo.models || [], labels: {}, defaultModel: null } }))
-    })
-    return () => { gone = true }
-  }, [kind, kindInfo?.modelFlag]) // eslint-disable-line react-hooks/exhaustive-deps
-  const cliInfo = agentModels[kind] || { models: kindInfo?.models || [], labels: {}, defaultModel: null }
-  const cliOtherVal = cliOther[kind] ?? null
-  const pickedCliModel = cliOtherVal != null ? cliOtherVal.trim() : (cliModel[kind] || '')
-  const badCliModel = kind !== 'chat' && cliOtherVal != null && !!pickedCliModel && !/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(pickedCliModel)
-  const effortOn = !!kindInfo?.effort
-  const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort, kind) } : {})
-  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
-  const group = accts.find((k) => k.kind === kind)
-  const kindAccts = group?.accounts || []
   // The space's own account (spaceaccounts.js) is where it starts unless another is picked here;
   // only a pick is sent, so what a space is on is always as the computer has it now.
-  const spaceAcct = (mode === 'project' && space !== '__new' && fleet?.workspaces?.find((w) => w.id === space)?.accounts?.[kind]) || null
-  const pickedAccount = account[kind] || undefined
-  const shownAccount = account[kind] || spaceAcct?.id || group?.setting
+  const spaces = (mode === 'project' && space !== '__new' && fleet?.workspaces?.find((w) => w.id === space)?.accounts) || null
+  const spaceAcct = spaces?.[kind] || null
+  const [cliModel, setCliModel] = useState({}) // kind -> '' (what it starts with anyway) | model id
+  const pick = useLaunch({
+    text: prompt, files: mode !== 'chat', enabled: !cloudOnly && mode !== 'cloud', open: picking, spaces,
+    value: { kind, model: kind === 'chat' ? chatModel : cliModel[kind] || '', account: account[kind] || null, effort, models: { ...cliModel, chat: chatModel } },
+  })
+  const setPick = (x) => {
+    if ('model' in x) { pickKind(x.kind); if (x.kind === 'chat') setChatModel(x.model); else setCliModel((m) => ({ ...m, [x.kind]: x.model })) }
+    if ('account' in x) setAccount((m) => ({ ...m, [x.kind]: x.account }))
+    if ('effort' in x) setEffort(x.effort)
+  }
+  const anyBlocked = kind === 'chat' && (!pick.data.chatRows || !pick.usable.length)
+  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   // Own branch, for a folder in a git repo: off unless you turned it on there last time.
   const [repo, setRepo] = useState(null)
   const [own, setOwn] = useState(false)
@@ -195,11 +169,11 @@ const ANY = { kind: 'chat', label: t('Any model') }
     if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) { swapped.current = null; setError(notHere(soon)) }
     else if (!cant) launch(null, true)
   }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
-  const cant = none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
+  const cant = none || anyBlocked || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
   const launch = async (e, waited = false) => {
     e?.preventDefault()
     if (busy || (soon && !waited)) return
-    if (none || badCliModel) return
+    if (none) return
     if (notReady) { setError(null); setSoon(kind); return }
     if (cant) return
     // (Another picked in place of the one you use, however long ago: said once, as above.)
@@ -208,11 +182,11 @@ const ANY = { kind: 'chat', label: t('Any model') }
     setError(null)
     try {
       if (mode === 'chat') {
-        onLaunched(await api('/chats', { method: 'POST', body: kind === 'chat' ? { kind, prompt, model: pickedModel, typed: 'new' } : { kind, prompt, account: pickedAccount, ...(pickedCliModel ? { model: pickedCliModel } : {}), typed: 'new', ...withEffort(prompt) } }))
+        onLaunched(await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...pick.send } }))
         return
       }
       const out = await api('/agents/launch', { method: 'POST', body: {
-        kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : pickedCliModel ? { model: pickedCliModel } : {}), ...withEffort(prompt),
+        kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', ...pick.send,
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt.trim() ? also : undefined,
@@ -248,7 +222,6 @@ const ANY = { kind: 'chat', label: t('Any model') }
           <textarea ref={box} rows={3} autoFocus={!coarse} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={mode === 'chat' ? t('What do you want to talk about?') : t('e.g. /review, or describe the task')}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) launch(e) }} />
         </label>
-        {kind !== 'chat' && (!kinds || effortOn) && <div className="na-effort">{effortOn && <EffortChip kind={kind} label={kindInfo.label} text={prompt} value={effort} onPick={setEffort} className="boxed" />}</div>}
 
         <div className="na-field">
           <span className="na-label">{t('Agent')}</span>
@@ -262,77 +235,22 @@ const ANY = { kind: 'chat', label: t('Any model') }
               <button type="button" className="link-btn" onClick={() => pickKind('chat')}>{t('Or work with any model through an API key')}</button>
             </div>
           ) : (
-            <div className="na-kinds">
-              {shown.map((k) => (
-                <button type="button" key={k.kind} className={`na-kind ${kind === k.kind ? 'on' : ''}`} aria-pressed={kind === k.kind} onClick={() => pickKind(k.kind)}><AgentMark kind={k.kind} label={k.label} size={20} />{k.label}</button>
-              ))}
+            <LaunchPicker pick={pick} onPick={setPick} open={picking} setOpen={setPicking} className="na-pick-btn" long />
+          )}
+          {!none && (spaceAcct?.problem && !account[kind] ? <span className="na-warn">{spaceAcct.problem} <button type="button" className="link-btn" onClick={() => spaceAccounts(space, kind)}>{t('Choose…')}</button></span>
+            : spaceAcct && <span className="muted small na-sub">{account[kind] && account[kind] !== spaceAcct.id ? t('For this agent only. The space stays on {name}.', { name: spaceAcct.label }) : t('On {name}, the account this space uses.', { name: spaceAcct.label })}</span>)}
+          {kind === 'chat' && pick.picked === 'auto' && <span className="muted small na-sub">{autoSays(pick.data.chat?.auto?.[mode === 'chat' ? 'chat' : 'project'])}</span>}
+          {kind === 'chat' && mode !== 'chat' && pick.usable.length > 0 && <span className="muted small na-sub">{t('It reads and changes files in this folder and runs commands. It asks you before it changes a file or runs anything.')}</span>}
+          {kind === 'chat' && pick.data.chatRows && !pick.usable.length && (
+            <div className="na-none">
+              <p className="muted small">{mode === 'chat' ? t('No model to talk to yet. Add an API key (OpenAI, Anthropic, Google, OpenRouter and more), start Ollama or LM Studio, or sign in to an agent.') : t('To work on files it needs a model that can use tools: add an API key (OpenAI, Anthropic, Google, OpenRouter and more), or start Ollama or LM Studio. Your Claude and ChatGPT plans work through Claude Code and Codex.')}</p>
+              <div className="na-none-row">
+                <button type="button" className="btn small primary" onClick={() => openSettings('providers')}><Icon name="layers" size={12} /> {t('Add an API key')}</button>
+                <button type="button" className="ghost-btn" onClick={() => pick.data.loadChat(true)}><Icon name="refresh" size={12} /> {t('Check again')}</button>
+              </div>
             </div>
           )}
         </div>
-
-        {kind === 'chat' && (
-          <div className="na-field">
-            <span className="na-label">{t('Model')}</span>
-            {!chatModels ? <span className="muted small">{t('Looking for models you can use…')}</span>
-              : modelList.length ? (<>
-                  <select value={pickedModel} onChange={(e) => setChatModel(e.target.value)} aria-label={t('Model')}>
-                    <option value="auto">{t('Auto (your smartest model first)')}</option>
-                    {[...new Set(modelList.map((m) => m.provider))].map((p) => (
-                      <optgroup key={p} label={p}>{modelList.filter((m) => m.provider === p).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>
-                    ))}
-                  </select>
-                  {pickedModel === 'auto' && <span className="muted small na-sub">{autoSays(chatModels.auto?.[mode === 'chat' ? 'chat' : 'project'])}</span>}
-                  {mode !== 'chat' && <span className="muted small na-sub">{t('It reads and changes files in this folder and runs commands. It asks you before it changes a file or runs anything.')}</span>}
-                </>) : (
-                  <div className="na-none">
-                    <p className="muted small">{mode === 'chat' ? t('No model to talk to yet. Add an API key (OpenAI, Anthropic, Google, OpenRouter and more), start Ollama or LM Studio, or sign in to an agent.') : t('To work on files it needs a model that can use tools: add an API key (OpenAI, Anthropic, Google, OpenRouter and more), or start Ollama or LM Studio. Your Claude and ChatGPT plans work through Claude Code and Codex.')}</p>
-                    <div className="na-none-row">
-                      <button type="button" className="btn small primary" onClick={() => openSettings('providers')}><Icon name="layers" size={12} /> {t('Add an API key')}</button>
-                      <button type="button" className="ghost-btn" onClick={() => loadModels(true)}><Icon name="refresh" size={12} /> {t('Check again')}</button>
-                    </div>
-                  </div>
-                )}
-          </div>
-        )}
-
-        {!kinds && kind !== 'chat' && <div className="na-field" aria-hidden="true"><span className="na-label">{t('Model')}</span><select disabled><option>{t('Loading…')}</option></select></div>}
-        {!none && kind !== 'chat' && kindInfo?.modelFlag && (
-          <div className="na-field">
-            <label className="na-label" htmlFor="na-cli-model">{t('Model')}</label>
-            <select id="na-cli-model" value={cliOtherVal != null ? '\u0000other' : (cliModel[kind] || '')} onChange={(e) => {
-              if (e.target.value === '\u0000other') setCliOther((m) => ({ ...m, [kind]: '' }))
-              else { setCliOther((m) => ({ ...m, [kind]: null })); setCliModel((m) => ({ ...m, [kind]: e.target.value })) }
-            }}>
-              <option value="">{cliInfo.defaultModel ? t('Default ({model})', { model: modelLabel(cliInfo.defaultModel, cliInfo.labels) }) : t("{agent}'s default", { agent: kindInfo.label })}</option>
-              {(cliInfo.models || []).map((m) => <option key={m} value={m}>{modelOption(m, cliInfo.labels)}</option>)}
-              <option value={'\u0000other'}>{t('Other…')}</option>
-            </select>
-            {cliOtherVal != null && (
-              <>
-                <input className="mono" autoFocus value={cliOtherVal} onChange={(e) => setCliOther((m) => ({ ...m, [kind]: e.target.value }))} placeholder={t('A model name')} aria-label={t('Model name')} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-                {badCliModel && <span className="na-warn">{t('Letters, numbers and . _ - : / @ [ ] only.')}</span>}
-              </>
-            )}
-          </div>
-        )}
-
-        {!none && kindAccts.length > 1 && (
-          <div className="na-field">
-            <span className="na-label">{t('Account')}</span>
-            <AccountPicker group={group} value={shownAccount} onChange={(id) => setAccount((m) => ({ ...m, [kind]: id }))} onAdd={() => onAddAccount(kind)} />
-            {spaceAcct?.problem && !account[kind] ? <span className="na-warn">{spaceAcct.problem} <button type="button" className="link-btn" onClick={() => spaceAccounts(space, kind)}>{t('Choose…')}</button></span>
-              : spaceAcct && <span className="muted small na-sub">{account[kind] && account[kind] !== spaceAcct.id ? t('For this agent only. The space stays on {name}.', { name: spaceAcct.label }) : t('The account this space uses.')}</span>}
-          </div>
-        )}
-        {!none && kindAccts.length === 1 && (
-          <div className="na-field">
-            <span className="na-label">{t('Account')}</span>
-            <div className="na-acct-one">
-              <b>{nameOf(kindAccts[0])}</b>{kindAccts[0].isDefault && kindAccts[0].named !== false && <span className="muted">{t('your usual login')}</span>}
-              <button type="button" className="link-btn" onClick={() => onAddAccount(kind)} title={t('Another account for this agent, named as you like')}>{t('Add another…')}</button>
-            </div>
-          </div>
-        )}
 
         {mode === 'project' && <>
         <div className="na-field">
@@ -438,7 +356,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
         <footer className="modal-foot">
           <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>
           <button type="button" className="btn" onClick={onClose}>{t('Cancel')}</button>
-          <button type="submit" className="btn primary" disabled={busy || soon || none || badCliModel || (!notReady && cant)}>{busy || soon ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
+          <button type="submit" className="btn primary" disabled={busy || soon || none || (!notReady && cant)}>{busy || soon ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
         </footer>
         </>}
       </form>

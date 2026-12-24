@@ -12,6 +12,7 @@ import { askedSection, takeSection } from './open.js'
 import { WEEKS, defaultWeek, range, hrs, shortDay } from './week.js'
 import '../meetings/meetings.css'
 import './insights.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // Insights, a place of its own (the sidebar's row, More's on a phone, ⌘K, Home's tiles and Monday's
 // notification; a card in Today until 3.29), cumulative since 3.31: your week with your coding
@@ -292,7 +293,7 @@ function ThirtyDays({ data, refresh, setFast }) {
                 : <>
                   {writers.length > 1 && (
                     <label className="ins-who"><span>{t('Write with')}</span>
-                      <select value={pick} onChange={(e) => choose(e.target.value)}>{writers.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select>
+                      <ModelSelect label={t('Write with')} value={pick} onChange={choose} rows={writers.map((w) => ({ id: w.id, name: w.label, mark: w.kind ? { kind: w.kind } : null }))} />
                     </label>
                   )}
                   <button className="btn" onClick={write}><Icon name="sparkle" size={12} /> {!r ? (writers.length > 1 ? t('Write insights') : t('Write with {name}', { name: writers[0].label })) : ageDays > 7 ? t('Refresh ({n}d old)', { n: Math.round(ageDays) }) : t('Write again')}</button>

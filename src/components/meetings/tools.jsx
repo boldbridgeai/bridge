@@ -4,6 +4,7 @@ import Icon from '../Icon.jsx'
 import { api, refetch } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // Tools for meetings: how Memory groups its names, fixing a word everywhere in a meeting, and
 // transcribing a meeting again from its audio with another engine, model or language.
@@ -44,6 +45,14 @@ export function useChatModels() {
   }, [none]) // eslint-disable-line react-hooks/exhaustive-deps
   return list
 }
+
+// What can transcribe (/api/speech): the speech models here, then the services with a key, each with
+// what an hour costs. size: those not downloaded yet too, saying how big, and the Mac's own.
+export const speechRows = (sp, { size = null } = {}) => (sp ? [
+  ...sp.local.models.filter((x) => (x.have || size) && x.usable).map((x) => ({ id: `local:${x.id}`, name: x.label, sub: x.have ? null : t('Downloads {size} first', { size: size(x.mb) }), note: x.best ? t('best here') : null, group: { id: 'local', label: t('On this computer') } })),
+  ...(size && sp.apple?.available ? [{ id: 'apple', name: t("The Mac's own speech"), group: { id: 'local', label: t('On this computer') } }] : []),
+  ...sp.services.filter((x) => x.ready).map((x) => ({ id: x.id, name: x.label, sub: x.model || null, note: x.price?.[x.model] ? t('{price} an hour', { price: x.price[x.model] }) : null, group: { id: 'services', label: t('Speech services') } })),
+] : null)
 
 export function Dialog({ title, onClose, children }) {
   useEffect(() => {
@@ -153,10 +162,6 @@ export function TranscribeAgain({ ids, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   useEffect(() => { api('/speech').then((d) => { setSp(d); setPick(d.engine === 'local' ? `local:${d.local.model}` : d.engine) }).catch((e) => setErr(e.message)) }, [])
-  const options = sp ? [
-    ...sp.local.models.filter((x) => x.have && x.usable).map((x) => [`local:${x.id}`, x.best ? t('On this computer: {model} (best)', { model: x.label }) : t('On this computer: {model}', { model: x.label })]),
-    ...sp.services.filter((x) => x.ready).map((x) => { const name = `${x.label}${x.model ? `, ${x.model}` : ''}`; return [x.id, x.price?.[x.model] ? t('{name} ({price} an hour)', { name, price: x.price[x.model] }) : name] }),
-  ] : []
   const go = async () => {
     setBusy(true); setErr(null)
     const [engine, localModel] = pick.startsWith('local:') ? ['local', pick.slice(6)] : [pick, undefined]
@@ -174,11 +179,7 @@ export function TranscribeAgain({ ids, onClose, onDone }) {
       <div className="mt-fix">
         <p className="muted small">{t('From the recording, start to end. Useful when parts were missed or misheard: a bigger speech model hears more, and the right language helps. Names in Memory are listened for. The summary is written again after.')}</p>
         <label><span>{t('With')}</span>
-          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t('Transcribe with')}>
-            {!sp && <option value="">{t('Loading…')}</option>}
-            {sp && !options.length && <option value="">{t('Nothing set up: {place}', { place: where('voice') })}</option>}
-            {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <ModelSelect label={t('Transcribe with')} value={pick} onChange={setPick} rows={speechRows(sp)} says={sp ? t('Nothing set up: {place}', { place: where('voice') }) : t('Loading…')} disabled={!sp || !speechRows(sp).length} />
         </label>
         <label><span>{t('Language')}</span>
           <select value={lang} onChange={(e) => setLang(e.target.value)} aria-label={t('Language spoken')}>

@@ -1,0 +1,26 @@
+/* A field to pick a model with (ModelSelect.jsx): the size and look of the ones beside it. */
+.ms { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
+.ms-btn { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--pane-2); color: var(--ink); font: 13px var(--font); text-align: left; cursor: pointer; }
+.ms-btn:hover:not(:disabled) { background: var(--pane-3); }
+.ms-btn:focus-visible, .ms-btn[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+.ms-btn:disabled { opacity: .55; cursor: default; }
+.ms-btn .pv-tile, .ms-btn > svg { flex: none; }
+.ms-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-caret { color: var(--ink-3); }
+.na-field .ms { display: flex; }
+.na-field .ms-btn { width: 100%; height: 36px; padding: 0 10px; border-radius: 9px; font-size: 13.5px; }
+.app.narrow .ms-btn { height: 40px; font-size: 16px; }
+.app.narrow .modal .ms-btn { height: 44px; }
+/* As wide, or as small, as the fields it's among: a panel's, a toolbar's, a menu's. */
+:is(.sd-ai-field, .sd-model, .fa-pick, .sp-field, .r-form label, .mt-fix label) .ms { display: flex; }
+:is(.sd-ai-field, .sd-model, .fa-pick, .sp-field, .r-form label, .mt-fix label) .ms-btn { width: 100%; }
+.sd-ask-model .ms { flex: 1; }
+.sd-ask-model .ms-btn { flex: 1; height: 30px; }
+:is(.sh-ask-foot, .wb-draw-foot, .ins-who) .ms-btn { height: 30px; max-width: 220px; }
+.mt-tool .ms-btn { height: 24px; max-width: 190px; padding: 0 2px; gap: 5px; border: 0; background: none; font: 500 12.5px var(--font); }
+.mt-tool .ms-btn:focus-visible, .mt-tool .ms-btn[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--accent-soft); }
+/* A meeting's tools on a phone are a list, each with its name over what's picked (meetings.css). */
+.app.narrow .mt-view .mt-tool .ms { display: flex; width: 100%; }
+.app.narrow .mt-view .mt-tool .ms-btn { width: 100%; max-width: none; height: 52px; padding: 17px 34px 0 12px; font-size: 16px; }
+.app.narrow .mt-view .mt-tool .ms-caret { display: none; }
+.app.narrow :is(.sd-ask-model, .sh-ask-foot, .wb-draw-foot, .ins-who) .ms-btn { height: 40px; }

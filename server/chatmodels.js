@@ -33,6 +33,7 @@ import { installed, adapter, loginPath } from './agents.js'
 import { providerEnv, subscriptions, keysStamp } from './providers.js'
 import { moreOn, hiddenModel, OFF } from './labs.js'
 import { machine } from './machine.js'
+import { chatModelName, cleanName, modelLabel } from '../src/models.js'
 import { NOT_CHAT, SOURCES, listOf, listed, kept, allListed, cachedBedrock, keptBedrock, nameOf, retired, successorOf, learnGone, unknownModel } from './livemodels.js'
 import * as llm from './llm.js'
 import * as usagelog from './usagelog.js'
@@ -256,6 +257,11 @@ async function keyModels(route, key, { label, first = null, short = [], keep = f
   if (keep && first && !l.some((m) => m.id === first)) l = [{ id: first }, ...l]
   return l.map((m, i) => ({ id: `${route}:${m.id}`, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', ...(i ? { more: true } : {}) }))
 }
+// Each by the one name it has everywhere (src/models.js): "Opus 5.6", "Llama 3.2 3B", never the id.
+// called: a provider's model by it, from the name its list gives where it has one.
+const called = (model) => { const n = nameOf(model); return n ? cleanName(n) : modelLabel(model) }
+export const nameOfId = (id) => called(String(id || '').split(':').slice(1).join(':') || String(id || ''))
+const named = (m) => ({ ...m, label: chatModelName(m) || m.label })
 // Every model you can talk to right now: [{ id, label, provider, via, more? }], subscriptions first.
 // via: 'sign-in' (an agent's one-shot mode, no tools), 'key', 'cloud' or 'local'. more: a key's
 // model after the provider's usual one.
@@ -286,7 +292,7 @@ export async function models({ fresh = false } = {}) {
   // The local model built in, last: only once it's downloaded (nothing is tried before that). The one
   // in use first, then any other downloaded that runs here.
   for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true })
-  const list = out.filter((m) => !hiddenModel(m.id))
+  const list = out.filter((m) => !hiddenModel(m.id)).map(named)
   cache = { at: Date.now(), list, keys: keysStamp(), more: moreOn(), llm: llm.listStamp() }
   return list
 }
@@ -300,7 +306,8 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
   if (!q) return list
   const seen = new Set()
   const matches = []
-  const hit = (m) => `${m.label || ''} ${m.id || ''} ${m.provider || ''}`.toLowerCase().includes(q)
+  const words = q.split(/\s+/)
+  const hit = (m) => { const all = `${m.label || ''} ${m.id || ''} ${m.provider || ''}`.toLowerCase(); return words.every((w) => all.includes(w)) }
   for (const m of list) {
     if (hit(m) && !seen.has(m.id)) { seen.add(m.id); matches.push(m) }
   }
@@ -313,7 +320,7 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
     for (const m of allListed(route)) {
       const id = `${route}:${m.id}`
       if (seen.has(id) || hiddenModel(id) || retired(route, m.id)) continue
-      const item = { id, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', more: true }
+      const item = named({ id, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', more: true })
       if (hit(item)) { seen.add(id); matches.push(item) }
       if (matches.length >= limit) break
     }
@@ -328,10 +335,10 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
 export function unkeyed() {
   const e = env()
   const out = []
-  for (const [id, a] of Object.entries(API)) if (!a.local && !keyFor(a)) out.push({ route: id, label: PROVIDER[id] || a.label, model: `${id}:${a.model}`, name: nameOf(a.model) || a.model })
+  for (const [id, a] of Object.entries(API)) if (!a.local && !keyFor(a)) out.push({ route: id, label: PROVIDER[id] || a.label, model: `${id}:${a.model}`, name: called(a.model) })
   for (const [id, m] of Object.entries(MORE)) {
     const first = (m.fixed || m.fallback || [])[0]
-    if (!e[m.key]) out.push({ route: id, label: m.label, model: first ? `${id}:${first}` : null, ...(first ? { name: nameOf(first) || first } : {}) })
+    if (!e[m.key]) out.push({ route: id, label: m.label, model: first ? `${id}:${first}` : null, ...(first ? { name: called(first) } : {}) })
   }
   return out.filter((x) => !hiddenModel(x.model || `${x.route}:`))
 }
@@ -950,7 +957,7 @@ export function successorFor(route, model) {
   const next = successorOf(route, model)
   return next && next !== model && !retired(route, next) ? `${route}:${next}` : null
 }
-const nameIn = (id) => (cache.list || []).find((m) => m.id === id)?.label || nameOf(String(id).split(':').slice(1).join(':')) || String(id).split(':').slice(1).join(':')
+const nameIn = (id) => (cache.list || []).find((m) => m.id === id)?.label || nameOfId(id)
 // Whether a model's provider has retired it, and what answers instead: { id, since ('YYYY-MM-DD' or
 // null), how, instead, successor (instead is its successor, not just the provider's default),
 // provider, label, insteadLabel }, or null. instead: its successor, else the provider's current
@@ -964,7 +971,7 @@ export function retiredState(id) {
   const next = successorFor(route, model)
   const other = insteadOf(route, model)
   const instead = next || (other && other !== id ? other : null)
-  return { id, ...r, instead, successor: !!next, provider: routeInfo(route).label, label: nameOf(model) || model, insteadLabel: instead ? nameIn(instead) : null }
+  return { id, ...r, instead, successor: !!next, provider: routeInfo(route).label, label: called(model), insteadLabel: instead ? nameIn(instead) : null }
 }
 export function retiredInfo(id) {
   const g = retiredState(id)

@@ -14,6 +14,8 @@ import { USES } from '../../../shared/homelayout.js'
 import Icon from '../Icon.jsx'
 import { ago } from '../Machines.jsx'
 import { where } from './search.js'
+import ModelSelect from '../picker/ModelSelect.jsx'
+import { cuModelName, cuModelRows } from '../picker/cuModels.jsx'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
 // brief), the layout, what you use Bridge AI for and Home (home.on: on unless you turn it off; Bridge AI opens where you were
@@ -325,14 +327,11 @@ function CuModel({ pick, save }) {
   const models = (d.models || []).filter((m) => m.id !== 'demo')
   const c = d.choice || {}
   const value = pick !== 'auto' && models.some((m) => m.id === pick) ? pick : 'auto'
-  const name = (m) => (m.via === 'agent' ? t('{agent}, your sign-in', { agent: m.label }) : `${m.label}${m.provider ? ` · ${m.provider}` : ''}`)
   return (
     <section className="st-sec" data-setting="computer-use-model">
       <Line label={t('Model for Computer Use')} hint={t('What sees your screen and acts on it. Automatic: a model of yours that can see pictures, else your own agent, signed in.')}>
-        <select className="st-input" value={value} onChange={(e) => save({ computerUse: { model: e.target.value === 'auto' ? null : e.target.value } })} aria-label={t('Model for Computer Use')}>
-          <option value="auto">{c.auto ? t('Automatic ({model})', { model: name(c.auto) }) : t('Automatic')}</option>
-          {models.map((m) => <option key={m.id} value={m.id}>{name(m)}</option>)}
-        </select>
+        <ModelSelect className="st-input" label={t('Model for Computer Use')} value={value} onChange={(id) => save({ computerUse: { model: id === 'auto' ? null : id } })}
+          tops={[{ id: 'auto', name: t('Automatic'), sub: c.auto ? t('{model} now', { model: cuModelName(c.auto) }) : null }]} rows={cuModelRows(models)} />
       </Line>
       {!c.auto && <p className="muted small">{t('Nothing can see your screen yet: sign in to {agent}, or add a model that can see pictures in {place}.', { agent: c.signIn?.label || 'Claude Code', place: where('providers') })}</p>}
     </section>

@@ -11,6 +11,8 @@ import { t } from '../../i18n/index.js'
 import { ago } from '../Machines.jsx'
 import RetiredNote, { retiredText, retiredOption } from '../RetiredNote.jsx'
 import { MAX_CHAIN, MAX_STEPS, isLocalModel, stepKey } from '../../../shared/router.js'
+import ModelSelect from '../picker/ModelSelect.jsx'
+import { modelLabel as nameOfModel } from '../../models.js'
 
 const COOLDOWNS = [5, 10, 15, 30, 60]
 
@@ -73,7 +75,7 @@ export default function ModelRouter({ stamp = '' }) {
     const m = modelById.get(id)
     if (m) return m.label
     const tail = String(id || '').split(':').slice(1).join(':')
-    return tail || id
+    return nameOfModel(tail || id)
   }
   const modelProvider = (id) => modelById.get(id)?.provider || retired[id]?.provider || String(id || '').split(':')[0] || ''
 
@@ -84,7 +86,7 @@ export default function ModelRouter({ stamp = '' }) {
     const ag = agentByKind.get(s.kind)
     const base = ag?.label || s.kind
     const acct = s.account ? (ag?.accounts?.find((x) => x.id === s.account)?.label || s.account) : null
-    return [base, acct, s.model].filter(Boolean).join(' · ')
+    return [base, acct, s.model && nameOfModel(s.model, ag?.labels)].filter(Boolean).join(' · ')
   }
 
   const patchSetting = async (body) => {
@@ -209,13 +211,7 @@ export default function ModelRouter({ stamp = '' }) {
 
         {addableModels.length > 0 && router.chain.length < MAX_CHAIN && (
           <div className="mr-add">
-            <select className="st-input" value={pickModel} onChange={(e) => setPickModel(e.target.value)} disabled={busy} aria-label={t('Add model to default flow')} data-router-add-select>
-              {addableModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.provider}{m.local ? ` · ${t('Local')}` : ''})
-                </option>
-              ))}
-            </select>
+            <ModelSelect className="st-input" label={t('Add model to default flow')} value={pickModel} onChange={setPickModel} disabled={busy} items={addableModels} data-router-add-select />
             <button type="button" className="btn small" onClick={addToChain} disabled={busy || !pickModel} data-router-add-btn>
               <Icon name="plus" size={12} /> {t('Add')}
             </button>
@@ -239,22 +235,8 @@ export default function ModelRouter({ stamp = '' }) {
           </label>
           <div className="mr-row">
             <label htmlFor="mr-fast-model" className="small">{t('Fast model for short work')}</label>
-            <select
-              id="mr-fast-model"
-              className="st-input"
-              value={router.fastModel || ''}
-              disabled={busy}
-              onChange={(e) => saveRouter({ fastModel: e.target.value || null })}
-              data-router-opt="fastModel"
-            >
-              <option value="">{t('None (use local model when available)')}</option>
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.provider}{m.local ? ` · ${t('Local')}` : ''})
-                </option>
-              ))}
-              {retired[router.fastModel] && !modelById.has(router.fastModel) && <option value={router.fastModel}>{retiredOption(retired[router.fastModel])}</option>}
-            </select>
+            <ModelSelect id="mr-fast-model" className="st-input" label={t('Fast model for short work')} value={router.fastModel || ''} disabled={busy} onChange={(id) => saveRouter({ fastModel: id || null })} items={models} data-router-opt="fastModel"
+              tops={[{ id: '', name: t('None (use local model when available)') }]} name={retired[router.fastModel] && !modelById.has(router.fastModel) ? retiredOption(retired[router.fastModel]) : null} />
           </div>
           <RetiredNote r={retired[router.fastModel]} />
         </div>
@@ -340,23 +322,12 @@ export default function ModelRouter({ stamp = '' }) {
             )}
 
             {selectedAgent && selectedAgent.kind === 'chat' && (
-              <select className="st-input" value={stepModel} onChange={(e) => setStepModel(e.target.value)} disabled={busy} aria-label={t('Model')} data-handoff-add="model">
-                <option value="">{t('Any ready local or cloud model')}</option>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.provider}{m.local ? ` · ${t('Local')}` : ''})
-                  </option>
-                ))}
-              </select>
+              <ModelSelect className="st-input" label={t('Model')} value={stepModel} onChange={setStepModel} disabled={busy} items={models} data-handoff-add="model" tops={[{ id: '', name: t('Any ready local or cloud model') }]} />
             )}
 
             {selectedAgent && selectedAgent.kind !== 'chat' && selectedAgent.models?.length > 0 && (
-              <select className="st-input" value={stepModel} onChange={(e) => setStepModel(e.target.value)} disabled={busy} aria-label={t('Model')} data-handoff-add="model">
-                <option value="">{t('Agent default model')}</option>
-                {selectedAgent.models.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
+              <ModelSelect className="st-input" label={t('Model')} value={stepModel} onChange={setStepModel} disabled={busy} kind={selectedAgent.kind} info={selectedAgent} data-handoff-add="model"
+                tops={[{ id: '', name: selectedAgent.stands?.default ? nameOfModel(selectedAgent.stands.default, selectedAgent.labels) : t('Agent default model'), sub: selectedAgent.stands?.default ? t("{agent}'s default", { agent: selectedAgent.label }) : null }]} />
             )}
 
             <button type="button" className="btn small" onClick={addStep} disabled={busy || !stepKind || stepExists} data-handoff-add-btn>

@@ -34,6 +34,7 @@ import { where } from '../../settings/search.js'
 import '../sheet.css'
 import { assistKept } from '../../../counts.js'
 import { retiredText, retiredOption } from '../../RetiredNote.jsx'
+import ModelSelect from '../../picker/ModelSelect.jsx'
 
 // A sheet: Univer (Apache-2.0, what GenOffice's Sheets is built on too) with its ribbon, formula
 // bar, sheet tabs, number formats, freeze, sort, filter, conditional formatting, data validation,
@@ -585,11 +586,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
           <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={4} disabled={busy || waiting} placeholder={t('What to do with them: "a column for the total of each row", "which month spent most?"')} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (noModel ? send(e) : ask(e)) }} aria-label={t('What to do with them')} />
           <div className="sh-ask-foot">
             {writer?.models?.length > 1
-              ? <select className="sh-model" value={model?.id || ''} onChange={(e) => pickModel(e.target.value)} aria-label={t('Model')} title={t('The model AI Assist answers with')} disabled={busy}>
-                  {!model && <option value="">—</option>}
-                  {writer.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                  {model?.retired && !writer.models.some((m) => m.id === model.id) && <option value={model.id}>{retiredOption(model.retired)}</option>}
-                </select>
+              ? <ModelSelect className="sh-model" label={t('Model')} title={t('The model AI Assist answers with')} value={model?.id || ''} onChange={pickModel} disabled={busy} items={writer.models} name={model?.retired && !writer.models.some((m) => m.id === model.id) ? retiredOption(model.retired) : null} />
               : model && <span className="muted small sh-model-one">{model.label}</span>}
             <span className="sd-grow" />
             <button type="submit" className="btn small primary sh-send" disabled={busy || waiting || noModel || !text.trim()} title={withKeys(t('Ask'), 'mod', 'enter')}>

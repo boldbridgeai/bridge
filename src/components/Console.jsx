@@ -1266,10 +1266,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     setOpening(false)
   }
   // nudge: it stopped at its usage limit, so it's told to carry on once it's back.
-  const continueOn = async (x, { nudge = false } = {}) => {
+  const continueOn = async (x, { nudge = false, model = null } = {}) => {
     if (!window.confirm(`${t('Continue this conversation on {name}?', { name: nameOf(x) })}\n\n${nudge ? t('The agent stops and starts again signed in as {name}, with the same conversation, and is told to carry on from where it stopped.', { name: nameOf(x) }) : t('The agent stops and starts again signed in as {name}, with the same conversation.', { name: nameOf(x) })}`)) return
     try {
-      const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}) } })
+      const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}), ...(model ? { model } : {}) } })
       carryDraft(agent.paneId, r.paneId)
       carryAgentView(agent.paneId, r.paneId)
       window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
@@ -1303,7 +1303,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // On your usual login after you took it off the list, and not one you listed: still the one
   // ticked, above the listed ones, by who it's signed in as.
   const listWith = accts.some((x) => x.id === curId) ? accts : [usual || { id: curId, label: curAcct || t('Your usual login'), isDefault: true, named: false, usable: false, status: 'pending', signedIn: true, windows: [] }, ...accts]
-  const account = (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x) => continueOn(x, atLimit ? { nudge: true } : {}) } : null
+  const account = (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x, o = {}) => continueOn(x, { ...o, ...(atLimit ? { nudge: true } : {}) }) } : null
   const subtitle = (
     <>
       <span className="sub-where">{where}</span>
