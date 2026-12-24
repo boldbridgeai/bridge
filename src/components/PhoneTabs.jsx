@@ -6,7 +6,7 @@ import './phonetabs.css'
 // The phone's tabs (App.jsx): five slots along the bottom that never scroll, each the same width,
 // icon over name, a whole thumb's height. Four places (Home, or Today while Home is turned off;
 // Chief; Agents; Meetings) and More, whose sheet holds the rest: Tools, Studio, Devices, Bots,
-// Insights, Usage and Settings. A fixed set: the one row of every place that scrolled sideways (3.25) went, as
+// Insights, Open Models, Usage and Settings. A fixed set: the one row of every place that scrolled sideways (3.25) went, as
 // things got lost in it and it was too long to look along.
 //
 // More is lit while one of its places is showing, and has a count when one of them does (their

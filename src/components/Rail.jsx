@@ -183,6 +183,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // Insights: every session with your coding agents and your week, one row under Computer Use, always
   // there (not in the phone apps' Cloud agents, which have no logs of yours to read).
   const insights = !cloudOnly
+  // Open Models: the open models this computer can run, one row under Insights, always there (not in
+  // the phone apps' Cloud agents, which have no computer to run one on).
+  const openModels = !cloudOnly
   const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: !cloudOnly }) // your accounts, for a space's menu
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
@@ -387,6 +390,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
         {computerUse && <button className="mini-nav" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} aria-label={t('Computer Use')} title={t('Computer Use')}><NavIcon icon="pointer" /></button>}
         {insights && <button className={`mini-nav ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} aria-label={t('Insights')} title={t('Insights')}><NavIcon icon="sparkle" color="purple" /></button>}
+        {openModels && <button className={`mini-nav ${selected === 'view:models' ? 'on' : ''}`} data-place="models" onClick={() => onOpen('view:models')} aria-label={t('Open Models')} title={t('Open Models')}><NavIcon icon="cube" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
@@ -499,6 +503,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           {insights && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
+            </div>
+          )}
+          {openModels && (
+            <div className="rail-nav-row">
+              <button className={`rail-nav-btn ${selected === 'view:models' ? 'on' : ''}`} data-place="models" onClick={() => onOpen('view:models')} title={t('Models that run on this computer, free and offline')}><NavIcon icon="cube" /> {t('Open Models')}</button>
             </div>
           )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}

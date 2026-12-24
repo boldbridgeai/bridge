@@ -22,6 +22,7 @@ const LOADERS = {
   BotPage: () => import('./components/bots/BotPage.jsx'),
   Issues: () => import('./components/Issues.jsx'),
   Insights: () => import('./components/insights/Insights.jsx'),
+  OpenModels: () => import('./components/models/OpenModels.jsx'),
   History: () => import('./components/History.jsx'),
   FileMapPanel: () => import('./components/FileMapPanel.jsx'),
   ExportMeetings: () => import('./components/meetings/exportall.jsx'),
@@ -71,6 +72,8 @@ export const SessionView = wrap(LOADERS.BotPage, 'SessionView')
 export const IssuesView = wrap(LOADERS.Issues)
 // Insights: every session with your coding agents, the week's recap and its share card.
 export const InsightsPage = wrap(LOADERS.Insights)
+// Open Models: the open models this computer can run, and Hugging Face's.
+export const OpenModels = wrap(LOADERS.OpenModels)
 export const History = wrap(LOADERS.History)
 export const FileMapPanel = wrap(LOADERS.FileMapPanel)
 // The meetings list in the sidebar opens these two, so they'd come with the first screen otherwise.
