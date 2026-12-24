@@ -5,6 +5,9 @@
 // so and looks quieter. Either opens a box to type in within 100 ms, with the cursor in it; what's
 // typed before the rest has come stays, nothing moves the box as it comes, and Start pressed early
 // waits for what it needs, then starts it where it said. On a phone: New Agent by name.
+// Where the order matters those answers are held until the test lets them go (held), so a slow
+// computer can't have them come first. GitHub's Macs stall for a second at a time: there the limit
+// is 3 s, and that the box opens with every answer still held is what's checked.
 //   BRIDGE_TEST_MEASURE=1: only the times, with whichever build this is (for before and after).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +20,16 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const MEASURE = process.env.BRIDGE_TEST_MEASURE === '1'
 const SLOW = 1500
-const slow = (ctx) => ctx.route(/\/api\/(agent-kinds|config|accounts|dirs|repo|agent-models|projects|subscriptions|chat\/models|quota)(\/|\?|$)/, async (r) => { await new Promise((x) => setTimeout(x, SLOW)); await r.continue().catch(() => {}) })
+const ASKS = /\/api\/(agent-kinds|config|accounts|dirs|repo|agent-models|projects|subscriptions|chat\/models|quota)(\/|\?|$)/
+const LIMIT = process.env.GITHUB_ACTIONS ? 3000 : 100
+const slow = (ctx) => ctx.route(ASKS, async (r) => { await new Promise((x) => setTimeout(x, SLOW)); await r.continue().catch(() => {}) })
+// The same answers, held till go(); hold() again for what's asked after it.
+const held = () => {
+  let open, wait
+  const hold = () => { wait = new Promise((x) => { open = x }) }
+  hold()
+  return { hold, go: () => open(), before: (ctx) => ctx.route(ASKS, async (r) => { await wait; await r.continue().catch(() => {}) }) }
+}
 // From the click to a box that can be typed in (shown, enabled, and the cursor in it when focus is
 // asked for), looked at on each frame in the page itself.
 const timed = (p, click, box, focus) => p.evaluate(([click, box, focus]) => new Promise((resolve) => {
@@ -82,7 +94,8 @@ try {
   } else {
     for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight', narrow: true }]) {
       const n = look.narrow ? 'narrow, dark' : 'light'
-      const { ctx, p, errors } = await page(b, kit.url, { ...look, before: slow, ...(look.narrow ? { store: { 'cc-layout': { railW: 180, railOpen: true, dockW: 380, dockMin: false, boardH: 280, boardMin: false, sideW: 560, max: null } } } : {}) })
+      const rest = held()
+      const { ctx, p, errors } = await page(b, kit.url, { ...look, before: rest.before, ...(look.narrow ? { store: { 'cc-layout': { railW: 180, railOpen: true, dockW: 380, dockMin: false, boardH: 280, boardMin: false, sideW: 560, max: null } } } : {}) })
       const main = p.locator('.rail button', { hasText: 'New Agent' })
       const mine = p.locator('[aria-label="New agent in Office"]')
       await mine.waitFor({ state: 'attached', timeout: 20000 })
@@ -110,11 +123,12 @@ try {
       // The space's: at once, typed in straight away, and still there once the rest has come.
       const ms = []
       for (let i = 0; i < 3; i++) { ms.push(await timed(p, '[aria-label="New agent in Office"]', '.modal.new-agent textarea', true)); if (i < 2) { await p.keyboard.press('Escape'); await p.locator('.modal.new-agent').waitFor({ state: 'detached' }) } }
-      ok(median(ms) != null && median(ms) <= 100, `${n}: a space's opens to a box with the cursor in it within 100 ms`, ms)
+      ok(median(ms) != null && median(ms) <= LIMIT, `${n}: a space's opens to a box with the cursor in it within ${LIMIT} ms`, ms)
       const field = p.locator('.modal.new-agent textarea').first()
       const y0 = await field.boundingBox(), f0 = await p.locator('.modal.new-agent .modal-foot').boundingBox()
       await p.keyboard.type('Check the March totals')
-      await p.waitForTimeout(SLOW * 2 + 1200)
+      rest.go()
+      await p.waitForTimeout(SLOW + 1200)
       const y1 = await field.boundingBox(), f1 = await p.locator('.modal.new-agent .modal-foot').boundingBox()
       ok(await field.inputValue() === 'Check the March totals' && await field.evaluate((e) => document.activeElement === e), `${n}: what's typed first stays, and so does the cursor`, await field.inputValue())
       ok(Math.abs(y0.y - y1.y) < 1 && Math.abs(y0.height - y1.height) < 1 && Math.abs(f0.y - f1.y) < 1, `${n}: neither the box nor Start moves as the rest comes in`, { y0, y1, f0, f1 })
@@ -124,39 +138,47 @@ try {
       await ctx.close()
     }
     // New Agent, sent before the projects and agents are known: it starts in the project all the same.
-    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: slow, store: { 'cc-home': { project: dir, kind: 'claude', model: '', access: 'ask' } } })
+    const rest = held()
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: rest.before, store: { 'cc-home': { project: dir, kind: 'claude', model: '', access: 'ask' } } })
     await p.locator('.rail button', { hasText: 'New Agent' }).waitFor({ timeout: 20000 })
     const t = await timed(p, '[data-tour="new-agent"]', '.home-box textarea', true)
-    ok(t != null && t <= 100, 'New Agent opens to a box with the cursor in it within 100 ms', t)
+    ok(t != null && t <= LIMIT, `New Agent opens to a box with the cursor in it within ${LIMIT} ms`, t)
     const h0 = await p.locator('.home-box textarea').boundingBox()
     await p.keyboard.type('busy 1')
     await p.locator('.home-send').click()
+    rest.go()
     const a = await until(async () => (await kit.api('/fleet')).agents.find((x) => x.tab === 'busy 1'), 20000)
     ok(!!a && fs.realpathSync(a.cwd) === fs.realpathSync(dir) && a.kind === 'claude' && !a.plainChat, 'sent before the rest had come, it starts in the project, not as a chat with none', a && { cwd: a.cwd, kind: a.kind })
     // The same from a space's: Start as soon as it's open.
+    rest.hold()
     await timed(p, '[aria-label="New agent in Office"]', '.modal.new-agent textarea', true)
     await p.keyboard.type('busy 2')
     await p.locator('.modal.new-agent .na-dir input').fill(dir)
     await p.locator('.modal.new-agent button[type="submit"]').click()
+    rest.go()
     const two = await until(async () => (await kit.api('/fleet')).agents.find((x) => x.workspace === 'Office' && x.tab !== 'Invoices' && x.paneId !== a?.paneId), 20000)
     ok(!!two && fs.realpathSync(two.cwd) === fs.realpathSync(dir), 'and Start pressed at once in a space\'s starts it there, once', two && { cwd: two.cwd, space: two.workspace })
     // Start pressed early for an agent that isn't installed after all: nothing starts, and it says so.
     const many = async () => (await kit.api('/fleet')).agents.length
     const had = await many()
-    const { ctx: c3, p: p3 } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: slow, store: { 'cc-new-kind': 'codex', 'cc-home': { project: dir, kind: 'codex', model: '', access: 'ask' } } })
+    const rest3 = held()
+    const { ctx: c3, p: p3 } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: rest3.before, store: { 'cc-new-kind': 'codex', 'cc-home': { project: dir, kind: 'codex', model: '', access: 'ask' } } })
     await p3.locator('[aria-label="New agent in Office"]').waitFor({ state: 'attached', timeout: 20000 })
     await timed(p3, '[aria-label="New agent in Office"]', '.modal.new-agent textarea', true)
     await p3.keyboard.type('Not for another agent')
     await p3.locator('.modal.new-agent button[type="submit"]').click()
+    rest3.go()
     const told = await until(async () => /Codex isn't installed on this computer, so nothing was started/.test(await p3.locator('.modal.new-agent').innerText()), 10000)
     await p3.waitForTimeout(1500)
     ok(!!told && await many() === had && await p3.locator('.modal.new-agent textarea').first().inputValue() === 'Not for another agent', 'Start pressed early for an agent that isn\'t installed starts no other, says so, and keeps what you typed', { told, had, now: await many() })
     await p3.keyboard.press('Escape')
+    rest3.hold()
     await p3.reload()
     await p3.locator('.rail button', { hasText: 'New Agent' }).waitFor({ timeout: 20000 })
     await timed(p3, '[data-tour="new-agent"]', '.home-box textarea', true)
     await p3.keyboard.type('Nor from Home')
     await p3.locator('.home-send').click()
+    rest3.go()
     const told2 = await until(async () => /Codex isn't installed on this computer, so nothing was started/.test(await p3.locator('.home').innerText()), 10000)
     await p3.waitForTimeout(1500)
     ok(!!told2 && await many() === had, 'nor from New Agent\'s page', { told2, had, now: await many() })

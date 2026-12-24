@@ -105,11 +105,12 @@ try {
   })
 
   if (IS_MAC) await part('a meeting on now', async () => {
-    // (The calendar's stand-in: a meeting that began 5 minutes ago.)
+    // (The calendar's stand-in: a meeting that began 5 minutes ago, kept within today: near
+    // midnight its end would read as before its start.)
     const d = new Date(), p2 = (n) => String(n).padStart(2, '0')
     const hm = (x) => `${p2(x.getHours())}:${p2(x.getMinutes())}`
     const day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
-    kit.program('icalBuddy', `process.stdout.write(${JSON.stringify(`@@EV@@Weekly sync (Work)¦${day} at ${hm(new Date(+d - 5 * 6e4))} - ${hm(new Date(+d + 25 * 6e4))}¦attendees: Priya Shah, Tester\n`)})`)
+    kit.program('icalBuddy', `process.stdout.write(${JSON.stringify(`@@EV@@Weekly sync (Work)¦${day} at ${hm(new Date(Math.max(+d - 5 * 6e4, new Date(d).setHours(0, 0))))} - ${hm(new Date(Math.min(+d + 25 * 6e4, new Date(d).setHours(23, 59))))}¦attendees: Priya Shah, Tester\n`)})`)
     await api('/calendar?refresh=1').catch(() => {})
     await api('/focus', { on: true })
     // (The bar looks at the calendar every 3 minutes: now, as a change would have it.)
