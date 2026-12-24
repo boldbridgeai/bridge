@@ -78,6 +78,7 @@ export function addTo(f, opts) {
 }
 export const previews = () => cloud.previews()
 export const search = (q) => cloud.search(q)
+export const saw = (pane) => cloud.seen(cloud.need(pane))
 
 // ---------- Keys ----------
 function saveKey(id, key, slot = id) {

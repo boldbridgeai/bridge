@@ -88,12 +88,18 @@ export const onModelFallback = (fn) => { modelFallbackFn = fn }
 // Spaces go away with their last tab, except a new one you made that's still waiting for its first.
 const prune = () => { spaces = spaces.filter((w) => w.fresh || tabs.some((t) => t.workspaceId === w.id)) }
 
+// What it was doing, saved with it: finished work you haven't seen yet is still that after Bridge AI
+// starts again or updates, and one that finishes meanwhile says so (adopt, bringBack). seq: its state
+// counter, so a wait that goes on is still the same wait (needsyou.js).
+const stateOf = (p) => (p.kind === 'shell' ? {} : { ...(p.status && p.status !== 'idle' && p.status !== 'unknown' ? { status: p.status } : {}), ...(p.seen === false ? { seen: false } : {}), ...(p.seq ? { seq: p.seq } : {}) })
+const unread = (s) => s.status === 'done' && s.seen === false
+
 function save() {
   ensureDir(DATA)
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}) })),
+    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...stateOf(p) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -105,7 +111,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0 }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
@@ -187,7 +193,8 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta) // (BRIDGE_PANE: which it is, for `bridge ask`)
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
-    title: '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: !!setup && !IS_WIN,
+    // (unseen: back in its conversation, with finished work you hadn't seen: still Done.)
+    title: '', status: kind === 'shell' ? null : unseen && reopened ? 'done' : 'idle', seq, seen: !(unseen && reopened), setupPending: !!setup && !IS_WIN,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(), terminal,
     reopened, continuedAt: continuedAt || null, screenTools: screen, given: !!sessionId, left: left || null,
     bootOut: '', modelFallbackTried: !!modelFallbackTried,
@@ -382,7 +389,8 @@ async function adopt(t, s) {
   const kind = s.kind || 'shell'
   const p = {
     paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, left: s.left || null, given: s.given === true,
-    title: t.title || '', status: kind === 'shell' ? null : 'idle', seq: 0, seen: true, setupPending: false,
+    // (As it was: the next look at its screen says what came of it, so work that ended meanwhile is Done.)
+    title: t.title || '', status: kind === 'shell' ? null : ['working', 'blocked', 'done'].includes(s.status) ? s.status : 'idle', seq: s.seq || 0, seen: s.seen !== false, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
   }
   await wire(p, { screen, cols, rows })
@@ -445,7 +453,7 @@ async function bringBack(p, why) {
   reopening.set(paneId, p)
   const still = () => reopening.get(paneId) === p
   try {
-    const back = await spawnPane({ ...p, resume: true })
+    const back = await spawnPane({ ...p, resume: true, unseen: unread(p) })
     if (!still()) { try { back.proc.kill() } catch { /* gone */ } if (panes.get(paneId) === back) panes.delete(paneId) } else {
       back.workspaceId = tabs.find((t) => t.tabId === p.tabId)?.workspaceId || back.workspaceId
       if (p.midTask) carryOn(back, why)
@@ -658,9 +666,11 @@ function statusOf(p) {
   if (p.ended && !stopping) return 'unknown'
   if ((p.exited || p.gone) && Date.now() - (p.goneAt || 0) > 3000) lookGone(p)
   if (p.gone) {
-    if (p.midTask && !stopping) { p.midTask = false; save() }
+    const was = p.midTask || p.status !== 'idle'
+    if (!stopping) p.midTask = false
     p.setup = null
     if (p.status !== 'idle') { p.status = 'idle'; p.seq++ }
+    if (was && !stopping) save()
     return 'idle'
   }
   const a = adapter(p.kind)
@@ -695,10 +705,13 @@ function statusOf(p) {
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'
   // In the middle of something (working, or waiting on you mid-turn): kept, for carryOn after a crash.
   const mid = s === 'working' || (s === 'blocked' && !setup)
-  if (mid !== !!p.midTask && !stopping) { p.midTask = mid; save() } // stopping: as it was, not as it ends
+  let moved = false
+  if (mid !== !!p.midTask && !stopping) { p.midTask = mid; moved = true } // stopping: as it was, not as it ends
   if (s === 'working' && p.status !== 'working') p.seen = false
   if (s === 'idle' && !p.seen && (p.status === 'working' || p.status === 'done')) s = 'done'
-  if (s !== p.status) { p.status = s; p.seq++ }
+  // (Its finished work seen isn't news of it: the same wait, over. So its counter stays: seq.)
+  if (s !== p.status) { if (!(p.status === 'done' && s === 'idle')) p.seq++; p.status = s; moved = true }
+  if (moved && !stopping) save()
   return s
 }
 
@@ -882,6 +895,14 @@ export async function prompt(paneId, t, { enterAfter = 120, bracketed = false, e
   return { ok: true, entered: true }
 }
 export async function focusAgent(paneId) { need(paneId).seen = true }
+// Its finished work read, in Bridge AI: no longer Done, now and after a restart.
+export async function sawAgent(paneId) {
+  const p = need(paneId)
+  if (p.seen) return
+  p.seen = true
+  statusOf(p)
+  save()
+}
 // The agent now continues in another session (Codex after an edit): resume that one from here on. null:
 // the one it had isn't its. since: when that conversation began, if it isn't the one before going on (ms).
 export async function setSession(paneId, sessionId, { since = null } = {}) {

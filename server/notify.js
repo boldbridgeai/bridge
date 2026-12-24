@@ -206,6 +206,7 @@ export async function pick(paneId, { seq, qid, n }) {
 
 // ---------- Agents ----------
 const seen = new Map() // paneId -> { status, seq }
+const away = new Set() // panes being reopened as the server started
 let primed = false
 // Another herdr session in view: its agents are new to us, not news, and the last session's
 // agents only left the view (they didn't finish). Called before the first fleet of that session.
@@ -217,8 +218,10 @@ export const quietWhile = (fn) => { quiet = fn }
 export function onFleet(fleet, cfg = {}) {
   const want = cfg.notify || {}
   for (const a of fleet.agents || []) {
-    if (a.reopening || a.cantReopen) continue // (not back yet: no news of it)
+    if (a.reopening || a.cantReopen) { away.add(a.paneId); continue } // (not back yet: no news of it)
     const before = seen.get(a.paneId)
+    // (Back with what it had finished before Bridge AI started again: said then.)
+    if (away.delete(a.paneId) && !before && a.status === 'done') { seen.set(a.paneId, { status: a.status, seq: a.seq }); continue }
     seen.set(a.paneId, { status: a.status, seq: a.seq })
     // A change to "needs you" or "finished", or a new agent that shows up already there (after
     // the first look, so a restart doesn't announce everything again).

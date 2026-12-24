@@ -2167,9 +2167,11 @@ app.post('/api/conductor/worktrees/add', cdWrap(async (req) => {
   return out
 }))
 
+// You read it, in a window or on a phone (src/readit.js): finished work isn't Done any more.
 app.post('/api/agents/:pane/focus', wrap(async (req) => {
-  await rt.focusAgent(req.params.pane)
+  await rt.sawAgent(req.params.pane)
   touched(req.params.pane)
+  pushFleet()
   return { ok: true }
 }))
 
@@ -6772,7 +6774,17 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
 }))
-app.post('/api/needs-you/clear', wrap((req) => waiting.clear(req.body?.id)))
+// Cleared: its finished work is seen, so it isn't Done in the sidebar and on the board either.
+app.post('/api/needs-you/clear', wrap(async (req) => {
+  const id = String(req.body?.id || '')
+  const r = waiting.clear(id)
+  const at = id.lastIndexOf('@')
+  if (at > 0 && !id.startsWith('signin:')) {
+    const a = (await fleetView().catch(() => null))?.agents.find((x) => x.paneId === id.slice(0, at) && String(x.seq ?? 0) === id.slice(at + 1))
+    if (a?.status === 'done') { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); pushFleet() }
+  }
+  return r
+}))
 
 // ---------- Home (home.js; home.on: on unless you turn it off) ----------
 // What needs you, what's ready to look at and what's coming up, on this device and your others (from
