@@ -25,10 +25,11 @@
 .ho-pop .na-field input.mono { font: 12.5px var(--font-mono); }
 .ho-old { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
 .ho-warn { margin: 0; font-size: 12px; line-height: 1.45; color: var(--warning); }
-.ho-foot { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px; }
+/* (Its buttons stay in sight, whatever the panel has to scroll.) */
+.ho-foot { position: sticky; bottom: -10px; z-index: 1; display: flex; justify-content: flex-end; gap: 6px; margin: 0 -10px -10px; padding: 8px 10px 10px; background: var(--pane); border-top: 1px solid var(--line); }
 .ho-foot .btn.primary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Phone: across the message box, with inputs big enough not to zoom. */
 .app.narrow .ho-pop { width: auto; }
-.app.narrow .ho-pop .na-field input, .app.narrow .ho-pop .na-field select, .app.narrow .ho-pop .na-field textarea { font-size: 16px; height: 36px; }
+.app.narrow .ho-pop .na-field input, .app.narrow .ho-pop .na-field select, .app.narrow .ho-pop .na-field textarea { font-size: 16px; height: 40px; }
 .app.narrow .ho-pop .na-field textarea { height: auto; }
-.app.narrow .ho-foot .btn { height: 34px; }
+.app.narrow .ho-foot .btn { height: 40px; }

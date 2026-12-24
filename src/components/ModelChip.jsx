@@ -4,6 +4,7 @@ import { AgentIcon } from './settings/ProviderIcon.jsx'
 import { api, usePoll } from '../api.js'
 import { ChatOpen } from '../lazy.jsx'
 import { HandoffPanel, useHandoff, useHandedNote } from './Handoff.jsx'
+import { AcctDot } from './AccountMenu.jsx'
 import { carryDraft } from './Composer.jsx'
 import { EFFORT_LABEL } from '../recommended.js'
 import { chatRows, learnNames, modelLabel, rowOf } from '../models.js'
@@ -67,6 +68,7 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
   // and it's asked for again then.
   const { data, refresh } = usePoll(`/agents/${pid}/model`, fast ? 1600 : 5000, { quiet: fast ? 0 : 30000 })
   const seen = agent.modelSeen || null
+  const onIt = account?.list?.find((a) => a.id === account.current) || null
   useEffect(() => { if (seen) refresh() }, [seen]) // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState(null) // the agent picked to hand off to: its confirm panel shows
@@ -170,7 +172,7 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
         {switching ? <Icon name="refresh" size={12} className="spin" /> : <AgentIcon kind={agent.kind} size={14} name={data.label} className="mc-mark" />}
         <span className="mc-name">{label}</span>
         {levelTag && <span className="mc-level">{levelTag}</span>}
-        {account && <span className="mc-acct"><Icon name="users" size={11} /><span>{account.label}</span></span>}
+        {account && <span className="mc-acct">{onIt ? <AcctDot a={onIt} /> : <Icon name="users" size={11} />}<span>{account.label}</span></span>}
         <Icon name="down" size={11} className="mc-caret" />
       </button>
       {open && (panel

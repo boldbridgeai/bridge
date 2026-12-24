@@ -561,7 +561,7 @@ try {
   const editApp = (st) => page(b, kit.url, { before: async (c) => {
     await before(c)
     // (gpt-5-mini, picked before its provider retired it: GPT-6.1 Terra rewrites in its place.)
-    await c.route(/\/api\/chat\/models(\?|$)/, (r) => r.fulfill({ json: { models: [{ id: 'ollama:llama3', label: 'llama3', provider: 'Ollama', via: 'local' }, { id: 'openai:gpt-5', label: 'gpt-5', provider: 'OpenAI', via: 'key' }, { id: 'openai:gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'OpenAI', via: 'key' }], retired: { 'openai:gpt-5-mini': { id: 'openai:gpt-5-mini', label: 'gpt-5-mini', since: '2026-12-11', how: 'known', instead: 'openai:gpt-6.1-terra', insteadLabel: 'GPT-6.1 Terra', provider: 'OpenAI', successor: true } } } }))
+    await c.route(/\/api\/chat\/models(\?|$)/, (r) => r.fulfill({ json: { models: [{ id: 'ollama:llama3', label: 'llama3', provider: 'Ollama', via: 'local' }, { id: 'openai:gpt-5', label: 'gpt-5', provider: 'OpenAI', via: 'key' }, { id: 'openai:gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'OpenAI', via: 'key' }], retired: { 'openai:gpt-5-mini': { id: 'openai:gpt-5-mini', label: 'GPT-5 Mini', since: '2026-12-11', how: 'known', instead: 'openai:gpt-6.1-terra', insteadLabel: 'GPT-6.1 Terra', provider: 'OpenAI', successor: true } } } }))
     await c.route(/\/api\/fix(\?|$)/, (r) => r.fulfill({ json: { mac: st.platform === 'darwin', win: st.platform === 'win32', app: { name: 'Bridge AI', desktop: true }, panes: {}, restart: [], tools: {}, canReset: true, desktop: null, asked: null } }))
     await c.addInitScript((s0) => {
       window.__ed = { configured: [], asked: 0 }
