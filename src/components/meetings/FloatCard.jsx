@@ -351,6 +351,9 @@ export default function FloatCard() {
   }
   const move = (e) => {
     const d = drag.current
+    // Closed with the pointer on it (its meeting only now heard of, its window hidden for a moment):
+    // no enter comes for a pointer that's already there, so its next move opens it.
+    if (!d && !hover) enter()
     if (!d || !app().floatMove) return
     const dx = e.screenX - d.x, dy = e.screenY - d.y
     if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return
