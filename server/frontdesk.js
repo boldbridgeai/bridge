@@ -4565,6 +4565,16 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // 'agent', agent } or { kind: 'model', model }), or null. For the OK a phone asks first
     // (index.js, aiconsent.js).
     async firstAnswerer(bot) { return (await answerersOf(bot)).list.find((x) => !x.why) || null },
+    // The conversations the bots answered people in (a Set of session ids): theirs, not yours, so
+    // finding a thread leaves them out (find.js).
+    runSessions() {
+      const out = new Set(sessions.all().map((s) => s.claudeSession).filter(Boolean))
+      for (const b of bots.values()) {
+        for (const c of b.st.convs.values()) if (c.session?.id) out.add(c.session.id)
+        for (const q of b.st.questions.values()) for (const x of [q.paused, ...q.runs]) if (x?.session) out.add(x.session)
+      }
+      return out
+    },
     // A bot's live session in a pane, for tidying it while it's idle (compact.js): which bot and session,
     // whether a turn of it is under way, and when it last had one. null for any other pane.
     sessionAt(paneId) {

@@ -58,6 +58,7 @@ import * as worktrees from './worktrees.js'
 import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
+import { makeFinder } from './find.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
 import * as calcRates from './rates.js'
@@ -2729,7 +2730,7 @@ async function archiveWhere(match) {
     if (!a.sessionId || !adapter(a.kind).resume) continue
     let last = ''
     try { last = preview(a)?.text || '' } catch { /* no transcript */ }
-    archive.add({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId, cwd: a.cwd, label: a.chief ? 'Chief of Staff' : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace, preview: last })
+    archive.add({ kind: a.kind, sessionId: a.sessionId, paneId: a.paneId, cwd: a.cwd, label: a.chief ? 'Chief of Staff' : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title, workspace: a.workspace, branch: a.worktree?.branch || worktrees.describe(a.cwd)?.branch, preview: last })
   }
 }
 // The Bridge-made worktrees of the panes about to close; once they have, each one no other pane
@@ -2847,6 +2848,21 @@ app.get('/api/search', wrap(async (req) => {
   const fromCloud = cloud.search(req.query.q)
   if (fromCloud.length) { out.results = [...fromCloud, ...out.results]; out.total = (out.total || 0) + fromCloud.length }
   return out
+}))
+// Find a thread by what it was about, open or closed, on this computer (find.js): every word, in any
+// order. Called by whoever may call /api/search, and it shows less: never a bot's answers to others.
+// ?q= (nothing: the latest threads), names=1 (at once, no conversation read), all=1 (take longer, look
+// at every log), id= (that conversation alone), limit=. partial: what it couldn't look at, and why.
+const finder = makeFinder({
+  fleet: fleetView, closed: () => archive.all(), describe: (cwd) => (cwd ? worktrees.describe(cwd) : null),
+  projectOf: needsYou.projectOf, nameOf: needsYou.nameOf, canResume: (kind) => !!adapter(kind).resume, labelOf: (kind) => adapter(kind).label || kind,
+  botRuns: () => new Set([...desk.runSessions(), ...delegate.sessionsOf('desk')]), cloud: (q) => cloud.search(q),
+})
+app.get('/api/find', wrap(async (req, res) => {
+  const { q, names, all, id, limit } = req.query
+  if (id && !/^[\w-]{8,64}$/.test(String(id))) throw new Error("That isn't a conversation")
+  const out = await finder.find({ q: String(q || ''), names: names === '1', all: all === '1', id: id ? String(id) : null, limit, signal: leaving(req, res) })
+  return { ...out, computer: relay.thisName() }
 }))
 // never: an agent closed before it got as far as a conversation (its log was never written), which
 // Resume starts fresh, as History says.

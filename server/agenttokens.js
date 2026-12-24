@@ -80,6 +80,8 @@ const FILES = {
   copilot: async (root) => (await ls(root)).map((id) => path.join(root, id, 'events.jsonl')),
   cursor: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'agent-transcripts'))).map((id) => path.join(root, p, 'agent-transcripts', id, `${id}.jsonl`))))).flat(),
 }
+// Every log of one agent's (find.js), and under another root of its (Gemini CLI's in macOS's sandbox).
+export const logsOf = (kind, root = ROOTS[kind]()) => FILES[kind](root)
 const READ = { gemini, agy, qwen, copilot, cursor: null }
 export const KINDS = Object.keys(FILES)
 

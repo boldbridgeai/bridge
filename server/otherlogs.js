@@ -517,3 +517,10 @@ export const OTHER = { gemini, agy, qwen, copilot, cursor }
 // Code's projects/<folder>/chats, Copilot CLI's session-state/<id>, Cursor Agent's
 // projects/<folder>/agent-transcripts/<id>.
 export const ROOTS = { gemini: () => path.join(geminiRoot(), 'tmp'), agy: agyRoot, qwen: qwenRoot, copilot: copilotDir, cursor: cursorRoot }
+// Gemini CLI's, wherever it kept them (in macOS's sandbox, under ~/.cache), and the folder each of its
+// projects is, as its own list says: [{ tmp, folders: { name: folder } }].
+export const geminiPlaces = () => geminiRoots().map((root) => {
+  const folders = {}
+  try { for (const [dir, name] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'projects.json'), 'utf8')).projects || {})) folders[String(name)] = dir } catch { /* none */ }
+  return { tmp: path.join(root, 'tmp'), folders }
+})

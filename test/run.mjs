@@ -260,6 +260,8 @@ const SUITES = [
   // Pass It's screens: Settings › Devices & Access › Pass It on the computer and on a phone paired
   // through the relay, and the phone apps' clipboard (stood in for), in both browsers.
   { name: 'pass-it-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/settings\/(PassIt\.jsx|passit\.css|search\.js)$/, /^src\/(passit|copy|download)\.js$/, /^src\/components\/Settings\.jsx$/, /^server\/(passit|clipboard)\.js$/, /^shared\/(passit|places)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
+  // Finding a thread by what it was about, on one computer (server/find.js): who may ask, too.
+  { name: 'find', build: null, covers: [/^server\/(find|search|otherlogs|agenttokens|archive|frontdesk|delegate|apiauth)\.js$/, /^shared\/findwords\.js$/, /^test\/lib\/findlogs\.mjs$/] },
   { name: 'devices', build: null, covers: [/^server\/(machines|relay|index)\.js$/, /^relay\//, /^test\/stand-ins\/relay\.mjs$/] },
   // Another of your computers that can't reach this one: said as it is, and back by itself where it can.
   { name: 'devices-reach', build: null, covers: [/^server\/(machines|relay|letin|remote|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },

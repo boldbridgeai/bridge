@@ -17,13 +17,18 @@ const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.js
 // Computer Use's runs through your agent (cuagent.js), in folders of Bridge AI's own: never searched
 // (what was on your screen went with them). By their folder, and Claude Code's log folder named for it.
 const CU = () => dataFile('computer-use')
-const cuLogs = () => CU().replace(/[^a-zA-Z0-9]/g, '-')
+export const cuLogs = () => CU().replace(/[^a-zA-Z0-9]/g, '-')
 export const computerUse = (cwd) => { if (!cwd) return false; const p = path.resolve(String(cwd)); return p === CU() || p.startsWith(CU() + path.sep) }
 
-// What a log line says, if it's a message from you or the agent: { role, text, ts, cwd? }.
+// What a log line says, if it's a message from you or the agent: { role, text, ts, cwd? }. sayOf: the
+// same from the line as read (find.js reads the same logs, by the same rules).
 function messageOf(kind, line) {
   let e
   try { e = JSON.parse(line) } catch { return null }
+  return sayOf(kind, e)
+}
+export function sayOf(kind, e) {
+  if (!e || typeof e !== 'object') return null
   if (kind === 'claude') {
     if ((e.type !== 'user' && e.type !== 'assistant') || e.isMeta || e.isSidechain || e.isCompactSummary) return null
     const c = e.message?.content
