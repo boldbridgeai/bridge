@@ -53,6 +53,7 @@ const PATHS = {
   'view:issues': { phone: 'Agents › ⋯ › Issues', shows: '.issues.phone' },
   // Insights: every session with your coding agents and your week, from More.
   'view:insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
+  'view:models': { phone: 'More › Open Models', shows: '.om.phone .om-body' },
   // ⌘K's actions (App.jsx paletteActions).
   'a:homeview': { phone: 'Home', shows: '.hm', trial: 'home' },
   'a:everything': { phone: 'Home › ⋯ › See everything', shows: '.ey', trial: 'home' },
@@ -71,6 +72,7 @@ const PATHS = {
   // Whiteboards are in Studio (its Files, at Whiteboards).
   'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
   'a:coding-insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
+  'a:open-models': { phone: 'More › Open Models', shows: '.om.phone .om-body' },
   'a:studio': { phone: 'More › Studio', shows: '.sd-home' },
   'a:tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'a:map': { phone: 'Agents › ⋯ › Map', shows: '.am' },
