@@ -254,6 +254,7 @@ export function status() {
     // The code for people trying this computer (bridge-ai pair --review), and how many it has paired.
     review: review() ? (({ code, link, expires, uses, max }) => ({ code, link, expires, uses, max }))(review()) : null,
     awake: conf.awake !== false,
+    awakeAsked: typeof conf.awake === 'boolean',
     awakeNow: !!awakeProc,
     canAwake: CAN_AWAKE,
   }

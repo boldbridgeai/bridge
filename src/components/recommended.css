@@ -2,20 +2,19 @@
    and a task's effort chip. */
 
 /* The recommendation: what, why, and Use these or Keep. */
-.rec-card { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--pane)); min-width: 0; }
-.rec-icon { flex: none; color: var(--accent); align-self: flex-start; margin-top: 2px; }
+.rec-card { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); min-width: 0; }
+.rec-icon { flex: none; color: var(--ink-3); align-self: flex-start; margin-top: 2px; }
 .rec-text { flex: 1 1 260px; min-width: 0; display: grid; gap: 2px; }
 .rec-text b { font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .rec-text .small { line-height: 1.4; }
 .rec-acts { display: flex; gap: 6px; flex-wrap: wrap; flex: none; }
-.rec-card.compact { padding: 9px 11px; }
+.rec-line { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.rec-line .link-btn { margin-left: 6px; }
 .rec-err { color: var(--critical); }
 .rec-none { display: flex; align-items: flex-start; gap: 6px; margin: 0; line-height: 1.4; }
 .rec-none svg { flex: none; margin-top: 2px; }
 
 /* Settings › Agents: under an agent's row, the recommendation and what it starts with. */
-.st-agent-row.has-rec { flex-wrap: wrap; }
-.st-agent-row .rec-below { flex: 1 0 100%; min-width: 0; display: grid; gap: 8px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--line); }
 .rec-starts { display: grid; gap: 6px; min-width: 0; }
 .rec-now { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 .rec-now b { font-weight: 600; }
@@ -23,9 +22,6 @@
 .rec-pick { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .rec-field { display: grid; gap: 3px; flex: 1 1 180px; min-width: 0; max-width: 260px; }
 .rec-field .st-input { width: 100%; height: 32px; }
-
-/* Setup's Connect your AI: under the agent's row. */
-.wiz-agents li > .rec-card, .wiz-agents li > .rec-none { flex: 1 0 100%; }
 
 /* A task's effort chip, by its message (New, Home's box). */
 .eff-wrap { position: relative; min-width: 0; display: inline-flex; }

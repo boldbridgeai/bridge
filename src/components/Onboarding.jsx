@@ -1,55 +1,40 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import Icon, { Gi } from './Icon.jsx'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
-import { api, settingsChanged, refetch, viaRelay } from '../api.js'
-import SignInButton, { InstallAgentButton, canSignIn } from './SignIn.jsx'
-import { SetupList, useSetupPlan, alreadyLine, readyLine } from './SetupAll.jsx'
-import { usePhoneOffer, PhonePick } from './OnboardingPhone.jsx'
-import { runProgress } from '../setupPlan.js'
-import { RecommendCard, useRecommended } from './Recommended.jsx'
-import { t, tn, tx } from '../i18n/index.js'
-import { where } from './settings/search.js'
-import PermissionsPanel from './PermissionsPanel.jsx'
-import { desktopApp } from '../permissions.js'
+import { api, settingsChanged, refetch } from '../api.js'
+import { openSettings } from './SignIn.jsx'
+import { AgentSetupList } from './AgentSetup.jsx'
+import { useAgents, useAgentGroups, isReady, bestOf } from '../agentSetup.js'
+import { RecommendLine, useRecommended } from './Recommended.jsx'
 import { Failure } from './ReportThis.jsx'
+import { t } from '../i18n/index.js'
 
-// First run, in short steps. First what you'll use Bridge AI for (agents, meetings, both or
-// everything), which turns on only that and starts Home with three tiles for it (server/index.js
-// USE_PATCH, shared/homelayout.js SIMPLE), and, alongside any of them, My notes are in Obsidian,
-// which turns on Bridge AI Sync with the vault you point it at (one Obsidian knows, or a folder you
-// pick; at this computer only). Then how much Bridge AI sets up by itself (just Node.js for the agents,
-// which asks for no password and nothing to allow; everything it uses, in the background while you
-// carry on, with what needs you said where you are; or later, from Settings › General), where to set
-// up your phone (Settings › Devices, once Bridge AI's relay exists: setup asks for nothing) and
-// whether it stays awake for your phone, your AI
-// (any plan you sign in with, what's on this computer signed in or not, with Install and Sign in
-// right there; or an API key, or a model running on this computer: any one is enough; with
-// Recommended Settings, the model and effort that suit a signed-in Claude Code's plan), then your
-// projects (the folders your agents already worked in, the likely ones ticked). On a Mac's desktop app,
-// before the projects, Permissions: the one Permissions panel (PermissionsPanel.jsx), every one Bridge
-// AI can use here with what it's for, nothing asked until a button is clicked, and Skip as good as
-// Continue (each is asked the first time a feature needs it anyway). The step you're on is kept a
-// while, so a restart macOS asks for comes back to it. Nothing has to be
-// done to go on, and it can be closed at any step: name, weather and your phone keep their guessed
-// defaults and live in Settings. It ends on Home, whatever you came for (meeting notes, dictation, a
-// chat), or on New when you set up an agent here, ready to start work with it (onDone's agent).
-const STARTERS = [
-  ['claude', tx('With a Claude Pro, Max or Team plan.')],
-  ['codex', tx('With a ChatGPT Plus, Pro or Business plan.')],
-  ['gemini', tx('With a Google account, free to start.')],
-  ['copilot', tx('With a GitHub Copilot plan.')],
-  ['cursor', tx('With a Cursor plan.')],
-]
+// First run, on one page with one button. How things stand is its title ("Claude Code is ready"); then
+// the agents here and the most used ones, each a row whose Set up carries it from nothing to Ready
+// (AgentSetup.jsx, the same rows as Settings › Agents & Models › Agents); the other agents, an API key
+// or a model on this computer folded away; and your projects, the folders your agents already worked
+// in, as one line with Review. Nothing has to be done to press the button: name, weather and the
+// Chief of Staff's agent keep their guessed defaults, and what the first run used to ask is asked where
+// it's needed instead: what you use Bridge AI for in Settings › You (Agents and meetings to start
+// with), each permission by the feature that needs it, keeping awake as a phone is connected
+// (settings/Relay.jsx), Obsidian beside the first meeting's notes (meetings/obsidianoffer.jsx), and
+// the speech models, the calendar and the rest in Settings' Set up (SetupAll.jsx).
+// It ends on New, ready for a first message, when there's something to send it to; else on Home.
+
 // An API key instead of a plan: the providers people most often have one for.
 const KEYS = [['anthropic', 'Anthropic (Claude)', 'ANTHROPIC_API_KEY'], ['openai', 'OpenAI', 'OPENAI_API_KEY'], ['gemini', 'Google Gemini', 'GEMINI_API_KEY'], ['openrouter', 'OpenRouter', 'OPENROUTER_API_KEY'], ['xai', 'xAI (Grok)', 'XAI_API_KEY'], ['mistral', 'Mistral', 'MISTRAL_API_KEY']]
+// Open Models, where this build has it; else where models on this computer were set up before it.
+const models = Object.values(import.meta.glob('./models/open.js', { eager: true }))[0]
+const openModels = () => (models ? models.openModels('fit') : openSettings('providers'))
+// How long Start waits for the look at your projects, which is nearly always back by then.
+const SCAN_MS = 5000
 
 // A key pasted here, saved as in Settings › Model Providers, and checked with the provider.
-function KeyQuick() {
+// onConnected(name): it works.
+function KeyQuick({ onConnected }) {
   const [id, setId] = useState(KEYS[0][0])
   const [key, setKey] = useState('')
   const [st, setSt] = useState(null) // { busy } | { ok, text } | { error }
-  const [local, setLocal] = useState([]) // Ollama or LM Studio, running here
-  useEffect(() => { api('/providers').then((d) => setLocal((d.providers || []).filter((p) => p.local && p.status === 'connected').map((p) => p.name))).catch(() => {}) }, [])
   const save = async (e) => {
     e.preventDefault()
     const [, label, env] = KEYS.find((k) => k[0] === id)
@@ -59,236 +44,161 @@ function KeyQuick() {
       await api(`/providers/${id}`, { method: 'PUT', body: { values: { [env]: key.trim() } } })
       const res = await api(`/providers/${id}/test`, { method: 'POST' }).catch((x) => ({ ok: false, message: x.message }))
       setKey('')
-      setSt(res.ok === false ? { error: t('Saved, but {name} turned it down: {reason}.', { name: label, reason: res.message || t('check the key') }) } : { ok: true, text: t('{name} is connected. Any of its models works in New chat and New agent › Any model.', { name: label }) })
-    } catch (x) { setSt({ error: x.message }) }
+      if (res.ok === false) return setSt({ error: t('Saved, but {name} turned it down: {reason}.', { name: label, reason: res.message || t('check the key') }) })
+      setSt({ ok: true, text: t('{name} is connected. Its models are in New, under Any model.', { name: label }) })
+      onConnected?.(label)
+    } catch (x) { setSt({ error: x }) }
   }
   return (
-    <div className="wiz-key">
-      <p className="muted small wiz-note"><Icon name="chat" size={12} /> {t('No plan? An API key works too:')}</p>
+    <div className="wiz-part wiz-key">
+      <b>{t('An API key')}</b>
+      <p className="as-hint">{t('Billed by use, by the provider. Kept on this computer.')}</p>
       <form className="wiz-key-row" onSubmit={save}>
-        <select className="wiz-select" value={id} onChange={(e) => setId(e.target.value)} aria-label={t('Provider')}>
+        <select className="st-input" value={id} onChange={(e) => setId(e.target.value)} aria-label={t('Provider')}>
           {KEYS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
         </select>
         <input className="st-input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t('Paste the API key')} aria-label={t('API key')} />
-        <button type="submit" className="btn small" disabled={!key.trim() || st?.busy}>{st?.busy ? t('Checking…') : t('Add')}</button>
+        <button type="submit" className="btn" disabled={!key.trim() || st?.busy}>{st?.busy ? t('Checking…') : t('Add')}</button>
       </form>
-      {st?.ok && <p className="small wiz-ok"><Icon name="check" size={12} /> {st.text}</p>}
-      {st?.error && <p className="error-text small">{st.error}</p>}
-      {local.length > 0 && <p className="muted small wiz-note"><Icon name="laptop" size={12} /> {local.length === 1 ? t('{names} is running on this computer: its models work too.', { names: local.join(' and ') }) : t('{names} are running on this computer: their models work too.', { names: local.join(' and ') })}</p>}
-    </div>
-  )
-}
-const STEPS = { use: tx('What for'), setup: tx('Set up'), ai: tx('Your AI'), perms: tx('Permissions'), projects: tx('Your projects') }
-// What you'll use Bridge AI for: each says what it turns on. Both is picked to start with.
-const USES = [
-  ['agents', 'terminal', 'blue', tx('Agents'), tx('Claude Code, Codex and other agents at work in your projects.')],
-  ['meetings', 'meeting', 'red', tx('Meetings'), tx('Notes and a transcript of your calls, made on this computer.')],
-  ['both', 'grid', 'indigo', tx('Agents and meetings'), tx('Both of those, side by side.')],
-  ['everything', 'sparkle', 'orange', tx('Everything'), tx('Both, with Tools, Bots and Scheduled Routines turned on too.')],
-]
-
-// My notes are in Obsidian: the vault to keep them in, from the ones Obsidian knows here (its own
-// list: nothing in a vault is looked at), another folder picked in the app, or typed in a browser.
-function ObsidianPick({ notes, setNotes }) {
-  const [vaults, setVaults] = useState(null)
-  useEffect(() => { if (notes.on && !vaults) api('/sync/vaults').then((r) => setVaults(r.vaults || []), () => setVaults([])) }, [notes.on, vaults])
-  useEffect(() => { if (vaults?.length && !notes.vault) setNotes((n) => ({ ...n, vault: vaults[0].path })) }, [vaults]) // eslint-disable-line react-hooks/exhaustive-deps
-  const pickFolder = window.bridgeApp?.pickFolder
-  const other = async () => { const d = await pickFolder().catch(() => null); if (d) setNotes((n) => ({ ...n, vault: d })) }
-  const listed = (vaults || []).some((v) => v.path === notes.vault)
-  return (
-    <div className="wiz-notes">
-      <label className="wiz-awake">
-        <input type="checkbox" checked={notes.on} onChange={(e) => setNotes((n) => ({ ...n, on: e.target.checked }))} />
-        <b>{t('My notes are in Obsidian')}</b>
-        <small>{t('Your meeting notes go into your vault and stay up to date there, by the Bridge AI Sync plugin. What you write in them stays yours.')}</small>
-      </label>
-      {notes.on && (
-        <div className="wiz-vault">
-          {vaults === null ? <p className="muted small">{t('Looking for your vaults…')}</p> : (
-            <div className="wiz-key-row">
-              <Icon name="folder" size={13} />
-              {vaults.length > 0 ? (
-                <select className="wiz-select" value={listed ? notes.vault : ''} onChange={(e) => (e.target.value ? setNotes((n) => ({ ...n, vault: e.target.value })) : other())} aria-label={t('Your vault')}>
-                  {vaults.map((v) => <option key={v.path} value={v.path} title={v.path}>{v.name}</option>)}
-                  {!listed && notes.vault && <option value="">{notes.vault}</option>}
-                  {pickFolder && listed && <option value="">{t('Another folder…')}</option>}
-                </select>
-              ) : pickFolder ? (
-                <>
-                  {notes.vault ? <code className="wiz-vault-path" title={notes.vault}>{notes.vault}</code> : <span className="muted small">{t('Obsidian has no vaults on this computer yet.')}</span>}
-                  <button type="button" className="btn small" onClick={other}>{notes.vault ? t('Change…') : t('Choose your vault folder…')}</button>
-                </>
-              ) : (
-                <input className="st-input" value={notes.vault || ''} onChange={(e) => setNotes((n) => ({ ...n, vault: e.target.value }))} placeholder={t('Your vault\'s folder (optional)')} aria-label={t('Your vault')} />
-              )}
-            </div>
-          )}
-          <p className="muted small">{t('Then in Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on. It finds Bridge AI by itself.')}</p>
-        </div>
-      )}
-    </div>
-  )
-}
-// Where you were, kept for a while: a restart (one macOS asks for) comes back to this step.
-const STEP_KEY = 'cc-onb-step'
-const keptStep = () => { try { const k = JSON.parse(localStorage.getItem(STEP_KEY) || 'null'); return k && Date.now() - k.at < 15 * 60_000 ? k.step : 0 } catch { return 0 } }
-// The recommended one asks for no password and nothing to allow: the rest waits until it's used.
-const LEVELS = [
-  ['basic', tx('Just what agents need (recommended)'), tx('Node.js, so any agent installs in one click. No password, nothing to allow. Meeting notes, voice notes and the calendar set themselves up the first time you use them.')],
-  ['full', tx('Everything'), tx('Node.js, meeting notes, voice notes and your calendar, set up in the background while you carry on (the speech model is a 670 MB download). Asks for your password once, then for what macOS needs you to allow.')],
-  ['later', tx('Later'), tx('Nothing now. {place} has it all in one place whenever you want it.')],
-]
-const HAVE_NODE = tx('Node.js is already here, so there\'s nothing to install. Meeting notes, voice notes and the calendar set themselves up the first time you use them.')
-// Everything, as it is on this computer: off a Mac, nothing asks; on a Mac without Apple's developer
-// tools they come too (with the password); with them and nothing for Homebrew to bring, no password.
-const FULL = {
-  other: tx('Node.js, meeting notes and voice notes, set up in the background while you carry on (the speech model is a 670 MB download).'),
-  devtools: tx('Node.js, Apple\'s developer tools, meeting notes, voice notes and your calendar, set up in the background while you carry on (the speech model is a 670 MB download, the developer tools about 1 GB). Asks for your Mac\'s password once, then for what macOS needs you to allow.'),
-  nopassword: tx('Node.js, meeting notes, voice notes and your calendar, set up in the background while you carry on (the speech model is a 670 MB download). Then asks for what macOS needs you to allow.'),
-}
-const fullNote = (plan, note) => {
-  if (!plan) return note
-  if (!plan.mac) return FULL.other
-  const left = (id) => plan.items.some((i) => i.id === id && i.state !== 'done')
-  return left('devtools') ? FULL.devtools : left('homebrew') ? note : FULL.nopassword
-}
-// What Everything will ask of you on this Mac, said before it starts (each only where it applies):
-// the password (typed here, in setup), macOS's own window for the developer tools when it opens
-// one, and what's yours to allow, which macOS only asks about once you press its Allow.
-function Expect({ plan }) {
-  const left = (id) => plan.items.some((i) => i.id === id && !['done', 'running'].includes(i.state))
-  const rows = [
-    (left('devtools') || left('homebrew')) && ['unlock', t('Your Mac\'s password, once, typed right here in setup: the one you log in to this Mac with. Nothing shows as you type it.')],
-    left('devtools') && ['tool', t('If macOS opens a window for Apple\'s developer tools, click Install (not Get Xcode), then Agree. Everything else carries on by itself.')],
-    (left('calendar') || left('mail')) && ['calendar', left('calendar') && left('mail') ? t('Your calendar and Mail each get an Allow button. macOS asks only when you press it.')
-      : left('calendar') ? t('Your calendar gets an Allow button. macOS asks only when you press it.') : t('Mail gets an Allow button. macOS asks only when you press it.')],
-  ].filter(Boolean)
-  if (!rows.length) return null
-  return (
-    <div className="wiz-expect">
-      <b>{t('What you\'ll see')}</b>
-      <ul>{rows.map(([icon, text]) => <li key={icon}><Icon name={icon} size={13} /><span>{text}</span></li>)}</ul>
+      {st?.ok && <p className="as-hint wiz-ok" role="status"><Icon name="check" size={13} /> {st.text}</p>}
+      {st?.error && <p className="as-problem" role="alert"><Icon name="alert" size={13} /><span><Failure error={st.error} /></span></p>}
     </div>
   )
 }
 
-// What the Set up Bridge AI tab is waiting for, as a link back to it in setup's first step.
-const WAITS = { password: tx('Type your Mac\'s password'), terminal: tx('See the Set up Bridge AI tab'), window: tx('Click Install in macOS\'s window') }
-const ago = (t) => {
-  const s = (Date.now() - t) / 1000
+// A model on this computer: which one suits it (/llm, which says why when none can run), and those of
+// Ollama or LM Studio when one's running. Nothing downloads from here: its button starts Bridge AI at
+// Open Models, where Download is.
+function LocalModel({ running, onStart, busy }) {
+  const [llm, setLlm] = useState(null)
+  useEffect(() => { api('/llm').then(setLlm).catch(() => setLlm({})) }, [])
+  const best = llm?.recommended?.label
+  return (
+    <div className="wiz-part">
+      <b>{t('A model on this computer')}</b>
+      <p className="as-hint">{running.length > 0 ? t('{names} is running here: its models work in New, under Any model.', { names: running.join(', ') })
+        : !llm ? t('Looking…')
+          : llm.offered === false ? `${llm.why || t('None can run on this computer')}.`.replace(/\.\.$/, '.')
+            : best ? t('Free, private and works offline. {model} suits this computer.', { model: best }) : t('Free, private and works offline.')}</p>
+      {llm?.offered && <button type="button" className="btn" disabled={busy} onClick={onStart}>{t('Start and choose a model')}</button>}
+    </div>
+  )
+}
+
+// Your projects: one line that says what was found, and the list behind Review, where any can be
+// left out. picked: a Set of paths.
+const ago = (at) => {
+  const s = (Date.now() - at) / 1000
   return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`
+}
+const AGENT = { claude: 'Claude Code', codex: 'Codex' }
+function Projects({ found, picked, setPicked }) {
+  const [open, setOpen] = useState(false)
+  const on = found?.filter((x) => picked.has(x.path)) || []
+  const of = on.length ? on : found || []
+  const from = [...new Set(of.flatMap((x) => Object.keys(x.kinds || {})))].map((k) => AGENT[k]).filter(Boolean)
+  const names = of.slice(0, 5).map((x) => x.name).join(', ')
+  if (!found) return <p className="as-wait"><span className="aa-spin" aria-hidden="true" />{t('Looking for projects from Claude Code and Codex…')}</p>
+  if (!found.length) return <p className="as-hint">{t('None yet. You\'ll pick a folder the first time you start work.')}</p>
+  const title = on.length === 1 ? (from.length ? t('1 project from {agents}', { agents: from.join(' and ') }) : t('1 project'))
+    : on.length ? (from.length ? t('{n} projects from {agents}', { n: on.length, agents: from.join(' and ') }) : t('{n} projects', { n: on.length }))
+      : t('{n} folders found, none picked', { n: found.length })
+  return (
+    <>
+      <div className="wiz-line">
+        <span className="as-name"><b>{title}</b><small className="wiz-names" title={of.map((x) => x.name).join(', ')}>{of.length > 5 ? t('{names} and {n} more', { names, n: of.length - 5 }) : names}</small></span>
+        <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('Done') : t('Review')}</button>
+      </div>
+      {open && <>
+        <div className="wiz-listhead">
+          <span className="as-hint">{t('{n} of {total} selected', { n: picked.size, total: found.length })}</span>
+          <span className="wiz-grow" />
+          <button type="button" className="as-link" onClick={() => setPicked(new Set(found.map((x) => x.path)))}>{t('Select all')}</button>
+          <button type="button" className="as-link" onClick={() => setPicked(new Set())}>{t('Select none')}</button>
+        </div>
+        <ul className="wiz-projects">
+          {found.map((x) => {
+            const has = picked.has(x.path)
+            return (
+              <li key={x.path}>
+                <label>
+                  <input type="checkbox" checked={has} onChange={() => setPicked((p) => { const q = new Set(p); if (has) q.delete(x.path); else q.add(x.path); return q })} />
+                  <b title={x.name}>{x.name}</b>
+                  <code title={x.path}>{x.short}</code>
+                  <span className="wiz-marks">{Object.keys(x.kinds).map((k) => <AgentMark key={k} kind={k} label={k} size={13} />)}</span>
+                  <span className="wiz-count" title={x.count === 1 ? t('{n} conversation', { n: x.count }) : t('{n} conversations', { n: x.count })}>{x.count}</span>
+                  <span className="wiz-age">{ago(x.last)}</span>
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+        <p className="as-hint">{t('With their Claude Code and Codex conversations, ready to pick up again. Nothing is copied or moved.')}</p>
+      </>}
+    </>
+  )
 }
 
 export default function Onboarding({ onDone }) {
-  const [d, setD] = useState(null)
+  const [d, setD] = useState(null) // what it guessed: your name, the weather's place, the agent to start with
   const [err, setErr] = useState(null)
-  // (Permissions only where there's something of macOS's to allow: a Mac's desktop app.)
-  const mac = desktopApp()?.platform === 'darwin'
-  const steps = mac ? ['use', 'setup', 'ai', 'perms', 'projects'] : ['use', 'setup', 'ai', 'projects']
-  const [step, setStepNow] = useState(() => Math.min(keptStep(), steps.length - 1))
-  const setStep = (n) => { setStepNow(n); try { localStorage.setItem(STEP_KEY, JSON.stringify({ step: n, at: Date.now() })) } catch { /* this time */ } }
-  const id = steps[step]
   const [busy, setBusy] = useState(false)
-  const [found, setFound] = useState(null) // the scan for step 2
-  const [picked, setPicked] = useState(null) // Set of paths
-  const [chief, setChief] = useState(undefined) // the chief of staff's agent; undefined: suggested
-  const [level, setLevel] = useState('basic')
-  const [use, setUse] = useState('both') // what Bridge AI is for (the first step)
-  const [notes, setNotes] = useState({ on: false, vault: null }) // My notes are in Obsidian
-  const atComputer = !viaRelay // (Obsidian is on this computer: not offered from a phone)
-  const [awake, setAwake] = useState(null) // { can, on }: keep this computer awake for your phone (server/relay.js)
-  const [started, setStarted] = useState(null) // the level set going
-  const [installing, setInstalling] = useState(() => new Set()) // agents installed from here: once in, their sign-in starts by itself
-  const phone = usePhoneOffer() // where to set up your phone, when Bridge AI's relay is offered
-  const setup = useSetupPlan()
-  // Recommended Settings: once Claude Code is signed in, what suits its plan.
-  const rec = useRecommended()
-  const load = () => api('/setup').then(setD).catch((e) => setErr(e))
-  const recheck = () => {
-    rec.reload(true)
-    return api('/subscriptions?refresh=1').then((list) => setD((x) => x && ({
-      ...x, usable: x.usable.map((a) => ({ ...a, signedIn: list.find((s) => s.kind === a.kind)?.signedIn ?? a.signedIn })),
-    }))).catch(() => {})
-  }
-  useEffect(() => { load() }, [])
-  useEffect(() => { if (!viaRelay) api('/relay').then((r) => setAwake({ can: !!r.canAwake, on: r.awake !== false })).catch(() => {}) }, [])
-  // The scan starts at once, so step 2 is ready when you get there.
+  const [found, setFound] = useState(null) // the folders your agents worked in
+  const [picked, setPicked] = useState(() => new Set()) // the paths to import
+  const [late, setLate] = useState(false) // the look at them is taking long: Start doesn't wait for it
+  const [prov, setProv] = useState({ keys: [], running: [] }) // providers connected with a key; Ollama or LM Studio, running
+  const [more, setMore] = useState(false)
+  const fold = useRef(null)
+  const { agents, error, load } = useAgents()
+  const groups = useAgentGroups()
+  const rec = useRecommended() // Recommended Settings, once Claude Code is signed in: what suits its plan
+
   useEffect(() => {
+    // (The five steps it was until 3.31 kept the one you were on: whichever it was, this page now.)
+    try { localStorage.removeItem('cc-onb-step') } catch { /* none */ }
+    api('/setup').then(setD).catch(setErr)
     api('/projects?scan=fresh').then((r) => {
       setFound(r.found || [])
       setPicked(new Set((r.found || []).filter((x) => x.suggested).map((x) => x.path)))
-    }).catch(() => { setFound([]); setPicked(new Set()) })
+    }).catch(() => setFound([]))
+    api('/providers').then((r) => {
+      const on = (r.providers || []).filter((p) => p.status === 'connected')
+      setProv({ keys: KEYS.filter(([id]) => on.some((p) => p.id === id)).map(([, label]) => label), running: on.filter((p) => p.local).map((p) => p.name) })
+    }).catch(() => {})
+    const timer = setTimeout(() => setLate(true), SCAN_MS)
+    return () => clearTimeout(timer)
   }, [])
+  const ready = useMemo(() => (agents || []).filter(isReady), [agents])
+  useEffect(() => { if (ready.length) rec.reload(true) }, [ready.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const connected = useCallback((name) => setProv((p) => ({ ...p, keys: [...new Set([...p.keys, name])] })), [])
 
-  const usable = d?.usable || []
-  // The agents ready to work when setup first looked: one ready by the end that wasn't then was set
-  // up here (installed, signed in, or both), and setup ends on New, to start work with it.
-  const readyIn = (x) => (x?.usable || []).filter((a) => a.signedIn !== false).map((a) => a.kind)
-  const readyAtFirst = useRef(null)
-  useEffect(() => { if (d && !readyAtFirst.current) readyAtFirst.current = new Set(readyIn(d)) }, [d])
-  // The chief of staff's agent: the one you picked, else the suggested one, else one that can chat.
-  const chiefFor = (x) => {
-    if (chief !== undefined) return chief
-    const u = x?.usable || []
-    return x?.suggested?.chiefKind || (u.filter((a) => a.signedIn !== false).find((a) => a.caps?.chat) || u.find((a) => a.caps?.chat))?.kind || null
-  }
-  const chiefKind = chiefFor(d)
-  // The agents to show: Claude Code and Codex always, and any other one that's here.
-  const cards = useMemo(() => {
-    if (!d) return []
-    const list = STARTERS.map(([k, plan]) => ({ kind: k, plan, a: d.agents.find((x) => x.kind === k), here: usable.find((x) => x.kind === k) }))
-    for (const u of usable) if (!STARTERS.some(([k]) => k === u.kind)) list.push({ kind: u.kind, plan: null, a: d.agents.find((x) => x.kind === u.kind), here: u })
-    return list.filter((c) => c.a)
-  }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Done, from any step: settings saved (with the guessed name and weather), the projects you ticked
-  // kept, the chief of staff started in the background. close: the X, which imports nothing.
-  const finish = async ({ importing = false } = {}) => {
+  // Start: settings saved with what was guessed, the projects ticked kept, the Chief of Staff started
+  // in the background. close (the X) imports nothing. to: what opens after, instead of New or Home.
+  const finish = async ({ importing = false, to = null } = {}) => {
     setBusy(true); setErr(null)
     try {
-      // Closed before its first look at this computer was back (a slow first start): that look
-      // first, so its guesses are kept.
-      const data = d || await api('/setup').catch(() => null)
-      const s = data?.suggested || {}
-      const chiefKind = chiefFor(data)
-      const obsidian = atComputer && notes.on ? { vault: (notes.vault || '').trim() || null } : undefined
-      await api('/setup', { method: 'POST', body: { name: s.name, location: s.location, defaultAgent: s.defaultAgent, chiefKind, use, ...(obsidian ? { obsidian } : {}) } })
+      // (Closed before its first look at this computer was back: that look first, so its guesses are kept.)
+      const s = (d || await api('/setup').catch(() => null))?.suggested || {}
+      const best = bestOf(ready)
+      const chiefKind = bestOf(ready.filter((a) => a.chat)) || s.chiefKind || null
+      await api('/setup', { method: 'POST', body: { name: s.name, location: s.location, defaultAgent: best || s.defaultAgent, chiefKind, use: 'both' } })
       settingsChanged()
       // Always saved, an empty list too, so a later start doesn't fill it in for you.
-      await api('/projects', { method: 'POST', body: { paths: importing && picked ? [...picked] : [] } }).then(() => refetch('/projects')).catch(() => {})
+      await api('/projects', { method: 'POST', body: { paths: importing ? [...picked] : [] } }).then(() => refetch('/projects')).catch(() => {})
       if (chiefKind) api('/chief/launch', { method: 'POST' }).catch(() => {})
-      // The Set up Bridge AI tab still waiting for your password (or a key): shown once setup is
-      // done. Otherwise it carries on in the background, and the top bar says how far it is.
-      try { localStorage.removeItem(STEP_KEY) } catch { /* none */ }
-      const waiting = ['password', 'terminal'].includes(setup.plan?.needsYou)
-      const agent = !!readyAtFirst.current && readyIn(d).some((k) => !readyAtFirst.current.has(k))
-      onDone(waiting ? setup.plan.openId : undefined, { agent })
+      onDone(undefined, { agent: ready.length > 0 || prov.keys.length > 0 || prov.running.length > 0, to })
     } catch (e) { setErr(e); setBusy(false) }
   }
 
-  // The first step: set going what was picked (nothing for Later), shown going; then your AI.
-  // Already on this computer: named once, and left as it is. With Node.js here, "Just what agents
-  // need" has nothing to do (it says so, and Later goes); with everything here, there's nothing to choose.
-  const have = setup.plan ? setup.plan.items.filter((i) => i.state === 'done').map((i) => i.id) : []
-  const allHere = !!setup.plan && have.length === setup.plan.items.length
-  const nodeHere = have.includes('node')
-  // Node.js in (set up by the first step, or already here): the agents looked at again, so none still
-  // says it needs Node.js first.
-  useEffect(() => { if (nodeHere) load() }, [nodeHere])
-  const levels = LEVELS.filter(([id]) => !(id === 'later' && nodeHere))
-  const nothing = level === 'later' || (level === 'basic' && nodeHere)
-  const startSetup = async () => {
-    // Only when it was changed: untouched, it follows the default (on once a phone can reach this computer).
-    if (awake?.can && !awake.on) api('/relay/awake', { method: 'POST', body: { on: false } }).catch(() => {})
-    if (started || nothing || allHere) { setStarted((x) => x || 'later'); setStep(steps.indexOf('setup') + 1); return }
-    setErr(null)
-    try { await setup.run(level); setStarted(level) } catch (e) { setErr(e) }
-  }
-
-  const shown = found || []
-  const n = picked?.size || 0
-  const progress = runProgress(setup.plan)
+  // With an API key, from an agent's other ways to sign in: the key's box, under More agents.
+  const toKey = () => { setMore(true); setTimeout(() => fold.current?.querySelector('.wiz-key input')?.focus(), 60) }
+  const n = picked.size
+  const names = ready.map((a) => a.label)
+  const title = names.length === 1 ? t('{name} is ready', { name: names[0] }) : names.length === 2 ? t('{a} and {b} are ready', { a: names[0], b: names[1] }) : names.length ? t('{n} agents are ready', { n: names.length })
+    : prov.keys.length ? t('{name} is connected', { name: prov.keys[0] }) : prov.running.length ? t('{name} is ready', { name: prov.running[0] }) : agents ? t('Set up your first agent') : t('Welcome to Bridge AI')
+  const sub = names.length || prov.keys.length || prov.running.length ? t('Start now, or add another agent first.')
+    : !agents ? (error ? null : t('Looking at what\'s on this computer…')) : t('Any one is enough, with the plan you already pay for. Or start without, and add one later.')
+  const below = (a) => (isReady(a) && rec.data?.agents.some((x) => x.kind === a.kind) ? <div className="as-more"><RecommendLine r={rec.data.agents.find((x) => x.kind === a.kind)} onAnswer={rec.answer} /></div> : null)
   return (
     <div className="onb wiz-back">
       <div className="wiz" role="dialog" aria-modal="true" aria-label={t('Set up Bridge AI')}>
@@ -297,161 +207,26 @@ export default function Onboarding({ onDone }) {
           <b>Bridge AI</b>
           <button type="button" className="win-btn wiz-x" onClick={() => finish()} disabled={busy} aria-label={t('Close setup')} title={t('Close: you can do all of this later')}><Icon name="x" size={14} /></button>
         </header>
-        <ol className="wiz-steps">
-          {steps.map((sid, i) => (
-            <li key={sid} className={i === step ? 'now' : i < step ? 'did' : ''}>
-              <button type="button" onClick={() => i < step && setStep(i)} disabled={i >= step}>
-                <span className="wiz-num">{i < step ? <Icon name="check" size={11} /> : i + 1}</span><span className="wiz-step-name">{t(STEPS[sid])}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
-
-        {id === 'use' ? (
-          <div className="wiz-body">
-            <h2>{t('What will you use Bridge AI for?')}</h2>
-            <p className="muted">{t('Only that is turned on, and Home starts with it. Everything else is one tap away when you want it.')}</p>
-            <ul className="wiz-uses" role="radiogroup" aria-label={t('What you\'ll use Bridge AI for')}>
-              {USES.map(([uid, icon, color, label, note]) => (
-                <li key={uid} className={use === uid ? 'on' : ''}>
-                  <label>
-                    <input type="radio" name="wiz-use" value={uid} checked={use === uid} onChange={() => setUse(uid)} />
-                    <Gi icon={icon} color={color} size={15} />
-                    <span><b>{t(label)}</b><small>{t(note)}</small></span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            {atComputer && <ObsidianPick notes={notes} setNotes={setNotes} />}
-          </div>
-        ) : id === 'setup' ? (
-          <div className="wiz-body">
-            <h2>{t('How much should Bridge AI set up?')}</h2>
-            <p className="muted">{t('It can install what it uses by itself, so there are no programs to look up and install one by one.')}</p>
-            {!started && allHere ? <p className="sa-all"><Icon name="check" size={13} /> {t('Everything Bridge AI uses is already set up here.')}</p>
-              : !started ? <>
-              {have.length > 0 && <p className="muted small sa-kept">{alreadyLine(have)}</p>}
-              <ul className="wiz-levels" role="radiogroup" aria-label={t('How much to set up')}>
-                {levels.map(([id, label, note]) => (id === 'full' ? [id, label, fullNote(setup.plan, note)] : id === 'basic' && nodeHere ? [id, label, HAVE_NODE] : [id, label, note])).map(([id, label, note]) => (
-                  <li key={id} className={level === id ? 'on' : ''}>
-                    <label><input type="radio" name="wiz-level" value={id} checked={level === id} onChange={() => setLevel(id)} /><b>{t(label)}</b><small>{t(note, { place: where('setup') })}</small></label>
-                  </li>
-                ))}
-              </ul>
-              {level === 'full' && setup.plan?.mac && <Expect plan={setup.plan} />}
-              </>
-              : <SetupList plan={setup.plan} reload={setup.load} only={started === 'basic' ? 'basic' : null} onRetry={() => setup.run(started).catch((e) => setErr(e))} />}
-            {phone.offer && !started && <PhonePick />}
-            {awake?.can && !started && (
-              <label className="wiz-awake">
-                <input type="checkbox" checked={awake.on} onChange={(e) => setAwake({ ...awake, on: e.target.checked })} />
-                <b>{t('Keep this computer awake for your phone')}</b>
-                <small>{t('Once your phone is connected, this computer doesn\'t go to sleep when you walk away, so your agents are still a tap away. The screen still turns off and locks.')}</small>
-              </label>
-            )}
-          </div>
-        ) : id === 'perms' ? (
-          <div className="wiz-body wiz-perms">
-            <h2>{t('Set up permissions')}</h2>
-            <p className="muted">{t('Optional. Turn on what you\'ll use now, or skip: Bridge AI asks the first time a feature needs one. Nothing is asked until you click.')}</p>
-            <PermissionsPanel at="onboarding" />
-          </div>
-        ) : !d ? <div className="wiz-body"><p className="muted">{err ? <Failure error={err} /> : t('Looking at what\'s on this computer…')}</p></div>
-          : id === 'ai' ? (
-            <div className="wiz-body">
-              <h2>{t('Connect your AI')}</h2>
-              <p className="muted">{t('Any one is enough: the plan you already pay for, or an API key. You can add more later.')}</p>
-              <ul className="wiz-agents">
-                {cards.map((c) => {
-                  const here = c.here
-                  const out = here?.signedIn === false
-                  // Installed from here just now: signing in is the rest of the same step.
-                  const next = installing.has(c.kind) && canSignIn(c.kind)
-                  return (
-                    <li key={c.kind}>
-                      <AgentMark kind={c.kind} label={c.a.label} size={28} />
-                      <span className="wiz-agent-main">
-                        <b>{c.a.label}</b>
-                        <small>{here ? (out ? (next ? t('Installed. Now sign in once with your account.') : t('Installed. Sign in once with your account.')) : t('Ready to work.')) : c.plan ? t(c.plan) : t('Not installed.')}</small>
-                      </span>
-                      {here && !out && <span className="wiz-ready"><Icon name="check" size={12} /> {t('Ready')}</span>}
-                      {here && out && canSignIn(c.kind) && <SignInButton kind={c.kind} onCheck={recheck} terminalLink={false} className="btn small" auto={next} />}
-                      {!here && <InstallAgentButton kind={c.kind} needs={c.a.needs} onCheck={load} onStart={() => setInstalling((s) => new Set(s).add(c.kind))} showLink={false} signIn={canSignIn(c.kind)} />}
-                      {here && !out && <RecommendCard r={rec.data?.agents.find((r) => r.kind === c.kind)} onAnswer={rec.answer} compact />}
-                    </li>
-                  )
-                })}
-              </ul>
-              <KeyQuick />
-              {d && !usable.length && <p className="muted small wiz-note wiz-without"><Icon name="mic" size={12} /> <span>{t('Neither yet? Continue: dictation and meeting transcripts work on this computer without one.')}</span></p>}
-              {usable.length > 0 && (
-                <p className="muted small wiz-note"><Icon name="helm" size={12} /> <span>{tn('Your chief of staff, the one you talk to, runs on {agent}.', { agent: (
-                  <select className="wiz-select" value={chiefKind || ''} onChange={(e) => setChief(e.target.value || null)} aria-label={t('Chief of Staff')}>
-                    {usable.map((a) => <option key={a.kind} value={a.kind}>{a.label}</option>)}
-                    <option value="">{t('nothing for now')}</option>
-                  </select>
-                ) })}</span></p>
-              )}
-            </div>
-          ) : (
-            <div className="wiz-body">
-              <h2>{t('Import your projects')}</h2>
-              <p className="muted">{t('The folders you work in, with their Claude Code and Codex conversations, ready to pick up again. Nothing is copied or moved.')}</p>
-              {!found ? <p className="muted wiz-scan"><span className="aa-spin" /> {t('Looking for projects from Claude Code and Codex…')}</p>
-                : !shown.length ? <p className="muted wiz-scan">{t("No projects yet. You'll pick a folder the first time you start work.")}</p>
-                  : <>
-                    <div className="wiz-listhead">
-                      <span className="muted small">{t('{n} of {total} selected', { n, total: shown.length })}</span>
-                      <span className="wiz-grow" />
-                      <button type="button" className="link-btn small" onClick={() => setPicked(new Set(shown.map((x) => x.path)))}>{t('Select all')}</button>
-                      <button type="button" className="link-btn small" onClick={() => setPicked(new Set())}>{t('Select none')}</button>
-                    </div>
-                    <ul className="wiz-projects">
-                      {shown.map((x) => {
-                        const on = picked.has(x.path)
-                        return (
-                          <li key={x.path}>
-                            <label>
-                              <input type="checkbox" checked={on} onChange={() => setPicked((p) => { const q = new Set(p); if (on) q.delete(x.path); else q.add(x.path); return q })} />
-                              <b>{x.name}</b>
-                              <code title={x.path}>{x.short}</code>
-                              <span className="wiz-marks">{Object.keys(x.kinds).map((k) => <AgentMark key={k} kind={k} label={k} size={13} />)}</span>
-                              <span className="wiz-count" title={x.count === 1 ? t('{n} conversation', { n: x.count }) : t('{n} conversations', { n: x.count })}>{x.count}</span>
-                              <span className="wiz-age">{ago(x.last)}</span>
-                            </label>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </>}
-            </div>
-          )}
-
-        {err && <p className="error-text wiz-err"><Failure error={err} /></p>}
-        {step > steps.indexOf('setup') && started && started !== 'later' && progress.total > 0 && id !== 'perms' && (
-          <p className="wiz-strip" aria-live="polite">
-            {setup.plan.running ? <span className="aa-spin" /> : <Icon name="check" size={12} />}
-            {/* (Once nothing's going: what's left of it, or all of it ready, and where the rest of setup is when there's more.) */}
-            {setup.plan.running ? t('Setting up in the background: {n} of {total} ready', { n: progress.ready, total: progress.total })
-              : progress.left.length ? t('Set up: {n} of {total} ready. What\'s left is in {place}.', { place: where('setup'), n: progress.ready, total: progress.total })
-                : `${readyLine(progress.ids)}${progress.more ? ` ${t('More to set up is in {place}.', { place: where('setup') })}` : ''}`}
-            {WAITS[setup.plan.needsYou] && <span className="wiz-you"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs you')}</b> <button type="button" className="link-btn small" onClick={() => setStep(steps.indexOf('setup'))}>{t(WAITS[setup.plan.needsYou])}</button></span>}
-          </p>
-        )}
+        <div className="wiz-body">
+          <h2 aria-live="polite">{title}</h2>
+          {sub && <p className="wiz-sub">{sub}</p>}
+          {error && !agents ? <p className="as-problem" role="alert"><Icon name="alert" size={13} /><span><Failure error={error} /> <button type="button" className="link-btn" onClick={() => load({ fresh: true })}>{t('Try again')}</button></span></p>
+            : <AgentSetupList kinds={groups.first || ['claude', 'codex', 'gemini']} below={below} onKey={toKey} />}
+          <details className="as-fold" ref={fold} open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+            <summary><Icon name="chevron" size={13} /><span>{t('More agents, an API key, or a model on this computer')}</span></summary>
+            <KeyQuick onConnected={connected} />
+            <LocalModel running={prov.running} busy={busy} onStart={() => finish({ importing: true, to: openModels })} />
+            {groups.more.length > 0 && <div className="wiz-part wiz-more"><b>{t('More agents')}</b><AgentSetupList kinds={groups.more} all={false} onKey={toKey} /></div>}
+          </details>
+          <section className="wiz-sec">
+            <h3>{t('Your projects')}</h3>
+            <Projects found={found} picked={picked} setPicked={setPicked} />
+          </section>
+        </div>
+        {err && <p className="as-problem wiz-err" role="alert"><Icon name="alert" size={13} /><span><Failure error={err} /></span></p>}
         <footer className="wiz-foot">
-          {id === 'use'
-            ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={busy}>{t('Continue')}</button></>
-            : id === 'setup'
-            ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={startSetup} disabled={busy}>{started || nothing || allHere ? t('Continue') : level === 'full' ? t('Set up everything') : t('Set up Node.js')}</button></>
-            : id === 'ai'
-              ? <><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={!d || busy}>{t('Continue')}</button></>
-            : id === 'perms'
-              ? <><button type="button" className="ghost-btn" onClick={() => setStep(step + 1)} disabled={busy}>{t('Skip')}</button><span className="wiz-grow" /><button type="button" className="btn primary" autoFocus onClick={() => setStep(step + 1)} disabled={busy}>{t('Continue')}</button></>
-            : <>
-              <button type="button" className="ghost-btn" onClick={() => finish()} disabled={busy}>{shown.length ? t('Don\'t import') : t('Skip')}</button>
-              <span className="wiz-grow" />
-              <button type="button" className="btn primary" autoFocus onClick={() => finish({ importing: true })} disabled={busy || !found}>{busy ? t('Setting up…') : n ? (n === 1 ? t('Import {n} project', { n }) : t('Import {n} projects', { n })) : t('Start')}</button>
-            </>}
+          <span className="wiz-grow" />
+          <button type="button" className="btn primary" onClick={() => finish({ importing: true })} disabled={busy || (!found && !late)}>{busy ? t('Starting…') : n === 1 ? t('Import 1 project and start') : n ? t('Import {n} projects and start', { n }) : t('Start')}</button>
         </footer>
       </div>
     </div>

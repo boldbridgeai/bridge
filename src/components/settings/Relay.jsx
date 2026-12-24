@@ -274,6 +274,8 @@ export default function Relay({ way, setWay, onOffer }) {
             </div>
           )}
 
+          {st.paired && !st.pairing && <AwakeAsk st={st} onChange={setSt} />}
+
           {phones.length > 0 && (
             <ul className="ph-devices">
               {phones.map((d) => (
@@ -423,6 +425,29 @@ export function KeepAwake({ st: given = null, onChange }) {
         {st.awake && st.awakeNow && <span className="st-chip good">{t('Awake now')}</span>}
       </label>
       <p className="muted small">{t("The screen still locks; closing a laptop's lid can still put it to sleep.")} <More>{t("Walk away and your agents are still a tap away. The screen still turns off and locks. Closing a laptop's lid can still put it to sleep.")}</More></p>
+    </div>
+  )
+}
+
+// Asked once, as the first phone is connected: whether this computer stays awake for it (it does
+// until you say). Afterwards it's the switch above, under Advanced.
+function AwakeAsk({ st, onChange }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  if (viaRelay || !st.canAwake || st.awakeAsked) return null
+  const answer = async (on) => {
+    setBusy(true); setErr(null)
+    try { onChange(await api('/relay/awake', { method: 'POST', body: { on } })) } catch (e) { setErr(e); setBusy(false) }
+  }
+  return (
+    <div className="ph-ask" role="group" aria-label={t('Keep this computer awake for your phone?')}>
+      <b>{t('Keep this computer awake for your phone?')}</b>
+      <p className="muted">{t('Your agents stay a tap away when you walk off. The screen still turns off and locks.')}</p>
+      <div className="st-row">
+        <button type="button" className="btn" disabled={busy} onClick={() => answer(true)}>{t('Keep awake')}</button>
+        <button type="button" className="ghost-btn" disabled={busy} onClick={() => answer(false)}>{t('Let it sleep')}</button>
+      </div>
+      {err && <p className="error-text small" role="alert"><Failure error={err} /></p>}
     </div>
   )
 }

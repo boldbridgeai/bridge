@@ -4645,8 +4645,29 @@ app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, {
 // Memory in your vault (BR-304): kept notes and pages, and your changes back as proposals.
 obsidian.memoryRoutes(app, syncWrap)
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
-// The vaults Obsidian knows here, for setup's My notes are in Obsidian (at this computer only).
-app.get('/api/sync/vaults', wrap((req) => { remoteHere(req); return { vaults: obsidian.vaults() } }))
+// Obsidian, offered once: with the first meeting's notes you open here (meetings/obsidianoffer.jsx),
+// when Obsidian has a vault on this computer and Bridge AI Sync is off. Which meeting it came with is
+// kept (obsidianSync.offered), so it stays with that one until it's answered and never comes with
+// another; nor to someone who has had meetings here a while. At this computer only.
+app.get('/api/sync/offer', wrap((req) => {
+  const { on, offered, answered } = cfg.obsidianSync || {}
+  const id = String(req.query.meeting || '')
+  if (on || answered || !id || (offered && offered !== id) || !atThisComputer(req)) return { offer: false }
+  if (!offered) { const all = meetings.list(); if (all.length > 3 || !all.some((m) => m.id === id && m.hasSummary)) return { offer: false } }
+  const vaults = obsidian.vaults()
+  return vaults.length ? { offer: true, shown: !!offered, vaults: vaults.map(({ path: at, name }) => ({ path: at, name })) } : { offer: false }
+}))
+app.post('/api/sync/offer', wrap((req) => {
+  remoteHere(req)
+  const b = req.body || {}
+  if (b.shown) { if (!cfg.obsidianSync?.offered) afterChange(settings.patch({ obsidianSync: { offered: String(b.shown).slice(0, 100) } })); return { ok: true } }
+  const vault = b.on === true && obsidian.vaults().find((v) => v.path === b.vault)?.path
+  if (b.on === true && !vault) throw new Error('That vault isn\'t in Obsidian any more. Pick another.')
+  if (vault) agentHold(req)
+  afterChange(settings.patch({ obsidianSync: { answered: true, ...(vault ? { on: true, vault } : {}) } }))
+  if (vault) counts.add('setup.obsidian')
+  return { ok: true }
+}))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
 // Calls on this computer (calls.js): what the app and the floating card show. prompt: a call that
@@ -8110,10 +8131,11 @@ app.get('/api/setup', wrap(async () => {
     agents, usable, mail: IS_MAC, calendar: IS_MAC,
   }
 }))
-// What you'll use Bridge AI for (setup's first question): only that is turned on. Agents alone: no
-// Take notes? when a call starts and no meeting prep. Agents, meetings or both: Tools, Bots and
-// Scheduled Routines off until you turn them on (each says so where it would be, with its switch).
-// Everything: each as it is by default. Home starts with three tiles for it whichever (home.js).
+// What you use Bridge AI for: only that is turned on. Agents and meetings from the first run; changed
+// in Settings › You (POST /api/setup/use). Agents alone: no Take notes? when a call starts and no
+// meeting prep. Agents, meetings or both: Tools, Bots and Scheduled Routines off until you turn them
+// on (each says so where it would be, with its switch). Everything: each as it is by default. Home
+// starts with three tiles for it whichever (home.js).
 const USE_PATCH = {
   agents: { meetings: { detect: false, prep: false }, tools: { on: false }, bots: { on: false }, routines: { on: false } },
   meetings: { tools: { on: false }, bots: { on: false }, routines: { on: false } },
@@ -8130,20 +8152,33 @@ app.post('/api/setup', wrap(async (req) => {
     for (const [k, v] of Object.entries(USE_PATCH[b.use])) p[k] = v
     counts.add(`setup.use.${b.use}`)
   }
-  // My notes are in Obsidian: Bridge AI Sync on (at this computer only, as in Settings), with the
-  // vault it was pointed at, if it was.
-  if (b.obsidian && typeof b.obsidian === 'object') {
-    remoteHere(req)
-    const vault = typeof b.obsidian.vault === 'string' && path.isAbsolute(b.obsidian.vault.trim()) ? b.obsidian.vault.trim().slice(0, 1000) : null
-    p.obsidianSync = { on: true, ...(vault ? { vault } : {}) }
-    counts.add('setup.obsidian')
-  }
   if (typeof b.name === 'string') p.name = b.name.trim().slice(0, 60)
   if (b.location === null || (b.location && typeof b.location.lat === 'number')) p.location = b.location && { label: String(b.location.label || 'Here').slice(0, 60), lat: b.location.lat, lon: b.location.lon, timezone: b.location.timezone || TZ }
   if (b.defaultAgent) p.defaultAgent = String(b.defaultAgent)
   if (b.chiefKind) p.chief = { kind: String(b.chiefKind) }
   counts.add(p.simple ? 'setup.simple' : 'setup.everything')
   return afterChange(settings.patch(p))
+}))
+// Changed later (Settings › You): what the last choice turned on or off is as the new one has it. What
+// you've turned on or off yourself since stays as it is.
+app.post('/api/setup/use', wrap((req) => {
+  const use = req.body?.use
+  if (!USES.includes(use)) throw new Error('Pick what you use Bridge AI for')
+  const was = USE_PATCH[cfg.use] || {}, next = USE_PATCH[use], mine = settings.readUser(), p = { use }
+  for (const k of ['meetings', 'tools', 'bots', 'routines']) {
+    const now = { ...(mine[k] || {}) }
+    for (const f of k === 'meetings' ? ['detect', 'prep'] : ['on']) {
+      if (now[f] !== was[k]?.[f]) continue // yours
+      if (next[k]?.[f] === undefined) delete now[f]
+      else now[f] = next[k][f]
+    }
+    if (JSON.stringify(now) !== JSON.stringify(mine[k] || {})) p[k] = now
+  }
+  // (Bots turned on while an agent has this screen: with someone at it, as in the settings.)
+  if (p.bots && p.bots.on !== false && mine.bots?.on === false) agentHold(req)
+  const changed = []
+  for (const [k, v] of Object.entries(p)) changed.push(...settings.setKey(k, v))
+  return afterChange(changed)
 }))
 // The id the UI opens a shell tab by (shell tabs are opened as tabs, not panes).
 const openIdOf = async (paneId) => {

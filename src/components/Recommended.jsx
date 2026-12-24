@@ -45,7 +45,7 @@ const pair = (model, effort) => t('{model}, {effort} effort', { model: modelLabe
 
 // The recommendation for one agent, once it's signed in and until it's answered for this plan:
 // Use these, or Keep (Claude Code's defaults, or what you set yourself). Says why there's none.
-export function RecommendCard({ r, onAnswer, compact = false }) {
+export function RecommendCard({ r, onAnswer }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   if (!r || r.signedIn !== true || r.answered) return null
@@ -66,7 +66,7 @@ export function RecommendCard({ r, onAnswer, compact = false }) {
     setBusy(null)
   }
   return (
-    <div className={`rec-card ${compact ? 'compact' : ''}`} data-rec={r.kind} role="group" aria-label={t('Recommended for {to}', { to: t(r.rec.to) })}>
+    <div className="rec-card" data-rec={r.kind} role="group" aria-label={t('Recommended for {to}', { to: t(r.rec.to) })}>
       <Icon name="gauge" size={15} className="rec-icon" />
       <div className="rec-text">
         <b>{t('Recommended for {to}: {pair}', { to: t(r.rec.to), pair: pair(r.rec.model, r.rec.effort) })}</b>
@@ -74,10 +74,28 @@ export function RecommendCard({ r, onAnswer, compact = false }) {
         {err && <span className="rec-err small" role="alert">{err}</span>}
       </div>
       <div className="rec-acts">
-        <button type="button" className="btn small primary" disabled={!!busy} onClick={() => go('use')}>{busy === 'use' ? t('Saving…') : t('Use these')}</button>
-        <button type="button" className="btn small" disabled={!!busy} onClick={() => go('keep')}>{mine ? t('Keep my settings') : t("Keep {agent}'s defaults", { agent: r.label })}</button>
+        <button type="button" className="btn small" disabled={!!busy} onClick={() => go('use')}>{busy === 'use' ? t('Saving…') : t('Use these')}</button>
+        <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => go('keep')}>{mine ? t('Keep my settings') : t("Keep {agent}'s defaults", { agent: r.label })}</button>
       </div>
     </div>
+  )
+}
+
+// The same as one line, for setup's first page (Onboarding.jsx): Use these, or leave it (its own
+// defaults, and the whole of it in Settings › Agents & Models › Agents). Once used, it says so.
+export function RecommendLine({ r, onAnswer }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const [used, setUsed] = useState(false)
+  if (!r?.rec || r.rec.none || r.signedIn !== true || (r.answered && !used)) return null
+  const what = pair(r.rec.model, r.rec.effort)
+  const use = async () => { setBusy(true); setErr(null); try { await onAnswer(r.kind, 'use'); setUsed(true) } catch (e) { setErr(e.message) } setBusy(false) }
+  return (
+    <p className="rec-line" data-rec={r.kind}>
+      {used ? <span role="status">{t('Starts with {pair}.', { pair: what })}</span>
+        : <><span title={t(r.rec.why)}>{t('Recommended for {to}: {pair}', { to: t(r.rec.to), pair: what })}</span> <button type="button" className="link-btn" disabled={busy} onClick={use}>{t('Use these')}</button></>}
+      {err && <span className="rec-err small" role="alert"> {err}</span>}
+    </p>
   )
 }
 
