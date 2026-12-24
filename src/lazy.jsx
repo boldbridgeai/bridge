@@ -22,6 +22,10 @@ const LOADERS = {
   BotPage: () => import('./components/bots/BotPage.jsx'),
   Issues: () => import('./components/Issues.jsx'),
   Insights: () => import('./components/insights/Insights.jsx'),
+  History: () => import('./components/History.jsx'),
+  FileMapPanel: () => import('./components/FileMapPanel.jsx'),
+  ExportMeetings: () => import('./components/meetings/exportall.jsx'),
+  Smart: () => import('./components/meetings/smart.jsx'),
 }
 
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
@@ -67,6 +71,11 @@ export const SessionView = wrap(LOADERS.BotPage, 'SessionView')
 export const IssuesView = wrap(LOADERS.Issues)
 // Insights: every session with your coding agents, the week's recap and its share card.
 export const InsightsPage = wrap(LOADERS.Insights)
+export const History = wrap(LOADERS.History)
+export const FileMapPanel = wrap(LOADERS.FileMapPanel)
+// The meetings list in the sidebar opens these two, so they'd come with the first screen otherwise.
+export const ExportDialog = wrap(LOADERS.ExportMeetings)
+export const SmartMany = wrap(LOADERS.Smart, 'SmartMany')
 
 // Whiteboards load only when one is opened, never ahead (Excalidraw is the biggest part of the app),
 // and aren't in the demo or the phone apps' Cloud agents.

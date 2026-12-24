@@ -5,9 +5,8 @@ import { Menu } from '../FileExtras.jsx'
 import { TranscribeAgain } from './tools.jsx'
 import { ConfirmDelete, FolderPick, foldersOf, chiefSaid } from './actions.jsx'
 import { ChiefMany, toChief, chiefPut, AT_MAX } from './several.jsx'
-import ExportDialog from './exportall.jsx'
+import { ExportDialog, SmartMany } from '../../lazy.jsx'
 import { seriesOf } from '../../../shared/meetseries.js'
-import { SmartMany } from './smart.jsx'
 import { t, locale } from '../../i18n/index.js'
 
 // Lists of meetings, in the sidebar and on the Meetings page: grouped by day, and several selected

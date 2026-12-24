@@ -1051,7 +1051,14 @@ export const spills = (p, scope) => p.evaluate((scope) => {
       if (!n.textContent.trim() || !n.parentElement?.getClientRects().length) continue
       const range = document.createRange()
       range.selectNodeContents(n)
-      for (const q of range.getClientRects()) if (q.width) worst = Math.max(worst, q.right - r.right, r.left - q.left)
+      // (Words cut with "…" are seen only as far as the box that cuts them.)
+      let cut = null
+      for (let x = n.parentElement; x && x !== e && !cut; x = x.parentElement) { const c = getComputedStyle(x); if (c.textOverflow === 'ellipsis' && c.overflowX !== 'visible') cut = x.getBoundingClientRect() }
+      for (const q of range.getClientRects()) {
+        const left = cut ? Math.max(q.left, cut.left) : q.left
+        const right = cut ? Math.min(q.right, cut.right) : q.right
+        if (right > left) worst = Math.max(worst, right - r.right, r.left - left)
+      }
     }
     if (worst > 1) out.push(`${words(e)} +${Math.round(worst)}px`)
     // (Each box it's in, up to the first that's placed on its own (a menu's, over what opened it); a
