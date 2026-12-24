@@ -1,0 +1,21 @@
+/* What a new agent starts on, on one button (LaunchPicker.jsx): its icon, model, effort and account.
+   A long name gives way with "…"; the effort beside it stays whole. */
+.mp-wrap { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+.mp-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.mp-btn > svg, .mp-btn > .pv-icon, .mp-btn > .agent-mark { flex: none; }
+.mp-btn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-btn-level, .mp-btn-acct { color: var(--ink-3); white-space: nowrap; }
+.mp-btn-level { flex: none; }
+.mp-btn-acct { flex: 0 1 auto; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; padding-left: 7px; border-left: 1px solid var(--line-2); }
+.mp-caret { color: var(--ink-3); }
+.home-chip.mp-btn { max-width: 340px; }
+/* In New Agent it's a field, as wide as the ones beside it. */
+.new-agent .mp-wrap { display: flex; }
+.na-pick-btn { width: 100%; height: 40px; gap: 9px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13.5px var(--font); text-align: left; cursor: pointer; }
+.na-pick-btn:focus-visible, .na-pick-btn[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+.na-pick-btn .mp-btn-agent { flex: none; font-weight: 600; }
+.na-pick-btn .mp-btn-acct { max-width: 45%; }
+.na-pick-btn .mp-caret { margin-left: auto; }
+.app.narrow .na-pick-btn { height: 46px; font-size: 15px; }
+.app.narrow .home-chip.mp-btn { max-width: 100%; height: 36px; }
+@media (max-width: 420px) { .na-pick-btn .mp-btn-agent { display: none; } }

@@ -43,7 +43,7 @@ export function SourceMark({ s, size = 22 }) {
 const fullName = (s) => [s.label, s.sub].filter(Boolean).join(', ')
 
 // Over the button that opened it, above or below as there's room, or up from the bottom of a phone.
-export function PickerFrame({ anchor, onClose, label, className = '', children, tall = 452, wide = 396 }) {
+export function PickerFrame({ anchor, onClose, label, className = '', children, tall = 424, wide = 396 }) {
   const phone = useNarrow()
   const ref = useRef(null)
   const [at, setAt] = useState(null)
@@ -59,12 +59,12 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
       const el = anchor?.current
       if (!el) return
       const r = el.getBoundingClientRect()
-      const below = window.innerHeight - r.bottom - 14
+      const below = window.innerHeight - r.bottom - 14 // (the same height whatever it shows, so nothing jumps under the pointer)
       const above = r.top - 14
       const up = below < tall && above > below
       const height = Math.max(200, Math.min(tall, up ? above : below))
       const width = Math.min(wide, window.innerWidth - 16)
-      setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), maxHeight: height })
+      setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), height })
     }
     place()
     const moved = (e) => { if (!ref.current?.contains(e.target)) place() }

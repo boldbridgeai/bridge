@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { api, usePoll } from '../../api.js'
-import { ask, known } from '../../known.js'
-import { agentRows, chatRows, learnNames } from '../../models.js'
-import SignInButton, { InstallAgentButton, openSettings } from '../SignIn.jsx'
+import { api } from '../../api.js'
+import { chatRows } from '../../models.js'
+import AgentSetup, { SignInSteps } from '../AgentSetup.jsx'
+import { openSettings } from '../SignIn.jsx'
 import { asList, level, nameOf, windowsOf, limitWords, statusText } from '../AccountMenu.jsx'
 import { addAccount } from '../AddAccount.jsx'
 import { openModels } from './openModels.js'
@@ -27,68 +26,10 @@ export function lettersOf(names) {
   })
 }
 
-// What the picker needs to know: the agents here, who's signed in, the accounts, and each agent's
-// models (asked for once, when they're wanted). open: whether it shows, for what's only wanted then.
-export function usePickerData({ open, kind = null, chat = false, enabled = true }) {
-  const [kinds, setKinds] = useState(() => known('/agent-kinds'))
-  const [subs, setSubs] = useState(() => known('/subscriptions'))
-  const [chatInfo, setChat] = useState(() => known('/chat/models'))
-  const [infos, setInfos] = useState({}) // kind -> /agent-models
-  const quota = usePoll('/quota', 5 * 60 * 1000, { enabled })
-  const config = usePoll('/config', 10 * 60 * 1000).data
-  const loadKinds = () => ask('/agent-kinds').then(setKinds).catch(() => setKinds((k) => k || []))
-  const loadSubs = (fresh) => (fresh ? api('/subscriptions?refresh=1') : ask('/subscriptions')).then(setSubs).catch(() => {})
-  const loadChat = (fresh) => (fresh ? api('/chat/models?refresh=1') : ask('/chat/models')).then(setChat).catch(() => setChat((c) => c || { models: [] }))
-  const loadModels = (k) => {
-    const had = known(`/agent-models/${encodeURIComponent(k)}`)
-    if (had) { learnNames(had); setInfos((m) => (m[k] ? m : { ...m, [k]: had })) }
-    return askModels(k)
-  }
-  const askModels = (k) => ask(`/agent-models/${encodeURIComponent(k)}`).then((r) => {
-    learnNames(r)
-    setInfos((m) => ({ ...m, [k]: r }))
-  }).catch(() => setInfos((m) => (m[k] ? m : { ...m, [k]: { models: kinds?.find((x) => x.kind === k)?.models || [], labels: {}, failed: true } })))
-  useEffect(() => { if (enabled) { loadKinds(); loadSubs() } }, [enabled]) // eslint-disable-line react-hooks/exhaustive-deps
-  // The one picked: its models at once, as the button names the one it stands for.
-  const flag = !!kinds?.find((k) => k.kind === kind)?.modelFlag
-  useEffect(() => { if (enabled && kind && kind !== 'chat' && flag && !infos[kind]) loadModels(kind) }, [enabled, kind, flag]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (enabled && (open || chat)) loadChat() }, [enabled, open, chat]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { loadKinds(); loadSubs() } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Installed, signed in or out, or an account added, from anywhere: looked at again.
-  useEffect(() => {
-    if (!enabled) return undefined
-    const again = () => { loadKinds(); loadSubs(true); quota.refresh() }
-    window.addEventListener('bridge-accounts-changed', again)
-    return () => window.removeEventListener('bridge-accounts-changed', again)
-  }, [enabled]) // eslint-disable-line react-hooks/exhaustive-deps
-  const chatList = useMemo(() => chatRows(chatInfo?.models), [chatInfo])
-  return {
-    kinds, subs, groups: quota.data?.accounts || [], quotaOff: !!quota.data?.off, config,
-    chat: chatInfo, chatRows: chatInfo ? chatList : null, infos, loadModels, loadChat,
-    reload: () => { loadKinds(); loadSubs(true); quota.refresh() },
-    signedOut: (k) => !!subs?.some((x) => x.kind === k && x.signedIn === false),
-  }
-}
-
-// An agent that has to be installed or signed in to first, done right there (part 1's AgentSetup;
-// an account of it signs in in Add an Account's own steps).
-const Setup = Object.values(import.meta.glob('../AgentSetup.jsx', { eager: true }))[0]?.default
-export function SetupHere({ kind, label, account = null, installed = true, onReady }) {
-  if (account) {
-    return (
-      <div className="mp-setup-row">
-        <p>{t('{name} isn\'t signed in yet.', { name: nameOf(account) })}</p>
-        <button type="button" className="btn small primary" onClick={() => addAccount(kind, account)}>{t('Sign In')}</button>
-      </div>
-    )
-  }
-  if (Setup) return <Setup kind={kind} onReady={onReady} />
-  return (
-    <div className="mp-setup-row">
-      <p>{installed ? t('{agent} is signed out on this computer.', { agent: label }) : t('{agent} isn\'t installed on this computer yet.', { agent: label })}</p>
-      {installed ? <SignInButton kind={kind} onCheck={onReady} terminalLink={false} className="btn small primary" /> : <InstallAgentButton kind={kind} label={t('Install {app}', { app: label })} onCheck={onReady} />}
-    </div>
-  )
+// An agent that has to be installed or signed in to first, done right there: the agent itself
+// (AgentSetup.jsx), or the steps of an account of it.
+export function SetupHere({ kind, label, account = null, onReady }) {
+  return account ? <SignInSteps key={account.id} kind={kind} label={label} account={{ id: account.id, kind, label: nameOf(account) }} onDone={onReady} /> : <AgentSetup kind={kind} onReady={onReady} />
 }
 
 // How much is left of an account's limit, on one quiet line, with Auto beside it where it can be on.
@@ -151,14 +92,11 @@ export function agentSources(data, { only = null, make }) {
   if (data.kinds) {
     for (const [kind, label] of MAIN) {
       if (data.kinds.some((k) => k.kind === kind) || (only && !only({ kind }))) continue
-      out.push({ key: kind, kind, kindLabel: label, label, dim: t('not installed'), rows: [], none: <SetupHere kind={kind} label={label} installed={false} onReady={data.reload} /> })
+      out.push({ key: kind, kind, kindLabel: label, label, dim: t('not installed'), rows: [], none: <SetupHere kind={kind} label={label} onReady={data.reload} /> })
     }
   }
   return out
 }
-
-// A list to look an agent's models up in, once they're known.
-export const rowsFor = (data, kind, on = []) => (data.infos[kind] ? agentRows(kind, data.infos[kind], on.filter(Boolean)) : null)
 
 // Your other models (keys, clouds, sign-ins) and the ones on this computer. files: for a project,
 // where a model must be able to work on files, so a sign-in's (its agent does that) isn't offered.

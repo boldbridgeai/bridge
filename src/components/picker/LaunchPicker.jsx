@@ -1,13 +1,14 @@
 import { useRef } from 'react'
 import Icon from '../Icon.jsx'
 import { AgentIcon } from '../settings/ProviderIcon.jsx'
-import ModelPicker from './ModelPicker.jsx'
-import { addSource, agentSources, LimitLine, modelSources, rowsFor, usePickerData } from './sources.jsx'
+import { LaunchOpen } from '../../lazy.jsx'
+import { rowsFor, usePickerData } from './data.js'
 import { nameOf } from '../AccountMenu.jsx'
 import { launchEffort } from '../Recommended.jsx'
-import { defaultEffort, effortNote, effortsFor, EFFORT_LABEL, suggestEffort, agyParts } from '../../recommended.js'
+import { defaultEffort, effortsFor, EFFORT_LABEL, suggestEffort, agyParts } from '../../recommended.js'
 import { chatModelName, modelLabel, modelToStart, rowOf } from '../../models.js'
 import { t } from '../../i18n/index.js'
+import './pickerButton.css'
 
 // What a new agent starts on, in Home's message box and in New Agent: the agent, its account, its
 // model and its effort, on one button that says them all, and the picker behind it (ModelPicker.jsx).
@@ -26,7 +27,7 @@ export function autoSays(auto) {
   if (auto.first.id === auto.local?.id) return t('{model}, on this computer', { model: first })
   return local ? t('{model} first, then {local} on this computer at a limit or offline', { model: first, local }) : t('{model} first, then your next model at a limit')
 }
-const levelName = (l) => (EFFORT_LABEL[l] ? t(EFFORT_LABEL[l]) : l)
+export const levelName = (l) => (EFFORT_LABEL[l] ? t(EFFORT_LABEL[l]) : l)
 export const levelShort = (l) => (l === 'xhigh' ? 'XHigh' : levelName(l))
 
 export function useLaunch({ value, text = '', files = true, spaces = null, enabled = true, open = false }) {
@@ -93,69 +94,7 @@ export default function LaunchPicker({ pick: p, onPick, open, setOpen, only = nu
         {p.account && <span className="mp-btn-acct">{p.auto ? t('Auto, {account} now', { account: nameOf(p.account) }) : nameOf(p.account)}</span>}
         <Icon name="down" size={11} className="mp-caret" />
       </button>
-      {open && <Open p={p} onPick={onPick} only={only} anchor={wrap} onClose={() => setOpen(false)} />}
+      {open && <LaunchOpen p={p} onPick={onPick} only={only} anchor={wrap} onClose={() => setOpen(false)} />}
     </span>
   )
-}
-
-function Open({ p, onPick, only, anchor, onClose }) {
-  const { data, files } = p
-  const done = () => { onClose(); anchor.current?.querySelector('[aria-haspopup]')?.focus() }
-  // An account changes only when another is picked: the one it's on already stays its space's, or
-  // Auto's, and the one it would start on anyway isn't a pick at all.
-  const usualOf = (kind, group) => { const x = p.spaces?.[kind]?.id || group.setting; return x === 'auto' ? group.pick : x }
-  const accountFor = (kind, a, group) => {
-    if (kind === p.kind && (!a || !group || group.accounts.length < 2 || a.id === p.account?.id)) return p.value.account || null
-    return !a || !group || a.id === usualOf(kind, group) ? null : a.id
-  }
-  const agents = agentSources(data, {
-    only,
-    make: (k, a, group, several) => {
-      const mine = k.kind === p.kind && (!several || a.id === p.account?.id)
-      const info = data.infos[k.kind]
-      const start = p.kind === k.kind ? p.value.models?.[k.kind] || p.picked : p.value.models?.[k.kind]
-      const usual = data.config?.models?.[k.kind] || info?.stands?.default || ''
-      const rows = k.modelFlag ? rowsFor(data, k.kind, [p.kind === k.kind ? p.picked : null, start, data.config?.models?.[k.kind]]) : []
-      const known = rows && usual ? rowOf(rows, usual) : null
-      const pickRow = (row) => { onPick({ kind: k.kind, model: row.id, account: accountFor(k.kind, a, group) }); done() }
-      // The one it starts with anyway: named, and a way back to it. Not known: the agent itself.
-      const itself = { id: '', name: k.label, sub: t('Picks its own model'), ids: [''] }
-      const isAuto = several && (k.kind === p.kind ? p.auto : !p.spaces?.[k.kind] && group.setting === 'auto') && a.id === group.pick
-      return {
-        usual: !several || a.id === (k.kind === p.kind ? p.account?.id : usualOf(k.kind, group)),
-        rows, on: mine ? p.model || '' : null, like: k.kind === p.kind ? p.model : start || usual, pick: pickRow, typed: !!k.modelFlag,
-        top: rows && !usual ? itself : null,
-        more: k.modelFlag && mine && p.picked && known && !known.ids.includes(p.picked) ? <button type="button" className="link-btn small" onClick={() => { onPick({ kind: k.kind, model: '' }); done() }}>{t('Back to the usual one, {model}', { model: known.name })}</button> : null,
-        effort: k.effort ? effortOf(p, k, mine, onPick) : null,
-        foot: a && (several || a.usable) ? (
-          <LimitLine a={a} off={data.quotaOff} note={mine && p.space && p.space.id === a.id ? t('The account this space uses.') : null}
-            auto={several && group.accounts.some((x) => x.usable) ? !!isAuto : null}
-            onAuto={(on) => onPick(on ? { kind: k.kind, model: p.value.models?.[k.kind] || '', account: 'auto' } : { kind: k.kind, model: p.value.models?.[k.kind] || '', account: a.id })} />
-        ) : null,
-      }
-    },
-  })
-  const chat = modelSources(data, {
-    files, on: p.any ? p.picked || null : null, onAuto: p.picked === 'auto', auto: data.chat?.auto ? autoSays(data.chat.auto[files ? 'project' : 'chat']) : null,
-    pick: (row) => { onPick({ kind: 'chat', model: row.id, account: null }); done() },
-  }).filter(() => !only || only({ kind: 'chat' }))
-  const sources = [...agents, ...chat, addSource(data, onClose)]
-  const start = sources.find((s) => s.on != null) || sources.find((s) => s.kind === p.kind) || sources[0]
-  return <ModelPicker sources={sources} start={start?.key} anchor={anchor} onClose={onClose} label={t('Agent, model and effort')} />
-}
-
-// The effort row before it starts: the level it will start at, whose choice that is, and the way back.
-function effortOf(p, k, mine, onPick) {
-  if (!mine || !p.levels.length) return null
-  const { suggested, value, level } = p
-  const pickedLevel = value.effort && value.effort !== 'usual' ? value.effort : null
-  const why = !pickedLevel && suggested && value.effort !== 'usual' ? t('Suggested for {why}.', { why: t(suggested.why) }) : null
-  const again = suggestEffort(p.text)
-  return {
-    levels: p.levels, on: level, name: levelName, short: levelShort, title: (l) => [levelName(l), t(effortNote(k.kind, l))].filter(Boolean).join('. '),
-    says: why || (!level ? t('{agent} decides.', { agent: k.label }) : null),
-    act: value.effort ? <button type="button" className="link-btn small" onClick={() => onPick({ effort: null })}>{again ? t('Use the suggested one') : t('Use the usual one')}</button>
-      : why ? <button type="button" className="link-btn small" onClick={() => onPick({ effort: 'usual' })}>{t('Use the usual one')}</button> : null,
-    pick: (l) => onPick({ effort: l }),
-  }
 }
