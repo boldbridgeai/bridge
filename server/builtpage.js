@@ -1,5 +1,6 @@
 // The page the server serves (dist), as built (index.js). Every response that's the page carries a
-// script policy: only its own built scripts, no inline script and no eval, workers from them or from
+// script policy: only its own built scripts, no inline script but the one that loads the page again when
+// they don't come (shared/firstload.js, by its hash) and no eval, workers from them or from
 // blobs they make, WebAssembly they load; no plugins, no other base; and it can't be framed by another
 // site (except through the relay, whose phone page frames it). In the built app each file is read,
 // held to the build's list the app handed the server (lockdown.js listed: its SHA-256), and those very
@@ -8,6 +9,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { FIRST_LOAD } from '../shared/firstload.js'
+
+const FIRST = `'sha256-${crypto.createHash('sha256').update(FIRST_LOAD).digest('base64')}'`
 
 // Scripts only from its own built files (/assets/ at the address it was asked at) and WebAssembly they
 // load; workers from them, its service worker and blobs they make. Through the relay, or shown by
@@ -20,9 +24,9 @@ export function pagePolicy(req) {
   const at = !away && HOST.test(host) ? `${req.protocol === 'https' ? 'https' : 'http'}://${host}` : null
   const scripts = at ? `${at}/assets/` : "'self'"
   const workers = at ? `${at}/assets/ ${at}/sw.js blob:` : "'self' blob:"
-  return `script-src ${scripts} 'wasm-unsafe-eval'; worker-src ${workers}; object-src 'none'; base-uri 'self'${req?.headers?.['x-bridge-relay'] ? '' : "; frame-ancestors 'self'"}`
+  return `script-src ${scripts} 'wasm-unsafe-eval' ${FIRST}; worker-src ${workers}; object-src 'none'; base-uri 'self'${req?.headers?.['x-bridge-relay'] ? '' : "; frame-ancestors 'self'"}`
 }
-export const PAGE_CSP = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+export const PAGE_CSP = `script-src 'self' 'wasm-unsafe-eval' ${FIRST}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'`
 export const pageHeaders = (res) => { res.set({ 'Content-Security-Policy': pagePolicy(res.req), 'X-Content-Type-Options': 'nosniff' }) }
 // Never a script from this app's address but its own built ones: what's under /api/ that would be one
 // (a .js of yours from Files, Studio's versions, an agent's file) goes out as plain text. Not an

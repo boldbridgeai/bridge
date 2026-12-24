@@ -543,11 +543,13 @@ try {
   s2.close()
   ok(src.status === 200 && /from source/.test(srcText) && /script-src http:\/\/127\.0\.0\.1:\d+\/assets\//.test(src.headers.get('content-security-policy') || ''), 'from source (no list): the files as they are, with the same policy')
   ok(/servePage\(app, \{ dist, list: listed\(\), serveStatic: express\.static \}\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) && !/express\.static\(dist/.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')), 'the server serves the page only that way')
-  // The built page has no inline script for the policy to stop.
+  // The built page has no other inline script for the policy to stop.
   const built = path.join(ROOT, 'dist', 'index.html')
   if (fs.existsSync(built)) {
     const html = fs.readFileSync(built, 'utf8')
-    ok(![...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].some((m) => !/\bsrc=/.test(m[1]) || m[2].trim()), 'the built page has no inline script')
+    const inline = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((m) => !/\bsrc=/.test(m[1]) || m[2].trim())
+    const hash = inline.length === 1 ? crypto.createHash('sha256').update(inline[0][2]).digest('base64') : ''
+    ok(!!hash && csp.includes(`'sha256-${hash}'`) && csp.match(/'sha256-/g).length === 1, 'the built page has one inline script, the one the policy lets in by its hash (shared/firstload.js)', inline.length)
     // A script it loads by its URL (the audio worklet) is a built file of its own, never a blob or data: URL.
     const assets = fs.readdirSync(path.join(ROOT, 'dist', 'assets'))
     const pcm = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'pcm.js'), 'utf8')
