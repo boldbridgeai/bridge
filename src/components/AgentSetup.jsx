@@ -148,7 +148,7 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
     step = <>
       <span>{signIn}</span>
       {link ? (page ? <a className="btn small primary" href={page} target="_blank" rel="noreferrer"><Icon name="external" size={12} /> {t('Open sign-in page')}</a> : <p className="as-wait"><span className="aa-spin" aria-hidden="true" />{t('Getting the sign-in page…')}</p>)
-        : <p className="as-wait"><span className="aa-spin" aria-hidden="true" /><span>{away ? t('The browser on your computer opened. Sign in there.') : t('Your browser opened. Sign in there, and this moves on by itself.')}{page && !away && <> <a className="link-btn" href={page} target="_blank" rel="noreferrer">{t('Open it again')}</a></>}</span></p>}
+        : stuck === 'asks' && !page ? null : <p className="as-wait"><span className="aa-spin" aria-hidden="true" /><span>{away ? t('The browser on your computer opened. Sign in there.') : t('Your browser opened. Sign in there, and this moves on by itself.')}{page && !away && <> <a className="link-btn" href={page} target="_blank" rel="noreferrer">{t('Open it again')}</a></>}</span></p>}
     </>
   }
 
