@@ -59,6 +59,7 @@ import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import { makeFinder } from './find.js'
+import { SESSION_ID } from '../shared/findclean.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
 import * as calcRates from './rates.js'
@@ -2835,7 +2836,8 @@ app.delete('/api/prompts/:id', wrap((req) => { savedPrompts.remove(req.params.id
 
 // ---------- History: search every conversation, closed agents, resume and fork ----------
 const liveBySession = async () => Object.fromEntries(((await rt.fleet()).agents || []).filter((a) => a.sessionId).map((a) => [a.sessionId, a.paneId]))
-app.get('/api/search', wrap(async (req) => {
+app.get('/api/search', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
   const out = await searchSessions(String(req.query.q || '').slice(0, 200))
   const live = await liveBySession()
   const closed = Object.fromEntries(archive.all().map((x) => [x.sessionId, x]))
@@ -2861,8 +2863,9 @@ const finder = makeFinder({
   hidden: archive.hidden, sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
 })
 app.get('/api/find', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
   const { q, names, all, id, limit } = req.query
-  if (id && !/^[\w-]{8,64}$/.test(String(id))) throw new Error("That isn't a conversation")
+  if (id && !SESSION_ID.test(String(id))) throw new Error("That isn't a conversation")
   const out = await finder.find({ q: String(q || ''), names: names === '1', all: all === '1', id: id ? String(id) : null, limit, signal: leaving(req, res) })
   return { ...out, computer: relay.thisName() }
 }))
@@ -2878,7 +2881,7 @@ app.delete('/api/archive/:id', wrap((req) => { archive.remove(req.params.id); re
 // message): it starts fresh under its name, and says so (fresh).
 app.post('/api/sessions/resume', wrap(async (req) => {
   const { kind, sessionId, cwd, label, workspace } = req.body || {}
-  if (!adapter(kind).resume || !/^[\w-]{8,64}$/.test(String(sessionId || ''))) throw new Error("That conversation can't be resumed")
+  if (!adapter(kind).resume || !SESSION_ID.test(String(sessionId || ''))) throw new Error("That conversation can't be resumed")
   const live = (await liveBySession())[sessionId]
   if (live) return { paneId: live, already: true }
   if (kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)

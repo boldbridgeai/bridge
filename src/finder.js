@@ -8,6 +8,7 @@ import { api, apiOn, apart, cloudOnly, hostApi, machineId } from './api.js'
 import { useMachines } from './components/Machines.jsx'
 import { t } from './i18n/index.js'
 import { parse, hasAll, inWhen, marks, sentence } from '../shared/findwords.js'
+import { cleanAnswer, cleanText, ARCHIVE_ID, PANE_ID, SESSION_ID } from '../shared/findclean.js'
 
 const WAIT = 4000
 const WAIT_ALL = 35000
@@ -24,21 +25,24 @@ export function targetsOf(data) {
   const mine = others.find((m) => m.id === machineId) || { id: machineId, name: '' }
   return [{ ...mine, why: null }, ...[here, ...others].filter((m) => m.id !== machineId && m.name).map((m) => ({ ...m, why: 'window' }))]
 }
-const ask = (id, path, opts) => (id ? apiOn(id, path, opts) : cloudOnly ? api(path, opts) : hostApi(path, opts))
+// (What another computer says went wrong is its words, too: a line of them.)
+const ask = (id, path, opts) => (id ? apiOn(encodeURIComponent(id), path, opts).catch((e) => { try { e.message = cleanText(e.message, 300) || '' } catch { /* as it is */ } throw e }) : cloudOnly ? api(path, opts) : hostApi(path, opts))
+const rowsOf = (v) => (Array.isArray(v) ? v.slice(0, 500).filter((x) => x && typeof x === 'object') : [])
 
 // What an older Bridge AI finds, as /api/find says it.
 async function askOlder(m, q, words, opts) {
   const [found, kept] = await Promise.all([words.length ? ask(m.id, `/search?q=${encodeURIComponent(q)}`, opts) : { results: [] }, ask(m.id, '/archive', opts)])
   const out = new Map()
-  for (const x of kept.items || []) {
+  for (const x of rowsOf(kept?.items)) {
     const name = x.label || null
     if (words.length && !hasAll([name, x.workspace, x.cwd].join('\n'), words)) continue
     out.set(x.sessionId, { ...x, archiveId: x.id, state: x.paneId ? 'open' : 'closed', name, last: Date.parse(x.closedAt) || null, said: x.preview || null, why: words.length ? { where: hasAll(name, words) ? 'name' : 'place', text: name, marks: marks(name, words) } : null })
   }
-  for (const r of found.results || []) {
+  for (const r of rowsOf(found?.results)) {
     if (out.has(r.sessionId)) continue
     const h = r.hits?.[0]
-    const s = h && (sentence(h.text, words) || { text: h.text, marks: [] })
+    const said = cleanText(h?.text, 20000)
+    const s = said && (sentence(said, words) || { text: said, marks: [] })
     out.set(r.sessionId || r.paneId, { ...r, state: r.paneId ? 'open' : 'closed', name: r.label || r.title || null, last: typeof r.last === 'number' ? r.last : Date.parse(r.last) || null, why: s ? { where: 'said', role: h.role, text: s.text, marks: s.marks } : null })
   }
   return { results: [...out.values()], partial: cloudOnly ? [] : [{ code: words.length ? 'older' : 'olderRecent' }] }
@@ -48,9 +52,9 @@ async function askOne(m, { q, words, names, all, limit, signal }) {
   const params = new URLSearchParams({ q, limit: String(limit), ...(names ? { names: '1' } : {}), ...(all ? { all: '1' } : {}) })
   try {
     const d = await ask(m.id, `/find?${params}`, opts)
-    if (d?.find) return d
+    if (d?.find) return cleanAnswer(d)
   } catch (e) { if (e.status !== 404 && e.status !== 501) throw e }
-  return names ? { results: [], partial: [] } : askOlder(m, q, words, opts)
+  return names ? { results: [], partial: [] } : cleanAnswer(await askOlder(m, q, words, opts))
 }
 
 const RANK = { name: 4, place: 3, first: 2, said: 1 }
@@ -65,6 +69,7 @@ function partialSaid(m, p, many) {
     : p.code === 'unread' ? (p.n === 1 ? t('1 conversation couldn\'t be read.') : t('{n} conversations couldn\'t be read.', { n: p.n }))
     : p.code === 'cut' ? t('Of very long conversations, only the end was read.')
     : p.code === 'namesOnly' ? t('{agents}: found by name only, as Bridge AI can\'t read what they said.', { agents: p.kinds.join(', ') })
+    : p.code === 'agyOnly' ? t('Antigravity CLI: only conversations of agents open or closed in Bridge AI are looked at, as its logs don\'t say which folder the others ran in.')
     : p.code === 'older' ? t('It has an older Bridge AI, which finds only those exact words, in Claude Code\'s and Codex\'s conversations.')
     : p.code === 'olderRecent' ? t('It has an older Bridge AI, which lists only the agents closed there.')
     : null
@@ -156,12 +161,18 @@ export async function openThread(r, { openOn, carry }) {
   const say = { device: r.device, title: r.name || r.kindLabel, kind: r.kind }
   if (r.paneId) return openOn(r.machine, r.paneId, say)
   if (r.cant) throw new Error(cantResume(r))
+  if (!SESSION_ID.test(r.sessionId || '')) throw new Error(t('That conversation can\'t be resumed'))
   const out = await ask(r.machine, '/sessions/resume', { method: 'POST', body: { kind: r.kind, sessionId: r.sessionId, cwd: r.fullCwd || r.cwd, label: r.name, workspace: r.workspace } })
+  if (!PANE_ID.test(out?.paneId || '')) throw new Error(t('{name} didn\'t say where it was opened.', { name: r.device || t('This computer') }))
   if ((r.machine || null) === (machineId || null)) carry?.(r.oldPaneId, out.paneId)
   // (A moment for it to be listed; one already open is there.)
   if (!out.already) await new Promise((ok) => setTimeout(ok, 1200))
   return openOn(r.machine, out.paneId, say)
 }
 export const cantResume = (r) => (r.cant === 'folder' ? t('Its log doesn\'t say which folder it ran in, so it can\'t be resumed from here.') : t('{agent} can\'t resume a conversation, so it can only be read about here.', { agent: r.kindLabel || t('Agent') }))
-// Off the list of closed agents, on its own computer (its conversation stays).
-export const forgetThread = (r) => ask(r.machine, `/archive/${r.archiveId}`, { method: 'DELETE' })
+// Off the list of closed agents, on its own computer (its conversation stays). Its id is that computer's
+// word: only one of the shape archive.js gives, so it can't name another route.
+export async function forgetThread(r) {
+  if (!ARCHIVE_ID.test(r.archiveId || '')) throw new Error(t('It couldn\'t be taken off the list.'))
+  return ask(r.machine, `/archive/${encodeURIComponent(r.archiveId)}`, { method: 'DELETE' })
+}

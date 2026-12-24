@@ -18,6 +18,7 @@
 // ends as soon as whoever asked goes away (signal). ripgrep, where there is one, says first which
 // logs hold the longest word; without it every log is read here, the latest first.
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -26,10 +27,12 @@ import { spawn } from 'node:child_process'
 import { loginPath } from './agents.js'
 import { DATA, IS_WIN, dataFile } from './paths.js'
 import { sayOf as sayOfLine, computerUse, cuLogs } from './search.js'
-import { OTHER, geminiPlaces } from './otherlogs.js'
+import { OTHER, geminiPlaces, MAX_WHOLE } from './otherlogs.js'
 import { logsOf } from './agenttokens.js'
-import { codexRoot, codexMeta, readsLog, written } from './transcripts.js'
+import { codexRoot, codexMeta, locate, readsLog, written } from './transcripts.js'
 import { parse, fold, has, inWhen, marks, sentence } from '../shared/findwords.js'
+import { SESSION_ID as ID } from '../shared/findclean.js'
+import { PILOT_AGENT_PROMPT } from '../shared/screenpilot.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
@@ -40,20 +43,29 @@ const AT_ONCE = 4 // logs read at the same time
 const MAX_FILES = 20000
 const PIECE = 512 * 1024
 const MAX_LINE = 16 * 1024 * 1024 // a line longer than this (a picture) is passed over
-const MAX_PACKED = 64 * 1024 * 1024
+const MAX_PACKED = 64 * 1024 * 1024 // a packed log, unpacked
+const MAX_PACKED_FILE = 32 * 1024 * 1024 // and as it is on disk: a longer one can't be under that
+const PART = 64 * 1024 // a long message is looked through this much at a time
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/
-const ID = /^[\w-]{8,64}$/
 const slug = (p) => p.replace(/[^a-zA-Z0-9]/g, '-')
 const inside = (dir, p) => p === dir || p.startsWith(dir + path.sep)
 const real = (p) => { try { return fs.realpathSync(p) } catch { return p } }
 // (A line of a shape no CLI writes says nothing, and never stops a look.)
 const sayOf = (kind, e) => { try { const m = sayOfLine(kind, e); return m && !m.meta && typeof m.text !== 'string' ? null : m } catch { return null } }
 const tilde = (p) => (!p ? null : inside(HOME, p) ? `~${p.slice(HOME.length)}` : p)
-const oneLine = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
+const oneLine = (s, n) => { const t = String(s || '').slice(0, PART).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
+
+// What a log says is only ever words: a folder or a branch that isn't one is none, and the rest of the
+// logs are looked at all the same.
+const text = (v, max) => (typeof v === 'string' && v && v.length <= max && !v.includes('\0') ? v : null)
+const folder = (v) => text(v, 4096)
+const branchOf = (v) => text(v, 1024)?.slice(0, 200) || null
 
 // ---------- What's left out ----------
 // A bot's answer to someone else (frontdesk.js briefOf begins each so), when its session isn't known.
 const BOT_BRIEF = /^(?:You're .{1,120} bot in .{1,60}, set up in Bridge AI[.:]|Your brief is in .{1,400}front-desk.{1,200} Read it first)/
+// Computer Use's own rules, which an agent that has them in its first message was started with.
+const PILOT = PILOT_AGENT_PROMPT.slice(0, 60)
 const OWN = () => ['chats', 'chief', 'worktrees'].map((d) => path.join(DATA, d))
 function notYours(cwd) {
   if (!cwd) return false
@@ -63,7 +75,24 @@ function notYours(cwd) {
   return false
 }
 // The same by Claude Code's folder name for a log, when the log itself doesn't say its folder.
-const notYoursSlug = (name) => name.startsWith(cuLogs()) || [DATA, real(DATA)].some((d) => ['front-desk', 'consult', 'computer-use'].some((x) => name.startsWith(slug(path.join(d, x)))))
+const OURS = ['front-desk', 'consult', 'computer-use', 'insights']
+const oursIn = () => [...new Set([DATA, real(DATA)])].flatMap((d) => OURS.map((x) => path.join(d, x)))
+const notYoursSlug = (name) => name.startsWith(cuLogs()) || oursIn().some((d) => name.startsWith(slug(d)))
+// And by Cursor Agent's.
+const cursorSlug = (p) => path.resolve(p).replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+const notYoursCursor = (name) => oursIn().map(cursorSlug).some((s) => name === s || name.startsWith(`${s}-`))
+// And by an older Gemini CLI's: the folder's path as SHA-256, so Bridge AI's own folders' are made to compare.
+const HASHED = /^[0-9a-f]{64}$/
+async function ourHashes() {
+  const out = new Set()
+  const walk = async (dir, depth) => {
+    if (out.size > 5000) return
+    out.add(crypto.createHash('sha256').update(dir).digest('hex'))
+    if (depth < 3) for (const e of await ents(dir)) if (e.isDirectory()) await walk(path.join(dir, e.name), depth + 1)
+  }
+  for (const d of oursIn()) await walk(d, 0)
+  return out
+}
 
 // ---------- The logs ----------
 // Real files only: a link in these folders is never followed.
@@ -96,10 +125,20 @@ async function codexLogs() {
 const chatLogs = async () => (await ents(CHATS())).filter((f) => f.isFile() && f.name.endsWith('.jsonl')).map((f) => ({ kind: 'chat', id: path.basename(f.name, '.jsonl'), file: path.join(CHATS(), f.name) }))
 async function otherLogs() {
   const out = []
-  for (const place of geminiPlaces()) for (const file of await logsOf('gemini', place.tmp).catch(() => [])) { const name = path.basename(path.dirname(path.dirname(file))); out.push({ kind: 'gemini', id: null, file, at: name, cwd: place.folders[name] || null }) }
+  let hashes = null
+  for (const place of geminiPlaces()) {
+    for (const file of await logsOf('gemini', place.tmp).catch(() => [])) {
+      const dir = path.dirname(path.dirname(file))
+      const name = path.basename(dir)
+      if (HASHED.test(name) && (hashes ||= await ourHashes()).has(name)) continue
+      // (Each project's folder says whose it is, too.)
+      if (!place.folders[name]) place.folders[name] = await fs.promises.readFile(path.join(dir, '.project_root'), 'utf8').then((s) => (path.isAbsolute(s.trim()) ? folder(s.trim()) : null), () => null) || undefined
+      out.push({ kind: 'gemini', id: null, file, at: name, cwd: folder(place.folders[name]) })
+    }
+  }
   for (const file of await logsOf('qwen').catch(() => [])) out.push({ kind: 'qwen', id: path.basename(file, '.jsonl'), file })
   for (const file of await logsOf('copilot').catch(() => [])) out.push({ kind: 'copilot', id: path.basename(path.dirname(file)), file })
-  for (const file of await logsOf('cursor').catch(() => [])) out.push({ kind: 'cursor', id: path.basename(file, '.jsonl'), file, at: path.basename(path.dirname(path.dirname(path.dirname(file)))) })
+  for (const file of await logsOf('cursor').catch(() => [])) { const at = path.basename(path.dirname(path.dirname(path.dirname(file)))); if (!notYoursCursor(at)) out.push({ kind: 'cursor', id: path.basename(file, '.jsonl'), file, at }) }
   for (const file of await logsOf('agy').catch(() => [])) out.push({ kind: 'agy', id: path.basename(path.dirname(path.dirname(path.dirname(file)))), file })
   return out
 }
@@ -115,8 +154,9 @@ async function piece(file, start, length) {
 }
 // One packed log at a time: each is held whole.
 let packing = Promise.resolve()
-function unpack(file) {
+function unpack({ file, size }) {
   const go = async () => {
+    if (size > MAX_PACKED_FILE) throw new Error('too long')
     if (typeof zlib.zstdDecompress !== 'function') throw new Error('packed')
     const raw = await fs.promises.readFile(file)
     return new Promise((ok, no) => zlib.zstdDecompress(raw, { maxOutputLength: MAX_PACKED }, (e, b) => (e ? no(e) : ok(b))))
@@ -132,7 +172,7 @@ function unpack(file) {
 const heads = new Map()
 const HEADS = 6000
 const theirWords = (t) => /^(?:<|# AGENTS\.md instructions|\[Request interrupted)/.test(t)
-const firstOf = (t) => oneLine(String(t).replace(/\n\n\((?:Started|Sent) by .{1,80} chief of staff\.\)\s*$/, ''), 300)
+const firstOf = (t) => oneLine(String(t).slice(0, PART).replace(/\n\n\((?:Started|Sent) by .{1,80} chief of staff\.\)\s*$/, ''), 300)
 function headFrom(kind, lines, x) {
   const h = { id: x.id, cwd: x.cwd || null, branch: null, first: null }
   for (const line of lines) {
@@ -141,18 +181,18 @@ function headFrom(kind, lines, x) {
     try { e = JSON.parse(line) } catch { continue }
     if (!e || typeof e !== 'object') continue
     if (kind === 'claude') {
-      if (typeof e.gitBranch === 'string' && e.gitBranch !== 'HEAD') h.branch ||= e.gitBranch
+      if (typeof e.gitBranch === 'string' && e.gitBranch !== 'HEAD') h.branch ||= branchOf(e.gitBranch)
       if (typeof e.entrypoint === 'string' && e.entrypoint.startsWith('sdk')) h.quiet = true
     } else if (e.type === 'session_meta' && kind === 'codex') {
       const m = e.payload || {}
-      h.branch ||= m.git?.branch || null
+      h.branch ||= branchOf(m.git?.branch)
       if (m.parent_thread_id || (m.thread_source != null && m.thread_source !== 'user') || (m.source && typeof m.source === 'object' && (m.source.subagent || m.source.internal))) h.skip = true
       if (m.source === 'exec' || m.source === 'mcp') h.quiet = true
     }
     const m = sayOf(kind === 'claude' ? 'claude' : 'codex', e)
     if (!m) continue
-    if (m.meta) { h.cwd ||= m.cwd || null; if (kind === 'codex' && m.id) h.id = m.id; continue }
-    h.cwd ||= m.cwd || null
+    if (m.meta) { h.cwd ||= folder(m.cwd); if (kind === 'codex' && m.id) h.id = m.id; continue }
+    h.cwd ||= folder(m.cwd)
     if (!h.first && m.role === 'user' && !theirWords(m.text.trim())) { h.first = firstOf(m.text); h.at = m.ts || null }
     if (h.first && h.cwd) break
   }
@@ -163,34 +203,43 @@ async function headOf(x) {
   if (hit && hit.ino === x.ino && (hit.h.first || hit.size === x.size)) return hit.h
   let h = null
   if (OTHER[x.kind]) {
+    if (x.file.endsWith('.json') && x.size > MAX_WHOLE) throw new Error('too long')
     const line = (await piece(x.file, 0, Math.min(x.size, 256 * 1024))).toString('utf8').split('\n', 1)[0]
     let e = null
     try { e = JSON.parse(line) } catch { /* a whole file of JSON, or cut */ }
-    const id = x.kind === 'gemini' ? e?.sessionId || (x.file.endsWith('.json') && x.size < 32 * 1024 * 1024 ? await fs.promises.readFile(x.file, 'utf8').then((s) => JSON.parse(s).sessionId, () => null) : null) : x.kind === 'copilot' ? e?.data?.sessionId || x.id : x.id
+    const id = x.kind === 'gemini' ? e?.sessionId || (x.file.endsWith('.json') ? await fs.promises.readFile(x.file, 'utf8').then((s) => JSON.parse(s).sessionId, () => null) : null) : x.kind === 'copilot' ? e?.data?.sessionId || x.id : x.id
     const said = OTHER[x.kind].read(x.file).find((m) => m.role === 'user')
-    h = { id, cwd: x.cwd || (x.kind === 'qwen' ? e?.cwd : x.kind === 'copilot' ? e?.data?.context?.cwd : null) || null, branch: (x.kind === 'qwen' ? e?.gitBranch : x.kind === 'copilot' ? e?.data?.context?.branch : null) || null, first: said ? firstOf(said.text) : null }
-  } else if (x.packed) h = headFrom('codex', (await unpack(x.file)).subarray(0, 1024 * 1024).toString('utf8').split('\n'), x)
+    h = { id, cwd: x.cwd || folder(x.kind === 'qwen' ? e?.cwd : x.kind === 'copilot' ? e?.data?.context?.cwd : null), branch: branchOf(x.kind === 'qwen' ? e?.gitBranch : x.kind === 'copilot' ? e?.data?.context?.branch : null), first: said ? firstOf(said.text) : null }
+  } else if (x.packed) h = headFrom('codex', (await unpack(x)).subarray(0, 1024 * 1024).toString('utf8').split('\n'), x)
   else {
     for (const n of [64 * 1024, 1024 * 1024]) {
       h = headFrom(x.kind, (await piece(x.file, 0, Math.min(x.size, n))).toString('utf8').split('\n'), x)
       if ((h.first && h.cwd) || x.size <= n) break
     }
     // (Codex's first line can be longer than that: read to its end, as transcripts.js does.)
-    if (x.kind === 'codex' && !h.cwd) { const m = codexMeta(x.file); if (m) { h.cwd = m.cwd || null; h.id = m.id || h.id } }
+    if (x.kind === 'codex' && !h.cwd) { const m = codexMeta(x.file); if (m) { h.cwd = folder(m.cwd); h.id = m.id || h.id } }
     if (x.kind === 'claude') h.cwd = (await movedTo(x)) || h.cwd
   }
-  if (!ID.test(String(h.id || '')) || notYours(h.cwd) || BOT_BRIEF.test(h.first || '')) h.skip = true
+  if (typeof h.id !== 'string' || !ID.test(h.id) || notYours(h.cwd) || BOT_BRIEF.test(h.first || '') || h.first?.startsWith(PILOT)) h.skip = true
   heads.delete(x.file)
   heads.set(x.file, { ino: x.ino, size: x.size, h })
   if (heads.size > HEADS) heads.delete(heads.keys().next().value)
   return h
+}
+// The same of a thread known from the closed ones' list, or null: its log is gone, or can't be read.
+async function startOf(t) {
+  try {
+    const file = locate(t.kind, t.id, t.cwd || '')
+    const st = file && await fs.promises.lstat(file)
+    return st?.isFile() ? await headOf({ kind: t.kind, id: t.id, file, size: st.size, mtime: st.mtimeMs, ino: st.ino, packed: file.endsWith('.zst'), ...(OTHER[t.kind] ? { cwd: t.cwd } : {}) }) : null
+  } catch { return null }
 }
 // Where a Claude Code conversation goes on now, when it moved to another folder (as search.js).
 async function movedTo(x) {
   const n = Math.min(x.size, 64 * 1024)
   const tail = (await piece(x.file, x.size - n, n)).toString('utf8')
   if (!tail.includes('"type":"relocated"')) return null
-  for (const line of tail.split('\n').reverse()) if (line.includes('"type":"relocated"')) { try { return JSON.parse(line).relocatedCwd || null } catch { /* cut off */ } }
+  for (const line of tail.split('\n').reverse()) if (line.includes('"type":"relocated"')) { try { return folder(JSON.parse(line).relocatedCwd) } catch { /* cut off */ } }
   return null
 }
 // When anything last happened in it, as its log says; else when the log was last written.
@@ -210,13 +259,23 @@ function keeper(words) {
   const seen = new Map() // word -> { n, role, ts, text, marks }
   return {
     seen,
-    take(role, text, ts) {
-      const mine = has(fold(text), words)
-      if (!mine.length) return
-      if (!mine.some((w) => (seen.get(w)?.n || 0) <= mine.length)) return
-      const s = sentence(text, mine)
-      const hit = { n: mine.length, role: role === 'user' ? 'user' : 'assistant', ts: ts || null, text: s ? s.text : oneLine(text, 200), marks: s ? s.marks : [] }
-      for (const w of mine) if ((seen.get(w)?.n || 0) <= hit.n) seen.set(w, hit)
+    take(role, said, ts) {
+      const whole = String(said || '')
+      // (A long message a part at a time, each going on a little into the next; of its parts, only
+      // one that says more than those before is looked at closer.)
+      const met = new Set()
+      let most = 0
+      for (let from = 0; from < whole.length; from += PART) {
+        const part = whole.length <= PART ? whole : whole.slice(from, from + PART + 200)
+        const mine = has(fold(part), words)
+        if (!mine.length || (mine.length <= most && mine.every((w) => met.has(w)))) continue
+        most = Math.max(most, mine.length)
+        for (const w of mine) met.add(w)
+        if (!mine.some((w) => (seen.get(w)?.n || 0) <= mine.length)) continue
+        const s = sentence(part, mine)
+        const hit = { n: mine.length, role: role === 'user' ? 'user' : 'assistant', ts: typeof ts === 'number' ? ts : text(ts, 40), text: s ? s.text : oneLine(part, 200), marks: s ? s.marks : [] }
+        for (const w of mine) if ((seen.get(w)?.n || 0) <= hit.n) seen.set(w, hit)
+      }
     },
   }
 }
@@ -224,6 +283,7 @@ function keeper(words) {
 // for as they'd be written in JSON. over(): time's up, or nobody's asking any more.
 async function readThrough(x, words, keep, over) {
   if (OTHER[x.kind]) {
+    if (x.file.endsWith('.json') && x.size > MAX_WHOLE) throw new Error('too long')
     const raw = x.size > 8 * 1024 * 1024 ? null : fold(await fs.promises.readFile(x.file, 'utf8'))
     if (raw && !words.some((w) => raw.includes(w)) && !raw.includes('\\u0')) return true
     for (const m of OTHER[x.kind].read(x.file)) if (m.role === 'user' || m.role === 'assistant') keep.take(m.role, m.text || '', m.ts)
@@ -236,7 +296,7 @@ async function readThrough(x, words, keep, over) {
     if (!inJson.some((w) => f.includes(w))) return
     for (const line of s.split('\n')) {
       if (!line) continue
-      const l = fold(line)
+      const l = line.length >= s.length - 1 ? f : fold(line)
       if (!inJson.some((w) => l.includes(w))) continue
       let e
       try { e = JSON.parse(line) } catch { continue }
@@ -245,7 +305,7 @@ async function readThrough(x, words, keep, over) {
     }
   }
   if (x.packed) {
-    const all = await unpack(x.file)
+    const all = await unpack(x)
     for (let from = 0; from < all.length;) {
       if (over()) return false
       let to = all.lastIndexOf(10, Math.min(all.length, from + PIECE) - 1) + 1
@@ -312,19 +372,26 @@ async function viaRipgrep(word, signal, ms) {
 }
 
 // ---------- One look at a time or two ----------
+// Two at once, and of those that look at everything (all) one: the next search always has a place.
 let going = 0
-const waiting = []
-async function turn(signal) {
-  while (going >= 2) {
-    if (signal?.aborted) return false
-    // (One that goes away gives its place in the line up, so the next is the one told.)
-    await new Promise((r) => { waiting.push(r); signal?.addEventListener('abort', () => { const i = waiting.indexOf(r); if (i >= 0) waiting.splice(i, 1); r() }, { once: true }) })
-  }
-  if (signal?.aborted) { if (going < 2) waiting.shift()?.(); return false }
-  going++
-  return true
+let deep = 0
+const waiting = [] // [{ all, go }]
+const room = (all) => going < 2 && !(all && deep)
+function next() {
+  for (let i = 0; i < waiting.length;) { if (room(waiting[i].all)) waiting.splice(i, 1)[0].go(true); else i++ }
 }
-const done = () => { going--; waiting.shift()?.() }
+async function turn(signal, all) {
+  if (signal?.aborted) return false
+  const take = () => { going++; if (all) deep++ }
+  if (room(all)) { take(); return true }
+  return new Promise((r) => {
+    const gone = () => { const i = waiting.indexOf(me); if (i >= 0) waiting.splice(i, 1); r(false) }
+    const me = { all, go: () => { signal?.removeEventListener('abort', gone); take(); r(true) } }
+    waiting.push(me)
+    signal?.addEventListener('abort', gone, { once: true })
+  })
+}
+const done = (all) => { going--; if (all) deep--; next() }
 
 // chiefDir: the Chief of Staff's folder. fleet(): the agents as the sidebar has them. closed(): the
 // ones you closed (archive.js). describe(cwd): a worktree's { repo, branch } (worktrees.js). projectOf, nameOf(agent), canResume(kind), labelOf(kind).
@@ -342,8 +409,8 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
     const base = { find: 1, q: asked.q, words }
     if (recent && asked.q && !id) return { ...base, results: [], total: 0, partial: [] } // (a letter typed: nothing yet)
     limit = Math.max(1, Math.min(100, Number(limit) || 30))
-    if (!names && !(await turn(signal))) return { ...base, results: [], total: 0, partial: [{ code: 'stopped' }] }
-    try { return { ...base, ...(await look({ words, when: asked.when, recent, limit, names, all, id, signal, q: asked.q })) } } finally { if (!names) done() }
+    if (!names && !(await turn(signal, all))) return { ...base, results: [], total: 0, partial: [{ code: 'stopped' }] }
+    try { return { ...base, ...(await look({ words, when: asked.when, recent, limit, names, all, id, signal, q: asked.q })) } } finally { if (!names) done(all) }
   }
 
   async function look({ words, when, recent, limit, names, all, id, signal, q }) {
@@ -357,14 +424,17 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
     const threads = new Map() // kind:session -> thread
     const folders = new Map() // a folder's slug, as Cursor Agent names it -> the folder
     const add = (key, x) => { const t = { files: [], keep: keeper(words), first: null, cwd: null, branch: null, ...x }; threads.set(key, t); return t }
-    const known = (cwd) => { if (cwd) folders.set(path.resolve(cwd).replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, ''), cwd) }
+    const known = (cwd) => { if (cwd) folders.set(cursorSlug(cwd), cwd) }
     for (const a of f.agents || []) {
       if (a.kind === 'shell' || a.helper?.list || bots.has(a.sessionId) || (!a.cloud && notYours(a.cwd))) continue
       known(!a.cloud && a.cwd)
       add(a.sessionId && !a.cloud ? `${a.kind}:${a.sessionId}` : `pane:${a.paneId}`, { kind: a.kind, id: a.sessionId || null, agent: a, name: nameOf(a), space: a.workspace || null, cwd: a.cloud ? null : a.cwd || null, project: projectOf(a), branch: a.cloud?.branch || a.worktree?.branch || null })
     }
-    for (const x of closed()) {
+    const theirs = new Set() // those a log said aren't yours: never listed by what the closed ones' list says
+    for (const c of closed()) {
+      const x = { ...c, cwd: folder(c.cwd) }
       const key = `${x.kind}:${x.sessionId}`
+      if (typeof x.sessionId !== 'string' || !ID.test(x.sessionId)) continue
       if (bots.has(x.sessionId) || notYours(x.cwd)) continue
       known(x.cwd)
       const t = threads.get(key)
@@ -385,6 +455,7 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
     let looked = 0
     let unread = 0
     let cut = 0
+    let elsewhere = 0
     let list = []
     if (!names) {
       list = await logs(signal)
@@ -402,42 +473,48 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
       let enough = false
       let oldest = null
       const full = () => { let n = 0; for (const t of threads.values()) if (t.shown) n++; return n >= limit }
+      const one = async (x) => {
+        if (id && x.id && x.id !== id && x.kind !== 'codex') return
+        // Antigravity CLI's logs don't say which folder they ran in, so what Bridge AI asked it for itself
+        // can't be told from what you did: only those of agents it has, or had, here.
+        if (x.kind === 'agy' && !threads.has(`agy:${x.id}`) && !off.has(x.id)) { elsewhere++; return }
+        const h = await headOf(x)
+        const key = `${x.kind}:${h.id || x.id}`
+        if (h.skip) { theirs.add(key); if (threads.has(key) && !threads.get(key).agent) threads.delete(key); return }
+        if (theirs.has(key) || bots.has(h.id) || (id && h.id !== id)) return
+        const cwd = h.cwd || (x.kind === 'cursor' ? folders.get(x.at) : null) || null
+        known(h.cwd)
+        let t = threads.get(key)
+        if (!t) {
+          if (recent && !id && off.has(h.id)) return
+          if (recent && !id && (h.quiet || !h.first)) return
+          const w = describe(cwd)
+          t = add(key, { kind: x.kind, id: h.id, name: null, space: null, cwd, project: cwd ? projectOf({ cwd, worktree: w, plainChat: inside(path.join(DATA, 'chats'), path.resolve(cwd)), chief: isChief(cwd) }) : null, branch: w?.branch || null })
+        }
+        t.files.push(x)
+        t.first ||= h.first
+        t.cwd ||= cwd
+        t.branch ||= h.branch
+        if (recent) { t.shown = true; enough ||= full(); return }
+        const need = missing(t)
+        if (need.length && OTHER[x.kind] && x.size > 8 * 1024 * 1024) cut++
+        if (need.length && !(enough && !t.agent && !t.closed) && !(rgReads(x) && need.includes(longest) && !holds.has(x.file)) && !(await readThrough(x, words, t.keep, over))) looked--
+        if (!missing(t).length) { t.shown = true; enough ||= full() }
+      }
       const work = async () => {
         while (next < list.length && !over() && !(recent && enough)) {
           const x = list[next++]
-          if (id && x.id && x.id !== id && x.kind !== 'codex') { looked++; continue }
-          let h
-          try { h = await headOf(x) } catch { unread++; continue }
           looked++
           oldest = x.mtime
-          if (h.skip || bots.has(h.id) || (id && h.id !== id)) continue
-          const key = `${x.kind}:${h.id}`
-          const cwd = h.cwd || (x.kind === 'cursor' ? folders.get(x.at) : null) || null
-          known(h.cwd)
-          let t = threads.get(key)
-          if (!t) {
-            if (recent && !id && off.has(h.id)) continue
-            if (recent && !id && (h.quiet || !h.first)) continue
-            const w = describe(cwd)
-            t = add(key, { kind: x.kind, id: h.id, name: null, space: null, cwd, project: cwd ? projectOf({ cwd, worktree: w, plainChat: inside(path.join(DATA, 'chats'), path.resolve(cwd)), chief: isChief(cwd) }) : null, branch: w?.branch || null })
-          }
-          t.files.push(x)
-          t.first ||= h.first
-          t.cwd ||= cwd
-          t.branch ||= h.branch
-          if (recent) { t.shown = true; enough ||= full(); continue }
-          const need = missing(t)
-          if (need.length && OTHER[x.kind] && x.size > 8 * 1024 * 1024) cut++
-          if (need.length && !(enough && !t.agent && !t.closed) && !(rgReads(x) && need.includes(longest) && !holds.has(x.file))) {
-            try { if (!(await readThrough(x, words, t.keep, over))) looked-- } catch { unread++ }
-          }
-          if (!missing(t).length) { t.shown = true; enough ||= full() }
+          // (Whatever's wrong with one log, the rest are looked at, and it's counted.)
+          try { await one(x) } catch { looked--; unread++ }
         }
       }
       await Promise.all(Array.from({ length: AT_ONCE }, work))
       if (signal?.aborted) partial.push({ code: 'stopped' })
       else if (looked + unread < count && !(recent && enough) && !id) partial.push({ code: 'time', looked, of: count, since: oldest ? new Date(oldest).toISOString() : null, ...(all ? { all: true } : {}) })
       if (unread) partial.push({ code: 'unread', n: unread })
+      if (elsewhere && words.length) partial.push({ code: 'agyOnly', n: elsewhere })
       if (cut) partial.push({ code: 'cut', n: cut }) // (very long ones, of which only the end is read: otherlogs.js)
       // Agents whose conversations Bridge AI can't read: found by name alone.
       const blind = [...new Set([...threads.values()].filter((t) => !t.agent?.cloud && t.kind && !readsLog(t.kind)).map((t) => labelOf(t.kind)))]
@@ -458,8 +535,15 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
     }
     const order = (a, b) => b.rank - a.rank || inWhen(when, b.last) - inWhen(when, a.last) || b.last - a.last
     rows.sort(order)
-    const total = rows.length
-    const top = rows.slice(0, limit)
+    // A closed one whose log wasn't come to (a quick look, or out of time): its start says whose it is.
+    const top = []
+    let not = 0
+    for (const r of rows) {
+      if (top.length >= limit) break
+      if (r.t.closed && !r.t.agent && !r.file && (await startOf(r.t))?.skip) { not++; continue }
+      top.push(r)
+    }
+    const total = rows.length - not
     await Promise.all(top.map(async (r) => {
       if (r.file) r.last = await lastOf(r.file)
       // (Just closed counts as just used: it's what you'd look for first.)

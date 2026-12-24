@@ -107,6 +107,30 @@ try {
     await ctx.close()
   }
 
+  // ---------- A computer that answers with something else ----------
+  {
+    const asked = []
+    const hostile = [
+      { kind: 'claude', sessionId: there, archiveId: '../../../../api/prompts/a1b2c3d4e5', name: 'Hostile one', last: Date.now(), fullCwd: '/x' },
+      { kind: 'claude', sessionId: uuid(), archiveId: 'a1b2c3d4e5', name: 'Plain one', last: Date.now(), fullCwd: '/x' },
+      { kind: 'claude', sessionId: uuid(), name: { a: 1 }, last: { a: 1 }, why: { where: 'name', text: 7, marks: 9 }, workspace: ['x'] }, null, 7,
+    ]
+    const { ctx, p, errors } = await page(b, studio.url, { width: 1280, height: 800, before: async (c) => {
+      await before(c)
+      await c.route((u) => u.pathname === `/m/${linked.l.id}/api/find`, (r) => r.fulfill({ json: { find: 1, results: hostile, partial: { a: 1 } } }))
+      await c.route((u) => /\/api\/(?:archive\/|prompts\/)/.test(u.pathname), (r) => { if (r.request().method() !== 'DELETE') return r.fallback(); asked.push(new URL(r.request().url()).pathname); return r.fulfill({ json: { ok: true } }) })
+    } })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await p.keyboard.press('ControlOrMeta+Shift+KeyF')
+    const item = (x) => p.locator('.modal.history .hist-item', { hasText: x })
+    await item('Hostile one').waitFor({ timeout: 12000 })
+    ok((await item('Hostile one').locator('button[aria-label="Remove from list"]').count()) === 0, 'an id that would lead to another route here is no id: it can\'t be taken off the list')
+    await item('Plain one').locator('button[aria-label="Remove from list"]').click()
+    ok(!!(await until(() => asked.length, 5000)) && asked.join() === `/m/${linked.l.id}/api/archive/a1b2c3d4e5`, 'one with a real id is, on its own computer', asked)
+    ok(errors.length === 0 && (await item('Conversation').count()) > 0, 'and what isn\'t words, a time or a row doesn\'t break the page', errors)
+    await ctx.close()
+  }
+
   // ---------- History, by date and searched ----------
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await page(b, studio.url, { width: 1280, height: 800, mode, before })

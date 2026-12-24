@@ -49,9 +49,12 @@ const where = (a) => `${a.workspace}${a.tab && !/^\d+$/.test(a.tab) ? ` › ${a.
 const ago = (iso) => {
   if (!iso) return ''
   const m = Math.round((Date.now() - new Date(iso)) / 60000)
+  if (Number.isNaN(m)) return ''
   return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`
 }
-const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
+// (A new line or a terminal's own codes in someone's words would read as this program's: spaces.)
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]+/g // eslint-disable-line no-control-regex
+const clip = (s, n) => { s = (typeof s === 'string' ? s : typeof s === 'number' ? String(s) : '').slice(0, 20000).replace(UNSEEN, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 
 async function lastWords(paneId) {
   try {
@@ -68,25 +71,29 @@ async function lastWords(paneId) {
 // and on each linked computer that's on. Yours and the bots' aren't among them.
 const NAME = SETTINGS.name && SETTINGS.name !== 'the user' ? SETTINGS.name : 'the user'
 const FIND_MS = 4000
+const listOf = (v, n) => (Array.isArray(v) ? v.slice(0, n).filter((x) => x && typeof x === 'object') : [])
 async function findOn(m, q, words, all) {
   const opts = { at: m.id, ms: all ? 35000 : FIND_MS }
   try { return await api(`/find?q=${encodeURIComponent(q)}&limit=8${all ? '&all=1' : ''}`, opts) } catch (e) { if (e.status !== 404) throw e }
   // An older Bridge AI: the exact words in its conversations, and its closed agents by name.
   const [found, kept] = await Promise.all([api(`/search?q=${encodeURIComponent(q)}`, opts), api('/archive', opts)])
   const by = new Map()
-  for (const x of kept.items || []) if (words.length && words.every((w) => `${x.label} ${x.workspace} ${x.cwd}`.toLowerCase().includes(w))) by.set(x.sessionId, { ...x, name: x.label, last: x.closedAt })
-  for (const x of found.results || []) if (!by.has(x.sessionId)) by.set(x.sessionId, { ...x, name: x.label || x.title, why: x.hits?.[0] && { where: 'said', ...x.hits[0] } })
+  for (const x of listOf(kept.items, 500)) if (words.length && words.every((w) => `${x.label} ${x.workspace} ${x.cwd}`.toLowerCase().includes(w))) by.set(x.sessionId, { ...x, name: x.label, last: x.closedAt })
+  for (const x of listOf(found.results, 500)) if (!by.has(x.sessionId)) by.set(x.sessionId, { ...x, name: x.label || x.title, why: x.hits?.[0]?.text && { where: 'said', ...x.hits[0] } })
   return { results: [...by.values()].slice(0, 8), partial: [{ code: 'older' }] }
 }
 // What a computer couldn't look at, in words.
-const unlooked = (p) => (p.code === 'time' ? `looked through the latest ${p.looked} of ${p.of} conversations${p.all ? '' : ' (--all looks through the rest)'}`
-  : p.code === 'unread' ? `${p.n} conversation${p.n === 1 ? '' : 's'} couldn't be read`
+const unlooked = (p) => (p.code === 'time' ? `looked through the latest ${Number(p.looked)} of ${Number(p.of)} conversations${p.all ? '' : ' (--all looks through the rest)'}`
+  : p.code === 'unread' ? `${Number(p.n)} conversation${p.n === 1 ? '' : 's'} couldn't be read`
   : p.code === 'cut' ? 'only the end of very long conversations was read'
-  : p.code === 'namesOnly' ? `${p.kinds.join(', ')}: by name only, their conversations can't be read`
+  : p.code === 'namesOnly' ? `${clip([].concat(p.kinds || []).join(', '), 200)}: by name only, their conversations can't be read`
+  : p.code === 'agyOnly' ? "of Antigravity CLI's, only conversations of agents open or closed in Bridge AI were looked at"
   : p.code === 'older' ? 'it has an older Bridge AI, which finds only those exact words' : null)
+// (Never one an agent's command line would take for an option.)
+const SESSION_ID = /^[A-Za-z0-9][\w-]{7,63}$/
 // A thread on this computer by its session: { …, paneId when it's open }.
 async function threadOf(id) {
-  if (!/^[\w-]{8,64}$/.test(String(id || ''))) throw new Error('Which thread? Run bridge find "what it was about" and use the id it gives.')
+  if (!SESSION_ID.test(String(id || ''))) throw new Error('Which thread? Run bridge find "what it was about" and use the id it gives.')
   const t = (await api(`/find?id=${encodeURIComponent(id)}`)).results.find((x) => x.sessionId === id)
   if (!t) throw new Error(`No thread ${id} on this computer. Run bridge find "what it was about".`)
   if (t.chief) throw new Error("That's one of your own threads.")
@@ -99,26 +106,27 @@ const cmds = {
     const q = args.filter((x) => x !== '--all').join(' ').trim()
     if (!q) throw new Error('Usage: bridge find "what it was about" [--all]')
     const m = await api('/machines').catch(() => null)
+    // (Names, folders, notes and errors are other people's words, or another computer's: a line each.)
     const linked = (m?.machines || []).filter((x) => x.state === 'linked')
-    const notes = linked.filter((x) => !x.online || x.notLetIn).map((x) => `${x.name}: not searched, ${x.notLetIn ? "it doesn't let this computer in" : "it's offline"}`)
+    const notes = linked.filter((x) => !x.online || x.notLetIn).map((x) => `${clip(x.name, 60)}: not searched, ${x.notLetIn ? "it doesn't let this computer in" : "it's offline"}`)
     const here = await api(`/find?q=${encodeURIComponent(q)}&limit=8${all ? '&all=1' : ''}`)
     if (!here.words.length) throw new Error('Too short to look for: say what it was about in a word or more.')
-    const name = here.computer || m?.here?.name || 'this computer'
+    const name = clip(here.computer || m?.here?.name, 60) || 'this computer'
     for (const p of here.partial || []) if (unlooked(p)) notes.push(`${name}: ${unlooked(p)}`)
     const away = await Promise.all(linked.filter((x) => x.online && !x.notLetIn).map(async (x) => {
       try {
         const d = await findOn(x, q, here.words, all)
-        for (const p of d.partial || []) if (unlooked(p)) notes.push(`${x.name}: ${unlooked(p)}`)
-        return d.results.map((r) => ({ ...r, on: x.name }))
-      } catch (e) { notes.push(`${x.name}: not searched, ${e.message}`); return [] }
+        for (const p of listOf(d.partial, 12)) if (unlooked(p)) notes.push(`${clip(x.name, 60)}: ${unlooked(p)}`)
+        return listOf(d.results, 8).map((r) => ({ ...r, last: ['number', 'string'].includes(typeof r.last) ? r.last : null, on: clip(x.name, 60) || 'another computer' }))
+      } catch (e) { notes.push(`${clip(x.name, 60)}: not searched, ${clip(e.message, 200)}`); return [] }
     }))
     const list = [...here.results, ...away.flat()].filter((r) => !r.chief)
     if (!list.length) console.log(`No thread mentions all of: ${here.words.join(', ')}. Try fewer or other words.`)
     for (const r of list) {
-      console.log(`${r.on ? `(on ${r.on})` : r.paneId || r.sessionId}  [${r.paneId ? r.status || 'open' : 'closed'}]  ${clip(r.name || 'Conversation', 100)}  · ${r.kind} · ${[r.workspace, r.cwd, r.branch].filter(Boolean).join(' › ')} · ${ago(r.last)}`)
+      console.log(`${r.on ? `(on ${r.on})` : clip(r.paneId || r.sessionId, 120)}  [${r.paneId ? clip(r.status, 20) || 'open' : 'closed'}]  ${clip(r.name || 'Conversation', 100)}  · ${clip(r.kind, 40)} · ${[clip(r.workspace, 80), clip(r.cwd, 200), clip(r.branch, 100)].filter(Boolean).join(' › ')} · ${ago(r.last)}`)
       if (r.why?.text && r.why.where !== 'name') console.log(`    ${r.why.where === 'place' ? 'where it was' : r.why.role === 'user' ? 'you were asked' : 'it said'}: ${clip(r.why.text, 240)}`.replace('you were asked', `${NAME} said`))
       console.log(r.on ? `    you can't message or resume it from here: ${NAME} opens it in Search (⌘K), or asks the Chief of Staff on ${r.on}`
-        : r.paneId ? `    bridge send ${r.paneId} "message"`
+        : r.paneId ? `    bridge send ${clip(r.paneId, 120)} "message"`
         : r.cant ? '    it can\'t be resumed from here' : `    bridge resume ${r.sessionId} "message"${r.never ? '   (it never got as far as a conversation: it starts fresh)' : ''}`)
     }
     if (list.length > 1) console.log(`\nMore than one fits. Unless what ${NAME} said makes clear which, ask before you send to or resume any.`)
@@ -132,9 +140,10 @@ const cmds = {
     let text = rest.join(' ')
     if (text === '-') text = fs.readFileSync(0, 'utf8')
     const t = await threadOf(id)
-    if (!t.paneId && t.cant) throw new Error(`"${t.name || id}" can't be resumed: ${t.cant === 'folder' ? "its log doesn't say which folder it ran in" : `${t.kindLabel} can't resume a conversation`}.`)
+    const name = clip(t.name, 100) || id
+    if (!t.paneId && t.cant) throw new Error(`"${name}" can't be resumed: ${t.cant === 'folder' ? "its log doesn't say which folder it ran in" : `${clip(t.kindLabel, 60)} can't resume a conversation`}.`)
     const out = t.paneId ? { paneId: t.paneId, already: true } : await api('/sessions/resume', { method: 'POST', body: { kind: t.kind, sessionId: t.sessionId, cwd: t.fullCwd, label: t.name, workspace: t.workspace } })
-    console.log(out.already ? `"${t.name}" is open already: pane ${out.paneId}.` : `${out.fresh ? 'It never got as far as a conversation, so it started fresh' : 'Resumed'}: "${t.name}" is pane ${out.paneId}.`)
+    console.log(out.already ? `"${name}" is open already: pane ${out.paneId}.` : `${out.fresh ? 'It never got as far as a conversation, so it started fresh' : 'Resumed'}: "${name}" is pane ${out.paneId}.`)
     if (!text.trim()) return link(out.paneId)
     // (Ready, or at least listed: what's sent before then waits in its queue.)
     const until = Date.now() + 45000

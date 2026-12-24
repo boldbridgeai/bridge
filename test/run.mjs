@@ -261,7 +261,7 @@ const SUITES = [
   // through the relay, and the phone apps' clipboard (stood in for), in both browsers.
   { name: 'pass-it-ui', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/settings\/(PassIt\.jsx|passit\.css|search\.js)$/, /^src\/(passit|copy|download)\.js$/, /^src\/components\/Settings\.jsx$/, /^server\/(passit|clipboard)\.js$/, /^shared\/(passit|places)\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   // Finding a thread by what it was about, on one computer (server/find.js): who may ask, too.
-  { name: 'find', build: null, covers: [/^server\/(find|search|otherlogs|agenttokens|archive|frontdesk|delegate|apiauth)\.js$/, /^shared\/findwords\.js$/, /^test\/lib\/findlogs\.mjs$/] },
+  { name: 'find', build: null, covers: [/^server\/(find|search|otherlogs|agenttokens|archive|frontdesk|botruns|delegate|apiauth)\.js$/, /^shared\/(findwords|findclean)\.js$/, /^test\/lib\/findlogs\.mjs$/] },
   // The Chief of Staff finding one, here and on linked computers, and resuming it.
   { name: 'find-chief', build: null, covers: [/^server\/(find|machines)\.js$/, /^chief\//, /^test\/lib\/findlogs\.mjs$/] },
   { name: 'devices', build: null, covers: [/^server\/(machines|relay|index)\.js$/, /^relay\//, /^test\/stand-ins\/relay\.mjs$/] },
@@ -430,7 +430,7 @@ const SUITES = [
   { name: 'device-isolation', build: 'dist', browser: true, covers: [/^desktop\/(senders|main|preload|dictation)\.js$/, /^server\/(machinepages|guard|machines|index)\.js$/, /^src\/(api|passed)\.js$/, /^src\/components\/(RemoteAgent|Machines)\.jsx$/, /^src\/dictation\/controller\.js$/] },
   { name: 'chat-files', build: 'dist', browser: true, covers: [/^server\/(filelinks|transcripts|files|explorer|index)\.js$/, /^src\/components\/(FileLinks|Console|Files|Lightbox)\.jsx$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/, /^scripts\/tcc-sim\.mjs$/] },
   // Finding a thread from ⌘K, the phone's Search and Agents, and History, on every linked computer.
-  { name: 'find-ui', build: 'dist', browser: true, minutes: 6, covers: [/^src\/finder\.js$/, /^src\/components\/(Palette|History|FoundThread|AgentFind|Board)\.jsx$/, /^src\/components\/found\.css$/, /^shared\/findwords\.js$/, /^server\/(find|machines|machinepages|letin)\.js$/, /^test\/lib\/findlogs\.mjs$/] },
+  { name: 'find-ui', build: 'dist', browser: true, minutes: 6, covers: [/^src\/finder\.js$/, /^src\/components\/(Palette|History|FoundThread|AgentFind|Board)\.jsx$/, /^src\/components\/found\.css$/, /^shared\/(findwords|findclean)\.js$/, /^server\/(find|machines|machinepages|letin)\.js$/, /^test\/lib\/findlogs\.mjs$/] },
   // A window showing another of your computers, left alone and come back to: live again by itself.
   { name: 'machine-window', build: 'dist', browser: true, minutes: 12, covers: [/^server\/(machines|machinepages|relay)\.js$/, /^relay\/web\/link\.js$/, /^src\/api\.js$/, /^src\/components\/Machines\.jsx$/, /^desktop\/main\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'remote-files', build: 'dist', browser: true, covers: [/^src\/components\/(Files|FileMedia|FileExtras)\.jsx$/, /^server\/(files|machines|relay|index)\.js$/, /^relay\/web\//, /^test\/fixtures\//] },

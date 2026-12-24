@@ -165,6 +165,7 @@ import * as store from './bots.js'
 import * as botmcp from './botmcp.js'
 import * as botanswer from './botanswer.js'
 import { isLimit } from './consult.js'
+import { makeRuns } from './botruns.js'
 import * as counts from './counts.js'
 // (isPublic: a channel everyone there can read, by its platform's registry: a Discord or Teams
 // channel is public to its server or team unless it says it's private.)
@@ -609,6 +610,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const tasks = makeTasks(ensureDir(DIR), you)
   // ('pr' bots made 'suggest', once: recorded in each one's record as it's added.)
   const migratedPr = (() => { try { return store.migratePr() } catch { return [] } })()
+  const runIds = makeRuns(dataFile('front-desk', 'runs.txt')) // (kept when a bot's record goes: botruns.js)
+  const noteRun = (e) => { if (e?.type?.startsWith('run.')) { runIds.from(e.from); runIds.add([e.session]) } }
+  const noteRuns = () => runIds.add([...sessions.all().map((s) => s.claudeSession), ...(delegate.sessionsOf?.('desk') || [])])
   const bots = new Map() // id -> { channel, trace, st, memory, people } (a deleted bot's: no channel, its record only)
   // A bot's settings, with you on each platform as its connection there has you, else as it has.
   const botOf = (id) => {
@@ -791,6 +795,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const b = bots.get(id)
     if (!b) return null
     const e = b.trace.append(type, fields)
+    noteRun(e)
     apply(b.st, e)
     return e
   }
@@ -2856,6 +2861,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       const h = q.helper ? delegate.get(q.helper) : null
       const run = q.runs.findLast((r) => r.helper === q.helper)
       if (run?.session) return await stopTurn(id, q, h, run, { why, by })
+      runIds.add([h?.sessionId])
       const bot = botOf(id)
       const asked = q.ask
       const ran = ranOf(q)
@@ -3266,6 +3272,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         if (q.state === 'answering' && q.runAt && !q.stopping) atLimit(id, bot, q)
       }
     }
+    noteRuns()
     if (++ticks % 4 === 0) sessionsTick().catch(() => {})
   }
   let ticks = 0
@@ -4568,12 +4575,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // The conversations the bots answered people in (a Set of session ids): theirs, not yours, so
     // finding a thread leaves them out (find.js).
     runSessions() {
-      const out = new Set(sessions.all().map((s) => s.claudeSession).filter(Boolean))
-      for (const b of bots.values()) {
-        for (const c of b.st.convs.values()) if (c.session?.id) out.add(c.session.id)
-        for (const q of b.st.questions.values()) for (const x of [q.paused, ...q.runs]) if (x?.session) out.add(x.session)
-      }
-      return out
+      noteRuns()
+      return runIds.all()
     },
     // A bot's live session in a pane, for tidying it while it's idle (compact.js): which bot and session,
     // whether a turn of it is under way, and when it last had one. null for any other pane.
@@ -4592,6 +4595,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       const st = fresh()
       const evs = trace.events()
       for (const e of evs) apply(st, e)
+      for (const e of evs) noteRun(e)
       // (A deleted bot's later lines say the workspace its earlier ones did.)
       team = evs.findLast((e) => e.team)?.team || null
       // Runs that were going when Bridge AI stopped and never came back: their place in line kept.

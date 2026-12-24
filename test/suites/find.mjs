@@ -9,9 +9,12 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import crypto from 'node:crypto'
 import { startKit, checks, until, sleep, TEST } from '../lib/harness.mjs'
 import { writeLog, writeArchive, daysAgo, uuid } from '../lib/findlogs.mjs'
 import { parse, marks, sentence, hasAll } from '../../shared/findwords.js'
+import { cleanAnswer } from '../../shared/findclean.js'
+import { agyUserText } from '../../server/otherlogs.js'
 
 const { ok, done } = checks('find')
 const kits = []
@@ -38,6 +41,9 @@ try {
   const LOGS = { codex: 'marmalade', gemini: 'persimmon', agy: 'tamarind', qwen: 'rambutan', copilot: 'dragonfruit', cursor: 'elderberry', chat: 'gooseberry' }
   const made = {}
   for (const [kind, word] of Object.entries(LOGS)) made[kind] = writeLog(kit, kind, { cwd: kind === 'chat' ? path.join(kit.data, 'chats') : h(`${kind}-work`), at: daysAgo(5), say: [['user', `Start the ${kind} job`], ['assistant', `Done: the ${word} recipe is in the second file.`]] })
+  // (Antigravity CLI's logs don't say their folder: only those of agents Bridge AI has, or had.)
+  ok((await find('tamarind')).results.length === 0 && (await find('tamarind')).partial.some((x) => x.code === 'agyOnly'), 'an Antigravity CLI conversation Bridge AI has no agent for isn\'t shown, as it may be a question of Bridge AI\'s own, and that\'s said')
+  writeArchive(kit, [{ kind: 'agy', sessionId: made.agy.id, cwd: made.agy.cwd, label: 'Fruit', at: daysAgo(5) }])
   const r1 = await find('BUG invoice rounding')
   ok(r1.results.length === 1 && r1.results[0].sessionId === said.id && r1.results[0].state === 'closed', 'every word is found, in any order and any capitals', r1)
   ok(r1.results[0].why.where === 'said' && r1.results[0].why.role === 'assistant' && marked(r1.results[0].why).includes('rounding') && r1.results[0].branch === 'fix-totals' && r1.results[0].project === 'billing', 'with the sentence it was in, its words marked, its project and its branch', r1.results[0])
@@ -48,7 +54,7 @@ try {
     ok(r.length === 1 && r[0].kind === kind && r[0].sessionId === made[kind].id && r[0].why.where === 'said', `${kind}: found by what was said`, r)
   }
   ok((await find('dragonfruit')).results[0].fullCwd === path.join(kit.home, 'copilot-work') && (await find('persimmon')).results[0].fullCwd === path.join(kit.home, 'gemini-work'), 'with the folder it ran in')
-  ok((await find('tamarind')).results[0].cant === 'folder', 'and one whose log doesn\'t say its folder says it can\'t be resumed from here')
+  ok((await find('elderberry')).results[0].cant === 'folder', 'and one whose log doesn\'t say its folder says it can\'t be resumed from here')
   // Codex packs its older logs.
   const packed = writeLog(kit, 'codex', { cwd: h('codex-old'), at: daysAgo(40), say: [['user', 'Old one'], ['assistant', 'The quince jelly has set.']] })
   if (typeof zlib.zstdCompressSync === 'function') {
@@ -117,6 +123,82 @@ try {
   ok(none.results.length === 0, 'Computer Use, a bot\'s answers, what Bridge AI asked for itself, subagents, a tool\'s output and a link out of the folder are never found', none.results)
   ok(!(await find('', '&limit=100')).results.some((x) => /narwhal|Scout/.test(`${x.first}${x.name}`)), 'nor listed among the latest')
 
+  // What Bridge AI asked an agent for itself, where the log doesn't name its folder: Cursor Agent's folder
+  // names, an older Gemini CLI's (the path as SHA-256), Antigravity CLI's (nothing), and what a run of
+  // Computer Use is told first.
+  const consult = path.join(kit.data, 'consult')
+  const run = path.join(kit.data, 'computer-use', 'runs', 'r1', 'work')
+  fs.mkdirSync(run, { recursive: true })
+  const hashed = (cwd, words) => { const id = uuid(); const d = path.join(kit.home, '.gemini', 'tmp', crypto.createHash('sha256').update(cwd).digest('hex'), 'chats'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `session-2026-01-02T03-04-${id.slice(0, 8)}.jsonl`), `${JSON.stringify({ sessionId: id })}\n${JSON.stringify({ id: 'a', type: 'user', content: words })}\n`); return id }
+  for (const cwd of [consult, run]) { writeLog(kit, 'cursor', { cwd, say: secret('zebrafish') }); hashed(cwd, 'The zebrafish mail') }
+  writeLog(kit, 'agy', { cwd: consult, say: [['user', 'Summarize this mail: zebrafish'], ['assistant', 'zebrafish']] })
+  hashed(path.join(kit.home, 'gone'), 'You are Bridge AI\'s Computer Use. You work a person\'s computer for them through the computer tool: zebrafish')
+  const old = hashed(h('old-gemini'), 'A zebrafish of yours')
+  const zebra = await find('zebrafish')
+  ok(zebra.results.length === 1 && zebra.results[0].sessionId === old, 'nor what Bridge AI asked Cursor Agent, Gemini CLI or Antigravity CLI for itself, or Computer Use did; an old conversation of yours is', zebra.results.map((x) => [x.kind, x.first]))
+  // A bot's run in the closed ones' list: its log says whose it is, in the quick look too.
+  const bot = uuid()
+  writeLog(kit, 'claude', { id: bot, cwd: billing, say: [['user', "You're Scout, Tester's bot in Slack, set up in Bridge AI: you answer people in Acme for them. xerus"], ['assistant', 'xerus for Pat']] })
+  writeArchive(kit, [{ kind: 'claude', sessionId: bot, cwd: billing, label: 'Answer: xerus', preview: 'xerus for Pat', workspace: 'Bots' }])
+  ok(!(await find('xerus')).results.length && !(await find('xerus', '&names=1')).results.length && !(await find('', '&limit=100')).results.some((x) => x.sessionId === bot), 'a bot\'s run among the closed agents isn\'t listed either')
+  if (process.platform !== 'win32') {
+    const away = path.join(kit.dir, 'away')
+    fs.mkdirSync(path.join(away, 'chats'), { recursive: true })
+    fs.writeFileSync(path.join(away, 'chats', `${uuid()}.jsonl`), `${JSON.stringify({ uuid: 'u', type: 'user', cwd: billing, message: { parts: [{ text: 'yellowfin' }] } })}\n`)
+    fs.symlinkSync(away, path.join(kit.home, '.qwen', 'projects', 'link'))
+    ok(!(await find('yellowfin')).results.length, 'nor a log in a folder that\'s only linked to from an agent\'s')
+  }
+
+  // ---------- Logs of a shape nobody writes ----------
+  writeLog(kit, 'claude', { cwd: billing, say: [['user', 'Go'], ['assistant', 'The vulture is here.']] })
+  const odd = [
+    ...[{ a: 1 }, 7, ['/x']].map((cwd) => { const f = path.join(kit.home, '.claude', 'projects', 'odd', `${uuid()}.jsonl`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${JSON.stringify({ type: 'user', cwd, message: { role: 'user', content: 'odd vulture' } })}\n`); return f }),
+    writeLog(kit, 'codex', { cwd: { a: 1 }, more: { git: { branch: { a: 1 } } }, say: secret('vulture') }).file,
+    writeLog(kit, 'codex', { cwd: billing, more: { id: { a: 1 } }, say: secret('vulture') }).file,
+  ]
+  const around = await find('vulture')
+  ok(around.results.some((x) => x.fullCwd === billing) && around.results.every((x) => (x.fullCwd === null || typeof x.fullCwd === 'string') && (x.branch === null || typeof x.branch === 'string')) && (await find('')).results.length > 0, 'a folder, branch or id that isn\'t words doesn\'t stop a look, nor come out of it', around)
+  for (const f of odd) fs.unlinkSync(f)
+  const dash = '--dangerously-skip-permissions'
+  writeLog(kit, 'claude', { id: dash, cwd: billing, say: secret('lammergeier') })
+  writeLog(kit, 'codex', { cwd: billing, more: { id: '--dangerously-bypass-approvals-and-sandbox' }, say: secret('lammergeier') })
+  const not = async (route, body) => (await fetch(`${kit.url}/api${route}`, { ...(body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) })).json()
+  ok(!(await find('lammergeier')).results.length && /isn't a conversation/.test((await not(`/find?id=${dash}`)).error) && /can't be resumed/.test((await not('/sessions/resume', { kind: 'claude', sessionId: dash, cwd: billing })).error), 'an id an agent\'s command line would take for an option is no conversation, and isn\'t resumed')
+  // Too long to be read whole: not read, and counted.
+  const huge = path.join(kit.home, '.gemini', 'tmp', 'huge', 'chats', 'session-2026-01-02T03-04-aaaaaaaa.json')
+  fs.mkdirSync(path.dirname(huge), { recursive: true })
+  fs.writeFileSync(huge, JSON.stringify({ sessionId: uuid(), messages: [{ id: 'a', type: 'user', content: `The lammergeier${' x'.repeat(17 * 1024 * 1024)}` }] }))
+  const long = await find('lammergeier')
+  ok(!long.results.length && long.partial.some((x) => x.code === 'unread' && x.n === 1), 'a Gemini CLI conversation too long to read is counted as unread', long.partial)
+  fs.unlinkSync(huge)
+  const pack = path.join(path.dirname(packed.file), `rollout-2026-01-02T03-04-05-${uuid()}.jsonl.zst`)
+  fs.mkdirSync(path.dirname(pack), { recursive: true })
+  fs.writeFileSync(pack, ''); fs.truncateSync(pack, 3 * 1024 * 1024 * 1024)
+  const t1 = Date.now()
+  ok((await find('lammergeier')).partial.some((x) => x.code === 'unread' && x.n === 1) && Date.now() - t1 < 1500, 'and so is a packed Codex one, without reading it', Date.now() - t1)
+  fs.unlinkSync(pack)
+  // One very long message: the server answers others meanwhile.
+  const wide = path.join(kit.home, '.claude', 'projects', 'wide', `${uuid()}.jsonl`)
+  fs.mkdirSync(path.dirname(wide), { recursive: true })
+  fs.writeFileSync(wide, `${JSON.stringify({ type: 'user', cwd: billing, message: { role: 'user', content: 'Go' } })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `${'okapi é '.repeat(1500000)}. The quagga and the okapi.` }] } })}\n`)
+  const t2 = Date.now()
+  const quagga = await find('quagga okapi')
+  ok(marked(quagga.results[0]?.why).join() === 'quagga,okapi' && Date.now() - t2 < 3000, 'a message of millions of words is looked through in a moment, to its end', [Date.now() - t2, quagga.results[0]?.why])
+  fs.unlinkSync(wide)
+  const t3 = Date.now()
+  agyUserText('<ADDITIONAL_METADATA>'.repeat(50000))
+  ok(Date.now() - t3 < 200 && agyUserText('a<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>b<USER_SETTINGS_CHANGE>y</USER_SETTINGS_CHANGE>c<ADDITIONAL_METADATA>d') === 'abc<ADDITIONAL_METADATA>d', 'what Antigravity CLI wraps a message in is taken off, however many openings it has', Date.now() - t3)
+
+  // ---------- What another computer says is cleaned (src/finder.js, for every computer's) ----------
+  const row = { kind: 'claude', sessionId: uuid(), archiveId: 'a1b2c3d4e5', name: 'Fine', last: 5, why: { where: 'said', role: 'user', text: 'a walrus', marks: [[2, 6]] } }
+  ok(JSON.stringify(cleanAnswer({ results: [row] }).results[0].why.marks) === '[[2,6]]' && cleanAnswer({ results: [row] }).results[0].archiveId === 'a1b2c3d4e5', 'a computer\'s answer comes through as it is')
+  const bad = cleanAnswer({ total: 'x', partial: [{ code: 'namesOnly', kinds: { a: 1 } }, { code: '<b>' }, null], results: [
+    { ...row, archiveId: '../../../../api/prompts/x', paneId: '../x', oldPaneId: {}, name: { a: 1 }, branch: 'b\n\u001b[31m\u202ex', fullCwd: ['x'], last: 9e15, extra: 'x', why: { where: 'said', text: 'x'.repeat(5000), marks: [[-1, 4], [0, 1e9], 'x', ...Array.from({ length: 90 }, (_, i) => [i * 2, 1])] } },
+    { ...row, sessionId: '--dangerously-skip-permissions' }, { ...row, kind: 7 }, null, 'x', ...Array.from({ length: 5000 }, () => row)] })
+  const b0 = bad.results[0]
+  ok(bad.results.length <= 100 && bad.results.every((x) => x.sessionId === row.sessionId) && b0.archiveId === null && b0.paneId === null && b0.oldPaneId === null && b0.name === null && b0.fullCwd === null && !('extra' in b0) && b0.last <= Date.now(), 'an id, a type or a time that isn\'t one is left out, and so are rows past 100', b0)
+  ok(b0.branch === 'b  [31m x' && b0.why.text.length <= 600 && b0.why.marks.length <= 40 && b0.why.marks.every(([a, n]) => a >= 0 && a + n <= b0.why.text.length) && bad.partial.length === 1 && !bad.partial[0].kinds.length && !cleanAnswer(null).results.length && !cleanAnswer({ results: { length: 9 } }).results.length, 'texts, marks and notes are kept to their size, with no signs that aren\'t words', [b0.branch, b0.why.marks.length, bad.partial])
+
   // ---------- Who may ask: nobody /api/search turns away ----------
   // (Raw: the harness puts the kit's key on what it fetches.)
   const raw = (route, headers) => new Promise((resolve, reject) => { http.get(`${kit.url}${route}`, { headers }, (r) => { r.resume(); resolve(r.statusCode) }).on('error', reject) })
@@ -124,6 +206,29 @@ try {
     const [f, s] = [await raw('/api/find?q=walrus', headers), await raw('/api/search?q=walrus', headers)]
     ok(f === s && f >= 401 && f <= 403, `${how}: turned away, as /api/search does`, [f, s])
   }
+
+  const cache = await Promise.all(['find', 'search'].map((x) => fetch(`${kit.url}/api/${x}?q=walrus`).then((r) => r.headers.get('cache-control'))))
+  ok(cache.join() === 'no-store,no-store', 'and nothing found is kept by a browser', cache)
+
+  // ---------- A bot's conversation, once its own record is gone ----------
+  // (A copy of a conversation of yours, which begins with your words: only its id says it's the bot's.)
+  const desk = await start('find-desk')
+  await desk.api('/setup', { name: 'Tester' })
+  await desk.api('/bots', { name: 'Scout' })
+  const [yours, copy] = [uuid(), uuid()]
+  const said2 = [['user', 'Fix my totals'], ['assistant', 'The wolverine is done.']]
+  for (const id of [yours, copy]) writeLog(desk, 'claude', { id, cwd: path.join(desk.home, 'w'), say: said2 })
+  await desk.restart(() => {
+    const d = path.join(desk.data, 'bots', 'b1', 'trace')
+    fs.mkdirSync(d, { recursive: true })
+    const base = { v: 2, bot: 'b1', q: 'q1', conv: 'C1:1', channel: 'C1', prev: null }
+    fs.writeFileSync(path.join(d, '2024-01.jsonl'), [{ at: '2024-01-02T00:00:00.000Z', type: 'question', ...base, text: 'x' }, { at: '2024-01-02T00:00:01.000Z', type: 'run.started', ...base, helper: 'h1', agent: 'claude', from: yours, session: copy }, { at: '2024-01-02T00:00:02.000Z', type: 'run.finished', ...base, helper: 'h1', agent: 'claude', end: 'finished', session: copy, cwd: '/x' }].map((x) => JSON.stringify(x)).join('\n') + '\n')
+  })
+  await until(async () => !fs.existsSync(path.join(desk.data, 'bots', 'b1', 'trace', '2024-01.jsonl')), 15000)
+  await desk.restart()
+  const left = await desk.api('/find?q=wolverine')
+  ok(!fs.existsSync(path.join(desk.data, 'bots', 'b1', 'trace', '2024-01.jsonl')) && left.results.length === 1 && left.results[0].sessionId === yours, 'a bot\'s copy of your conversation stays out after its record\'s time ran out, and yours is found', left.results.map((x) => x.sessionId === copy))
+  ok(fs.readFileSync(path.join(desk.data, 'front-desk', 'runs.txt'), 'utf8') === `${copy}\n`, 'by its id alone')
 
   // ---------- Bounded, and it says so ----------
   const slow = await start('find-slow', { env: { BRIDGE_FIND_MS: '1' } })
@@ -160,6 +265,13 @@ try {
   fs.mkdirSync(big, { recursive: true })
   const line = `${JSON.stringify({ type: 'assistant', cwd: slow.home, message: { role: 'assistant', content: [{ type: 'text', text: 'walru '.repeat(2000) }] } })}\n`.repeat(400)
   for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(big, `${uuid()}.jsonl`), line)
+  // Two that look at everything: one at a time, so another search has a place meanwhile.
+  const ended = []
+  const deep = [1, 2].map((n) => slow.api('/find?q=walrusz&all=1').then(() => ended.push(n)))
+  await sleep(30)
+  await slow.api('/find?q=anything')
+  ok(ended.length === 0, 'a search isn\'t held up by two that look at everything', ended)
+  await Promise.all(deep)
   for (let i = 0; i < 4; i++) { const ctl = new AbortController(); const asked = fetch(`${slow.url}/api/find?q=walrus&all=1`, { signal: ctl.signal }).catch(() => null); await sleep(60); ctl.abort(); await asked }
   const t0 = Date.now()
   await slow.api('/find?q=anything&id=none-such-1')
