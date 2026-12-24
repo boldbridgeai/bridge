@@ -119,7 +119,14 @@ export default function Question({ q, send, busy, keysIn = null }) {
     <div className="qcard">
       <Tabs tabs={q.tabs} send={send} />
       {q.context && <Context text={q.context} full={!!q.full} />}
+      {q.step && <div className="muted small">{t('Question {n} of {total}', { n: q.step.at, total: q.step.of })}</div>}
       {(q.title || asked(q)) && <div className="q-title">{q.title || asked(q)}</div>}
+      {q.write && (
+        <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = text.trim(); if (w && !busy) { send([{ text: w, paste: true }, { keys: ['enter'] }], w); setText('') } }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Type your answer…')} disabled={busy} aria-label={t('Your answer')} />
+          <button className="btn primary" disabled={busy || !text.trim()}>{t('Send')}</button>
+        </form>
+      )}
       <div className={`q-options ${q.multi ? 'multi' : ''}`}>
         {q.options.map((o) => (
           <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''} ${o.terminal ? 'q-term' : ''}`} disabled={busy || o.terminal} onClick={() => send(pickKeys(q, o), o.label)}

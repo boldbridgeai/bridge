@@ -2791,6 +2791,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-other { display: flex; gap: 8px; }
 .q-other input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--pane); color: var(--ink); }
 .q-other input:focus { outline: none; border-color: var(--accent); }
+@media (pointer: coarse) { .q-other input, .q-other .btn { min-height: 40px; } }
 .q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .q-keys { margin: 0; }
 /* Continue, under a reply that asks whether to carry on (Console.jsx asksToGoOn). */

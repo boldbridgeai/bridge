@@ -170,6 +170,7 @@ function agyAbout(lines, at) {
 // one parsed as a card, with no input box under its answers (a box under them: words on the screen).
 export function promptUp(ansi) {
   const q = parseScreen(ansi)
+  if (q?.write) return true
   if (!q?.options?.length) return false
   const lines = String(ansi || '').split('\n').map(strip)
   let last = -1
@@ -200,9 +201,30 @@ export const sameQuestion = (q, want) => !!q && !!want && JSON.stringify([q.titl
   && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
   && (want.sel === undefined || q.options.findIndex((o) => o.selected) === want.sel)
 
+// Codex's question with no answers to pick from ("Question 1/2 (2 unanswered)", what it asks, a line to
+// write on: codex-rs/tui/src/bottom_pane/request_user_input): write, an answer in your own words. Only
+// at the foot of its screen, its hint last, and where Enter is what sends it (its keys can be changed).
+function writeIn(lines) {
+  let end = lines.length - 1
+  while (end >= 0 && !lines[end].trim()) end--
+  let hint = -1
+  for (let i = end; i >= Math.max(0, end - 2); i--) if (/^\s*enter to submit (?:answer|all)\b/.test(lines[i])) hint = i
+  if (hint < 0) return null
+  let head = -1
+  for (let i = hint - 1; i >= Math.max(0, hint - 40); i--) if (/^\s*Question \d+\/\d+(?: \(\d+ unanswered\))?\s*$/.test(lines[i])) { head = i; break }
+  if (head < 0) return null
+  const body = lines.slice(head + 1, hint)
+  const box = body.findIndex((l) => /^\s*›(?:\s|$)/.test(l))
+  if (box < 0 || body.some((l) => OPTION.test(l))) return null
+  const [, at, of] = /(\d+)\/(\d+)/.exec(lines[head])
+  return { kind: 'question', write: true, tabs: [], title: body.slice(0, box).map((l) => l.trim()).filter(Boolean).join(' '), step: Number(of) > 1 ? { at: Number(at), of: Number(of) } : null, ask: [], context: null, multi: false, options: [], other: null, chat: null }
+}
+
 export function parseScreen(ansi) {
   const raw = String(ansi || '').split('\n')
   const lines = raw.map(strip)
+  const write = writeIn(lines)
+  if (write) return write
   // Work on the bottom of the screen: from the last tab row or the start of the last menu.
   let tabRow = -1
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 60); i--) if (/^\s*←.*→\s*$/.test(lines[i]) && /[☐☒✔]/.test(lines[i])) { tabRow = i; break }
