@@ -57,14 +57,20 @@ function signInUrl(lines, after = null) {
   const from = after ? lines.findIndex((l) => after.test(l)) : 0
   if (from < 0) return null
   const at = lines.findIndex((l, i) => i >= from && /https:\/\//.test(l))
-  if (at < 0) return null
-  let url = lines[at].slice(lines[at].indexOf('https://')).trim()
+  const url = at < 0 ? null : linkAt(lines, at)
+  return url && SIGN_IN_URL.test(url) ? url : null
+}
+// The link in this row, and the rows it goes on in when nothing follows it here.
+function linkAt(lines, at) {
+  const rest = lines[at].slice(lines[at].indexOf('https://')).trim()
+  let url = rest.split(/\s/)[0]
+  if (url.length < rest.length) return url
   for (let i = at + 1; i < lines.length; i++) {
     const l = lines[i].trim()
     if (!l || !URL_CHARS.test(l)) break
     url += l
   }
-  return SIGN_IN_URL.test(url) ? url : null
+  return url
 }
 
 // Codex's one-time code, on its own row after "Enter this one-time code" (ABCD-12345).
@@ -81,31 +87,94 @@ function deviceCode(lines) {
 //   codeUrl   Claude Code's other link ("If the browser didn't open, visit:"), whose page shows a
 //             code to paste, for when the browser can't come back to it on localhost
 //   asksCode  it's waiting at "Paste code here if prompted >", where that code goes
-//   device    { url, code }: Codex signing in with a one-time code (codex login --device-auth)
+//   pageUrl   its sign-in page, as it printed it: to open again
+//   device    { url, code }: signing in with a one-time code, typed on that page (codex login
+//             --device-auth, copilot login)
+//   asks      it asks something else (which provider, a yes or no, a folder to trust), which only
+//             its own terminal can answer: the app shows that
 //   ended     the login is over (the line Bridge AI types after it has printed), and why, when it
 //             said: its last line that reads as a failure
 // eslint-disable-next-line no-control-regex
 const ESC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Z0-9]|\r/g
 export const SIGN_IN_ENDED = '[Bridge AI] The sign-in has ended.'
+// ...and for an agent's install, in a tab of its own too (server/agentsetup.js).
+export const INSTALL_ENDED = '[Bridge AI] The install has ended.'
 const FAILED = /\b(error|failed|failure|denied|invalid|timed out|aborted|cancell?ed|expired)\b/i
-export function signInScreen(kind, ansi) {
+
+// What a command typed in a tab of its own has said: its lines (from the line typed on: the shell's
+// greeting isn't the command's), whether it's over (the line typed after it, mark, printed), and
+// the last line that reads as a failure. typed: the line typed was seen (one that wrapped too).
+function ranIn(ansi, mark) {
   const rows = String(ansi || '').replace(ESC, '').split('\n').map((l) => l.trimEnd())
-  // From the line typed on (the login, then echo of that line): the shell's greeting isn't the sign-in's.
-  const typed = rows.findLastIndex((l) => l.includes(`echo '${SIGN_IN_ENDED.slice(0, 11)}`))
-  const lines = rows.slice(Math.max(0, typed + 1))
-  const endedAt = lines.findIndex((l) => l.trim() === SIGN_IN_ENDED)
+  const typedAs = `echo '${mark.slice(0, 11)}`
+  let from = -1
+  for (let i = rows.length - 1; i >= 0 && from < 0; i--) {
+    if (rows[i].includes(typedAs)) from = i
+    else if (i + 1 < rows.length && `${rows[i]}${rows[i + 1]}`.includes(typedAs)) from = i + 1
+  }
+  const lines = rows.slice(Math.max(0, from + 1))
+  const endedAt = lines.findIndex((l) => l.trim() === mark)
   const live = endedAt < 0 ? lines : lines.slice(0, endedAt)
   const said = live.filter((l) => l.trim() && !/https?:\/\//.test(l))
-  const out = { codeUrl: null, asksCode: false, device: null, ended: endedAt >= 0, problem: null, success: said.some((l) => /\b(Login successful|Successfully logged in)\b/i.test(l)) }
-  if (out.ended && !out.success) out.problem = [...said].reverse().find((l) => FAILED.test(l))?.trim() || null
+  return { live, said, typed: from >= 0, ended: endedAt >= 0, failure: [...said].reverse().find((l) => FAILED.test(l))?.trim() || null }
+}
+
+// An agent's install in its tab: over or not, and its last lines, for why when it didn't work.
+export function installScreen(ansi) {
+  const { said, ended } = ranIn(ansi, INSTALL_ENDED)
+  return { ended, tail: said.slice(-12).map((l) => l.trim()).join('\n') }
+}
+
+// The other agents' sign-in pages, for the link they print. One on no list isn't offered: the browser
+// they open, or their terminal, has it.
+const PAGES = {
+  codex: /^https:\/\/auth\.openai\.com\/\S+$/,
+  gemini: /^https:\/\/accounts\.google\.com\/\S+$/,
+  agy: /^https:\/\/accounts\.google\.com\/\S+$/,
+  copilot: /^https:\/\/github\.com\/login\/\S+$/,
+  cursor: /^https:\/\/(?:www\.)?cursor\.com\/\S+$/,
+  amp: /^https:\/\/ampcode\.com\/\S+$/,
+}
+// The last link of the agent's own it printed.
+function pageUrl(kind, lines) {
+  const re = PAGES[kind]
+  if (!re) return null
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!/https:\/\//.test(lines[i])) continue
+    const url = linkAt(lines, i)?.replace(/[).,;]+$/, '')
+    if (url && re.test(url)) return url
+  }
+  return null
+}
+// A one-time code beside the word for it ("and enter code ABCD-1234", "one-time code: ABCD-1234").
+const codeBeside = (lines) => {
+  const at = lines.findIndex((l) => /\bcode\b/i.test(l))
+  return at < 0 ? null : /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/.exec(lines.slice(at, at + 3).join('\n'))?.[0] || null
+}
+// It waits on something typed: a list to pick from, a yes or no, a prompt with nothing after it.
+function asksYou(live) {
+  const rows = live.filter((l) => l.trim())
+  const foot = rows.slice(-16)
+  const last = rows.at(-1) || ''
+  if (foot.filter((l) => /^[\s│┃|]*[●○◉◯◻◼☐☑]\s+\S/.test(l)).length > 1 || foot.some((l) => /^[\s│┃|]*●\s+\d+\.\s/.test(l))) return true
+  if ((parseScreen(live.join('\n'))?.options?.length || 0) > 1) return true
+  return /[?:>›❯]$/.test(last.trim()) || /[([]y(?:es)?\/n(?:o)?[)\]]/i.test(last) || /\bpress (?:any key|enter|return)\b/i.test(last)
+}
+// The agents that draw a whole screen to sign in, which can take the line typed off it.
+const DRAWS = new Set(['gemini', 'agy'])
+
+export function signInScreen(kind, ansi) {
+  const { live, said, typed, ended, failure } = ranIn(ansi, SIGN_IN_ENDED)
+  const out = { codeUrl: null, asksCode: false, pageUrl: null, device: null, asks: false, ended, problem: null, success: said.some((l) => /\b(Login successful|Successfully logged in)\b/i.test(l)) }
+  if (out.ended && !out.success) out.problem = failure
   if (kind === 'claude') {
     out.codeUrl = signInUrl(live, /If the browser didn't open|Browser didn't open/)
     out.asksCode = !out.ended && /Paste code here if prompted/.test(said.slice(-2).join('\n'))
   }
-  if (kind === 'codex') {
-    const code = deviceCode(live)
-    const url = code && signInUrl(live, /Open this link/)
-    if (code && url) out.device = { url, code }
-  }
+  const code = kind === 'codex' ? deviceCode(live) : kind === 'claude' ? null : codeBeside(live)
+  const url = code && (kind === 'codex' ? signInUrl(live, /Open this link/) : pageUrl(kind, live))
+  if (code && url) out.device = { url, code }
+  if (!out.device && kind !== 'claude') out.pageUrl = pageUrl(kind, live)
+  out.asks = !ended && !out.success && !out.asksCode && !out.device && (typed || DRAWS.has(kind)) && !(kind === 'codex' && out.pageUrl) && asksYou(live)
   return out
 }

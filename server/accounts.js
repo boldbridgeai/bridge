@@ -41,6 +41,8 @@ const KINDS = {
     share: ['projects', 'settings.json', 'CLAUDE.md', 'agents', 'commands', 'skills', 'plugins', 'hooks', 'output-styles', 'todos', 'file-history', 'history.jsonl', 'keybindings.json'],
     shareDirs: ['projects'], // made in your usual folder first, so transcripts always land there
     login: ['auth', 'login'],
+    // With an Anthropic Console account, billed by use, instead of a Claude plan.
+    console: ['auth', 'login', '--console'],
     logout: ['auth', 'logout'],
     async status(bin, env) {
       const r = await run(bin, ['auth', 'status', '--json'], env)
@@ -783,13 +785,14 @@ export async function remove(id) {
 // The line to type in a terminal to sign this account in: the agent's own login flow, pointed at
 // the account's folder. bin: where it's installed, so the terminal's shell runs that one (its PATH
 // can lack ~/.local/bin, where a new install goes, or find another first). device: with a one-time
-// code instead of the browser, where the agent has that (Codex).
-export function loginCommand(id, { bin = null, device = false } = {}) {
+// code instead of the browser, where the agent has that (Codex). console: with an account billed by
+// use instead of a plan (Claude Code).
+export function loginCommand(id, { bin = null, device = false, console: billed = false } = {}) {
   const kind = id.replace(/-[^-]+$/, '')
   const k = KINDS[kind]
   if (!k || !known(kind, id)) throw new Error('No such account')
   statusCache.delete(id)
-  const cmd = quoteCommand(bin || adapter(kind).bin[0], (device && k.device) || k.login)
+  const cmd = quoteCommand(bin || adapter(kind).bin[0], (device && k.device) || (billed && k.console) || k.login)
   const env = envFor(kind, id)
   const dir = env[k.env]
   if (id !== defaultId(kind) && !dir) throw new Error('No such account')
