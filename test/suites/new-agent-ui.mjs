@@ -182,6 +182,26 @@ try {
     const told2 = await until(async () => /Codex isn't installed on this computer, so nothing was started/.test(await p3.locator('.home').innerText()), 10000)
     await p3.waitForTimeout(1500)
     ok(!!told2 && await many() === had, 'nor from New Agent\'s page', { told2, had, now: await many() })
+    // The same once everything is known, and another agent already shown in its place: said once,
+    // nothing started, what you typed kept. Pressed again, it starts the one shown.
+    for (const [what, open, box, start, near] of [
+      ['a space\'s', '[aria-label="New agent in Office"]', '.modal.new-agent textarea', '.modal.new-agent button[type="submit"]', '.modal.new-agent'],
+      ['New Agent\'s page', '[data-tour="new-agent"]', '.home-box textarea', '.home-send', '.home'],
+    ]) {
+      const { ctx: c4, p: p4 } = await page(b, kit.url, { mode: 'light', theme: 'sky', store: { 'cc-new-kind': 'codex', 'cc-home': { project: dir, kind: 'codex', model: '', access: 'ask' } } })
+      await p4.locator(open).first().waitFor({ state: 'attached', timeout: 20000 })
+      await timed(p4, open, box, true)
+      await p4.keyboard.type('Late one')
+      await p4.waitForTimeout(2500)
+      const n4 = await many()
+      await p4.locator(start).click()
+      const told4 = await until(async () => /Codex isn't installed on this computer, so nothing was started/.test(await p4.locator(near).innerText({ timeout: 2000 })), 6000)
+      await p4.waitForTimeout(1000)
+      const kept = await p4.locator(box).first().inputValue({ timeout: 2000 }).catch(() => null)
+      ok(!!told4 && await many() === n4 && kept === 'Late one', `${what}, sent once another agent is shown in its place: nothing starts, and it says so`, { told4, was: n4, now: await many(), kept })
+      if (told4) { await p4.locator(start).click(); ok(!!(await until(async () => await many() === n4 + 1, 10000)), `${what}: sent again, it starts the one shown`, await many()) }
+      await c4.close()
+    }
     await c3.close()
     const { ctx: c2, p: p2 } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: slow })
     await p2.locator('.rail button', { hasText: 'New Agent' }).waitFor({ timeout: 20000 })

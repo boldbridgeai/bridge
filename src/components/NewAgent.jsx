@@ -36,7 +36,13 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const box = useRef(null)
   const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
   const [recent, setRecent] = usePersisted('cc-recent-dirs', [])
+  // The agent you last started, and when it isn't here any more, that one's kind until you've been
+  // told (another is picked in its place). With none started yet there's no choice of yours to change.
+  const chosen = useRef(null)
+  if (chosen.current === null) { try { chosen.current = localStorage.getItem('cc-new-kind') !== null } catch { chosen.current = false } }
+  const swapped = useRef(null)
   const [kind, setKind] = usePersisted('cc-new-kind', 'claude')
+  const swapKind = (to) => { if (chosen.current && kind !== 'chat') swapped.current = kind; setKind(to) }
   const [savedMode, saveMode] = usePersisted('cc-new-mode', 'project')
   // The phone's Cloud agents start cloud agents only.
   const [mode, setModeNow] = useState(cloudOnly ? 'cloud' : initial.mode || savedMode)
@@ -90,7 +96,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   // To a project folder with nothing installed: installing an agent comes first, and Any model is
   // the link under it (it stays picked when you pick it there).
   const anyHere = useRef(false)
-  const pickKind = (k) => { if (mode === 'project') anyHere.current = k === 'chat'; setKind(k) }
+  const pickKind = (k) => { swapped.current = null; if (mode === 'project') anyHere.current = k === 'chat'; setKind(k) }
   useEffect(() => { if (mode === 'project' && kinds && !kinds.length && kind === 'chat' && !anyHere.current) setKind('claude') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
   // Nothing installed: a chat can still be with any model.
   useEffect(() => { if (mode === 'chat' && kinds && !kinds.length && kind !== 'chat') setKind('chat') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -119,7 +125,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   const badCliModel = kind !== 'chat' && cliOtherVal != null && !!pickedCliModel && !/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(pickedCliModel)
   const effortOn = !!kindInfo?.effort
   const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort, kind) } : {})
-  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) setKind(ks[0].kind) }).catch(() => {})
+  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   const group = accts.find((k) => k.kind === kind)
   const kindAccts = group?.accounts || []
   // The space's own account (spaceaccounts.js) is where it starts unless another is picked here;
@@ -139,7 +145,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   useEffect(() => {
     Promise.all([ask('/agent-kinds'), ask('/config').catch(() => ({}))]).then(([ks, c]) => {
       setKinds(ks)
-      if (kind !== 'chat' && !ks.some((k) => k.kind === kind)) setKind(ks.find((k) => k.kind === c.defaultAgent)?.kind || ks[0]?.kind || 'claude')
+      if (kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks.find((k) => k.kind === c.defaultAgent)?.kind || ks[0]?.kind || 'claude')
     }).catch(() => setKinds([{ kind: 'claude', label: 'Claude Code' }]))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -180,7 +186,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
     if (!soon || notReady) return
     setSoon(null)
     // (Not here after all: what's shown now is another, which only you can say yes to.)
-    if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) setError(notHere(soon))
+    if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) { swapped.current = null; setError(notHere(soon)) }
     else if (!cant) launch(null, true)
   }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
   const cant = none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
@@ -190,6 +196,8 @@ const ANY = { kind: 'chat', label: t('Any model') }
     if (none || badCliModel) return
     if (notReady) { setError(null); setSoon(kind); return }
     if (cant) return
+    // (Another picked in place of the one you use, however long ago: said once, as above.)
+    if (swapped.current) { setError(notHere(swapped.current)); swapped.current = null; return }
     setBusy(true)
     setError(null)
     try {
