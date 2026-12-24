@@ -61,7 +61,7 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
   }).filter(() => !only || only({ kind: 'chat' }))
   const sources = [...agents, ...chat, addSource(data, onClose)]
   const start = sources.find((s) => p.localPick && s.key === 'local') || sources.find((s) => s.on != null) || sources.find((s) => s.kind === p.kind) || sources[0]
-  return <ModelPicker sources={sources} start={start?.key} anchor={anchor} onClose={onClose} label={t('Agent, model and effort')} />
+  return <ModelPicker sources={sources} start={start?.key} settled={data.settled && (!(p.any || p.localPick) || !!data.chatRows)} anchor={anchor} onClose={onClose} label={t('Agent, model and effort')} />
 }
 
 // The effort row before it starts: the level it will start at, whose choice that is, and the way back.

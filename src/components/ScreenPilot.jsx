@@ -556,7 +556,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               <label className="sp-field">
                 <span className="sp-label">{t('Model')}</span>
                 <ModelSelect className="sp-select" label={t('Computer Use model')} value={model} onChange={setModel}
-                  tops={[choice?.auto && { id: 'auto', name: t('Automatic'), sub: t('{model} now', { model: cuModelName(choice.auto) }) }, { id: 'demo', name: t('Demo (nothing is pressed)') }]} rows={cuModelRows((models || []).filter((m) => m.id !== 'demo'))} />
+                  tops={[choice?.auto && { id: 'auto', name: t('Automatic'), now: cuModelName(choice.auto) }, { id: 'demo', name: t('Demo (nothing is pressed)') }]} rows={cuModelRows((models || []).filter((m) => m.id !== 'demo'))} />
               </label>
               {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
               {endpoint && (

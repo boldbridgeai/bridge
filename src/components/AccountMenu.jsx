@@ -546,28 +546,6 @@ export async function setDefault(groups, kind, id) {
   changed()
 }
 
-// The New agent dialog's control: a button showing the choice, opening the menu for that agent.
-export function AccountPicker({ group, value, onChange, onAdd, off }) {
-  const [open, setOpen] = useState(false)
-  const wrap = useRef(null)
-  const cur = value === 'auto' ? group.accounts.find((a) => a.id === group.pick) : group.accounts.find((a) => a.id === value)
-  const l = leftOf(cur)
-  return (
-    <div className="acct-wrap acct-field" ref={wrap}>
-      <button type="button" className="acct-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => { if (e.key === 'ArrowDown' && !open) { e.preventDefault(); setOpen(true) } }}>
-        <span className="acct-btn-main">
-          {cur && <AcctDot a={cur} />}
-          {value === 'auto' ? <><b>{t('Auto')}</b>{cur && <span className="muted"> · {nameOf(cur)}</span>}</> : <b>{nameOf(cur)}</b>}
-          {cur?.plan && <span className="plan-tag">{cur.plan}</span>}
-        </span>
-        {l ? <span className={`acct-btn-left t-${level(l.pct)}`}>{l.pct}% <small className="muted">{l.win}</small></span> : cur && <span className="muted small">{statusText(cur, off)}</span>}
-        <Icon name="down" size={12} className="muted" />
-      </button>
-      {open && <AccountMenu groups={[group]} value={value} anchor={wrap} className="in-field" off={off} onClose={() => setOpen(false)} onPick={(k, id) => onChange(id)} onAdd={onAdd} />}
-    </div>
-  )
-}
 
 // macOS keeps a second Claude account's login in its own Keychain item and asks once before
 // anything else can read it. Allow runs quota-axi for that account with permission to ask.

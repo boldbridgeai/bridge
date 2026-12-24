@@ -115,5 +115,5 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
   }
   list.push(addSource(more, onClose))
   const start = list.find((s) => s.on != null) || list[0]
-  return <ModelPicker sources={list} start={start.key} anchor={anchor} onClose={onClose} label={t('{agent} model', vars)} />
+  return <ModelPicker sources={list} start={start.key} settled={more.settled} anchor={anchor} onClose={onClose} label={t('{agent} model', vars)} />
 }

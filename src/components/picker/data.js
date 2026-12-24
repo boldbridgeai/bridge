@@ -39,7 +39,7 @@ export function usePickerData({ open, kind = null, chat = false, enabled = true 
   }, [enabled]) // eslint-disable-line react-hooks/exhaustive-deps
   const chatList = useMemo(() => chatRows(chatInfo?.models), [chatInfo])
   return {
-    kinds, subs, groups: quota.data?.accounts || [], quotaOff: !!quota.data?.off, config,
+    kinds, subs, settled: !!kinds && !!(quota.data || quota.error), groups: quota.data?.accounts || [], quotaOff: !!quota.data?.off, config,
     chat: chatInfo, chatRows: chatInfo ? chatList : null, infos, loadModels, loadChat,
     reload: () => { loadKinds(); loadSubs(true); quota.refresh() },
     signedOut: (k) => !!subs?.some((x) => x.kind === k && x.signedIn === false),

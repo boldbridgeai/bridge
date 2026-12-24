@@ -103,19 +103,25 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
   return createPortal(phone ? <div className="mpk-back" style={over || undefined}>{box}</div> : box, document.querySelector('.app') || document.body)
 }
 
-export default function ModelPicker({ sources, start, anchor, onClose, label, favorites = true, placeholder = null, size = null }) {
+// start: the source it opens at. settled: false while the agents or accounts are still being asked for,
+// when that can change: it follows it until then, or until another is picked.
+export default function ModelPicker({ sources, start, settled = true, anchor, onClose, label, favorites = true, placeholder = null, size = null }) {
   const fav = useFavorites()
   const id = useId()
   const box = useRef(null)
   const input = useRef(null)
   const listRef = useRef(null)
-  const [at, setAt] = useState(start || sources[0]?.key)
+  const [picked, setAt] = useState(settled ? start || sources[0]?.key : null)
+  useEffect(() => { if (settled) setAt((x) => x || start) }, [settled]) // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState('')
   const [active, setActive] = useState(null) // the row the arrows are on: `${source} ${id}`
   const [found, setFound] = useState(null) // { q, rows }: more models, by name, from the server
   const starred = useMemo(() => (favorites ? { key: 'favorites', icon: 'star', label: t('Favorites'), rows: [], favorites: true } : null), [favorites])
   const all = starred ? [starred, ...sources] : sources
-  const s = all.find((x) => x.key === at) || sources[0] || starred
+  // (One that's gone from the column, as an agent's own icon is once it has a second account: that agent still.)
+  const at = picked || start
+  const kindOf = (key) => String(key || '').split(':')[0]
+  const s = all.find((x) => x.key === at) || all.find((x) => x.kind && x.kind === kindOf(at) && (x.on != null || x.usual)) || all.find((x) => x.kind && x.kind === kindOf(at)) || sources[0] || starred
   const close = (back = true) => { onClose(); if (back) anchor?.current?.querySelector('[aria-haspopup]')?.focus() }
 
   // The models of what's picked at the side; for Favorites, of each with a starred one.
@@ -168,7 +174,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
   // The arrows start at the one in use (of this source, or the same model on another account), else the first.
   const first = (query ? null : items.find(inUse) || items.find((x) => x.s.like != null && x.row.ids?.includes(x.s.like))) || items[0] || null
   const here = items.find((x) => keyOf(x) === active) || first
-  useEffect(() => { setActive(null) }, [at, query])
+  useEffect(() => { setActive(null) }, [s?.key, query])
   useEffect(() => { if (here) document.getElementById(`${id}-${items.indexOf(here)}`)?.scrollIntoView({ block: 'nearest' }) }, [here && keyOf(here), s?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (x) => { if (x && can(x)) x.s.pick(x.row) }
   const move = (d) => { if (!items.length) return; const i = items.indexOf(here); setActive(keyOf(items[(i + d + items.length) % items.length])) }

@@ -331,7 +331,7 @@ function CuModel({ pick, save }) {
     <section className="st-sec" data-setting="computer-use-model">
       <Line label={t('Model for Computer Use')} hint={t('What sees your screen and acts on it. Automatic: a model of yours that can see pictures, else your own agent, signed in.')}>
         <ModelSelect className="st-input" label={t('Model for Computer Use')} value={value} onChange={(id) => save({ computerUse: { model: id === 'auto' ? null : id } })}
-          tops={[{ id: 'auto', name: t('Automatic'), sub: c.auto ? t('{model} now', { model: cuModelName(c.auto) }) : null }]} rows={cuModelRows(models)} />
+          tops={[{ id: 'auto', name: t('Automatic'), now: c.auto ? cuModelName(c.auto) : null }]} rows={cuModelRows(models)} />
       </Line>
       {!c.auto && <p className="muted small">{t('Nothing can see your screen yet: sign in to {agent}, or add a model that can see pictures in {place}.', { agent: c.signIn?.label || 'Claude Code', place: where('providers') })}</p>}
     </section>

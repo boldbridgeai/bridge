@@ -15,7 +15,8 @@ import './modelSelect.css'
 // items       /api/chat/models' models (null while they load), or
 // kind, info  an agent's (/api/agent-models: { models, labels, stands }), or
 // rows        any others: { id, name, group: { id, label }, sub, note, off, mark: { kind } | { provider } }
-// tops        rows over the list that aren't a model: { id: '', name: 'Automatic', sub }
+// tops        rows over the list that aren't a model: { id: '', name: 'Automatic', sub }; with now, the
+//             model it stands for, named in the field too
 // typed       a model that isn't listed can be named; find(q): more by name, from the server
 // says        what the field says for nothing picked; name: what it says instead of the model's name
 // icon        its provider's icon in the field
@@ -23,7 +24,7 @@ export default function ModelSelect({ value = '', onChange, items, kind = null, 
   const [open, setOpen] = useState(false)
   const wrap = useRef(null)
   const v = value || ''
-  const over = tops.filter(Boolean).map((x) => ({ ids: [x.id], search: `${x.name} ${x.sub || ''}`.toLowerCase(), ...x }))
+  const over = tops.filter(Boolean).map((x) => ({ ids: [x.id], search: `${x.name} ${x.now || x.sub || ''}`.toLowerCase(), ...x, ...(x.now ? { sub: t('{model} now', { model: x.now }) } : {}) }))
   const rows = useMemo(() => {
     if (own) return own.map((r) => ({ ids: [r.id], search: [r.name, r.id, r.group?.label, r.sub].filter(Boolean).join(' ').toLowerCase(), ...r }))
     if (kind) return info ? agentRows(kind, info, [v].filter(Boolean)) : null
@@ -31,7 +32,7 @@ export default function ModelSelect({ value = '', onChange, items, kind = null, 
   }, [own, kind, info, items, kind ? v : null]) // eslint-disable-line react-hooks/exhaustive-deps
   const top = over.find((x) => x.id === v)
   const row = top || (rows && v ? rowOf(rows, v) : null)
-  const says1 = name || row?.name || (v ? modelLabel(v.replace(/^[a-z][\w-]*:(?=.)/i, ''), info?.labels) : says || t('Pick a model…'))
+  const says1 = name || (top?.now ? t('{name} ({model})', { name: top.name, model: top.now }) : row?.name) || (v ? modelLabel(v.replace(/^[a-z][\w-]*:(?=.)/i, ''), info?.labels) : says || t('Pick a model…'))
   const close = () => setOpen(false)
   const show = (on) => { if (on) onOpen?.(); setOpen(on) }
   const pick = (r) => { close(); wrap.current?.querySelector('[aria-haspopup]')?.focus(); if (r.id !== v) onChange(r.id, r) }

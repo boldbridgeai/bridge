@@ -127,6 +127,26 @@ try {
     await ctx.close()
   }
 
+  // Opened before the agents and accounts have answered: it goes to the one it will start on, with its
+  // effort, once they have, and stays with one picked meanwhile.
+  for (const [what, slowKinds, slowQuota, early] of [['the agents late', 2500, 0, null], ['the accounts late', 0, 2500, null], ['the accounts late, another agent picked meanwhile', 0, 2500, 'codex']]) {
+    const late = (ms) => async (r) => { await sleep(ms); await r.continue().catch(() => {}) }
+    const { ctx, p, errors } = await page(b, kit.url, { ...LOOKS[0], before: async (c) => {
+      await noServiceWorker(c)
+      if (slowKinds) await c.route(/\/api\/agent-kinds(\?|$)/, late(slowKinds))
+      if (slowQuota) await c.route(/\/api\/quota(\?|$)/, late(slowQuota))
+    } })
+    const btn = await home(p)
+    await openPicker(p, btn)
+    if (early) await pickerSide(p, early)
+    await until(async () => (await pickerSides(p)).filter((x) => /^Claude Code/.test(x.name)).length === 2, 10000)
+    const want = early ? /^Codex/ : /^Claude Code, Work/
+    const on = await until(async () => { const x = (await pickerSides(p)).find((y) => y.on); return x && want.test(x.name) && x }, 4000) || (await pickerSides(p)).find((y) => y.on)
+    ok(want.test(on?.name || '') && (early || (await pickerLevels(p)).length === 5), `opened with ${what}: ${early ? 'it stays there' : 'at the agent and account it will start on, with its effort'}`, { on, levels: await pickerLevels(p) })
+    ok(errors.length === 0, `opened with ${what}: no page errors`, errors)
+    await ctx.close()
+  }
+
   // ---------- 3 and 4 ----------
   {
     fs.rmSync(path.join(kit.data, 'accounts', personal.id, '.credentials.json'), { force: true })
