@@ -3379,7 +3379,7 @@ select.st-input:hover { border-color: var(--ink-3); }
 .acct-same-note p { margin: 0; color: var(--ink); line-height: 1.45; }
 .acct-same-note .icon { color: var(--warning); vertical-align: -1px; }
 /* Your default account (where new agents start): a star badge, in Usage and Settings and the top bar's menu. */
-.def-tag { display: inline-flex; align-items: center; gap: 3px; font: 600 10px var(--font); color: var(--warning); background: color-mix(in srgb, var(--warning) 13%, transparent); padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
+.def-tag { display: inline-flex; align-items: center; gap: 3px; font: 600 10px var(--font); color: var(--ink-2); background: var(--pane-3); padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
 .def-tag .icon, .acct-check.is-default .icon { fill: currentColor; }
 .acct-check.is-default { color: var(--warning); }
 .acct-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

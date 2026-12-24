@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, refetch, settingsChanged, usePoll } from '../../api.js'
 import Icon from '../Icon.jsx'
-import { AllowKeychain, Left, nameOf, makeDefault, removeAccount, signOut, DefaultTag, weekResets, slotsOf, ColorPick } from '../AccountMenu.jsx'
+import { AllowKeychain, Left, nameOf, statusText, windowsOf, makeDefault, removeAccount, signOut, DefaultTag, weekResets, slotsOf, ColorPick } from '../AccountMenu.jsx'
 import { t, tn, tx } from '../../i18n/index.js'
 import { addAccount } from '../AddAccount.jsx'
 import ProviderIcon, { AgentIcon } from './ProviderIcon.jsx'
@@ -98,10 +98,10 @@ function AccountRow({ a, kind, auto, only, slots, others, onChange, onUp, onDown
             {under && <small className="muted">{under}</small>}
           </span>}
       <span className="pv-acct-state"><Chip tone={chip.tone}>{chip.text}</Chip></span>
-      <span className="pv-acct-left">{a.signedIn !== false && <Left a={a} slots={slots} />}</span>
+      <span className="pv-acct-left">{a.signedIn !== false && (windowsOf(a).length > 0 || statusText(a) !== t('signed in')) && <Left a={a} slots={slots} />}</span>
       <span className="pv-acct-acts">
         {!isDefault && <button type="button" className="btn small" onClick={() => act('default')} disabled={!!busy} title={t('New agents start on {name}', { name: shown })}><Icon name="star" size={11} />{t('Make default')}</button>}
-        <button type="button" className="btn small" onClick={() => act('login')} disabled={!!busy} title={t("Runs the agent's own sign-in for this account, in a terminal tab you can follow")}>
+        <button type="button" className="btn small" onClick={() => act('login')} disabled={!!busy} title={t("The agent's own sign-in, for this account only")}>
           {a.signedIn ? t('Sign in again') : t('Sign in')}
         </button>
         {a.signedIn !== false && <button type="button" className="ghost-btn" onClick={() => act('logout')} disabled={!!busy} title={a.isDefault ? t('Signs the agent itself out on this computer, in the terminal too') : t("Signs it out. It stays here, to sign in again.")}>{busy === 'logout' ? t('Signing out…') : t('Sign out')}</button>}
@@ -340,7 +340,6 @@ const JOB_TEXT = {
   live: [tx('Live AI Assist'), tx('Suggestions during a meeting')],
   diagrams: [tx('Diagrams'), tx('Draw this and Change it on the whiteboard')],
 }
-const isLocalId = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
 
 // Every model to pick from, for a ModelSelect: the ones you reach now, a provider at a time, then the
 // providers a key would reach (a model they use unless told, marked No key yet, or Add a key, whose id
