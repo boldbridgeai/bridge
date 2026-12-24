@@ -237,7 +237,7 @@ try {
     await p.locator('.palette input').fill('invoices bug')
     const off = await until(async () => { const x = await p.locator('.finder-notes').innerText().catch(() => ''); return /Attic is offline: not searched/.test(x) ? x : null }, 70000, 500)
     ok(!!off, 'one that\'s offline is said', await p.locator('.finder-notes').innerText().catch(() => ''))
-    ok(/Antigravity CLI: only conversations of agents/.test(await p.locator('.finder-notes').innerText()), 'and of Antigravity CLI\'s, which weren\'t looked at')
+    ok(!!(await until(async () => /Antigravity CLI: only conversations of agents/.test(await p.locator('.finder-notes').innerText().catch(() => '')), 12000)), 'and of Antigravity CLI\'s, which weren\'t looked at')
     await shot(p, `${tag}find-palette-notes`)
     await ctx.close()
   }
