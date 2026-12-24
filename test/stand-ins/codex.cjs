@@ -41,6 +41,10 @@
 //                               such items: codex-rs/rollout/src/policy.rs). "hit the limit", "be signed
 //                               out" and "fail" end the turn with nothing said and the error in its
 //                               task_complete, the only place Codex keeps one (the same policy.rs)
+//                               "ask details" asks a question with no answers to pick from, as its
+//                               request_user_input does (codex-rs/tui/src/bottom_pane/
+//                               request_user_input, its freeform snapshot): what's written goes in
+//                               ~/codex-answers.log with Enter
 //                               Each conversation it starts or goes on with in ~/codex-sessions.log
 //                               ({ session, cwd }), as Bridge AI can't know it before its log is made
 //   codex [--model <m>] resume <id> [-C <dir>], in a terminal: that conversation again, the same way,
@@ -295,6 +299,7 @@ function composer() {
   let mine = [] // the messages you sent, latest last
   let working = 0 // since when
   let turn = null
+  let asking = null // the message whose turn asked
 
   const draw = () => {
     const shown = box.split('\n')
@@ -303,6 +308,7 @@ function composer() {
       box ? `\x1b[1m›\x1b[0m ${shown[0].replace(/\[Pasted Content \d+ chars\]/g, (x) => `\x1b[36m${x}\x1b[0m`)}` : '\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m',
       ...shown.slice(1).map((l) => `  ${l}`), '', `\x1b[2m  ? for shortcuts${' '.repeat(40)}100% context left\x1b[0m`,
       `\x1b[2m  ${DISPLAY[cur.model] || cur.model} ${cur.effort}${cur.speed === 'fast' ? ' fast' : ''} · Context 0% used · ${here.replace(os.homedir(), '~')}\x1b[0m`]
+    if (asking) lines.splice(mine.length ? mine.slice(-3).length * 3 : 2, lines.length, '', '  Question 1/2 (2 unanswered)', '  What should the button say?', '', box ? `  › ${shown[0]}` : '  › \x1b[2mType your answer (optional)\x1b[0m', '', '', '', '  \x1b[2menter to submit answer | ⌃p / ⌃n change question | esc to interrupt\x1b[0m')
     // Its notes since the last message, over its box; its own list over everything.
     if (notes.length) lines.splice(lines.length - 6 - (shown.length - 1), 0, ...notes.slice(-3), '')
     if (list) lines.splice(0, lines.length, '  Select Model and Effort', '  Access legacy models by running codex -m <model_name> or in your config.toml', '', ...Object.keys(LEVELS).map((m, i) => `${i ? '  ' : '› '}${i + 1}. ${m}`), '', '\x1b[2m  Press enter to select reasoning effort, or esc to dismiss\x1b[0m')
@@ -322,6 +328,7 @@ function composer() {
     const text = [...pastes].reduce((t, [k, v]) => t.split(k).join(v), box).trim()
     box = ''
     pastes.clear()
+    if (asking) { fs.appendFileSync(path.join(os.homedir(), 'codex-answers.log'), `${JSON.stringify({ session, text })}\n`); const m = asking; asking = null; working = Date.now(); turn = setTimeout(() => ended(m), 800); return }
     if (!text) return
     if (/^\/model(\s|$)/.test(text)) return modelCommand(text.slice(6).trim())
     // /new: a new conversation in this terminal (its slash command New), its log made with its first
@@ -339,6 +346,7 @@ function composer() {
     got(text)
     const m = { text }
     mine.push(m)
+    if (text === 'ask details') { asking = m; return }
     working = Date.now()
     clearTimeout(turn)
     turn = setTimeout(() => ended(m), workFor(text))

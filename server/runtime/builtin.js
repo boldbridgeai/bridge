@@ -163,7 +163,8 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       if (flags.some((f) => /"artifactReviewPolicy":"always-proceed"/.test(f))) planReviewOff = true
     }
     // (Told it runs in Bridge AI, where its manual is and what "that" means: agentnote.js. Not a bot's run.)
-    args = [...agentNote.flags({ kind, access, cwd, env }), ...args]
+    const agyVersion = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
+    args = [...agentNote.flags({ kind, access, cwd, env, version: agyVersion, codexHome: accounts.envFor(kind, account)?.CODEX_HOME }), ...agentNote.attached({ kind, access, version: agyVersion }), ...args]
     // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
     const tools = screenTools.flags({ kind, access, paneId })
@@ -219,7 +220,8 @@ const takenIds = (kind, except) => new Set([...panes.values(), ...waiting()].fil
 // a log found for another kind that has what was sent to another agent, and nothing sent to this one.
 let finder = { seek: null, notIts: () => false, typed: null }
 export const useFinder = (f) => { finder = f }
-const sought = (p) => p.kind === 'codex' || (p.kind === 'claude' && !!p.left)
+// (Antigravity CLI's too, once it has begun another conversation: agychat.js.)
+const sought = (p) => p.kind === 'codex' || ((p.kind === 'claude' || p.kind === 'agy') && !!p.left)
 function tryDiscover(p, force = false) {
   if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p)) || panes.get(p.paneId) !== p) return
   const now = Date.now()
@@ -332,12 +334,14 @@ async function wire(p, from) {
   p.term = new Terminal({ cols: from?.cols || COLS, rows: from?.rows || ROWS, scrollback: SCROLLBACK, allowProposedApi: true })
   p.term.onTitleChange((t) => { p.title = t })
   // An agent that says its own status (agents.js status 'osc7501': Antigravity CLI): OSC 7501's
-  // state=working|done|blocked|error, the fields after it each key=value, split by ':'.
+  // state=idle|working|done|blocked|error, the fields after it each key=value, split by ':'.
   if (adapter(p.kind).status === 'osc7501') {
     p.term.parser.registerOscHandler(7501, (data) => {
       const f = Object.fromEntries(String(data).split(':').map((x) => { const i = x.indexOf('='); return i < 0 ? [x, ''] : [x.slice(0, i), x.slice(i + 1)] }))
       // (What it's blocked on, when it says: "Approve plan" for a plan's review, its issue 1765.)
-      if (['working', 'done', 'blocked', 'error'].includes(f.state)) p.said = { state: f.state, at: Date.now(), plan: f.state === 'blocked' && /approve plan/i.test(String(data)) }
+      if (f.state === 'error') p.failedAt = Date.now()
+      else if (f.state === 'working') p.failedAt = 0
+      if (['idle', 'working', 'done', 'blocked', 'error'].includes(f.state)) p.said = { state: f.state, at: Date.now(), plan: f.state === 'blocked' && /approve plan/i.test(String(data)) }
       return true
     })
   }
@@ -673,7 +677,7 @@ function statusOf(p) {
   // (Antigravity CLI's questions and prompts, read as its card reads them, at the foot of its
   // screen: agents.js prompt. Its other words saying "approve" don't count once it says it's done.)
   const prompt = a.prompt === 'screen' && !!p.term && promptUp(screenRows(p).join('\n'))
-  const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && p.said?.state === 'done'))
+  const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   const setup = knows(p.kind) && !p.pastSetup ? firstRun(p.kind, screenRows(p)) : null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
@@ -839,7 +843,7 @@ const write = (p, data) => {
   p.proc.write(data)
   if (submits(data)) {
     p.submittedAt = Date.now()
-    if (p.kind === 'claude' || p.kind === 'codex') finder.typed?.(p.paneId)
+    if (['claude', 'codex', 'agy'].includes(p.kind)) finder.typed?.(p.paneId)
     if (!p.sessionId) findSoon(p)
     try { submitted(p.paneId) } catch { /* only told */ }
   }
@@ -903,6 +907,8 @@ export async function leave(paneId, at) {
 // What tells its conversation from another's: when it started, the one it left and when, when Enter
 // was last pressed in it, and whether its session is one Bridge AI gave it as it started.
 export const whence = (paneId) => { const p = panes.get(paneId); return p ? { startedAt: p.startedAt, left: p.left || null, submittedAt: p.submittedAt || 0, given: !!p.given } : waitingOf(paneId) ? { unknown: true, left: waitingOf(paneId).left || null, given: true } : null }
+// When its last turn ended in an error, by its own word (OSC 7501), and nothing since: ms, or 0.
+export const failedAt = (paneId) => panes.get(paneId)?.failedAt || 0
 // It switched model (from the message box): reopen it on that one after a restart (null: its default).
 export async function setModel(paneId, model) { need(paneId).model = model || null; save() }
 // How hard it thinks now (changed while it runs: models.js), so a restart starts it the same.

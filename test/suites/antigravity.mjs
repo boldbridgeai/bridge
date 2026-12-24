@@ -349,7 +349,7 @@ try {
   const agyLaunched = await kit.api('/agents/launch', { kind: 'agy', cwd: work, label: 'Demo Agy', model: 'gemini-4-neon-xhigh', prompt: 'check tests' })
   const launched = await (async () => {
     for (let i = 0; i < 40; i++) {
-      try { const s = fs.readFileSync(path.join(kit.home, 'agy-launch.log'), 'utf8'); if (s.trim()) return s } catch { /* waiting */ }
+      try { const s = fs.readFileSync(path.join(kit.home, 'agy-launch.log'), 'utf8'); if (/"--model"/.test(s)) return s } catch { /* waiting (or its version asked first) */ }
       await sleep(250)
     }
     return ''

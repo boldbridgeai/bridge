@@ -18,7 +18,7 @@
 //                               terminal shows last, as one message (for an agent whose log can't be
 //                               read: index.js chatOf); since: only what was sent after then (ms)
 //   preview(paneId)             its last message, as kept, for board tiles
-//   matches(paneId, messages)   whether a log found for it has what Bridge AI sent it
+//   matches(paneId, messages, since)   whether a log found for it has what Bridge AI sent it
 //   lastSent(paneId)            when the last message went in (ms), 0 for none
 //   sentTo(paneId)              what went in, oldest first: [{ text, in (ms), mid, opening }] (whosechat.js)
 // Kept in cache/termchat.json, the latest PER_PANE messages of the latest PANES agents.
@@ -256,8 +256,9 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
   }
   // Whether a log found for it is its own: it has a message Bridge AI sent it (or none was sent).
   // (Antigravity CLI's says nothing of its folder: one begun by another agy at the same moment isn't.)
-  function matches(paneId, messages) {
-    const sent = all[paneKey(paneId)] || []
+  // since: only by what was sent after then (ms): it has begun another conversation since the rest.
+  function matches(paneId, messages, since = 0) {
+    const sent = (all[paneKey(paneId)] || []).filter((t) => inAt(t) > since)
     if (!sent.length) return true
     const theirs = new Set((messages || []).filter((m) => m.role === 'user').map((m) => startOf(m.text)))
     return sent.some((t) => theirs.has(startOf(t.text)))

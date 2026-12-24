@@ -89,6 +89,21 @@ const CWD = process.cwd()
 const note = (file, x) => fs.appendFileSync(path.join(HOME, file), `${JSON.stringify({ kind: KIND, ...x })}\n`)
 // (Its version: 1.0.0, or what ~/tui-version says.)
 if (args.includes('--version')) { let v = '1.0.0'; try { v = fs.readFileSync(path.join(HOME, 'tui-version'), 'utf8').trim() || v } catch { /* none */ } console.log(`${BIN} ${v} (stand-in)`); process.exit(0) }
+// (agy login --status: exits 0 signed in, 1 not, by ~/agy-signed-out; agy login signs in: docs/cli/reference.)
+if (KIND === 'agy' && args[0] === 'login') {
+  const f = path.join(HOME, 'agy-signed-out')
+  const out = fs.existsSync(f)
+  if (!args.includes('--status')) fs.rmSync(f, { force: true })
+  console.log(args.includes('--status') && out ? 'Not signed in.' : 'Signed in.')
+  process.exit(args.includes('--status') && out ? 1 : 0)
+}
+// (One --settings, its keys settings.json's, which has no mcpServers: docs/cli/settings.)
+if (KIND === 'agy') {
+  const given = args.flatMap((a, i) => (a === '--settings' ? [args[i + 1]] : a.startsWith('--settings=') ? [a.slice(11)] : []))
+  let bad = given.length > 1 ? 'given twice' : null
+  for (const g of given) { try { if (JSON.parse(g.trim().startsWith('{') ? g : fs.readFileSync(g, 'utf8')).mcpServers) bad = 'unknown key "mcpServers"' } catch { bad = 'not JSON' } }
+  if (bad) { console.error(`Error: --settings: ${bad}`); process.exit(1) }
+}
 note('tui-started.log', { args, cwd: CWD })
 // Its first message, where it takes one on its command line.
 const argAt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null)
