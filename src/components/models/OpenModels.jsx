@@ -69,7 +69,7 @@ function More({ m, children }) {
         <ul>
           {m.pages && m.level !== 'no' && <li>{t('Reads about {n} pages at a time', { n: m.pages })}</li>}
           {m.takes && <li>{m.level === 'no' ? t('Would take about {n} GB of memory', { n: Math.ceil(m.takes) }) : t('Takes about {n} GB of memory while it runs', { n: m.takes < 10 ? m.takes.toLocaleString(locale()) : Math.round(m.takes) })}</li>}
-          {m.words && !m.words.measured && <li>{t("Its speed is an estimate, from how fast this computer's memory is. Once it has answered here, it's what was measured.")}</li>}
+          {m.words && !m.words.measured && <li>{t("Its speed is an estimate, from how fast the computer's memory is. Once it has answered here, it's what was measured.")}</li>}
           {m.rough && <li>{t("Packed small to fit, so its answers are rougher than the full model's")}</li>}
           {m.file && <li className="om-file">{joined([m.file, m.quant])}</li>}
         </ul>
@@ -341,7 +341,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
         <p>{!s.offered ? <><Icon name="alert" size={13} /> {t("Open models can't run here: {why}.", { why: s.why })}</>
           : c.processorOnly ? t("Runs small models well, up to about {n} GB: there's no graphics card it can use, so they run on its processor.", { n: c.upToGB.toLocaleString(locale()) })
             : t('Runs models up to about {n} GB well.', { n: c.upToGB.toLocaleString(locale()) })}</p>
-        {s.short && <p className="om-problem"><Icon name="alert" size={13} /> <span>{t("{model} is loaded with little memory free, so this computer may be slow until it lets go. Closing apps you don't need helps.", { model: s.models.find((m) => m.id === s.short.model)?.label || t('A model') })}</span></p>}
+        {s.short && <p className="om-problem"><Icon name="alert" size={13} /> <span>{t("{model} is loaded with little memory free, so the computer may be slow until it lets go. Closing apps you don't need helps.", { model: s.models.find((m) => m.id === s.short.model)?.label || t('A model') })}</span></p>}
       </section>
 
       {(s.offered || here.length > 0) && (
@@ -375,8 +375,8 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
                         <Ask
                           busy={busy} yes={t('Chat Anyway')} onYes={() => talk(m)} onNo={() => setAsked(null)}
                           instead={less && { label: t('Chat with {model}', { model: less.label }), go: () => chat(m.id, `bridge:${less.id}`) }}
-                          text={less ? t('It takes about {n} GB of memory, and about {free} GB is free now, so this computer would slow down. {model}, which you have too, fits in what\'s free.', o)
-                            : t("It takes about {n} GB of memory, and about {free} GB is free now, so this computer would slow down. Close apps you don't need first, or go ahead.", o)}
+                          text={less ? t('It takes about {n} GB of memory, and about {free} GB is free now, so the computer would slow down. {model}, which you have too, fits in what\'s free.', o)
+                            : t("It takes about {n} GB of memory, and about {free} GB is free now, so the computer would slow down. Close apps you don't need first, or go ahead.", o)}
                         />
                       )
                     })()}
@@ -428,7 +428,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
         <section className="om-sec" id="om-big" aria-labelledby="om-big-h">
           <div className="om-sec-head"><h3 id="om-big-h">{cant ? t('On Hugging Face instead') : phone ? t('Too big for your computer') : t('Too big for this computer')}</h3></div>
           {canHost && <p className="om-note">{s.hubKey
-            ? t('Some of these can run on Hugging Face instead, with your key: not free, and not on this computer.')
+            ? t('Some of these can run on Hugging Face instead, with your key: not free, and not on your own computer.')
             : <>{t('Some of these can run on Hugging Face instead, with a key of yours. Hugging Face bills it.')} <button type="button" className="link-btn" onClick={() => openSettings('providers-hosted')}>{t('Add a Hugging Face key')}</button></>}</p>}
           <ul className="om-list">
             {bigList.map((m) => (

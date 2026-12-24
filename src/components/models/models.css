@@ -76,6 +76,7 @@
 .om.phone .om-row { grid-template-columns: minmax(0, 1fr); }
 .om.phone .om-row > .om-acts { justify-content: flex-start; }
 .om.phone .om-row > .om-acts:empty { display: none; }
+.om.phone .om-ask .om-acts { flex: 1 1 100%; justify-content: flex-start; }
 .om.phone :is(.btn, .btn.small, .ghost-btn, .om-more > summary) { min-height: 40px; font-size: 14px; }
 .om.phone .om-row > .om-acts > .btn { padding: 0 16px; }
 .om.phone .om-search input { flex-basis: 100%; min-height: 40px; font-size: 16px; }
