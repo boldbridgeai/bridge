@@ -37,12 +37,12 @@ try {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } })
   const lp = await ctx.newPage()
   await lp.goto(link)
-  ok(!!(await lp.waitForSelector('.wiz-uses', { timeout: 20000 }).catch(() => null)), 'its link lets a browser in, to setup', link)
+  ok(!!(await lp.waitForSelector('.wiz .as-row', { timeout: 20000 }).catch(() => null)), 'its link lets a browser in, to setup', link)
   await ctx.close()
   // A new person's page, on a laptop and a phone: setup first, no tour done, no look picked.
   for (const phone of [false, true]) {
     const { ctx: c, p, errors } = await openAsNewUser(b, kit, { phone })
-    ok(!!(await p.waitForSelector('.wiz-uses', { timeout: 20000 }).catch(() => null)) && await p.evaluate(() => { try { const t = JSON.parse(localStorage.getItem('cc-toured') || '{}'); return !t.desktop && !t.phone } catch { return false } }), `${phone ? 'phone' : 'laptop'}: a new person's page starts at setup, with no tour done`)
+    ok(!!(await p.waitForSelector('.wiz .as-row', { timeout: 20000 }).catch(() => null)) && await p.evaluate(() => { try { const t = JSON.parse(localStorage.getItem('cc-toured') || '{}'); return !t.desktop && !t.phone } catch { return false } }), `${phone ? 'phone' : 'laptop'}: a new person's page starts at setup, with no tour done`)
     ok(errors.length === 0, `${phone ? 'phone' : 'laptop'}: no page errors`, errors)
     await c.close()
   }

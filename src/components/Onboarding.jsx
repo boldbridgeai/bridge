@@ -7,7 +7,7 @@ import { AgentSetupList } from './AgentSetup.jsx'
 import { useAgents, useAgentGroups, isReady, bestOf } from '../agentSetup.js'
 import { RecommendLine, useRecommended } from './Recommended.jsx'
 import { Failure } from './ReportThis.jsx'
-import { t } from '../i18n/index.js'
+import { t, locale } from '../i18n/index.js'
 
 // First run, on one page with one button. How things stand is its title ("Claude Code is ready"); then
 // the agents here and the most used ones, each a row whose Set up carries it from nothing to Ready
@@ -92,6 +92,7 @@ const ago = (at) => {
   return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`
 }
 const AGENT = { claude: 'Claude Code', codex: 'Codex' }
+const listOf = (names) => new Intl.ListFormat(locale(), { type: 'conjunction' }).format(names)
 function Projects({ found, picked, setPicked }) {
   const [open, setOpen] = useState(false)
   const on = found?.filter((x) => picked.has(x.path)) || []
@@ -100,8 +101,8 @@ function Projects({ found, picked, setPicked }) {
   const names = of.slice(0, 5).map((x) => x.name).join(', ')
   if (!found) return <p className="as-wait"><span className="aa-spin" aria-hidden="true" />{t('Looking for projects from Claude Code and Codex…')}</p>
   if (!found.length) return <p className="as-hint">{t('None yet. You\'ll pick a folder the first time you start work.')}</p>
-  const title = on.length === 1 ? (from.length ? t('1 project from {agents}', { agents: from.join(' and ') }) : t('1 project'))
-    : on.length ? (from.length ? t('{n} projects from {agents}', { n: on.length, agents: from.join(' and ') }) : t('{n} projects', { n: on.length }))
+  const title = on.length === 1 ? (from.length ? t('1 project from {agents}', { agents: listOf(from) }) : t('1 project'))
+    : on.length ? (from.length ? t('{n} projects from {agents}', { n: on.length, agents: listOf(from) }) : t('{n} projects', { n: on.length }))
       : t('{n} folders found, none picked', { n: found.length })
   return (
     <>

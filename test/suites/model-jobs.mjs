@@ -36,12 +36,12 @@ const jobs = await import('../../server/modeljobs.js')
 const botanswer = await import('../../server/botanswer.js')
 const reached = [{ id: 'openai:gpt-5', label: 'gpt-5', provider: 'OpenAI', via: 'key' }, { id: 'ollama:gemma3:4b', label: 'gemma3:4b', provider: 'Ollama, on this computer', via: 'local' }]
 const named = (route) => ({ groq: 'Groq', together: 'Together AI' }[route] || route)
-ok(list.whyNot('openai:gpt-5', reached) === null && list.whyNot('groq:llama-3.3-70b-versatile', reached, named) === 'llama-3.3-70b-versatile isn\'t set up here: no Groq key for it in Model Providers', 'why one can\'t run: none for one reached; no key, by its provider\'s name', list.whyNot('groq:llama-3.3-70b-versatile', reached, named))
-ok(/isn't running on this computer$/.test(list.whyNot('lmstudio:gemma3', reached)) && /gemma-4-e2b isn't downloaded on this computer$/.test(list.whyNot('bridge:gemma-4-e2b', reached)) && /isn't signed in here$/.test(list.whyNot('cli:codex', reached)), 'its server here not running, the local model built in not downloaded, a sign-in not signed in')
+ok(list.whyNot('openai:gpt-5', reached) === null && list.whyNot('groq:llama-3.3-70b-versatile', reached, named) === 'Llama 3.3 70B Versatile isn\'t set up here: no Groq key for it in Model Providers', 'why one can\'t run: none for one reached; no key, by its provider\'s name', list.whyNot('groq:llama-3.3-70b-versatile', reached, named))
+ok(/isn't running on this computer$/.test(list.whyNot('lmstudio:gemma3', reached)) && /Gemma 4 E2B isn't downloaded on this computer$/.test(list.whyNot('bridge:gemma-4-e2b', reached)) && /isn't signed in here$/.test(list.whyNot('cli:codex', reached)), 'its server here not running, the local model built in not downloaded, a sign-in not signed in')
 ok(botanswer.notReady(botanswer.entryOf('model:groq:llama-3.3-70b-versatile'), { models: reached }) === list.whyNot('groq:llama-3.3-70b-versatile', reached) && botanswer.labelOf(botanswer.entryOf('model:openai:gpt-5'), reached) === list.labelOf('openai:gpt-5', reached), 'a bot\'s What Answers says the same, from the same list (botanswer.js)')
 ok(JSON.stringify(list.after(['a:1', 'b:2', 'c:3'], 'b:2')) === '["c:3"]' && list.after(['a:1'], 'z:9') === null && list.after(null, 'a:1') === null, 'the rest of a list after one in it; none when it isn\'t in it')
 let r = await list.inTurn(['groq:x', 'openai:gpt-5', 'ollama:gemma3:4b'], async (id) => { if (id === 'openai:gpt-5') throw new Error('HTTP 503'); return { text: `from ${id}` } }, { ready: reached, provider: named })
-ok(r.model === 'ollama:gemma3:4b' && r.text === 'from ollama:gemma3:4b' && r.passed.length === 2 && /no Groq key/.test(r.passed[0].why) && r.passed[1].why === 'gpt-5 · OpenAI couldn\'t answer: the service it asked had a problem. Try again in a minute.', 'each in turn: one with no key passed over, one that fails passed on, the next answers, and why for each', r)
+ok(r.model === 'ollama:gemma3:4b' && r.text === 'from ollama:gemma3:4b' && r.passed.length === 2 && /no Groq key/.test(r.passed[0].why) && r.passed[1].why === 'GPT-5 · OpenAI couldn\'t answer: the service it asked had a problem. Try again in a minute.', 'each in turn: one with no key passed over, one that fails passed on, the next answers, and why for each', r)
 const tooLong = await list.inTurn(['openai:gpt-5', 'ollama:gemma3:4b'], async () => { throw Object.assign(new Error('too long'), { code: 'too_long' }) }, { ready: reached, stop: (e) => e.code === 'too_long' }).catch((e) => e)
 ok(tooLong.code === 'too_long', 'a prompt too long isn\'t passed on: it goes again in pieces')
 ok(JSON.stringify(jobs.listOf({ jobModels: { notes: ['together:meta-llama/x', 'together:meta-llama/x', 'no id', 7, 'openai:gpt-5', 'a:1', 'b:2', 'c:3', 'd:4', 'e:5'] } }, 'notes')) === '["together:meta-llama/x","openai:gpt-5","a:1","b:2","c:3","d:4"]' && jobs.listOf({ jobModels: { notes: [] } }, 'notes') === null && jobs.listOf({}, 'mail') === null, 'a job\'s own list: ids each once, at most six; empty or none is Automatic')
@@ -182,7 +182,7 @@ try {
   let drawn = await kit.api('/boards/draw', { prompt: 'a flowchart of how we ship' })
   let last = (await jobOf('diagrams')).last
   ok(drawn.model === 'openai:gpt-5' && anth.asked > asked && !!drawn.mermaid, 'Diagrams: its model over its limit, so the next in its list drew it', drawn)
-  ok(last?.model === 'openai:gpt-5' && last.passed?.[0]?.id === 'anthropic:claude-opus-5-5' && /^Claude Opus 5\.5 · Anthropic couldn't answer: Anthropic says you're over your limit for now \(Rate limited\)/.test(last.passed[0].why), 'its last run: what drew it, and what couldn\'t and why', last)
+  ok(last?.model === 'openai:gpt-5' && last.passed?.[0]?.id === 'anthropic:claude-opus-5-5' && /^Opus 5\.5 · Anthropic couldn't answer: Anthropic says you're over your limit for now \(Rate limited\)/.test(last.passed[0].why), 'its last run: what drew it, and what couldn\'t and why', last)
   await until(() => usage().some((l) => l.feature === 'board' && l.model === 'gpt-5' && l.instead === 'anthropic:claude-opus-5-5'), 5000, 200)
   const line = usage().find((l) => l.feature === 'board' && l.instead === 'anthropic:claude-opus-5-5')
   ok(!!line && /over your limit/.test(line.why), 'and the usage log: the answer that stood in, for which, and why', line)
@@ -233,7 +233,7 @@ try {
   asked = anth.asked
   let sent = ollama.sent().length
   m = await notes('No key yet')
-  ok(/^Meeting notes can't run: openai\/gpt-oss-120b isn't set up here: no Groq key for it in Model Providers\. Set it up in Settings › Agents & Models › Model Providers, or set Meeting notes to Automatic in Settings › Agents & Models › Which Model Does What\./.test(m.summaryError || '') && !m.summaryModel, 'Meeting notes with only a model whose key isn\'t there: the meeting says it can\'t run, and why', m.summaryError)
+  ok(/^Meeting notes can't run: GPT-OSS 120B isn't set up here: no Groq key for it in Model Providers\. Set it up in Settings › Agents & Models › Model Providers, or set Meeting notes to Automatic in Settings › Agents & Models › Which Model Does What\./.test(m.summaryError || '') && !m.summaryModel, 'Meeting notes with only a model whose key isn\'t there: the meeting says it can\'t run, and why', m.summaryError)
   ok(openaiAsked() === n && anth.asked === asked && ollama.sent().length === sent, 'and nothing else wrote it')
 
   // A model on this computer that can't run never goes elsewhere, unless its list says so.
@@ -243,10 +243,10 @@ try {
   n = openaiAsked()
   asked = anth.asked
   m = await notes('Ollama is closed')
-  ok(/^Meeting notes can't run: gemma3:4b isn't running on this computer\./.test(m.summaryError || '') && !m.summaryModel && openaiAsked() === n && anth.asked === asked, 'Ollama closed, with only it in the list: no notes, saying why, and no cloud model wrote them', m.summaryError)
+  ok(/^Meeting notes can't run: Gemma 3 4B isn't running on this computer\./.test(m.summaryError || '') && !m.summaryModel && openaiAsked() === n && anth.asked === asked, 'Ollama closed, with only it in the list: no notes, saying why, and no cloud model wrote them', m.summaryError)
   await own('notes', ['ollama:gemma3:4b', 'openai:gpt-5'])
   m = await notes('Ollama is closed, the cloud next')
-  ok(m.summaryModel === 'openai:gpt-5' && /gemma3:4b isn't running on this computer, so openai:gpt-5, next in Meeting notes' list, wrote it\./.test(m.summaryNote || ''), 'with the cloud model next in its list: that one, as the list says, and the notes say why', { model: m.summaryModel, note: m.summaryNote })
+  ok(m.summaryModel === 'openai:gpt-5' && /Gemma 3 4B isn't running on this computer, so GPT-5, next in Meeting notes' list, wrote it\./.test(m.summaryNote || ''), 'with the cloud model next in its list: that one, as the list says, and the notes say why', { model: m.summaryModel, note: m.summaryNote })
   last = (await jobOf('notes')).last
   ok(last?.model === 'openai:gpt-5' && last.passed?.[0]?.id === 'ollama:gemma3:4b', 'its last run says the one on this computer couldn\'t', last)
 
@@ -275,7 +275,7 @@ try {
   const box = p.locator('[data-model-jobs]')
   const row = box.locator('li[data-job="notes"]')
   ok(/Models for Each Task/.test(await box.locator('h4').innerText()) && /Automatic/.test(await row.locator('.pv-job-model').innerText()) && (await row.locator('select').count()) === (here ? 1 : 0) && /\S/.test(await row.locator('[data-job-now]').innerText()), 'Models for Each Task: Meeting notes on Automatic, with where it runs and what it runs on now', await row.innerText())
-  ok(/Last run .* on gpt-5: openai\/gpt-oss-120b isn't set up here: no Groq key/i.test(await box.locator('li[data-job="diagrams"] [data-job-last]').innerText()), 'Diagrams\' last run: what ran it, and why the one before it couldn\'t', await box.locator('li[data-job="diagrams"]').innerText())
+  ok(/Last run .* on GPT-5: GPT-OSS 120B isn't set up here: no Groq key/i.test(await box.locator('li[data-job="diagrams"] [data-job-last]').innerText()), 'Diagrams\' last run: what ran it, and why the one before it couldn\'t', await box.locator('li[data-job="diagrams"]').innerText())
   await row.locator('.pv-job-model').click()
   const picker = p.locator('.mpk')
   await picker.waitFor({ timeout: 5000 })

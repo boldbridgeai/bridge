@@ -223,7 +223,7 @@ try {
   // A flow with nothing set up here: which, and why.
   await kit.api('/settings', { modelRouter: { chain: ['groq:llama-5'], offlineLocal: false, localForShort: false, fastModel: null } }, 'PATCH')
   const { a: unset } = await firstAnswer({ prompt: 'Nothing set up' })
-  ok(unset?.failed && /^Auto keeps to your Default Model Flow, and none of its models can answer here: llama-5 .*isn't set up here: no .*key for it in .*Model Providers/.test(unset.text) && /Change the flow in .*Which Model Does What/.test(unset.text),
+  ok(unset?.failed && /^Auto keeps to your Default Model Flow, and none of its models can answer here: Llama 5 .*isn't set up here: no .*key for it in .*Model Providers/.test(unset.text) && /Change the flow in .*Which Model Does What/.test(unset.text),
     'a flow with nothing set up here: the chat names the model, why, and where to change the flow', unset)
 
   // A short question to the model here first (the flow's localForShort); a long one to OpenAI's.

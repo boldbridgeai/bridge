@@ -29,7 +29,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening, pastUse } from '../lib/harness.mjs'
+import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening, pastSetup } from '../lib/harness.mjs'
 
 const { ok, done } = checks('relay-hosted-ui')
 const kits = []
@@ -321,31 +321,22 @@ try {
 
   // ---------- First-run setup asks for nothing ----------
   const fresh = async (name, config) => { const x = await startKit(`relay-hosted-ui-${name}`, { env, config }); kits.push(x); return x }
-  const level = async (pg) => { if (await pg.locator('input[name="wiz-level"][value="later"]').count()) await pg.check('input[name="wiz-level"][value="later"]') }
   const refusedBefore = (await hr.stats(TOKEN)).days[0].refused
   const mailBefore = (await acc.mail()).length
   const n = await fresh('new', { relay: { hostedUrl: hr.url }, account: acc.accountConfig })
   const f = await page(b, n.url, { mode: 'dark', theme: 'midnight' })
   pages.push(f)
-  await pastUse(f.p)
-  const note = f.p.locator('.wiz-phone')
-  await note.waitFor({ timeout: 10000 })
-  ok(/Use Bridge AI on your phone/.test(await note.innerText()) && /Settings › Devices & Access › Phone/.test(await note.innerText()) && !(await note.locator('input').count()), 'first-run setup says where to set up the phone (Settings › Devices & Access › Phone), with nothing to tick', await note.innerText())
+  await f.p.waitForSelector('.wiz .as-row', { timeout: 15000 })
+  ok(!/sign in to bridge ai|your phone|relay/i.test(await f.p.innerText('.wiz')) && !(await f.p.locator('.wiz input[type="email"]').count()), 'the first run says nothing of an account, a relay or a phone', await f.p.innerText('.wiz'))
   await shot(f.p, `${tag}relay-hosted-setup`)
-  await level(f.p)
-  await f.p.click('.wiz-foot .btn.primary')
-  ok(!!(await f.p.waitForSelector('.wiz-agents li', { timeout: 15000 }).catch(() => null)) && !(await f.p.locator('.onb-phone').count()), 'Continue goes straight on to your AI', null)
-  await f.p.click('.wiz-foot button:has-text("Continue")')
-  await f.p.waitForSelector('.wiz-foot .btn.primary:not([disabled])', { timeout: 15000 })
-  await f.p.click('.wiz-foot .btn.primary')
+  await pastSetup(f.p)
   ok(!!(await until(async () => !(await f.p.locator('.wiz').count()) && (await n.api('/config')).setupDone, 20000)), 'to the end: setup is done and the app is open', null)
   ok((await hr.stats(TOKEN)).days[0].refused === refusedBefore && !(await n.api('/relay')).configured && (await acc.mail()).length === mailBefore && !(await n.api('/account')).signedIn, 'and nothing was asked of the relay or the accounts service', null)
   const none = await fresh('none', {})
   const h = await page(b, none.url, { mode: 'light', theme: 'sky' })
   pages.push(h)
-  await pastUse(h.p)
-  await h.p.waitForTimeout(1500)
-  ok(!(await h.p.locator('.wiz-phone').count()) && !(await none.api('/relay')).hostedAvailable && !(await none.api('/account')).available, 'with no hosted relay and no accounts, first-run setup says nothing about it', null)
+  await h.p.waitForSelector('.wiz .as-row', { timeout: 15000 })
+  ok(!(await none.api('/relay')).hostedAvailable && !(await none.api('/account')).available, 'with no hosted relay and no accounts, first-run setup says nothing about it', null)
   // Nor do Settings › Devices & Access, all of it, Link a device included, and Notifications, once set up.
   await none.api('/setup', { name: 'Tester' })
   await h.p.reload()

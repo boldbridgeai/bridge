@@ -27,6 +27,7 @@ const signInAt = (kind, label) => ({ claude: t('Sign in at claude.ai'), codex: t
 const READ = new Set(['claude', 'codex', 'gemini', 'agy', 'copilot', 'cursor', 'amp'])
 const OWN_LOGIN = new Set(['claude', 'codex'])
 const QUIET_MS = 20_000
+const stopLogin = (paneId) => api(`/signins/${encodeURIComponent(paneId)}/stop`, { method: 'POST' }).catch(() => {})
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms) })
 
 // a's plan in words, once signed in.
@@ -57,20 +58,24 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
   const [error, setError] = useState(null) // an Error, from starting it
   const [others, setOthers] = useState(false)
   const [shown, setShown] = useState(false) // the terminal
-  const going = useRef(false), live = useRef(null), finished = useRef(false), at = useRef(0)
+  const going = useRef(false), live = useRef(null), finished = useRef(false), at = useRef(0), gone = useRef(false)
+  const closes = useRef(closeOnLeave)
+  closes.current = closeOnLeave
   live.current = sess?.paneId || null
   const away = !onThisComputer() // a phone, or another computer's Bridge AI: the browser that opens is that computer's
   const finish = useCallback((r) => { if (finished.current) return; finished.current = true; loadAgents({ fresh: true }).catch(() => {}); onDone?.(r) }, [onDone])
 
   const go = useCallback(async ({ device = false, console: billed = false } = {}) => {
     if (going.current) return
-    going.current = true
+    going.current = true; finished.current = false
     setBusy(true); setError(null); setOthers(false); setShown(false)
     const own = OWN_LOGIN.has(kind)
     try {
-      if (!own && live.current) await api(`/signins/${encodeURIComponent(live.current)}/stop`, { method: 'POST' }).catch(() => {})
+      if (!own && live.current) await stopLogin(live.current)
       const r = await api(own ? `/accounts/${encodeURIComponent(account?.id || `${kind}-default`)}/login` : `/signin/${encodeURIComponent(kind)}`, { method: 'POST', body: { ...(device && { device }), ...(billed && { console: true }) } })
       at.current = Date.now()
+      // (Cancelled, or left, while it was opening.)
+      if (!r.renewed && (finished.current || (gone.current && closes.current))) { stopLogin(r.paneId); return }
       if (r.renewed) finish({ plan: null, renewed: true })
       else setSess({ paneId: r.paneId, device })
     } catch (e) { setError(e) } finally { going.current = false; setBusy(false) }
@@ -86,9 +91,7 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
     })
     return () => { dead = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const closes = useRef(closeOnLeave)
-  closes.current = closeOnLeave
-  useEffect(() => () => { if (closes.current && live.current && !finished.current) api(`/signins/${encodeURIComponent(live.current)}/stop`, { method: 'POST' }).catch(() => {}) }, [])
+  useEffect(() => { gone.current = false; return () => { gone.current = true; if (closes.current && live.current && !finished.current) stopLogin(live.current) } }, [])
 
   const { data: s, error: lost } = usePoll(sess?.paneId ? `/signins/${encodeURIComponent(sess.paneId)}` : null, 1500)
   useEffect(() => { if (s?.done) finish({ plan: s.plan || null }) }, [s?.done]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,7 +110,7 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
   const cancel = onCancel && (async () => {
     const pane = live.current
     finished.current = true
-    if (pane) await api(`/signins/${encodeURIComponent(pane)}/stop`, { method: 'POST' }).catch(() => {})
+    if (pane) await stopLogin(pane)
     onCancel()
   })
   const n = before ? 2 : 1
@@ -154,7 +157,8 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
     kind === 'copilot' && !device && { id: 'device', label: t('With a one-time code'), why: t('For when the browser can\'t come back to this computer.'), go: () => go({ device: true }) },
     kind === 'claude' && { id: 'console', label: t('With an Anthropic Console account'), why: t('Billed by use, not by a plan.'), go: () => go({ console: true }) },
     device && { id: 'browser', label: t('In the browser'), go: () => go() },
-    !account && { id: 'key', label: t('With an API key'), why: t('Billed by use, by the provider.'), go: () => onKey() },
+    // (Instead of the sign-in: one under way stops.)
+    !account && { id: 'key', label: t('With an API key'), why: t('Billed by use, by the provider.'), go: () => { cancel?.(); onKey() } },
   ].filter(Boolean)
 
   return (
