@@ -90,7 +90,7 @@ async function post(a, what, body, where) {
     throw e
   }
 }
-const nameOf = (a) => a.name || a.title || t('agent')
+const nameOf = (a) => { const n = String(a.name || a.title || t('agent')); return n.length > 40 ? `${n.slice(0, 39).trimEnd()}…` : n }
 const run = async (fn, text, undo) => { try { await fn(); say(text, undo) } catch (e) { say(e.message) } }
 export function settle(a, { where = null, done } = {}) {
   return run(async () => { await post(a, 'settle', { settled: true }, where); done?.() }, t('Moved {name} to Earlier.', { name: nameOf(a) }), async () => { await post(a, 'settle', { settled: false }, where); done?.() })

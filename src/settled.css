@@ -6,7 +6,8 @@
 .tab-row.tucked .tab-name, .rmc-row.tucked .rmc-title { color: var(--ink-3); }
 .tab-row.tucked.on .tab-name { color: var(--ink); }
 
-.snooze { display: grid; gap: 6px; }
+.snooze { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.mt-dialog:has(.snooze) { grid-template-columns: minmax(0, 1fr); }
 .snooze > p { margin: 0 0 4px; }
 .snooze-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); font: 500 13.5px var(--font); color: var(--ink); text-align: left; }
 .snooze-opt:hover, .snooze-opt:focus-visible { background: var(--pane-3); }
@@ -50,3 +51,13 @@
 .rmc-row .rmc-agent:disabled { cursor: default; }
 .rmc .earlier-fold { margin-left: 14px; min-height: 24px; }
 @media (hover: none) { .rmc-row .tab-act { opacity: 1; } }
+
+/* The time gives way to the row's ⋯ under the pointer, so the name keeps its room. */
+@media (hover: hover) {
+  .tab-row:not(:hover, :focus-within) > .tab-act, .rmc-row:not(:hover, :focus-within) > .tab-act { width: 0; margin: 0; overflow: hidden; }
+  .tab-row:hover .since, .rmc-row:hover .since { display: none; }
+}
+.tile-acts { align-items: center; }
+.app.narrow .board .menu .menu-item { height: auto; min-height: 44px; font-size: 14px; }
+.app.narrow .m-acts > .btn, .app.narrow .m-acts .m-acts-more { min-height: 40px; min-width: 40px; }
+.menu.up { top: auto; bottom: calc(100% + 2px); }

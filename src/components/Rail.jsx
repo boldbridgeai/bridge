@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon, { StatusDot, NavIcon } from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
@@ -93,6 +93,16 @@ const closedNote = (label, r) => [t('Closed {name}.', { name: label }), ...(r?.w
 // Small dropdown that closes on outside click or Esc.
 export function Menu({ items, onClose, align = 'right' }) {
   const ref = useRef(null)
+  // Upwards where what it's in ends just below (the last row of a list, over a phone's tabs).
+  const [up, setUp] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    let box = el.parentElement
+    while (box && box !== document.body && !/auto|scroll|hidden|clip/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+    const r = el.getBoundingClientRect(), in_ = box && box !== document.body ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+    const from = el.parentElement.getBoundingClientRect()
+    if (r.bottom > Math.min(in_.bottom, window.innerHeight) && from.top - r.height > Math.max(in_.top, 0)) setUp(true)
+  }, [])
   useEffect(() => {
     const down = (e) => { if (!ref.current?.contains(e.target)) onClose() }
     const key = (e) => { if (e.key === 'Escape') onClose() }
@@ -101,7 +111,7 @@ export function Menu({ items, onClose, align = 'right' }) {
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [onClose])
   return (
-    <div className={`menu ${align}`} ref={ref} role="menu">
+    <div className={`menu ${align}${up ? ' up' : ''}`} ref={ref} role="menu">
       {items.filter(Boolean).map((it, i) => it === '-' ? <div key={i} className="menu-sep" /> : (
         <button key={it.label} role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
           <Icon name={it.icon} size={13} /> {it.label}
