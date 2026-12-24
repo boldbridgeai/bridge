@@ -47,7 +47,12 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // The phone's Cloud agents start cloud agents only.
   const [mode, setModeNow] = useState(cloudOnly ? 'cloud' : initial.mode || savedMode)
   const setMode = (m) => { setModeNow(m); saveMode(m) }
-  const [cwd, setCwd] = useState(tildePath(initial.cwd) || recent[0] || '~/')
+  // A folder is shown short ("~/code/app") and asked for as it was given: a folder of another home
+  // on this computer is shortened the same way, and "~" would be read as yours.
+  const given = useRef(new Map())
+  const short = (p) => { const s = tildePath(p); if (s && s !== p) given.current.set(s, p); return s }
+  const whole = (s) => given.current.get(s) || s
+  const [cwd, setCwd] = useState(() => short(initial.cwd) || recent[0] || '~/')
   const [space, setSpace] = useState(initial.workspaceId || '__new')
   const [spaceName, setSpaceName] = useState('')
   const [name, setName] = useState('')
@@ -149,8 +154,9 @@ const ANY = { kind: 'chat', label: t('Any model') }
     }).catch(() => setKinds([{ kind: 'claude', label: 'Claude Code' }]))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const t = setTimeout(() => api(`/dirs?q=${encodeURIComponent(cwd)}`).then(setDirs).catch(() => {}), 120)
-    return () => clearTimeout(t)
+    let live = true // (an answer about what was in the field before is let go)
+    const t = setTimeout(() => api(`/dirs?q=${encodeURIComponent(whole(cwd))}`).then((r) => { if (live) setDirs(r) }).catch(() => {}), 120)
+    return () => { live = false; clearTimeout(t) }
   }, [cwd, dirsVer])
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') onClose() }
@@ -166,7 +172,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   useEffect(() => {
     if (mode !== 'project') return
     setLooking(true)
-    const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(cwd)}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
+    const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(whole(cwd))}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
       setRepo(r.repo ? r : null)
       if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
@@ -176,7 +182,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   const ownOn = mode === 'project' && !!repo && own
   // Folders agents already work in (the repo, for one on its own branch), then ones you've launched into before.
   // Not the chief of staff's or the chats' folders: those are Bridge AI's own.
-  const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => tildePath(a.worktree?.repo || a.cwd))])].slice(0, 8)
+  const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => short(a.worktree?.repo || a.cwd))])].slice(0, 8)
 
   // Start pressed before it's known which agents are here, or whether the folder's repo is to have
   // its own branch, as you left it: it waits for that, and starts.
@@ -206,7 +212,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
         return
       }
       const out = await api('/agents/launch', { method: 'POST', body: {
-        kind, cwd, label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : pickedCliModel ? { model: pickedCliModel } : {}), ...withEffort(prompt),
+        kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : pickedCliModel ? { model: pickedCliModel } : {}), ...withEffort(prompt),
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt.trim() ? also : undefined,
@@ -337,7 +343,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
               onFocus={() => setShowDirs(true)} onBlur={() => setTimeout(() => setShowDirs(false), 150)}
               onKeyDown={(e) => { if (e.key === 'Tab' && dirs.dirs[0] && showDirs) { e.preventDefault(); setCwd(dirs.dirs[0]) } }}
               spellCheck="false" autoCapitalize="off" autoCorrect="off" placeholder="~/code/…" />
-            {pickFolder && <button type="button" className="btn small na-pick" onClick={async () => { const p = await pickFolder(dirs.path || undefined).catch(() => null); if (p) { setCwd(tildePath(p)); setShowDirs(false) } }}>{t('Choose…')}</button>}
+            {pickFolder && <button type="button" className="btn small na-pick" onClick={async () => { const p = await pickFolder(dirs.path || undefined).catch(() => null); if (p) { setCwd(short(p)); setShowDirs(false) } }}>{t('Choose…')}</button>}
             {showDirs && dirs.dirs.length > 0 && (
               <ul className="na-dirs" role="listbox">
                 {dirs.dirs.map((d) => <li key={d}><button type="button" onMouseDown={(e) => { e.preventDefault(); setCwd(d); dirRef.current?.focus() }}>{d}</button></li>)}
@@ -421,7 +427,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
               </label>
               <span className="muted small">{repo.include ? t('Ignored files listed in .worktreeinclude (like .env) are copied in.') : t('To copy ignored files like .env, list them in .worktreeinclude.')} {t('When you close the agent, its folder goes if nothing would be lost; the branch stays.')}</span>
               {/* The repository's Conductor scripts: what a new worktree runs, and the OK they need first. */}
-              {repo.conductor && <ConductorScripts key={repo.repo} info={repo.conductor} at={{ dir: cwd }} onOk={() => setRepoTick((n) => n + 1)} />}
+              {repo.conductor && <ConductorScripts key={repo.repo} info={repo.conductor} at={{ dir: whole(cwd) }} onOk={() => setRepoTick((n) => n + 1)} />}
             </>}
           </div>
         )}
