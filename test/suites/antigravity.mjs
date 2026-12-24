@@ -1,4 +1,4 @@
-// Antigravity CLI + ModelFlyout UX end-to-end: live `agy models` parsing & caching, model
+// Antigravity CLI and its models in the picker, end-to-end: live `agy models` parsing & caching, model
 // selection in New agent and Handoff, launching with --model, CLI invalid-model auto-recovery,
 // Chat view (session discovery, transcript_full & compact transcript parsing, live streaming,
 // follow-up replies, handover folding, edit diffs, model & plan detection, token accounting),
@@ -407,7 +407,7 @@ try {
     'handoff target for Antigravity CLI reports chat + resume support and live models with readable labels', agyTarget)
 
   // Browser UI checks: top menu shows Antigravity & separate pools, pinning switches top bar,
-  // Usage shows "starts on first use", New agent shows Antigravity's model dropdown, ModelFlyout
+  // Usage shows "starts on first use", New agent's picker shows Antigravity's models, the picker
   // works in ModelChip (Antigravity families + Handoff hover flyout), Home (Any model providers),
   // and mobile drill-in (.app.narrow).
   ;({ b } = await browser())

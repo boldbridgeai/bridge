@@ -43,6 +43,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker } from '../lib/harness.mjs'
+import { openPicker, pickerRows, pickModel } from '../lib/picker.mjs'
 
 const { ok, done } = checks('computer-use')
 const { b, which } = await browser()
@@ -829,11 +830,14 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-model' } })))
     const sec = p.locator('.modal.settings [data-setting="computer-use-model"]')
     ok(!!(await until(() => sec.isVisible(), 8000, 150)) && /Model for Computer Use/.test(await sec.innerText()), 'Settings: Model for Computer Use')
-    const opts = await sec.locator('select').evaluate((e) => [...e.options].map((o) => o.textContent))
-    ok(opts[0] === 'Automatic (Claude Code, your sign-in)' && opts.includes('Claude Code, your sign-in') && await sec.locator('select').inputValue() === 'auto', 'Automatic first (what it takes now), then each of yours', opts)
-    await sec.locator('select').selectOption('agent:claude')
+    const cuField = sec.locator('.ms-btn')
+    const says = (await cuField.innerText()).trim()
+    await openPicker(p, cuField)
+    const opts = await pickerRows(p)
+    ok(says === 'Automatic (Claude Code, your sign-in)' && opts[0].name === 'Automatic' && opts[0].sub === 'Claude Code, your sign-in now' && opts[0].on && opts.some((o) => o.id === 'agent:claude' && o.name === 'Claude Code'), 'Automatic first (what it takes now), then each of yours', { says, opts })
+    await pickModel(p, cuField, 'agent:claude')
     ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.model === 'agent:claude', 5000, 150)), 'picked: kept in your settings')
-    await sec.locator('select').selectOption('auto')
+    await pickModel(p, cuField, 'auto')
     ok(!!(await until(async () => !(await kit.api('/settings')).user?.computerUse?.model, 5000, 150)), 'Automatic again: nothing kept')
     await p.keyboard.press('Escape')
     failNext = false

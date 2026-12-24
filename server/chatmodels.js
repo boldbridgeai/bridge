@@ -259,7 +259,7 @@ async function keyModels(route, key, { label, first = null, short = [], keep = f
 }
 // Each by the one name it has everywhere (src/models.js): "Opus 5.6", "Llama 3.2 3B", never the id.
 // called: a provider's model by it, from the name its list gives where it has one.
-const called = (model) => { const n = nameOf(model); return n ? cleanName(n) : modelLabel(model) }
+const called = (model) => { const n = nameOf(model); return n && n !== model ? cleanName(n) : modelLabel(model) }
 export const nameOfId = (id) => called(String(id || '').split(':').slice(1).join(':') || String(id || ''))
 const named = (m) => ({ ...m, label: chatModelName(m) || m.label })
 // Every model you can talk to right now: [{ id, label, provider, via, more? }], subscriptions first.

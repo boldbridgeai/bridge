@@ -55,6 +55,7 @@ export function prettyModel(id) {
   const out = parts.map(word)
   // "GPT-6.3 Astra", "GLM-5.4", "GPT-OSS 20B": these are written with a hyphen.
   if (/^(GPT|GLM)$/.test(out[0]) && out[1]) out.splice(0, 2, `${out[0]}-${out[1] === '4O' ? '4o' : out[1]}`)
+  if (/^o\d$/.test(out[0])) return out.join('-').toLowerCase() + (free ? ' (free)' : '') // ("o3-pro", "o4-mini")
   return out.join(' ') + (free ? ' (free)' : '')
 }
 // A name given for a model (a CLI's list, a provider's, the catalog's), said as the rest are: no

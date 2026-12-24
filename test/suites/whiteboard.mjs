@@ -284,7 +284,7 @@ try {
     ok(!!startBox && els.some((e) => e.type === 'arrow' && e.startBinding?.elementId === startBox.id), 'with its words inside the boxes and arrows joined to them, to edit and move', els.map((e) => [e.type, e.text, e.containerId]))
     ok(await p.locator('.wb-note').innerText().then((s) => /Drawn by gpt-5/i.test(s)).catch(() => false), 'the panel says which model drew it')
   }
-  ok((await p.locator('.wb-privacy').innerText()).includes('go to gpt-5 (OpenAI). Nothing else leaves this computer.'), 'and before drawing, where the words go', await p.locator('.wb-privacy').innerText())
+  ok((await p.locator('.wb-privacy').innerText()).includes('go to GPT-5 (OpenAI). Nothing else leaves this computer.'), 'and before drawing, where the words go', await p.locator('.wb-privacy').innerText())
   await shot(p, `${tag}whiteboard-drawn`)
   ok(!(await p.locator('.wb-canvas .default-sidebar-trigger').isVisible().catch(() => false)), 'Excalidraw\'s library, which isn\'t kept anywhere yet, isn\'t offered')
 

@@ -296,7 +296,7 @@ function DictationNotes({ on, set }) {
 // to send it out. None picked: the local model built in, once it's downloaded (server/index.js). One
 // its provider has retired stays picked, and its successor rewrites, said here (RetiredNote).
 // Where what you say goes with a model, said beside it in its list.
-const whereTo = (m) => ({ ...m, note: m.via === 'local' ? null : t('text leaves this computer') })
+const whereTo = (m) => ({ ...m, note: m.via === 'local' ? t('on this computer') : t('text leaves this computer') })
 function EditModel({ value, onPick }) {
   const [models, setModels] = useState(null)
   const [retired, setRetired] = useState({})

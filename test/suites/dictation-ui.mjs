@@ -604,7 +604,7 @@ try {
     const rs = await advanced(r.p)
     const rsel = rs.locator('.dict-edit-model .ms-btn')
     const rnote = rs.locator('[data-retired-note="openai:gpt-5-mini"]')
-    ok(!!(await until(async () => /^GPT-5 mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(await rnote.innerText().catch(() => '')), 6000, 100)) && /^GPT-5 mini \(retired\)$/i.test((await rsel.innerText()).trim()) && /What you select and what you say go to OpenAI/.test(await rs.innerText()), 'a pick its provider retired: still shown as picked, and said once, with what rewrites in its place', await rs.locator('.dict-edit-model').evaluate((x) => x.parentElement.innerText).catch(() => ''))
+    ok(!!(await until(async () => /^GPT-5 Mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(await rnote.innerText().catch(() => '')), 6000, 100)) && /^GPT-5 mini \(retired\)$/i.test((await rsel.innerText()).trim()) && /What you select and what you say go to OpenAI/.test(await rs.innerText()), 'a pick its provider retired: still shown as picked, and said once, with what rewrites in its place', await rs.locator('.dict-edit-model').evaluate((x) => x.parentElement.innerText).catch(() => ''))
     await rnote.scrollIntoViewIfNeeded()
     await shot(r.p, `${tag}settings-edit-by-voice-retired`)
     await r.ctx.close()
