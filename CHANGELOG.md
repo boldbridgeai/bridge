@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.1
+## 3.30.0-beta.2
 
 Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
@@ -34,6 +34,9 @@ Project memory: what's decided in your meetings and conversations is kept per pr
 
 - **Sign-ins while agents run**: with usage reading on, Bridge AI no longer renews a sign-in while one of its own agents, terminals or questions is using it, and an agent that starts during a renewal waits for it, 20 seconds at most.
 - **More on a phone** stays open when it's tapped again while the last place is still opening.
+- **New Agent**: when the agent you last used isn't installed any more, it says so before it starts another one, and keeps what you typed.
+- **New Agent's folder**: a folder under another home folder on this computer is found, where it said the folder didn't exist yet.
+- **The floating meeting card** opens when you move the pointer on it, also when it closed with the pointer already there.
 
 ## 3.29.3
 
