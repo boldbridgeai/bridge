@@ -525,6 +525,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       ...(auto?.first && { auto: { first: auto.first, local: auto.local } }),
       ...(a.kind === 'claude' && { named: Object.fromEntries(Object.entries(named).filter(([k]) => SHORT.has(k)).map(([k, v]) => [k, v.id])) }),
       ...(a.kind !== 'chat' && { stands: standsFor(a.kind, { cloud: a.kind === 'claude' && !!claudeCloud?.() }) }),
+      ...(a.kind === 'claude' && claudeCloud?.() && { cloud: true }),
       ...(a.modelFallback && { modelFallback: a.modelFallback }),
       ...(mode !== 'switch' && mode !== 'restart' && { picker: pickerOf(a.kind) }),
       canDefault: mode === 'restart' || (mode === 'switch' && !!ad.switchModel?.dflt),

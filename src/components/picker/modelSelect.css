@@ -1,0 +1,13 @@
+/* A field to pick a model with (ModelSelect.jsx): the size and look of the ones beside it. */
+.ms { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
+.ms-btn { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--pane-2); color: var(--ink); font: 13px var(--font); text-align: left; cursor: pointer; }
+.ms-btn:hover:not(:disabled) { background: var(--pane-3); }
+.ms-btn:focus-visible, .ms-btn[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+.ms-btn:disabled { opacity: .55; cursor: default; }
+.ms-btn .pv-tile, .ms-btn > svg { flex: none; }
+.ms-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-caret { color: var(--ink-3); }
+.na-field .ms { display: flex; }
+.na-field .ms-btn { width: 100%; height: 36px; padding: 0 10px; border-radius: 9px; font-size: 13.5px; }
+.app.narrow .ms-btn { height: 40px; font-size: 16px; }
+.app.narrow .modal .ms-btn { height: 44px; }

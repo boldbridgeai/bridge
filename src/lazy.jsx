@@ -26,8 +26,10 @@ const LOADERS = {
   FileMapPanel: () => import('./components/FileMapPanel.jsx'),
   ExportMeetings: () => import('./components/meetings/exportall.jsx'),
   Smart: () => import('./components/meetings/smart.jsx'),
-  // The model picker behind its button, in Home and New Agent (components/picker/).
+  // The model picker behind its button, in Home and New Agent, and in a chat (components/picker/).
   LaunchOpen: () => import('./components/picker/LaunchOpen.jsx'),
+  ChatOpen: () => import('./components/picker/ChatOpen.jsx'),
+  SelectOpen: () => import('./components/picker/SelectOpen.jsx'),
 }
 
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
@@ -52,6 +54,8 @@ function wrap(load, name = 'default') {
 
 export const Settings = wrap(LOADERS.Settings)
 export const LaunchOpen = wrap(LOADERS.LaunchOpen)
+export const ChatOpen = wrap(LOADERS.ChatOpen)
+export const SelectOpen = wrap(LOADERS.SelectOpen)
 export const MeetingsHome = wrap(LOADERS.Meetings, 'MeetingsHome')
 export const MeetingPage = wrap(LOADERS.Meetings, 'MeetingPage')
 export const Dictations = wrap(LOADERS.Dictations)

@@ -18,8 +18,10 @@ import './picker.css'
 //   { key, kind (an agent's) | provider | icon, letter (its account's, when there are several),
 //     label, sub (the account), plan, dim (not installed, or signed out),
 //     rows (src/models.js; null while they load), load(), on: the id in use,
-//     top: a row above the list ({ id, name, sub }), setup: what to do before it can be used,
-//     note: said over the list, none: instead of a list, blocked: why nothing can be picked now,
+//     top: a row above the list ({ id, name, sub }), or several, setup: what to do before it can be used,
+//     note: said over the list, none: instead of a list, blocked: why nothing can be picked now
+//     (off: nothing can, and it's plain why), tip: what the column says it does, where: the same
+//     over its matches when another is searched,
 //     find(q): more models by name, typed: a model can be named, more: under the list,
 //     effort: { levels, on, name(l), title(l), says, act, pick(l) }, speed: the same,
 //     foot: how much is left, fav: what a star on one of its models is kept as, pick(row) }
@@ -43,7 +45,8 @@ export function SourceMark({ s, size = 22 }) {
 const fullName = (s) => [s.label, s.sub].filter(Boolean).join(', ')
 
 // Over the button that opened it, above or below as there's room, or up from the bottom of a phone.
-export function PickerFrame({ anchor, onClose, label, className = '', children, tall = 424, wide = 396 }) {
+// fit: only as tall as what's in it (a plain list of models).
+export function PickerFrame({ anchor, onClose, label, className = '', children, tall = 424, wide = 396, fit = false }) {
   const phone = useNarrow()
   const ref = useRef(null)
   const [at, setAt] = useState(null)
@@ -53,7 +56,7 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
       if (phone) {
         const v = window.visualViewport
         const under = v ? Math.max(0, window.innerHeight - v.height - v.offsetTop) : 0
-        setAt({ bottom: under, maxHeight: Math.round((v ? v.height : window.innerHeight) * .86) })
+        setAt({ bottom: under, maxHeight: Math.round((v ? v.height : window.innerHeight) * .86), ...(fit && { height: 'auto' }) })
         return
       }
       const el = anchor?.current
@@ -64,7 +67,7 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
       const up = below < tall && above > below
       const height = Math.max(200, Math.min(tall, up ? above : below))
       const width = Math.min(wide, window.innerWidth - 16)
-      setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), height })
+      setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), [fit ? 'maxHeight' : 'height']: height })
     }
     place()
     const moved = (e) => { if (!ref.current?.contains(e.target)) place() }
@@ -72,21 +75,21 @@ export function PickerFrame({ anchor, onClose, label, className = '', children, 
     window.addEventListener('scroll', moved, true)
     window.visualViewport?.addEventListener('resize', place)
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', moved, true); window.visualViewport?.removeEventListener('resize', place) }
-  }, [phone, anchor, tall, wide])
+  }, [phone, anchor, tall, wide, fit])
   useEffect(() => {
     const down = (e) => { if (!ref.current?.contains(e.target) && !anchor?.current?.contains(e.target)) onClose() }
     document.addEventListener('mousedown', down)
     return () => document.removeEventListener('mousedown', down)
   }, [onClose, anchor])
   const box = (
-    <div ref={ref} className={`mp model-pop ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at || { visibility: 'hidden' }}>
+    <div ref={ref} className={`mp ${phone ? 'sheet' : ''} ${className}`} role="dialog" aria-label={label} aria-modal={phone || undefined} tabIndex={-1} style={at || { visibility: 'hidden' }}>
       {children}
     </div>
   )
   return createPortal(phone ? <div className="mp-back">{box}</div> : box, document.querySelector('.app') || document.body)
 }
 
-export default function ModelPicker({ sources, start, anchor, onClose, label, favorites = true, placeholder = null }) {
+export default function ModelPicker({ sources, start, anchor, onClose, label, favorites = true, placeholder = null, size = null }) {
   const fav = useFavorites()
   const id = useId()
   const box = useRef(null)
@@ -129,11 +132,11 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
     }
     const rows = s.rows || []
     if (!query) {
-      if (s.top) out.push({ s, row: s.top, top: true })
+      for (const row of [s.top].flat()) if (row) out.push({ s, row, top: true })
       rows.forEach((row, i) => out.push({ s, row, head: row.group && row.group.id !== rows[i - 1]?.group?.id ? t(row.group.label) : null }))
       return out
     }
-    const hits = searchRows(rows, query)
+    const hits = searchRows([...[s.top].flat().filter((x) => x?.search), ...rows], query)
     for (const row of hits) out.push({ s, row, maker: true })
     if (found?.q === query) for (const row of found.rows) if (!rows.some((r) => r.ids.includes(row.id))) out.push({ s, row, maker: true })
     // One it doesn't list, by its name as typed.
@@ -147,7 +150,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
 
   const keyOf = (x) => `${x.s.key} ${x.row.id}`
   const inUse = (x) => x.s.on != null && (x.row.ids ? x.row.ids.includes(x.s.on) || x.row.base === x.s.on : x.row.id === x.s.on)
-  const can = (x) => !x.s.blocked && !x.row.off
+  const can = (x) => !x.s.blocked && !x.s.off && !x.row.off
   // The arrows start at the one in use (of this source, or the same model on another account), else the first.
   const first = (query ? null : items.find(inUse) || items.find((x) => x.s.like != null && x.row.ids?.includes(x.s.like))) || items[0] || null
   const here = items.find((x) => keyOf(x) === active) || first
@@ -220,13 +223,13 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
   const lists = !s?.none
   const searching = !!(s?.find && query.length >= 2 && found?.q !== query)
   return (
-    <PickerFrame anchor={anchor} onClose={() => close(false)} label={label}>
+    <PickerFrame anchor={anchor} onClose={() => close(false)} label={label} {...size}>
       <div className="mp-body" ref={box}>
         {all.length > 1 && (
           <div className="mp-side" role="tablist" aria-orientation="vertical" aria-label={t('Agents and accounts')} onKeyDown={onSideKey}>
             {all.map((x) => (
               <button type="button" key={x.key} role="tab" data-key={x.key} aria-selected={s.key === x.key} tabIndex={s.key === x.key ? 0 : -1} className={`mp-tab ${s.key === x.key ? 'on' : ''} ${x.dim ? 'dim' : ''} ${x.gap ? 'gap' : ''} ${x.on != null && !x.favorites ? 'now' : ''}`}
-                aria-label={[fullName(x), x.dim].filter(Boolean).join(', ')} title={[fullName(x), x.dim].filter(Boolean).join(' · ')} onClick={() => go(x.key)}>
+                aria-label={[x.tip || fullName(x), x.dim].filter(Boolean).join(', ')} title={[x.tip || fullName(x), x.dim].filter(Boolean).join(' · ')} onClick={() => go(x.key)}>
                 <SourceMark s={x} />
               </button>
             ))}
@@ -243,7 +246,7 @@ export default function ModelPicker({ sources, start, anchor, onClose, label, fa
             {s && all.length > 1 && !query && <div className="mp-head"><span className="mp-head-name">{s.label}{s.sub && <span className="mp-head-sub"> · {s.sub}</span>}</span>{s.plan && <span className="plan-tag">{s.plan}</span>}</div>}
             {s?.setup && !query && <div className="mp-setup">{s.setup}</div>}
             {s?.blocked && <p className="model-note" role="status">{s.blocked}</p>}
-            {s?.note && !query && <div className="model-note muted">{s.note}</div>}
+            {s?.note && !query && <div className="mp-says-over">{s.note}</div>}
             {s?.none && !query && <div className="mp-none">{s.none}</div>}
             {s && !s.none && !s.setup && s.rows === null && <p className="model-note muted" role="status">{t('Looking for its models…')}</p>}
             <div className="mp-list" ref={listRef} id={`${id}-list`} role="listbox" aria-label={s ? t('{name} models', { name: fullName(s) }) : t('Models')}>

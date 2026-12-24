@@ -71,7 +71,7 @@ export const addSource = (data, onDone) => ({ key: 'add', icon: 'plus', label: t
 
 // The agents here and each account of theirs, then the ones everyone is offered that aren't here yet.
 // make(k, account, group): what's particular to where it's picked (rows, what's in use, pick, …).
-export function agentSources(data, { only = null, make }) {
+export function agentSources(data, { only = null, make, onReady = data.reload }) {
   const out = []
   const kinds = (data.kinds || []).filter((k) => !only || only(k))
   for (const k of kinds) {
@@ -80,19 +80,19 @@ export function agentSources(data, { only = null, make }) {
     const list = g && asList(g) && g.accounts.length > 1 ? g.accounts : null
     if (!list) {
       const out1 = data.signedOut(k.kind)
-      out.push({ ...base, key: k.kind, dim: out1 ? t('signed out') : null, setup: out1 ? <SetupHere kind={k.kind} label={k.label} onReady={data.reload} /> : null, plan: g?.accounts[0]?.plan || null, ...make(k, g?.accounts[0] || null, g, false) })
+      out.push({ ...base, key: k.kind, dim: out1 ? t('signed out') : null, setup: out1 ? <SetupHere kind={k.kind} label={k.label} onReady={onReady} /> : null, plan: g?.accounts[0]?.plan || null, ...make(k, g?.accounts[0] || null, g, false) })
       continue
     }
     const letters = lettersOf(list.map(nameOf))
     list.forEach((a, i) => out.push({
       ...base, key: `${k.kind}:${a.id}`, letter: letters[i], sub: nameOf(a), plan: a.plan || null, dim: a.signedIn === false ? t('signed out') : null,
-      setup: a.signedIn === false ? <SetupHere kind={k.kind} label={k.label} account={a.isDefault ? null : a} onReady={data.reload} /> : null, ...make(k, a, g, true),
+      setup: a.signedIn === false ? <SetupHere kind={k.kind} label={k.label} account={a.isDefault ? null : a} onReady={onReady} /> : null, ...make(k, a, g, true),
     }))
   }
   if (data.kinds) {
     for (const [kind, label] of MAIN) {
       if (data.kinds.some((k) => k.kind === kind) || (only && !only({ kind }))) continue
-      out.push({ key: kind, kind, kindLabel: label, label, dim: t('not installed'), rows: [], none: <SetupHere kind={kind} label={label} onReady={data.reload} /> })
+      out.push({ key: kind, kind, kindLabel: label, label, dim: t('not installed'), rows: [], none: <SetupHere kind={kind} label={label} onReady={onReady} /> })
     }
   }
   return out
