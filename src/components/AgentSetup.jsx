@@ -50,8 +50,8 @@ const Term = ({ paneId }) => <div className="as-term"><LiveShell key={paneId} pa
 //   auto          start now, rather than at Open sign-in page (you've pressed Sign in already)
 //   before        what's done already, said as the first step ('Installed', 'Named Personal')
 //   closeOnLeave  its login stops when this goes away unfinished (an added account's does)
-//   onDone({ plan }), onCancel (a Cancel, when given)
-export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null, auto = false, before = null, closeOnLeave = !!account, onDone, onCancel }) {
+//   onDone({ plan }), onCancel (a Cancel, when given), onKey: With an API key (Settings › Model Providers)
+export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null, auto = false, before = null, closeOnLeave = !!account, onDone, onCancel, onKey = () => openSettings('providers') }) {
   const [sess, setSess] = useState(undefined) // undefined: looking for one under way; { paneId, device }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null) // an Error, from starting it
@@ -154,7 +154,7 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
     kind === 'copilot' && !device && { id: 'device', label: t('With a one-time code'), why: t('For when the browser can\'t come back to this computer.'), go: () => go({ device: true }) },
     kind === 'claude' && { id: 'console', label: t('With an Anthropic Console account'), why: t('Billed by use, not by a plan.'), go: () => go({ console: true }) },
     device && { id: 'browser', label: t('In the browser'), go: () => go() },
-    !account && { id: 'key', label: t('With an API key'), why: t('Billed by use, by the provider.'), go: () => openSettings('providers') },
+    !account && { id: 'key', label: t('With an API key'), why: t('Billed by use, by the provider.'), go: () => onKey() },
   ].filter(Boolean)
 
   return (
@@ -214,7 +214,7 @@ function PasteCode({ paneId }) {
 // folded: its sign-in waits behind a Sign in button (another's steps are open); onOpen(kind): this
 // one's asked for. children: what else its row offers (Settings: New chat); below: what's under it
 // (Settings: what it starts with). anchor: Settings' id for it (search.js), for ⌘K and links.
-export default function AgentSetup({ kind, onReady, folded = false, onOpen, anchor = false, below = null, children = null }) {
+export default function AgentSetup({ kind, onReady, folded = false, onOpen, anchor = false, below = null, onKey, children = null }) {
   const { byKind, agents, error, load } = useAgents()
   const a = byKind(kind)
   const [asked, setAsked] = useState(false) // Sign in, pressed here
@@ -266,7 +266,7 @@ export default function AgentSetup({ kind, onReady, folded = false, onOpen, anch
           {job.paneId && <button type="button" className="as-link" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? t('Hide the terminal') : t('Show the terminal')}</button>}
           <button type="button" className="as-link" onClick={cancel}>{t('Cancel')}</button></p>}
       </div>}
-      {steps && <div className="as-more"><SignInSteps kind={kind} label={label} auto={asked} before={job ? t('Installed') : null} onDone={() => { setAsked(false); load({ fresh: true }) }} onCancel={cancel} /></div>}
+      {steps && <div className="as-more"><SignInSteps kind={kind} label={label} auto={asked} before={job ? t('Installed') : null} onDone={() => { setAsked(false); load({ fresh: true }) }} onCancel={cancel} onKey={onKey} /></div>}
       {below}
     </div>
   )
@@ -275,7 +275,7 @@ export default function AgentSetup({ kind, onReady, folded = false, onOpen, anch
 // Several rows (kinds, in order), one sign-in's steps open at a time: the one you opened, else the
 // first that waits for you. all: Set up all, where two or more aren't set up. extra(agent),
 // below(agent): what a row offers besides, and what's under it.
-export function AgentSetupList({ kinds, all = true, anchor = false, extra, below }) {
+export function AgentSetupList({ kinds, all = true, anchor = false, extra, below, onKey }) {
   const { byKind } = useAgents()
   const [open, setOpen] = useState(null)
   const [err, setErr] = useState(null)
@@ -288,7 +288,7 @@ export function AgentSetupList({ kinds, all = true, anchor = false, extra, below
     <div className="as-list">
       {kinds.map((kind) => {
         const a = byKind(kind)
-        return <AgentSetup key={kind} kind={kind} anchor={anchor} folded={!!now && now !== kind} onOpen={setOpen} below={a && below?.(a)}>{a && extra?.(a)}</AgentSetup>
+        return <AgentSetup key={kind} kind={kind} anchor={anchor} folded={!!now && now !== kind} onOpen={setOpen} onKey={onKey} below={a && below?.(a)}>{a && extra?.(a)}</AgentSetup>
       })}
       {all && todo.length > 1 && <p className="as-all"><button type="button" className="btn small" onClick={setUpAll}>{t('Set up all')}</button></p>}
       {err && <p className="as-problem" role="alert"><Icon name="alert" size={13} /><span><Failure error={err} /></span></p>}

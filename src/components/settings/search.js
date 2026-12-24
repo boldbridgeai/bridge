@@ -19,6 +19,7 @@ export const SETTINGS = [
     ['name', tx('Your name'), 'first name call me morning brief'],
     ['location', tx('Location'), 'city weather morning brief place where'],
     ['layout', tx('Layout'), 'simple everything panels today board'],
+    ['use', tx('What you use Bridge AI for'), 'agents meetings both everything purpose setup first run turn on'],
     ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were tiles'],
     ['tools', tx('Tools'), 'tools pdf pictures text translate compress merge your features'],
     ['tools-keep', tx('Keep Your Work'), 'tools keep work kept recent resume files options typed text 7 days clear forget history', { near: 'tools' }],

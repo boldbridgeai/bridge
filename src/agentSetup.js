@@ -69,3 +69,8 @@ export function useAgentGroups() {
   }
   return kept.current || { first: null, more: [] }
 }
+
+// The one to start with, of these: the order setup has always gone by (server: GET /api/setup).
+const ORDER = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
+const place = (a) => { const i = ORDER.indexOf(a.kind); return (a.signedIn === true ? 0 : 100) + (i < 0 ? 99 : i) }
+export const bestOf = (agents) => [...agents].sort((a, b) => place(a) - place(b))[0]?.kind || null

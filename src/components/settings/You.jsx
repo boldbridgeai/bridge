@@ -8,7 +8,9 @@ import { t, tx } from '../../i18n/index.js'
 import { enterKeyOf, modEnter } from '../../enter.js'
 import { BetaSwitch, useFeatureSwitch } from './Beta.jsx'
 import { useKept, clearKept } from '../tools/toolsapi.js'
-import { api } from '../../api.js'
+import { api, settingsChanged } from '../../api.js'
+import { Failure } from '../ReportThis.jsx'
+import { USES } from '../../../shared/homelayout.js'
 import Icon from '../Icon.jsx'
 import { ago } from '../Machines.jsx'
 import { where } from './search.js'
@@ -16,7 +18,7 @@ import ModelSelect from '../picker/ModelSelect.jsx'
 import { cuModelName, cuModelRows } from '../picker/cuModels.jsx'
 
 // Settings › You: who you are and where (your name, your place, for the weather and the morning
-// brief), the layout and Home (home.on: on unless you turn it off; Bridge AI opens where you were
+// brief), the layout, what you use Bridge AI for and Home (home.on: on unless you turn it off; Bridge AI opens where you were
 // either way, and at Home when there's nowhere to go back to), Bridge AI in the menu bar all day
 // (the desktop app's, desktop/menubar.js; desktop.menuBar: on unless you turn it off), the Enter Key
 // (what Enter does in a message box, src/enter.js, for every device that shows this computer, a phone
@@ -26,7 +28,7 @@ import { cuModelName, cuModelRows } from '../picker/cuModels.jsx'
 // menu on Home has the same switch) and Widgets You Make, Home's beta. After the menu bar: On This
 // Mac, Bridge AI beyond its own windows (OnThisMac below).
 export default function You() {
-  const { s, save, note } = useSettings()
+  const { s, save, note, reload } = useSettings()
   const [name, setName] = useState('')
   useEffect(() => { if (s) setName(s.effective.name || '') }, [s])
   const [homeOn, setHome] = useSwitch(s?.effective?.home?.on !== false, (on) => save({ home: { on } }))
@@ -60,6 +62,8 @@ export default function You() {
         </Line>
       </section>
 
+      <UseFor use={USES.includes(eff.use) ? eff.use : null} onDone={reload} />
+
       <section className="st-sec" data-setting="home">
         <label className="st-check"><input type="checkbox" checked={homeOn} onChange={(e) => setHome(e.target.checked)} />
           <span><b>{t('Home')}</b> <span className="muted small">{t("What needs you, and what's coming up, a click away in the sidebar and the phone's first tab.")} <More>{t("What needs you on every computer, answered right there, then what's ready to look at and what's coming up, with Everything a click away. Bridge AI opens where you were, and at Home when there's nowhere to go back to: a new install, or a phone's first open.")}</More></span></span></label>
@@ -86,6 +90,38 @@ export default function You() {
       <Appearance />
       <Advanced order={40}><Permissions /></Advanced>
     </div>
+  )
+}
+
+// What you use Bridge AI for (server: USE_PATCH): Agents and meetings from the first run (3.31;
+// setup's first question until then). Changing it turns on what it's for and off what it isn't, but
+// for what you've turned on or off yourself; a simple Home starts from it too.
+const USE_NAMES = { agents: tx('Agents'), meetings: tx('Meetings'), both: tx('Both'), everything: tx('Everything') }
+const USE_WHAT = {
+  agents: tx('Claude Code, Codex and other agents at work in your projects. Nothing offers to take notes when a call starts.'),
+  meetings: tx('Notes and a transcript of your calls, made on this computer.'),
+  both: tx('Agents at work in your projects, and notes of your calls.'),
+  everything: tx('Both, with Tools, Bots and Scheduled Routines turned on too.'),
+}
+function UseFor({ use, onDone }) {
+  const [now, setNow] = useState(use)
+  const [err, setErr] = useState(null)
+  useEffect(() => setNow(use), [use])
+  const pick = async (v) => {
+    const was = now
+    setNow(v); setErr(null)
+    try { await api('/setup/use', { method: 'POST', body: { use: v } }); settingsChanged(); onDone() } catch (e) { setNow(was); setErr(e) }
+  }
+  return (
+    <section className="st-sec" data-setting="use">
+      <Line label={t('What you use Bridge AI for')} hint={now ? t(USE_WHAT[now]) : t('Turns on what it\'s for, and off what it isn\'t.')}
+        title={t('What you\'ve turned on or off yourself stays as it is. Everything else is one switch away.')}>
+        <div className="seg ap-seg" role="radiogroup" aria-label={t('What you use Bridge AI for')}>
+          {USES.map((v) => <button key={v} type="button" role="radio" aria-checked={now === v} className={now === v ? 'on' : ''} onClick={() => pick(v)}>{t(USE_NAMES[v])}</button>)}
+        </div>
+      </Line>
+      {err && <p className="error-text small" role="alert"><Failure error={err} /></p>}
+    </section>
   )
 }
 

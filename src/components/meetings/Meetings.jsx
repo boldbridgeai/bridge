@@ -59,6 +59,7 @@ import { TodosView } from './todos.jsx'
 import { TagChips, TagFilter, askTag, takeTag } from './tags.jsx'
 import { GranolaPanel, useGranolaOpen, openGranola, ImportedFrom } from './granola.jsx'
 import { SmartView, SmartMany } from './smart.jsx'
+import ObsidianOffer from './obsidianoffer.jsx'
 import { diskLowWords, diskStopWords, sleptWords, napsWords, awakeWords } from './safe.js'
 import ReportThis, { Failure } from '../ReportThis.jsx'
 import ModelSelect from '../picker/ModelSelect.jsx'
@@ -1712,6 +1713,7 @@ export function MeetingPage({ id, onBack }) {
         : data.followUp && <p className="muted small mn-follow-line"><Icon name="mail" size={12} /> {t('Your follow-up email is drafted, to send from your mail app.')} <button type="button" className="link-btn" onClick={() => setFollow(true)}>{t('Open it')}</button></p>}
       {data.summary && data.summaryFrom && !data.summarizing && <WrittenFrom from={data.summaryFrom} onView={(v) => { setView(v); if (v === 'transcript') setSel(null) }} />}
       {data.summary && !data.summarizing && <MemoryLine memory={data.memory} />}
+      {data.summary && !data.summarizing && done && <ObsidianOffer id={id} />}
       {lb?.id && <BoardLink b={lb} onView={() => setView('board')} />}
       {shots.length > 0 && data.summary && (
         <div className="mt-gallery" aria-label={t('From the screen')}>
