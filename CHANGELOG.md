@@ -46,6 +46,7 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 
 ### Fixes
 
+- **An empty page on opening**: when the app's first files don't arrive, because the link to the computer dropped just then or it was starting, the page loads again by itself and says so, with Reload.
 - **Codex in Chat**: each command, edit, diff and plan of its code mode is shown, and why a turn stopped, including usage limits and an ended sign-in.
 - **Antigravity CLI in Chat**: it follows `/clear` and `/new`, says when a turn stopped with an error, and shows Sign In when it's signed out.
 - **Done stays Done**: finished work you haven't read is still Done after Bridge AI restarts or updates, and work you've read or cleared stays read.

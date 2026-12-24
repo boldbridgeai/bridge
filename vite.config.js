@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import { loadConfig } from './server/paths.js'
 import { ADAPTERS } from './shared/cloud/index.js'
 import whiteboardAssets from './scripts/whiteboard-assets.js'
+import { FIRST_LOAD } from './shared/firstload.js'
 
 // Dev mode (npm start -- dev): this serves the UI with hot reload on the API port + 1 and passes
 // /api, WebSockets included, to the server.
@@ -45,10 +46,13 @@ function standalone(entry) {
   }
 }
 
+// What the page does when the app's own first files don't come (shared/firstload.js).
+const firstLoad = { name: 'bridge-first-load', transformIndexHtml: { order: 'post', handler: (html) => html.replace('<!--first-load-->', () => `<script>${FIRST_LOAD}</script>`) } }
+
 export default defineConfig(({ mode }) => {
   const entry = STANDALONE[mode]
   return {
-    plugins: [react(), entry && standalone(entry), whiteboardAssets()],
+    plugins: [react(), firstLoad, entry && standalone(entry), whiteboardAssets()],
     // Relative paths everywhere: the same page also opens at /m/<id>/, another of your machines
     // shown through this one (server/machines.js), and then loads that machine's own files.
     base: './',
