@@ -27,7 +27,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Downloads** can be paused, resumed and cancelled, from the phone too, and show the time left. A second model downloaded no longer replaces the one Bridge AI's own jobs use.
 - **Models that ask you to agree first** say what to do. Your Hugging Face key is used when you've added one, and is sent only to huggingface.co.
 - **Run on Hugging Face**: with your Hugging Face key, some models too big for this computer can be chatted with at Hugging Face. It says first that what you write leaves the computer and that Hugging Face bills your account.
-- **Little memory free**: a chat with a model that would slow the computer down says so before it starts.
+- **Little memory free**: before a model starts, the memory free then is checked. With too little for it, Open Models says so first and offers a smaller one you have downloaded that fits; a chat or a job that loads one anyway says the computer may slow down.
 - **Fixed**: a Qwen, DeepSeek or other model downloaded from Hugging Face was missing from the model lists while More Models was off.
 
 ## 3.30.0-beta.3
