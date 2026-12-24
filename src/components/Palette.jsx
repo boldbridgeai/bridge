@@ -268,10 +268,13 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     })
     const here = (r) => (r.machine || null) === (machineId || null)
     const fresh = finder.results.filter((r) => !(r.paneId && listed.has(here(r) ? r.paneId : `m:${r.machine || ''}:${r.paneId}`)) && !(r.chief && here(r) && r.paneId && base.some((it) => it.id === 'a:mate')))
-    const named = (r) => !r.paneId && ['name', 'place'].includes(r.why?.where)
-    found.push(...fresh.filter(named).map((r) => row(r, t('Closed'))), ...fresh.filter((r) => !named(r)).map((r) => row(r, t('In Conversations'))))
+    const named = (r) => ['name', 'place'].includes(r.why?.where)
+    // (One open, but not listed above yet: opened a moment ago.)
+    found.push(...fresh.filter((r) => named(r) && r.paneId).map((r) => row(r, t('Agents'))), ...fresh.filter((r) => named(r) && !r.paneId).map((r) => row(r, t('Closed'))), ...fresh.filter((r) => !named(r)).map((r) => row(r, t('In Conversations'))))
   }
-  const now = [...base, ...found]
+  // (The manual's parts after them: a thread that says the words is likelier meant than a page on it.)
+  const help = found.length ? base.filter((it) => it.id.startsWith('m:') && !it.thread && it.group === t('Manual')) : []
+  const now = help.length ? [...base.filter((it) => !help.includes(it)), ...found, ...help] : [...base, ...found]
   // Once you're moving through it, nothing in it moves: what's new goes at its end.
   const items = !order ? now : (() => { const by = new Map(now.map((it) => [it.id, it])); const was = order.filter((id) => by.has(id)); const had = new Set(was); return [...was.map((id) => by.get(id)), ...now.filter((it) => !had.has(it.id))] })()
   const hold = () => { if (!order && items.length) { setOrder(items.map((it) => it.id)); finder.hold() } }

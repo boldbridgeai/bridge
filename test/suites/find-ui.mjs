@@ -92,9 +92,8 @@ try {
     await p.locator('.palette input').fill('fixed the invoices bug')
     ok(!!(await until(async () => (await p.locator('.pal-thread', { hasText: 'Attic' }).count()) === 1, 8000)), 'and its exact words are found through /api/search')
     await shot(p, `${tag}find-palette-light`)
-    await p.evaluate(() => { document.documentElement.dataset.mode = 'dark' })
-    await p.waitForTimeout(400)
-    await shot(p, `${tag}find-palette-dark`)
+    const groups = (await p.locator('.pal-group').allInnerTexts()).map((x) => x.toLowerCase())
+    ok(groups.indexOf('closed') >= 0 && (!groups.includes('manual') || groups.indexOf('manual') > groups.indexOf('in conversations')), 'threads come before the manual\'s parts', groups)
     ok((await spills(p, '.palette')).length === 0, 'nothing spills out of its row', await spills(p, '.palette'))
     // A closed one on Laptop resumes there, in a tab here.
     await p.locator('.pal-thread', { hasText: 'Germany' }).count()
@@ -130,6 +129,14 @@ try {
       const site = list.locator('.hist-item', { hasText: 'Check the shop' })
       await site.waitFor({ timeout: 8000 })
       ok((await site.locator('button', { hasText: 'Resume' }).count()) === 1, 'a thread of Codex\'s that was never open here can be resumed')
+    }
+    if (mode === 'dark') {
+      await p.keyboard.press('Escape')
+      await p.keyboard.press('ControlOrMeta+KeyK')
+      await p.locator('.palette input').fill('fixed the invoices bug')
+      await p.locator('.pal-thread', { hasText: 'Site job 1' }).waitFor({ timeout: 8000 })
+      await p.waitForTimeout(400)
+      await shot(p, `${tag}find-palette-dark`)
     }
     ok(errors.length === 0, `${mode}: no page errors`, errors)
     await ctx.close()
