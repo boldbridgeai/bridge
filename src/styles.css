@@ -355,6 +355,14 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
    The heading stays in sight as it scrolls, at the top once you're into your spaces, or at the foot
    of the sidebar while the rows above fill it, so its fold is always a click away, and the window
    itself never moves (the sidebar is never taller than it). */
+/* New Agent: the sidebar's main button, over what scrolls. */
+.rail-new { flex: none; padding: 4px 4px 6px; }
+.rail-new .btn { height: 34px; justify-content: center; gap: 8px; border-radius: 9px; font: 600 13px var(--font); }
+.rail-new .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-nav.mini-new, .mini-nav.mini-new:hover, .mini-nav.mini-new.on { background: var(--accent-fill); color: var(--on-accent); }
+.mini-nav.mini-new:hover { filter: brightness(1.08); }
+.rail-new-space { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 8px; color: var(--ink-3); font: 500 12px var(--font); }
+.rail-new-space:hover { background: var(--pane); color: var(--ink); }
 .rail-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px; }
 .rail-spaces { padding-bottom: 12px; } /* not the scroll's own, which the headings would stop short of */
 .rail-empty-start {
@@ -1497,6 +1505,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .ws-count .needs { color: var(--needs); }
 .ws-acts { display: flex; gap: 0; }
 .ws-acts .tab-act { margin: 0; }
+/* A new agent in this space: always there (its ⋯ comes on hover), and not a +, which made spaces. */
+.ws-row .tab-act.ws-new { opacity: 1; width: 28px; height: 22px; margin-left: 2px; color: var(--ink-3); }
+.ws-row .tab-act.ws-new:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent); }
+.ws-row:not(:hover, :focus-within) .tab-act:not(.ws-new) { width: 0; } /* (its room is the name's till it shows) */
+.tab-line1 .tab-name { min-width: min(5.5em, 55%); }
+.tab-line1 .acct-tag { flex: 0 1 auto; min-width: 24px; }
 .ws-row:hover .tab-act, .ws-row .tab-act:focus-visible { opacity: 1; }
 .ws.is-closed { margin-bottom: 2px; }
 .tab-main { height: auto; min-height: 30px; padding: 4px 8px; align-items: flex-start; }
@@ -1581,6 +1595,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .na-where { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
 .na-where > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .na-pick { flex: none; margin-left: 6px; }
+/* It opens at its full height, so what comes in moves nothing: the message box at the top, Start at the foot. */
+.modal.new-agent { display: flex; flex-direction: column; }
+.modal.new-agent.na-project { height: min(760px, 78vh); }
+.modal.new-agent > * { flex-shrink: 0; }
+.new-agent .modal-foot { margin-top: auto !important; }
+.new-agent .na-effort { min-height: 28px; }
 .new-agent .modal-foot { position: sticky; bottom: -18px; z-index: 2; margin: 0 0 -18px; padding: 10px 0 18px; background: var(--pane); border-top: 1px solid var(--line); }
 /* Move to another folder (MoveFolder.jsx): a few lines, kept together at the top of a phone's full-height sheet. */
 .move-folder { align-content: start; }

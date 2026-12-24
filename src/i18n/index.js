@@ -82,6 +82,9 @@ export function t(s, vars) {
   return fill((words && words[s]) || english(s), vars)
 }
 export const tx = (s) => s
+// A name written another way than it was (New Agent for New agent): a language that hasn't the new
+// one yet keeps saying the old one in its own words, rather than going to English.
+export const renamed = (s, was) => (lang === 'en' || words?.[s] ? t(s) : t(was))
 // t() for a sentence with elements in it (a link, a button): its pieces, each {name} the element (or
 // text) given, for React to show in place.
 export function tn(s, vars = {}) {

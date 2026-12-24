@@ -11,7 +11,8 @@ import { answers } from './herdr-sessions.js'
 import { AGENTS, adapter, newSessionId } from '../agents.js'
 import { quoteCommand, runSetup, forCommandLine } from './spawn.js'
 import { makeSeen } from './herdr-seen.js'
-import { envFor, notePane, movePane, keepPanes, accountOf, startedOn, labelOf } from '../accounts.js'
+import * as spaceAccounts from '../spaceaccounts.js'
+import { envFor, envForAll, noteTerminal, terminalOn, notePane, movePane, keepPanes, accountOf, startedOn, labelOf } from '../accounts.js'
 import { paneKey, inView } from '../scope.js'
 import { DATA, dataFile, writeFileAtomic } from '../paths.js'
 import { blanked } from '../botenv.js'
@@ -60,6 +61,7 @@ export async function outdated() {
 // pane key (scope.js: per herdr session).
 const seen = makeSeen()
 export async function setSession(paneId, sessionId) { seen.set(paneKey(paneId), sessionId); fresh() }
+export { terminalOn }
 export const whence = (paneId) => seen.whence(paneKey(paneId))
 
 // Bridge AI's own agents (the chat with any model, agents.js CHAT): to herdr they're a program in
@@ -288,13 +290,15 @@ async function moveTabToSpaceNow(tabId, { workspaceId, newSpace, index } = {}) {
 // env: extra variables for the agent (a chief of staff thread's id).
 // effort: how hard it thinks (agents.js effort()), for herdr's agents and the others alike.
 export const launch = after(launchNow)
-async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: given, model, pinModel, effort, access, dirs, account, resume, fork, setup, env: extraEnv }) {
+async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: given, model, pinModel, effort, access, dirs, account, resume, fork, setup, env: extraEnv, server }) {
   // (Its first message as one, never an option: spawn.js forCommandLine.)
   const opening = given ? forCommandLine(given, false) : given
   // (A bot's agent, kept to its folders: herdr starts it with its shell's environment, so every
   // variable there that holds a key, and isn't this agent's own sign-in, is set empty for it: botenv.js.)
   const kept = access === 'read' || access === 'change'
-  const env = { ...(kept ? blanked(kind, { ...process.env, ...providerEnv() }) : {}), ...envFor(kind, account), ...extraEnv } // a second account's config folder, if one was picked
+  // (A terminal in a space with its own accounts: what's typed there runs on them.)
+  const terminal = kind === 'shell' ? spaceAccounts.forTerminal({ id: newSpace ? null : workspaceId, label: newSpace || null }, { server: !!server }) : null
+  const env = { ...(kept ? blanked(kind, { ...process.env, ...providerEnv() }) : {}), ...envFor(kind, account), ...envForAll(terminal), ...extraEnv } // a second account's config folder, if one was picked
   const a = adapter(kind)
   const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume, { cwd }) : []
   const allowed = [...(access && a.access ? a.access(access, { dirs }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
@@ -327,7 +331,8 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
     if (opening && !a.builtin) setTimeout(() => cli.prompt(paneId, opening).catch(() => cli.paneSendText(paneId, opening).then(() => cli.paneSendKeys(paneId, ['enter'])).catch(() => {})), 6000)
   }
   if (space) { try { await cli.renameTabOfPane(out.paneId, label) } catch { /* default tab name */ } }
-  notePane(out.paneId, kind, account)
+  if (terminal) noteTerminal(out.paneId, terminal)
+  else notePane(out.paneId, kind, account)
   // (Its first message: a person's when a person's request started it, else Bridge AI's: origin.js.)
   if (given) origin.submitted(out.paneId, origin.current(), { paneId: out.paneId, kind, cwd })
   const how = { ...(effort && a.effort ? { effort } : {}), at: Date.now() }

@@ -153,7 +153,10 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', an
   const [view, setView] = useState(first)
   const from = view.from
   const chief = from.chief
-  const [account, setAccount] = useState(() => (target.accounts ? target.setting || 'auto' : ''))
+  // Its space's own account, else your default; sent only once you pick one, as only a pick of yours
+  // outweighs the space's, now and when it's started again.
+  const [picked, setPicked] = useState(null)
+  const account = picked ?? (!target.accounts ? '' : target.space ? (target.space.problem ? '' : target.space.id) : target.setting || 'auto')
   const [model, setModel] = useState(() => (initialModel && target.models?.includes(initialModel) ? initialModel : ''))
   const [other, setOther] = useState(() => (initialModel && !target.models?.includes(initialModel) ? initialModel : null)) // the typed name while Other… is picked
   const [keep, setKeep] = useState(!chief && !from.resumable)
@@ -215,7 +218,7 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', an
     : view.tabMates ? t('This tab has other panes. Close them first, or keep it open too.') : null)
   const badModel = other != null && pick && !VALID.test(pick)
   const waiting = own && asked?.state === 'asking'
-  const can = !sending && !blocked && !badModel && !waiting && !(own && !ready) && !(account && target.accounts?.find((x) => x.id === account)?.signedIn === false)
+  const can = !sending && !blocked && !(target.accounts && !account) && !badModel && !waiting && !(own && !ready) && !(account && target.accounts?.find((x) => x.id === account)?.signedIn === false)
 
   const submit = async (e) => {
     e?.preventDefault()
@@ -223,7 +226,7 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', an
     setSending(true)
     setErr(null)
     try {
-      const r = await api(`/agents/${pid}/handoff`, { method: 'POST', body: { to: target.kind, account: account || undefined, model: pick || undefined, keep, note: note.trim() || undefined, summary: ready || undefined } })
+      const r = await api(`/agents/${pid}/handoff`, { method: 'POST', body: { to: target.kind, account: picked || undefined, model: pick || undefined, keep, note: note.trim() || undefined, summary: ready || undefined } })
       onClose()
       onNote?.(t('Handing over to {name}…', { name: target.label }))
       carryDraft(agent.paneId, r.paneId)
@@ -284,10 +287,12 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', an
           {target.accounts && (
             <label className="na-field">
               <span className="na-label">{t('Account')}</span>
-              <select value={account} onChange={(e) => setAccount(e.target.value)}>
+              <select value={account} onChange={(e) => setPicked(e.target.value)}>
+                {!account && <option value="" disabled>{t('Choose an account')}</option>}
                 <option value="auto">{t('Auto (most left)')}</option>
                 {target.accounts.map((x) => <option key={x.id} value={x.id} disabled={x.signedIn === false}>{x.signedIn === false ? t('{name} (not signed in)', { name: nameOf(x) }) : nameOf(x)}</option>)}
               </select>
+              {target.space && <span className="na-sub muted small">{!account ? target.space.problem : account === target.space.id ? t('The account this space uses.') : t('For this agent only. The space stays on {name}.', { name: target.space.label })}</span>}
             </label>
           )}
           {target.modelFlag && (

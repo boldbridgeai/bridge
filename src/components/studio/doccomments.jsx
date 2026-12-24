@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { stoodLine } from '../../stoodin.jsx'
 import Icon from '../Icon.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { api, usePoll } from '../../api.js'
@@ -85,7 +86,7 @@ function plainWords(doc, from, to) {
 // written here (the file not read-only); author: the name they're signed with; name: the file's,
 // for AI Assist; dirty(): the file now has changes to save. save(w, put):
 // the comment parts written (writeDocx's more).
-export function useThreads({ editor, model, on, author, dirty, name = '' }) {
+export function useThreads({ editor, model, on, author, dirty, file = null, name = '' }) {
   const [list, setList] = useState(() => commentsOf(model))
   const listRef = useRef(list)
   const seen = useRef(model)
@@ -207,14 +208,14 @@ export function useThreads({ editor, model, on, author, dirty, name = '' }) {
     const items = threadsOf(listRef.current).find((x) => x.id === rootId)?.items || []
     const thread = items.slice(0, Math.max(0, items.findIndex((x) => x.id === c.id))).map((x) => ({ who: x.author, text: x.text }))
     try {
-      const r = await api('/studio/comment-assist', { method: 'POST', signal: ctl.signal, body: { request, text: words, before: doc.textBetween(Math.max(0, a.cs - 1500), a.cs, '\n\n', ' '), after: doc.textBetween(a.ce, Math.min(doc.content.size, a.ce + 1000), '\n\n', ' '), name, thread } })
+      const r = await api('/studio/comment-assist', { method: 'POST', signal: ctl.signal, body: { root: file?.root, path: file?.path, request, text: words, before: doc.textBetween(Math.max(0, a.cs - 1500), a.cs, '\n\n', ' '), after: doc.textBetween(a.ce, Math.min(doc.content.size, a.ce + 1000), '\n\n', ' '), name, thread } })
       if (ctl.signal.aborted || editor.isDestroyed) return
       // Gone meanwhile (deleted): its answer has nowhere to go.
       if (!listRef.current.some((x) => x.id === rootId)) { setJob(rootId, null); return }
       const changed = r.change ? suggest(rootId, r.change) : false
       const by = r.by ? `\n\n${t('AI Assist · {model}', { model: r.by })}` : ''
       reply(rootId, `${r.reply}${r.change && !changed ? `\n\n${t('Its change couldn\'t be put on the words: they changed while it worked.')}` : ''}${by}`, AI_AUTHOR)
-      setJob(rootId, null)
+      setJob(rootId, r.stoodIn ? { note: stoodLine(r) } : null)
     } catch (e) {
       if (ctl.signal.aborted) return
       setJob(rootId, { error: e.message, code: e.code || null })
@@ -379,6 +380,15 @@ function Assist({ th, threads }) {
           {ask && job.code !== 'no-request' && <button type="button" className="btn small" onClick={() => threads.ask(th.id, ask)}><Icon name="refresh" size={12} /> {t('Try again')}</button>}
           <button type="button" className="ghost-btn" onClick={() => threads.stop(th.id)}>{t('Close')}</button>
         </div>
+      </div>
+    )
+  }
+  // (Another model answered than the one asked: which, and why.)
+  if (job?.note) {
+    return (
+      <div className="sd-thread-ai wait" role="status" onClick={stop}>
+        <Icon name="wand" size={12} className="sd-thread-wand" /><span>{job.note}</span>
+        <div className="sd-thread-ai-acts"><button type="button" className="ghost-btn" onClick={() => threads.stop(th.id)}>{t('Close')}</button></div>
       </div>
     )
   }

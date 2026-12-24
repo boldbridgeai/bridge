@@ -65,6 +65,8 @@ export async function translateAll(ctx, strings, lang) {
     ctx.check()
     const ask = async (list) => {
       const r = await ctx.model.reply(ctx.model.id, [{ role: 'user', text: JSON.stringify(list.map(([s]) => s)) }], { system, feature: 'tools' })
+      // (Another in AI Assist's own list, when that one couldn't: said with what's made.)
+      if (r?.fellBack && ctx.stood !== r.model) { ctx.stood = r.model; ctx.note?.(`${ctx.model.label || 'The model'} couldn't, so ${r.model.split(':').slice(1).join(':') || r.model} translated from there: ${r.why}`) }
       const raw = String(r?.text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '')
       let got = null
       try { got = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1)) } catch { got = null }

@@ -544,7 +544,9 @@ try {
   await away.p.evaluate(() => location.reload())
   await away.p.waitForSelector('.excalidraw canvas', { timeout: 30000 })
   await sleep(500)
-  ok(slowed > 0 && !away.errors.length, "a board left while Excalidraw's own parts are still coming: no page errors as it goes", { slowed, errors: away.errors })
+  // (Besides calls to the API the reload cut off, which WebKit reports: what New Agent opens with.)
+  const own = away.errors.filter((e) => !/\/api\/\S+ due to access control checks/.test(e))
+  ok(slowed > 0 && !own.length, "a board left while Excalidraw's own parts are still coming: no page errors as it goes", { slowed, errors: away.errors })
   await away.ctx.close()
 
   // ---------- On a phone ----------

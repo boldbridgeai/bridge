@@ -294,6 +294,9 @@ export async function add({ name, command, cwd, every, workspace, detail, kind, 
 }
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null))
 
+// The ones that start in the space of that name.
+export const inSpace = (label) => readDefs().filter((d) => d.workspace && d.workspace.toLowerCase() === String(label).toLowerCase())
+
 export function update(id, patch) {
   const defs = readDefs()
   const i = defs.findIndex((d) => d.id === id)

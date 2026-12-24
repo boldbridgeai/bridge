@@ -39,6 +39,7 @@ const folder = () => dataFile('boards')
 const previews = () => path.join(folder(), '.previews')
 const trash = () => path.join(folder(), '.trash')
 const roundsDir = () => path.join(folder(), '.rounds')
+const fromDir = () => path.join(folder(), '.from')
 const prefsFile = () => path.join(folder(), 'preferences.json')
 const MAX_BOARD = 40 * 1024 * 1024 // pictures pasted in are kept inside the file
 
@@ -140,11 +141,13 @@ async function freeTitle(title) {
   }
 }
 
-export async function create({ title, source } = {}) {
+// from: { agent }: the agent it's made by or from, whose space's account goes on being used for it.
+export async function create({ title, source, from = null } = {}) {
   const src = sourceOf(source)
   const id = await freeTitle(title || 'Untitled')
   const data = src?.kind === 'excalidraw' ? src.data : empty(src ? { bridge: { pending: { kind: src.kind, text: src.text, at: new Date().toISOString() } } } : {})
   await writeWhole(fileOf(id), JSON.stringify(data))
+  await noteFrom(id, from)
   return stat(id)
 }
 
@@ -284,6 +287,7 @@ export async function rename(id, title) {
   await move(from, fileOf(to))
   await move(path.join(previews(), `${id}.png`), path.join(previews(), `${to}.png`)).catch(() => {})
   await move(path.join(roundsDir(), `${id}.json`), path.join(roundsDir(), `${to}.json`)).catch(() => {})
+  await move(path.join(fromDir(), `${id}.json`), path.join(fromDir(), `${to}.json`)).catch(() => {})
   await move(versionsDir(id), versionsDir(to)).catch(() => {})
   return stat(to)
 }
@@ -297,6 +301,7 @@ export async function remove(id) {
   await fsp.rename(from, path.join(trash(), `${id} ${new Date().toISOString().replace(/[:.]/g, '-')}${EXT}`))
   await fsp.rm(path.join(previews(), `${id}.png`), { force: true })
   await fsp.rm(path.join(roundsDir(), `${id}.json`), { force: true })
+  await fsp.rm(path.join(fromDir(), `${id}.json`), { force: true })
   await fsp.rm(versionsDir(id), { recursive: true, force: true })
   return { ok: true }
 }
@@ -381,7 +386,7 @@ export function sayBoard(b) {
 // index.js hands over the model call (chatmodels.reply), the model meeting notes use when none is
 // picked, the models there are, whether one can look at a picture, how much a model on this
 // computer reads at a time, and an agent's conversation (setHelpers).
-let helpers = { reply: null, pickModel: null, models: null, agentWork: null, canSee: async () => false, contextOf: async () => null }
+let helpers = { reply: null, pickModel: null, models: null, agentWork: null, canSee: async () => false, contextOf: async () => null, onAccount: (from, was, fn) => fn(), spaceOf: async () => null }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 // A model on this computer, as the list of models says (Ollama, LM Studio, or one of Bridge AI's
 // own once it has one), so a new kind is known without a change here.
@@ -622,6 +627,7 @@ export async function change({ prompt, scene, model, selected = false } = {}) {
 // the comment is on (or the board around its pin), the request being what's asked, the comments
 // before it given as what to work on, never as instructions. The page puts what comes back on
 // the board as a suggestion, and says what it did in the thread, signed with the model (by).
+export const commentOn = (b) => onIts(b, () => comment(b))
 export async function comment({ request, scene, selected = false, thread = [], model } = {}) {
   const words = String(request || '').trim()
   if (!words) throw Object.assign(new Error('Say what you\'d like after @bridge.'), { status: 400, code: 'no-request' })
@@ -792,6 +798,38 @@ export async function review({ mode = 'draw', prompt, spec, scene, issues = [], 
   return r.got.done ? { done: true, changes: [], model: r.model, calls: r.calls, saw: sees ? 'picture' : 'checks' } : { done: false, spec: r.got.spec, changes: changesOf(r.got.j), model: r.model, calls: r.calls, saw: sees ? 'picture' : 'checks' }
 }
 
+// What a board was drawn from: the spaces of the agents, and the projects' folders. Beside the boards,
+// in .from, never in the file (which is yours to share). AI Assist on that board goes on running on
+// that space's own account, whoever asks and however long after (index.js onAccountOf).
+async function drawnFrom(id) {
+  if (!id) return null
+  try { return JSON.parse(await fsp.readFile(path.join(fromDir(), `${(fileOf(id), id)}.json`), 'utf8')) } catch (e) { return null }
+}
+async function noteFrom(id, from) {
+  if (!id || !(from?.agent || from?.project)) return
+  fileOf(id)
+  const had = await drawnFrom(id) || {}
+  const w = from.agent ? await helpers.spaceOf(from.agent) : null
+  const spaces = [...arr(had.spaces).filter((x) => !w || x.id !== w.id), ...(w ? [w] : [])].slice(-20)
+  const dirs = [...new Set([...arr(had.dirs), ...(from.project ? [path.resolve(String(from.project))] : [])])].slice(-20)
+  if (spaces.length || dirs.length) await writeWhole(path.join(fromDir(), `${id}.json`), JSON.stringify({ spaces, dirs }))
+}
+// A space renamed: the boards from it go by its new name, for when it's closed and made again.
+export async function spaceRenamed(is, label) {
+  for (const n of await fsp.readdir(fromDir()).catch(() => [])) {
+    if (!n.endsWith('.json')) continue
+    const file = path.join(fromDir(), n)
+    try {
+      const d = JSON.parse(await fsp.readFile(file, 'utf8'))
+      let hit = false
+      for (const w of arr(d.spaces)) if (is(w)) { w.label = label; hit = true }
+      if (hit) await writeWhole(file, JSON.stringify(d))
+    } catch { /* one that can't be read stays as it is */ }
+  }
+}
+// A model's part in a board, on the account of what it's from and what it was drawn from before.
+const onIts = async (b, fn) => helpers.onAccount(b?.from, await drawnFrom(b?.board), fn)
+
 // A board's last Refine: what was asked and each round (what changed and why, and its diagram), so
 // they can be stepped through again. Beside the boards, in .rounds.
 export async function rounds(id) {
@@ -899,11 +937,11 @@ export function routes(app, { wrap, onComputer, counted }) {
   app.get('/api/boards', wrap(() => list()))
   app.post('/api/boards', route((req) => create(req.body || {})))
   app.get('/api/boards/models', wrap(() => models()))
-  app.post('/api/boards/draw', route((req) => { counted?.('whiteboards.drawn'); return draw(req.body || {}) }))
-  app.post('/api/boards/change', route((req) => change(req.body || {})))
-  app.post('/api/boards/review', route((req) => review(req.body || {})))
-  app.post('/api/boards/ask', route((req) => askAbout(req.body || {})))
-  app.post('/api/boards/themes', route((req) => themes(req.body || {})))
+  app.post('/api/boards/draw', route((req) => { counted?.('whiteboards.drawn'); return onIts(req.body, async () => { const r = await draw(req.body || {}); await noteFrom(req.body?.board, req.body?.from); return r }) }))
+  app.post('/api/boards/change', route((req) => onIts(req.body, () => change(req.body || {}))))
+  app.post('/api/boards/review', route((req) => onIts(req.body, () => review(req.body || {}))))
+  app.post('/api/boards/ask', route((req) => onIts(req.body, () => askAbout(req.body || {}))))
+  app.post('/api/boards/themes', route((req) => onIts(req.body, () => themes(req.body || {}))))
   app.get('/api/boards/shapes', wrap(() => ({ text: shapesText() })))
   // Whether the model can look at a picture of the board (Refine sends one only then).
   app.get('/api/boards/sees', wrap(async (req) => ({ sees: !!(await helpers.canSee(String(req.query.model || '') || await helpers.pickModel?.()).catch(() => false)) })))
@@ -916,14 +954,14 @@ export function routes(app, { wrap, onComputer, counted }) {
   app.get('/api/boards/:id/text', route(async (req) => ({ text: sayBoard(await read(req.params.id)) })))
   app.get('/api/boards/:id/rounds', route((req) => rounds(req.params.id)))
   app.put('/api/boards/:id/rounds', route((req) => saveRounds(req.params.id, req.body || {})))
-  app.post('/api/boards/:id/write', route((req) => writeUp(req.params.id, req.body || {})))
+  app.post('/api/boards/:id/write', route((req) => onIts({ board: req.params.id }, () => writeUp(req.params.id, req.body || {}))))
   app.get('/api/boards/:id/versions', route((req) => versions(req.params.id)))
   app.get('/api/boards/:id/versions/:vid/picture', async (req, res) => { try { res.set('Cache-Control', 'no-cache'); res.sendFile(await versionPicture(req.params.id, req.params.vid), { dotfiles: 'allow' }) } catch (e) { fail(res, e) } })
   app.post('/api/boards/:id/versions/:vid/restore', route((req) => restoreVersion(req.params.id, req.params.vid)))
   // dotfiles: the boards live in a dot folder (~/.bridge-ai), which sendFile otherwise won't serve from.
   app.get('/api/boards/:id/preview', async (req, res) => { try { res.set('Cache-Control', 'no-cache'); res.sendFile(await previewFile(req.params.id), { dotfiles: 'allow' }) } catch (e) { fail(res, e) } })
   app.put('/api/boards/:id', route((req) => save(req.params.id, req.body || {})))
-  app.post('/api/boards/:id/update', route((req) => update(req.params.id, req.body || {})))
+  app.post('/api/boards/:id/update', route(async (req) => { const r = await update(req.params.id, req.body || {}); await noteFrom(req.params.id, req.body?.from); return r }))
   app.patch('/api/boards/:id', route((req) => rename(req.params.id, req.body?.title)))
   app.delete('/api/boards/:id', route((req) => remove(req.params.id)))
 }

@@ -208,7 +208,7 @@ try {
   for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight', phone: true }]) {
     const t = look.phone ? 'phone' : look.mode
     const { ctx, p, errors } = await page(b, kit.url, { ...look, ...(look.phone ? { store: { 'cc-mtab': 'agents' } } : {}) })
-    await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click({ timeout: 15000 })
+    await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click({ timeout: 15000 })
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
     const chips = async () => [await words(p.locator('.home-box .home-chip-model .home-chip')), await words(p.locator('.home-box .eff-chip'))]
     const said = await until(async () => { const x = await chips(); return /^Opus\b/.test(x[0]) && x[1] === 'High effort' && x }, 10000)
@@ -224,7 +224,7 @@ try {
   for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight' }]) {
     const t = look.mode
     const { ctx, p, errors } = await page(b, kit.url, look)
-    await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click()
+    await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
     const chip = p.locator('.home-box .eff-chip')
     ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && !!(await until(async () => (await words(chip)) === 'High effort', 5000)), `${t}: Home's box: an effort chip, the usual one by name (High, as set) until something's typed`, await chip.innerText().catch(() => ''))
@@ -261,7 +261,7 @@ try {
   }
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
-    await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click()
+    await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-more').click()
     await p.locator('.new-agent').waitFor({ timeout: 8000 })
     await p.locator('.na-mode button', { hasText: 'In a project folder' }).click()
@@ -293,7 +293,7 @@ try {
   {
     // On the Agents tab, where New is.
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', phone: true, store: { 'cc-mtab': 'agents' } })
-    await p.locator('button[aria-label="Start something new"]:visible').first().click({ timeout: 15000 }).catch(() => {})
+    await p.locator('.m-acts button:has-text("New Agent"):visible').first().click({ timeout: 15000 }).catch(() => {})
     const box = p.locator('.home-box textarea')
     if (await box.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
       await box.fill('Refactor the billing module across all the files that call it')
@@ -312,7 +312,7 @@ try {
     await openAgents(p)
     ok(!!(await until(async () => (await p.locator('.rec-starts').count()) > 0, 8000)), 'saved off from before: Settings › Agents & Models › Agents still says what Claude Code starts with')
     await p.locator('button[aria-label="Close settings"]').click()
-    await p.locator('[data-tour="new-agent"]:visible, button[aria-label="Start something new"]:visible').first().click()
+    await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
     await p.fill('.home-box textarea', 'Refactor the billing module across all the files that call it')
     ok(!!(await until(async () => (await p.locator('.eff-chip').count()) > 0, 4000)), "and Home's box has its effort chip")

@@ -8,7 +8,7 @@ import { t } from '../i18n/index.js'
 
 export const isAway = (a) => !!(a?.reopening || a?.cantReopen)
 // In place of its status, wherever that's said in words (null: it's neither).
-export const awayWord = (a) => (a?.cantReopen ? t('Couldn\'t be reopened') : a?.reopening ? t('Reopening…') : null)
+export const awayWord = (a) => (a?.cantReopen ? t('Couldn\'t be reopened') : a?.reopening ? t('Reopening…') : a?.signIn ? (a.signIn.out ? t('Signed out of {name}', { name: a.signIn.label }) : t('Sign in to {name}', { name: a.signIn.label })) : null)
 
 const LONG_MS = 20000
 

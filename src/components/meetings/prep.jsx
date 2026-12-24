@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, fmtTime } from '../../api.js'
+import StoodIn, { stoodLine } from '../../stoodin.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
 import { AssistHead } from '../AiAssist.jsx'
 import { Guests, openPerson } from './invite.jsx'
@@ -87,7 +88,8 @@ function Suggestions({ p, prep, compact, onSettings }) {
       ))}
       {s?.error && <p className="error-text small">{t("Couldn't suggest anything: {error}", { error: s.error })}</p>}
       {items.length > 0 && !compact && <p className="prep-foot muted small" title={writtenWith(s)}>{from ? t('Bridge AI wrote these at {time}, from {what}.', { time: fmtTime(s.at), what: from }) : t('Bridge AI wrote these at {time}.', { time: fmtTime(s.at) })}</p>}
-      {items.length > 0 && compact && <p className="prep-foot muted small" title={writtenWith(s)}>{t('By Bridge AI at {time}', { time: fmtTime(s.at) })}</p>}
+      {items.length > 0 && !compact && <StoodIn r={s} />}
+      {items.length > 0 && compact && <p className="prep-foot muted small" title={[writtenWith(s), stoodLine(s)].filter(Boolean).join('\n')}>{t('By Bridge AI at {time}', { time: fmtTime(s.at) })}</p>}
       <div className="prep-acts">
         {d.writer && (items.length || s?.error
           ? <button type="button" className="ghost-btn" disabled={working} onClick={() => prep(true)}><Icon name="refresh" size={12} /> {working ? t('Thinking…') : s?.error ? t('Try again') : t('Again')}</button>
@@ -288,6 +290,7 @@ export function PrepGlance({ e, onOpenEvent }) {
             : <p className="pg-none">{t('Suggested goals and questions need a model to write them. Add one in {place}, or sign in to an agent.', { place: where('providers') })}</p>)}
           {(items.length > 0 || onOpenEvent) && (
             <div className="pg-foot">
+              {items.length > 0 && <StoodIn r={s} />}
               {items.length > 0 && <span className="pg-by" title={writtenWith(s)}>{t('By Bridge AI at {time}', { time: fmtTime(s.at) })}</span>}
               {onOpenEvent && <button type="button" className="fc-link" onClick={onOpenEvent}>{t('View Calendar')} <Icon name="chevron" size={10} /></button>}
             </div>

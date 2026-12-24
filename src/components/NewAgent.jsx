@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
 import { tildePath } from './Rail.jsx'
-import { api, cloudOnly } from '../api.js'
+import { api, cloudOnly, usePoll } from '../api.js'
+import { ask, known } from '../known.js'
+import { spaceAccounts } from './SpaceAccounts.jsx'
 import PermissionFix, { protectedFolder } from './PermissionFix.jsx'
 import { InstallAgentButton, openSettings } from './SignIn.jsx'
 import AgentMark from './settings/agentMark.jsx'
@@ -14,15 +16,25 @@ import { EffortChip, launchEffort } from './Recommended.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
+import { AGENT_LABEL } from './settings/providerCatalog.js'
 import { Failure } from './ReportThis.jsx'
+
+// Start pressed before the agents here were known, for one that isn't: said, and it waits for you.
+export const notHere = (kind) => t('{name} isn\'t installed on this computer, so nothing was started. Check the agent picked now, then start.', { name: named(kind) })
+// (An agent's name before the ones here are known, or when it isn't one of them.)
+const named = (kind) => AGENT_LABEL[kind] || kind
 
 // Start any installed agent in a project folder (in an existing space or a new one), or as a
 // plain chat with no project, like talking to Claude or Codex directly. Optionally with a first message.
 // Or in the cloud: on Cursor, Copilot, Jules or Claude's computers, with your key (NewCloudAgent).
+// It opens at the first message, ready to type in: what it needs to know (the agents here, your
+// accounts) is what was known last, or comes in under it, and Start waits for what it must have.
 // The first message has an effort chip, suggested from what it says (Recommended Settings,
 // Recommended.jsx).
 export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onAddAccount, onCloudSettings }) {
-  const [kinds, setKinds] = useState(null)
+  const [kinds, setKinds] = useState(() => known('/agent-kinds'))
+  const box = useRef(null)
+  const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
   const [recent, setRecent] = usePersisted('cc-recent-dirs', [])
   const [kind, setKind] = usePersisted('cc-new-kind', 'claude')
   const [savedMode, saveMode] = usePersisted('cc-new-mode', 'project')
@@ -48,7 +60,9 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const dirRef = useRef(null)
   // Agents with more than one sign-in (Settings › Providers › Accounts): which one to use. Starts
   // at your choice for that agent (an account, or Auto), for this agent only.
-  const [accts, setAccts] = useState([])
+  const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: !cloudOnly })
+  const [loaded, setAccts] = useState(null)
+  const accts = loaded || quota.data?.accounts || []
   const [account, setAccount] = useState(initial.kind && initial.account ? { [initial.kind]: initial.account } : {}) // kind -> 'auto' or an account id
   useEffect(() => { if (initial.kind) setKind(initial.kind) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // An account added meanwhile (Add another account, over this dialog): list it, and once it's
@@ -66,8 +80,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // Any model (Bridge AI's own chat, kind 'chat'): nothing to install. In a project folder it reads
   // and changes files and runs commands, asking first, through models that can use tools (an API
   // key or a model on this computer; a sign-in's models work through their own agent instead).
-  const ANY = { kind: 'chat', label: t('Any model') }
-  const shown = [...(kinds || []), ANY]
+const ANY = { kind: 'chat', label: t('Any model') }
+  const shown = kinds ? [...kinds, ANY] : kind === 'chat' ? [ANY] : [{ kind, label: named(kind) }, ANY] // (the one you used last, till they're known)
   const none = mode !== 'chat' && !!kinds && !kinds.length && kind !== 'chat' // no agent installed here yet
   const [chatModels, setChatModels] = useState(null) // { models, runtime }
   const [chatModel, setChatModel] = usePersisted('cc-chat-model', '')
@@ -105,10 +119,14 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const badCliModel = kind !== 'chat' && cliOtherVal != null && !!pickedCliModel && !/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(pickedCliModel)
   const effortOn = !!kindInfo?.effort
   const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort, kind) } : {})
-  const reloadKinds = () => api('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) setKind(ks[0].kind) }).catch(() => {})
+  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) setKind(ks[0].kind) }).catch(() => {})
   const group = accts.find((k) => k.kind === kind)
   const kindAccts = group?.accounts || []
-  const pickedAccount = account[kind] || group?.setting
+  // The space's own account (spaceaccounts.js) is where it starts unless another is picked here;
+  // only a pick is sent, so what a space is on is always as the computer has it now.
+  const spaceAcct = (mode === 'project' && space !== '__new' && fleet?.workspaces?.find((w) => w.id === space)?.accounts?.[kind]) || null
+  const pickedAccount = account[kind] || undefined
+  const shownAccount = account[kind] || spaceAcct?.id || group?.setting
   // Own branch, for a folder in a git repo: off unless you turned it on there last time.
   const [repo, setRepo] = useState(null)
   const [own, setOwn] = useState(false)
@@ -119,7 +137,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
 
   // Installed agents; if the last one you used isn't installed here, start from your default.
   useEffect(() => {
-    Promise.all([api('/agent-kinds'), api('/config').catch(() => ({}))]).then(([ks, c]) => {
+    Promise.all([ask('/agent-kinds'), ask('/config').catch(() => ({}))]).then(([ks, c]) => {
       setKinds(ks)
       if (kind !== 'chat' && !ks.some((k) => k.kind === kind)) setKind(ks.find((k) => k.kind === c.defaultAgent)?.kind || ks[0]?.kind || 'claude')
     }).catch(() => setKinds([{ kind: 'claude', label: 'Claude Code' }]))
@@ -138,13 +156,15 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // The repo the folder is in, and the branch name a launch would use (a number added if taken).
   // (Asked again once its Conductor scripts are OK'd: repoTick.)
   const [repoTick, setRepoTick] = useState(0)
+  const [looking, setLooking] = useState(mode === 'project') // whether it's a repo isn't known yet
   useEffect(() => {
     if (mode !== 'project') return
+    setLooking(true)
     const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(cwd)}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
       setRepo(r.repo ? r : null)
       if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
-    }).catch(() => setRepo(null)), 250)
+    }).catch(() => setRepo(null)).finally(() => setLooking(false)), 250)
     return () => clearTimeout(t)
   }, [cwd, name, branch, mode, folderName, repoTick])
   const ownOn = mode === 'project' && !!repo && own
@@ -152,8 +172,24 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   // Not the chief of staff's or the chats' folders: those are Bridge AI's own.
   const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => tildePath(a.worktree?.repo || a.cwd))])].slice(0, 8)
 
-  const launch = async (e) => {
+  // Start pressed before it's known which agents are here, or whether the folder's repo is to have
+  // its own branch, as you left it: it waits for that, and starts.
+  const notReady = !kinds || (mode === 'project' && looking)
+  const [soon, setSoon] = useState(null) // the agent it was pressed for
+  useEffect(() => {
+    if (!soon || notReady) return
+    setSoon(null)
+    // (Not here after all: what's shown now is another, which only you can say yes to.)
+    if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) setError(notHere(soon))
+    else if (!cant) launch(null, true)
+  }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cant = none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
+  const launch = async (e, waited = false) => {
     e?.preventDefault()
+    if (busy || (soon && !waited)) return
+    if (none || badCliModel) return
+    if (notReady) { setError(null); setSoon(kind); return }
+    if (cant) return
     setBusy(true)
     setError(null)
     try {
@@ -177,7 +213,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form className="modal new-agent" onSubmit={(e) => { if (mode === 'cloud') e.preventDefault(); else launch(e) }} role="dialog" aria-label={mode === 'chat' ? t('New chat') : mode === 'cloud' ? t('New cloud agent') : t('New agent')}>
+      <form className={`modal new-agent ${mode === 'project' ? 'na-project' : ''}`} onSubmit={(e) => { if (mode === 'cloud') e.preventDefault(); else launch(e) }} role="dialog" aria-label={mode === 'chat' ? t('New chat') : mode === 'cloud' ? t('New cloud agent') : t('New agent')}>
         <header className="modal-head">
           <Icon name={mode === 'chat' ? 'chat' : mode === 'cloud' ? 'cloud' : 'bot'} size={16} />
           <h3>{mode === 'chat' ? t('New chat') : mode === 'cloud' ? t('New cloud agent') : t('New agent')}</h3>
@@ -193,6 +229,13 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
 
         {mode === 'cloud' ? <NewCloudAgent onLaunched={onLaunched} onClose={onClose} onSettings={onCloudSettings} /> : <>
 
+        <label className="na-field">
+          <span className="na-label">{t('First message')} <i>{t('optional')}</i></span>
+          <textarea ref={box} rows={3} autoFocus={!coarse} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={mode === 'chat' ? t('What do you want to talk about?') : t('e.g. /review, or describe the task')}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) launch(e) }} />
+        </label>
+        {kind !== 'chat' && (!kinds || effortOn) && <div className="na-effort">{effortOn && <EffortChip kind={kind} label={kindInfo.label} text={prompt} value={effort} onPick={setEffort} className="boxed" />}</div>}
+
         <div className="na-field">
           <span className="na-label">{t('Agent')}</span>
           {none ? (
@@ -206,7 +249,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
             </div>
           ) : (
             <div className="na-kinds">
-              {(shown || [{ kind: 'claude', label: 'Claude Code' }]).map((k) => (
+              {shown.map((k) => (
                 <button type="button" key={k.kind} className={`na-kind ${kind === k.kind ? 'on' : ''}`} aria-pressed={kind === k.kind} onClick={() => pickKind(k.kind)}><AgentMark kind={k.kind} label={k.label} size={20} />{k.label}</button>
               ))}
             </div>
@@ -238,6 +281,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
           </div>
         )}
 
+        {!kinds && kind !== 'chat' && <div className="na-field" aria-hidden="true"><span className="na-label">{t('Model')}</span><select disabled><option>{t('Loading…')}</option></select></div>}
         {!none && kind !== 'chat' && kindInfo?.modelFlag && (
           <div className="na-field">
             <label className="na-label" htmlFor="na-cli-model">{t('Model')}</label>
@@ -261,7 +305,9 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
         {!none && kindAccts.length > 1 && (
           <div className="na-field">
             <span className="na-label">{t('Account')}</span>
-            <AccountPicker group={group} value={pickedAccount} onChange={(id) => setAccount((m) => ({ ...m, [kind]: id }))} onAdd={() => onAddAccount(kind)} />
+            <AccountPicker group={group} value={shownAccount} onChange={(id) => setAccount((m) => ({ ...m, [kind]: id }))} onAdd={() => onAddAccount(kind)} />
+            {spaceAcct?.problem && !account[kind] ? <span className="na-warn">{spaceAcct.problem} <button type="button" className="link-btn" onClick={() => spaceAccounts(space, kind)}>{t('Choose…')}</button></span>
+              : spaceAcct && <span className="muted small na-sub">{account[kind] && account[kind] !== spaceAcct.id ? t('For this agent only. The space stays on {name}.', { name: spaceAcct.label }) : t('The account this space uses.')}</span>}
           </div>
         )}
         {!none && kindAccts.length === 1 && (
@@ -326,7 +372,20 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
         )}
         </>}
 
-        {repo && (
+        </>}
+
+        {mode === 'project' && (kinds || []).length > 1 && (
+          <label className="na-field na-also">
+            <span className="na-label">{t('Compare with')} <i>{t('optional')}</i></span>
+            <select value={also} onChange={(e) => setAlso(e.target.value)} aria-label={t('Also run with')}>
+              <option value="">{t('No, just this agent')}</option>
+              {(kinds || []).filter((k) => k.kind !== kind).map((k) => <option key={k.kind} value={k.kind}>{t('{agent}, same first message, side by side', { agent: k.label })}</option>)}
+            </select>
+            {also && !prompt.trim() && <span className="muted small">{t('Write a first message to compare their answers.')}</span>}
+          </label>
+        )}
+
+        {mode === 'project' && repo && (
           <div className={`na-own ${own ? 'on' : ''}`}>
             <label className="na-check">
               <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
@@ -358,26 +417,6 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
             </>}
           </div>
         )}
-        </>}
-
-        <label className="na-field">
-          <span className="na-label">{t('First message')} <i>{t('optional')}</i></span>
-          <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={mode === 'chat' ? t('What do you want to talk about?') : t('e.g. /review, or describe the task')}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) launch(e) }} />
-        </label>
-        {effortOn && <div className="na-effort"><EffortChip kind={kind} label={kindInfo.label} text={prompt} value={effort} onPick={setEffort} className="boxed" up /></div>}
-
-        {mode === 'project' && (kinds || []).length > 1 && (
-          <label className="na-field na-also">
-            <span className="na-label">{t('Compare with')} <i>{t('optional')}</i></span>
-            <select value={also} onChange={(e) => setAlso(e.target.value)} aria-label={t('Also run with')}>
-              <option value="">{t('No, just this agent')}</option>
-              {(kinds || []).filter((k) => k.kind !== kind).map((k) => <option key={k.kind} value={k.kind}>{t('{agent}, same first message, side by side', { agent: k.label })}</option>)}
-            </select>
-            {also && !prompt.trim() && <span className="muted small">{t('Write a first message to compare their answers.')}</span>}
-          </label>
-        )}
-
         {error && errorCode === 'EPERM' && protectedFolder(cwd)
           ? <PermissionFix pane="files" folder={protectedFolder(cwd)} onCheck={() => { setError(null); setErrorCode(null) }}><p>{t("This folder is in your {folder} folder, and macOS hasn't let Bridge AI in yet.", { folder: protectedFolder(cwd) })}</p></PermissionFix>
           : error && <p className="error-text"><Failure error={error} /></p>}
@@ -385,7 +424,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
         <footer className="modal-foot">
           <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>
           <button type="button" className="btn" onClick={onClose}>{t('Cancel')}</button>
-          <button type="submit" className="btn primary" disabled={busy || none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)}>{busy ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
+          <button type="submit" className="btn primary" disabled={busy || soon || none || badCliModel || (!notReady && cant)}>{busy || soon ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
         </footer>
         </>}
       </form>

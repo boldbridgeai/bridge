@@ -1,5 +1,6 @@
 import { createContext, Fragment, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import AwayNote, { isAway, awayWord } from './Reopening.jsx'
+import { SignInCard } from './SpaceAccounts.jsx'
 import Icon, { StatusDot } from './Icon.jsx'
 import { copyText } from '../copy.js'
 import { Terminal, FilesView, ChangesView, PreviewView } from '../lazy.jsx'
@@ -52,6 +53,7 @@ const keysFor = (kind) => (kind === 'agy'
 // Paths in chat open in the Files view of the same agent: found where they are first
 // (FileLinks.jsx), since an agent names them from wherever it was working.
 const PathCtx = createContext(null)
+const PaneCtx = createContext(null) // the agent whose chat it is
 
 function CodeSpan({ text }) {
   const openPath = useContext(PathCtx)
@@ -151,8 +153,9 @@ function RichText({ text }) {
 
 // A diagram in Mermaid, opened as a whiteboard of shapes to move and edit.
 function MermaidBoard({ text }) {
+  const pane = useContext(PaneCtx)
   const [busy, setBusy] = useState(false)
-  return <button type="button" className="btn small wb-open-mermaid" disabled={busy} onClick={() => { setBusy(true); boardFromMermaid(text, t('Diagram from a chat')).catch((e) => window.alert(e.message)).finally(() => setBusy(false)) }}><Icon name="shapes" size={12} /> {t('Open as a whiteboard')}</button>
+  return <button type="button" className="btn small wb-open-mermaid" disabled={busy} onClick={() => { setBusy(true); boardFromMermaid(text, t('Diagram from a chat'), pane).catch((e) => window.alert(e.message)).finally(() => setBusy(false)) }}><Icon name="shapes" size={12} /> {t('Open as a whiteboard')}</button>
 }
 
 // Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
@@ -473,11 +476,11 @@ function QueuedMsg({ q, agent, actions }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
-          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
+          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
       </div>
     </div>
   )
@@ -509,7 +512,7 @@ const typedIn = (x) => !!x.answer && x.way !== 'queue' && !x.answer.queued
 // On its way to be held for the agent, or held.
 const toBeHeld = (x) => (x.way !== 'prompt' || !!x.answer?.queued) && !typedIn(x)
 
-function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, onReview, editingText, onOpenTerminal, accounts, onLimit, onContinue }) {
+function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], queuedActions, onEdit, onUndo, onReview, editingText, onOpenTerminal, accounts, onLimit, onContinue, onCarryOn }) {
   const { data, error } = useLive(`/agents/${encodeURIComponent(agent.paneId)}/transcript`, 2000, { tail: TAIL })
   const routinesOn = useFeature('routines') // Make a routine of a message you sent (Scheduled Routines)
   const onOpenFile = useContext(PathCtx) // a picture under a reply, opened in Files
@@ -824,12 +827,13 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         ))}
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
+        <SignInCard agent={agent} held={held.length + shownPending.length + sentNow.length} onContinue={onCarryOn} />
         {livePlan && !data?.limit && <LivePlan plan={livePlan} />}
         {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
         {/* Under its replies: the project memory this conversation used (Bridge AI's own chat keeps
             what it was given by its session). Nothing while there's none. */}
         {!isWorking(agent) && <UsedMemories pane={agent.paneId} thread={agent.kind === 'chat' && agent.sessionId ? agent.sessionId : null} />}
-        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && asksToGoOn(recent.at(-1)) && (
+        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && !agent.signIn && !agent.signInBack && asksToGoOn(recent.at(-1)) && (
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
@@ -1169,7 +1173,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       if (way === 'steer') setFlash(r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
-      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
+      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
       return r || true
@@ -1205,6 +1209,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
     remove: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }) } catch (e) { setFlash(e.message) } },
+    now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {
       // (@screen in it now: asked for as a new message's is.)
@@ -1357,13 +1362,13 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           {agent.chief && agents && onThread && <ChiefThreads agent={agent} agents={agents} onSwitch={onThread} onNote={setFlash} />}
           {isAway(agent) && <AwayNote pane={agent} tabId={agent.tabId} name={title} canClose={!agent.chief && !steer} />}
           <div className="console-body">
-            <PathCtx.Provider value={openFromChat}>
+            <PaneCtx.Provider value={agent.paneId}><PathCtx.Provider value={openFromChat}>
               {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
                 onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
-                onContinue={agent.caps?.carryOn ? () => send('Continue') : null} />}
-            </PathCtx.Provider>
+                onContinue={agent.caps?.carryOn ? () => send('Continue') : null} onCarryOn={() => send('Continue')} />}
+            </PathCtx.Provider></PaneCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}

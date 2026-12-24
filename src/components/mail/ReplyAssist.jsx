@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import StoodIn from '../../stoodin.jsx'
 import Icon from '../Icon.jsx'
 import { api, usePoll } from '../../api.js'
 import { usePersisted } from '../layout.jsx'
@@ -172,6 +173,7 @@ export function ReplyAssist({ id, data, nudge, times = false, onClose, beside })
       <AssistHead className="massist-head" what={nudge ? t('Draft a nudge') : times && !res ? t('Find a time') : t('Draft a reply')} onClose={onClose} />
       {/* A draft is Bridge AI's, with the model it was written with on hover; before one, which model it will use. */}
       {(res || v?.now) && <p className="muted small massist-by" title={res ? (res.modelLabel ? t('Written with {model}', { model: res.modelLabel }) : undefined) : v.now.label}>{res ? t('By Bridge AI') : t('Uses {model}, the model for your meeting notes', { model: v.now.label })}</p>}
+      <StoodIn r={res} />
 
       {intro && (
         <div className="massist-intro">

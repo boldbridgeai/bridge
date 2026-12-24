@@ -13,8 +13,9 @@ import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
 import { ConductorSpaces } from './Conductor.jsx'
 import { whiteboards } from './whiteboard/links.js'
-import { t, tn, tx } from '../i18n/index.js'
+import { t, tn, tx, renamed } from '../i18n/index.js'
 import { awayWord } from './Reopening.jsx'
+import { SignedOutNotes, SpaceAccountTag, spaceAccountItems } from './SpaceAccounts.jsx'
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
@@ -171,6 +172,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // Insights: every session with your coding agents and your week, one row under Computer Use, always
   // there (not in the phone apps' Cloud agents, which have no logs of yours to read).
   const insights = !cloudOnly
+  const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: !cloudOnly }) // your accounts, for a space's menu
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
   const [closedWs, setClosedWs] = usePersisted('cc-rail-closed', {})
@@ -330,11 +332,12 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     act(() => api(`/workspaces/${encodeURIComponent(g.id)}/close`, { method: 'POST' }), (r) => closedNote(g.label, r))
   }
 
+  const spaceOf = (id) => (fleet?.workspaces || []).find((w) => w.id === id) || { id }
   if (collapsed) {
     return (
       <nav className="rail collapsed" aria-label={t('Workspaces')} data-tour="agents" onMouseLeave={() => setHover(null)}>
+        <button className={`mini-nav mini-new ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={renamed(tx('New Agent'), tx('New agent'))} title={renamed(tx('New Agent'), tx('New agent'))}><Icon name="agent-plus" size={16} /></button>
         {home && <button className={`mini-nav ${selected === 'view:home' ? 'on' : ''}`} onClick={() => onOpen('view:home')} aria-label={needs ? t('Home ({n} need you)', { n: needs }) : t('Home')} title={t('Home')}><NavIcon icon="home" />{needs > 0 && <span className="mini-needs" />}</button>}
-        <button className={`mini-nav ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} aria-label={t('New')} title={t('New')}><NavIcon icon="edit" color="indigo" /></button>
         {!fleet?.down && <button className={`mini-nav ${chiefOn ? 'on' : ''}`} data-tour="chief" onClick={goChief} disabled={launching} aria-label={t('Chief of Staff')} title={`${t('Chief of Staff')}\n${chiefWhat}`}><NavIcon icon="helm" />{(chief?.status === 'blocked' || threads.some((a) => a.status === 'blocked')) && <span className="mini-needs" />}</button>}
         <button className={`mini-nav ${String(selected || '').startsWith('view:meeting') ? 'on' : ''}`} onClick={() => onMeetings?.()} aria-label={recording ? t('Meetings (recording)') : t('Meetings')} title={t('Meetings')}><NavIcon icon="mic" />{recording && <span className="rec-dot mini-rec" />}</button>
         {whiteboards && sideHas('studio') && <button className={`mini-nav ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')} aria-label={t('Studio')} title={t('Studio')}><NavIcon icon="layers" /></button>}
@@ -367,10 +370,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const fold = (open, name) => ({ 'aria-expanded': open, 'aria-label': open ? t('Collapse {name}', { name }) : t('Expand {name}', { name }), title: open ? t('Collapse') : t('Expand') })
   return (
     <nav className="rail" aria-label={t('Workspaces')} data-tour="agents">
+      {/* The main thing here: always in sight, over what scrolls. */}
+      <div className="rail-new"><button type="button" className="btn primary block" data-tour="new-agent" aria-current={selected === 'view:new' ? 'page' : undefined} onClick={() => onNewAgent?.()} title={t('Start an agent')}><Icon name="agent-plus" size={16} /> <span>{renamed(tx('New Agent'), tx('New agent'))}</span></button></div>
       <div className="rail-scroll">
         <div className="rail-nav">
           {home && <button className={`rail-nav-btn rail-home ${selected === 'view:home' || selected === 'view:everything' ? 'on' : ''}`} onClick={() => onOpen('view:home')}><NavIcon icon="home" /> {t('Home')}{needs > 0 && <span className="mc-needs" aria-label={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}</button>}
-          <button className={`rail-nav-btn ${selected === 'view:new' ? 'on' : ''}`} data-tour="new-agent" onClick={() => onNewAgent?.()} title={t('Start an agent')}><NavIcon icon="edit" color="indigo" /> {t('New')}</button>
           {!fleet?.down && (
             <div className="rail-nav-row rail-chief-row">
               <button className={`rail-nav-btn rail-chief ${chiefOn ? 'on' : ''}${chiefKnown ? '' : ' fresh'}`} data-tour="chief" onClick={goChief} disabled={launching} title={chiefWhat}>
@@ -468,7 +472,6 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           {!spacesOpen && spaceCount > 0 && (!focused || spaceNeeds > 0) && <span className="ws-count" title={spaceNeeds ? (spaceNeeds === 1 ? t('{n} needs you', { n: spaceNeeds }) : t('{n} need you', { n: spaceNeeds })) : undefined}>{spaceNeeds ? <b className="needs">{spaceNeeds}</b> : spaceCount}</span>}
           <span className={`live-dot ${live ? 'on' : ''}`} title={live ? t('Live updates') : t('Reconnecting')} />
           <span className="rail-tools">
-            <button className="rail-tool" onClick={() => { setSpacesOpen(true); setNaming(true) }} aria-label={t('New space')} title={t('New space (group agents by folder or topic)')}><Icon name="plus" size={14} /></button>
             {onNewTerminal && !fleet?.down && <button className="rail-tool" onClick={() => onNewTerminal()} aria-label={t('New terminal')} title={t('New terminal, to run commands on this computer')}><Icon name="terminal" size={14} /></button>}
             <button className="rail-tool" onClick={() => onHistory?.()} aria-label={t('History')} title={t('Search every conversation, and closed agents (⌘⇧F)')}><Icon name="clock" size={14} /></button>
             <button className="rail-tool" onClick={() => setAll(!allClosed)} aria-label={allClosed ? t('Expand all spaces') : t('Collapse all spaces')} title={allClosed ? t('Expand all') : t('Collapse all')}>
@@ -480,15 +483,17 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
 
         {spacesOpen && <div className="rail-spaces">
           {!fleet && <div className="skeleton-rows pad"><div /><div /><div /></div>}
+          <SignedOutNotes agents={fleet?.agents} />
+          {fleet && !fleet.down && !cloudOnly && !naming && <button type="button" className="rail-new-space" onClick={() => setNaming(true)} title={t('New space (group agents by folder or topic)')}><Icon name="folder-plus" size={13} /> <span>{renamed(tx('New Space'), tx('New space'))}</span></button>}
           {naming && (
             <div className="ws-row new-space-row">
-              <Icon name="plus" size={12} className="muted" />
+              <Icon name="folder-plus" size={13} className="muted" />
               <InlineRename value="" onDone={createSpace} />
             </div>
           )}
           {fleet && !fleet.down && !groups.filter(listed).length && !naming && (
             <button type="button" className="rail-empty-start" onClick={() => onNewAgent?.()}>
-              <Icon name="plus" size={13} />
+              <Icon name="agent-plus" size={14} />
               <span>{t('Start an agent')}</span>
             </button>
           )}
@@ -531,14 +536,15 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                   {g.crew && <span className="crew-tag">{t('crew')}</span>}
                   {closed && (!focused || needs > 0) && <span className="ws-count" title={`${rows.length === 1 ? t('{n} tab', { n: rows.length }) : t('{n} tabs', { n: rows.length })}${needs ? `, ${needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}` : ''}`}>{needs ? <b className="needs">{needs}</b> : rows.length}</span>}
                   <span className="ws-acts">
-                    <button className="tab-act" onClick={() => onNewAgent?.(g.cloud ? { mode: 'cloud' } : { workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) })} aria-label={g.cloud ? t('New cloud agent') : t('New agent in {name}', { name: g.label })} title={g.cloud ? t('New cloud agent') : t('New agent here')}><Icon name="plus" size={12} /></button>
                     <button className="tab-act" onClick={() => setMenu(menu === `ws:${g.id}` ? null : `ws:${g.id}`)} aria-label={t('{name} actions', { name: g.label })} title={t('More')}><Icon name="more" size={13} /></button>
+                    <button className="tab-act ws-new" onClick={() => onNewAgent?.(g.cloud ? { mode: 'cloud' } : { workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) })} aria-label={g.cloud ? t('New cloud agent') : t('New agent in {name}', { name: g.label })} title={g.cloud ? t('New cloud agent') : t('New agent here')}><Icon name="agent-plus" size={15} /></button>
                   </span>
-                  {menu === `ws:${g.id}` && g.cloud && <Menu onClose={() => setMenu(null)} items={[{ icon: 'plus', label: t('New cloud agent'), run: () => onNewAgent?.({ mode: 'cloud' }) }]} />}
+                  {menu === `ws:${g.id}` && g.cloud && <Menu onClose={() => setMenu(null)} items={[{ icon: 'edit', label: t('New cloud agent'), run: () => onNewAgent?.({ mode: 'cloud' }) }]} />}
                   {menu === `ws:${g.id}` && !g.cloud && (
                     <Menu onClose={() => setMenu(null)} items={[
-                      { icon: 'plus', label: t('New agent here'), run: () => onNewAgent?.({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) }) },
+                      { icon: 'edit', label: t('New agent here'), run: () => onNewAgent?.({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) }) },
                       onNewTerminal && { icon: 'terminal', label: t('New terminal here'), run: () => onNewTerminal({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) || undefined }) },
+                      ...spaceAccountItems(spaceOf(g.id), quota.data?.accounts),
                       memoryOf(g) && { icon: 'book', label: t('Project memory'), run: () => openProjectMemory(memoryOf(g).id) },
                       { icon: 'edit', label: t('Rename space'), run: () => setRenaming({ kind: 'ws', id: g.id }) },
                       g.number > 1 && { icon: 'chevron', label: t('Move up'), run: () => moveWs(g.id, g.number - 2) },
@@ -548,6 +554,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                     ]} />
                   )}
                 </div>
+                {!g.cloud && <SpaceAccountTag space={spaceOf(g.id)} />}
                 {!closed && rows.map((r) => {
                   const cwd = rowCwd(r)
                   const tab = r.tab
@@ -576,7 +583,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                           <span className="tab-line1">
                             {isRen ? <InlineRename value={tab.label} onDone={rename} /> : <span className="tab-name">{rowName(r)}</span>}
                             {r.kind === 'agent' && r.agent.chief && <Icon name="helm" size={12} className="tab-badge" />}
-                            {r.kind === 'agent' && r.agent.account && <span className="acct-tag" title={t('On the {name} account', { name: r.agent.account })}>{r.agent.account}</span>}
+                            {r.kind === 'agent' && !r.agent.onSpace && (r.agent.offSpace?.label || r.agent.account) && <span className="acct-tag" title={t('On the {name} account', { name: r.agent.offSpace?.label || r.agent.account })}>{r.agent.offSpace?.label || r.agent.account}</span>}
                             {r.kind === 'agent' && r.agent.muted && <Icon name="bell-off" size={11} className="muted" />}
                             {r.kind === 'agent' && r.agent.subagents?.running > 0 && !focused && <span className="tab-subs" title={r.agent.subagents.items.map((i) => i.title).join('\n')} aria-label={r.agent.subagents.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: r.agent.subagents.running })}><Icon name="layers" size={10} />{r.agent.subagents.running}</span>}
                             {r.kind === 'shell' && tab.panes.length > 1 && !focused && <span className="tab-count">{tab.panes.length}</span>}
@@ -585,7 +592,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                             ? <span className="tab-path"><span className="tp-dir cloud-where"><CloudMark provider={r.agent.cloud.provider} label={r.agent.cloud.label} size={12} />{r.agent.cloud.repo ? r.agent.cloud.repo.split('/').pop() : r.agent.cloud.label}</span>{r.agent.cloud.branch && <span className="git-bit own" title={t('Branch {name}', { name: r.agent.cloud.branch })}><Icon name="branch" size={10} /><span className="gb-name">{r.agent.cloud.branch}</span></span>}</span>
                             : r.agent?.plainChat
                               ? <span className="tab-path"><span className="tp-dir">{r.agent.kind === 'chat' ? t('Chat, any model') : t('Chat with {name}', { name: r.agent.kindLabel || r.agent.kind })}</span></span>
-                              : awayWord(r.agent || tab?.panes?.[0]) ? <span className="tab-path"><span className={`tp-dir ${(r.agent || tab.panes[0]).cantReopen ? 'tp-away' : ''}`}>{awayWord(r.agent || tab.panes[0])}</span></span>
+                              : awayWord(r.agent || tab?.panes?.[0]) ? <span className="tab-path"><span className={`tp-dir ${(r.agent || tab.panes[0]).cantReopen || r.agent?.signIn ? 'tp-away' : ''}`}>{awayWord(r.agent || tab.panes[0])}</span></span>
                               : <span className="tab-path"><span className="tp-dir">{rowTree(r) ? rowTree(r).repo.split(/[\\/]/).pop() : shortPath(cwd)}</span><GitBit g={gitOf(r)} own={!!rowTree(r)} /></span>}
                         </span>
                       </button>

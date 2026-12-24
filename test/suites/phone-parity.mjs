@@ -154,7 +154,7 @@ const PATHS = {
   'settings:about': { phone: 'More › Settings › About & Updates' },
   // The sidebar's rows and tools, by their names (Rail.jsx).
   'rail:Home': { phone: 'Home', shows: '.hm', trial: 'home' },
-  'rail:New': { phone: 'Agents › New', shows: '.home-title' },
+  'rail:New Agent': { phone: 'Agents › New Agent', shows: '.home-title' },
   'rail:Chief of Staff': { phone: 'Chief', shows: '.mate-hero, .console' },
   'rail:Meetings': { phone: 'Meetings', shows: '.m-meetings' },
   'rail:Record a meeting now': { phone: 'Meetings', shows: '.m-meetings button:has-text("Start recording")' },
@@ -164,7 +164,7 @@ const PATHS = {
   'rail:Insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
   // More's Devices: Settings at Devices & Access, at Computers.
   'rail:Devices': { phone: 'More › Devices', shows: '.modal.settings .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]' },
-  'rail:New space': { phone: 'Search › New agent with all the options' },
+  'rail:New Space': { phone: 'Agents › New Space' },
   'rail:New terminal': { phone: 'Search › New terminal' },
   'rail:History': { phone: 'Search › Search history and closed agents', shows: '.m-body > .modal.history.in-tab' },
   // The sidebar's Bots (a beta feature), and its +: More's Bots on a phone, its three tabs and New bot.
@@ -213,7 +213,7 @@ try {
   await desk.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
   await until(() => desk.p.locator('.rail-nav-btn', { hasText: 'Studio' }).count(), 8000)
   const rail = await desk.p.evaluate(() => [
-    ...[...document.querySelectorAll('.rail-nav .rail-nav-btn')].map((e) => e.innerText.split('\n')[0].trim()),
+    ...[...document.querySelectorAll('.rail-new, .rail-new-space, .rail-nav .rail-nav-btn')].map((e) => e.innerText.split('\n')[0].trim()),
     ...[...document.querySelectorAll('.rail-tools .rail-tool, .rail-nav .rail-rec')].map((e) => e.getAttribute('aria-label')),
   ].filter(Boolean))
   ok(rail.includes('Studio') && rail.includes('History'), 'the desktop\'s sidebar rows and tools are read', rail)

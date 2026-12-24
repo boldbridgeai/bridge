@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import StoodIn from '../../../stoodin.jsx'
 import Icon from '../../Icon.jsx'
 import { api } from '../../../api.js'
 import { t, tx, currentLang, locale } from '../../../i18n/index.js'
@@ -146,6 +147,7 @@ function Explain({ file, pdf, setup, said, onSaid, onPoint, onNext, onSkip }) {
             ))}</ul>
           </div>
         )}
+        <StoodIn r={said} />
         <p className="muted small sd-ex-by">{t('Read by {model}. It explains what the document says and can miss things; it isn\'t legal advice. For anything that matters, ask a lawyer.', { model: label })}</p>
         <div className="sd-step-acts">
           <button type="button" className="btn small primary" onClick={onNext}>{t('Next: where to sign')} <Icon name="chevron" size={12} /></button>

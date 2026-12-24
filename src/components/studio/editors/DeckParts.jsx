@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import StoodIn from '../../../stoodin.jsx'
 import Icon from '../../Icon.jsx'
 import { AssistHead } from '../../AiAssist.jsx'
 import { api } from '../../../api.js'
@@ -347,7 +348,7 @@ export function AiPanel({ file, getSlides, at, mode, setMode, draw, onKeep, onCl
     try {
       const [root, path] = from ? from.split('\n') : []
       const r = await api('/studio/deck/ai', { method: 'POST', signal: abort.signal, body: { root: file.root, path: file.path, mode, prompt: want, slides: getSlides(), at, count: count || null, model: model || null, ...(from ? { from: { root, path } } : {}), ...(upload ? { upload } : {}) } })
-      setResult({ mode, slides: r.slides, svgs: draw(r.slides), model: r.model, at, prompt: want })
+      setResult({ mode, slides: r.slides, svgs: draw(r.slides), model: r.model, stoodIn: r.stoodIn, at, prompt: want })
     } catch (x) {
       if (x.name !== 'AbortError') setErr({ text: x.message, noModel: x.code === 'noModel' })
     } finally { setBusy(null) }
@@ -407,6 +408,7 @@ export function AiPanel({ file, getSlides, at, mode, setMode, draw, onKeep, onCl
       {result && (
         <div className="sd-ai-result" role="region" aria-label={t('What it wrote')}>
           <p className="small"><b>{result.slides.length === 1 ? t('1 slide, not in the deck yet') : t('{n} slides, not in the deck yet', { n: result.slides.length })}</b> <span className="muted">{t('by {model}', { model: modelName(result.model) })}</span></p>
+          <StoodIn r={result} />
           <ol className="sd-ai-slides">{result.svgs.map((svg, i) => <li key={i}><span className="sd-thumb-n">{i + 1}</span><Slide svg={svg} w={result.svgs.length > 2 ? 136 : 280} /></li>)}</ol>
           <div className="sd-ai-acts">
             {result.mode === 'deck' ? (

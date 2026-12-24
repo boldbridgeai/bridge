@@ -13,6 +13,7 @@ import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
+import { signInTo } from './SpaceAccounts.jsx'
 import { openTool } from './tools/toolsapi.js'
 import { openToKeep } from './memory/open.js'
 import './needsyou.css'
@@ -106,6 +107,7 @@ const TYPE = {
   permission: { label: tx('Permission'), status: 'blocked' },
   question: { label: tx('Question'), status: 'blocked' },
   failed: { label: tx('Failed'), status: 'unknown' },
+  signin: { label: tx('Signed out'), status: 'blocked' },
   review: { label: tx('Finished'), status: 'done' },
 }
 // Most urgent: what waits on you (asks and failed runs, in the order shared/focus.js gives them),
@@ -278,7 +280,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
-  const canReply = !off && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
+  const canReply = !off && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
   const a = it.agent || {}
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
@@ -315,6 +317,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         ))}
         {!off && isAsk(it) && it.qid && !it.old && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
+        {!off && !it.machine && it.signIn && <button type="button" className="btn small primary" onClick={() => signInTo(it.signIn.kind, it.signIn)}><Icon name="users" size={12} /> {t('Sign In')}</button>}
         {it.pr && <a className="ghost-btn" href={it.pr} target="_blank" rel="noopener noreferrer"><Icon name="external" size={12} /> {t('Pull request')}</a>}
         <span className="ny-grow" />
         {!off && (it.type === 'review' || it.type === 'failed' || quiet) && !it.old && <button type="button" className="ghost-btn" onClick={clear} title={isAsk(it) ? t('Take it off the list until it has something new. The agent still waits, in the sidebar.') : t('Take it off the list until it has something new')}><Icon name="check" size={12} /> {t('Clear')}</button>}

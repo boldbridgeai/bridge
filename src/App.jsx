@@ -33,6 +33,8 @@ import { memoryTab, meetingsAt } from './components/memory/open.js'
 import { openLink } from './pwa.js'
 import NewAgent from './components/NewAgent.jsx'
 import AddAccount from './components/AddAccount.jsx'
+import { SpaceAccounts } from './components/SpaceAccounts.jsx'
+import { warm } from './known.js'
 import History from './components/History.jsx'
 import { RoutineDialog } from './components/Routines.jsx'
 import UpdateChip, { withApp } from './components/UpdateChip.jsx'
@@ -515,6 +517,8 @@ function App() {
   const [mateId, setMateId] = useState(null) // the phone's Chief tab: which thread it shows
   const [palette, setPalette] = useState(false)
   const [fileMap, setFileMap] = useState(false)
+  const [spaceAccts, setSpaceAccts] = useState(null) // a space's own accounts: { workspaceId, kind }
+  useEffect(() => { const id = setTimeout(() => warm('/agent-kinds', '/config', '/subscriptions'), 800); return () => clearTimeout(id) }, []) // what New Agent opens with
   const [newAgent, setNewAgent] = useState(null) // null = closed, {} = open with defaults
   const [history, setHistory] = useState(false) // search every conversation, closed agents
   const [routineDraft, setRoutineDraft] = useState(null) // the New Routine dialog, filled in (Routines.jsx makeRoutine)
@@ -1038,8 +1042,10 @@ function App() {
   }, [])
   useEffect(() => {
     const on = (e) => setAddAcct(e.detail || {})
+    const onSpace = (e) => setSpaceAccts(e.detail)
     window.addEventListener('bridge-add-account', on)
-    return () => window.removeEventListener('bridge-add-account', on)
+    window.addEventListener('bridge-space-accounts', onSpace)
+    return () => { window.removeEventListener('bridge-add-account', on); window.removeEventListener('bridge-space-accounts', onSpace) }
   }, [])
   useEffect(() => {
     const on = (e) => { if (e.detail?.id) showCardRef.current?.(e.detail.id) }
@@ -1364,6 +1370,7 @@ function App() {
       {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onAddAccount={(kind) => setAddAcct({ kind })} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
       {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpen={(id, fresh) => (fresh ? setTimeout(() => openAgent(id), 1200) : openAgent(id))} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
+      {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
       {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)} onOpenAgent={(id) => { setSettings(null); setNewAgent(null); openAgent(id) }}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
       {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
@@ -1710,7 +1717,7 @@ function App() {
                 ? <ErrorBoundary name="This terminal" resetKey={mAgent.paneId}><ShellTab key={mAgent.paneId} tab={mAgent} onBack={() => { phoneBackward(); setMobileAgent(null) }} /></ErrorBoundary>
                 : <ErrorBoundary name="This agent's view" resetKey={mAgent.paneId}><Console key={mAgent.paneId} agent={mAgent} variant="mobile" onBack={() => { phoneBackward(); setMobileAgent(null) }} queued={queuedFor(mAgent.paneId)} delivered={deliveredFor(mAgent.paneId)} /></ErrorBoundary>
             : <><Quiet name="Sessions"><SessionSwitcher fleet={fleet} phone /></Quiet><Quiet name="Conductor's worktrees"><ConductorSpaces phone onOpen={openAgent} /></Quiet><ErrorBoundary name="Agents" resetKey="board"><Board fleet={fleet} compact onOpen={openAgent}
-              action={<AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} />} /></ErrorBoundary></>)}
+              action={<AgentsActs onIssues={openIssues} onMap={openMap} onNew={openNew} />} onNewHere={(init) => setNewAgent({ mode: 'project', ...init })} /></ErrorBoundary></>)}
           {shownTab === 'meetings' && (
             <div className="m-view m-meetings">
               {/* Meetings, with Dictations a tab of it (Meetings.jsx), or a meeting. */}

@@ -316,6 +316,10 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   else base.BRIDGE_SHELL = base.SHELL = '/bin/sh'
   const log = fs.openSync(path.join(dir, 'server.log'), 'w')
   const more = typeof env === 'function' ? env({ bin, data, home, PATH, port }) : env
+  // Nor this computer's own agents, from a terminal: it's a login shell, and /etc/profile puts folders
+  // like /opt/homebrew/bin first, so a stand-in that isn't there (or is taken away) would leave the
+  // real claude to run. The kit's own profile puts its PATH back, with nothing else on it.
+  if (!IS_WIN) for (const f of ['.profile', '.zprofile']) fs.writeFileSync(path.join(home, f), `export PATH='${String(more.PATH || PATH).replaceAll("'", "'\\''")}'\n`)
   // GitHub turned away (stand-ins/no-github.mjs), before what the test loads itself.
   const NODE_OPTIONS = [`--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'no-github.mjs')).href}`, more.NODE_OPTIONS].filter(Boolean).join(' ')
   githubLogs.set(`${name}-${port}`, more.BRIDGE_TEST_GITHUB_LOG || base.BRIDGE_TEST_GITHUB_LOG)

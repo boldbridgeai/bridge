@@ -387,7 +387,7 @@ function DeviceChip({ it }) {
 // the rest in a quieter tone. Pointed at, reached by the keyboard or tapped, what's in it: on each
 // computer and by kind, and how many more have gone quiet (not counted). Escape, a tap elsewhere or a
 // second tap puts it away.
-const NEED_KINDS = [['permission', tx('Permissions')], ['question', tx('Questions')], ['failed', tx('Failed')], ['meeting', tx('Meetings')], ['task', tx('Chief of Staff tasks')]]
+const NEED_KINDS = [['permission', tx('Permissions')], ['question', tx('Questions')], ['signin', tx('Signed out')], ['failed', tx('Failed')], ['meeting', tx('Meetings')], ['task', tx('Chief of Staff tasks')]]
 function NeedCount({ list, asks = 0, devices, quiet = 0 }) {
   const [hover, setHover] = useState(false)
   const [focus, setFocus] = useState(false)

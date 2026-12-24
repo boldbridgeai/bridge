@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { stoodLine } from '../../stoodin.jsx'
 import { SheetInterceptorService, INTERCEPTOR_POINT, IRenderManagerService, IShortcutService, KeyCode, MetaKeys, whenSheetEditorFocused } from '@univerjs/preset-sheets-core'
 import { InterceptorEffectEnum, ICommandService, CommandType } from '@univerjs/presets'
 import { t } from '../../i18n/index.js'
@@ -237,7 +238,7 @@ export function useSheetThreads({ univer, core, ready, initial, on, author, file
       } catch (x) { note = `\n\n${t('Its change couldn\'t be put on the sheet: {error}.', { error: x.message })}` }
       const words = String(p.answer || p.summary || t('Suggested a change to these cells.')).trim()
       reply(rootId, `${words}${note}${r.by ? `\n\n${t('AI Assist · {model}', { model: r.by })}` : ''}`, AI_AUTHOR)
-      setJob(rootId, null)
+      setJob(rootId, r.stoodIn ? { note: stoodLine(r) } : null)
     } catch (e) {
       done()
       if (ctl.signal.aborted) return

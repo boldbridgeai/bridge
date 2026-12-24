@@ -17,12 +17,12 @@ export async function writeUp(id, as, model) {
     const slides = r.slides.map((s, i) => (i ? s : `${s}\n\n<!-- ${t('Made from the whiteboard "{name}"', { name: id })}: ${back(id)} -->`))
     const text = `---\nmarp: true\npaginate: true\n---\n\n${slides.join('\n\n---\n\n')}\n`
     const made = await api('/studio/new', { method: 'POST', body: { root: 'studio', dir: '', name: `${r.title} deck.md`, text } })
-    return { root: 'studio', ...made, model: r.model }
+    return { root: 'studio', ...made, model: r.model, stoodIn: r.stoodIn }
   }
   // Under its title, a line back to the board; then made a Word file from its Markdown.
   const md = r.markdown.replace(/^(# [^\n]*\n)/, `$1\n_${t('Made from the whiteboard')} [${id.replace(/[[\]]/g, '')}](${back(id)})._\n`)
   const [{ markdownHtml }, { generateJSON }, { default: StarterKit }, { docxOf }, { base64 }] = await Promise.all([import('../../markdown.js'), import('@tiptap/core'), import('@tiptap/starter-kit'), import('../studio/docx.js'), import('../studio/files.js')])
   const data = base64(await docxOf(generateJSON(markdownHtml(md), [StarterKit])))
   const made = await api('/studio/new', { method: 'POST', body: { root: 'studio', dir: '', name: `${r.title}.docx`, data } })
-  return { root: 'studio', ...made, model: r.model }
+  return { root: 'studio', ...made, model: r.model, stoodIn: r.stoodIn }
 }

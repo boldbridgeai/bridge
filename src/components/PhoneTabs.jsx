@@ -46,8 +46,19 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
     leaveTimer.current = setTimeout(done, 180)
   }
   useEffect(() => () => clearTimeout(leaveTimer.current), [])
-  // A place opened, from the sheet or from anywhere else (a link, a notification, Back): it closes.
-  useEffect(() => { clearTimeout(leaveTimer.current); setOpen(false); setLeaving(false); setDrag(0) }, [on, current])
+  // A place opened, from the sheet or from anywhere else (a link, a notification, Back): it closes. Not
+  // for the place just picked in it, whose tap closed it: that can be a moment opening, and More tapped
+  // again meanwhile stays open.
+  const picked = useRef(null)
+  useEffect(() => {
+    const mine = picked.current
+    if (mine && (mine.id === current || on === 'more') && Date.now() - mine.at < 5000) {
+      if (mine.id === current) picked.current = null // (Devices is Settings first, while it opens)
+      return
+    }
+    picked.current = null
+    clearTimeout(leaveTimer.current); setOpen(false); setLeaving(false); setDrag(0)
+  }, [on, current])
 
   // Open: the focus on the place showing, else the first. Esc closes it, and Tab stays inside it.
   useEffect(() => {
@@ -74,6 +85,7 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
     clearTimeout(leaveTimer.current)
     setOpen(false)
     setLeaving(false)
+    picked.current = id === current ? null : { id, at: Date.now() }
     onPick(id)
   }
 

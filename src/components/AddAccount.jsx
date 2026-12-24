@@ -107,6 +107,8 @@ export default function AddAccount({ initial = {}, onClose, onStart, onOpenAgent
     setLogin(null)
     try {
       const r = await api(`/accounts/${encodeURIComponent(a.id)}/login`, { method: 'POST' })
+      // (One that had only run out was renewed there, with no browser.)
+      if (r.renewed) { setStep('done'); return }
       setLogin({ ...r, at: Date.now() })
     } catch (x) { setProblem(x.message) }
   }
@@ -275,13 +277,13 @@ export default function AddAccount({ initial = {}, onClose, onStart, onOpenAgent
               <Icon name="check" size={15} />
               <div>
                 <b>{t('Signed in as {name}', { name })}{plan && <span className="plan-tag">{plan}</span>}</b>
-                <span>{t('New {agent} agents can start on {name} or your other {agent} accounts, at the same time. Pick one in New agent, or switch from the usage chip in the top bar.', { agent: agentName, name })}</span>
+                <span>{given?.back ? t('Your {agent} agents on {name} can carry on where they stopped. Messages you sent them meanwhile go in now.', { agent: agentName, name }) : t('New {agent} agents can start on {name} or your other {agent} accounts, at the same time. Pick one in New agent, or switch from the usage chip in the top bar.', { agent: agentName, name })}</span>
               </div>
             </div>
             {allow && <AllowKeychain id={acct.id} onDone={() => setAllow(false)} />}
             <footer className="modal-foot">
-              <button type="button" className="btn" onClick={onClose}>{t('Done')}</button>
-              <button type="button" className="btn primary" onClick={() => onStart?.(acct.kind, acct.id)} autoFocus><Icon name="plus" size={12} /> {t('Start an agent on {name}', { name })}</button>
+              <button type="button" className={given?.back ? 'btn primary' : 'btn'} autoFocus={!!given?.back} onClick={onClose}>{t('Done')}</button>
+              {!given?.back && <button type="button" className="btn primary" onClick={() => onStart?.(acct.kind, acct.id)} autoFocus><Icon name="plus" size={12} /> {t('Start an agent on {name}', { name })}</button>}
             </footer>
           </div>
         )}

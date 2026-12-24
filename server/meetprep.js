@@ -217,7 +217,8 @@ export function suggest(raw, { again = false } = {}) {
     try {
       let r = await helpers.reply(w.id, msgs, o)
       // (Another in Meeting notes' own list, when that one couldn't answer.)
-      if (r.model && r.model !== w.id) Object.assign(entry, { model: r.model, label: (await helpers.models().catch(() => [])).find((m) => m.id === r.model)?.label || r.model })
+      if (r.model && r.model !== w.id) Object.assign(entry, { model: r.model, label: (await helpers.models().catch(() => [])).find((m) => m.id === r.model)?.label || r.model, stoodIn: { model: w.label, why: r.why || null } })
+      if (entry.stoodIn) entry.stoodIn.by = entry.label
       let v = parsed(r.text)
       // Held to the shape asked for when the first answer isn't it.
       if (!v) { r = await helpers.reply(entry.model, msgs, { ...o, json: SCHEMA }).catch(() => r); v = parsed(r.text) }
@@ -254,7 +255,7 @@ export async function prep(raw) {
     key, title: e.title, start: e.start, end: e.end,
     ...base,
     agenda: e.agenda, files: e.links, response: e.response,
-    suggest: kept && { items: kept.items || [], at: kept.at, model: kept.model, label: kept.label, basis: kept.basis || null, error: kept.error || null },
+    suggest: kept && { items: kept.items || [], at: kept.at, model: kept.model, label: kept.label, basis: kept.basis || null, ...(kept.stoodIn?.why ? { stoodIn: kept.stoodIn } : {}), error: kept.error || null },
     making: making.has(key),
     writer: w,
     auto: cfg.meetings?.prep !== false,

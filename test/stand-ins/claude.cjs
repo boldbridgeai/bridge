@@ -34,6 +34,10 @@
 //                                           stops a turn, and what was queued goes back in the box.
 //                                           Each message it takes goes in ~/claude-got.log
 //                                           ({ session, text, how: 'turn' or 'mid' }), as it got it.
+//                                           With stand-in-expired in its config folder, each turn
+//                                           ends in its own error for a sign-in that ended
+//                                           ("Please run /login · API Error: 401 …"), until
+//                                           `claude auth login` there.
 //                                           /clear begins a new session, as Claude Code's does (its
 //                                           SessionStart's source "clear"): a new id, its log a new
 //                                           file beside the old, which stays as it was, its first
@@ -184,7 +188,7 @@ if (args[0] === 'auth') {
   if (args[1] === 'logout') { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(out, ''); fs.rmSync(path.join(dir, '.credentials.json'), { force: true }); console.log('Successfully logged out from your Anthropic account.'); process.exit(0) }
   const how = (() => { try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), 'claude-login.json'), 'utf8')) } catch { return null } })()
   if (args[1] === 'login' && how) return signIn(dir, how)
-  if (args[1] === 'login') { fs.rmSync(out, { force: true }); console.log('Login successful.'); process.exit(0) }
+  if (args[1] === 'login') { fs.rmSync(out, { force: true }); fs.rmSync(path.join(dir, 'stand-in-expired'), { force: true }); console.log('Login successful.'); process.exit(0) }
   const signedIn = !fs.existsSync(out)
   let plan = {}
   try { plan = JSON.parse(fs.readFileSync(path.join(dir, 'stand-in-plan.json'), 'utf8')) } catch { /* Max */ }
@@ -550,11 +554,13 @@ function busy() {
     n++
     const TURN = TURNS[Math.min(n, TURNS.length) - 1]
     const fg = `f${n}`
-    startSub(fg, `Check the invoices ${n}`, false)
+    // (Signed out: turned away at once, with nothing of its own first.)
+    const turnedAway = fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'stand-in-expired'))
+    if (!turnedAway) startSub(fg, `Check the invoices ${n}`, false)
     if (BG && n === 1) { startSub('b1', 'Watch the build', true); setTimeout(() => endSub('b1'), TURN + BG) }
     // The subagent back: what was typed meanwhile is taken in, all of it at once.
     const back = () => {
-      endSub(fg)
+      if (!turnedAway) endSub(fg)
       if (!queued.length) return
       w({ type: 'queue-operation', operation: 'remove' }, true)
       const t = joined()
@@ -566,7 +572,11 @@ function busy() {
       const says = path.join(os.homedir(), 'claude-says')
       said = `Done with turn ${n}.`
       try { said = fs.readFileSync(says, 'utf8').trim() || said; fs.rmSync(says, { force: true }) } catch { /* none */ }
-      w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } })
+      // Its account's sign-in ended (stand-in-expired in its config folder): its own error, as Claude
+      // Code logs one, until `claude auth login` for that folder.
+      const out = turnedAway || fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'stand-in-expired'))
+      if (out) said = 'Please run /login · API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}'
+      w({ type: 'assistant', ...(out ? { error: 'authentication_failed', isApiErrorMessage: true, apiErrorStatus: 401 } : {}), message: { role: 'assistant', model: out ? '<synthetic>' : 'claude-opus-5-5', content: [{ type: 'text', text: said }] } })
       working = false
       for (const c of held.splice(0)) local(c)
       // What's left goes in as one message.
