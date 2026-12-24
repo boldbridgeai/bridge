@@ -196,6 +196,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     // Sent before your projects or the agents here are known (just opened): it goes once they are,
     // where it would have, rather than as a chat with no project.
     if (!ready) { setSoon(true); return }
+    // The agent you use here isn't installed any more: what's picked now is another, which only you
+    // can say yes to, however long it has been shown. Said once; sent again, it starts that one.
+    if (pref.kind && pref.kind !== 'chat' && kinds?.length && !kinds.some((k) => k.kind === pref.kind)) { setErr(notHere(pref.kind)); setPref((p) => ({ ...p, kind })); return }
     if (kind === 'chat' && !model) {
       // With no agent either, the plan you already pay for comes first: an agent installs in one click.
       setErr(kinds && !kinds.length
@@ -223,8 +226,6 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   useEffect(() => {
     if (!soon || !ready) return
     setSoon(false)
-    // (The agent you use here isn't installed after all: what's picked now is another, for you to start.)
-    if (pref.kind && pref.kind !== 'chat' && kinds.length && !kinds.some((k) => k.kind === pref.kind)) { setErr(notHere(pref.kind)); setPref((p) => ({ ...p, kind })); return }
     go()
   }, [soon, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   // Enter as Settings › You › Enter Key has it (src/enter.js); a phone's keyboard on the screen sends, as before.

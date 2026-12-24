@@ -36,12 +36,23 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onA
   const box = useRef(null)
   const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
   const [recent, setRecent] = usePersisted('cc-recent-dirs', [])
+  // The agent you last started, and when it isn't here any more, that one's kind until you've been
+  // told (another is picked in its place). With none started yet there's no choice of yours to change.
+  const chosen = useRef(null)
+  if (chosen.current === null) { try { chosen.current = localStorage.getItem('cc-new-kind') !== null } catch { chosen.current = false } }
+  const swapped = useRef(null)
   const [kind, setKind] = usePersisted('cc-new-kind', 'claude')
+  const swapKind = (to) => { if (chosen.current && kind !== 'chat') swapped.current = kind; setKind(to) }
   const [savedMode, saveMode] = usePersisted('cc-new-mode', 'project')
   // The phone's Cloud agents start cloud agents only.
   const [mode, setModeNow] = useState(cloudOnly ? 'cloud' : initial.mode || savedMode)
   const setMode = (m) => { setModeNow(m); saveMode(m) }
-  const [cwd, setCwd] = useState(tildePath(initial.cwd) || recent[0] || '~/')
+  // A folder is shown short ("~/code/app") and asked for as it was given: a folder of another home
+  // on this computer is shortened the same way, and "~" would be read as yours.
+  const given = useRef(new Map())
+  const short = (p) => { const s = tildePath(p); if (s && s !== p) given.current.set(s, p); return s }
+  const whole = (s) => given.current.get(s) || s
+  const [cwd, setCwd] = useState(() => short(initial.cwd) || recent[0] || '~/')
   const [space, setSpace] = useState(initial.workspaceId || '__new')
   const [spaceName, setSpaceName] = useState('')
   const [name, setName] = useState('')
@@ -90,7 +101,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   // To a project folder with nothing installed: installing an agent comes first, and Any model is
   // the link under it (it stays picked when you pick it there).
   const anyHere = useRef(false)
-  const pickKind = (k) => { if (mode === 'project') anyHere.current = k === 'chat'; setKind(k) }
+  const pickKind = (k) => { swapped.current = null; if (mode === 'project') anyHere.current = k === 'chat'; setKind(k) }
   useEffect(() => { if (mode === 'project' && kinds && !kinds.length && kind === 'chat' && !anyHere.current) setKind('claude') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
   // Nothing installed: a chat can still be with any model.
   useEffect(() => { if (mode === 'chat' && kinds && !kinds.length && kind !== 'chat') setKind('chat') }, [mode, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -119,7 +130,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   const badCliModel = kind !== 'chat' && cliOtherVal != null && !!pickedCliModel && !/^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(pickedCliModel)
   const effortOn = !!kindInfo?.effort
   const withEffort = (text) => (effortOn ? { effort: launchEffort(text, effort, kind) } : {})
-  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) setKind(ks[0].kind) }).catch(() => {})
+  const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   const group = accts.find((k) => k.kind === kind)
   const kindAccts = group?.accounts || []
   // The space's own account (spaceaccounts.js) is where it starts unless another is picked here;
@@ -139,12 +150,13 @@ const ANY = { kind: 'chat', label: t('Any model') }
   useEffect(() => {
     Promise.all([ask('/agent-kinds'), ask('/config').catch(() => ({}))]).then(([ks, c]) => {
       setKinds(ks)
-      if (kind !== 'chat' && !ks.some((k) => k.kind === kind)) setKind(ks.find((k) => k.kind === c.defaultAgent)?.kind || ks[0]?.kind || 'claude')
+      if (kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks.find((k) => k.kind === c.defaultAgent)?.kind || ks[0]?.kind || 'claude')
     }).catch(() => setKinds([{ kind: 'claude', label: 'Claude Code' }]))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const t = setTimeout(() => api(`/dirs?q=${encodeURIComponent(cwd)}`).then(setDirs).catch(() => {}), 120)
-    return () => clearTimeout(t)
+    let live = true // (an answer about what was in the field before is let go)
+    const t = setTimeout(() => api(`/dirs?q=${encodeURIComponent(whole(cwd))}`).then((r) => { if (live) setDirs(r) }).catch(() => {}), 120)
+    return () => { live = false; clearTimeout(t) }
   }, [cwd, dirsVer])
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') onClose() }
@@ -160,7 +172,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   useEffect(() => {
     if (mode !== 'project') return
     setLooking(true)
-    const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(cwd)}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
+    const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(whole(cwd))}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
       setRepo(r.repo ? r : null)
       if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
@@ -170,7 +182,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
   const ownOn = mode === 'project' && !!repo && own
   // Folders agents already work in (the repo, for one on its own branch), then ones you've launched into before.
   // Not the chief of staff's or the chats' folders: those are Bridge AI's own.
-  const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => tildePath(a.worktree?.repo || a.cwd))])].slice(0, 8)
+  const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => short(a.worktree?.repo || a.cwd))])].slice(0, 8)
 
   // Start pressed before it's known which agents are here, or whether the folder's repo is to have
   // its own branch, as you left it: it waits for that, and starts.
@@ -180,7 +192,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
     if (!soon || notReady) return
     setSoon(null)
     // (Not here after all: what's shown now is another, which only you can say yes to.)
-    if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) setError(notHere(soon))
+    if (kinds.length && soon !== 'chat' && !kinds.some((k) => k.kind === soon)) { swapped.current = null; setError(notHere(soon)) }
     else if (!cant) launch(null, true)
   }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
   const cant = none || anyBlocked || badCliModel || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
@@ -190,6 +202,8 @@ const ANY = { kind: 'chat', label: t('Any model') }
     if (none || badCliModel) return
     if (notReady) { setError(null); setSoon(kind); return }
     if (cant) return
+    // (Another picked in place of the one you use, however long ago: said once, as above.)
+    if (swapped.current) { setError(notHere(swapped.current)); swapped.current = null; return }
     setBusy(true)
     setError(null)
     try {
@@ -198,7 +212,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
         return
       }
       const out = await api('/agents/launch', { method: 'POST', body: {
-        kind, cwd, label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : pickedCliModel ? { model: pickedCliModel } : {}), ...withEffort(prompt),
+        kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', account: pickedAccount, ...(kind === 'chat' ? { model: pickedModel } : pickedCliModel ? { model: pickedCliModel } : {}), ...withEffort(prompt),
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt.trim() ? also : undefined,
@@ -329,7 +343,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
               onFocus={() => setShowDirs(true)} onBlur={() => setTimeout(() => setShowDirs(false), 150)}
               onKeyDown={(e) => { if (e.key === 'Tab' && dirs.dirs[0] && showDirs) { e.preventDefault(); setCwd(dirs.dirs[0]) } }}
               spellCheck="false" autoCapitalize="off" autoCorrect="off" placeholder="~/code/…" />
-            {pickFolder && <button type="button" className="btn small na-pick" onClick={async () => { const p = await pickFolder(dirs.path || undefined).catch(() => null); if (p) { setCwd(tildePath(p)); setShowDirs(false) } }}>{t('Choose…')}</button>}
+            {pickFolder && <button type="button" className="btn small na-pick" onClick={async () => { const p = await pickFolder(dirs.path || undefined).catch(() => null); if (p) { setCwd(short(p)); setShowDirs(false) } }}>{t('Choose…')}</button>}
             {showDirs && dirs.dirs.length > 0 && (
               <ul className="na-dirs" role="listbox">
                 {dirs.dirs.map((d) => <li key={d}><button type="button" onMouseDown={(e) => { e.preventDefault(); setCwd(d); dirRef.current?.focus() }}>{d}</button></li>)}
@@ -413,7 +427,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
               </label>
               <span className="muted small">{repo.include ? t('Ignored files listed in .worktreeinclude (like .env) are copied in.') : t('To copy ignored files like .env, list them in .worktreeinclude.')} {t('When you close the agent, its folder goes if nothing would be lost; the branch stays.')}</span>
               {/* The repository's Conductor scripts: what a new worktree runs, and the OK they need first. */}
-              {repo.conductor && <ConductorScripts key={repo.repo} info={repo.conductor} at={{ dir: cwd }} onOk={() => setRepoTick((n) => n + 1)} />}
+              {repo.conductor && <ConductorScripts key={repo.repo} info={repo.conductor} at={{ dir: whole(cwd) }} onOk={() => setRepoTick((n) => n + 1)} />}
             </>}
           </div>
         )}

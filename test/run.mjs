@@ -762,6 +762,8 @@ await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, async () 
     // CI keeps the logs of a run that failed, not of one that passed when tried again: the end of
     // the try that failed is in the job's log instead, folded, with what a crash printed (its stack,
     // its servers' last words).
+    // (One that failed twice too: read there without fetching the run's files.)
+    if (!r.ok && process.env.GITHUB_ACTIONS && r.log) { try { console.log(`::group::${j.label}: the end of its log\n${fs.readFileSync(r.log, 'utf8').slice(-8000)}\n::endgroup::`) } catch { /* it left no log */ } }
     if (r.flaky && process.env.GITHUB_ACTIONS) console.log(`::group::${j.label}: the end of the try that failed\n${fs.readFileSync(r.flaky.log, 'utf8').slice(-8000)}\n::endgroup::`)
   }
 }))
