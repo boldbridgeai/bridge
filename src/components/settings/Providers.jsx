@@ -21,7 +21,7 @@ import { useFeature } from '../../trials.js'
 import { ago } from '../Machines.jsx'
 import './providers.css'
 import ModelSelect from '../picker/ModelSelect.jsx'
-import { chatRows } from '../../models.js'
+import { chatRows, nameOfId } from '../../models.js'
 
 // The groups that are under Advanced, and where.
 const LATER = { clouds: 40, hosted: 50, speech: 60 }
@@ -582,7 +582,7 @@ function jobRows(d, taken = []) {
   const have = chatRows(d.models || []).map((r) => ({ ...r, note: taken.includes(r.id) ? t('in the list') : null, off: taken.includes(r.id) }))
   const more = (d.unkeyed || []).map((u) => {
     const group = { id: `nokey-${u.route}`, label: u.label }
-    return u.model ? { id: u.model, name: u.name || u.model.split(':').slice(1).join(':'), note: t('No key yet'), group, route: u.route, nokey: true, off: taken.includes(u.model) }
+    return u.model ? { id: u.model, name: u.name || nameOfId(u.model), note: t('No key yet'), group, route: u.route, nokey: true, off: taken.includes(u.model) }
       : { id: `key:${u.route}`, name: t('Add a key to see its models'), group, route: u.route, add: true }
   })
   return [...have, ...more]
@@ -619,7 +619,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
     if (j.id === 'tidy') return t('Short ones on {local}, here; transcript cleanup on {cloud}, which fixes misheard names better.', { local, cloud })
     return t('Short ones on {local}, here; longer ones on {cloud}.', { local, cloud })
   }
-  const nameOf = (id) => d.models?.find((m) => m.id === id)?.label || String(id || '').split(':').slice(1).join(':') || id
+  const nameOf = (id) => d.models?.find((m) => m.id === id)?.label || nameOfId(id)
   // Its last run, in a line: the model that answered, and why the first passed over couldn't (each
   // says which it was); or why none could.
   const lastRun = (r) => {

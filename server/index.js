@@ -1792,7 +1792,7 @@ app.get('/api/studio/writer', wrap(async () => {
   const d = list.find((x) => x.id === id)
   // (One its provider has retired: its successor writes, and Studio says so where it's picked.)
   const gone = id && !d ? chatModels.retiredOf([id])[id] || null : null
-  return { model: id ? { id, label: d?.label || String(id).split(':').slice(1).join(':') || id, provider: d?.provider || gone?.provider || null, missing: !d && !gone?.instead, ...(gone ? { retired: gone } : {}) } : null, why, picked: !!cfg.studio?.model, models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via })) }
+  return { model: id ? { id, label: d?.label || chatModels.nameOfId(id), provider: d?.provider || gone?.provider || null, missing: !d && !gone?.instead, ...(gone ? { retired: gone } : {}) } : null, why, picked: !!cfg.studio?.model, models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via })) }
 }))
 // Which model wrote it, by its name.
 const byName = async (id) => (await chatModels.models().catch(() => [])).find((x) => x.id === id)?.label || llm.labelOf(id) || id
@@ -1853,7 +1853,7 @@ const sheetAi = async (req, thread = null) => {
   if (!use) throw Object.assign(new Error(`No model to answer with yet: sign in to an agent (Claude Code, Codex…) or add a key in ${placeEn('providers')}.`), { code: 'noModel' })
   const r = await onAccountOf([sq(req)], () => replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, json: book ? studio.BOOK_SCHEMA : studio.SHEET_SCHEMA, feature: 'studio' }))
   const d = (await chatModels.models().catch(() => [])).find((x) => x.id === r.model)
-  return { ...(book ? studio.bookAnswer(r?.text) : studio.sheetAnswer(r?.text)), model: r.model, by: d?.label || String(r.model).split(':').slice(1).join(':') || r.model }
+  return { ...(book ? studio.bookAnswer(r?.text) : studio.sheetAnswer(r?.text)), model: r.model, by: d?.label || chatModels.nameOfId(r.model) }
 }
 app.post('/api/studio/sheet/ai', wrap((req) => sheetAi(req)))
 // @bridge in a comment on a sheet's cells (Comments and @bridge): the same fast path, with the
@@ -3763,7 +3763,7 @@ app.post('/api/dictation/edit', wrap(async (req) => {
 app.post(['/api/dictation/tidy', '/api/dictation/tidy/warm'], featureOff('dictation-cleanup'))
 const tidyAuto = async () => (await llm.current().catch(() => null)) || (await chatModels.localModel(cfg.localModel).catch(() => null))?.id || null
 const tidyModel = async () => cfg.dictation?.tidyModel || tidyAuto()
-const tidyLabel = (id) => llm.labelOf(id) || String(id).split(':').slice(1).join(':') || String(id)
+const tidyLabel = (id) => llm.labelOf(id) || chatModels.nameOfId(id)
 const tidyLocal = async () => { const s = await llm.status(); return { offered: s.offered, why: s.why, have: s.have, downloading: s.downloading, mb: s.model.mb, label: s.model.label } }
 // model: the one it uses now ({ id, label, provider, via, missing: not there now, retired: its
 // provider retired it, and what answers instead: chatmodels.js retiredOf }), or null; auto: the one
@@ -9240,7 +9240,7 @@ async function assistState() {
   try {
     const id = await studioModel()
     if (!id) return { model: null, why: null }
-    return { model: { id, label: (await chatModels.models().catch(() => [])).find((m) => m.id === id)?.label || String(id).split(':').slice(1).join(':') || id } }
+    return { model: { id, label: (await chatModels.models().catch(() => [])).find((m) => m.id === id)?.label || chatModels.nameOfId(id) } }
   } catch (e) { return { model: null, why: e.message } }
 }
 // Its steps of connecting where it answers, each done or not (Set Up's checklist ticks the same:

@@ -216,3 +216,5 @@ export function searchRows(rows, q) {
   const head = (r) => (r.name.toLowerCase().startsWith(words[0]) ? 0 : r.name.toLowerCase().includes(words[0]) ? 1 : 2)
   return hits.map((r, i) => ({ r, i })).sort((a, b) => head(a.r) - head(b.r) || a.i - b.i).map((x) => x.r)
 }
+// A model Bridge AI answers with, by its id ("openai:gpt-5"), when no list says its name.
+export const nameOfId = (id) => modelLabel(String(id || '').split(':').slice(1).join(':') || String(id || ''))

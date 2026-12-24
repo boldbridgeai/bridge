@@ -705,9 +705,9 @@ export async function contextOf(id) {
 const ctxFor = (need, i, cap) => (i?.loaded && i.loaded >= need ? i.loaded : Math.min(cap, STEPS.find((s) => s >= need) || cap))
 const fmtK = (n) => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n))
 function tooLong(id, ctx, need) {
-  const [route, ...rest] = String(id).split(':')
+  const route = String(id).split(':')[0]
   const how = route === 'lmstudio' ? 'Load it with a longer context in LM Studio (the model\'s Context Length), or pick another model.' : 'Pick a model with a longer context, or one on a computer with more memory.'
-  const name = route === 'bridge' ? llm.labelOf(id) || 'The local model' : rest.join(':')
+  const name = route === 'bridge' ? llm.labelOf(id) || 'The local model' : nameOfId(id)
   return Object.assign(new Error(`${name} takes ${fmtK(ctx)} tokens at a time, and this needs about ${fmtK(need)}. ${how}`), { code: 'too_long', context: ctx, need })
 }
 const tooLongSaid = (j) => /context (length|size|window)|exceeds the available context|longer than the context|too many tokens|n_ctx/i.test(JSON.stringify(j?.error || j?.message || ''))
