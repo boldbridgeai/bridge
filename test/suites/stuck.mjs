@@ -39,6 +39,21 @@ try {
   ok(/, 0 characters shown\)/.test(s) && /Drawn by the app: 0;/.test(s) && /didn't load: GET http:\/\/127\.0\.0\.1:\d+\/gone\.js \(/.test(s) && !/secret-/.test(s), 'a page with nothing on it: that the app drew nothing, and which script didn\'t come', s)
   ok(/\/framed: Studio's screens/.test(s), 'and what a frame of it shows', s)
 
+  // Words typed as the box loses the focus: WebKit's go nowhere, with no error, so they're typed again.
+  // A box that gets them and empties itself is the app's doing: typed once.
+  await p.evaluate(() => {
+    document.body.innerHTML = '<textarea id="shy"></textarea><textarea id="emptied"></textarea>'
+    let n = 0
+    const [shy, emptied] = document.querySelectorAll('textarea')
+    shy.addEventListener('focus', () => { if (!n++) shy.blur() })
+    window.typed = 0
+    emptied.addEventListener('input', () => { window.typed++; emptied.value = '' })
+  })
+  await p.locator('#shy').fill('Skip the old ones')
+  ok(await p.locator('#shy').inputValue() === 'Skip the old ones', 'words the test browser dropped are typed again', await p.locator('#shy').inputValue())
+  await p.locator('#emptied').fill('Then the totals')
+  ok(await p.evaluate(() => window.typed) === 1 && await p.locator('#emptied').inputValue() === '', 'and a box that empties itself is left as the app has it', await p.evaluate(() => window.typed))
+
   await p.evaluate(() => { setTimeout(() => { for (;;) { /* stopped */ } }, 0) })
   const from = Date.now()
   e = await why(p.locator('#none').click({ timeout: 8200 }))

@@ -87,6 +87,21 @@ const WAITS = {
   locator: ['waitFor', 'click', 'dblclick', 'tap', 'fill', 'press', 'hover', 'check', 'uncheck', 'selectOption', 'innerText', 'textContent', 'getAttribute', 'inputValue'],
   page: ['waitForSelector', 'waitForFunction', 'click', 'tap', 'fill', 'press', 'hover'],
 }
+// WebKit's fill gives the box the focus, then types into whatever has it. On a busy computer that can
+// be nothing yet, and the words are dropped with no error: Send stayed gray for 30 s (bots-routing),
+// a message was never sent (busy-queue). So where no input reached the box and it doesn't hold them,
+// they're typed again, once, and the log says so. A box that got them and emptied itself is left be:
+// that's the app's doing, which a test should see.
+const HEARD = () => { const at = new WeakMap(); window.__heardInput = (el) => at.get(el) || 0; document.addEventListener('input', (e) => at.set(e.composedPath()[0], performance.timeOrigin + performance.now()), true) }
+async function reached(what, fill, args, page, from) {
+  const loc = typeof what.fill === 'function' && typeof what.evaluate === 'function' && what !== page ? what : page.locator(args[0])
+  const text = what === page ? args[1] : args[0]
+  if (!text || page.context().browser()?.browserType().name() !== 'webkit') return
+  const lost = await loc.evaluate((el, x) => 'value' in el && el.value !== x.text && !!window.__heardInput && window.__heardInput(el) < x.from - 20, { text: String(text), from }, { timeout: 1000 }).catch(() => false)
+  if (!lost) return
+  console.log(`(the test browser dropped what was typed into ${String(loc).slice(0, 160)}: typed again)`)
+  await fill.apply(what, args)
+}
 const wrapped = new WeakSet()
 function wrap(proto, names, pageOf, out) {
   if (!proto || wrapped.has(proto)) return
@@ -96,7 +111,11 @@ function wrap(proto, names, pageOf, out) {
     if (typeof own !== 'function') continue
     proto[m] = async function (...a) {
       const from = Date.now()
-      try { return await own.apply(this, a) } catch (e) {
+      try {
+        const r = await own.apply(this, a)
+        if (m === 'fill' && a.length) await reached(this, own, a, pageOf(this), from)
+        return r
+      } catch (e) {
         const waited = Date.now() - from
         if (e?.name === 'TimeoutError' && waited >= LONG) await keep(pageOf(this), { out, what: String(e.message).split('\n').slice(0, 3).join(' ').slice(0, 400), waited }).catch(() => {})
         throw e
@@ -106,6 +125,7 @@ function wrap(proto, names, pageOf, out) {
 }
 // Every page of ctx from here on.
 export function watchStuck(ctx, out) {
+  ctx.addInitScript(HEARD).catch(() => {})
   ctx.on('page', (p) => {
     watch(p)
     wrap(Object.getPrototypeOf(p), WAITS.page, (x) => x, out)
