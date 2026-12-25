@@ -40,6 +40,7 @@ const CODE = 'https://github.com/boldbridgeai/bridge/tree/main/relay'
 // the Phone tab opens with it picked (Phone.jsx takes it).
 let wanted = null
 export const pickWay = (w) => { wanted = w }
+export const peekWay = () => wanted
 export const takeWay = () => { const w = wanted; wanted = null; return w }
 
 export default function Relay({ way, setWay, onOffer }) {
