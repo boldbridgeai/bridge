@@ -331,12 +331,13 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   await run()
   // Bridge AI quit and opened again, on the same folders (what it kept, it keeps). between(): what
   // changes while it's closed, so nothing it was still doing (a summary tried again) changes it too.
-  const restart = async (between) => {
+  // keep: its agents run on meanwhile, in their terminals' own program (with keepAgents in its config).
+  const restart = async (between, { keep = false } = {}) => {
     const was = server
     const gone = new Promise((r) => (was.exitCode != null ? r() : was.once('exit', r)))
     const rest = stopTree(was, { itselfFirst: true })
     await gone
-    for (const p of rest) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
+    if (!keep) for (const p of rest) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
     await until(async () => !(await fetch(`${url}/api/config`).then(() => true, () => false)), 10000, 100)
     await between?.()
     await run()

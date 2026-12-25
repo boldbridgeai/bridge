@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.29.4
+
+### Fixes
+
+- **Permission questions wait for you**: after a restart or an update, and in a Chief of Staff's helper or a bot, Bridge AI could take an agent's permission question for one of its first-run screens and answer it without you. It now answers a first-run screen only when the whole screen is one, and never once the agent has started work.
+
 ## 3.29.3
 
 ### Fixes
