@@ -7,8 +7,8 @@
 .rec-text b { font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .rec-text .small { line-height: 1.4; }
 .rec-acts { display: flex; gap: 6px; flex-wrap: wrap; flex: none; }
-.rec-line { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
-.rec-line .link-btn { margin-left: 6px; }
+.rec-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.rec-line .link-btn { margin: 0; padding-left: 0; padding-right: 0; }
 .rec-err { color: var(--critical); }
 .rec-none { display: flex; align-items: flex-start; gap: 6px; margin: 0; line-height: 1.4; }
 .rec-none svg { flex: none; margin-top: 2px; }
@@ -25,6 +25,7 @@
 
 @media (max-width: 640px) {
   .rec-field { max-width: none; }
+  .rec-field .st-input { height: 40px; }
   .rec-acts { width: 100%; }
-  .rec-acts .btn { flex: 1 1 auto; min-height: 36px; }
+  .rec-acts .btn { flex: 1 1 auto; min-height: 40px; }
 }

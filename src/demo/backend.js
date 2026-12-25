@@ -546,7 +546,7 @@ export function createDemo({ everything = true } = {}) {
   const on = (method, pattern, fn) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn])
 
   on('GET', '/fleet', () => fleet())
-  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: features(), trials: { 'home-widgets': true }, alertSounds: S.cfg.alertSounds !== false, focus: S.cfg.focus?.on ? S.cfg.focus : { on: false }, enterKey: S.cfg.enterKey || 'smart' }))
+  on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', use: S.cfg.use || 'both', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: features(), trials: { 'home-widgets': true }, alertSounds: S.cfg.alertSounds !== false, focus: S.cfg.focus?.on ? S.cfg.focus : { on: false }, enterKey: S.cfg.enterKey || 'smart' }))
   on('POST', '/alerts/sound', ({ body }) => { S.cfg.alertSounds = body?.on !== false; return { on: S.cfg.alertSounds } })
   on('POST', '/focus', ({ body }) => { S.cfg.focus = body?.on === true ? { on: true, at: new Date().toISOString() } : { on: false }; return S.cfg.focus })
   on('GET', '/runtime-theme', () => ({}))
@@ -1676,6 +1676,17 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/setup/install/:kind', () => needs('Installing an agent'))
   on('GET', '/setup', () => ({ done: true, runtime: 'builtin', platform: 'darwin', dataDir: '~/.bridge-ai', suggested: {}, agents: F.catalog(), usable: F.catalog().filter((a) => a.installed), mail: true, calendar: true }))
   on('POST', '/setup', () => ok)
+  // Each agent's row (Settings › Agents & Models › Agents, the model picker), set up or not.
+  on('GET', '/setup/agents', () => {
+    const subs = new Map(F.subscriptions().map((x) => [x.kind, x]))
+    return { going: false, agents: F.catalog().map((a) => { const x = subs.get(a.kind); return { kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, needsNode: false, chat: !!a.caps?.chat, signedIn: a.installed ? !!x?.signedIn : null, plan: x?.plan || null, method: x?.method || null, canSignIn: true, hint: null, job: null, signing: false } }) }
+  })
+  on('POST', '/setup/agents', () => needs('Setting up an agent'))
+  on('DELETE', '/setup/agents/:kind', () => ok)
+  on('POST', '/setup/use', ({ body }) => { S.cfg.use = body?.use; bump(); return ok })
+  on('GET', '/signins', () => ({ signins: [] }))
+  on('POST', '/signin/:kind', () => needs('Signing in'))
+  on('GET', '/sync/offer', () => ({ offer: false }))
   on('GET', '/voice', () => ({ ready: true, engine: 'local', standIn: null, needs: null, model: F.speechModels()[0], apple: { available: false }, fellBack: null, modelMB: 670, missing: [], installCommand: null, downloading: null, error: null }))
   on('POST', '/voice/setup', () => needs('Voice notes', 'need'))
   on('POST', '/transcribe', () => needs('Voice notes', 'need'))

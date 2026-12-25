@@ -3002,7 +3002,6 @@ select.st-input:hover { border-color: var(--ink-3); }
 .st-agent-row.off .agent-mark, .st-agent-row.off > :first-child { opacity: .75; }
 .st-agent-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .st-agent-text b { font-size: 13.5px; }
-.st-caps { width: 100%; }
 .st-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 550; background: var(--pane-3); color: var(--ink-2); }
 .st-chip.good { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
 .st-chip.warn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
