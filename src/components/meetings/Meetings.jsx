@@ -46,7 +46,7 @@ import { MergePick, MergeHint, Merged } from './merge.jsx'
 import { useFeature } from '../../trials.js'
 import { openInsights } from '../insights/open.js'
 import { PeopleView } from './people.jsx'
-import Memory from '../memory/Memory.jsx'
+import Memory, { useElsewhere } from '../memory/Memory.jsx'
 import { setMemoryAll, peekPerson, takePerson } from '../memory/open.js'
 import { useHanded } from '../../handed.js'
 import { ANY as ANY_DICTATION } from '../dictations/shared.jsx'
@@ -364,8 +364,8 @@ function spanOf(list) {
 const SETUP = 'cc-meet-setup'
 // Memory always; People with Meeting Insights on (its numbers are in Insights since 3.31, at its
 // Meetings section: insights/Insights.jsx). Dictations is a tab too once a dictation is kept, after
-// Meetings: what you said with the dictation key (dictations/Dictations.jsx), shown instead of all
-// these with Meetings, Dictations and its own Memory as its tabs. One row of tabs either way.
+// Meetings: what you said with the dictation key (dictations/Dictations.jsx). One header and one row
+// of tabs, the same whichever is shown: only the page under it changes.
 // To-dos: the action items that are yours, from every meeting (todos.jsx), always.
 const HOME_TABS = [['list', 'meeting', tx('Meetings')], ['todos', 'check', tx('To-dos')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
 const ASK_ALL = [tx('What did I agree to do this week?'), tx("What's still open from this week?"), tx('Write my weekly update from these meetings')]
@@ -411,7 +411,12 @@ export function MeetingsHome({ onOpen }) {
   const tab = tabKept === 'memory' || tabKept === 'todos' || (insightsOn && tabKept === 'people') ? tabKept : 'list'
   const [kind, setKind] = usePersisted('cc-meet-kind', 'meetings')
   const dictations = kind === 'dictations'
-  const anyDictation = usePoll(ANY_DICTATION, 60000).data?.total > 0 || dictations
+  const view = dictations ? 'dictations' : tab // which tab is on
+  const dictated = usePoll(ANY_DICTATION, 60000).data?.total ?? null
+  const anyDictation = dictated > 0 || dictations
+  const elsewhere = useElsewhere()
+  // Whose names Memory shows to start with: Dictations' when it's gone to from there.
+  const [memFrom, setMemFrom] = useState('meetings')
   const tabs = HOME_TABS.filter(([v]) => insightsOn || v === 'list' || v === 'memory' || v === 'todos')
   // Someone's page asked for from elsewhere (a meeting's guests) before Meetings was open.
   const [person, setPerson] = useHanded(peekPerson, takePerson)
@@ -440,6 +445,7 @@ export function MeetingsHome({ onOpen }) {
       takePerson()
       setKind(to === 'dictations' ? 'dictations' : 'meetings')
       if (to !== 'dictations' && to !== 'meetings') setTab(to)
+      if (to === 'memory') setMemFrom('meetings')
       setPerson(e.detail?.person || null)
     }
     window.addEventListener('bridge-meetings-tab', on)
@@ -471,16 +477,19 @@ export function MeetingsHome({ onOpen }) {
   const first = data && !all.length && !setupDone && !m?.rec
   const doneSetup = () => { setSetupDone(true); try { localStorage.setItem(SETUP, '1') } catch { /* no storage: it shows again next time */ } }
   const screenActs = useScreenActions('view:meetings')
-  // Dictations' tabs start with Meetings, its list; Meetings' Dictations tab opens Dictations' list.
-  if (dictations) return <Dictations toMeetings={() => { setKind('meetings'); setTab('list'); setPerson(null) }} />
-  const toDictations = () => { store.set('cc-dict-tab', 'list'); setKind('dictations'); setPerson(null) }
+  const show = (v) => {
+    if (v === 'memory' && view !== 'memory') { const from = dictations ? 'dictations' : 'meetings'; setMemFrom(from); setMemoryAll(from, false) }
+    if (v !== 'dictations') setTab(v)
+    setKind(v === 'dictations' ? 'dictations' : 'meetings')
+    setPerson(null)
+  }
   // ⋯ (and ⌘K while Meetings is in front): Select (as it was, first), Transcribe a file (or a
   // folder), then the rest.
   const homeItems = [
-    tab === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
+    view === 'list' && list.length > 0 && { icon: 'check', label: t('Select'), run: () => selection.start() },
     { icon: 'upload', label: t('Transcribe a file…'), run: () => pickToTranscribe() },
     canPickFolder() && { icon: 'folder', label: t('Transcribe a folder…'), run: () => pickToTranscribe({ folder: true }) },
-    tab === 'list' && inFolder && { icon: 'edit', label: t('Rename "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'rename', folder: place }) },
+    view === 'list' && inFolder && { icon: 'edit', label: t('Rename "{folder}"…', { folder: place }), run: () => setFolderDo({ kind: 'rename', folder: place }) },
     { icon: 'download', label: t('Bring In From Granola'), run: () => setGranola(true) },
   ]
   screenActs.current = homeItems
@@ -488,16 +497,16 @@ export function MeetingsHome({ onOpen }) {
     <div className="mt-view">
       <PaneHeader icon="meeting" title={t('Meetings')} subtitle={(
         <>
-          <span className="sub-where mt-when">{data ? (n === 1 ? t('{n} meeting', { n }) : t('{n} meetings', { n })) : t('Meetings')}</span>
-          {data?.folder && <button type="button" className="path-chip" onClick={() => api('/meetings/folder/open', { method: 'POST' }).catch((e) => setErr(e))} onContextMenu={(e) => { e.preventDefault(); navigator.clipboard?.writeText(data.folder) }} title={`${t('Where notes are saved: {path}', { path: data.folder })}\n${t('Click to open it; right-click to copy')}`}><Icon name="folder" size={10} /> <span>{data.folder.replace(/^\/Users\/[^/]+/, '~')}</span></button>}
+          {dictations ? <span className="sub-where mt-when dc-count">{dictated == null ? t('Dictations') : dictated === 1 ? t('{n} dictation', { n: 1 }) : t('{n} dictations', { n: dictated })} · {elsewhere ? t('On {name}', { name: elsewhere }) : t('On this computer')}</span> : <span className="sub-where mt-when">{data ? (n === 1 ? t('{n} meeting', { n }) : t('{n} meetings', { n })) : t('Meetings')}</span>}
+          {!dictations && data?.folder && <button type="button" className="path-chip" onClick={() => api('/meetings/folder/open', { method: 'POST' }).catch((e) => setErr(e))} onContextMenu={(e) => { e.preventDefault(); navigator.clipboard?.writeText(data.folder) }} title={`${t('Where notes are saved: {path}', { path: data.folder })}\n${t('Click to open it; right-click to copy')}`}><Icon name="folder" size={10} /> <span>{data.folder.replace(/^\/Users\/[^/]+/, '~')}</span></button>}
         </>
       )}>
         <div className="seg" role="tablist" aria-label={t('Show')}>
           {tabs.flatMap(([v, icon, label]) => [
-            <button key={v} type="button" role="tab" data-view={v} data-kind={v === 'list' ? 'meetings' : undefined} aria-selected={tab === v} className={tab === v ? 'on' : ''}
+            <button key={v} type="button" role="tab" data-view={v} data-kind={v === 'list' ? 'meetings' : undefined} aria-selected={view === v} className={view === v ? 'on' : ''}
               title={v === 'memory' ? t('People, organizations and words from your meetings and dictations') : undefined}
-              onClick={() => { if (v === 'memory' && tab !== 'memory') setMemoryAll('meetings', false); setTab(v); setPerson(null) }}><Icon name={icon} size={14} /><span>{t(label)}</span></button>,
-            v === 'list' && anyDictation && <button key="dictations" type="button" role="tab" data-view="dictations" data-kind="dictations" aria-selected={false} onClick={toDictations}><Icon name="wave" size={14} /><span>{t('Dictations')}</span></button>,
+              onClick={() => show(v)}><Icon name={icon} size={14} /><span>{t(label)}</span></button>,
+            v === 'list' && anyDictation && <button key="dictations" type="button" role="tab" data-view="dictations" data-kind="dictations" aria-selected={dictations} className={dictations ? 'on' : ''} onClick={() => show('dictations')}><Icon name="wave" size={14} /><span>{t('Dictations')}</span></button>,
           ])}
         </div>
         {!m?.rec && <VideoChoice m={m} hint={false} />}
@@ -508,7 +517,7 @@ export function MeetingsHome({ onOpen }) {
           {more && <Menu onClose={() => setMore(false)} items={homeItems} />}
         </span>
       </PaneHeader>
-    {tab === 'memory' ? <Memory from="meetings" /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
+    {dictations ? <Dictations /> : tab === 'memory' ? <Memory key={memFrom} from={memFrom} onFrom={anyDictation ? setMemFrom : null} /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
       {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => openInsights('meetings')} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
       {tab === 'todos' && <TodosView onOpen={onOpen} onMeetings={() => setTab('list')} />}

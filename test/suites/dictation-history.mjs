@@ -388,13 +388,26 @@ try {
     await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().waitFor({ timeout: 15000 })
     ok(await p.locator('.rail-nav-btn', { hasText: 'Dictations' }).count() === 0 && await p.locator('.rail-dictations').count() === 0, `${mode}: no Dictations row or list in the sidebar`, await p.locator('.rail-nav').innerText().catch(() => ''))
     await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
-    // One row of tabs, Dictations beside Meetings, in either one's header.
-    const tabsOf = async (sel) => (await p.locator(`${sel} [role="tab"]`).allInnerTexts().catch(() => [])).map((x) => x.trim()).join('|')
-    ok(!!(await until(async () => /^Meetings\|Dictations\|(.+\|)?Memory$/.test(await tabsOf('.mt-view')), 10000, 200)) && await p.locator('.mt-view [role="tablist"]').count() === 1 && await p.locator('.mt-view .pane-head .seg [aria-selected="true"]').innerText() === 'Meetings', `${mode}: Meetings has one row of tabs, Meetings (on), Dictations, then Memory`, await tabsOf('.mt-view'))
-    await p.locator('.mt-view .pane-head .seg button[data-kind="dictations"]').click()
+    // One header for all of Meetings: its name, tabs and buttons the same, in the same place, on each tab.
+    const headOf = () => p.evaluate(() => {
+      const h = document.querySelector('.mt-view .pane-head')
+      const at = (e) => { const r = e.getBoundingClientRect(); return { name: e.innerText.trim() || e.getAttribute('aria-label'), x: r.x, y: r.y, w: r.width } }
+      return { name: h.querySelector('h2').innerText.trim(), icon: getComputedStyle(h.querySelector('.pane-icon')).backgroundImage, tabs: [...h.querySelectorAll('.seg [role=tab]')].map((x) => x.innerText.trim()).join('|'), places: [...h.querySelectorAll('.pane-extras button')].map(at), on: [...h.querySelectorAll('.seg [aria-selected="true"]')].map((x) => x.innerText.trim()).join('|'), heads: document.querySelectorAll('.mt-view .pane-head').length }
+    })
+    // (The tab that's on is in bold: a pixel or so wider.)
+    const same = (a, b) => a.length === b.length && a.every((x, i) => x.name === b[i].name && ['x', 'y', 'w'].every((k) => Math.abs(x[k] - b[i][k]) <= 2))
+    await until(async () => /^Meetings\|Dictations\|(.+\|)?Memory$/.test((await headOf()).tabs), 10000, 200)
+    const home = await headOf()
+    ok(/^Meetings\|Dictations\|To-dos\|(People\|)?Memory$/.test(home.tabs) && home.on === 'Meetings' && home.name === 'Meetings' && home.heads === 1, `${mode}: Meetings has one row of tabs, Meetings on`, home)
+    await p.evaluate(() => document.fonts.ready)
+    for (const name of home.tabs.split('|').slice(1).filter((x) => x !== 'Dictations').concat('Dictations')) {
+      await p.locator('.mt-view .pane-head .seg [role="tab"]', { hasText: name }).click()
+      const now = await until(async () => { const x = await headOf(); return x.on === name && x }, 5000, 100) || await headOf()
+      ok(now.on === name && now.heads === 1 && ['name', 'icon', 'tabs'].every((k) => now[k] === home[k]) && same(now.places, home.places), `${mode}: at ${name}, the same name, tabs and buttons in the same places`, { home, now })
+    }
     const v = p.locator('.dc-view')
     await v.waitFor({ timeout: 10000 })
-    ok(!!(await until(async () => (await tabsOf('.dc-view')) === 'Meetings|Dictations|Memory', 5000, 100)) && await p.locator('.dc-view [role="tablist"]').count() === 1 && (await v.locator('.pane-head .seg [aria-selected="true"]').innerText()).trim() === 'Dictations', `${mode}: Dictations has the same row, Dictations on`, await tabsOf('.dc-view'))
+    ok(await v.locator('.dc-settings').isVisible() && /^\d+ dictations? · /.test((await p.locator('.mt-view .pane-head .dc-count').innerText()).trim()), `${mode}: how many and where under the name, and Settings on the page`, await p.locator('.mt-view .pane-head').innerText())
     ok(/^Meetings/.test((await p.locator('.rail-nav-btn.on').innerText().catch(() => '')).trim()) && (await p.locator('.ws-tab.main').innerText().catch(() => '')).trim() === 'Meetings', `${mode}: Dictations shows in Meetings' tab, with Meetings marked in the sidebar`, { rail: await p.locator('.rail-nav-btn.on').innerText().catch(() => ''), tab: await p.locator('.ws-tab.main').innerText().catch(() => '') })
     ok(!!(await until(async () => (await v.locator('.dc-group h3').first().innerText().catch(() => '')).toLowerCase() === 'today', 5000, 100)), `${mode}: by day, today first`, await v.locator('.dc-group h3').allInnerTexts())
     const slack = v.locator('.dc-row', { hasText: 'See you at three' }).first()
@@ -539,12 +552,12 @@ try {
     await shots(p, 'dictations-said-here')
     // Its Memory tab: no list to keep them in.
     said.length = 0 // (what wasn't heard above isn't kept for what's said next)
-    await v.locator('.pane-head .seg button[data-view="memory"]').click()
+    await p.locator('.mt-view .pane-head .seg button[data-view="memory"]').click()
     await p.evaluate(() => document.activeElement?.blur?.())
     const n1 = (await list()).total
     const note = await hold(async () => until(async () => { const y = await p.locator('.dict-dock').innerText().catch(() => ''); return /Click where the words should go/.test(y) && y }, 5000, 100))
     ok(!!note && (await list()).total === n1, 'on its Memory tab: nothing takes them, and it says where to click first', note)
-    await v.locator('.pane-head .seg button[data-view="list"]').click()
+    await p.locator('.mt-view .pane-head .seg button[data-kind="dictations"]').click()
     ok(real(errors).length === 0, 'said on the Dictations page: no page errors', errors)
     await ctx.close()
   }
@@ -577,17 +590,17 @@ try {
   {
     // A phone that had Dictations open in More (before 3.19): the Meetings tab at Dictations.
     const { ctx, p } = await view({ phone: true, store: { 'cc-mtab': 'more', 'cc-more-view': 'view:dictations' } })
-    ok(!!(await until(async () => (await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText().catch(() => '')).trim() === 'Meetings' && await p.locator('.dc-view .pane-head .seg [data-kind="meetings"]').isVisible().catch(() => false), 15000, 200)), 'a phone with Dictations kept open in More from before: the Meetings tab, at Dictations', await p.locator('main').innerText().catch(() => ''))
+    ok(!!(await until(async () => (await p.locator('.tabbar [role="tab"][aria-selected="true"]').innerText().catch(() => '')).trim() === 'Meetings' && await p.locator('.mt-view .pane-head .seg .on[data-kind="dictations"]').isVisible().catch(() => false), 15000, 200)), 'a phone with Dictations kept open in More from before: the Meetings tab, at Dictations', await p.locator('main').innerText().catch(() => ''))
     await ctx.close()
   }
   {
     // Dictations' old places on a computer, each landing on Meetings' Dictations tab: a tab kept from
     // before (with nothing else open), ⌘K's Dictations, a link (?agent=view:dictations), and Back.
-    const atDictations = async (p) => !!(await until(async () => await p.locator('.dc-view .pane-head .seg [data-kind="meetings"]').isVisible().catch(() => false) && (await p.locator('.ws-tab.main').innerText().catch(() => '')).trim() === 'Meetings', 15000, 200))
+    const atDictations = async (p) => !!(await until(async () => await p.locator('.mt-view .pane-head .seg .on[data-kind="dictations"]').isVisible().catch(() => false) && (await p.locator('.ws-tab.main').innerText().catch(() => '')).trim() === 'Meetings', 15000, 200))
     const kept = await view({ store: { 'cc-ws': { tabs: ['view:dictations'], active: 'view:dictations', side: null, split: false, group: 'main' } } })
     ok(await atDictations(kept.p) && !JSON.stringify(await kept.p.evaluate(() => JSON.parse(localStorage.getItem('cc-ws') || '{}').tabs || [])).includes('view:dictations'), 'a Dictations tab kept from before: Meetings\' tab, at Dictations', await kept.p.evaluate(() => localStorage.getItem('cc-ws')))
     // Back from Meetings, to Dictations.
-    await kept.p.locator('.dc-view .pane-head .seg button[data-kind="meetings"]').click()
+    await kept.p.locator('.mt-view .pane-head .seg button[data-kind="meetings"]').click()
     await kept.p.locator('.mt-view .pane-head .seg [data-kind="dictations"]').waitFor({ timeout: 8000 }).catch(() => {})
     await kept.p.waitForTimeout(600)
     await kept.p.locator('.nav-btn[data-dir="back"]').click()

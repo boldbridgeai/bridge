@@ -82,7 +82,7 @@ try {
   await p.waitForSelector('.dc-row', { timeout: 6000 }).catch(() => {})
   const dc = await p.locator('.dc-home').innerText().catch(() => '')
   ok(/Pasted into Slack/.test(dc) && /Pasted into Mail/.test(dc) && /Pasted into Terminal/.test(dc) && /Sent to Chief of Staff/.test(dc), 'Dictations lists what was said, and where it went', dc.slice(0, 300))
-  await p.click('.dc-view [role=tab][data-view="meetings"]')
+  await p.click('.mt-view [role=tab][data-view="list"]')
   await p.waitForSelector('.mt-row', { timeout: 6000 }).catch(() => {})
   await p.fill('.mt-search', 'redirect')
   ok(!!(await until(async () => (await p.locator('.mt-row').count()) === 1, 4000)), 'search finds the line that was said')

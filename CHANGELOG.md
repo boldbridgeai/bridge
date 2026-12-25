@@ -62,6 +62,8 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Word, Excel and PowerPoint files open in Studio** wherever they're clicked: a name in a chat, an agent's Files, Go to file, ⌘K and the Chief of Staff's results. Files' own view of one is Preview in its menu. Markdown, text, CSV, web pages and PDFs open beside the agent as before, with Open in Studio.
 - **Back on a phone** from a file in Studio returns to the chat or list it was opened from.
 - **Go to file** finds the files of an agent's folder that another repository around it ignores. It said No matching files.
+- **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
+- **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
 
 ## 3.30.0-beta.6
 

@@ -1,8 +1,10 @@
 /* Dictations (Dictations.jsx), a tab of Meetings. */
-.dc-view { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; min-width: 0; background: var(--pane); position: relative; }
+.dc-view { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; min-width: 0; background: var(--pane); position: relative; }
 .dc-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-home { min-height: 0; overflow: auto; display: grid; align-content: start; gap: 12px; width: 100%; max-width: 820px; margin: 0 auto; padding: 18px clamp(14px, 3vw, 32px) 72px; }
-.dc-search { height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px var(--font); }
+.dc-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.dc-bar .dc-settings { flex: none; }
+.dc-search { flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 13px var(--font); }
 .dc-off { display: flex; align-items: center; gap: 7px; margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--pane-2); color: var(--ink-2); }
 .dc-empty { display: grid; justify-items: center; gap: 4px; padding: 36px 16px; text-align: center; border-radius: 14px; border: 1px dashed var(--line-2); color: var(--ink-2); }
 .dc-empty p { margin: 0; max-width: 460px; }
@@ -50,25 +52,10 @@
 .app.narrow .dc-home { padding-bottom: 96px; }
 /* On a phone: whole targets, and a search box iOS doesn't zoom into. */
 .app.narrow .dc-search { height: 40px; font-size: 16px; }
+.app.narrow .dc-search ~ .dc-settings { width: 40px; padding: 0; justify-content: center; }
+.app.narrow .dc-search ~ .dc-settings span { display: none; }
 .app.narrow .dc-edit { font-size: 16px; }
-.app.narrow .dc-view :is(.dc-body .btn, .dc-said, .dc-heard, .pane-head .btn, .remember .comp-text-btn) { min-height: 40px; }
+.app.narrow .dc-view :is(.dc-body .btn, .dc-said, .dc-heard, .dc-settings, .remember .comp-text-btn) { min-height: 40px; }
 .app.narrow .dc-view :is(.dc-said, .dc-heard) { display: inline-flex; align-items: center; }
 .app.narrow .dc-where { flex-wrap: wrap; row-gap: 0; }
 .app.narrow .dc-where b { white-space: normal; overflow-wrap: anywhere; }
-/* The header on a phone, as Meetings' is: the name, its count and Settings on one row, then
-   Dictations and Memory as a row of their own, an icon over each name. */
-.app.narrow .dc-view .pane-head { flex-wrap: wrap; height: auto; min-height: 52px; gap: 4px 6px; padding: 6px max(10px, env(safe-area-inset-right)) 6px max(14px, env(safe-area-inset-left)); }
-.app.narrow .dc-view .pane-title { flex: 1 1 0; min-width: 0; }
-.app.narrow .dc-view .pane-extras { display: contents; }
-.app.narrow .dc-view .pane-head .pane-icon { display: none; }
-.app.narrow .dc-view .pane-titles h2 { font-size: 16px; }
-.app.narrow .dc-view .pane-head .btn.small { height: 40px; padding: 0 11px; font-size: 13px; }
-.app.narrow .dc-view .pane-head .seg { order: 5; flex: 1 0 100%; display: flex; padding: 3px; border-radius: 11px; }
-.app.narrow .dc-view .pane-head .seg button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; height: 44px; padding: 0 2px; border-radius: 8px; }
-.app.narrow .dc-view .pane-head .seg button span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
-@media (orientation: landscape) and (max-height: 520px) {
-  .app.narrow .dc-view .pane-head .seg { order: 0; flex: none; }
-  .app.narrow .dc-view .pane-head .seg button { flex: none; flex-direction: row; gap: 6px; height: 40px; padding: 0 12px; }
-  .app.narrow .dc-view .pane-head .seg button span { font-size: 12.5px; }
-}
-
