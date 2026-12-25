@@ -8626,8 +8626,10 @@ app.post('/api/signins/:pane/code', wrap(async (req) => {
   const waits = async (typed) => {
     const a = tab ? null : await findAgent(pane).catch(() => null)
     if (tab ? tab.kind !== 'claude' : a?.kind !== 'claude' || a.setup !== 'browser' || a.gone) return false
-    // (An agent's own screen, once typed in: it's still at that step, however it draws the code.)
-    return (!tab && !!typed) || waitsForCode(plainScreen(await rt.read(pane, 60).catch(() => '')), typed)
+    const screen = await rt.read(pane, 60).catch(() => '')
+    // (An agent's own screen can say more under its prompt, and draws the code its own way: there it's
+    // enough that it's at that step and no shell's prompt is under it.)
+    return waitsForCode(plainScreen(screen), typed) || (!tab && /Paste code here if prompted/.test(plainScreen(screen).join('\n')) && !atPrompt(screen))
   }
   if (codeGoing.has(pane)) throw noCodeAsked()
   codeGoing.add(pane)
