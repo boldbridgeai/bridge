@@ -620,6 +620,16 @@ try {
     const botsBeta = await studio.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH').catch((e) => e)
     ok([bots, botsBeta].every((r) => r instanceof Error && /An agent is using Studio's screen/.test(r.message || '')) && (await studio.api('/config')).features?.bots === false, 'Bots turned back on, by its switch or its old Beta one: waits for someone there too', [bots.message, botsBeta.message])
     ok(/An agent is using Studio's screen/.test(pair.message || '') && /An agent is using Studio's screen/.test(beta.message || ''), 'while an agent has the screen, with nobody at Studio lately: pairing a phone and turning on a Beta Feature wait for someone there', [pair.message, beta.message])
+    // An agent or Node.js set up, an account signed in to, a model downloaded or deleted.
+    const sets = [
+      ['/setup/agents', { kinds: ['codex'] }], ['/setup/install/codex', {}], ['/tools/node', {}],
+      ['/accounts/claude-default/login', {}], ['/signin/claude', {}], ['/signins/w9:p9/code', { code: 'a-code' }],
+      ['/llm/download', { model: 'gemma-4-e2b' }], ['/llm?model=gemma-4-e2b', null, 'DELETE'],
+    ]
+    const setUp = []
+    for (const [p, b, m] of sets) setUp.push([p, (await studio.api(p, b, m).catch((e) => e)).j?.code])
+    ok(setUp.every(([, c]) => c === 'agentScreen'), 'setting up an agent or Node.js, signing in, a sign-in\'s code, downloading a model and deleting one: wait for someone there too', setUp)
+    ok(Array.isArray((await studio.api('/setup/agents')).agents) && !!(await studio.api('/llm')).models, 'while looking at them doesn\'t')
     // What it could click or type to have its own way: an answer to what an agent waits on, or its
     // modes cycled toward asking for nothing (shift+tab), however it's typed in.
     const tabKeys = await studio.api(`/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] }).catch((e) => e)

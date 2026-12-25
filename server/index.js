@@ -504,9 +504,10 @@ rt.onSubmit?.((pane) => screenUse.submitted(pane))
 const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.body.screenNonce.slice(0, 100) : null)
 // While an agent has this computer's screen (@screen), what it could click in this computer's own
 // windows to do more (a permission prompt answered, Full Access, a bot's held change approved, a
-// phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on) waits for someone
-// at it (remote.js widen: their own mouse or keyboard lately, since the agent last pressed
-// anything). A device's own requests (a phone, another computer) aren't the agent's clicks.
+// phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on, an agent or Node.js
+// installed, an account signed in to, a model downloaded or removed) waits for someone at it
+// (remote.js widen: their own mouse or keyboard lately, since the agent last pressed anything).
+// Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks.
 const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
 // What's typed into an agent's terminal that does more than a message: answers what it waits on (a
 // permission, a question), or cycles its modes toward asking for nothing (shift+tab, as keys or as
@@ -8259,7 +8260,8 @@ const nodeStatus = async () => {
   return { have: !!(await which('npx', await loginPath())), ours: nodejs.ours(), canInstall: nodejs.canInstall, job }
 }
 app.get('/api/tools/node', wrap(nodeStatus))
-app.post('/api/tools/node', wrap(async () => {
+app.post('/api/tools/node', wrap(async (req) => {
+  agentHold(req)
   nodejs.install(() => { forgetLoginPath(); clearInstalledCache(); pushFleet() })
   return nodeStatus()
 }))
@@ -8282,6 +8284,7 @@ async function openInstall(kind, cmd, opened = () => {}) {
   return { ...out, openId: await openIdOf(out.paneId), command: cmd }
 }
 app.post('/api/setup/install/:kind', wrap(async (req) => {
+  agentHold(req)
   const tools = await installTools()
   const needs = installNeeds(req.params.kind, tools)
   if (needs) throw Object.assign(new Error(`${adapter(req.params.kind).label} needs ${needs} first, and it isn't on this computer. Install it here, then try again.`), { code: 'needs:node' })
@@ -8332,6 +8335,7 @@ app.get('/api/setup/agents', wrap(async (req) => {
 app.post('/api/setup/agents', wrap(async (req) => {
   const kinds = [...new Set(Array.isArray(req.body?.kinds) ? req.body.kinds.map(String) : [])].filter((k) => AGENTS.some((a) => a.kind === k && !a.own))
   if (!kinds.length) throw new Error('Pick an agent to set up')
+  agentHold(req)
   agentSetup.start(kinds)
   return { going: agentSetup.busy() }
 }))
@@ -8429,6 +8433,7 @@ async function setupPlan() {
 app.get('/api/setup/plan', wrap((req) => (req.query.ifRun && !setupRun ? { run: null } : setupPlan())))
 app.post('/api/setup/run', wrap(async (req) => {
   onComputer(req)
+  agentHold(req)
   const level = req.body?.level === 'basic' ? 'basic' : 'full'
   const plan = await setupPlan()
   const todo = (id) => plan.items.find((x) => x.id === id && !['done', 'running', 'allow', 'restart'].includes(x.state))
@@ -8644,6 +8649,7 @@ app.post('/api/signins/:pane/code', wrap(async (req) => {
 // Console account, billed by use, instead of a plan. A sign-in of the same account still
 // open is stopped first (two of Codex's would both want port 1455).
 app.post('/api/accounts/:id/login', wrap(async (req) => {
+  agentHold(req)
   const device = req.body?.device === true
   const { kind } = accounts.loginCommand(req.params.id)
   const bin = (await installed()).find((k) => k.kind === kind)?.path
@@ -8698,6 +8704,7 @@ function preselectGoogleLogin() {
   try { ensureDir(path.dirname(file)); writeFileAtomic(file, JSON.stringify(s, null, 2) + '\n') } catch { /* it asks instead */ }
 }
 app.post('/api/signin/:kind', wrap(async (req) => {
+  agentHold(req)
   const kind = String(req.params.kind)
   const a = adapter(kind)
   if (!AGENTS.some((x) => x.kind === kind) || !a.login) throw new Error(`${a.label} signs in inside its own screen: start it and follow what it asks.`)
@@ -8875,6 +8882,7 @@ app.get('/api/llm/hf/search', wrap(async (req) => {
 }))
 app.get('/api/llm/hf/files', wrap((req) => llm.listHfFiles(req.query.repo)))
 app.post('/api/llm/download', wrap(async (req) => {
+  agentHold(req)
   let id = req.body?.model ? String(req.body.model) : null
   if (!id && req.body?.hf) {
     const entry = await llm.registerHfModel(req.body.hf)
@@ -8890,6 +8898,7 @@ app.post('/api/llm/download', wrap(async (req) => {
 // Paused: what came stays, and Download again goes on from there.
 app.post('/api/llm/pause', wrap(async (req) => { await llm.pauseModel(String(req.body?.model || '')); return llmView() }))
 app.delete('/api/llm', wrap(async (req) => {
+  agentHold(req)
   const gone = await llm.removeModel(req.query.model ? String(req.query.model) : null)
   if (cfg.llmModel && cfg.llmModel === gone) afterChange(settings.patch({ llmModel: null }))
   return llmView()
