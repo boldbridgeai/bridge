@@ -426,10 +426,11 @@ process.exit(1)`)
   // In a smaller window the summary's tools wrap onto two lines, and every one of them still opens:
   // the summary under them used to cover the second line.
   await p.setViewportSize({ width: 1100, height: 700 })
-  await until(async () => (await p.locator('.mt-notes .mt-tools select').count()) === 3, 6000)
+  const pickers = p.locator('.mt-notes .mt-tools :is(select, .ms-btn)') // (the model's is the shared field: ModelSelect.jsx)
+  await until(async () => (await pickers.count()) === 3, 6000)
   await p.waitForTimeout(400)
   const toolsHigh = await p.locator('.mt-notes .mt-tools').evaluate((e) => e.getBoundingClientRect().height).catch(() => 0)
-  ok(!(await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button')).length && (await p.locator('.mt-notes .mt-tools select').count()) === 3, 'a smaller window: the summary\'s language, model and template can each be opened', { covered: await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button'), toolsHigh })
+  ok(!(await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button')).length && (await pickers.count()) === 3 && (await p.locator('.mt-notes .mt-tools .ms-btn').count()) === 1, 'a smaller window: the summary\'s language, model and template can each be opened', { covered: await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button'), toolsHigh })
   // Its column narrow there (the transcript beside it): the tools have the row to themselves, and
   // Copy is on a row under them, not beside them.
   const narrow = await p.evaluate(() => {

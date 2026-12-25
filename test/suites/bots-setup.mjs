@@ -470,7 +470,7 @@ try {
     const sec = p.locator('[data-setting="bots-answerers"]')
     await sec.scrollIntoViewIfNeeded()
     const said = await sec.innerText()
-    ok(/Your own list/.test(said) && /Claude Code/.test(said) && /llama3.1:8b/.test(said) && /Local/.test(said) && /Cloud/.test(said), 'its Settings, under Advanced: What Answers, in order, each Local or Cloud', said)
+    ok(/Your own list/.test(said) && /Claude Code/.test(said) && /Llama 3\.1 8B/.test(said) && /Local/.test(said) && /Cloud/.test(said), 'its Settings, under Advanced: What Answers, in order, each Local or Cloud', said)
     await shot(p, `${tag}bots-setup-what-answers`)
   })
 

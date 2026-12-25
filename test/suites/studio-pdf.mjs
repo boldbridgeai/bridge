@@ -542,7 +542,7 @@ try {
   await p.locator('.ai-menu button', { hasText: 'Sign this' }).click()
   await p.locator('.sd-sign').waitFor({ timeout: 10000 })
   ok(/AI Assist/.test(await p.locator('.sd-sign-head').innerText()) && /Sign this/.test(await p.locator('.sd-sign-head').innerText()) && !/\bBeta\b/.test(await p.locator('.sd-sign-head').innerText()), 'its panel says it\'s AI Assist, signing this, with no Beta badge', await p.locator('.sd-sign-head').innerText().catch(() => ''))
-  ok(/gpt-5/i.test(await p.locator('.sd-model select').evaluate((s) => s.options[s.selectedIndex]?.text || '')) && /Its text goes to gpt-5/i.test(await p.locator('.sd-sent').innerText()), "What you're signing: it says which model reads it, and that the text goes to it", await p.locator('.sd-sign').innerText())
+  ok(/^GPT-5$/.test((await p.locator('.sd-model .ms-btn').innerText().catch(() => '')).trim()) && /Its text goes to gpt-5/i.test(await p.locator('.sd-sent').innerText()), "What you're signing: it says which model reads it, and that the text goes to it", await p.locator('.sd-sign').innerText())
   await shot(p, `${tag}studio-sign-start`)
   await p.locator('.sd-explain button', { hasText: 'Explain it' }).click()
   ok(!!(await until(async () => /Mutual NDA/.test(await p.locator('.sd-explained').innerText().catch(() => '')), 15000)), 'explained: what it is, in plain words')

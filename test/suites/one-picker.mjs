@@ -24,6 +24,8 @@ const { ok, done } = checks('one-picker')
   const got = Object.fromEntries(Object.keys(said).map((id) => [id, names.modelLabel(id)]))
   ok(JSON.stringify(got) === JSON.stringify(said), 'a model\'s id read as its name, the same everywhere', got)
   ok(names.nameOfId('openai:gpt-5') === 'GPT-5' && names.chatModelName({ id: 'anthropic:claude-opus-5-5', label: 'Claude Opus 5.5' }) === 'Opus 5.5', 'with its provider before it, or the name its provider gives, too', [names.nameOfId('openai:gpt-5'), names.chatModelName({ id: 'anthropic:claude-opus-5-5', label: 'Claude Opus 5.5' })])
+  const usage = names.namesFor(['claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'gpt-5'])
+  ok(usage['gpt-5'] === 'GPT-5' && usage['claude-sonnet-4-5'] === 'Sonnet 4.5 (claude-sonnet-4-5)' && usage['claude-sonnet-4-5-20250929'] === 'Sonnet 4.5 (claude-sonnet-4-5-20250929)', 'side by side in Usage: two that share a name say which is which', usage)
   // Claude Code's "opus" and the model it stands for: one row, found by either.
   const rows = names.agentRows('claude', { models: ['opus', 'claude-opus-5-6', 'claude-opus-5-5', 'sonnet'], labels: {}, stands: { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', default: 'claude-opus-5-6' } })
   ok(rows.map((r) => r.name).join('|') === 'Opus 5.6|Opus 5.5|Sonnet 5.6' && names.rowOf(rows, 'opus') === names.rowOf(rows, 'claude-opus-5-6'), 'an alias and the model it stands for are one row', rows)

@@ -103,6 +103,13 @@ export function chatModelName(x) {
   return label && label !== slug ? cleanName(label) : modelLabel(slug)
 }
 
+// Ids listed side by side (Usage), each by its name: { id: name }, with the id after the name of any
+// two that share one (a dated id and the same model's plain one).
+export function namesFor(ids) {
+  const names = ids.map((id) => modelLabel(id))
+  return Object.fromEntries(ids.map((id, i) => [id, names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${id})` : names[i]]))
+}
+
 // ---------- One row for each model ----------
 // A row: { id: what's sent for it, name, ids: every id it goes by (its short name, its levels),
 // group: { id, label, icon, brand } in a long list from several makers, sub: the id, when two rows

@@ -8,6 +8,7 @@ import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
 import { PhoneUsage } from './StatusMenu.jsx'
 import { useFeature } from '../trials.js'
+import { namesFor } from '../models.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
 // Usage stats: a year of activity as a heatmap, plus totals, streaks, models, projects and
@@ -164,7 +165,7 @@ function Heatmap({ days, metric, tokensFrom }) {
 }
 
 // ---------- daily bars, stacked by model ----------
-function Trend({ days, models, colorOf, metric }) {
+function Trend({ days, models, names, colorOf, metric }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   // Long ranges read better by week.
@@ -221,7 +222,7 @@ function Trend({ days, models, colorOf, metric }) {
           <div className="muted small">{weekly ? t('Week of {date}', { date: fmtDate(h.label) }) : fmtDate(h.label, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
           <div><b>{fmtTokens(h.tokens)}</b> {t('tokens')} · {fmtCost(h.cost)}</div>
           {Object.entries(h.byModel).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, t]) => (
-            <div key={m} className="small us-tip-row"><i style={{ background: colorOf(+m) }} />{models[m]} {fmtTokens(t)}</div>
+            <div key={m} className="small us-tip-row"><i style={{ background: colorOf(+m) }} />{names[models[m]]} {fmtTokens(t)}</div>
           ))}
         </div>
       )}
@@ -275,6 +276,7 @@ export default function UsageStats({ phone = false }) {
   const counts = provider === 'claude'
   const heat = counts || METRICS[metric].filtered ? metric : 'tokens'
 
+  const names = useMemo(() => namesFor(data?.models || []), [data]) // (each by the name it has everywhere)
   const view = useMemo(() => {
     if (!data?.days) return null
     // Colors follow the model, ranked once by all-time tokens, so filters never repaint them.
@@ -331,7 +333,7 @@ export default function UsageStats({ phone = false }) {
         {data?.models?.length > 1 && (
           <select className="us-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Model')}>
             <option value="all">{t('All models')}</option>
-            {view?.byModel && data.models.map((m, i) => ({ m, i })).sort((a, b) => a.m.localeCompare(b.m)).map(({ m }) => <option key={m} value={m}>{m}</option>)}
+            {view?.byModel && [...data.models].sort((a, b) => names[a].localeCompare(names[b])).map((m) => <option key={m} value={m}>{names[m]}</option>)}
           </select>
         )}
         {data?.projects?.length > 1 && (
@@ -355,7 +357,7 @@ export default function UsageStats({ phone = false }) {
             {counts && !filtered && view.sum(view.days, 'sessions') > 0 && <Tile label={t('Sessions')} value={fmtNum(view.sum(view.days, 'sessions'))} sub={t('{n} messages', { n: fmtNum(view.sum(view.days, 'messages')) })} />}
             <Tile label={t('Streak')} value={view.st.cur === 1 ? t('{n} day', { n: view.st.cur }) : t('{n} days', { n: view.st.cur })} sub={t('longest {n}', { n: view.st.best })} />
             {view.busiest?.tokens > 0 && <Tile label={t('Busiest day')} value={fmtTokens(view.busiest.tokens)} sub={fmtDate(view.busiest.date, { weekday: 'short', month: 'short', day: 'numeric' })} />}
-            {view.byModel[0] && model === 'all' && <Tile label={t('Top model')} value={data.models[view.byModel[0].k]} sub={t('{pct}% of tokens', { pct: Math.round((view.byModel[0].tokens / Math.max(1, view.sum(view.days, 'tokens'))) * 100) })} />}
+            {view.byModel[0] && model === 'all' && <Tile label={t('Top model')} value={names[data.models[view.byModel[0].k]]} sub={t('{pct}% of tokens', { pct: Math.round((view.byModel[0].tokens / Math.max(1, view.sum(view.days, 'tokens'))) * 100) })} />}
           </div>
 
           <section className="us-card">
@@ -377,7 +379,7 @@ export default function UsageStats({ phone = false }) {
                   {['tokens', 'cost'].map((k) => <button key={k} role="tab" aria-selected={trendMetric === k} className={trendMetric === k ? 'on' : ''} onClick={() => setTrendMetric(k)}>{t(METRICS[k].label)}</button>)}
                 </div>
               </div>
-              <Trend days={view.days} models={data.models} colorOf={view.colorOf} metric={trendMetric} />
+              <Trend days={view.days} models={data.models} names={names} colorOf={view.colorOf} metric={trendMetric} />
             </section>
 
             <section className="us-card">
@@ -388,8 +390,8 @@ export default function UsageStats({ phone = false }) {
                   const name = data.models[r.k]
                   return (
                     <li key={r.k}>
-                      <button className={`us-row ${model === name ? 'on' : ''}`} onClick={() => setModel(model === name ? 'all' : name)}>
-                        <span className="us-row-name"><i className="us-sw" style={{ background: view.colorOf(r.k) }} />{name}</span>
+                      <button title={name} className={`us-row ${model === name ? 'on' : ''}`} onClick={() => setModel(model === name ? 'all' : name)}>
+                        <span className="us-row-name"><i className="us-sw" style={{ background: view.colorOf(r.k) }} />{names[name]}</span>
                         <span className="us-row-bar"><span style={{ width: `${(r.tokens / total) * 100}%`, background: view.colorOf(r.k) }} /></span>
                         <span className="us-row-num num">{fmtTokens(r.tokens)}</span>
                         <span className="us-row-num num muted">{fmtCost(r.cost)}</span>
