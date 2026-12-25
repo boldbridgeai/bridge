@@ -34,7 +34,7 @@ import { startRun, sweep, tally, computer, programs } from './lib/leftovers.mjs'
 // they import (as the build bundles them), not all of src/. alone: it measures how quick things
 // are, so it runs with no other test beside it.
 const SUITES = [
-  { name: 'server', build: null, covers: [/^server\//, /^shared\//, /^scripts\/(start|cli)\.js$/] },
+  { name: 'server', build: null, covers: [/^server\//, /^shared\//, /^desktop\/stage\.js$/, /^src\/(models|recommended|tools|textkit)\.js$/, /^scripts\/(start|cli)\.js$/] },
   // The release's smoke test of each built app (scripts/smoke.js), against this checkout's server.
   { name: 'smoke', build: 'dist', covers: [/^scripts\/smoke\.js$/, /^server\/(index|apiauth|apitoken|guard|setup|attach|terminal)\.js$/] },
   { name: 'relay-signin', build: null, covers: [/^server\/(relay|agents|nodejs|paths)\.js$/] },

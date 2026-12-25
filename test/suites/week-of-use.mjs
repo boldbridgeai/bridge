@@ -263,7 +263,9 @@ function listOfCopy() {
   // (Each package the server's own installs, not the ones for building and testing: package-lock.json's.)
   const packages = Object.entries(lock).filter(([k, v]) => k.startsWith('node_modules/') && !v.dev).map(([k]) => k)
   for (const d of ['server', 'shared', 'scripts', 'chief', 'relay', 'native', 'test/stand-ins', ...packages]) walk(d)
-  for (const f of ['package.json', 'config.example.json', 'src/components/settings/mcpCatalog.js', 'src/components/questionParse.js', 'src/recommended.js', 'src/tools.js', 'src/textkit.js']) if (fs.existsSync(path.join(ROOT, f))) add(f)
+  // (The files it shares with the UI: the ones the app is built with, desktop/stage.js.)
+  const shares = [...fs.readFileSync(path.join(ROOT, 'desktop', 'stage.js'), 'utf8').match(/const COPY = \[([^\]]*)\]/)[1].matchAll(/'(src\/[^']+)'/g)].map((m) => m[1])
+  for (const f of ['package.json', 'config.example.json', ...shares]) if (fs.existsSync(path.join(ROOT, f))) add(f)
   return `${lines.sort().join('\n')}\n`
 }
 const imports = (...names) => names.flatMap((n) => ['--import', pathToFileURL(path.join(TEST, 'stand-ins', n)).href])
