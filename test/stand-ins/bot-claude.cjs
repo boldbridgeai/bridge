@@ -81,10 +81,24 @@ require(HELPER_CLAUDE) // eslint-disable-line no-undef
 
 // Its calls and what it reads first, in its conversation (as it was started: entries of their own,
 // outside the turn's chain, which Bridge AI reads all the same).
+// Once its folder is trusted: Claude Code does nothing before that, and Bridge AI takes a conversation
+// with a message in it for one that's past its first-run screens.
 if (at >= 0 && (calls.length || /\[peek\]/.test(q))) {
   const id = (() => { const i = argv.indexOf('--session-id'); return i >= 0 ? argv[i + 1] : null })()
   const file = path.join(os.homedir(), '.claude', 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)
   const line = (name, input) => `${JSON.stringify({ type: 'assistant', sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${Math.random().toString(36).slice(2, 8)}`, name, input }] } })}\n`
-  if (/\[peek\]/.test(q)) for (const f of fs.readdirSync(process.cwd()).filter((x) => /\.(md|txt)$/.test(x)).slice(0, 2)) fs.appendFileSync(file, line('Read', { file_path: path.join(process.cwd(), f) }))
-  for (const c of calls) fs.appendFileSync(file, line(c, {}))
+  const steps = () => {
+    if (/\[peek\]/.test(q)) for (const f of fs.readdirSync(process.cwd()).filter((x) => /\.(md|txt)$/.test(x)).slice(0, 2)) fs.appendFileSync(file, line('Read', { file_path: path.join(process.cwd(), f) }))
+    for (const c of calls) fs.appendFileSync(file, line(c, {}))
+  }
+  const trusted = () => {
+    let projects = {}
+    try { projects = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')).projects || {} } catch { /* none yet */ }
+    for (let d = process.cwd(); ; d = path.dirname(d)) {
+      if (projects[d]?.hasTrustDialogAccepted) return true
+      if (path.dirname(d) === d) return false
+    }
+  }
+  if (trusted()) steps()
+  else { const t = setInterval(() => { if (trusted()) { clearInterval(t); steps() } }, 50) }
 }
