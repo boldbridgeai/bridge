@@ -64,14 +64,15 @@ export function worked(file, since = 0) {
       const text = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, since ? size - b.length : 0))
       if (!since) return /"(?:type|role)":\s*"(?:user|assistant)"/.test(text) || size > LOOK_IN
       if (mtimeMs < since) return false
-      let read = 0
+      let first = null // when the earliest of those read was written
       for (const l of text.split('\n')) {
         let e
         try { e = JSON.parse(l) } catch { continue } // (the first, cut off, or one being written)
-        read++
+        if (first === null && e?.timestamp) first = Date.parse(e.timestamp)
         if ([e?.type, e?.payload?.role].some((x) => x === 'user' || x === 'assistant') && !(Date.parse(e.timestamp) < since)) return true
       }
-      return size > 0 && !read
+      // (All of what's read written since: a message can be further back than that.)
+      return size > LOOK_IN && !(first !== null && first < since)
     } finally { fs.closeSync(fd) }
   } catch { return true }
 }
