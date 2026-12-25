@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.4
+## 3.30.0-beta.5
 
 Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
@@ -60,6 +60,7 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 - **New Agent**: when the agent you last used isn't installed any more, it says so before it starts another one, and keeps what you typed.
 - **New Agent's folder**: a folder under another home folder on this computer is found, where it said the folder didn't exist yet.
 - **The floating meeting card** opens when you move the pointer on it, also when it closed with the pointer already there.
+- **First-run screens**: Bridge AI answers an agent's first-run screen only when the whole screen is one, and never once the agent has started work. Before, a permission question with the same words above it could be answered without you, after a restart or in a Chief of Staff's helper or a bot.
 
 ## 3.29.3
 

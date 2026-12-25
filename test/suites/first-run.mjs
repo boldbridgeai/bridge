@@ -71,7 +71,21 @@ const CODEX_BOX = ['', '› Ask Codex to do anything', '', '  gpt-5.6 · ~/proje
   for (const [n, rows] of Object.entries(claude)) for (const [under, foot] of [['a permission question', ASK], ['the input box', BOX], ['more of the answer', ['', '⏺ That is what it says.']]]) { const r = at('claude', ['⏺ I read the file. It says:', '', ...rows, '', ...foot]); if (r) wrong.push(`${n}, under it ${under}: ${r.step}`) }
   const codex = { login: CODEX_LOGIN, device: DEVICE, trust: CODEX_TRUST, welcome: ["  Welcome to Codex, OpenAI's command-line coding agent", '', '  Press Enter to continue'] }
   for (const [n, rows] of Object.entries(codex)) for (const [under, foot] of [['a permission question', CODEX_ASK], ['the input box', CODEX_BOX]]) { const r = at('codex', ['• I read the file. It says:', '', ...rows, '', ...foot]); if (r) wrong.push(`Codex ${n}, under it ${under}: ${r.step}`) }
-  ok(!wrong.length, "none of them in a conversation: over a permission question, the input box or more of the answer, it isn't setup", wrong)
+  // Inside the question itself: a command, a plan or choices with a first-run screen's words in them.
+  const inside = {
+    "Codex's approval of a command": ['codex', ['  Would you like to run the following command?', '', '  $ python3 - <<EOF', '    # Do you trust the contents of this directory?', '    No, quit', '    EOF', '', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']],
+    'and with its question scrolled away': ['codex', ['    # Do you trust the contents of this directory?', '    No, quit', '    EOF', '', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']],
+    'in its older words': ['codex', ['    # allow Codex to work in this folder', '    No, ask me to approve', '', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm']],
+    "Claude Code's approval of a plan": ['claude', [' Here is Claude’s plan:', DASH, ' Choose the text style that looks best with your terminal', ...menu(LOOKS, -1), DASH, ' Claude has written up a plan and is ready to execute. Would you like to proceed?', '', ' ❯ 1. Yes, and auto-accept edits', '   2. Yes, and manually approve edits', '   3. No, keep planning']],
+    'and with its question cut off': ['claude', [' Choose the text style that looks best with your terminal', ...menu(LOOKS, -1), DASH, '', ' ❯ 1. Yes, and auto-accept edits', '   2. Yes, and manually approve edits', '   3. No, keep planning']],
+    'its own choices': ['claude', [' Choose the text style that looks best with your terminal', '', ' ❯ 1. Deploy to production', '   2. Dark mode', '   3. Light mode', '   4. Dark mode (colorblind-friendly)', '   5. Type something.', '', ' Enter to select · ↑/↓ to navigate · Esc to cancel']],
+    'choices that are all looks': ['claude', [' Choose the text style that looks best with your terminal', '', ' ❯ 1. Dark mode', '   2. Light mode', '   3. Dark mode (colorblind-friendly)', '   4. Type something.', '', ' Enter to select · ↑/↓ to navigate · Esc to cancel']],
+    'choices of how to sign in': ['claude', [' Select login method:', '', ' ❯ 1. Claude account with subscription', '   2. Anthropic Console account', '   3. Type something.', '', ' Enter to select · ↑/↓ to navigate · Esc to cancel']],
+    'a plan with them, its question on two rows': ['claude', [' Select login method:', ' Claude account with subscription', ' Anthropic Console account', DASH, ' Claude has written up a plan and is ready to execute. Would you like', ' to proceed?', '', ' ❯ 1. Yes, and auto-accept edits', '   2. Yes, and manually approve edits']],
+    'choices with trust in them': ['claude', [' Trust this folder?', '', ' ❯ 1. Yes, proceed', '   2. No, exit', '   3. Type something.', '', ' Enter to confirm · Esc to cancel']],
+  }
+  for (const [n, [kind, rows]] of Object.entries(inside)) { const r = at(kind, rows); if (r) wrong.push(`${n}: ${r.step} ${JSON.stringify(r.keys)}`) }
+  ok(!wrong.length, "none of them in a conversation: over a permission question, the input box or more of the answer, or inside a question, it isn't setup", wrong)
 }
 
 // ---------- In the app ----------
@@ -166,6 +180,10 @@ await part('a restart', async () => {
         ok(r.ok === false && !logOf(k, 'typed.log').length, 'and an answer sent for a first-run screen is turned away', r)
         await v.p.context().close()
       }
+      // Its program gone too, as after the computer restarts: back in its conversation, still past them.
+      await k.restart(null, { keep: false })
+      const saved = await until(async () => { const x = await one(k, paneId); return x && !x.reopening && JSON.parse(fs.readFileSync(path.join(k.data, layout || ''), 'utf8')).panes.find((y) => y.paneId === paneId) }, 20000)
+      ok(saved?.pastSetup === true, "started again itself, it's still past its first-run screens", saved)
     } finally { await k.stop() }
   }
 })
