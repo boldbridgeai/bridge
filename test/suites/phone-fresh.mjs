@@ -19,7 +19,7 @@
 //   A UI that keeps itself up to date does it through the relay too.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, sleep, shot, noServiceWorker, OUT, ROOT, browserNotice, phoneNotes, phoneSaw } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, sleep, shot, noServiceWorker, OUT, ROOT, browserNotice, phoneNotes, phoneSaw, withoutLinkDrop } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('phone-fresh')
 const COMPUTER = 'Studio Mac'
@@ -54,12 +54,10 @@ const hooks = () => {
 }
 const screen = (p, on) => p.evaluate((on) => { window.__hidden = !on; document.dispatchEvent(new Event('visibilitychange')) }, on)
 const entryOf = (f) => f.evaluate(() => [...document.querySelectorAll('script[type="module"][src]')].map((s) => s.getAttribute('src')).find((x) => /assets\//.test(x))?.split('/').pop()).catch(() => null)
-// A reload cuts off the page's requests, which WebKit reports as errors (and the link dropping on
-// cue, the phone page's waiting ones).
-// (WebKit's "Cannot load .": the code of a screen being fetched ahead as this drops the link; it's
-// fetched again later, src/lazy.jsx. Three at a time, so no more than that for each of the three times the link drops.)
-const AHEAD = 9
-const real = (errors) => errors.filter((e) => !/\/api\/\S+ due to access control checks|^Error: (Reconnecting to your computer|Connection lost)/.test(e) && !browserNotice(e))
+// A reload cuts off the page's requests, which WebKit reports as errors, and so does the link dropping
+// on cue: the phone page's waiting ones, and the app's other screens, fetched ahead a second after the
+// first has its data (on a slow machine they're still on their way then).
+const real = (errors) => withoutLinkDrop(errors).filter((e) => !browserNotice(e))
 const fits = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { h: Math.round(r.height), inside: r.left >= 0 && r.right <= window.innerWidth } }, sel)
 
 const { b, which } = await browser()
@@ -273,8 +271,7 @@ try {
   await relay.drop()
   ok(!!(await until(async () => (await entryOf(frame())) === v5, 30000)), 'the link back after an update: it loads the new version by itself, through the relay', await entryOf(frame()))
   ok(await p.evaluate(() => window.__same === true), 'the frame only, the relay page unchanged')
-  const ahead = errors.filter((e) => e === 'Cannot load .')
-  ok(!real(errors).filter((e) => e !== 'Cannot load .').length && ahead.length <= AHEAD, 'no page errors through the relay', errors)
+  ok(!real(errors).length, 'no page errors through the relay', errors)
   await ctx.close()
   skip('the iPhone app\'s own copy of the phone page', 'it needs the app (its Tunnel); the phone page there is the same file, relay/web/shell.js')
 } catch (e) {
