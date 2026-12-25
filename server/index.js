@@ -106,6 +106,8 @@ import * as insights from './insights.js'
 import * as chatModels from './chatmodels.js'
 import { startCatalogRefresh, listed as listedLive } from './livemodels.js'
 import * as llm from './llm.js'
+import * as localAgents from './localagents.js'
+import * as localGate from './localgate.js'
 import * as hfHub from './hfhub.js'
 import * as modelJobs from './modeljobs.js'
 import * as modelList from './modellist.js'
@@ -426,7 +428,7 @@ const pages = machinePages.make({
 const previewPorts = devPreview.ports({ machines, linked: () => machines.list().filter((m) => m.state === 'linked') })
 const isDevPort = async (port) => {
   const panes = [...(rt.processes ? rt.processes() : ((await rt.fleet().catch(() => null))?.panes || []).map((p) => ({ cwd: p.cwd }))), ...conductor.processes()]
-  return servers.ownedBy(port, panes.filter((p) => p.cwd), { exclude: [cfg.port, cfg.port + 1, ...pages.ports(), ...previewPorts.portsOpen()], never: [os.homedir()], noneIn: [DATA] })
+  return servers.ownedBy(port, panes.filter((p) => p.cwd), { exclude: [cfg.port, cfg.port + 1, ...localGate.ports(), ...pages.ports(), ...previewPorts.portsOpen()], never: [os.homedir()], noneIn: [DATA] })
 }
 // Your devices told when this screen is shared, and every window shown what's live here and on
 // your other computers (screentell.js, event: screen on /api/events).
@@ -783,7 +785,7 @@ async function tiedTo(f, t) {
   if (pane) {
     const a = f.agents.find((x) => x.paneId === pane.paneId)
     const own = spaceOwn(pane.workspaceId)
-    if (a && own?.[a.kind] && a.accountId) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
+    if (a && own?.[a.kind] && a.accountId && !localAgents.isLocal(a.accountId)) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
     return [{ name: labelOf(pane.workspaceId), own }]
   }
   const out = []
@@ -856,12 +858,16 @@ const launchAgent = async (o) => {
   // The account: the one picked for this launch; else the one picked by hand for the conversation it
   // goes on with (o.own: the pane it was in); else its space's own (spaceaccounts.js), which is an
   // error when it can't be used, never another account; else as above.
+  // (On a model of this computer's: no account at all, its space's either. localagents.js)
+  const here = localAgents.modelFor(kind, o, { dflt: modelFor(kind), last: o.resume || o.fork ? forLaunch(kind, o.resume || o.fork) || null : null, runtime: rt.name })
+  if (here) { const ok = await localAgents.check(kind, here); if (!ok.ok) throw Object.assign(new Error(ok.why), { code: ok.code, status: 409 }) }
   const space = await spaceOf(o)
-  const spaceHas = kind === 'shell' ? null : spaceAccounts.of(space)?.[kind]
-  const asked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : null
-  const byHand = asked ? null : accounts.pickOf(kind, { paneId: o.own, sessionId: o.resume || o.fork })
-  const picked = asked || byHand || spaceAccounts.pick(space, kind) || accounts.accountOf(kind, null, o.resume || o.fork)
-  const model = o.model === 'default' ? null : o.model || modelFor(kind)
+  const spaceHas = kind === 'shell' || here ? null : spaceAccounts.of(space)?.[kind]
+  const asked = !here && (o.account === 'auto' || accounts.has(kind, o.account)) ? o.account : null
+  const byHand = asked || here ? null : accounts.pickOf(kind, { paneId: o.own, sessionId: o.resume || o.fork })
+  const picked = here ? null : asked || byHand || spaceAccounts.pick(space, kind) || accounts.accountOf(kind, null, o.resume || o.fork)
+  const dflt = modelFor(kind)
+  const model = here || (o.model === 'default' ? null : o.model || (kind !== 'chat' && llm.isOurs(dflt) ? null : dflt))
   const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
   const fresh = !!tree && worktrees.takeFresh(tree)
   const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: its setup couldn't be read (${failures.codesLine(failures.codes(e)) || 'no code'})`); return null }) : null
@@ -869,12 +875,12 @@ const launchAgent = async (o) => {
   // (Whether every agent there had Full Access: its archive script runs by itself only then.)
   if (cd?.found && kind !== 'shell') conductor.noteAccess(cd.folder, o.access === 'full')
   if (cd?.found && fresh && cd.needsOk && cd.config.setup) conductor.markSetupWaiting(cd.folder)
-  const account = accounts.resolve(kind, picked) || accounts.activeId(kind)
+  const account = here ? localAgents.accountId(kind) : accounts.resolve(kind, picked) || accounts.activeId(kind)
   const terminalOn = kind === 'shell' ? spaceAccounts.forTerminal(space) : null
   // (Not in the middle of a renewal of its sign-in, which works once, nor one starting before it's up:
   // accounts.js.)
-  const up = await accounts.starting(terminalOn ? Object.values(terminalOn) : accounts.supports(kind) ? [account || `${kind}-default`] : [])
-  return Promise.resolve().then(() => rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account })).finally(up)
+  const up = await accounts.starting(terminalOn ? Object.values(terminalOn) : accounts.supports(kind) && !here ? [account || `${kind}-default`] : [])
+  return Promise.resolve().then(() => rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: here ? undefined : effortFor(kind, o) || undefined, account })).finally(up)
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
     .then((out) => {
       // (Picked by hand: it stays there when it's started again, whatever its space has, or gets, or
@@ -1015,6 +1021,12 @@ async function fleetView() {
     // Seen live on the account it was started on: Usage's split by account (usagesplit.js).
     if (a.accountSure && a.sessionId) accounts.seenOn(a.sessionId, a.accountId)
     if (a.sessionId) accounts.notePickSession(a.sessionId, a.paneId)
+    // On a model of this computer's: which, and what it's doing (localagents.js). Its model is kept
+    // for its conversation, which only goes on on one of these.
+    if (localAgents.isLocal(a.accountId)) {
+      a.local = localAgents.view(a)
+      if (a.sessionId && a.model && forLaunch(a.kind, a.sessionId) !== a.model) rememberModel(a, a.model)
+    }
     const generic = !a.title || a.title.toLowerCase() === a.kindLabel.toLowerCase() || /^(claude code|claude|codex|grok|cursor( agent)?|gemini)$/i.test(a.title)
     if (a.chief) a.title = 'Chief of Staff'
     // A fresh session has no title yet; the tab name (e.g. a routine's) says more than "Claude Code".
@@ -1030,7 +1042,7 @@ async function fleetView() {
     w.accounts = Object.fromEntries(Object.entries(own).map(([kind, x]) => [kind, { ...x, signedOut: accounts.signedOutNow(x.id) }]))
     for (const a of f.agents) {
       const mine = a.workspaceId === w.id ? own[a.kind] : null
-      if (!mine) continue
+      if (!mine || localAgents.isLocal(a.accountId)) continue
       const id = a.accountId || `${a.kind}-default`
       if (id !== mine.id) a.offSpace = accounts.there(a.kind, id) ? { id, label: accounts.nameOf(a.kind, id), color: accounts.colorOf(a.kind, id) } : { id, label: 'Removed account', color: null }
       else a.onSpace = true
@@ -2715,6 +2727,14 @@ makeModels({
 const spaceAccountsOf = async (a) => { spaceAccounts.look(await rt.fleet()); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) }
 const handoff = makeHandoff({ spaceOf: spaceAccountsOf, rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
+// Agents on a model of this computer's: the address they ask it at, on this computer only
+// (localgate.js), and whether one can start on a model here now (localagents.js check).
+localGate.configure({
+  working: (pane) => lastFleet?.agents?.find((a) => a.paneId === pane)?.status === 'working',
+  nameOf: (pane) => { const a = lastFleet?.agents?.find((x) => x.paneId === pane); return a ? (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || a.kindLabel : null },
+})
+localGate.onChange(() => pushFleet())
+app.get('/api/local-agents/check', wrap((req) => localAgents.check(String(req.query.kind || ''), String(req.query.model || ''), { runtime: rt.name })))
 // Autonomous agent handoff sequence (autohandoff.js): when an agent hits a usage/spend/rate limit
 // or loses network connectivity, continue on the next configured step automatically.
 const autoHandoff = makeAutoHandoff({
@@ -2910,7 +2930,7 @@ app.post('/api/workspaces/:ws/account', wrap(async (req) => {
   const own = spaceAccounts.set({ id: w.id, label: w.label }, kind, req.body?.account ? String(req.body.account) : null)
   const id = own?.[kind]?.id || null
   pushFleet()
-  return { ok: true, accounts: own, others: id ? f.agents.filter((a) => a.workspaceId === w.id && a.kind === kind && (a.accountId || `${kind}-default`) !== id).map((a) => a.paneId) : [] }
+  return { ok: true, accounts: own, others: id ? f.agents.filter((a) => a.workspaceId === w.id && a.kind === kind && !localAgents.isLocal(a.accountId) && (a.accountId || `${kind}-default`) !== id).map((a) => a.paneId) : [] }
 }))
 app.post('/api/workspaces/:ws/rename', wrap(async (req) => {
   const label = String(req.body?.label || '').trim()
@@ -3072,7 +3092,7 @@ app.post('/api/agents/:pane/fork', wrap(async (req) => {
 }))
 // What an agent started from another (a copy, or itself after its program ended) goes on: its space's
 // account when the space has one and none was picked for it by hand, else the one it was on.
-const accountFor = (a) => (spaceAccounts.of({ id: a.workspaceId, label: a.workspace })?.[a.kind] ? { own: a.paneId } : { account: a.accountId || undefined })
+const accountFor = (a) => (localAgents.isLocal(a.accountId) ? { model: a.model || undefined } : spaceAccounts.of({ id: a.workspaceId, label: a.workspace })?.[a.kind] ? { own: a.paneId } : { account: a.accountId || undefined })
 // The same agent started again with something changed, in its conversation: on another model
 // (models.js), on another account, with its screen tools, in another folder. It stops first, so two
 // never write to one session, and is kept in Closed agents until it's back, so a failed start loses
@@ -3123,6 +3143,7 @@ async function restartAgent(a, o = {}) {
 app.post('/api/agents/:pane/continue', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   const id = String(req.body?.account || '')
+  if (localAgents.isLocal(a.accountId)) throw new Error('This conversation is on a model on this computer. To go on with it on an account, hand it off: it starts there from a summary.')
   if (!accounts.supports(a.kind) || !adapter(a.kind).resume || !a.sessionId) throw new Error(`Continuing on another account isn't available for ${adapter(a.kind).label}${a.sessionId ? '' : ' until it has a conversation'}`)
   if (!accounts.has(a.kind, id)) throw new Error('No such account')
   // Stopped at its usage limit, it's done for now, though its screen can still show it busy (Claude
@@ -3531,7 +3552,7 @@ async function pollFleet() {
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -3546,6 +3567,7 @@ async function pollFleet() {
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
         if (!f.down) notify.onFleet(f, cfg)
+        if (!f.down) localGate.keep(new Set(f.agents.filter((a) => a.local && !a.gone).map((a) => a.paneId)))
         if (key !== lastFleetKey) {
           lastFleetKey = key
           fleetChangedAt = Date.now()
@@ -6272,7 +6294,7 @@ app.get('/api/relay/pagecheck', wrap((req) => relaycheck.ask({ now: req.query.no
 // they end or are stopped (shares.js on).
 shares.use({
   on: () => featureOn('share-links'), shareAt: () => relay.shareAt(), ready: () => relay.sharesReady(), relayLimits: () => relay.shareLimits(), owner: () => settings.cleanName(cfg.name), computer: () => relay.thisName(),
-  isDevPort, devPortWhy: (port) => servers.ownedWhy(port), ownPorts: () => [cfg.port, cfg.port + 1, ...pages.ports(), ...previewPorts.portsOpen()],
+  isDevPort, devPortWhy: (port) => servers.ownedWhy(port), ownPorts: () => [cfg.port, cfg.port + 1, ...localGate.ports(), ...pages.ports(), ...previewPorts.portsOpen()],
   endViewers: (id, said) => relay.endViewers(id, said), viewersOf: (id) => relay.viewersOf(id), waitingOf: (id) => relay.waitingOf(id),
   notify: (note) => notify.send(note).catch(() => {}),
   namePeople: (link, emails, until) => account.sharePeople(link, emails, until), forgetPeople: (link) => account.shareForget(link), sendCode: (link, email, code) => account.shareCode(link, email, code), canEmail: () => account.status().signedIn === true,
@@ -10563,6 +10585,7 @@ server.listen(cfg.port, cfg.host, () => {
   // quotas) now, so they're ready or nearly ready when the page asks.
   subscriptions().catch(() => {})
   quota().catch(() => {})
+  localGate.resume().catch((e) => console.log(`The agents on this computer's model can't reach it: ${e.code || e.message}`))
   relay.start(`http://127.0.0.1:${cfg.port}`)
   relaycheck.start()
   account.start()

@@ -30,12 +30,14 @@ import { sayOf as sayOfLine, computerUse, cuLogs } from './search.js'
 import { OTHER, geminiPlaces, MAX_WHOLE } from './otherlogs.js'
 import { logsOf } from './agenttokens.js'
 import { codexRoot, codexMeta, locate, readsLog, written } from './transcripts.js'
+import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
 import { parse, fold, has, inWhen, marks, sentence } from '../shared/findwords.js'
 import { SESSION_ID as ID } from '../shared/findclean.js'
 import { PILOT_AGENT_PROMPT } from '../shared/screenpilot.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
+const CLAUDES = [CLAUDE, CLAUDE_LOGS] // yours, and those of agents on this computer's models (localhome.js)
 const CHATS = () => dataFile('chat-logs')
 const BUDGET = Number(process.env.BRIDGE_FIND_MS) || 3200 // under the 4 s another computer waits for this one
 const BUDGET_ALL = 30000 // "Look through the rest"
@@ -108,8 +110,8 @@ async function statAll(list, signal) {
 }
 const ents = (dir) => fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])
 async function claudeLogs() {
-  const dirs = (await ents(CLAUDE)).filter((d) => d.isDirectory() && !notYoursSlug(d.name))
-  return (await Promise.all(dirs.map(async (d) => (await ents(path.join(CLAUDE, d.name))).filter((f) => f.isFile() && f.name.endsWith('.jsonl')).map((f) => ({ kind: 'claude', id: path.basename(f.name, '.jsonl'), file: path.join(CLAUDE, d.name, f.name) }))))).flat()
+  const dirs = (await Promise.all(CLAUDES.map(async (root) => (await ents(root)).filter((d) => d.isDirectory() && !notYoursSlug(d.name)).map((d) => path.join(root, d.name))))).flat()
+  return (await Promise.all(dirs.map(async (dir) => (await ents(dir)).filter((f) => f.isFile() && f.name.endsWith('.jsonl')).map((f) => ({ kind: 'claude', id: path.basename(f.name, '.jsonl'), file: path.join(dir, f.name) }))))).flat()
 }
 async function codexLogs() {
   const walk = async (dir, depth) => (await Promise.all((await ents(dir)).map(async (e) => {
@@ -117,7 +119,7 @@ async function codexLogs() {
     if (e.isDirectory()) return depth < 3 ? walk(p, depth + 1) : []
     return e.isFile() && /\.jsonl(?:\.zst)?$/.test(e.name) && UUID.test(e.name) ? [{ kind: 'codex', id: UUID.exec(e.name)[1], file: p, packed: e.name.endsWith('.zst') }] : []
   }))).flat()
-  const all = await walk(codexRoot(), 0)
+  const all = (await Promise.all([codexRoot(), CODEX_LOGS].map((r) => walk(r, 0)))).flat()
   // (One being packed or unpacked is there both ways for a moment.)
   const open = new Set(all.filter((x) => !x.packed).map((x) => x.file))
   return all.filter((x) => !x.packed || !open.has(x.file.slice(0, -4)))
@@ -352,7 +354,7 @@ const escapeRe = (c) => c.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&').replace(/\\([
 const looseRe = (w) => [...JSON.stringify(w).slice(1, -1)].map((c) => (ACCENTED[c] ? `(?:[${c}${ACCENTED[c]}]\\p{M}*)` : escapeRe(c))).join('')
 async function viaRipgrep(word, signal, ms) {
   const PATH = await loginPath().catch(() => process.env.PATH)
-  const roots = [CLAUDE, codexRoot(), CHATS()].filter((r) => fs.existsSync(r))
+  const roots = [...CLAUDES, codexRoot(), CODEX_LOGS, CHATS()].filter((r) => fs.existsSync(r))
   if (!roots.length || signal?.aborted) return null
   return new Promise((resolve) => {
     const out = new Set()

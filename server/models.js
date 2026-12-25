@@ -22,6 +22,9 @@ import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
 import { promptSafe, readsBox } from './promptsafe.js'
 import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
+import * as llm from './llm.js'
+import * as localAgents from './localagents.js'
+import { isLocal } from './localhome.js'
 import { BUILTINS } from './commands.js'
 import { NAMES as KNOWN } from './livemodels.js'
 import { effortsFor, defaultEffort, agyParts, CODEX_MODELS, EFFORTS } from '../src/recommended.js'
@@ -457,8 +460,22 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
   }
 
   // Everything the message box's model menu needs for one agent.
+  // One on a model of this computer's (localagents.js): the models here that are good enough for it,
+  // each a restart in the same conversation. Its own list (accounts' models) isn't offered: Hand Off
+  // takes the work to one of those.
+  async function viewHere(a) {
+    const s = switching.get(a.paneId) || null
+    const here = (await llm.usable().catch(() => [])).filter((m) => m.agents?.includes(a.kind) || llm.idOf(m.id) === a.model)
+    return {
+      kind: a.kind, label: adapter(a.kind).label, mode: adapter(a.kind).resume ? 'restart' : 'fixed', local: true, current: a.model, source: 'started', checked: a.model || 'default',
+      models: here.map((m) => llm.idOf(m.id)), labels: Object.fromEntries(here.map((m) => [llm.idOf(m.id), m.label])), canDefault: false, canResume: !!a.sessionId,
+      switching: s && { model: s.model || null, effort: null, speed: null, asked: null, state: s.state, said: s.said || null, quiet: false, at: new Date(s.at).toISOString() },
+    }
+  }
+
   async function view(paneId) {
     const a = await findAgent(paneId)
+    if (isLocal(a.accountId)) return viewHere(a)
     const ad = adapter(a.kind)
     const mode = modeOf(a.kind)
     let m = null
@@ -631,6 +648,17 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     if (effort != null && LIVE[a.kind] && ![...effortsFor(a.kind), ...(a.kind === 'codex' ? ['ultra', 'persistent'] : [])].includes(effort)) throw new Error(`${ad.label} has no ${effort} level`)
     if (speed != null && (!SPEEDS.includes(speed) || a.kind !== 'codex')) throw new Error('That isn\'t a speed')
     if (!model && !effort && !speed) throw new Error('That isn\'t a model name')
+    // Between here and an account only by Hand Off, which starts from a summary: what's been said on
+    // one never goes to the other by itself.
+    const here = isLocal(a.accountId)
+    if (here !== llm.isOurs(model || (here ? a.model : null))) throw Object.assign(new Error(here ? `This agent is on a model on this computer. To go on with ${ad.label} on an account, hand it off.` : 'To go on with a model on this computer, hand it off: it starts there from a summary.'), { code: 'handOff', status: 409 })
+    if (here) {
+      if (effort || speed) throw new Error('A model on this computer has no reasoning level to change')
+      const size = await localAgents.sizeFor(model)
+      if (size.no) throw new Error(size.no)
+      if (localAgents.view(a).size > size.ctx * 0.8) throw new Error(`This conversation is longer than ${llm.labelOf(model)} reads at a time here (about ${llm.pagesFor(size.ctx)} pages). Send /compact first, which sums it up, or hand it off.`)
+      return restartOn(a, model)
+    }
     const mode = modeOf(a.kind)
     if ((effort || speed) && !LIVE[a.kind]) throw new Error(`${ad.label} takes its reasoning level when it starts. Start a new agent to use another one.`)
     // (Codex takes them in one command; the others one at a time.)

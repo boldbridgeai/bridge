@@ -34,6 +34,8 @@ import { promptSafe } from './promptsafe.js'
 import { gitReady } from './gitready.js'
 import { git as gitSafe, withFiles, SKIPPED_WHY } from './gitsafe.js'
 import { validModel, remember, standsFor } from './models.js'
+import { isLocal } from './localhome.js'
+import { isOurs } from './llm.js'
 
 const HOME = os.homedir()
 const MAX = 9000 // the whole handover, in characters (about 2,000 tokens)
@@ -266,7 +268,8 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
 
   // ---------- Which agents can take over ----------
   async function targets(a) {
-    const list = (await installed()).filter((k) => k.kind !== a.kind && k.kind !== 'shell')
+    // (Its own kind too for one on a model of this computer's: the same agent, on an account.)
+    const list = (await installed()).filter((k) => (k.kind !== a.kind || isLocal(a.accountId)) && k.kind !== 'shell')
     const [subs, groups, modelLists] = await Promise.all([
       subscriptions().catch(() => []),
       accounts.list().catch(() => []),
@@ -303,7 +306,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (lite) return { handedFrom: h }
     const s = asks.get(paneId)
     return {
-      from: { kind: a.kind, label: adapter(a.kind).label, chief: !!a.chief, resumable: !!(a.sessionId && adapter(a.kind).resume), chat: !!caps(a.kind).chat },
+      from: { kind: a.kind, ...(isLocal(a.accountId) ? { local: true } : {}), label: adapter(a.kind).label, chief: !!a.chief, resumable: !!(a.sessionId && adapter(a.kind).resume), chat: !!caps(a.kind).chat },
       busy: busyOf(a), tabMates: await tabMates(a),
       canAsk: !!(caps(a.kind).chat && a.sessionId && !busyOf(a)),
       asked: s ? { to: s.to, state: s.state, at: new Date(s.at).toISOString(), error: s.error || null } : null,
@@ -324,7 +327,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
   async function ask(paneId, to) {
     const a = await findAgent(paneId)
     const from = adapter(a.kind).label
-    if (!AGENTS.some((x) => x.kind === to) || to === a.kind) throw new Error('Pick another agent to hand off to')
+    if (!AGENTS.some((x) => x.kind === to)) throw new Error('Pick another agent to hand off to')
     if (!caps(a.kind).chat || !a.sessionId) throw new Error(`Bridge AI can't read ${from}'s replies, so it can't write the handover itself. The usual one is built from its screen.`)
     if (busyOf(a)) throw new Error(a.status === 'working' ? `${from} is working. Ask once it's done.` : `${from} is waiting on you. Answer it first.`)
     const text = `${ASK} The user is handing this work over to ${adapter(to).label}, another coding agent, which can't see this conversation. Write the handover it will start from: the goal, what's done and how you checked it, the files you changed, decisions made and why, what's left, and anything to watch out for. Plain text, under 500 words, as your whole reply. Don't change any files or run anything for this.`
@@ -370,7 +373,10 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     const to = String(body.to || '')
     const model = String(body.model || '').trim()
     const sameChatModel = to === 'chat' && a.kind === 'chat' && model && model !== a.model
-    if ((to !== 'chat' && !AGENTS.some((x) => x.kind === to)) || (to === a.kind && !sameChatModel)) throw new Error('Pick another agent to hand off to')
+    // (The same agent, between an account and a model on this computer: its conversation can't be
+    // carried across, so it starts from this too. localagents.js)
+    const across = to === a.kind && to !== 'chat' && isLocal(a.accountId) !== isOurs(model)
+    if ((to !== 'chat' && !AGENTS.some((x) => x.kind === to)) || (to === a.kind && !sameChatModel && !across)) throw new Error('Pick another agent to hand off to')
     if (to !== 'chat' && !(await installed()).some((k) => k.kind === to)) throw new Error(`${adapter(to).label} isn't installed`)
     const keep = body.close === true ? false : !!body.keep && !a.chief
     const atLimit = () => { try { return !!transcript(a, 1).limit } catch { return false } }

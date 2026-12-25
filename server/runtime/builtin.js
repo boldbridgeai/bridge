@@ -30,6 +30,7 @@ import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
 import * as origin from './origin.js'
 import * as screenTools from '../screentools.js'
+import * as localAgents from '../localagents.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
@@ -130,6 +131,10 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   let planReviewOff = false
   let reopened = false // its conversation, from its transcript
   let screen = false // started with its screen tools (screentools.js)
+  // On a model of this computer's (localagents.js): under no account, with what it needs for that in
+  // its own environment.
+  const onHere = kind !== 'shell' && localAgents.isLocal(account)
+  let own = null
   if (kind !== 'shell') {
     // (One of your own taken out of your settings since: nothing to start.)
     if (a.gone) throw new Error(`${kind} isn't one of your agents any more`)
@@ -160,9 +165,14 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       if (a.sessionId === 'assign' && !sessionId) sessionId = newSessionId()
       args = a.start({ sessionId: a.sessionId === 'assign' ? sessionId : undefined, prompt: a.promptArg ? forCommandLine(opening) : undefined })
     }
-    if (model && a.model) args = [...a.model(model), ...args]
+    if (onHere) {
+      own = await localAgents.prepare({ kind, pane: paneId, model, cwd, access, version: kind === 'opencode' ? await versionOf(kind).catch(() => null) : null })
+      args = [...own.args, ...args]
+      effort = null
+    }
+    if (model && a.model && !own) args = [...a.model(model), ...args]
     if (effort && a.effort) args = [...a.effort(effort), ...args]
-    if (access && a.access) {
+    if (access && a.access && !own) {
       const flags = a.access(access, { dirs, ...(a.versioned ? { version: await versionOf(kind).catch(() => null) } : {}) })
       args = [...flags, ...args]
       // (Started not to stop for a plan's review: Antigravity CLI's always-proceed, agents.js agyAccess.)
@@ -173,7 +183,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     args = [...agentNote.flags({ kind, access, cwd, env, version: agyVersion, codexHome: accounts.envFor(kind, account)?.CODEX_HOME }), ...args]
     // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
-    const tools = screenTools.flags({ kind, access, paneId })
+    const tools = own ? [] : screenTools.flags({ kind, access, paneId })
     if (tools.length) { args = [...tools, ...args]; screen = true }
   }
   // (A bot's run that changes files, on Windows: its terminal takes Windows' backup and restore
@@ -185,11 +195,12 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const kept = (access === 'read' || access === 'change') && kind !== 'shell' && !!bin
   const direct = kept && !IS_WIN && !setup
   // (Through the login shell, the command is in the environment, never on its command line: spawn.js.)
-  const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null })
+  const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null, alone: own && { lines: localAgents.envLines(own.env) } })
   // What a later server needs to show it, should it find the terminal before the saved layout does.
   const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
+    : own ? (IS_WIN ? localAgents.cleanEnv(agentEnv(PATH, env || {}), own.env) : agentEnv(PATH, { ...a.env, ...env }))
     : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...typed, ...env })
   const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta) // (BRIDGE_PANE: which it is, for `bridge ask`)
   const p = {
@@ -269,7 +280,7 @@ export function lookForSession(paneId) {
 // in place without --model so the user gets a working agent rather than a dead shell pane.
 function maybeRecoverBadModel(p, exitCode) {
   if (stopping || !exitCode || exitCode === 0) return false
-  if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat') return false
+  if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat' || localAgents.isLocal(p.account)) return false
   if (Date.now() - p.startedAt > 15_000) return false
   if (panes.get(p.paneId) !== p) return false
   const text = `${p.bootOut || ''}\n${screenText(p, 30)}`

@@ -60,7 +60,10 @@ export const AGENT_EXIT_OSC = 7421
 // have run what followed. The login shell still sets up the environment (its profile's variables),
 // and comes back as itself when the agent ends. Windows: PowerShell, with its own quoting.
 export const LAUNCH = `exec /bin/sh -c 'eval "$BRIDGE_RUN"'`
-export function shellCommand(bin, args, setup, dir, { before = null } = {}) {
+// alone: { lines, env }, for an agent on a model of this computer's (localagents.js): what's set for
+// it and nothing else, in a shell of its own that becomes the agent, after your profile has run (on
+// Windows env is set as the terminal starts, and your profile isn't run: it could set them again).
+export function shellCommand(bin, args, setup, dir, { before = null, alone = null } = {}) {
   const shell = userShell()
   const go = (to) => (IS_WIN ? `Set-Location -LiteralPath ${psQuote(to)}` : `cd ${shQuote(to)}`)
   const move = setup && dir && path.resolve(setup.cwd) !== path.resolve(dir)
@@ -68,10 +71,10 @@ export function shellCommand(bin, args, setup, dir, { before = null } = {}) {
     IS_WIN ? `Write-Host ${psQuote(`> ${setup.command}`)}` : `printf '%s\\n' ${shQuote(`> ${setup.command}`)}`,
     move && go(setup.cwd), IS_WIN ? `Invoke-Expression ${psQuote(setup.command)}` : `eval ${shQuote(setup.command)}`, move && go(dir), !IS_WIN && `printf '\\033]7420\\007'`,
   ].filter(Boolean).join('; ')
-  const run = [before, first, bin && quoteCommand(bin, args)].filter(Boolean).join('; ')
+  const run = [before, first, bin && (alone && !IS_WIN ? `(${alone.lines}; exec ${quoteCommand(bin, args)})` : quoteCommand(bin, args))].filter(Boolean).join('; ')
   if (IS_WIN) {
     const winExit = bin ? '; $rc = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; [Console]::Write("$([char]27)]7421;$rc$([char]7)")' : ''
-    return run ? [shell, ['-NoLogo', '-NoExit', '-Command', `${run}${winExit}`], {}] : [shell, ['-NoLogo'], {}]
+    return run ? [shell, ['-NoLogo', ...(alone ? ['-NoProfile'] : []), '-NoExit', '-Command', `${run}${winExit}`], {}] : [shell, ['-NoLogo'], {}]
   }
   const unixExit = bin ? `; __rc=$?; printf '\\033]7421;%s\\007' "$__rc"` : ''
   return run ? [shell, ['-l', '-c', LAUNCH], { BRIDGE_RUN: `unset BRIDGE_RUN; ${run}${unixExit}; exec ${shQuote(shell)} -l` }] : [shell, ['-l'], {}]

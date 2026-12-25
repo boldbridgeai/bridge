@@ -25,6 +25,7 @@ import { adapter, installed, loginPath } from './agents.js'
 import { agentEnv, quoteCommand } from './runtime/spawn.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { placeEn } from '../shared/places.js'
+import * as localHome from './localhome.js'
 
 const FILE = dataFile('accounts.json')
 const DIR = path.join(DATA, 'accounts')
@@ -257,7 +258,8 @@ export const resolve = (kind, id) => (id === 'auto' && KINDS[kind] ? autoPick(ki
 // starts on it once you took it off.
 export const has = (kind, id) => !!KINDS[kind] && !!id && listed(kind, id, load())
 // Any account of this kind Bridge AI knows, your usual login even when off the list.
-const known = (kind, id) => !!KINDS[kind] && (id === defaultId(kind) || find(load(), id)?.kind === kind)
+// (An agent on a model of this computer's is on none of them, by a name of its own: localhome.js.)
+const known = (kind, id) => !!KINDS[kind] && (id === defaultId(kind) || id === localHome.accountId(kind) || find(load(), id)?.kind === kind)
 
 export const there = known
 // Environment for an agent started with this account: its config folder, or nothing for your usual
@@ -266,6 +268,7 @@ export const there = known
 export function envFor(kind, id) {
   const k = KINDS[kind]
   if (!k || id === defaultId(kind)) return {}
+  if (localHome.isLocal(id)) return { [k.env]: localHome.homeOf(kind) }
   const d = load()
   let a = id ? find(d, id) : null
   if (!a || a.kind !== kind) {
@@ -283,11 +286,12 @@ export const envForAll = (ids) => Object.assign({}, ...Object.entries(ids || {})
   .map(([kind, id]) => (id === defaultId(kind) || has(kind, id) ? envFor(kind, id) : /^[\w-]+$/.test(id) ? { [KINDS[kind].env]: path.join(DIR, id) } : {})))
 
 // The name of any account of this kind, your usual login's included ("Your usual login" unless named).
-export const nameOf = (kind, id) => (!KINDS[kind] ? null : !id || id === defaultId(kind) ? defaultName(kind) : find(load(), id)?.label || defaultName(kind))
+export const nameOf = (kind, id) => (!KINDS[kind] ? null : localHome.isLocal(id) ? localHome.NAME : !id || id === defaultId(kind) ? defaultName(kind) : find(load(), id)?.label || defaultName(kind))
 
 // The name of an added account (not your usual login), to show on the agents using it.
 export function labelOf(id) {
   if (!id || id.endsWith('-default')) return null
+  if (localHome.isLocal(id)) return localHome.NAME
   return find(load(), id)?.label || null
 }
 
@@ -335,7 +339,7 @@ const runsOf = (u, sessionId) => {
   return list
 }
 export function seenOn(sessionId, id, at = Date.now()) {
-  if (!sessionId || !id) return
+  if (!sessionId || !id || localHome.isLocal(id)) return
   const u = usedNow()
   const last = u.runs[sessionId]?.at(-1)
   if (last && last[0] === id && at >= last[1] && at - last[2] <= RUN_GAP) { if (at > last[2]) { last[2] = at; runsDirty = true } return }

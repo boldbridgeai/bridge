@@ -824,8 +824,9 @@ async function lmsChat(model, messages, o) {
 // The local model built in (llm.js): llama-server's OpenAI-style API with its key, started with that
 // model if it isn't running it, thinking off unless a chat lets it (chat_template_kwargs, as Gemma's
 // and Qwen's templates read it), and how fast it read and wrote noted from its timings.
+// While a coding agent works on another model here, its model answers instead (llm.js heldBy).
 async function builtinChat(model, messages, o) {
-  const id = `bridge:${model}`
+  const id = llm.held() || `bridge:${model}`
   const mod = llm.findModel(id)
   const cap = await llm.context(id)
   const text = allText(messages, o.system, o.tools)

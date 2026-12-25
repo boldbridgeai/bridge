@@ -752,8 +752,9 @@ async function plan(m, o = {}) {
 // when that's too little (it would take what other apps have open, and the computer would slow down),
 // else null.
 // smaller: the largest other one that's downloaded and fits in what's free, to offer instead.
-async function shortOf(m, need) {
-  const free = need ? await freeMemory().catch(() => null) : null
+async function shortOf(m, need, back = 0) {
+  const now = need ? await freeMemory().catch(() => null) : null
+  const free = now == null ? null : now + back
   if (free == null || roomToStart(need) <= free) return null
   const f = await fit()
   const less = allModels()
@@ -793,7 +794,7 @@ async function start(m, o = {}) {
   if (f.machine.platform === 'darwin' && f.machine.arch === 'x64') args.push('-ngl', '0')
   const [cmd, argv, more] = command(f.bin, args)
   const proc = spawn(cmd, argv, { cwd: path.dirname(f.bin), env: { ...envFor(f.bin), ...more, LLAMA_API_KEY: key }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
-  const me = { proc, model: m.id, port, key, ctx, short, idleMs: o.idleMs, busy: 0, err: '', started: Date.now() }
+  const me = { proc, model: m.id, port, key, ctx, need: here.need || 0, short, idleMs: o.idleMs, busy: 0, err: '', started: Date.now() }
   proc.stderr.on('data', (b) => { me.err = (me.err + b).slice(-3000) })
   proc.on('error', (e) => { me.err += `\n${e.message}` })
   proc.on('exit', () => { clearTimeout(me.idle); if (server === me) server = null })
@@ -942,6 +943,36 @@ export function speedOf(id) {
   return s && s.gpu === (fitted?.gpu || null) && (s.read > 0 || s.write > 0) ? { read: s.read || null, write: s.write || null } : null
 }
 export const loaded = () => !!live(server)
+// Up now with this model, reading at least ctx tokens at a time (a request to it starts at once).
+export const isUp = (id, ctx = 0) => { const m = model(id); return !!m && !starting && !!live(server) && server.model === m.id && server.ctx >= Math.min(ctx, m.context) }
+
+// ---------- For the coding agents on it (localagents.js, localgate.js) ----------
+// How it is here reading exactly ctx tokens at a time: { ok, level, need, why, code }.
+export async function fitsAt(id, ctx) {
+  const m = model(id)
+  const f = await fit()
+  if (!m) return { ok: false, code: 'not_downloaded', why: 'No such model' }
+  if (!f.runtime.ok) return f.runtime
+  return fitNeeds(m, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB, ctx })
+}
+// The memory it would take with that against what's free now (shortOf), or null when there's enough,
+// or it's loaded already.
+export async function shortFor(id, ctx) {
+  const m = model(id)
+  if (!m || isUp(id, ctx)) return null
+  const here = await fitsAt(id, ctx)
+  // (Another model that's loaded makes way first, and gives its memory back.)
+  const back = live(server) && server.need ? server.need : 0
+  return here.need ? shortOf(m, here.need, back) : null
+}
+export const pagesFor = pagesOf
+// The model an agent's turn has now (localgate.js says): Bridge AI's own jobs use it while it does,
+// rather than put another in its place, which would have to load, and then load the agent's again.
+let holder = () => null
+export const heldBy = (fn) => { holder = fn }
+export const held = () => { const id = holder(); return id && have(id) ? id : null }
+// No agent is left: it goes by your own setting again, from now.
+export function idleAs() { if (live(server)) { server.idleMs = undefined; if (!server.busy) idleLater(server) } }
 // For What Bridge AI Uses and Let go now (letgo.js).
 letGo.register('llm', {
   label: 'The local model',

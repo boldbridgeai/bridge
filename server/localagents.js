@@ -1,0 +1,273 @@
+// Claude Code, Codex and OpenCode on an open model that runs on this computer (llm.js), like any
+// other agent: same terminal, same Chat, same choices of what it may do. No account and no sign-in.
+//
+// Each is its maker's own command line as you have it installed, started for that one process with
+// what it needs to ask the local model instead of its maker's service (the gate, localgate.js), and
+// a config folder of its own (localhome.js), so nothing in your ~/.claude, ~/.codex or OpenCode's
+// config is changed, and no other agent's account is.
+//
+// What you've set for these agents goes on applying where it can: your instructions (CLAUDE.md,
+// AGENTS.md), commands, subagents, output styles, hooks, and what you've allowed or refused. What
+// would send it somewhere else, or as someone, doesn't: a base URL, a key or a model, in your shell's
+// profile, your settings or the project's own, are each overruled (envLines, argsOf). MCP servers and
+// plugins aren't given to it: what they say about themselves alone can be more than a small model
+// reads at a time.
+//
+// Each is told how much the model really reads at a time (sizeFor), so it makes room before it's full.
+// What each still contacts, as watched with its version named (24 December 2026): the manual and
+// docs say no more than this.
+//   Claude Code 2.1.354  nothing.
+//   Codex 0.174.0        raw.githubusercontent.com, for its maker's announcements, as it starts: a
+//                        file read, nothing sent. No setting turns it off.
+//   OpenCode             not watched. Its config is as its documentation gives it.
+// The commands an agent runs, and a hook of yours, can use the network, as for any agent.
+import fs from 'node:fs'
+import path from 'node:path'
+import { HOME, IS_WIN, ensureDir, writeFileAtomic } from './paths.js'
+import { KINDS, accountId, homeOf, isLocal, isLocalLog } from './localhome.js'
+import { placeEn } from '../shared/places.js'
+import { locate } from './transcripts.js'
+import * as accounts from './accounts.js'
+import * as llm from './llm.js'
+import * as gate from './localgate.js'
+
+export { KINDS, accountId, isLocal }
+export const can = (kind) => KINDS.includes(kind)
+const NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }
+const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null } }
+
+// ---------- How much it reads at a time ----------
+// The most that still fits this computer well, of these: under 32K tokens an agent's own
+// instructions and one file fill it. { ctx, tight } or { no, code }.
+const SIZES = [65536, 49152, 32768]
+const LEAST = SIZES.at(-1)
+export async function sizeFor(id) {
+  const m = llm.findModel(id)
+  if (!m) return { no: 'That model isn\'t on this computer any more. Choose another.', code: 'not_downloaded' }
+  if (m.context < LEAST) return { no: `${m.label} reads too little at a time for a coding agent. Choose another model.`, code: 'small' }
+  let last = null
+  for (const ctx of SIZES) {
+    if (ctx > m.context) continue
+    last = await llm.fitsAt(id, ctx)
+    if (last.ok && last.level === 'good') return { ctx, tight: false, need: last.need }
+  }
+  if (last?.ok) return { ctx: LEAST, tight: true, need: last.need }
+  return { no: last?.code === 'memory' ? `${m.label} needs more memory than this computer has to read as much at a time as a coding agent does.` : last?.why || 'It can\'t run on this computer', code: last?.code || 'not_here' }
+}
+// (herdr is handed an agent's environment on its own command line, where any program could read the key.)
+const NO_HERDR = () => 'Agents run in herdr here, which can\'t start one on a model on this computer. Turn herdr off (runtime in config.json) to use one.'
+// Whether this kind of agent can start on this model now: { ok, ctx, pages, tight, short, waits } or
+// { ok: false, why, code }. short: the memory it takes against what's free (llm.js); waits: another
+// agent is working on another model, which it would wait for.
+export async function check(kind, id, { runtime = 'builtin' } = {}) {
+  const m = llm.findModel(id)
+  if (!can(kind)) return { ok: false, code: 'kind', why: 'Only Claude Code, Codex and OpenCode can run on a model on this computer' }
+  if (runtime !== 'builtin') return { ok: false, code: 'runtime', why: NO_HERDR() }
+  if (!m) return { ok: false, code: 'not_downloaded', why: 'That model isn\'t on this computer any more. Choose another.' }
+  if (!llm.have(id)) return { ok: false, code: 'not_downloaded', why: `${m.label} isn't downloaded. Download it in ${placeEn('openModels')}.` }
+  const size = await sizeFor(id)
+  if (size.no) return { ok: false, code: size.code, why: size.no }
+  return { ok: true, model: llm.idOf(m.id), label: m.label, ctx: size.ctx, pages: llm.pagesFor(size.ctx), tight: size.tight, short: await llm.shortFor(id, size.ctx), waits: gate.inWayOf(id) }
+}
+
+// Whether a conversation is one of these agents': its log is in their own folder, or it was last seen
+// on one.
+export function isHere(kind, sessionId, cwd) {
+  if (!can(kind) || !sessionId) return false
+  if (isLocal(accounts.runs().sessions[sessionId])) return true
+  try { return isLocalLog(locate(kind, sessionId, cwd || '')) } catch { return false }
+}
+// Which model of this computer's an agent about to start runs on ("bridge:<id>"), or null: the one
+// picked; for a conversation that's been on one, the one it was on; else your default for that agent,
+// when that's one of these. A conversation never moves by itself between here and an account: what was
+// said on one would go to the other, so that's Hand Off's, which you choose.
+// o: launchAgent's (index.js). dflt: your default model for that agent. last: the one it was last on.
+export function modelFor(kind, o, { dflt = null, last = null, runtime = 'builtin' } = {}) {
+  const asked = o.model && o.model !== 'default' ? String(o.model) : null
+  const ours = llm.isOurs(asked)
+  if (kind === 'chat' || kind === 'shell') return null
+  if (ours && !can(kind)) throw new Error('Only Claude Code, Codex and OpenCode can run on a model on this computer. Choose another model.')
+  if (!can(kind)) return null
+  if (['read', 'change', 'owner'].includes(o.access)) { if (ours) throw new Error('A bot\'s agent can\'t run on a model on this computer yet. Choose another model for it.'); return null }
+  const goesOn = o.resume || o.fork
+  const here = goesOn && isHere(kind, goesOn, o.cwd)
+  if (here && asked && !ours) throw Object.assign(new Error(`This conversation is on a model on this computer. To go on with ${NAMES[kind]} on an account, hand it off: it starts there from a summary.`), { code: 'handOff', status: 409 })
+  if (goesOn && !here && ours) throw Object.assign(new Error('This conversation is on an account. To go on with a model on this computer, hand it off: it starts here from a summary.'), { code: 'handOff', status: 409 })
+  const model = ours ? asked : here ? (llm.isOurs(last) ? last : null) : !goesOn && !asked && o.model !== 'default' && !o.account && llm.isOurs(dflt) ? dflt : null
+  if (here && !model) throw new Error('Bridge AI doesn\'t know which model on this computer this conversation was on. Hand it off, or start a new agent.')
+  if (model && runtime !== 'builtin') throw new Error(NO_HERDR())
+  return model
+}
+
+// One of these agents as it's shown: its model, how much it reads at a time, and what it's doing with
+// it. phase: 'waiting' (for another agent's turn on another model: waits), 'loading', 'reading' (with
+// percent and seconds left, once there's enough to go by), 'writing', or null. problem: what went
+// wrong with the last thing it asked, until it asks again.
+export function view(a) {
+  const s = gate.stateOf(a.paneId)
+  return {
+    model: a.model || s?.model || null, label: llm.labelOf(a.model || s?.model) || null, ...(s?.ctx ? { pages: llm.pagesFor(s.ctx) } : {}),
+    phase: s?.phase || null, ...(s?.phase ? { since: s.since } : {}), ...(s?.read ? { percent: s.read.percent, seconds: s.read.seconds } : {}), ...(s?.waits ? { waits: s.waits } : {}),
+    size: s?.size || 0,
+    problem: s?.problem ? { code: s.problem.code, why: s.problem.why || null, at: s.problem.at } : null,
+  }
+}
+
+// ---------- Its own config folder ----------
+const link = (from, to) => {
+  if (!fs.existsSync(from)) return
+  try { if (fs.readlinkSync(to) === from) return; return } catch { /* no link there */ }
+  if (fs.existsSync(to)) return
+  try { fs.symlinkSync(from, to, fs.statSync(from).isDirectory() ? (IS_WIN ? 'junction' : 'dir') : 'file') } catch { /* Windows without the right to link: it does without */ }
+}
+const folder = (kind) => { const d = ensureDir(homeOf(kind)); try { fs.chmodSync(path.dirname(d), 0o700); fs.chmodSync(d, 0o700) } catch { /* Windows */ } return d }
+
+// A variable that would send an agent elsewhere, or as someone, or change what it's told here.
+const STEERS = /^(ANTHROPIC|CLAUDE|CODEX|OPENAI|OPENCODE|AWS|GOOGLE|AZURE|VERTEX|BRIDGE)_|^(DISABLE_(AUTO_)?COMPACT|MAX_THINKING_TOKENS|API_TIMEOUT_MS|MAX_MCP_OUTPUT_TOKENS|BASH_MAX_OUTPUT_LENGTH)$|_PROXY$|_proxy$/
+// Your Claude Code settings it goes by too: what's allowed and refused, your hooks, how it talks.
+const KEEP = ['hooks', 'disableAllHooks', 'outputStyle', 'language', 'attribution', 'includeCoAuthoredBy', 'includeGitInstructions', 'respectGitignore', 'cleanupPeriodDays', 'editorMode', 'theme', 'spinnerTipsEnabled', 'syntaxHighlightingDisabled', 'prefersReducedMotion', 'defaultShell', 'plansDirectory']
+function claudeFolder(cwd) {
+  const dir = folder('claude')
+  const yours = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude')
+  for (const n of ['CLAUDE.md', 'rules', 'agents', 'commands', 'skills', 'hooks', 'output-styles', 'keybindings.json']) link(path.join(yours, n), path.join(dir, n))
+  const s = readJson(path.join(yours, 'settings.json')) || {}
+  const { defaultMode: _mode, ...permissions } = s.permissions && typeof s.permissions === 'object' ? s.permissions : {}
+  const env = Object.fromEntries(Object.entries(s.env && typeof s.env === 'object' ? s.env : {}).filter(([k, v]) => !STEERS.test(k) && ['string', 'number', 'boolean'].includes(typeof v)))
+  const mine = { ...Object.fromEntries(KEEP.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])), ...(Object.keys(permissions).length ? { permissions } : {}), ...(Object.keys(env).length ? { env } : {}), autoCompactEnabled: true }
+  writeFileAtomic(path.join(dir, 'settings.json'), `${JSON.stringify(mine, null, 2)}\n`, { mode: 0o600 })
+  // Its first-run questions are answered (you've had them), and a folder you've told Claude Code you
+  // trust is trusted here; one you haven't, it asks about, as it would have.
+  const at = path.join(dir, '.claude.json')
+  const was = readJson(at) || {}
+  const you = readJson(process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(HOME, '.claude.json')) || {}
+  const here = real(cwd)
+  let trusted = false
+  for (let d = here; ; d = path.dirname(d)) { if (you.projects?.[d]?.hasTrustDialogAccepted) { trusted = true; break } if (path.dirname(d) === d) break }
+  const next = { ...was, hasCompletedOnboarding: true, ...(was.theme || !you.theme ? {} : { theme: you.theme }), ...(trusted && !was.projects?.[here]?.hasTrustDialogAccepted ? { projects: { ...was.projects, [here]: { ...was.projects?.[here], hasTrustDialogAccepted: true } } } : {}) }
+  if (!next.theme) next.theme = 'dark'
+  if (JSON.stringify(next) !== JSON.stringify(was)) writeFileAtomic(at, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+  return dir
+}
+function codexFolder(cwd) {
+  const dir = folder('codex')
+  const yours = process.env.CODEX_HOME || path.join(HOME, '.codex')
+  for (const n of ['AGENTS.md', 'AGENTS.override.md', 'prompts']) link(path.join(yours, n), path.join(dir, n))
+  // What you've allowed it to run, beside what you allow here (default.rules, which Codex writes).
+  try {
+    const from = path.join(yours, 'rules')
+    for (const n of fs.readdirSync(from).filter((x) => x.endsWith('.rules'))) { ensureDir(path.join(dir, 'rules')); fs.copyFileSync(path.join(from, n), path.join(dir, 'rules', `yours-${n}`)) }
+  } catch { /* none */ }
+  // The folders you've told Codex you trust, and nothing else of your config.toml.
+  const at = path.join(dir, 'config.toml')
+  let text = ''
+  try { text = fs.readFileSync(at, 'utf8') } catch { /* none yet */ }
+  let theirs = ''
+  try { theirs = fs.readFileSync(path.join(yours, 'config.toml'), 'utf8') } catch { /* none */ }
+  const here = real(cwd)
+  const trust = /^\[projects\.("(?:[^"\\]|\\.)*"|'[^']*')\]\s*\n(?:(?!\[)[^\n]*\n)*?\s*trust_level\s*=\s*"trusted"/gm
+  const said = (s) => [...`${s}\n`.matchAll(trust)].map((m) => { try { return m[1][0] === '"' ? JSON.parse(m[1]) : m[1].slice(1, -1) } catch { return null } }).filter(Boolean)
+  const mine = new Set(said(text))
+  const add = said(theirs).filter((p) => !mine.has(p) && (here === p || here.startsWith(p + path.sep)))
+  if (add.length) writeFileAtomic(at, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${add.map((p) => `\n[projects.${JSON.stringify(p)}]\ntrust_level = "trusted"\n`).join('')}`, { mode: 0o600 })
+  return dir
+}
+
+// ---------- What each is started with ----------
+// Its environment, on top of yours with every variable that would steer it elsewhere taken out
+// (envLines). The key is only ever here, never in an argument.
+const NO_PROXY = '127.0.0.1,localhost,::1'
+const HOUR = 3_600_000
+function claudeStart({ url, key, model, ctx, dir }) {
+  const out = ctx > 32768 ? 8192 : 4096
+  return {
+    env: {
+      CLAUDE_CONFIG_DIR: dir, ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_MODEL: model,
+      ...Object.fromEntries(['OPUS', 'SONNET', 'HAIKU', 'FABLE'].map((k) => [`ANTHROPIC_DEFAULT_${k}_MODEL`, model])), CLAUDE_CODE_SUBAGENT_MODEL: model,
+      // The settings above win over the ones in its folder and the project's.
+      CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(out),
+      BASH_MAX_OUTPUT_LENGTH: String(Math.round(ctx / 3)), CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: String(Math.round(ctx / 4)),
+      // Nothing is sent anywhere else: no usage, no error reports, no update checks.
+      DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
+      // No questions to the model but yours: a title, a suggestion and a recap would each put out
+      // what it has read. And a shorter prompt, the same every time.
+      CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false', CLAUDE_CODE_ENABLE_AWAY_SUMMARY: '0', CLAUDE_CODE_ATTRIBUTION_HEADER: '0', CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: '1', CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
+      // It may be a while before the first word: the model loads, and reads.
+      API_TIMEOUT_MS: String(HOUR), CLAUDE_STREAM_IDLE_TIMEOUT_MS: String(HOUR), CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS: String(HOUR),
+    },
+    // (--strict-mcp-config last: --tools takes a list, and what's after it is read as one of it.)
+    args: ['--model', model, '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--strict-mcp-config'],
+  }
+}
+// Codex's own extras that need its service, or that a small model reads for nothing.
+const CODEX_OFF = ['apps', 'plugins', 'multi_agent', 'goals', 'image_generation', 'view_image', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'tool_suggest', 'remote_plugin', 'plugin_sharing', 'skill_mcp_dependency_install', 'workspace_dependencies', 'mentions_v2', 'daemon_auto_start', 'daemon_updates', 'memories', 'tui_workspace', 'guardian_approval']
+function codexStart({ url, key, model, ctx, dir }) {
+  const set = {
+    model_provider: 'bridge_local',
+    'model_providers.bridge_local.name': 'On this computer', 'model_providers.bridge_local.base_url': `${url}/v1`, 'model_providers.bridge_local.wire_api': 'responses', 'model_providers.bridge_local.env_key': 'BRIDGE_LOCAL_KEY',
+    'model_providers.bridge_local.stream_idle_timeout_ms': HOUR, 'model_providers.bridge_local.request_max_retries': 1, 'model_providers.bridge_local.stream_max_retries': 2,
+    // (It makes room as an answer begins, from what the last one took: well before it's full, so a
+    // long file read in between still fits.)
+    model_context_window: ctx, model_auto_compact_token_limit: Math.round(ctx * 0.66), tool_output_token_limit: Math.round(ctx / 8),
+    web_search: 'disabled', 'analytics.enabled': false, 'feedback.enabled': false, check_for_update_on_startup: false, 'tui.show_tooltips': false, 'tui.auto_recap': false,
+    'skills.include_instructions': false, 'skills.bundled.enabled': false,
+    // (Set, not --disable: a name an older or newer Codex doesn't know stops neither.)
+    ...Object.fromEntries(CODEX_OFF.map((f) => [`features.${f}`, false])),
+  }
+  return { env: { CODEX_HOME: dir, BRIDGE_LOCAL_KEY: key }, args: ['--model', model, ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${typeof v === 'string' ? JSON.stringify(v) : v}`])] }
+}
+// OpenCode's config, handed over whole in its environment, which counts over the project's and
+// yours (opencode.ai/docs/config, Precedence order). Only this one provider, so a model named
+// anywhere else isn't there to be used. Version 2 runs in a server shared by every OpenCode:
+// --standalone gives it one of its own.
+function opencodeStart({ url, key, model, ctx, dir, access, version }) {
+  const id = model.replace(/^bridge:/, '')
+  const at = `bridge/${id}`
+  const out = ctx > 32768 ? 8192 : 4096
+  const permission = access === 'full' ? { edit: 'allow', bash: 'allow', webfetch: 'allow' } : access === 'edits' ? { edit: 'allow', bash: 'ask', webfetch: 'ask' } : { edit: 'ask', bash: 'ask', webfetch: 'ask' }
+  const conf = {
+    $schema: 'https://opencode.ai/config.json', model: at, small_model: at, enabled_providers: ['bridge'], autoupdate: false, share: 'disabled', permission,
+    agent: { build: { model: at }, plan: { model: at }, title: { disable: true } }, compaction: { auto: true, reserved: out + 4096 },
+    provider: { bridge: { npm: '@ai-sdk/openai-compatible', name: 'On this computer', options: { baseURL: `${url}/v1`, apiKey: '{env:BRIDGE_LOCAL_KEY}', timeout: false }, models: { [id]: { name: llm.labelOf(model) || id, limit: { context: ctx, output: out } } } } },
+  }
+  return {
+    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(conf), OPENCODE_DB: path.join(dir, 'opencode.db'), OPENCODE_DISABLE_AUTOUPDATE: 'true', OPENCODE_DISABLE_MODELS_FETCH: 'true', BRIDGE_LOCAL_KEY: key },
+    args: ['--model', at, ...(Number.parseInt(version, 10) >= 2 ? ['--standalone'] : [])],
+  }
+}
+
+// What it may do without asking, said outright each time: with nothing said Claude Code (2.1.354)
+// starts in its auto mode, and Codex goes by the project's own settings, which could ask nothing. Ask
+// first is what each does in a folder you trust with nothing changed: Codex's edits files there, and
+// asks before anything beyond it, or that needs the network.
+function accessArgs(kind, access) {
+  if (kind === 'claude') return ['--permission-mode', access === 'full' ? 'bypassPermissions' : access === 'edits' ? 'acceptEdits' : 'default']
+  if (kind === 'codex') return access === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']
+  return []
+}
+
+// Everything for one start in this pane: { args, env, ctx }. A new key each time (the last one stops
+// working). Throws, with why and what to do, when it can't run.
+export async function prepare({ kind, pane, model, cwd, access, version }) {
+  const ok = await check(kind, model)
+  if (!ok.ok) throw Object.assign(new Error(ok.why), { code: ok.code, status: 409 })
+  await gate.open()
+  const url = gate.address()
+  if (!url) throw new Error(`${NAMES[kind]} couldn't be given a way to the model: no address on this computer was free. Try again.`)
+  const dir = kind === 'claude' ? claudeFolder(cwd) : kind === 'codex' ? codexFolder(cwd) : folder(kind)
+  const key = gate.give({ pane, kind, model: ok.model, ctx: ok.ctx })
+  const how = { claude: claudeStart, codex: codexStart, opencode: opencodeStart }[kind]({ url, key, model: ok.model, ctx: ok.ctx, dir, access, version })
+  return { args: [...how.args, ...accessArgs(kind, access)], env: how.env, ctx: ok.ctx, model: ok.model }
+}
+// The lines run just before it, in a shell of its own that ends with it, so the terminal it leaves
+// behind is yours as it was. After your profile has run, which may set any of these: first every
+// variable that would steer it is taken out, then its own are set. (On Windows, spawn.js sets them as
+// the terminal starts, with your profile not run.)
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+export const envLines = (env) => [
+  'unset $(env | sed -nE \'s/^((ANTHROPIC|CLAUDE|CODEX|OPENAI|OPENCODE)_[A-Za-z0-9_]*)=.*/\\1/p\') DISABLE_COMPACT DISABLE_AUTO_COMPACT MAX_THINKING_TOKENS MAX_MCP_OUTPUT_TOKENS',
+  `export NO_PROXY="${NO_PROXY}\${NO_PROXY:+,$NO_PROXY}" no_proxy="${NO_PROXY}\${no_proxy:+,$no_proxy}"`,
+  ...Object.entries(env).map(([k, v]) => `export ${k}=${q(v)}`),
+].join('; ')
+export const cleanEnv = (base, env) => ({ ...Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ANTHROPIC|CLAUDE|CODEX|OPENAI|OPENCODE)_|^(DISABLE_(AUTO_)?COMPACT|MAX_THINKING_TOKENS|MAX_MCP_OUTPUT_TOKENS)$/.test(k))), NO_PROXY: [NO_PROXY, base.NO_PROXY || base.no_proxy].filter(Boolean).join(','), ...env })

@@ -18,11 +18,13 @@
 // as JSON), anything else "built-in answer". A prompt with "CRASH ONCE" stops the process
 // mid-request the first time (a file beside the log remembers), as a crash would; one with
 // "LOCAL FAILS" is refused every time, as a computer out of memory would.
+// And a coding agent's requests, as Bridge AI's gate passes them on: llama-agents.mjs.
 // BRIDGE_LLAMA_HOLD_MB: memory it holds once started, as a loaded model does (written to, so it's
 // resident); BRIDGE_LLAMA_LOAD_MS: how long /health says it's loading (400 ms unless said).
 import http from 'node:http'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
+import * as agents from './llama-agents.mjs'
 
 const args = process.argv.slice(2)
 const LOG = process.env.BRIDGE_LLAMA_LOG
@@ -84,9 +86,11 @@ http.createServer((req, res) => {
     if (req.url === '/health') return Date.now() - started < LOAD_MS ? j(503, { error: { code: 503, message: 'Loading model' } }) : j(200, { status: 'ok' })
     if (req.headers.authorization !== `Bearer ${key}` || !key) return j(401, { error: { code: 401, message: 'Invalid API Key', type: 'authentication_error' } })
     if (req.url === '/props') return j(200, { default_generation_settings: { n_ctx: ctx }, build_info: 'b11960-stand-in' })
+    if (req.url === '/slots') return j(200, agents.slots(ctx))
+    let b = {}
+    try { b = JSON.parse(Buffer.concat(chunks).toString()) } catch { /* not JSON */ }
+    if (req.method === 'POST' && (agents.isAgents(req.url) || (req.url === '/v1/chat/completions' && b.stream && b.tools?.length))) return agents.answer(req, res, b, { ctx, log, mark: LOG || 'llama' })
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {
-      let b = {}
-      try { b = JSON.parse(Buffer.concat(chunks).toString()) } catch { /* not JSON */ }
       const user = [...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || ''
       const system = dictated(user) != null ? (b.messages || []).find((m) => m.role === 'system')?.content || '' : undefined
       log({ chat: true, user, system, chat_template_kwargs: b.chat_template_kwargs ?? null, response_format: b.response_format ?? null })

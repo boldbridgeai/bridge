@@ -9,6 +9,7 @@ import readline from 'node:readline'
 import { spawn } from 'node:child_process'
 import { loginPath } from './agents.js'
 import { IS_WIN, dataFile } from './paths.js'
+import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
@@ -44,7 +45,7 @@ export function sayOf(kind, e) {
   return { role: p.role, text, ts: e.timestamp }
 }
 
-const kindOf = (file) => (file.startsWith(CODEX) ? 'codex' : 'claude')
+const kindOf = (file) => (file.startsWith(CODEX) || file.startsWith(CODEX_LOGS) ? 'codex' : 'claude')
 
 // The session behind a file: id, folder, and its first message from you (a title).
 const metaCache = new Map()
@@ -96,7 +97,7 @@ function snippet(text, q) {
 // Matching lines as [file, line] from ripgrep; null if it isn't installed.
 async function viaRipgrep(q) {
   const PATH = await loginPath().catch(() => process.env.PATH)
-  const roots = [CLAUDE, CODEX].filter((r) => fs.existsSync(r))
+  const roots = [CLAUDE, CODEX, CLAUDE_LOGS, CODEX_LOGS].filter((r) => fs.existsSync(r))
   if (!roots.length) return []
   return new Promise((resolve) => {
     const out = []
@@ -122,11 +123,11 @@ async function viaNode(q) {
     try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
     for (const e of ents) {
       const p = path.join(dir, e.name)
-      if (e.isDirectory() && depth < 4 && e.name !== 'subagents' && !(dir === CLAUDE && e.name.startsWith(cuLogs()))) walk(p, depth + 1)
+      if (e.isDirectory() && depth < 4 && e.name !== 'subagents' && !((dir === CLAUDE || dir === CLAUDE_LOGS) && e.name.startsWith(cuLogs()))) walk(p, depth + 1)
       else if (e.name.endsWith('.jsonl')) { try { files.push([p, fs.statSync(p).mtimeMs]) } catch { /* gone */ } }
     }
   }
-  walk(CLAUDE, 0); walk(CODEX, 0)
+  for (const r of [CLAUDE, CODEX, CLAUDE_LOGS, CODEX_LOGS]) walk(r, 0)
   const out = []
   const needle = q.toLowerCase()
   for (const [f] of files.sort((a, b) => b[1] - a[1]).slice(0, 300)) {

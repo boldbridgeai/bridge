@@ -16,6 +16,7 @@ import { tally } from './perf.js'
 import { excerpt } from '../shared/excerpt.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import { nameOfId } from '../src/models.js'
+import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
 
 const HOME = os.homedir()
 const HOME_REAL = (() => { try { return fs.realpathSync(HOME) } catch { return HOME } })()
@@ -29,8 +30,10 @@ function shortenHome(s) {
   return s
 }
 
-function claudeFile(sessionId, cwd) {
-  const root = path.join(HOME, '.claude', 'projects')
+// Yours, then the ones of agents on a model of this computer's, which are kept apart (localhome.js).
+const CLAUDE_ROOT = path.join(HOME, '.claude', 'projects')
+const claudeFile = (sessionId, cwd) => claudeFileIn(CLAUDE_ROOT, sessionId, cwd) || claudeFileIn(CLAUDE_LOGS, sessionId, cwd)
+function claudeFileIn(root, sessionId, cwd) {
   const direct = path.join(root, cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`)
   if (fs.existsSync(direct)) return direct
   // The agent may have changed directory after starting; scan project dirs. A Claude Code that has
@@ -68,7 +71,7 @@ function codexFile(sessionId, depth = 0) {
   const p = codexById(sessionId)
   if (!p || depth > 8) return p
   let next = null
-  for (const dir of new Set([path.dirname(p), ...codexDays()])) {
+  for (const dir of new Set([path.dirname(p), ...codexDays(p.startsWith(CODEX_LOGS + path.sep) ? CODEX_LOGS : codexRoot())])) {
     let names = []
     try { names = fs.readdirSync(dir) } catch { continue }
     for (const n of names) {
@@ -88,8 +91,8 @@ function codexById(id) {
   if (!p || !fs.existsSync(p)) { p = codexFileExact(id); if (p) pathCache.set(key, p); else pathCache.delete(key) }
   return p
 }
-function codexFileExact(sessionId) {
-  const root = codexRoot()
+const codexFileExact = (sessionId) => codexFileIn(codexRoot(), sessionId) || codexFileIn(CODEX_LOGS, sessionId)
+function codexFileIn(root, sessionId) {
   if (!fs.existsSync(root)) return null
   // (A file Codex moves while this looks, packing or unpacking it, is passed over.)
   const isDir = (p) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
@@ -1353,11 +1356,12 @@ const realDir = (p) => { const r = path.resolve(String(p || '')); try { return f
 // goes in (deferred, rollout/src/recorder.rs), and writes older logs anew when it moves them to its
 // newer format (thread-store rollout_migration, on its start) or unpacks one. Claude Code's are the
 // ones beside the conversation it had (near, an id), or in its folder's project folder.
-export function logsNear(kind, cwd, since, near = null) {
+// local: the ones of an agent on a model of this computer's, which are kept apart (localhome.js).
+export function logsNear(kind, cwd, since, near = null, local = false) {
   const found = []
   if (kind === 'claude') {
     const now = near && locate(kind, near, cwd)
-    const slug = (p) => path.join(HOME, '.claude', 'projects', String(p || '').replace(/[^a-zA-Z0-9]/g, '-'))
+    const slug = (p) => path.join(local ? CLAUDE_LOGS : CLAUDE_ROOT, String(p || '').replace(/[^a-zA-Z0-9]/g, '-'))
     for (const dir of new Set(now ? [path.dirname(now)] : [slug(cwd), slug(realDir(cwd))])) {
       let names = []
       try { names = fs.readdirSync(dir) } catch { continue }
@@ -1373,7 +1377,7 @@ export function logsNear(kind, cwd, since, near = null) {
     return found
   }
   if (kind !== 'codex') return found
-  const root = codexRoot()
+  const root = local ? CODEX_LOGS : codexRoot()
   const here = realDir(cwd)
   const seen = { root, logs: 0, elsewhere: 0, notYours: 0, unreadable: 0 }
   for (const dir of new Set(codexDays(root))) {
