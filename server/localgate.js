@@ -149,10 +149,11 @@ export const heldModel = () => { load(); for (const a of agents.values()) if (in
 llm.heldBy(heldModel)
 // Whether an agent is on this model, in its turn or not.
 export const isOn = (id) => { load(); return [...agents.values()].some((a) => a.model === id) }
-// Whoever's turn an agent on this model would wait for now: { name, model }, or null.
+// Whoever's turn an agent on this model would wait for now: { name, model }, or null. (Not one that
+// has only just finished: it's let go by the time another starts.)
 export function inWayOf(id) {
   load()
-  const x = [...agents.values()].find((a) => a.model !== id && inTurn(a))
+  const x = [...agents.values()].find((a) => a.model !== id && inTurn(a) && (a.active > 0 || !!working(a.pane)))
   return x ? { name: nameOf(x.pane) || null, model: llm.labelOf(x.model) || null } : null
 }
 let line = [] // agents waiting for another model, first come first

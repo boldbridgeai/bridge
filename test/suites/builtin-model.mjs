@@ -474,7 +474,7 @@ try {
   const row = p.locator('[data-builtin-model]')
   await row.waitFor({ timeout: 15000 })
   let text = await row.innerText()
-  ok(/Free, private and offline, on this computer\. None downloaded yet\./.test(text) && (await row.count()) === 1 && (await row.getByRole('button').count()) === 1, 'Settings, Model Providers: one row for the open models, saying what they are and that none is here yet', text)
+  ok(/Free, private and with no internet needed, on this computer\. None downloaded yet\./.test(text) && (await row.count()) === 1 && (await row.getByRole('button').count()) === 1, 'Settings, Model Providers: one row for the open models, saying what they are and that none is here yet', text)
   await row.scrollIntoViewIfNeeded()
   await shot(p, `${which}-builtin-1-offered`)
   // Which jobs run here, the next tab: each kind, Auto, and what Auto does with no model here yet.

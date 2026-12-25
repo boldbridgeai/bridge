@@ -316,7 +316,7 @@ export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = nu
     <header className="om-head">
       <div className="om-titles">
         <h2><Icon name="cube" size={16} /> {t('Open Models')}</h2>
-        <p>{phone ? t('Models that run on your computer: free, private and offline.') : t('Models that run on this computer: free, private and offline.')}</p>
+        <p>{phone ? t('Models that run on your computer: free, private, no internet needed.') : t('Models that run on this computer: free, private, no internet needed.')}</p>
       </div>
     </header>
   )

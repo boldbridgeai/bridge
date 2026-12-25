@@ -318,7 +318,7 @@ function OpenModelsRow({ onChange }) {
         <span className="muted small" data-builtin-now>{!s.offered ? <span title={s.detail || undefined}>{`${s.why || t('None can run on this computer')}.`}</span>
           : going ? t('Downloading {model}: {n}%', { model: going.label, n: going.downloading.percent })
             : s.using ? (more ? t("{model} is in use for Bridge AI's jobs. Also downloaded: {n}.", { model: s.using.label, n: more }) : t("{model} is in use for Bridge AI's jobs.", { model: s.using.label }))
-              : t('Free, private and offline, on this computer. None downloaded yet.')}</span>
+              : t('Free, private and with no internet needed, on this computer. None downloaded yet.')}</span>
       </span>
       <button type="button" className="btn small" onClick={() => openModels()}>{t('Open Models')}</button>
     </div>

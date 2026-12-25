@@ -10,15 +10,22 @@ import { openModels } from './open.js'
 // Once, in few words, wherever one is picked.
 export const localTitle = () => t('Runs on your computer: free, slower, and more likely to get things wrong than the big hosted models.')
 
-// Whether it can start on that model now (/local-agents/check), or null until it's known.
+// Whether it can start on that model now (/local-agents/check), or null until it's known. Something in
+// its way that passes (another agent's turn, too little memory free) is looked at again.
 export function useLocalCheck(kind, model) {
   const [got, setGot] = useState(null)
   useEffect(() => {
     setGot(null)
     if (!kind || !model) return undefined
     let gone = false
-    api(`/local-agents/check?kind=${encodeURIComponent(kind)}&model=${encodeURIComponent(model)}`).then((x) => { if (!gone) setGot(x) }, () => {})
-    return () => { gone = true }
+    let again = null
+    const look = () => api(`/local-agents/check?kind=${encodeURIComponent(kind)}&model=${encodeURIComponent(model)}`).then((x) => {
+      if (gone) return
+      setGot(x)
+      if (x.waits || x.short) again = setTimeout(look, 5000)
+    }, () => {})
+    look()
+    return () => { gone = true; clearTimeout(again) }
   }, [kind, model])
   return got
 }
