@@ -30,9 +30,9 @@ text on your computer and never sent anywhere, unless you pick a speech service 
 for those files), a local model (curated US open-source models such as Google Gemma 4, OpenAI GPT-OSS, Meta Llama and
 Muse Glimmer, Microsoft Phi-4, NVIDIA Nemotron, and IBM Granite, as fits your computer, or another
 GGUF model you search for and pick from Hugging Face) only when you click Search or Download for it
-in Settings › Model Providers or where Tidy what I say needs one (downloaded from Hugging Face and
+in Open Models or where Tidy what I say needs one (downloaded from Hugging Face and
 checked against its SHA-256; what you give it is read on your computer by llama.cpp, which runs
-there and answers only Bridge AI, and is never sent anywhere), a check on
+there and answers only Bridge AI and an agent you start on it, and is never sent anywhere), a check on
 GitHub for a newer version and refreshed model metadata (`shared/model-catalog.json` on GitHub), which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
@@ -1215,6 +1215,10 @@ protects what it receives:
 
 A model that runs on your computer (Ollama, LM Studio, the local model built into Bridge AI, the
 Mac's own speech) isn't a third party: what it reads stays on your computer, and nothing is asked.
+That's so for Claude Code, Codex or OpenCode started on an open model too: what you ask it goes to
+the model on your computer, not to the agent's maker. The agent is still that maker's own program
+(Codex reads its maker's announcements from GitHub as it starts), and a command it runs can use the
+internet, as any agent's can.
 
 **The same protection.** Bridge AI connects only to the providers listed here, and only into your
 own account with each, with your own sign-in or key. The project lists a provider only when its
