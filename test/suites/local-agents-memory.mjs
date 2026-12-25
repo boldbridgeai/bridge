@@ -34,6 +34,9 @@ try {
   // In the picker that's open: this model, under this agent.
   const choose = async (at, side, model) => { await pickerSide(at, side); await at.locator(`.mpk-item[data-model="${model}"]`).first().click(); await until(async () => !(await at.locator('.mpk').count()), 4000, 50) }
 
+  // (Its own tab opens as it starts: waited for, or it would come up in the middle of what's next.)
+  const shown = (at, text) => at.locator('.console').filter({ hasText: text }).first().waitFor({ timeout: 20000 })
+
   // ---------- New Agent, from Open Models ----------
   await openAgent(p, 'view:models')
   await p.locator('.om-row').filter({ hasText: 'GPT-OSS 20B' }).first().locator('[data-om-agent]').click({ timeout: 20000 })
@@ -65,8 +68,10 @@ try {
   const one = await until(async () => (await agents()).find((a) => a.kind === 'codex' && a.model === OSS), 20000)
   ok(one && await until(() => kit.asked().some((x) => /say one/.test(x.said)), 25000), 'Start Anyway starts it', one?.model)
   await kit.rested(one.paneId)
+  await shown(p, 'say one')
   await kit.close(one.paneId)
   await until(async () => !(await agents()).length, 10000)
+  await until(async () => !(await p.locator('.console').count()), 10000)
   // (Let go, so what's free is what it was.)
   await kit.api('/footprint/let-go', { kind: 'llm' }).catch(() => {})
 
@@ -86,6 +91,7 @@ try {
   const two = await until(async () => (await agents()).find((a) => a.kind === 'claude'), 20000)
   ok(two?.model === E4B && await until(() => kit.asked().some((x) => /say two/.test(x.said)), 25000) && (await agents()).length === 1, 'and starts it on that one instead', two?.model)
   await kit.rested(two.paneId)
+  await shown(p, 'say two')
   await p.locator('[data-tour="new-agent"]:visible').first().click()
   await box.locator('textarea').waitFor({ timeout: 15000 })
   ok(/GPT-OSS 20B/.test(await box.locator('.home-chip-model').innerText()), 'for that once: your own pick is as you left it', await box.locator('.home-chip-model').innerText())
@@ -99,6 +105,7 @@ try {
   clearInterval(watch)
   ok(three?.model === E4B && !asked, 'with enough free: it starts, and nothing is asked', [three?.model, asked])
   await kit.rested(three.paneId)
+  await shown(p, 'say three')
 
   // ---------- Hand Off ----------
   await openAgent(p, two.paneId)
