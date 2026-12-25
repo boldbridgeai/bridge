@@ -3,6 +3,7 @@
 // through them instead (Console.jsx, FirstRun.jsx). Their wording as of Claude Code 2.1 and Codex
 // 0.160; a screen this doesn't know still shows as an ordinary question, or in the terminal. Also
 // a sign-in run in a terminal tab of its own (signInScreen: Sign in buttons, server/index.js).
+import fs from 'node:fs'
 import { parseScreen } from '../src/components/questionParse.js'
 
 // Some of these screens are answered with nobody pressing anything (FirstRun.jsx, delegate.js), so a
@@ -45,6 +46,35 @@ const SIGN_IN_URL = /^https:\/\/(?:claude\.ai|claude\.com|console\.anthropic\.co
 const URL_CHARS = /^[\w%.~:/?#[\]@!$&'()*+,;=-]+$/
 
 export const knows = (kind) => !!STEPS[kind]
+
+// Whether a conversation (its log's file) says its agent has worked, and so is past its first-run
+// screens: it has a message. (The file alone doesn't say so: it can be there, empty, while the folder's
+// trust is still asked about.) since: only one from then on (ms), for one that began with another
+// conversation's messages. What can't be told counts as worked, which leaves its question to you: a log
+// that can't be read, one packed away, or one whose first message is further in than this looks.
+const LOOK_IN = 256 * 1024
+export function worked(file, since = 0) {
+  if (!file) return false
+  if (file.endsWith('.zst')) return !since // (packed a week after its last message)
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const { size, mtimeMs } = fs.fstatSync(fd)
+      const b = Buffer.alloc(Math.min(size, LOOK_IN))
+      const text = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, since ? size - b.length : 0))
+      if (!since) return /"(?:type|role)":\s*"(?:user|assistant)"/.test(text) || size > LOOK_IN
+      if (mtimeMs < since) return false
+      let read = 0
+      for (const l of text.split('\n')) {
+        let e
+        try { e = JSON.parse(l) } catch { continue } // (the first, cut off, or one being written)
+        read++
+        if ([e?.type, e?.payload?.role].some((x) => x === 'user' || x === 'assistant') && !(Date.parse(e.timestamp) < since)) return true
+      }
+      return size > 0 && !read
+    } finally { fs.closeSync(fd) }
+  } catch { return true }
+}
 
 // lines: the screen, one string per row. Returns { step, url, keys, code } or null. keys: what
 // answers yes to trusting the folder, wherever that answer is: Claude Code 2.1 put "Yes, proceed"
