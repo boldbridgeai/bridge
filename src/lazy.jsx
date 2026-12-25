@@ -4,7 +4,8 @@ import { untilLoaded, restyle } from './lazyRetry.js'
 // Views that aren't on the first screen load on demand, so the app opens faster: the terminal
 // (xterm), the file viewer (highlighter, markdown), Settings, onboarding, calendar, usage stats,
 // meetings and dictations.
-// preloadViews() fetches them all once the app is idle, so opening one later is still instant.
+// preloadViews() fetches them all once the first screen has its data and the app is idle (App.jsx),
+// so opening one later is still instant.
 // Each export is a drop-in for the component it wraps.
 const LOADERS = {
   Settings: () => import('./components/Settings.jsx'),
