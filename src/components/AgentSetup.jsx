@@ -34,7 +34,7 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms) })
 const planWords = (a) => (!a.plan ? t('Signed in') : /key/i.test(a.plan) ? t('Signed in with an API key') : / /.test(a.plan) ? t('Signed in · {plan}', { plan: a.plan }) : t('Signed in · {plan} plan', { plan: a.plan }))
 
 const Step = ({ n, state, children }) => (
-  <li className={`as-step ${state || ''}`} aria-current={state === 'now' ? 'step' : undefined}>
+  <li className={`as-step ${state ? `s-${state}` : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
     <span className="aa-num" aria-hidden="true">{state === 'did' ? <Icon name="check" size={11} /> : n}</span>
     <div>{children}</div>
   </li>

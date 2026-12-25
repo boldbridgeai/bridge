@@ -18,10 +18,10 @@
 .as-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .as-step { display: flex; align-items: flex-start; gap: 10px; min-width: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-3); }
 .as-step .aa-num { margin-top: 1px; }
-.as-step.did .aa-num { border-color: transparent; color: var(--good); }
-.as-step.now { color: var(--ink); }
-.as-step.now .aa-num { border-color: var(--ink-3); }
-.as-step.soon { color: var(--ink-2); }
+.as-step.s-did .aa-num { border-color: transparent; color: var(--good); }
+.as-step.s-now { color: var(--ink); }
+.as-step.s-now .aa-num { border-color: var(--ink-3); }
+.as-step.s-soon { color: var(--ink-2); }
 .as-step > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; flex: 1; min-width: 0; }
 .as-step p { flex-basis: 100%; }
 .as-wait, .as-hint, .as-problem, .as-links, .as-all { margin: 0; }
