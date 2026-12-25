@@ -52,9 +52,10 @@ export const briefOf = (text, n = 60) => clip(String(text || '').replace(/\n*\((
 // agents: the fleet's (the Chief of Staff, terminals and the bots' answering agents left out by the
 // caller or here); queue: the fleet's; tasks: the Chief of Staff's task list; screen: the pane on your
 // screen; words(a): { ask, reply } what it was last asked and its last reply, or null. An agent on a
-// model of this computer's (localagents.js) is there by its name and how it's doing, and no more: what
-// it's asked, says and wants to run stays on this computer, and this goes to the Chief of Staff's own
-// provider.
+// model of this computer's (localagents.js), or a chat of Bridge AI's own on one, is there by its kind,
+// its space, how it's doing and the name you gave it, and no more: what it's asked, says and wants to
+// run stays on this computer, and this goes to the Chief of Staff's own provider. (Only a name you gave
+// it: the one it starts with is the first words you asked it, or its own title for them.)
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3 }
 export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, words = () => null, cap = CAP } = {}) {
   const list = agents.filter((a) => !a.chief && !a.shellTab && a.kind !== 'shell' && !a.helper?.list)
@@ -68,8 +69,8 @@ export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, w
     used += line.length + 1
     return true
   }
-  const kept = (a) => !!a.local || isLocal(a.accountId)
-  const label = (a) => `${clip(nameOf(a), 60)} [${a.paneId}]`
+  const kept = (a) => !!a.local || isLocal(a.accountId) || (a.kind === 'chat' && /^(ollama|lmstudio|bridge):/.test(a.model || ''))
+  const label = (a) => `${clip(kept(a) && !a.named ? a.kindLabel || 'an agent' : nameOf(a), 60)}${kept(a) ? ' on this computer\'s model' : ''} [${a.paneId}]`
   // What waits on you, first: agents asking, then your tasks that wait on you.
   const asking = list.filter((a) => a.status === 'blocked' || a.cloud?.ask)
   const waitingTasks = tasks.filter((x) => x.status === 'waiting')

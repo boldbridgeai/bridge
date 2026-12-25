@@ -253,8 +253,9 @@ built-in tile, how many widgets were made and added by kind and view, and why a 
 
 When you talk to the Chief of Staff (Talk), what you said goes to it as any message you type does,
 with a summary Bridge AI makes on your computer of what it shows (your agents, what they were last
-asked and said, what waits on you, the agent on your screen; of an agent on an open model on this
-computer only its name and how it's doing, never what it was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
+asked and said, what waits on you, the agent on your screen; of an agent or a chat on a model on this
+computer only its kind, its space, how it's doing and the name you gave it if you did, never what it
+was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
 fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
 Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak

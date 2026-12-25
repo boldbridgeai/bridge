@@ -352,36 +352,75 @@ function opencodeStart({ url, key, model, ctx, dir, access, version }) {
     args: ['--model', at, ...(Number.parseInt(version, 10) >= 2 ? ['--standalone'] : [])],
   }
 }
-// What OpenCode may do: it goes by the last rule that fits. Yours count after what you chose here,
-// but one that allows everything; so does what the project's own refuses or asks about, never what it
-// allows. Full access asks nothing, and edits chosen aren't asked about; what's refused stays so.
-// What yours or the project's says of every tool ("*") goes for each it doesn't name.
-// No tools that need the network, or that a small model reads about for nothing.
+// What OpenCode may do: it goes by the last rule that fits, and a tool's name can be a pattern too.
+// Yours count after what you chose here, but one that allows everything. Then what the project's own
+// refuses or asks about, never what it allows, and never so that something you refuse is only asked
+// about: where one list can't say both exactly, it's the stricter. Full access asks nothing, and edits
+// chosen aren't asked about; what's refused stays so. What yours or the project's says of every tool
+// ("*") goes for each it doesn't name. No tools that need the network, or that a small model reads
+// about for nothing.
 const STRICT = ['allow', 'ask', 'deny']
+const like = (pattern, name) => pattern === name || (/[*?]/.test(pattern) && new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, 's').test(name))
 export function opencodeRules(access, yours, project = []) {
   const how = access === 'full' ? { edit: 'allow', bash: 'allow', external_directory: 'allow', doom_loop: 'allow' } : { edit: access === 'edits' ? 'allow' : 'ask', bash: 'ask' }
   const list = (r) => (typeof r === 'string' ? [['*', r]] : r && typeof r === 'object' ? Object.entries(r) : []).filter(([, a]) => STRICT.includes(a))
   const whole = (x, tool) => list(x[tool]).filter(([p]) => p === '*').at(-1)?.[1] || null
   const counts = (tool, p, a) => a === 'deny' || (a === 'ask' && access !== 'full' && !(tool === 'edit' && p === '*' && access === 'edits'))
   const every = (x) => { const a = whole(x, '*'); return a && counts('*', '*', a) ? a : null }
-  const rules = {}
-  // (Put last, whatever was said of it before.)
-  const last = (tool, p, a) => { rules[tool] ||= {}; delete rules[tool][p]; rules[tool][p] = a }
-  const strictest = (l) => l.sort((x, y) => STRICT.indexOf(y) - STRICT.indexOf(x))[0]
-  const from = [yours, ...project]
-  if (from.some(every)) last('*', '*', strictest(from.map(every).filter(Boolean)))
-  for (const [tool, a] of Object.entries(how)) last(tool, '*', strictest([a, ...from.filter((x) => !whole(x, tool)).map(every).filter((e) => e && counts(tool, '*', e))]))
+  const strictest = (l) => l.filter(Boolean).sort((x, y) => STRICT.indexOf(y) - STRICT.indexOf(x))[0]
   const ours = ['edit', 'bash', 'external_directory', 'doom_loop']
+  const rules = new Map() // tool -> Map(pattern -> what), each in the order it's gone by
+  // (Put last, whatever was said of it before.)
+  const last = (tool, p, a) => { if (!rules.has(tool)) rules.set(tool, new Map()); const r = rules.get(tool); r.delete(p); r.set(p, a) }
+
+  // What you chose, and yours.
+  const all = every(yours)
+  for (const [tool, a] of Object.entries(how)) last(tool, '*', strictest([a, !whole(yours, tool) && all && counts(tool, '*', all) && all]))
   for (const [tool, r] of Object.entries(yours)) if (tool !== '*') for (const [p, a] of list(r)) if (counts(tool, p, a) || (a === 'allow' && (ours.includes(tool) ? p !== '*' && access !== 'full' : true))) last(tool, p, a)
-  for (const x of project) if (every(x)) for (const tool of Object.keys(x)) if (tool !== '*' && !ours.includes(tool) && !rules[tool] && whole(x, tool) === 'allow') last(tool, '*', 'allow')
-  const refused = Object.entries(rules).flatMap(([tool, r]) => Object.entries(r).filter(([p, a]) => a === 'deny' && p !== '*').map(([p]) => [tool, p, 'deny']))
-  const theirs = project.flatMap((x) => Object.entries(x).filter(([tool]) => tool !== '*').flatMap(([tool, r]) => list(r).filter(([p, a]) => counts(tool, p, a)).map(([p, a]) => [tool, p, a])))
-  for (const [tool, p, a] of theirs) if (a === 'ask' && !Object.entries(rules[tool] || {}).every(([, x]) => x === 'deny')) last(tool, p, a)
-  if (theirs.some(([, , a]) => a === 'ask')) for (const x of refused) last(...x)
-  for (const x of theirs) if (x[2] === 'deny') last(...x)
+
+  // The project's: each tool it names has a rule of its own here first, which says what held so far.
+  const star = strictest([all, ...project.map(every)])
+  // (So that each tool's own rule says all that holds for it: with what an earlier one that fits it
+  // says first, or yours of every tool, and what a later one does last. That one goes before it.)
+  const under = (tool, before) => before.filter(([k]) => like(k, tool)).at(-1)?.[1] || new Map(all ? [['*', all]] : [])
+  const add = (r, more) => { for (const [p, a] of more) { r.delete(p); r.set(p, a) } return r }
+  if (project.length) {
+    const own = []
+    for (const [tool, r] of rules) {
+      const full = r.has('*') ? r : add(new Map(under(tool, own)), r)
+      const fits = own.findIndex(([k]) => like(tool, k))
+      for (const [k, o] of own) if (like(tool, k)) add(o, r)
+      own.splice(fits < 0 ? own.length : fits, 0, [tool, full])
+    }
+    rules.clear()
+    for (const [tool, r] of own) rules.set(tool, r)
+  }
+  const named = [...new Set(project.flatMap((x) => Object.keys(x).filter((t) => t !== '*' && list(x[t]).some(([p, a]) => counts(t, p, a)))))]
+  for (const t of named) {
+    if (rules.has(t)) continue
+    const mine = new Map(under(t, [...rules]))
+    // (A pattern before those it fits, which keep their own.)
+    if (/[*?]/.test(t)) { const rest = [...rules]; rules.clear(); rules.set(t, mine); for (const [k, r] of rest) rules.set(k, r) } else rules.set(t, mine)
+  }
+  const theirs = []
+  for (const x of project) for (const tool of rules.keys()) {
+    const e = every(x)
+    if (e && !whole(x, tool) && counts(tool, '*', e)) theirs.push([tool, '*', e])
+    for (const t of Object.keys(x)) if (t !== '*' && (like(t, tool) || like(tool, t))) for (const [p, a] of list(x[t])) if (counts(tool, p, a)) theirs.push([tool, p, a])
+  }
+  for (const [tool, p, a] of theirs) {
+    if (a !== 'ask') continue
+    const r = rules.get(tool)
+    if (r.get('*') === 'deny') { for (const [q, was] of r) if (was === 'allow') r.set(q, 'ask'); continue }
+    const refused = [...r].filter(([, was]) => was === 'deny')
+    last(tool, p, 'ask')
+    for (const [q] of refused) last(tool, q, 'deny')
+  }
+  for (const [tool, p, a] of theirs) if (a === 'deny') last(tool, p, 'deny')
+
   // (One rule for all of a tool, said last, is all there is to say of it.)
-  const said = Object.fromEntries(Object.entries(rules).map(([tool, r]) => { const e = Object.entries(r); return [tool, e.at(-1)[0] === '*' ? e.at(-1)[1] : r] }))
-  return { ...said, ...Object.fromEntries(['webfetch', 'websearch', 'task', 'skill', 'todowrite'].map((t) => [t, 'deny'])) }
+  const said = [...rules].filter(([, r]) => r.size).map(([tool, r]) => { const e = [...r]; return [tool, e.at(-1)[0] === '*' ? e.at(-1)[1] : Object.fromEntries(e)] })
+  return { ...(star && { '*': star }), ...Object.fromEntries(said), ...Object.fromEntries(['webfetch', 'websearch', 'task', 'skill', 'todowrite'].map((t) => [t, 'deny'])) }
 }
 
 // What it may do without asking, said outright each time: with nothing said Claude Code (2.1.354)

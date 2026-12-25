@@ -473,7 +473,7 @@ try {
   ok(soon && soon.title === 'Northwind pricing sync' && soon.join, "the floating card's meeting: the one starting within ten minutes, with its suggestions ready", soon)
   const n0 = asked(/^Prepare me for a meeting:/).length
   const p1 = await api('/prep', { event: soonEv })
-  ok(p1.suggest?.items.length === (mailOn ? 3 : 2) && p1.suggest.items[0].kind === 'goal' && /Agree on: Agree the renewal price/.test(p1.suggest.items[0].text) && p1.suggest.items[1].kind === 'follow-up' && /confirm the seat count/.test(p1.suggest.items[1].text) && p1.suggest.label === 'gpt-5' && p1.suggest.model === 'openai:gpt-5', 'kept: the goal, the follow-up and (with mail) the question, and which model said them', p1.suggest)
+  ok(p1.suggest?.items.length === (mailOn ? 3 : 2) && p1.suggest.items[0].kind === 'goal' && /Agree on: Agree the renewal price/.test(p1.suggest.items[0].text) && p1.suggest.items[1].kind === 'follow-up' && /confirm the seat count/.test(p1.suggest.items[1].text) && p1.suggest.label === 'GPT-5' && p1.suggest.model === 'openai:gpt-5', 'kept: the goal, the follow-up and (with mail) the question, and which model said them', p1.suggest)
   ok(p1.suggest?.basis?.invite && p1.suggest.basis.files === 1 && p1.suggest.basis.people === 2 && p1.suggest.basis.last?.title === 'Northwind pricing sync', 'and what they were based on', p1.suggest.basis)
   ok(asked(/^Prepare me for a meeting:/).length === n0, 'looking again asks the model nothing')
   // On demand, for one later today.
@@ -605,7 +605,7 @@ try {
     await until(async () => /wrote these/.test(await card.innerText().catch(() => '')), 15000)
     const text = await card.innerText().catch(() => '')
     const writ = await card.locator('.prep-foot').getAttribute('title').catch(() => '')
-    ok(/Goals and Questions/i.test(text) && /Ines: mock up the empty states/.test(text) && /Bridge AI wrote these at .*, from the invite, 1 file in it, last time \(Design review with Ines, .*\),? and 1 person you've met\./.test(text) && writ === 'Written with gpt-5' && await card.locator('button', { hasText: 'Again' }).count() === 1, 'the panel shows the suggestions, that Bridge AI wrote them (with which model on hover), when, and from what', { text, writ })
+    ok(/Goals and Questions/i.test(text) && /Ines: mock up the empty states/.test(text) && /Bridge AI wrote these at .*, from the invite, 1 file in it, last time \(Design review with Ines, .*\),? and 1 person you've met\./.test(text) && writ === 'Written with GPT-5' && await card.locator('button', { hasText: 'Again' }).count() === 1, 'the panel shows the suggestions, that Bridge AI wrote them (with which model on hover), when, and from what', { text, writ })
     const say = await card.locator('.prep-tip.k-goal .prep-tip-say').innerText().catch(() => '')
     const hover = await card.locator('.prep-tip.k-goal .prep-tip-text').getAttribute('title').catch(() => '')
     const ag = await p.locator('.cal-detail .cal-invite .iv-words').innerText().catch(() => '')
@@ -672,7 +672,7 @@ try {
     await until(async () => /Agree on/.test(await card.locator('.float-card').innerText().catch(() => '')), 10000)
     const fc = await card.locator('.float-card').innerText().catch(() => '')
     const by = await card.locator('.float-card .pg-by').getAttribute('title').catch(() => '')
-    ok(/Northwind pricing sync/.test(fc) && /In \d+ min · /.test(fc) && /3 invited · 2 you've met · 1 new to your meetings/.test(fc) && /Last time, .*: 2 still open/.test(fc) && /Agree on/.test(fc) && /By Bridge AI at/.test(fc) && !/gpt-5/i.test(fc) && by === 'Written with gpt-5' && await card.locator('.float-card a', { hasText: 'Join' }).count() === 1, "the card before it starts: who's coming, last time (the same meeting, so by its date), the goals, by Bridge AI (the model on hover), and Join", { fc, by })
+    ok(/Northwind pricing sync/.test(fc) && /In \d+ min · /.test(fc) && /3 invited · 2 you've met · 1 new to your meetings/.test(fc) && /Last time, .*: 2 still open/.test(fc) && /Agree on/.test(fc) && /By Bridge AI at/.test(fc) && !/gpt-5/i.test(fc) && by === 'Written with GPT-5' && await card.locator('.float-card a', { hasText: 'Join' }).count() === 1, "the card before it starts: who's coming, last time (the same meeting, so by its date), the goals, by Bridge AI (the model on hover), and Join", { fc, by })
     const clamped = await card.evaluate(() => [...document.querySelectorAll('.float-card .prep-line, .float-card .prep-tip-text')].map((x) => ({ text: x.innerText.split('\n')[0], title: x.getAttribute('title') || '' })))
     ok(clamped.length > 3 && clamped.every((x) => x.title && x.title.replace(/\n.*/s, '').length >= Math.min(x.text.length, 1)), 'on the card, each line that may be clamped has all of it on hover', clamped)
     await shot(card, `${tag}calendar-float`)

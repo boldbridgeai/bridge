@@ -52,7 +52,11 @@ const HOST = '127.0.0.1'
 // something is); and all of them together.
 const MOST = 16 * 1024 * 1024
 const MANY = 8
-const HELD = 64 * 1024 * 1024
+const HELD = 32 * 1024 * 1024
+// Connections that haven't shown a good key yet: how many at once (the oldest makes way for a new one,
+// so a program that has none can't keep every agent out), and how long each may take.
+const STRANGERS = 512
+const KEY_MS = Number(process.env.BRIDGE_LOCAL_KEY_MS) || 5000
 const SOON = Number(process.env.BRIDGE_LOCAL_BODY_MS) || 30_000
 // What each kind of agent asks of a model, and how it's answered in its own words.
 const ROUTES = {
@@ -442,7 +446,7 @@ const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 const each = (x) => Array.isArray(x) && x.every(plain)
 // Whether a body is the kind of thing its route takes, as far as what's read of it here goes.
 const readable = (how, b) => plain(b) && (how === 'responses' ? typeof b.input === 'string' || each(b.input) : each(b.messages)) && (b.tools == null || each(b.tools)) && (b.model == null || typeof b.model === 'string')
-let held = 0 // bytes of requests not read whole yet
+let held = 0 // bytes of the requests there are now, until each is answered
 // A request's body, whole, or null once it's been turned down (said) or is gone: too much of it, too
 // slow, or too much at once from everyone.
 function bodyOf(req, res, how) {
@@ -450,7 +454,8 @@ function bodyOf(req, res, how) {
     const parts = []
     let size = 0
     let over = false
-    const end = (v) => { if (over) return; over = true; clearTimeout(slow); held -= size; resolve(v) }
+    // (One read whole counts until it's answered: what's made of it takes many times its bytes.)
+    const end = (v) => { if (over) return; over = true; clearTimeout(slow); if (v && !res.closed) res.once('close', () => { held -= size }); else held -= size; resolve(v) }
     const stop = (code, type, message) => { if (over) return; end(null); refuse(res, how, code, message, type); setTimeout(() => req.destroy(), 200).unref() }
     const slow = setTimeout(() => stop(408, 'timeout_error', 'That took too long to arrive'), SOON)
     req.on('data', (b) => {
@@ -475,7 +480,8 @@ function drop(req) {
 }
 async function answer(req, res) {
   const from = req.socket.remoteAddress
-  const no = (code, message, type = code === 401 ? 'authentication_error' : 'permission_error') => { drop(req); json(res, code, { type: 'error', error: { type, message } }) }
+  // (Without a good key the connection ends with the answer.)
+  const no = (code, message, type = code === 401 ? 'authentication_error' : 'permission_error') => { drop(req); if (code === 401) { res.setHeader('connection', 'close'); res.once('finish', () => setTimeout(() => req.destroy(), 200).unref()) } json(res, code, { type: 'error', error: { type, message } }) }
   if (from !== HOST && from !== `::ffff:${HOST}`) return req.socket.destroy()
   if (req.headers.host !== `${HOST}:${port}`) return no(403, 'Not here')
   // (Not Sec-Fetch-Mode: Node's own fetch sends it, so an agent that runs on Node does.)
@@ -489,6 +495,7 @@ async function answer(req, res) {
     return c && NONCE.test(asked) ? json(res, 200, { proof: proof(c.hash, 'gate', asked, String(port)) }) : no(404, 'Not here', 'not_found_error')
   }
   const a = whose(req)
+  if (a) strangers.delete(req.socket)
   if (a && !(await stillOpen(a.pane))) take(a.pane)
   if (!a || agents.get(a.pane) !== a) return no(401, 'This key isn\'t good any more. Restart the agent in Bridge AI.')
   // (Claude Code asks whether anyone is there as it starts.)
@@ -527,6 +534,16 @@ async function answer(req, res) {
 // ---------- The address ----------
 let server = null
 let opening = null
+const strangers = new Set() // connections that haven't shown a good key, the oldest first
+function arrives(socket) {
+  strangers.add(socket)
+  if (strangers.size > STRANGERS) { const [oldest] = strangers; strangers.delete(oldest); oldest.destroy() }
+  // (Looked at once more a moment later: what came while this was busy is read first.)
+  const late = () => { if (strangers.has(socket)) socket.destroy() }
+  const t = setTimeout(() => setTimeout(late, 250).unref(), KEY_MS)
+  t.unref()
+  socket.once('close', () => { clearTimeout(t); strangers.delete(socket) })
+}
 export const address = () => (server ? `http://${HOST}:${port}` : null)
 // Its port, for whatever shows or shares ports of yours to leave out (index.js isDevPort, shares.js).
 export const ports = () => (port == null ? [] : [port])
@@ -539,7 +556,7 @@ export function open() {
     s.requestTimeout = 0
     s.headersTimeout = 10_000
     s.keepAliveTimeout = 65_000
-    s.maxConnections = 256
+    s.on('connection', arrives)
     s.once('error', reject)
     s.listen({ port: 0, host: HOST, exclusive: true }, () => { s.removeListener('error', reject); s.on('error', () => {}); port = s.address().port; server = s; resolve(port) })
   }).finally(() => { opening = null })

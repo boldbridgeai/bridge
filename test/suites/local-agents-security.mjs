@@ -11,6 +11,7 @@
 //     to sign in to.
 import fs from 'node:fs'
 import http from 'node:http'
+import { connect } from 'node:net'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { checks, until, sleep, TEST } from '../lib/harness.mjs'
@@ -99,6 +100,14 @@ try {
     [r('edits', {}, { edit: 'deny', '*': 'allow' }), '- deny ask -'],
     [r('edits', { bash: { 'rm *': 'deny' } }, { bash: { 'rm *': 'ask', 'git *': 'ask' } }), '- allow {"*":"ask","git *":"ask","rm *":"deny"} -'],
     [r('ask', { bash: 'deny' }, { bash: 'ask' }), '- ask deny -'],
+    [r('ask', {}, { '*': 'ask', read: 'allow' }), 'ask ask ask -'],
+    [r('ask', { '*': 'ask' }, { '*': 'ask', read: 'allow' }), 'ask ask ask -'],
+    [r('ask', { '*': 'deny' }, { '*': 'ask', read: 'allow' }), 'deny deny deny -'],
+    [r('ask', {}, { '*': 'deny' }, { '*': 'ask', read: 'allow' }), 'deny deny deny -'],
+    [r('ask', { read: { '*': 'deny', 'a*': 'ask' } }, { read: 'ask' }), '- ask ask {"*":"deny","a*":"ask"}'],
+    [r('ask', { read: { '*': 'deny', 'a*': 'allow' } }, { read: 'ask' }), '- ask ask {"*":"deny","a*":"ask"}'],
+    [r('ask', { bash: 'ask' }, { '*': 'deny' }), 'deny deny deny -'],
+    [r('ask', { 're*': 'deny' }, { read: 'ask' }), '- ask ask deny'],
   ]
   ok(table.every(([got, want]) => got === want), 'whichever way they\'re written, nothing refused or asked about is lost, and Full Access asks nothing', table.filter(([a, b]) => a !== b))
   ok(['webfetch', 'websearch'].every((t) => opencodeRules('full', { [t]: 'allow' })[t] === 'deny'), 'and nothing of it goes to the web')
@@ -141,6 +150,25 @@ try {
   ok(big.status === 413 || big.status === 0, 'nor is more than any model here reads kept', big.status)
   const none = await send('{"messages":[', { part: true, key: 'nope' })
   ok(none.status === 401 && await alive(), 'without a key it\'s turned down before it\'s read', none)
+  // A program without a key that keeps opening connections and says nothing on any of them.
+  let going = true
+  let opened = 0
+  const hold = () => { if (!going) return; const s = connect(port, '127.0.0.1', () => { opened++; s.write('POST /v1/messages HTTP/1.1\r\n') }); s.on('error', () => {}); s.on('close', () => setTimeout(hold, 20)); holding.add(s) }
+  const holding = new Set()
+  for (let i = 0; i < 800; i++) hold()
+  await until(() => opened >= 800, 10000, 50)
+  const through = []
+  for (let i = 0; i < 12; i++) { through.push((await send('null')).status); await sleep(100) }
+  going = false
+  for (const s of holding) s.destroy()
+  // (One may be lost in the rush: agents ask again.)
+  ok(through.filter((x) => x === 400).length >= 9, 'nor can it keep an agent out by taking every connection', through)
+  const quiet = await new Promise((resolve) => { const s = connect(port, '127.0.0.1'); const t0 = Date.now(); s.on('error', () => {}); s.on('close', () => resolve(Date.now() - t0)) })
+  ok(quiet < 9000, 'and a connection that shows no key is closed', quiet)
+  // What's asked for at once, together: three of the largest are more than is kept.
+  const large = `[${'{},'.repeat(5 * 1024 * 1024)}{}]`
+  const three = await Promise.all([1, 2, 3].map(() => send(`{"messages":${large}}`)))
+  ok(three.some((x) => x.status !== 400) && (await send('null')).status === 400 && await alive(), 'the largest requests are turned down when there are too many at once, and it goes on', three.map((x) => x.status))
   await kit.send(cl2, 'still there')
   ok(kit.asked().at(-1).said === 'still there', 'and the agent whose key it was goes on')
 
@@ -156,7 +184,7 @@ try {
   const oldAt = host()
   let still = null
   await kit.crash(async () => { await sleep(800); still = isUp(old) }, { keep: 'all' })
-  ok(still === true && await until(() => !isUp(old), 15000) && (IS_WIN || !fs.existsSync(path.dirname(oldAt))) && !kit.read(path.join(kit.data, 'models', 'llm', 'running.json')).includes(`"pid":${old},`), 'a model left loaded when Bridge AI stopped is let go as it starts again', [old, still, isUp(old)])
+  ok(still === true && await until(() => !isUp(old) && (IS_WIN || !fs.existsSync(path.dirname(oldAt))), 15000) && !kit.read(path.join(kit.data, 'models', 'llm', 'running.json')).includes(`"pid":${old},`), 'a model left loaded when Bridge AI stopped is let go as it starts again', [old, still, isUp(old)])
   // Where it has to be a port: only the one started here is believed.
   const run = (more) => {
     const code = `const l = await import(${server('llm.js')}); const out = await l.use(async ({ url, key, at, fetch }) => { const x = await fetch(url + '/props', { headers: { authorization: 'Bearer ' + key } }); return { port: at.port, status: x.status } }, '${E4B}').catch((e) => ({ why: e.message, code: e.code })); await l.stop(); console.log(JSON.stringify(out))`
@@ -179,11 +207,23 @@ try {
   await kit.rested(cl2)
 
   // ---------- What the Chief of Staff is told ----------
-  const one = { paneId: 'w1:1', kind: 'claude', kindLabel: 'Claude Code', title: 'taxes', workspace: 'Home', status: 'blocked', asking: { title: 'Run rm secret-file?' }, accountId: 'claude-local', local: { model: OSS } }
+  const one = { paneId: 'w1:1', kind: 'claude', kindLabel: 'Claude Code', title: 'taxes', named: true, workspace: 'Home', status: 'blocked', asking: { title: 'Run rm secret-file?' }, accountId: 'claude-local', local: { model: OSS } }
   const words = () => ({ ask: 'PRIVATE-ASK', reply: 'PRIVATE-REPLY' })
   const told = snapshot({ agents: [one], words })
   const usual = snapshot({ agents: [{ ...one, accountId: 'claude-default', local: undefined }], words })
   ok(/taxes/.test(told) && /blocked/.test(told) && !/PRIVATE|secret-file/.test(told) && /PRIVATE-ASK/.test(usual) && /PRIVATE-REPLY/.test(usual), 'Talk tells the Chief of Staff its name and how it\'s doing, not what it was asked or said', told)
+  // One that Home started goes by the first words it was asked, until you name it: launched as Home does.
+  const secret = await kit.start('claude', E4B, { cwd: shop, prompt: 'My salary is 91000 and I want to resign', label: 'My salary is 91000 and I want to resign' })
+  await kit.rested(secret)
+  const fleetOne = () => kit.agent(secret)
+  const unnamed = snapshot({ agents: [await fleetOne()], words, screen: secret })
+  ok(!/salary|91000|resign|PRIVATE/.test(unnamed) && unnamed.includes(`[${secret}]`) && /Claude Code/.test(unnamed), 'nor the first words it was asked, which Home names it by', unnamed)
+  await kit.api(`/tabs/${encodeURIComponent((await fleetOne()).tabId)}/rename`, { label: 'Letters' })
+  await until(async () => (await fleetOne())?.named, 10000, 100)
+  ok(/Letters/.test(snapshot({ agents: [await fleetOne()], words })), 'a name you give it is told', snapshot({ agents: [await fleetOne()], words }))
+  const own = { paneId: 'w2:1', kind: 'chat', kindLabel: 'Bridge AI', title: 'My salary', tab: 'My salary', workspace: 'Chats', status: 'idle' }
+  const chats = [E4B, 'ollama:llama3.2:3b', 'anthropic:claude-x'].map((model) => snapshot({ agents: [{ ...own, model }], words }))
+  ok(chats.slice(0, 2).every((x) => !/salary|PRIVATE/.test(x)) && /PRIVATE-ASK/.test(chats[2]), 'a chat on a model on this computer is told of the same way', chats)
 
   // ---------- No account ----------
   const no = []
