@@ -164,6 +164,8 @@ try {
     r.end(o.method === 'GET' || o.method === 'HEAD' ? undefined : body)
   })
   ok((await ask()).status === 200, 'its own key, asked its own way: answered')
+  const nodes = await fetch(`http://127.0.0.1:${gate.port}/v1/messages?beta=true`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': kc }, body: JSON.stringify({ model: E4B, max_tokens: 20, messages: [{ role: 'user', content: 'say hi' }] }) })
+  ok(nodes.status === 200, 'also by an agent that runs on Node, whose own fetch sends what a browser\'s would', [nodes.status, await nodes.text()])
   const others = otherAddresses()
   if (others.length) { const got = await Promise.all(others.map((h) => ask({ host: h.replace(/^\[|\]$/g, '') }))); ok(got.every((g) => g.status === 0), 'from this computer\'s address on the network there\'s nothing listening', got.map((g) => g.text)) } else skip('asking from another address', 'this computer has none')
   ok((await ask({ host: '::1' })).status === 0, 'nor on its other name for itself (::1)')

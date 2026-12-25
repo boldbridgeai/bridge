@@ -281,7 +281,7 @@ async function progress(url, key) {
 const BEGUN = /"type":\s*"(content_block_(start|delta)|response\.(output_item\.added|[a-z_.]*delta))"|"delta":\s*\{\s*"(?!role)/
 
 // ---------- A request ----------
-async function pass(a, req, res, how, body, raw) {
+async function pass(a, req, to, res, how, body, raw) {
   // (How much Claude Code says to think, /effort, is in words of its maker's that llama-server b11960
   // drops, tools/server/server-chat.cpp. GPT-OSS reads its own, and with none thinks for minutes.)
   const effort = how === 'messages' && llm.thinksAs(a.model) && body.output_config?.effort
@@ -309,8 +309,8 @@ async function pass(a, req, res, how, body, raw) {
       if (over || res.headersSent) return resolve()
       phase(a, 'reading')
       const sent = Date.now()
-      const to = new URL(url)
-      const up = http.request({ host: to.hostname, port: to.port, method: 'POST', path: req.url, agent: false, headers: { 'content-type': 'application/json', 'content-length': raw.length, authorization: `Bearer ${key}`, ...(how === 'messages' || how === 'count' ? { 'anthropic-version': String(req.headers['anthropic-version'] || '2023-06-01') } : {}) } })
+      const there = new URL(url)
+      const up = http.request({ host: there.hostname, port: there.port, method: 'POST', path: to, agent: false, headers: { 'content-type': 'application/json', 'content-length': raw.length, authorization: `Bearer ${key}`, ...(how === 'messages' || how === 'count' ? { 'anthropic-version': String(req.headers['anthropic-version'] || '2023-06-01') } : {}) } })
       upstreams.add(up)
       if (how !== 'count') {
         const look = async () => {
@@ -402,13 +402,15 @@ async function answer(req, res) {
   const no = (code, message) => { req.resume(); json(res, code, { type: 'error', error: { type: code === 401 ? 'authentication_error' : 'permission_error', message } }) }
   if (from !== HOST && from !== `::ffff:${HOST}`) return req.socket.destroy()
   if (req.headers.host !== `${HOST}:${port}`) return no(403, 'Not here')
-  if (req.headers.origin || req.headers['sec-fetch-site'] || req.headers['sec-fetch-mode']) return no(403, 'Not for a web page')
+  // (Not Sec-Fetch-Mode: Node's own fetch sends it, so an agent that runs on Node does.)
+  if (req.headers.origin || req.headers['sec-fetch-site']) return no(403, 'Not for a web page')
   const a = whose(req)
   if (a && !(await stillOpen(a.pane))) take(a.pane)
   if (!a || agents.get(a.pane) !== a) return no(401, 'This key isn\'t good any more. Restart the agent in Bridge AI.')
   // (Claude Code asks whether anyone is there as it starts.)
   if (req.method === 'HEAD') { req.resume(); res.writeHead(200); return res.end() }
-  const how = ROUTES[a.kind][new URL(req.url, `http://${HOST}`).pathname]
+  const at = new URL(req.url, `http://${HOST}`)
+  const how = ROUTES[a.kind][at.pathname]
   if (!how) { req.resume(); return json(res, 404, { type: 'error', error: { type: 'not_found_error', message: 'Not here' } }) }
   if (req.method !== 'POST') return no(405, 'Not here')
   const parts = []
@@ -422,7 +424,7 @@ async function answer(req, res) {
     try { body = JSON.parse(raw) } catch { return refuse(res, how, 400, 'That request isn\'t JSON') }
     const title = titleOf(how, body)
     if (title) return say(res, how, a.model, title, body.stream === true)
-    pass(a, req, res, how, body, raw).catch((e) => { console.log(`A local agent's request failed: ${e.message}`); res.destroy() })
+    pass(a, req, at.pathname + at.search, res, how, body, raw).catch((e) => { console.log(`A local agent's request failed: ${e.message}`); res.destroy() })
   })
 }
 
