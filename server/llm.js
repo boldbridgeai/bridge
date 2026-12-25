@@ -32,12 +32,14 @@
 // BRIDGE_LLM_IDLE_MS (tests): how long it stays loaded after its last answer, whatever the setting.
 import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, execFile } from 'node:child_process'
-import { DATA, ROOT, NODE, ensureDir, writeFileAtomic } from './paths.js'
+import { DATA, ROOT, NODE, IS_WIN, ensureDir, writeFileAtomic } from './paths.js'
 import { machine, freeBytes, freeMemory, atLeast } from './machine.js'
 import { downloadError } from './speech.js'
+import { localFetch } from './localfetch.js'
 import { placeEn } from '../shared/places.js'
 import * as letGo from './letgo.js'
 import * as hub from './hfhub.js'
@@ -740,12 +742,41 @@ const changed = () => { stamp++ }
 // How long it stays loaded after its last answer (letgo.js; BRIDGE_LLM_IDLE_MS, tests), or null to
 // keep it loaded.
 const idleMs = () => letGo.ms(process.env.BRIDGE_LLM_IDLE_MS)
-let server = null // { proc, model, port, key, ctx, short, idleMs, ready, busy, idle, err }
+let server = null // { proc, model, at, key, ctx, short, idleMs, ready, busy, idle, err }
 const freePort = () => new Promise((resolve, reject) => {
   const s = net.createServer()
   s.once('error', reject)
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) })
 })
+// Where it listens: a socket in a new folder only you can open, where no other account on the computer
+// can take its place and answer for it, or hear what it's asked. { socketPath, dir }. (In the
+// temporary folder: a socket's path can't be long, and the data folder's can be.) On Windows, which it
+// has no sockets for, and where no folder is short enough, a port on 127.0.0.1: { port }, trusted only
+// once it's the process started here that listens on it (its).
+const SOCKET_MAX = process.platform === 'linux' ? 107 : 103
+async function place() {
+  if (!IS_WIN && process.env.BRIDGE_LLAMA_PORT !== '1') { // (BRIDGE_LLAMA_PORT: a test's)
+    for (const base of [os.tmpdir(), '/tmp']) {
+      // (A comma would be two addresses to it.)
+      if (base.includes(',') || Buffer.byteLength(path.join(base, 'bridge-llm-XXXXXX', 'llm.sock')) > SOCKET_MAX) continue
+      try { const dir = fs.mkdtempSync(path.join(base, 'bridge-llm-')); return { socketPath: path.join(dir, 'llm.sock'), dir } } catch { /* the next */ }
+    }
+  }
+  return { port: await freePort() }
+}
+const clear = (at) => { if (at.dir) try { fs.rmSync(at.dir, { recursive: true, force: true }) } catch { /* the system's cleaner's */ } }
+// Whether it's our own process that listens there. (Another program could have taken the port in the
+// moment between its being found free and llama-server's asking for it.)
+export function listenersIn(out, port, win = IS_WIN) {
+  if (!win) return [...String(out).matchAll(/^p(\d+)$/gm)].map((m) => Number(m[1]))
+  return String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)).filter((c) => c[0] === 'TCP' && c[1] === `127.0.0.1:${port}` && c[2] === '0.0.0.0:0').map((c) => Number(c.at(-1)))
+}
+const its = (at, pid) => (at.dir ? Promise.resolve(true) : new Promise((resolve) => {
+  const [cmd, args] = IS_WIN ? ['netstat', ['-ano', '-p', 'TCP']] : ['lsof', ['-nP', `-iTCP@127.0.0.1:${at.port}`, '-sTCP:LISTEN', '-Fp']]
+  execFile(cmd, args, { timeout: 5000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (_err, out) => { const who = listenersIn(out, at.port); resolve(who.length > 0 && who.every((p) => p === pid)) })
+}))
+const addressOf = (at) => (at.dir ? 'http://localhost' : `http://127.0.0.1:${at.port}`)
+const asking = (at) => (url, o) => localFetch(url, { ...o, ...(at.dir ? { socketPath: at.socketPath } : {}) })
 // How much it reads at a time at most, before its memory is looked at (modelfit.js).
 export const contextFor = mostContext
 // A model as it runs here: { ok, why, level, ctx, need }. o.ctx: reading at least this many tokens at
@@ -781,7 +812,37 @@ export async function stop() {
   try { s.proc.kill() } catch { /* gone */ }
   await new Promise((r) => (s.proc.exitCode !== null || s.proc.signalCode ? r() : s.proc.once('exit', r)))
 }
-process.on('exit', () => { try { server?.proc.kill() } catch { /* gone */ } })
+process.on('exit', () => { if (!server) return; try { server.proc.kill() } catch { /* gone */ } clear(server.at); forget(server.proc.pid) })
+
+// Which llama-server is running, and for whom: it doesn't end by itself when Bridge AI's server is
+// killed or crashes, and would keep its memory, with the next one's model loaded beside it. So one
+// whose server is gone is ended, as Bridge AI starts and before any other is started (leftBehind).
+const MARK = () => path.join(DIR(), 'running.json')
+const note = (pid, at) => { try { ensureDir(DIR()); writeFileAtomic(MARK(), `${JSON.stringify({ pid, by: process.pid, at })}\n`, { mode: 0o600 }) } catch { /* a full disk: it's only ended when this is */ } }
+const forget = (pid) => { try { if (JSON.parse(fs.readFileSync(MARK(), 'utf8')).pid === pid) fs.unlinkSync(MARK()) } catch { /* none */ } }
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+const lineOf = (pid) => new Promise((r) => {
+  const [cmd, args] = IS_WIN ? ['tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']] : ['ps', ['-ww', '-o', 'command=', '-p', String(pid)]]
+  execFile(cmd, args, { timeout: 5000, windowsHide: true }, (_e, out) => r(String(out || '')))
+})
+export async function leftBehind() {
+  let r = null
+  try { r = JSON.parse(fs.readFileSync(MARK(), 'utf8')) } catch { return false }
+  if (!Number.isInteger(r?.pid) || r.pid < 2 || r.by === process.pid || alive(r.by)) return false
+  // (Still that very program, by what it was started with: its number may be another's by now.)
+  const as = r.at?.dir ? r.at.socketPath : `--port ${r.at?.port} `
+  const same = async () => alive(r.pid) && (await lineOf(r.pid)).includes(IS_WIN ? 'llama-server' : as)
+  const was = await same()
+  for (const sig of ['SIGTERM', 'SIGKILL']) {
+    if (!(await same())) break
+    try { process.kill(r.pid, sig) } catch { /* gone */ }
+    for (let i = 0; i < 30 && alive(r.pid); i++) await new Promise((x) => setTimeout(x, 100))
+  }
+  if (r.at?.dir && /^bridge-llm-/.test(path.basename(r.at.dir))) clear(r.at)
+  try { fs.unlinkSync(MARK()) } catch { /* gone */ }
+  if (was) console.log('The local model was still loaded from before Bridge AI stopped: let go')
+  return was
+}
 
 // llama-server started with model m. o: { ctx, idleMs } (use(), below).
 async function start(m, o = {}) {
@@ -792,26 +853,33 @@ async function start(m, o = {}) {
   const here = await plan(m, o)
   if (!here.ok) throw Object.assign(new Error(o.ctx && runsHere(f, m.id).ok ? `${m.label} can't read that much at a time on this computer: it would take about ${Math.ceil(here.need)} GB of memory` : here.why), { code: 'not_here' })
   if (!have(m.id)) throw Object.assign(new Error(`${m.label} isn't downloaded. Download it in ${placeEn('openModels')}.`), { code: 'not_downloaded' })
+  await leftBehind()
   // One that fits this computer and not what's free right now is started, and said, with a smaller
   // one that's here (status(), "Loading the local model…", and in the chat). Open Models asks first.
   const short = await shortOf(m, here.need)
-  const port = await freePort()
+  const at = await place()
   const key = crypto.randomBytes(24).toString('hex')
   const ctx = here.ctx || contextFor(f.machine.memGB, m)
-  const args = ['-m', path.join(dirOf(m), filesOf(m)[0].name), '--host', '127.0.0.1', '--port', String(port), '-c', String(ctx), '-np', '1', '--alias', 'bridge', '--no-webui', '--cache-ram', String(spareMB(f.machine, here.need || 0, await freeMemory().catch(() => null)))]
+  const args = ['-m', path.join(dirOf(m), filesOf(m)[0].name), ...(at.dir ? ['--host', at.socketPath] : ['--host', '127.0.0.1', '--port', String(at.port)]), '-c', String(ctx), '-np', '1', '--alias', 'bridge', '--no-webui', '--cache-ram', String(spareMB(f.machine, here.need || 0, await freeMemory().catch(() => null)))]
   // Metal on an Intel Mac's GPU gives wrong answers (llama.cpp #30702): the processor there.
   if (f.machine.platform === 'darwin' && f.machine.arch === 'x64') args.push('-ngl', '0')
   const [cmd, argv, more] = command(f.bin, args)
   const proc = spawn(cmd, argv, { cwd: path.dirname(f.bin), env: { ...envFor(f.bin), ...more, LLAMA_API_KEY: key }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
-  const me = { proc, model: m.id, port, key, ctx, need: here.need || 0, short, idleMs: o.idleMs, busy: 0, err: '', started: Date.now() }
+  const me = { proc, model: m.id, at, key, ctx, need: here.need || 0, short, idleMs: o.idleMs, busy: 0, err: '', started: Date.now() }
   proc.stderr.on('data', (b) => { me.err = (me.err + b).slice(-3000) })
   proc.on('error', (e) => { me.err += `\n${e.message}` })
-  proc.on('exit', () => { clearTimeout(me.idle); if (server === me) server = null })
+  if (proc.pid) note(proc.pid, at)
+  proc.on('exit', () => { clearTimeout(me.idle); clear(at); forget(proc.pid); if (server === me) server = null })
   me.ready = (async () => {
     const end = Date.now() + 3 * 60_000 // a big model from a slow disk
     while (Date.now() < end) {
       if (proc.exitCode !== null || proc.signalCode) throw Object.assign(new Error(`${m.label} stopped as it loaded: ${me.err.trim().split('\n').filter(Boolean).pop() || proc.exitCode || proc.signalCode}`), { code: 'stopped' })
-      try { if ((await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) })).ok) return } catch { /* not up yet */ }
+      let up = false
+      try { up = (await asking(at)(`${addressOf(at)}/health`, { signal: AbortSignal.timeout(1000) })).ok } catch { /* not up yet */ }
+      if (up) {
+        if (await its(at, proc.pid)) return
+        if (proc.exitCode === null && !proc.signalCode) throw Object.assign(new Error('Another program took the address the model was to answer at. Try again.'), { code: 'taken' })
+      }
       await new Promise((r) => setTimeout(r, 250))
     }
     throw Object.assign(new Error(`${m.label} took too long to load`), { code: 'stopped' })
@@ -821,7 +889,9 @@ async function start(m, o = {}) {
   try { await me.ready } catch (e) { if (server === me) await stop(); throw e }
   return me
 }
+// (Its socket taken away, by something that empties temporary folders: nobody can ask it any more.)
 const live = (s) => s && !s.stopped && s.proc.exitCode === null && !s.proc.signalCode
+const reached = (s) => !s.at.dir || fs.existsSync(s.at.socketPath)
 // Unused for a while from now: the model's memory goes back. (Asked to let go while it worked:
 // now.)
 function idleLater(s) {
@@ -846,6 +916,7 @@ async function running(m, o = {}) {
     }
     if (live(server) && server.model === m.id && enough(server.ctx)) {
       await server.ready
+      if (server && !reached(server)) { while (live(server) && server.busy) await new Promise((r) => setTimeout(r, 200)); await stop(); continue }
       if (o.idleMs !== undefined) server.idleMs = o.idleMs
       return server
     }
@@ -869,14 +940,15 @@ async function wanted(id) {
   const c = await chosen()
   throw Object.assign(new Error(`${c?.label || 'The local model'} isn't downloaded. Download it in ${placeEn('openModels')}.`), { code: 'not_downloaded' })
 }
-// Runs fn({ url, key, ctx, model }) against llama-server running that model (id; none: the one in
-// use), starting it first if need be. One that stops in the middle (a crash, or the computer short
-// of memory) is started again and asked again, once; a second stop is said as it is.
+// Runs fn({ url, key, ctx, model, fetch, at }) against llama-server running that model (id; none: the
+// one in use), starting it first if need be: asked with that fetch, or as http.request takes at. One
+// that stops in the middle (a crash, or the computer short of memory) is started again and asked
+// again, once; a second stop is said as it is.
 // o: how it's run, for a job that needs it otherwise: ctx, how many tokens it must read at a time (a
 // coding agent's); idleMs, how long it stays loaded after its last answer (null: until it's let go
 // or another model is asked for). Neither: as Settings › What Bridge AI Uses says, and as much as
 // fits this computer well. It's kept loaded while fn runs.
-const dropped = (e) => /fetch failed|ECONNRESET|ECONNREFUSED|socket hang up|other side closed|terminated|UND_ERR_SOCKET/i.test(`${e?.message} ${e?.cause?.code || ''} ${e?.cause?.message || ''}`)
+const dropped = (e) => /fetch failed|ECONNRESET|ECONNREFUSED|ENOENT|EPIPE|socket hang up|other side closed|terminated|UND_ERR_SOCKET/i.test(`${e?.message} ${e?.code || ''} ${e?.cause?.code || ''} ${e?.cause?.message || ''}`)
 // A chat is a process of its own (chatagent.js) and never runs llama-server itself, which could load
 // a model beside the one an agent is on: more memory than there is. It asks the server's (localchat.js).
 let through = null
@@ -889,7 +961,7 @@ export async function use(fn, id, o = {}) {
     s.busy++
     clearTimeout(s.idle)
     try {
-      return await fn({ url: `http://127.0.0.1:${s.port}`, key: s.key, ctx: s.ctx, model: s.model })
+      return await fn({ url: addressOf(s.at), key: s.key, ctx: s.ctx, model: s.model, fetch: asking(s.at), at: s.at.dir ? { socketPath: s.at.socketPath } : { host: '127.0.0.1', port: s.at.port } })
     } catch (e) {
       if (tries === 0 && dropped(e)) {
         await new Promise((r) => setTimeout(r, 100))

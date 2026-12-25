@@ -296,7 +296,7 @@ try {
   const only = await notesBy(kit)
   ok(only.model === 'bridge:gemma-4-e2b', 'with no other model, notes are written by it', only)
   const first = launches(kit)[0]
-  ok(first?.host === '127.0.0.1' && first.port > 0 && first.modelThere, 'llama-server starts on first use, on 127.0.0.1, with the downloaded model', first)
+  ok((process.platform === 'win32' ? first?.host === '127.0.0.1' && first.port > 0 : /\/bridge-llm-[^/]+\/llm\.sock$/.test(first?.host || '') && (fs.statSync(path.dirname(first.host)).mode & 0o77) === 0) && first.modelThere, 'llama-server starts on first use, with the downloaded model, listening where only you can reach it (a socket; on Windows a port of 127.0.0.1)', first)
   ok(first?.hasKey && !first.keyInArgs, 'with a key made up for it, handed over in its environment, not on its command line (where any program could read it)', first)
   ok(first?.ctx === 32768, 'reading 32K tokens at a time on a 16 GB computer', first?.ctx)
   ok(llamaLog(kit).filter((x) => x.chat).every((x) => x.chat_template_kwargs?.enable_thinking === false), 'thinking off for Bridge AI\'s own jobs', llamaLog(kit).filter((x) => x.chat).map((x) => x.chat_template_kwargs))

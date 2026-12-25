@@ -839,8 +839,8 @@ async function builtinChat(model, messages, o) {
   // background jobs snappy on low effort while preserving enable_thinking for Gemma / Qwen templates.
   const chatTemplateKwargs = { enable_thinking: !!o.think, ...(mod?.reasoningEffort && !o.think ? { reasoning_effort: 'low' } : {}) }
   try {
-    return await llm.use(({ url, key, name = 'bridge', fetch }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), name, messages, {
-      ...o, ...(fetch ? { fetch, ms: 12 * 60 * 60_000 } : { ms }), extra: { chat_template_kwargs: chatTemplateKwargs },
+    return await llm.use(({ url, key, name = 'bridge', fetch, waits = false }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), name, messages, {
+      ...o, fetch, ms: waits ? 12 * 60 * 60_000 : ms, extra: { chat_template_kwargs: chatTemplateKwargs },
       onStats: (t) => measured(id, t.prompt_n > 200 ? t.prompt_per_second : null, t.predicted_n > 50 ? t.predicted_per_second : null),
     }), id, { signal: o.signal })
   } catch (e) {
