@@ -253,8 +253,8 @@ try {
     return onScreen.has('answer') && part(x, 'llm')?.mb >= 140 && x
   }, 30000, 300)
   ok(onScreen.has('loading') && !!chatHeld && !part(chatHeld, 'llm-chat'), 'a chat with the local model uses the one everything here uses: "Loading the model…" in the chat while it loads, then the answer, and it\'s measured once', { onScreen: [...onScreen], parts: chatHeld?.parts })
-  const chatText = await until(async () => (await row('llm').locator('.uses-what').innerText().catch(() => '')).trim().match(/holds \d+ MB while it's loaded, and lets go after 5 idle minutes\./), 12000, 500)
-  ok(!!chatText, 'said so in words, with when it lets go', chatText?.[0])
+  const chatText = await until(async () => (await row('llm').locator('.uses-what').innerText().catch(() => '')).trim().match(/^The local model, Gemma 4 E2B, holds \d+ MB while it's loaded\.$/), 12000, 500)
+  ok(!!chatText, 'said so in words, as the local model', chatText?.[0])
   ok(!!(await until(async () => !part(await kit.api('/footprint'), 'llm'), MINUTE * 12, 500)), 'and it lets go after the idle time too, as the setting says')
   await kit.api('/settings', { letGo: { on: true, minutes: 1 } }, 'PATCH')
 
