@@ -40,6 +40,7 @@
 .home-pop-portal { position: fixed; z-index: 200; top: auto; bottom: auto; right: auto; transform: none; }
 .home-pop-proj { left: 50%; transform: translateX(-50%); font-size: 13px; letter-spacing: 0; }
 .home-pop-up { top: auto; bottom: calc(100% + 6px); }
+@media (min-width: 700px) { .home-pop-wide { min-width: 330px; } }
 .home-pop > button { display: flex; align-items: flex-start; gap: 9px; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; cursor: pointer; font: 13px var(--font); }
 .home-pop > button > svg, .home-pop > button > .agent-mark { margin-top: 2px; flex: none; color: var(--ink-3); }
 .home-pop > button:hover, .home-pop > button:focus-visible { background: var(--pane-2); outline: none; }

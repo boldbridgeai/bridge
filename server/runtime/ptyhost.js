@@ -17,15 +17,17 @@
 //   { t: 'quit' }   end every terminal, then exit
 // The rest, after a hello with the same protocol (control: true makes that connection the
 // server's; there's one at a time):
-//   spawn { n, id, file, args, cwd, env, cols, rows, meta } -> { re: n, ok, pid }
+//   spawn { n, id, file, args, cwd, env, cols, rows, meta, ends } -> { re: n, ok, pid } (ends: over when
+//     the server's connection is, whatever keep says; a host that can says ends in its answer to hello)
 //   write { id, data } · resize { id, cols, rows } · kill { id, signal }
 //   list { n } -> { re: n, terms: [{ id, pid, cols, rows, title, startedAt, lastOutput, meta, exited }] }
 //   attach { n, id } -> { re: n, ok, screen, cols, rows } (its screen and scrollback), then its output
 //   keep { on }     whether terminals outlive the server (Settings › Keep agents running)
 // Events: { ev: 'data', id, d } · { ev: 'exit', id, code, signal } · { ev: 'ending', why } (stopped from outside)
 // It exits by itself once it has no terminals and no server, and ends its terminals when the
-// server goes away with keep off. It keeps its socket where host.json says (keepSocket), and SIGUSR2
+// server goes away with keep off, or, those that end with it, at once (stopNow). It keeps its socket where host.json says (keepSocket), and SIGUSR2
 // asks it to look now: a server found nothing listening there (hostlink.js reach).
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -115,6 +117,27 @@ async function end(why) {
   process.exit(0)
 }
 
+// Those that end with the server (ends): agents on a model of this computer's, which ask it at an
+// address of the server's. Without it another program could be there, and be told what the agent asks
+// or tell it what to do. So nothing of theirs runs a moment longer: held still first, so nothing gets
+// away while what each has running is found (its commands have the address too), then ended. No longer
+// listed: the next server starts them again.
+function stopNow(those) {
+  if (!those.length) return
+  if (!IS_WIN) for (const t of those) try { process.kill(-t.pid, 'SIGSTOP') } catch { /* gone */ }
+  const all = new Set(those.map((t) => t.pid))
+  if (!IS_WIN) {
+    try {
+      const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 2000, env: { ...process.env, PATH: `/bin:/usr/bin:${process.env.PATH || ''}` } }).split('\n').map((l) => l.trim().split(/\s+/).map(Number))
+      for (let n = 0; n !== all.size;) { n = all.size; for (const [pid, up] of rows) if (all.has(up) && pid > 1) all.add(pid) }
+    } catch { /* its own group, below */ }
+    for (const t of those) try { process.kill(-t.pid, 'SIGKILL') } catch { /* gone */ }
+    for (const pid of all) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+  }
+  for (const t of those) { try { t.p.kill() } catch { /* gone */ } forget(t) }
+  log(`ended ${those.length} terminal(s) that end with the server`)
+}
+
 const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) | 0))
 const str = (v) => (typeof v === 'string' ? v : '')
 
@@ -126,10 +149,11 @@ function spawnTerm(c, m) {
   const rows = int(m.rows, 2, 1000)
   const env = Object.fromEntries(Object.entries(m.env || {}).filter(([, v]) => typeof v === 'string'))
   const p = pty.spawn(str(m.file), Array.isArray(m.args) ? m.args.map(String) : [], { name: 'xterm-256color', cols, rows, cwd: str(m.cwd) || undefined, env })
-  const t = { id, p, term: new Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true }), pid: p.pid, title: '', startedAt: Date.now(), lastOutput: 0, meta: m.meta ?? null, exited: null }
+  const t = { id, p, term: new Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true }), pid: p.pid, title: '', startedAt: Date.now(), lastOutput: 0, meta: m.meta ?? null, ends: m.ends === true, exited: null }
   t.term.onTitleChange((s) => { t.title = s })
   watchModes(t.term)
   p.onData((d) => {
+    if (terms.get(id) !== t) return // (forgotten: ended with the server)
     t.lastOutput = Date.now()
     t.term.write(d)
     const s = ctl?.subs.get(id)
@@ -138,11 +162,13 @@ function spawnTerm(c, m) {
     else send(ctl, { ev: 'data', id, d })
   })
   p.onExit(({ exitCode, signal }) => {
+    if (terms.get(id) !== t) return idle()
     t.exited = { code: exitCode, signal: signal || null }
     // After anything already on its way (a screen being sent), so the server sees it in order.
     t.term.write('', () => {
       if (ctl?.subs.has(id)) { send(ctl, { ev: 'exit', id, code: exitCode, signal: signal || null }); forget(t) }
-      // Nobody to tell: kept, as ended, until a server asks (list).
+      // Nobody to tell: kept, as ended, until a server asks (list). (Not one that ended with its server.)
+      else if (!ctl && t.ends) forget(t)
       idle()
     })
   })
@@ -208,7 +234,7 @@ function onMessage(c, m) {
     if (!hello) return refuse(c, reply)
     c.authed = true
     c.same = hello.protocol === PROTOCOL
-    const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt, dir: DIR }
+    const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt, dir: DIR, ends: 1 }
     if (c.same && hello.control) {
       if (ctl && !ctl.sock.destroyed) return reply({ error: 'busy', ...about })
       ctl = c
@@ -265,6 +291,8 @@ function onConnection(sock) {
     if (c !== ctl) return
     ctl = null
     if (ending) return
+    for (const t of [...terms.values()]) if (t.ends && t.exited) forget(t)
+    stopNow(alive().filter((t) => t.ends))
     if (!keep) return end('server gone, Keep agents running is off')
     log(`server gone; keeping ${alive().length} terminal(s)`)
     idle()

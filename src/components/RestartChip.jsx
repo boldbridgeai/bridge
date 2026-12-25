@@ -41,6 +41,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
       : changed ? t('you changed {setting}', { setting: changed }) : ''
   const sentence = what.charAt(0).toUpperCase() + what.slice(1)
   const working = (fleet?.agents || []).filter((a) => a.status === 'working').length
+  const here = (fleet?.agents || []).some((a) => a.status === 'working' && a.local) // (on a model on this computer: they end with it)
   const canRestart = !viaRelay && !!window.bridgeApp?.restart
   const desktopServer = !!data?.app?.desktop
   // Where a permission was asked for, to come back to after (src/permissions.js).
@@ -62,7 +63,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
           <div className="update-head"><b>{t('Restart to apply')}</b></div>
           <p className="small">{t('{what}. Bridge AI applies it when it restarts, which takes a few seconds.', { what: sentence })}</p>
           {working > 0 && (runtime === 'herdr' || keep
-            ? <p className="small muted">{runtime === 'herdr' ? t('Your agents keep running in herdr meanwhile.') : t('Your agents keep running meanwhile.')}</p>
+            ? <p className="small muted">{runtime === 'herdr' ? t('Your agents keep running in herdr meanwhile.') : t('Your agents keep running meanwhile.')}{here && ` ${t('Those on a model on this computer are interrupted, and go on in their conversations after.')}`}</p>
             : (
               <p className="small warn-text">
                 {working === 1

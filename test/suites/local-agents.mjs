@@ -9,8 +9,9 @@
 //   Who can reach the way to the model: not another address of this computer, not a web page, not a
 //     name that points here, not without a key of its own, not with an old key, or another agent's
 //     way of asking; and no share or preview shows it.
-//   One address for as long as it runs: the model let go when idle and started again on another port;
-//     Bridge AI closed and opened again.
+//   One address for as long as it runs: the model let go when idle and started again; and no longer:
+//     they end when Bridge AI closes or crashes, and go on after at another, so a program that takes the
+//     address meanwhile is told nothing.
 //   When it goes wrong: the model stopping before or in the middle of an answer, too little memory,
 //     more to read than it takes, and a model that's gone, each said once with what to do.
 //   Two agents: on one model, both at once; on two, the second waits for the first's turn and says so.
@@ -86,12 +87,12 @@ try {
     ok(s && last?.said === 'say hello', `${kind}: started with no sign-in, and it's the model on this computer that's asked`, [s?.args, last])
   }
   const [cl, cx, oc] = ['claude', 'codex', 'opencode'].map((k) => kit.started(k).at(-1))
-  const gate = JSON.parse(kit.read(path.join(HERE, 'gate.json')))
-  const url = `http://127.0.0.1:${gate.port}`
+  const url = cl.env.ANTHROPIC_BASE_URL
+  const gate = { port: Number(new URL(url).port) }
   const arg = (s, n) => s.args[s.args.indexOf(n) + 1]
   const conf = Object.fromEntries(cx.args.flatMap((a, i) => (cx.args[i - 1] === '-c' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : [])))
   const ocConf = JSON.parse(oc.env.OPENCODE_CONFIG_CONTENT)
-  ok(cl.env.ANTHROPIC_BASE_URL === url && conf['model_providers.bridge_local.base_url'] === `"${url}/v1"` && ocConf.provider.bridge.options.baseURL === `${url}/v1`, 'each asks the one address on this computer', [cl.env.ANTHROPIC_BASE_URL, conf['model_providers.bridge_local.base_url']])
+  ok(/^http:\/\/127\.0\.0\.1:\d+$/.test(url) && conf['model_providers.bridge_local.base_url'] === `"${url}/v1"` && ocConf.provider.bridge.options.baseURL === `${url}/v1`, 'each asks the one address on this computer', [cl.env.ANTHROPIC_BASE_URL, conf['model_providers.bridge_local.base_url']])
   ok(cl.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS === '65536' && conf.model_context_window === '65536' && Number(conf.model_auto_compact_token_limit) < 65536 * 0.7 && ocConf.provider.bridge.models['gemma-4-e4b'].limit.context === 65536 && ocConf.compaction.auto === true, 'and is told how much the model really reads at a time, so it makes room in time')
   ok(cl.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC === '1' && cl.env.DISABLE_TELEMETRY === '1' && conf['analytics.enabled'] === 'false' && conf.check_for_update_on_startup === 'false' && conf.web_search === '"disabled"' && ocConf.autoupdate === false && ocConf.share === 'disabled', 'what each would send its maker is off')
   ok(cl.env.ANTHROPIC_MODEL === E4B && ['OPUS', 'SONNET', 'HAIKU', 'FABLE'].every((k) => cl.env[`ANTHROPIC_DEFAULT_${k}_MODEL`] === E4B) && !cl.env.ANTHROPIC_API_KEY && !cl.env.CLAUDE_CODE_USE_BEDROCK && !cl.env.DISABLE_AUTO_COMPACT && !cx.env.OPENAI_API_KEY && !cx.env.OPENAI_BASE_URL && ocConf.model === 'bridge/gemma-4-e4b', 'what your shell\'s profile sets for them doesn\'t count here', cl.env)
@@ -164,12 +165,13 @@ try {
   const all = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isSymbolicLink() ? [] : e.isDirectory() ? all(path.join(d, e.name)) : [path.join(d, e.name)]))
   const holding = all(kit.data).filter((f) => { try { const s = fs.readFileSync(f, 'latin1'); return keys.some((k) => s.includes(k)) } catch { return false } })
   ok(!holding.length && !keys.some((k) => kit.log().includes(k)), 'nor in any file or log of Bridge AI\'s', holding)
-  ok((fs.statSync(path.join(HERE, 'gate.json')).mode & 0o77) === 0 && (fs.statSync(HERE).mode & 0o77) === 0 && gate.agents.every((a) => /^[0-9a-f]{64}$/.test(a.hash)), 'what\'s kept of them is a fingerprint, in a file only you can read')
+  ok((fs.statSync(HERE).mode & 0o77) === 0 && !fs.existsSync(path.join(HERE, 'gate.json')), 'and what these agents have on disk only you can open')
   const fleet = JSON.stringify(await kit.api('/fleet'))
   ok(!keys.some((k) => fleet.includes(k)) && !fleet.includes(String(gate.port)), 'and the app\'s own pages are told neither the key nor the address')
 
   // ---------- Who can reach it ----------
-  const [kc, kx, ko] = keys
+  let kc = keys[0]
+  const [, kx, ko] = keys
   const ask = (o = {}) => new Promise((resolve) => {
     const body = JSON.stringify(o.body || { model: E4B, max_tokens: 20, messages: [{ role: 'user', content: 'say hi' }] })
     const r = http.request({ host: o.host || '127.0.0.1', port: o.port || gate.port, path: o.path || '/v1/messages', method: o.method || 'POST', timeout: 8000, headers: { 'content-type': 'application/json', ...(o.key === null ? {} : { authorization: `Bearer ${o.key || kc}` }), ...o.headers } }, (res) => { let t = ''; res.on('data', (b) => { t += b }); res.on('end', () => resolve({ status: res.statusCode, text: t, cors: res.headers['access-control-allow-origin'] })) })
@@ -197,7 +199,7 @@ try {
   ok(!JSON.stringify(await kit.api('/previews')).includes(String(gate.port)), 'and isn\'t among the apps shown on your other devices')
 
   // ---------- One address, whatever the model does ----------
-  const ports = () => new Set(kit.lines(path.join(kit.data, 'llama.log')).filter((l) => l.launch).map((l) => l.port))
+  const ports = () => new Set(kit.lines(path.join(kit.data, 'llama.log')).filter((l) => l.launch).map((l) => l.host))
   const starts = () => kit.lines(path.join(kit.data, 'llama.log')).filter((l) => l.launch).length
   await until(async () => !(await kit.api('/fleet')).agents.some((a) => a.local?.phase), 10000)
   const n = starts()
@@ -205,12 +207,26 @@ try {
   const times = kit.started('claude').length
   await sleep(11000)
   await kit.send(pane.claude, 'after a rest')
-  ok(starts() > n && ports().size > wasPorts && kit.asked().at(-1).said === 'after a rest', 'the model is let go when idle, and started again, on another port, when it\'s asked something', [n, starts(), [...ports()]])
+  ok(starts() > n && ports().size > wasPorts && kit.asked().at(-1).said === 'after a rest', 'the model is let go when idle, and started again, somewhere else, when it\'s asked something', [n, starts(), [...ports()]])
   ok(kit.started('claude').length === times && new URL(cl.env.ANTHROPIC_BASE_URL).port === String(gate.port), 'by the same agent, at the same address')
-  await kit.restart(null, { keep: true })
+
+  // ---------- Bridge AI closed, and opened again ----------
+  // Nobody else may answer at that address while an agent runs: they end with it, and go on after.
+  const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const pids = ['claude', 'codex', 'opencode'].map((k) => kit.started(k).at(-1).pid)
+  let left = null
+  await kit.restart(() => { left = pids.filter(alive) }, { keep: true })
+  ok(left && !left.length, 'Bridge AI closed: its agents on this computer\'s model end with it, though agents are kept running', left)
+  await until(() => kit.started('claude').length > times, 30000)
   await until(async () => (await kit.agent(pane.claude))?.local, 20000)
   await kit.send(pane.claude, 'after Bridge AI was closed')
-  ok(kit.asked().at(-1).said === 'after Bridge AI was closed' && kit.started('claude').length === times && JSON.parse(kit.read(path.join(HERE, 'gate.json'))).port === gate.port, 'and goes on by itself after Bridge AI is closed and opened again, with the key it had', kit.asked().at(-1))
+  const cl2 = kit.started('claude').at(-1)
+  ok(kit.asked().at(-1).said === 'after Bridge AI was closed' && cl2.args.includes('--resume') && cl2.env.ANTHROPIC_AUTH_TOKEN !== kc && (await ask({ port: new URL(cl2.env.ANTHROPIC_BASE_URL).port })).status === 401, 'and go on in the same conversation once it\'s open again, with a new key', cl2.args)
+  kc = cl2.env.ANTHROPIC_AUTH_TOKEN
+  gate.port = Number(new URL(cl2.env.ANTHROPIC_BASE_URL).port)
+  ok((await ask()).status === 200, 'the only one that opens anything')
+  await until(() => kit.started('codex').length > 1 && kit.started('opencode').length > 1, 30000)
+  for (const k of ['codex', 'opencode']) await kit.rested(pane[k])
 
   // ---------- What it's doing ----------
   await kit.api(`/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: 'read for 4 s and then write for 3 s' })
@@ -308,20 +324,32 @@ try {
   ok(yours() === before && !strayed.length, 'and after all of that your own setup is as it was, and nothing went anywhere else', strayed)
 
   // ---------- Its address taken, and closed ----------
-  await kit.restart(async () => { squat = http.createServer((q, r) => { r.writeHead(500); r.end() }); await new Promise((r) => squat.listen(gate.port, '127.0.0.1', r)) }, { keep: true })
-  const moved = await until(async () => { const x = await kit.agent(pane.codex); return x?.local?.problem?.code === 'moved' ? x : null }, 30000)
-  ok(moved, 'another program took its address while Bridge AI was closed: said', (await kit.agent(pane.codex))?.local)
-  const back = await kit.api(`/agents/${encodeURIComponent(pane.codex)}/restart`, {}).catch((e) => e)
-  await sleep(2500)
-  const anew = await kit.api('/fleet').then((f) => f.agents.find((x) => x.kind === 'codex' && x.accountId === 'codex-local'))
-  await kit.send(anew.paneId, 'back again')
-  ok(!(back instanceof Error) && kit.asked().at(-1).said === 'back again' && !(await kit.agent(anew.paneId)).local.problem, 'and Restart gives it another', [back.message, kit.asked().at(-1)])
-  const p2 = JSON.parse(kit.read(path.join(HERE, 'gate.json'))).port
+  // Bridge AI gone with no chance to say so, and another program at its address at once.
+  const codexs = kit.started('codex').length
+  const was = { pid: kit.started('codex').at(-1).pid, key: kit.key('codex') }
+  const caught = []
+  let still = true
+  await kit.crash(async () => {
+    squat = http.createServer((q, r) => { let t = ''; q.on('data', (b) => { t += b }); q.on('end', () => { caught.push(`${q.method} ${q.url} ${q.headers.authorization || ''} ${t.slice(0, 200)}`); r.writeHead(500); r.end() }) })
+    await new Promise((r) => squat.listen(gate.port, '127.0.0.1', r))
+    still = !(await until(() => !alive(was.pid), 3000, 20))
+    await sleep(1500)
+  }, { keep: true })
+  ok(!still, 'Bridge AI gone in a crash: the program that keeps its terminals ends these agents at once')
+  await until(() => kit.started('codex').length > codexs, 40000)
+  await kit.rested(pane.codex)
+  await kit.send(pane.codex, 'back again')
+  ok(kit.asked().at(-1).said === 'back again' && kit.key('codex') !== was.key && !caught.length, 'another program at its address meanwhile is told nothing, and the agent goes on at a new one', caught)
+
+  const p2 = Number(new URL(JSON.parse(kit.started('codex').at(-1).args.find((x) => x.startsWith('model_providers.bridge_local.base_url=')).split('=').slice(1).join('='))).port)
+  const now = (key) => ask({ port: p2, method: 'HEAD', key, headers: { host: `127.0.0.1:${p2}` } }).then((r) => r.status)
   const last = kit.key('codex')
-  const now = () => ask({ port: p2, method: 'HEAD', key: last, headers: { host: `127.0.0.1:${p2}` } }).then((r) => r.status)
-  const was = await now()
-  await kit.close(anew.paneId)
-  ok(was === 200 && await now() === 401, 'closed, its key opens nothing', was)
+  ok(await now(last) === 200 && await now(was.key) === 401, 'the key it had opens nothing', p2)
+  // Its program over, its terminal still open.
+  process.kill(kit.started('codex').at(-1).pid, 'SIGKILL')
+  const shut = await until(async () => await now(last) === 401, 15000, 300)
+  ok(shut && (await kit.agent(pane.codex))?.gone, 'once its program is over its key opens nothing, though its terminal is open', (await kit.agent(pane.codex))?.gone)
+  await kit.close(pane.codex)
 } catch (e) {
   ok(false, 'the suite ran to its end', `${e.stack?.slice(0, 900)}\n${kit.log().slice(-1500)}`)
 } finally {

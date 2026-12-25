@@ -46,8 +46,6 @@
 .om-problem { display: flex; align-items: flex-start; gap: 7px; color: var(--ink-2); }
 .om-problem > svg { flex: none; margin-top: 3px; color: var(--warning); }
 .om-problem > span { min-width: 0; overflow-wrap: anywhere; }
-.om-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px 14px; border-radius: var(--r); background: var(--pane-2); }
-.om-ask p { flex: 1 1 280px; min-width: 0; }
 
 .om-more > summary { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-3); list-style: none; border-radius: 6px; }
 .om-more > summary::-webkit-details-marker { display: none; }
@@ -78,7 +76,6 @@
 .om.phone .om-row { grid-template-columns: minmax(0, 1fr); }
 .om.phone .om-row > .om-acts { justify-content: flex-start; }
 .om.phone .om-row > .om-acts:empty { display: none; }
-.om.phone .om-ask .om-acts { flex: 1 1 100%; justify-content: flex-start; }
 .om.phone :is(.btn, .btn.small, .ghost-btn, .om-more > summary) { min-height: 40px; font-size: 14px; }
 .om.phone .om-row > .om-acts > .btn { padding: 0 16px; }
 .om.phone .om-search input { flex-basis: 100%; min-height: 40px; font-size: 16px; }

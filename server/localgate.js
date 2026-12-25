@@ -1,6 +1,6 @@
 // What stands between a coding agent and the local model (llm.js): one address on this computer that
 // stays the same for as long as the agent runs, while llama-server behind it is started when it's
-// asked for something, let go when it's idle and back on another port the next time.
+// asked for something, let go when it's idle and started again the next time.
 //
 // Who can reach it. It listens on 127.0.0.1 and nowhere else, on a port of its own: not Bridge AI's,
 // which is what the phone link, Bridge Connect and Tailscale pass on, so nothing they carry gets
@@ -9,95 +9,119 @@
 //     sending by a name that points here;
 //   · not from a web page at all (a browser says so: Origin, Sec-Fetch-Site), and with no CORS;
 //   · with a key it gave out: one for each agent, made as the agent starts, handed to that one process
-//     in its environment, and no good once its pane is closed (asked each time) or it's started again. Only the key's
-//     SHA-256 is kept (gate.json, readable by you), so an agent goes on after Bridge AI restarts;
+//     in its environment, and no good once that process is over or its pane is closed (asked each
+//     time) or it's started again. Only its SHA-256 is kept, in memory;
 //   · and only for what that kind of agent asks a model (ROUTES): nothing else of llama-server's (its
-//     slots, its settings), and never the key llama-server itself has.
-// A key buys an answer from a model on this computer, and nothing else of Bridge AI's. Another
-// program of yours could read it from the agent's environment, as it could anything else of yours.
-// Nothing shares it: previews on your other devices and Share Links refuse the port (ports). While
-// Bridge AI is closed another program of yours could take the port, and an agent still running would
-// talk to it: its key would open nothing there, but that program would be told what the agent asks.
+//     slots, its settings), and never the key llama-server itself has;
+//   · Bridge AI's own chats (chatagent.js) too, each a process of its own, so that the model is never
+//     loaded twice. A chat's key is in a file for you alone to read (localhome.js chatFile), not in
+//     what it's started with, which the commands it runs would be given, and herdr's command line
+//     would show. It's made again each time Bridge AI starts, and goes with the chat.
+// Any account on this computer can connect to it, and is told nothing without a key. A key buys an
+// answer from a model on this computer, and nothing else of Bridge AI's. Another program of yours could
+// read it from the agent's environment, as it could anything else of yours. Nothing shares it: previews
+// on your other devices and Share Links refuse the port (ports).
+//
+// Who could be there in its place. An agent sends what it reads, and does what comes back, so nobody
+// else may answer at that address while one runs. So an agent never outlives Bridge AI's server, which
+// holds it: on quitting they end first (runtime/builtin.js shutdown), and when the server goes any
+// other way the terminal host ends them as its connection drops (runtime/ptyhost.js stopNow). They
+// start again in their conversations, at a new address with a new key. A chat goes on meanwhile, so it
+// has whoever answers prove it's this, with its own key, before it sends anything (localchat.js, GET
+// /proof), on that same connection.
 //
 // One model at a time (llm.js: two could take more memory than there is). An agent keeps its model
 // while its turn goes on, between its requests too, since another in its place would have to be
 // loaded, and read everything again after. An agent on another model waits for that turn to end, in
-// the order they came, and says who it waits for.
+// the order they came, and says who it waits for. Those on the same model share it, an answer at a
+// time (llama-server has one place for a conversation), and say so too.
 import http from 'node:http'
 import fs from 'node:fs'
-import net from 'node:net'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { ensureDir, writeFileAtomic } from './paths.js'
-import { DIR } from './localhome.js'
+import { DIR, CHATS, chatFile } from './localhome.js'
 import * as llm from './llm.js'
 import * as letGo from './letgo.js'
 import * as usagelog from './usagelog.js'
+import { NONCE, proof } from './runtime/hostid.js'
 
-const FILE = path.join(DIR, 'gate.json')
 const HOST = '127.0.0.1'
-const MOST = 64 * 1024 * 1024 // a request's body: a long conversation with pictures is a few MB
+// What one key can have it hold at once. A request's body: more than any model here reads, with
+// pictures, and all of it soon; a few at a time (an agent's turn, its subagents', counting how long
+// something is); and all of them together.
+const MOST = 16 * 1024 * 1024
+const MANY = 8
+const HELD = 64 * 1024 * 1024
+const SOON = Number(process.env.BRIDGE_LOCAL_BODY_MS) || 30_000
 // What each kind of agent asks of a model, and how it's answered in its own words.
 const ROUTES = {
   claude: { '/v1/messages': 'messages', '/v1/messages/count_tokens': 'count' },
   codex: { '/v1/responses': 'responses' },
   opencode: { '/v1/chat/completions': 'chat' },
+  chat: { '/v1/chat/completions': 'chat' },
 }
 const hashOf = (key) => crypto.createHash('sha256').update(String(key)).digest('hex')
 
 // ---------- Who has a key ----------
-let port = null // once chosen, the same from then on
+let port = null // while it's open: another each time Bridge AI starts
 const agents = new Map() // pane -> { pane, kind, model, ctx, hash } and, while it runs, what it's doing
-let read = false
-function load() {
-  if (read) return
-  read = true
-  try {
-    const d = JSON.parse(fs.readFileSync(FILE, 'utf8'))
-    if (Number.isInteger(d.port) && d.port > 1023 && d.port < 65536) port = d.port
-    for (const a of Array.isArray(d.agents) ? d.agents : []) {
-      if (typeof a?.pane === 'string' && ROUTES[a.kind] && /^[0-9a-f]{64}$/.test(a.hash || '') && typeof a.model === 'string') agents.set(a.pane, fresh({ pane: a.pane, kind: a.kind, model: a.model, ctx: Number(a.ctx) || 0, hash: a.hash }))
-    }
-  } catch { /* none yet */ }
+const isChat = (a) => a.kind === 'chat' // (its model is the one it last asked for: null before that)
+const coding = () => [...agents.values()].filter((a) => !isChat(a))
+// Chats' ways of last time lead nowhere now: each open chat is given another (chats, below).
+let cleaned = false
+function clean() {
+  if (cleaned) return
+  cleaned = true
+  try { for (const f of fs.readdirSync(CHATS)) if (f.endsWith('.json')) fs.unlinkSync(path.join(CHATS, f)) } catch { /* none */ }
 }
-const fresh = (a) => ({ ...a, seen: Date.now(), size: 0, active: 0, holds: false, lastEnd: 0, phase: null, since: 0, read: null, waits: null, problem: null, asked: 0 })
-function save() {
-  ensureDir(DIR)
-  try { fs.chmodSync(DIR, 0o700) } catch { /* Windows */ }
-  writeFileAtomic(FILE, `${JSON.stringify({ port, agents: [...agents.values()].map(({ pane, kind, model, ctx, hash }) => ({ pane, kind, model, ctx, hash })) }, null, 2)}\n`, { mode: 0o600 })
-}
+const fresh = (a) => ({ ...a, seen: Date.now(), size: 0, open: 0, active: 0, now: 0, holds: false, lastEnd: 0, phase: null, since: 0, read: null, waits: null, problem: null, asked: 0 })
 // A key for the agent about to start in this pane, on this model, reading ctx tokens at a time. The
 // one it had before, if any, is no good from here on.
 export function give({ pane, kind, model, ctx }) {
-  load()
   if (!ROUTES[kind]) throw new Error(`${kind} can't use a model on this computer`)
   const key = `bridge-local-${crypto.randomBytes(32).toString('base64url')}`
   agents.set(pane, fresh({ pane, kind, model, ctx, hash: hashOf(key) }))
-  save()
   changed()
   return key
 }
 export function take(pane) {
-  load()
+  const a = agents.get(pane)
   if (!agents.delete(pane)) return
-  save()
-  if (!agents.size) llm.idleAs()
+  if (isChat(a)) unlink(a)
+  else if (!coding().length) llm.idleAs()
   changed()
 }
+const unlink = (a) => { try { fs.unlinkSync(chatFile(a.session)) } catch { /* gone */ } }
 // Only these panes still have their agent running (told every time the agents are looked at). Not seen
 // for a minute on end: one that's just starting, or that a look missed, isn't gone.
 let lookedAt = 0
 export function keep(panes) {
-  load()
   const now = Date.now()
   const missed = now - lookedAt > 30_000 // (nobody was looking: what wasn't seen meanwhile says nothing)
   lookedAt = now
   for (const a of agents.values()) if (missed || panes.has(a.pane)) a.seen = now
-  const gone = [...agents.values()].filter((a) => now - a.seen > 60_000).map((a) => a.pane)
+  const gone = [...agents.values()].filter((a) => now - a.seen > 60_000)
   if (!gone.length) return
-  for (const p of gone) agents.delete(p)
-  save()
-  if (!agents.size) llm.idleAs()
+  for (const a of gone) { agents.delete(a.pane); if (isChat(a)) unlink(a) }
+  if (!coding().length) llm.idleAs()
+}
+// The chats that are open, [{ pane, session }], told every time the agents are looked at: each is
+// given its way to the model, once there's one here to ask.
+export async function chats(list) {
+  clean()
+  const need = () => list.filter(({ pane, session }) => { const a = agents.get(pane); return chatFile(session) && !(a?.session === session && a.at === port) })
+  if (!need().length || !llm.any()) return
+  await open()
+  for (const { pane, session } of need()) {
+    const was = agents.get(pane)
+    if (was && isChat(was) && was.session !== session) unlink(was)
+    const key = `bridge-local-${crypto.randomBytes(32).toString('base64url')}`
+    agents.set(pane, { ...fresh({ pane, kind: 'chat', model: null, ctx: 0, hash: hashOf(key) }), session, at: port })
+    ensureDir(CHATS)
+    try { fs.chmodSync(DIR, 0o700); fs.chmodSync(CHATS, 0o700) } catch { /* Windows */ }
+    writeFileAtomic(chatFile(session), `${JSON.stringify({ url: address(), key })}\n`, { mode: 0o600 })
+  }
 }
 const whose = (req) => {
   const auth = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''))?.[1] || String(req.headers['x-api-key'] || '')
@@ -108,7 +132,8 @@ const whose = (req) => {
 }
 
 // ---------- What each one is doing ----------
-// phase: 'waiting' (another agent has another model), 'loading', 'reading', 'writing' or null.
+// phase: 'waiting' (for another's turn on another model, or its answer from this one), 'loading',
+// 'reading', 'writing' or null.
 const heard = new Set()
 export const onChange = (fn) => { heard.add(fn); return () => heard.delete(fn) }
 let due = null
@@ -122,7 +147,6 @@ function phase(a, p, more = {}) {
   if (JSON.stringify([a.phase, a.read?.percent, a.waits]) !== was) changed()
 }
 export function stateOf(pane) {
-  load()
   const a = agents.get(pane)
   return a ? { phase: a.phase, since: a.since, read: a.read, waits: a.waits, problem: a.problem, model: a.model, ctx: a.ctx, asked: a.asked, size: a.size } : null
 }
@@ -143,37 +167,46 @@ const inTurn = (a) => {
 }
 // Whether one is in its turn or waits for it: the agents are looked at meanwhile, window open or not,
 // so it's known when that turn ends (index.js pollFleet).
-export const busy = () => { load(); return line.length > 0 || [...agents.values()].some(inTurn) }
+export const busy = () => line.length > 0 || [...agents.values()].some(inTurn)
 // The model an agent's turn has now, for Bridge AI's own jobs to use rather than put another in its place.
-export const heldModel = () => { load(); for (const a of agents.values()) if (inTurn(a)) return a.model; return null }
+export const heldModel = () => { for (const a of agents.values()) if (inTurn(a)) return a.model; return null }
 llm.heldBy(heldModel)
 // Whether an agent is on this model, in its turn or not.
-export const isOn = (id) => { load(); return [...agents.values()].some((a) => a.model === id) }
+export const isOn = (id) => coding().some((a) => a.model === id)
 // Whoever's turn an agent on this model would wait for now: { name, model }, or null. (Not one that
 // has only just finished: it's let go by the time another starts.)
 export function inWayOf(id) {
-  load()
   const x = [...agents.values()].find((a) => a.model !== id && inTurn(a) && (a.active > 0 || !!working(a.pane)))
   return x ? { name: nameOf(x.pane) || null, model: llm.labelOf(x.model) || null } : null
 }
-let line = [] // agents waiting for another model, first come first
-async function turn(a, gone) {
+let line = [] // the ones waiting, for another model's turn to end or for an answer, first come first
+// Waits until it's this one's turn with its model, and holds it. answers: it's for an answer, which
+// the model gives one at a time (counting how long a prompt is, it does beside one): a.now is its own.
+async function turn(a, gone, answers) {
   const inWay = () => {
-    const has = [...agents.values()].find((x) => x !== a && x.model !== a.model && inTurn(x))
+    const has = !inTurn(a) && [...agents.values()].find((x) => x !== a && x.model !== a.model && inTurn(x))
     if (has) return has
+    if (answers) { const at = [...agents.values()].find((x) => x !== a && x.now); if (at) return at }
     const at = line.findIndex((x) => x.a === a)
-    return line.slice(0, at < 0 ? line.length : at).find((x) => x.a !== a && x.a.model !== a.model)?.a || null
+    for (const { a: x } of line.slice(0, at < 0 ? line.length : at)) {
+      if (x === a) continue
+      // (One waiting for this one's own turn to end, or behind one that is, can't be waited for.)
+      if (x.model !== a.model) return inTurn(a) ? null : x
+      if (answers) return x
+    }
+    return null
   }
-  if (inTurn(a) || !inWay()) { a.holds = true; return }
+  const mine = () => { a.holds = true; if (answers) a.now++ }
+  if (!inWay()) return mine()
   const me = { a }
   line.push(me)
   try {
     for (let x = inWay(); x; x = inWay()) {
       if (gone()) throw Object.assign(new Error('gone'), { code: 'gone' })
-      phase(a, 'waiting', { waits: { pane: x.pane, name: nameOf(x.pane) || null, model: llm.labelOf(x.model) || null } })
+      phase(a, 'waiting', { waits: { pane: x.pane, name: nameOf(x.pane) || null, model: llm.labelOf(x.model) || null, ...(x.model === a.model && { same: true }) } })
       await new Promise((r) => setTimeout(r, 250))
     }
-    a.holds = true
+    mine()
   } finally { line = line.filter((x) => x !== me) }
 }
 // An agent's model stays loaded a while longer than for a quick job, so what it has read is still
@@ -185,17 +218,17 @@ const idleFor = () => { if (process.env.BRIDGE_LLM_IDLE_MS) return undefined; co
 const json = (res, code, o, more = {}) => { if (res.headersSent) return res.destroy(); res.writeHead(code, { 'content-type': 'application/json', ...more }); res.end(JSON.stringify(o)) }
 // What went wrong, as each reads it. Not to be tried again by itself (400): the reason won't have
 // gone away. (Codex prints a refused request's body as it is, so its is the sentence alone.)
-function refuse(res, how, status, message, type = 'invalid_request_error', code = null) {
+function refuse(res, how, status, message, type = 'invalid_request_error', code = null, more = {}) {
   if (res.headersSent) return res.destroy()
   if (how === 'messages' || how === 'count') return json(res, status, { type: 'error', error: { type, message } }, { 'x-should-retry': status === 400 ? 'false' : 'true' })
   if (how === 'responses' && !code) { res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(message) }
-  return json(res, status, { error: { message, type, code } })
+  return json(res, status, { error: { message, type, code, bridge: true, ...more } })
 }
 // More than the model reads at a time: each agent knows its own service's words for that, and makes
 // room (Claude Code sums up and goes on; Codex says so, and /compact makes room).
 function tooLong(res, how, need, ctx) {
   if (how === 'messages' || how === 'count') return refuse(res, how, 400, need ? `prompt is too long: ${need} tokens > ${ctx} maximum` : 'prompt is too long')
-  return refuse(res, how, 400, 'Your input exceeds the context window of this model. Please adjust your input and try again.', 'invalid_request_error', 'context_length_exceeded')
+  return refuse(res, how, 400, 'Your input exceeds the context window of this model. Please adjust your input and try again.', 'invalid_request_error', 'context_length_exceeded', { n_ctx: ctx, n_prompt_tokens: need })
 }
 const overBy = (text) => {
   const m = /request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)/i.exec(text)
@@ -213,7 +246,11 @@ function titleOf(how, body) {
   const list = (how === 'messages' ? body.messages : body.input) || []
   const last = [...list].reverse().find((m) => m?.role === 'user')?.content
   const said = typeof last === 'string' ? last : Array.isArray(last) ? last.map((c) => c?.text || '').join('\n') : ''
-  const asked = /<session>\s*([\s\S]*?)<\/session>/.exec(said)?.[1] || /User prompt:\s*([\s\S]*)$/.exec(said)?.[1] || said
+  // (By where the words are, never a pattern over all of it: a long one can hold one up for minutes.)
+  const after = (from, w) => { const i = from.indexOf(w); return i < 0 ? null : from.slice(i + w.length) }
+  const inside = after(said, '<session>')
+  const end = inside == null ? -1 : inside.indexOf('</session>')
+  const asked = ((end >= 0 ? inside.slice(0, end) : after(said, 'User prompt:')) ?? said).trimStart().slice(0, 1000)
   const words = asked.replace(/\s+/g, ' ').trim().split(' ')
   let t = ''
   for (const w of words.slice(0, 6)) { if ((t + w).length > 34) break; t += `${t ? ' ' : ''}${w}` }
@@ -267,7 +304,7 @@ function tap() {
   }
 }
 // How far llama-server is with reading what it was sent: its slot's own count (/slots).
-async function progress(url, key) {
+async function progress(url, key, fetch) {
   try {
     const r = await fetch(`${url}/slots`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(1500) })
     const s = (await r.json()).find((x) => x.is_processing)
@@ -302,20 +339,21 @@ async function pass(a, req, to, res, how, body, raw) {
   a.asked++
   a.problem = null
   let looking = null
+  let mine = false // the model is answering this one now
   try {
-    await turn(a, () => over)
+    await turn(a, () => over, how !== 'count')
+    mine = how !== 'count'
     const label = llm.labelOf(a.model) || 'The local model'
     phase(a, llm.isUp(a.model, a.ctx) ? 'reading' : 'loading')
-    await llm.use(({ url, key }) => new Promise((resolve, reject) => {
+    await llm.use(({ url, key, fetch, at }) => new Promise((resolve, reject) => {
       if (over || res.headersSent) return resolve()
       phase(a, 'reading')
       const sent = Date.now()
-      const there = new URL(url)
-      const up = http.request({ host: there.hostname, port: there.port, method: 'POST', path: to, agent: false, headers: { 'content-type': 'application/json', 'content-length': raw.length, authorization: `Bearer ${key}`, ...(how === 'messages' || how === 'count' ? { 'anthropic-version': String(req.headers['anthropic-version'] || '2023-06-01') } : {}) } })
+      const up = http.request({ ...at, method: 'POST', path: to, agent: false, headers: { 'content-type': 'application/json', 'content-length': raw.length, authorization: `Bearer ${key}`, ...(how === 'messages' || how === 'count' ? { 'anthropic-version': String(req.headers['anthropic-version'] || '2023-06-01') } : {}) } })
       upstreams.add(up)
       if (how !== 'count') {
         const look = async () => {
-          const p = await progress(url, key)
+          const p = await progress(url, key, fetch)
           if (!looking || a.phase !== 'reading') return
           if (p && p.total - p.cached > 0) {
             const speed = llm.speedOf(a.model)?.read
@@ -365,6 +403,7 @@ async function pass(a, req, to, res, how, body, raw) {
           if (how !== 'count') {
             const now = Date.now()
             if (u.in) a.size = u.in + (u.out || 0)
+            if (isChat(a)) return resolve() // (it keeps its own count, as with any model: chatmodels.js)
             usagelog.record({ id: a.model, feature: 'agents', usage: u.in == null && u.out == null ? null : { in: u.in, out: u.out, cached: u.cached }, ms: now - began })
             // How fast it was here, for the times said while it reads (llm.js speedOf).
             const reads = u.in != null ? u.in - u.cached : 0
@@ -375,7 +414,7 @@ async function pass(a, req, to, res, how, body, raw) {
         r.on('close', () => { if (!r.complete) failed(Object.assign(new Error('terminated'), { code: 'ECONNRESET' })) })
       })
       up.end(raw)
-    }), a.model, { ctx: a.ctx, idleMs: idleFor() })
+    }), a.model, isChat(a) ? {} : { ctx: a.ctx, idleMs: idleFor() })
   } catch (e) {
     if (e.code === 'gone' || over) return
     // (What had begun to come was cut off: the agent asks again by itself.)
@@ -387,6 +426,7 @@ async function pass(a, req, to, res, how, body, raw) {
     clearTimeout(looking)
     looking = null
     a.active--
+    if (mine) a.now--
     a.lastEnd = Date.now()
     if (!a.active) phase(a, null)
     changed()
@@ -398,82 +438,112 @@ const stillOpen = async (pane) => {
   const look = () => isOpen(pane).catch(() => true)
   return await look() || (await new Promise((r) => setTimeout(r, 1500)), look())
 }
+const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
+const each = (x) => Array.isArray(x) && x.every(plain)
+// Whether a body is the kind of thing its route takes, as far as what's read of it here goes.
+const readable = (how, b) => plain(b) && (how === 'responses' ? typeof b.input === 'string' || each(b.input) : each(b.messages)) && (b.tools == null || each(b.tools)) && (b.model == null || typeof b.model === 'string')
+let held = 0 // bytes of requests not read whole yet
+// A request's body, whole, or null once it's been turned down (said) or is gone: too much of it, too
+// slow, or too much at once from everyone.
+function bodyOf(req, res, how) {
+  return new Promise((resolve) => {
+    const parts = []
+    let size = 0
+    let over = false
+    const end = (v) => { if (over) return; over = true; clearTimeout(slow); held -= size; resolve(v) }
+    const stop = (code, type, message) => { if (over) return; end(null); refuse(res, how, code, message, type); setTimeout(() => req.destroy(), 200).unref() }
+    const slow = setTimeout(() => stop(408, 'timeout_error', 'That took too long to arrive'), SOON)
+    req.on('data', (b) => {
+      if (over) return
+      size += b.length
+      held += b.length
+      if (size > MOST) return stop(413, 'request_too_large', 'That\'s too much at once')
+      if (held > HELD) return stop(429, 'rate_limit_error', 'Too much at once. Try again in a moment.')
+      parts.push(b)
+    })
+    req.on('end', () => end(Buffer.concat(parts)))
+    for (const ev of ['error', 'close']) req.on(ev, () => end(null))
+  })
+}
+// What's sent with a request that's turned down: read and dropped, so the answer gets there, for a
+// moment and no longer.
+function drop(req) {
+  let size = 0
+  const t = setTimeout(() => req.destroy(), 5000)
+  req.on('data', (b) => { size += b.length; if (size > MOST) req.destroy() })
+  for (const ev of ['end', 'error', 'close']) req.on(ev, () => clearTimeout(t))
+}
 async function answer(req, res) {
   const from = req.socket.remoteAddress
-  const no = (code, message) => { req.resume(); json(res, code, { type: 'error', error: { type: code === 401 ? 'authentication_error' : 'permission_error', message } }) }
+  const no = (code, message, type = code === 401 ? 'authentication_error' : 'permission_error') => { drop(req); json(res, code, { type: 'error', error: { type, message } }) }
   if (from !== HOST && from !== `::ffff:${HOST}`) return req.socket.destroy()
   if (req.headers.host !== `${HOST}:${port}`) return no(403, 'Not here')
   // (Not Sec-Fetch-Mode: Node's own fetch sends it, so an agent that runs on Node does.)
   if (req.headers.origin || req.headers['sec-fetch-site']) return no(403, 'Not for a web page')
+  const at = new URL(req.url, `http://${HOST}`)
+  // Whether this is Bridge AI, for a chat that's about to send it something: a proof made with the
+  // chat's key, which only this and the chat have, of what the chat has just made up, at this port.
+  if (req.method === 'GET' && at.pathname === '/proof') {
+    const c = [...agents.values()].find((x) => isChat(x) && x.session === req.headers['x-bridge-chat'])
+    const asked = String(req.headers['x-bridge-nonce'] || '')
+    return c && NONCE.test(asked) ? json(res, 200, { proof: proof(c.hash, 'gate', asked, String(port)) }) : no(404, 'Not here', 'not_found_error')
+  }
   const a = whose(req)
   if (a && !(await stillOpen(a.pane))) take(a.pane)
   if (!a || agents.get(a.pane) !== a) return no(401, 'This key isn\'t good any more. Restart the agent in Bridge AI.')
   // (Claude Code asks whether anyone is there as it starts.)
-  if (req.method === 'HEAD') { req.resume(); res.writeHead(200); return res.end() }
-  const at = new URL(req.url, `http://${HOST}`)
+  if (req.method === 'HEAD') { drop(req); res.writeHead(200); return res.end() }
+  // What the model is doing for a chat, which draws its own screen: as stateOf, and whether it's
+  // loaded with too little memory free.
+  if (isChat(a) && req.method === 'GET' && at.pathname === '/state') return json(res, 200, { phase: a.phase, waits: a.waits, short: llm.shortNow() })
   const how = ROUTES[a.kind][at.pathname]
-  if (!how) { req.resume(); return json(res, 404, { type: 'error', error: { type: 'not_found_error', message: 'Not here' } }) }
+  if (!how) return no(404, 'Not here', 'not_found_error')
   if (req.method !== 'POST') return no(405, 'Not here')
-  const parts = []
-  let size = 0
-  req.on('data', (b) => { size += b.length; if (size > MOST) { json(res, 413, { type: 'error', error: { type: 'request_too_large', message: 'That\'s too much at once' } }); req.destroy() } else parts.push(b) })
-  req.on('error', () => {})
-  req.on('end', () => {
-    if (size > MOST) return
-    const raw = Buffer.concat(parts)
+  if (a.open >= MANY) return no(429, 'Too many questions at once. Try again in a moment.', 'rate_limit_error')
+  a.open++
+  res.once('close', () => { a.open-- })
+  const raw = await bodyOf(req, res, how)
+  if (!raw) return
+  // (Whatever it is, only this request can go wrong with it.)
+  try {
     let body
     try { body = JSON.parse(raw) } catch { return refuse(res, how, 400, 'That request isn\'t JSON') }
+    if (!readable(how, body)) return refuse(res, how, 400, 'That isn\'t a request a model can answer')
+    // (A chat says which model with each message: you can change it in the chat.)
+    if (isChat(a)) {
+      const id = llm.isOurs(body.model) && llm.findModel(body.model) ? llm.idOf(llm.findModel(body.model).id) : null
+      if (!id || !llm.have(id)) return refuse(res, how, 400, 'That model isn\'t on this computer any more. Choose another.')
+      if (a.model !== id) { a.model = id; a.holds = false }
+    }
     const title = titleOf(how, body)
     if (title) return say(res, how, a.model, title, body.stream === true)
-    pass(a, req, at.pathname + at.search, res, how, body, raw).catch((e) => { console.log(`A local agent's request failed: ${e.message}`); res.destroy() })
-  })
+    await pass(a, req, at.pathname + at.search, res, how, body, raw)
+  } catch (e) {
+    console.log(`A local agent's request failed: ${e.code || e.message}`)
+    refuse(res, how, 400, 'That request couldn\'t be read')
+  }
 }
 
 // ---------- The address ----------
 let server = null
 let opening = null
-let failed = null
 export const address = () => (server ? `http://${HOST}:${port}` : null)
-export const trouble = () => failed
 // Its port, for whatever shows or shares ports of yours to leave out (index.js isDevPort, shares.js).
-export const ports = () => { load(); return port == null ? [] : [port] }
-const listen = (p) => new Promise((resolve, reject) => {
-  const s = http.createServer((q, r) => answer(q, r).catch(() => r.destroy()))
-  s.requestTimeout = 0
-  s.headersTimeout = 60_000
-  s.keepAliveTimeout = 65_000
-  s.once('error', reject)
-  s.listen({ port: p, host: HOST, exclusive: true }, () => { s.removeListener('error', reject); s.on('error', () => {}); resolve(s) })
-})
-const free = () => new Promise((resolve, reject) => { const s = net.createServer(); s.once('error', reject); s.listen(0, HOST, () => { const { port: p } = s.address(); s.close(() => resolve(p)) }) })
-// Listening, on the port it always has. Taken by another program: another port, and the agents still
-// running have the old one, so each says it has to be started again (failed).
+export const ports = () => (port == null ? [] : [port])
+// Listening, on whichever port the system gives it.
 export function open() {
-  load()
   if (server) return Promise.resolve(port)
-  opening ||= (async () => {
-    if (port) {
-      for (let i = 0; i < 6 && !server; i++) {
-        try { server = await listen(port) } catch (e) { if (e.code !== 'EADDRINUSE') break; await new Promise((r) => setTimeout(r, 400)) }
-      }
-      if (server) return port
-      const had = agents.size
-      port = null
-      if (had) { failed = { why: 'Another program took the address this agent talks to the model on. Restart it to go on.', at: Date.now() }; for (const a of agents.values()) a.problem = { code: 'moved', why: failed.why, at: Date.now() } }
-    }
-    const p = await free()
-    port = p
-    server = await listen(p)
-    save()
-    return port
-  })().finally(() => { opening = null })
+  clean()
+  opening ||= new Promise((resolve, reject) => {
+    const s = http.createServer((q, r) => answer(q, r).catch(() => r.destroy()))
+    s.requestTimeout = 0
+    s.headersTimeout = 10_000
+    s.keepAliveTimeout = 65_000
+    s.maxConnections = 256
+    s.once('error', reject)
+    s.listen({ port: 0, host: HOST, exclusive: true }, () => { s.removeListener('error', reject); s.on('error', () => {}); port = s.address().port; server = s; resolve(port) })
+  }).finally(() => { opening = null })
   return opening
-}
-// As Bridge AI starts: only when an agent of an earlier run had a key (those no longer running lose
-// theirs with the first look at the agents).
-export async function resume() {
-  load()
-  if (agents.size) await open()
 }
 export async function close() {
   const s = server

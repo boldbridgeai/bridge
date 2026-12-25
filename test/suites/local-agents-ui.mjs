@@ -5,7 +5,7 @@
 //     isn't doesn't; and New Agent opens with it picked.
 //   The picker: "On this computer" under each agent that can run on one, with no sign-in asked for.
 //   Once, in few words, before it starts: that it runs here, free, slower, and likelier to be wrong;
-//     and what it would wait for, or that memory's short.
+//     and what it would wait for. (With too little memory it asks: local-agents-memory.mjs.)
 //   The running agent: what it runs on; loading, reading (how far, how long) and writing; what to do
 //     when the conversation is longer than the model reads.
 //   Hand Off to one, from its summary, with how much it reads; and the phone, for the same computer.
@@ -135,6 +135,81 @@ try {
   await trouble.locator('button').click().catch(() => {})
   ok(await until(() => fs.existsSync(path.join(kit.home, 'codex-compacted')), 10000), 'Sum It Up does it')
   ok(!errors.length, 'no page errors', errors)
+
+  // ---------- What Codex does without asking, as Home says it (its sandbox runs commands in either) ----------
+  {
+    const { p: h, ctx: ch } = await page(b, kit.url, {})
+    await h.locator('[data-tour="new-agent"]:visible').first().click({ timeout: 20000 })
+    const box = h.locator('.home-box').first()
+    await box.locator('textarea').waitFor({ timeout: 15000 })
+    await openPicker(h, box.locator('.home-chip-model'))
+    await pickerSide(h, /Codex/)
+    await h.locator(`.mpk-item[data-model="${OSS}"]`).first().click({ timeout: 8000 })
+    await box.locator('.home-chip[aria-haspopup="menu"]').filter({ hasText: /Ask first|Edit freely/ }).first().click()
+    const may = await until(async () => { const l = await h.locator('[role=menuitemradio] small').allInnerTexts(); return l.length === 3 ? l : null }, 5000)
+    ok(/runs commands in its sandbox without asking, unless your Codex settings are stricter/.test(may?.[0] || '') && /runs commands in its sandbox without asking\. Asks before anything else/.test(may?.[1] || ''), 'what it may do says what Codex does without asking', may)
+    await sleep(400)
+    ok(await h.locator('[role=menuitemradio]').last().evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 20, r.bottom - 6)) }), 'with all three choices in sight')
+    await shot(h, `${which}-localagents-access`)
+    await ch.close()
+  }
+
+  // ---------- No way to the model any more (server: localagents.js cutOff) ----------
+  {
+    await kit.rested(cx.paneId)
+    const { p: q, ctx: cq } = await page(b, kit.url, {})
+    // (What local-agents-security.mjs sees the server say of one, in a window told so of this one.)
+    // (In the page, not by route: its service worker asks for it, which WebKit's route doesn't see.)
+    await q.addInitScript((pane) => {
+      const [Real, ask] = [window.EventSource, window.fetch]
+      window.EventSource = function (url, o) { return /\/api\/events/.test(url) ? { readyState: 0, addEventListener() {}, close() {} } : new Real(url, o) }
+      Object.assign(window.EventSource, { CONNECTING: 0, OPEN: 1, CLOSED: 2 })
+      window.asked = []
+      window.fetch = async (url, o) => {
+        const u = String(url?.url || url)
+        if (/\/restart$/.test(u)) { window.asked.push(decodeURIComponent(u)); return Response.json({ ok: true, paneId: pane }) }
+        const r = await ask(url, o)
+        if (!/\/api\/fleet$/.test(u)) return r
+        const f = await r.json()
+        for (const y of f.agents) if (y.paneId === pane) { y.status = 'idle'; y.local = { ...y.local, problem: { code: 'restart' } } }
+        return Response.json(f)
+      }
+    }, cx.paneId)
+    await q.reload()
+    await openAgent(q, cx.paneId)
+    const cut = q.locator('[data-local-trouble="restart"]')
+    ok(await until(async () => cut.count(), 15000) && /has to be started again to go on/.test(await cut.innerText()) && !(await q.locator('button').filter({ hasText: /^Sign in$/i }).count()), 'one with no way to the model: it says to start it again, and offers no sign-in', await cut.innerText().catch(() => null))
+    await sleep(600)
+    await shot(q, `${which}-localagents-restart`)
+    await cut.locator('button').click()
+    const asked = await until(async () => { const l = await q.evaluate(() => window.asked); return l.length ? l : null }, 5000)
+    ok(asked?.[0].includes(`/agents/${cx.paneId}/restart`), 'and Restart asks for it', asked)
+    await cq.close()
+    // Bridge AI to be started again while one works: said that it's interrupted.
+    const { p: r, ctx: cr } = await page(b, kit.url, {})
+    await r.addInitScript((pane) => {
+      const [Real, ask] = [window.EventSource, window.fetch]
+      window.EventSource = function (url, o) { return /\/api\/events/.test(url) ? { readyState: 0, addEventListener() {}, close() {} } : new Real(url, o) }
+      Object.assign(window.EventSource, { CONNECTING: 0, OPEN: 1, CLOSED: 2 })
+      window.fetch = async (url, o) => {
+        const u = String(url?.url || url)
+        const x = await ask(url, o)
+        if (!/\/api\/(fleet|fix|config)$/.test(u)) return x
+        const f = await x.json()
+        if (/fix$/.test(u)) f.restart = [{ label: 'Full Disk Access' }]
+        else if (/config$/.test(u)) f.runtime = { ...f.runtime, keep: true } // (Keep Agents Running, off in a kit)
+        else for (const y of f.agents) if (y.paneId === pane) y.status = 'working'
+        return Response.json(f)
+      }
+    }, cx.paneId)
+    await r.reload()
+    await r.locator('.update-chip').filter({ hasText: 'Restart to apply' }).first().click({ timeout: 15000 })
+    const says = await until(async () => { const t = await r.locator('.update-pop').innerText(); return /interrupted/.test(t) ? t : null }, 5000)
+    ok(/Your agents keep running meanwhile\. Those on a model on this computer are interrupted, and go on in their conversations after\./.test(says || ''), 'before Bridge AI restarts: it says these are interrupted', says)
+    await sleep(400)
+    await shot(r, `${which}-localagents-restarting`)
+    await cr.close()
+  }
 
   // ---------- Another model, while one works ----------
   await kit.api(`/agents/${encodeURIComponent(cx.paneId)}/prompt`, { text: 'write for 14 s' })

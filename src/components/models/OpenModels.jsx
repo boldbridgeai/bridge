@@ -4,6 +4,7 @@ import { api, settingsChanged, usePoll } from '../../api.js'
 import { ask, known } from '../../known.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { askedModels, takeModels } from './open.js'
+import { Ask, shortSaid } from './Ask.jsx'
 import './models.css'
 
 // Open Models, a place of its own (the sidebar's row, More's on a phone, ⌘K, the model picker's More
@@ -82,22 +83,6 @@ function More({ m, children }) {
         {children}
       </div>
     </details>
-  )
-}
-
-// Something to agree to before it's done, in place: what it means, and Yes or Not Now.
-function Ask({ text, yes, onYes, onNo, busy, danger = false, instead = null }) {
-  const first = useRef(null)
-  useEffect(() => { first.current?.focus() }, [])
-  return (
-    <div className="om-ask" role="group" aria-label={text}>
-      <p>{text}</p>
-      <span className="om-acts">
-        {instead && <button type="button" ref={first} className="btn small" disabled={busy} onClick={instead.go}>{instead.label}</button>}
-        <button type="button" ref={instead ? null : first} className={instead ? 'ghost-btn' : `btn small${danger ? ' danger-soft' : ''}`} disabled={busy} onClick={onYes}>{yes}</button>
-        <button type="button" className="ghost-btn" onClick={onNo}>{t('Not Now')}</button>
-      </span>
-    </div>
   )
 }
 
@@ -386,13 +371,11 @@ export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = nu
                     {asked === `remove:${m.id}` && <Ask danger busy={busy} text={t('Remove {name}? It frees {size}. Having it back is another download.', { name: m.label, size: gb(m.disk || m.mb * 1e6) })} yes={t('Remove')} onYes={() => act(m.id, () => api(`/llm?model=${enc(m.id)}`, { method: 'DELETE' }))} onNo={() => setAsked(null)} />}
                     {asked === `chat:${m.id}` && (() => {
                       const less = lighter(m)
-                      const o = { n: Math.ceil(m.room), free: Math.floor(c.freeMemGB), model: less?.label }
                       return (
                         <Ask
                           busy={busy} yes={t('Chat Anyway')} onYes={() => talk(m)} onNo={() => setAsked(null)}
                           instead={less && { label: t('Chat with {model}', { model: less.label }), go: () => chat(m.id, `bridge:${less.id}`) }}
-                          text={less ? t('It takes about {n} GB of memory, and about {free} GB is free now, so the computer would slow down. {model}, which you have too, fits in what\'s free.', o)
-                            : t("It takes about {n} GB of memory, and about {free} GB is free now, so the computer would slow down. Close apps you don't need first, or go ahead.", o)}
+                          text={shortSaid({ need: m.room, free: c.freeMemGB, smaller: less })}
                         />
                       )
                     })()}

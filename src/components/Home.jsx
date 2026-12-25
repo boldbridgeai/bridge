@@ -6,7 +6,7 @@ import { api, usePoll } from '../api.js'
 import { notHere } from './NewAgent.jsx'
 import { ask, known } from '../known.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
-import { LocalNote } from './models/LocalAgent.jsx'
+import { AskMemory, LocalNote, useMemoryAsk } from './models/LocalAgent.jsx'
 import LaunchPicker, { useLaunch } from './picker/LaunchPicker.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -28,10 +28,16 @@ const ACCESS = [
   { id: 'edits', label: tx('Edit freely'), icon: 'edit', note: tx('Changes files without asking; asks before commands.') },
   { id: 'full', label: tx('Full access'), icon: 'unlock', note: tx('Changes files and runs commands without asking.') },
 ]
-// Where an agent's Edit freely allows more than that (server: agents.js agyAccess): Antigravity
-// CLI runs commands in its sandbox without asking.
-const NOTES = { agy: { edits: tx('Changes files, and runs commands in its sandbox without asking: this project, temporary files, build caches and the sites you allow. Asks before anything else.') } }
-const noteOf = (a, kind) => NOTES[kind]?.[a.id] || a.note
+// Where an agent does more without asking than that (server: agents.js access(), agyAccess):
+// Antigravity CLI and Codex run commands in their sandbox. -local: on a model on this computer, which
+// goes by your own settings only where they're stricter (localagents.js accessArgs).
+const CODEX_EDITS = tx('Edits this project and runs commands in its sandbox without asking. Asks before anything else.')
+const NOTES = {
+  codex: { ask: tx('Goes by your Codex settings. With none, it edits this project and runs commands in its sandbox without asking.'), edits: CODEX_EDITS },
+  'codex-local': { ask: tx('Edits this project and runs commands in its sandbox without asking, unless your Codex settings are stricter.'), edits: CODEX_EDITS },
+  agy: { edits: tx('Changes files, and runs commands in its sandbox without asking: this project, temporary files, build caches and the sites you allow. Asks before anything else.') },
+}
+const noteOf = (a, kind, local) => (local && NOTES[`${kind}-local`]?.[a.id]) || NOTES[kind]?.[a.id] || a.note
 const ANY = { kind: 'chat', label: tx('Any model'), access: true }
 
 // A small menu under a chip: Escape or a click outside closes it.
@@ -184,8 +190,10 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const addProject = async (dir) => {
     try { await api('/projects', { method: 'POST', body: { path: dir } }); reloadProjects(); setPref((p) => ({ ...p, project: dir })); setNoProject(false) } catch (e) { setErr(e.message) }
   }
-  const go = async (e) => {
-    e?.preventDefault()
+  const memory = useMemoryAsk(kind, pick.localPick?.id)
+  // on: started all the same with little memory free (a model: on that one instead).
+  const go = async (e, on) => {
+    e?.preventDefault?.()
     const prompt = text.trim()
     if (!prompt || busy) return
     // Sent before your projects or the agents here are known (just opened): it goes once they are,
@@ -203,13 +211,15 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     }
     setBusy(true); setErr(null)
     try {
+      if (on === undefined && !await memory.enough()) return
+      const send = { ...pick.send, ...(on && { model: on }) }
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
-          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...pick.send,
+          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...send,
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...pick.send } })
+        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...send } })
       setText('')
       setEffort(null)
       setAccounts({})
@@ -262,13 +272,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             <LaunchPicker pick={pick} onPick={setPick} open={open === 'pick'} setOpen={(on) => setOpen(on ? 'pick' : null)} className="home-chip home-chip-model" />
             {project && (
               <span className="home-chip-wrap">
-                <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(noteOf(access, agent.kind)) : t('{agent} asks before it acts', { agent: agent.label })}>
+                <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(noteOf(access, agent.kind, !!pick.localPick)) : t('{agent} asks before it acts', { agent: agent.label })}>
                   <Icon name={access.icon} size={13} /><span>{t(access.label)}</span>{agent.access && <Icon name="down" size={11} />}
                 </button>
-                <Pop open={open === 'access'} onClose={() => setOpen(null)} portal={tile}>
+                <Pop open={open === 'access'} onClose={() => setOpen(null)} className="home-pop-wide" portal={tile}>
                   {ACCESS.map((a) => (
                     <button type="button" key={a.id} role="menuitemradio" aria-checked={access.id === a.id} className={access.id === a.id ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, access: a.id })); setOpen(null) }}>
-                      <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(noteOf(a, agent.kind))}</small></span>
+                      <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(noteOf(a, agent.kind, !!pick.localPick))}</small></span>
                     </button>
                   ))}
                 </Pop>
@@ -302,7 +312,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           <button type="button" className="link-btn home-more" onClick={() => onMore?.(project ? { mode: 'project', cwd: project.short, kind: kind === 'chat' ? undefined : kind } : { mode: 'chat' })}>{t('More options')}</button>
         </div>
         {/* (In Home's tile, one line: the sign-in, saying it.) */}
-        {pick.localPick && <p className="small muted home-cd"><LocalNote kind={kind} model={pick.localPick.id} className="" /></p>}
+        {memory.short ? <AskMemory memory={memory} busy={busy} start={(on) => go(null, on)} />
+          : pick.localPick && <p className="small muted home-cd"><LocalNote kind={kind} model={pick.localPick.id} className="" /></p>}
         {kind !== 'chat' && !pick.localPick && signedOut(kind) && (
           <div className="small muted home-signin" role="note">
             {!tile && <span>{t('Sign in first: {agent} isn\'t signed in on this computer yet.', { agent: agent.label })}</span>}

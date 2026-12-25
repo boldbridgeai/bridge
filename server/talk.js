@@ -24,6 +24,7 @@
 import crypto from 'node:crypto'
 import { plainText } from '../shared/plaintext.js'
 import { neutral } from './askapp.js'
+import { isLocal } from './localhome.js'
 
 export const MARK = '(Said out loud)'
 export const REPORT_MARK = '(Spoken report)'
@@ -50,7 +51,10 @@ export const briefOf = (text, n = 60) => clip(String(text || '').replace(/\n*\((
 // ---------- The snapshot ----------
 // agents: the fleet's (the Chief of Staff, terminals and the bots' answering agents left out by the
 // caller or here); queue: the fleet's; tasks: the Chief of Staff's task list; screen: the pane on your
-// screen; words(a): { ask, reply } what it was last asked and its last reply, or null.
+// screen; words(a): { ask, reply } what it was last asked and its last reply, or null. An agent on a
+// model of this computer's (localagents.js) is there by its name and how it's doing, and no more: what
+// it's asked, says and wants to run stays on this computer, and this goes to the Chief of Staff's own
+// provider.
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3 }
 export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, words = () => null, cap = CAP } = {}) {
   const list = agents.filter((a) => !a.chief && !a.shellTab && a.kind !== 'shell' && !a.helper?.list)
@@ -64,13 +68,14 @@ export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, w
     used += line.length + 1
     return true
   }
+  const kept = (a) => !!a.local || isLocal(a.accountId)
   const label = (a) => `${clip(nameOf(a), 60)} [${a.paneId}]`
   // What waits on you, first: agents asking, then your tasks that wait on you.
   const asking = list.filter((a) => a.status === 'blocked' || a.cloud?.ask)
   const waitingTasks = tasks.filter((x) => x.status === 'waiting')
   if (asking.length || waitingTasks.length) {
     add('Waiting on you:')
-    for (const a of asking) add(`- ${label(a)} asks: ${clip(a.asking?.title || a.cloud?.ask || 'a question in its chat', 160)}`)
+    for (const a of asking) add(`- ${label(a)} asks: ${clip((!kept(a) && (a.asking?.title || a.cloud?.ask)) || 'a question in its chat', 160)}`)
     for (const x of waitingTasks) add(`- Task ${x.id} "${clip(x.title, 80)}" needs: ${clip(x.needs || 'your answer', 140)}`)
   }
   // What's on your screen, so "this one" means it.
@@ -103,7 +108,7 @@ export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, w
     if (!add(`${clip(w, 60)}:`)) break
     for (const a of as) {
       let said = null
-      try { said = words(a) } catch { said = null }
+      try { said = kept(a) ? null : words(a) } catch { said = null }
       const q = (queue[a.paneId] || []).length
       const parts = [`- ${label(a)}, ${a.kindLabel || a.kind}, ${a.status}${q ? ` (${q} waiting to go in)` : ''}`]
       if (said?.ask) parts.push(`last asked: "${clip(firstLine(said.ask), 140)}"`)

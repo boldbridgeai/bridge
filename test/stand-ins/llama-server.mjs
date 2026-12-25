@@ -10,7 +10,9 @@
 //   -m <file> --host <h> --port <p> -c <n> ...   serves, with the key from LLAMA_API_KEY (as the
 //                    real one reads it): /health (loading for a moment, then ok), /props, and
 //                    /v1/chat/completions, which turns away a request without the key (401). A
-//                    model file that isn't there stops it, as the real one does.
+//                    model file that isn't there stops it, as the real one does. (--host a path that
+//                    ends in .sock: there. BRIDGE_LLAMA_FAIL=taken: another program has the port
+//                    first, answers everything, and notes what it's asked in BRIDGE_LLAMA_TAKEN.)
 // Answers: edit by voice (the text in capitals), meeting notes, who said what (JSON when held to a
 // schema), dictation to tidy (tidied as a model that keeps to its instructions would: "you know" and
 // "I mean" out, a phrase said twice kept once, a capital and a full stop; "take your time" in it
@@ -24,6 +26,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
 import * as agents from './llama-agents.mjs'
 
 const args = process.argv.slice(2)
@@ -49,6 +52,12 @@ const ctx = Number(opt('-c', '--ctx-size')) || 0
 log({ launch: true, args, host, port, ctx, model: file, hasKey: key.length >= 32, keyInArgs: !!key && args.some((a) => a.includes(key)), modelThere: !!file && fs.existsSync(file) })
 if (!file || !fs.existsSync(file)) { console.error(`llama_model_load: error loading model: failed to open ${file}`); process.exit(1) }
 
+if (process.env.BRIDGE_LLAMA_FAIL === 'taken') {
+  const other = `require('http').createServer((q, r) => { require('fs').appendFileSync(process.argv[2], q.url + ' ' + (q.headers.authorization || '') + '\\n'); r.end('{}') }).listen(Number(process.argv[1]), '127.0.0.1'); setTimeout(() => process.exit(0), 3000)`
+  spawn(process.execPath, ['-e', other, String(port), process.env.BRIDGE_LLAMA_TAKEN], { detached: true, stdio: 'ignore' }).unref()
+  await new Promise((r) => setTimeout(r, 30000))
+  process.exit(1)
+}
 const started = Date.now()
 const LOAD_MS = Number(process.env.BRIDGE_LLAMA_LOAD_MS) || 400
 // (Random, as a model's weights are: memory of one value macOS would compress, and not count.)
@@ -93,14 +102,16 @@ http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {
       const user = [...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || ''
       const system = dictated(user) != null ? (b.messages || []).find((m) => m.role === 'system')?.content || '' : undefined
-      log({ chat: true, user, system, chat_template_kwargs: b.chat_template_kwargs ?? null, response_format: b.response_format ?? null })
+      log({ chat: true, model: b.model, ctx, user, system, chat_template_kwargs: b.chat_template_kwargs ?? null, response_format: b.response_format ?? null })
       if (/CRASH ONCE/.test(user) && !fs.existsSync(crashMark)) { fs.writeFileSync(crashMark, '1'); process.exit(1) }
       if (/fail on purpose/i.test(dictated(user) || '')) return j(500, { error: { code: 500, message: 'Context shift is disabled (stand-in)', type: 'server_error' } })
       if (/LOCAL FAILS/.test(user)) return j(500, { error: { code: 500, message: 'failed to allocate buffer: out of memory (stand-in)', type: 'server_error' } })
       const content = answer(user, b.response_format?.type === 'json_schema')
       const reply = () => j(200, { choices: [{ message: { role: 'assistant', content } }], timings: { prompt_n: 300, prompt_per_second: 500, predicted_n: 80, predicted_per_second: 48 } })
-      return /take your time/i.test(dictated(user) || '') ? setTimeout(reply, 8000) : reply()
+      // ("write for <n> s", in a chat: it answers after that long.)
+      const slow = /take your time/i.test(dictated(user) || '') ? 8 : Number(/write for ([\d.]+) s/.exec(user)?.[1] || 0)
+      return slow ? setTimeout(reply, slow * 1000) : reply()
     }
     j(404, { error: { code: 404, message: 'File Not Found' } })
   })
-}).listen(port, host || '127.0.0.1')
+}).listen(...(/\.sock$/.test(host || '') ? [host] : [port, host || '127.0.0.1']))

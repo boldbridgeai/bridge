@@ -1075,6 +1075,8 @@ async function fleetView() {
   cloud.addTo(f, { isMuted: notify.isMuted })
   // When something last happened on each, and whether it's under Earlier (settled.js).
   if (!f.down) settled.decorate(f.agents)
+  // Each open chat's way to the models on this computer (localgate.js chats).
+  if (!f.down) localGate.chats(f.agents.filter((a) => a.kind === 'chat' && a.sessionId && !a.gone).map((a) => ({ pane: a.paneId, session: a.sessionId }))).catch((e) => console.log(`A chat can't reach this computer's models: ${e.code || e.message}`))
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
@@ -2735,7 +2737,8 @@ handoff.routes(app, wrap)
 localGate.configure({
   working: (pane) => lastFleet?.agents?.find((a) => a.paneId === pane)?.status === 'working',
   nameOf: (pane) => { const a = lastFleet?.agents?.find((x) => x.paneId === pane); return a ? (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || a.kindLabel : null },
-  open: async (pane) => { const f = await rt.fleet().catch(() => null); return !f?.panes || f.down || f.panes.some((p) => p.paneId === pane) },
+  // (Its terminal there, and the agent itself still running in it: what it leaves behind has no key.)
+  open: async (pane) => { const f = await rt.fleet().catch(() => null); return (!f?.panes || f.down || f.panes.some((p) => p.paneId === pane)) && !(await rt.agentGone?.(pane)) },
 })
 localGate.onChange(() => pushFleet())
 app.get('/api/local-agents/check', wrap((req) => localAgents.check(String(req.query.kind || ''), String(req.query.model || ''), { runtime: rt.name })))
@@ -3079,8 +3082,8 @@ app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane
   if ((await rt.fleet()).panes?.some((p) => p.paneId === pane && p.cantReopen)) { try { await rt.reopen(pane) } finally { pushFleet() } return { ok: true, paneId: pane } }
   const a = await findAgent(pane)
   if (a.reopening) throw new Error('It\'s being reopened already')
-  // (Or one whose way to the model on this computer is gone: localgate.js open.)
-  if (!(await rt.agentGone?.(a.paneId)) && localGate.stateOf(a.paneId)?.problem?.code !== 'moved') throw new Error(`${adapter(a.kind).label} is still running`)
+  // (Or one with no way to the model on this computer any more: localagents.js cutOff.)
+  if (!(await rt.agentGone?.(a.paneId)) && !localAgents.cutOff(a)) throw new Error(`${adapter(a.kind).label} is still running`)
   // (again: it isn't running, so it's a new start: on its space's account, as any other there.)
   const out = await restartAgent(a, { again: true, ...(a.sessionId && written(a) !== false ? {} : { fresh: true }) })
   pushFleet()
@@ -3572,7 +3575,7 @@ async function pollFleet() {
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
         if (!f.down) notify.onFleet(f, cfg)
-        if (!f.down) localGate.keep(new Set(f.agents.filter((a) => a.local && !a.gone).map((a) => a.paneId)))
+        if (!f.down) localGate.keep(new Set(f.agents.filter((a) => (a.local || a.kind === 'chat') && !a.gone).map((a) => a.paneId)))
         if (key !== lastFleetKey) {
           lastFleetKey = key
           fleetChangedAt = Date.now()
@@ -7674,7 +7677,9 @@ app.get('/api/updates/auto', wrap(() => updates.autoView()))
 // pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
 app.get('/api/system/busy', wrap(async () => {
   const f = await fleetView().catch(() => null)
-  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow() }
+  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(),
+    // (Agents on a model of this computer's end with the server, whatever Keep Agents Running says: runtime/builtin.js shutdown.)
+    localAgents: f ? f.agents.filter((a) => !a.cloud && localAgents.isLocal(a.accountId) && (a.status === 'working' || a.status === 'blocked')).length : 0 }
   const agents = f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null
   const meeting = !!meetings.busy()
   const dictation = hearing > 0 || !!livewords.active()
@@ -10668,7 +10673,10 @@ server.listen(cfg.port, cfg.host, () => {
   // quotas) now, so they're ready or nearly ready when the page asks.
   subscriptions().catch(() => {})
   quota().catch(() => {})
-  localGate.resume().catch((e) => console.log(`The agents on this computer's model can't reach it: ${e.code || e.message}`))
+  llm.leftBehind().catch((e) => console.log(`A model left loaded couldn't be let go: ${e.message}`))
+  // (A look at the agents once their terminals are found again: a chat left open is given its way to
+  // the model anew, window open or not.)
+  setTimeout(() => fleetView().catch(() => {}), 2000).unref()
   relay.start(`http://127.0.0.1:${cfg.port}`)
   relaycheck.start()
   account.start()
@@ -10693,11 +10701,12 @@ server.listen(cfg.port, cfg.host, () => {
 // in a moment; otherwise it stops at once, as it always did.)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
   meetShrink.stopAll() // (an encoder making a video smaller: stopped, the original as it was)
-  rt.shutdown?.({ keep: cfg.keepAgents !== false })
+  const over = rt.shutdown?.({ keep: cfg.keepAgents !== false })
   const live = botsStore.list().map((b) => desk.channel(b.id)).filter((ch) => ch?.state().state === 'connected')
   const shared = conns.list().some((c) => c.shared && hubs.connectorOf(c.id)?.state().state === 'connected')
-  if (!live.length && !shared) process.exit(0)
+  if (!live.length && !shared && !over) process.exit(0)
   for (const ch of live) { try { ch.stop() } catch { /* going anyway */ } }
-  hubs.stopAll()
-  setTimeout(() => process.exit(0), 300)
+  if (live.length || shared) hubs.stopAll()
+  // (The agents on a model of this computer's are over before the address they ask it at is let go.)
+  Promise.all([over, new Promise((r) => setTimeout(r, live.length || shared ? 300 : 0))]).finally(() => process.exit(0))
 })

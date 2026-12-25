@@ -253,7 +253,8 @@ built-in tile, how many widgets were made and added by kind and view, and why a 
 
 When you talk to the Chief of Staff (Talk), what you said goes to it as any message you type does,
 with a summary Bridge AI makes on your computer of what it shows (your agents, what they were last
-asked and said, what waits on you, the agent on your screen), and its answer is read to you by a voice on the device you're using (its own voices, never one
+asked and said, what waits on you, the agent on your screen; of an agent on an open model on this
+computer only its name and how it's doing, never what it was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
 fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
 Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
@@ -1218,7 +1219,9 @@ Mac's own speech) isn't a third party: what it reads stays on your computer, and
 That's so for Codex or Claude Code started on an open model too: what you ask it goes to the model
 on your computer, not to the agent's maker. The agent is still that maker's own program (Codex reads
 its maker's announcements from GitHub as it starts), and a command it runs can use the internet, as
-any agent's can.
+any agent's can. The Chief of Staff can look into such an agent as into any other, when you ask it
+about one or it handed it the work: what it then reads of its conversation goes to the provider the
+Chief of Staff runs on.
 
 **The same protection.** Bridge AI connects only to the providers listed here, and only into your
 own account with each, with your own sign-in or key. The project lists a provider only when its

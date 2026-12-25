@@ -83,9 +83,10 @@ export function RestartNote() {
   const { data: conf } = usePoll('/config', 60_000)
   const { data: fleet } = usePoll('/fleet', 5000)
   const working = (fleet?.agents || []).filter((a) => a.status === 'working').length
+  const here = (fleet?.agents || []).some((a) => a.status === 'working' && a.local) // (on a model on this computer: they end with it)
   const keep = !!conf?.runtime?.keep || conf?.runtime?.name === 'herdr'
   if (!working) return <span className="perm-restart-note muted small" data-agents="0">{t('It restarts Bridge AI and its server.')}</span>
-  return <span className="perm-restart-note muted small" data-agents={working} data-keep={keep ? '1' : '0'}>{keep ? t('It restarts Bridge AI and its server. Your agents keep running meanwhile.') : working === 1 ? t('{n} agent is working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working }) : t('{n} agents are working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working })}</span>
+  return <span className="perm-restart-note muted small" data-agents={working} data-keep={keep ? '1' : '0'}>{keep ? `${t('It restarts Bridge AI and its server. Your agents keep running meanwhile.')}${here ? ` ${t('Those on a model on this computer are interrupted, and go on in their conversations after.')}` : ''}` : working === 1 ? t('{n} agent is working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working }) : t('{n} agents are working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working })}</span>
 }
 
 // Computer Use's own rows in the Permissions panel (PermissionsPanel.jsx), in its rows' look: items,

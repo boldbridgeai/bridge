@@ -9,7 +9,7 @@ import PermissionFix, { protectedFolder } from './PermissionFix.jsx'
 import { InstallAgentButton, openSettings } from './SignIn.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
-import { LocalNote } from './models/LocalAgent.jsx'
+import { AskMemory, LocalNote, useMemoryAsk } from './models/LocalAgent.jsx'
 import LaunchPicker, { autoSays, useLaunch } from './picker/LaunchPicker.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
@@ -171,7 +171,9 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
     else if (!cant) launch(null, true)
   }, [soon, notReady]) // eslint-disable-line react-hooks/exhaustive-deps
   const cant = none || anyBlocked || (mode === 'project' && !dirs.exists) || (ownOn && !repo.branch)
-  const launch = async (e, waited = false) => {
+  const memory = useMemoryAsk(kind, pick.localPick?.id)
+  // on: started all the same with little memory free (a model: on that one instead).
+  const launch = async (e, waited = false, on) => {
     e?.preventDefault()
     if (busy || (soon && !waited)) return
     if (none) return
@@ -182,12 +184,14 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
     setBusy(true)
     setError(null)
     try {
+      if (on === undefined && !await memory.enough()) return
+      const send = { ...pick.send, ...(on && { model: on }) }
       if (mode === 'chat') {
-        onLaunched(await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...pick.send } }))
+        onLaunched(await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...send } }))
         return
       }
       const out = await api('/agents/launch', { method: 'POST', body: {
-        kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', ...pick.send,
+        kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', ...send,
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt.trim() ? also : undefined,
@@ -356,9 +360,11 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
           : error && <p className="error-text"><Failure error={error} /></p>}
         {error && errorCode?.startsWith('install:') && <InstallAgentButton kind={errorCode.slice(8)} onCheck={() => api('/agent-kinds').then((ks) => { setKinds(ks); if (ks.some((k) => k.kind === errorCode.slice(8))) { setError(null); setErrorCode(null) } }).catch(() => {})} />}
         <footer className="modal-foot">
+          {memory.short ? <AskMemory memory={memory} busy={busy} start={(on) => launch(null, false, on)} /> : <>
           <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>
           <button type="button" className="btn" onClick={onClose}>{t('Cancel')}</button>
           <button type="submit" className="btn primary" disabled={busy || soon || none || (!notReady && cant)}>{busy || soon ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
+          </>}
         </footer>
         </>}
       </form>

@@ -16,6 +16,10 @@ export const isLocal = (id) => /^(claude|codex|opencode)-local$/.test(String(id 
 export const NAME = 'On this computer'
 export const DIR = path.join(DATA, 'local-agents')
 export const homeOf = (kind) => path.join(DIR, kind)
+// Where one of Bridge AI's own chats (chatagent.js), a process of its own, finds the way to the model
+// (localgate.js writes it, for you alone to read). null: not a chat's name.
+export const CHATS = path.join(DIR, 'chats')
+export const chatFile = (session) => (/^[\w-]{8,64}$/.test(String(session || '')) ? path.join(CHATS, `${session}.json`) : null)
 // Where each kind's conversations are, for whatever reads them (transcripts.js, find.js, search.js).
 export const CLAUDE_LOGS = path.join(homeOf('claude'), 'projects')
 export const CODEX_LOGS = path.join(homeOf('codex'), 'sessions')
