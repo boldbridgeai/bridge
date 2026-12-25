@@ -1323,6 +1323,13 @@ app.get('/api/agents/:pane/transcript/diffs', wrap(async (req) => replyDiffs(awa
 // The server saying it's there, on a page's live stream (d=1): one gone quiet is opened again by the
 // page (src/pulse.js). Other readers get a comment, as they did.
 const BEAT_MS = Math.max(100, Number(process.env.BRIDGE_BEAT_MS) || 15_000)
+// (The timer runs only while a page is open: with none, the server has nothing to wake for.)
+let beating = null
+function beatPages() {
+  const any = [...clients].some((c) => c.fleetDeltas)
+  if (any && !beating) beating = setInterval(() => { for (const c of clients) if (c.fleetDeltas) beat(c, true) }, BEAT_MS)
+  else if (!any && beating) { clearInterval(beating); beating = null }
+}
 const beat = (res, page) => res.write(page ? `event: beat\ndata: {"ms":${BEAT_MS}}\n\n` : ': ping\n\n')
 app.get('/api/agents/:pane/transcript/live', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
@@ -3353,7 +3360,7 @@ app.get('/api/events', (req, res) => {
   if (res.fleetDeltas) res.write(`event: feed\ndata: ${JSON.stringify({ fd: 1, changed: Object.keys(nudged) })}\n\n`)
   if (res.fleetDeltas && letGo.loading().length) res.write(`event: loading\ndata: ${JSON.stringify({ list: letGo.loading() })}\n\n`)
   if (lastFleet) sendFleet([res], lastFleet)
-  if (res.fleetDeltas) beat(res, true)
+  if (res.fleetDeltas) { beat(res, true); beatPages() }
   // Who's viewing a screen of yours now, here or on another of your computers (screentell.js).
   res.write(`event: screen\ndata: ${JSON.stringify({ list: screensFor(res.bridgeDevice) })}\n\n`)
   // A phone: what's waiting for it to sign (Sign on Phone, signphone.js), to the phone the relay
@@ -3381,7 +3388,7 @@ app.get('/api/events', (req, res) => {
   // anything else the card shows changes: tellCalls.)
   if (appFeed) res.write('event: calls\ndata: {"push":1}\n\n')
   if (appFeed) signStore.olderNote().then((o) => (o ? null : signStore.state())).then((st) => { if (st && !res.writableEnded) res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`) }, () => {})
-  req.on('close', () => { clients.delete(res); appFeeds.delete(res); off?.(); offRemote?.(); offSign?.() })
+  req.on('close', () => { clients.delete(res); beatPages(); appFeeds.delete(res); off?.(); offRemote?.(); offSign?.() })
 })
 // A switch to another herdr session: a fleet read before it is dropped, not shown or announced.
 let fleetGen = 0
@@ -3522,7 +3529,6 @@ setInterval(pruneTools, 10 * 60 * 1000).unref?.()
 // What a routine's agent said last, once it's done (Routines shows it under the run).
 function routineSaid(a) { return preview(a)?.text || null }
 setInterval(() => { for (const c of clients) if (!c.fleetDeltas) beat(c, false) }, 25000)
-setInterval(() => { for (const c of clients) if (c.fleetDeltas) beat(c, true) }, BEAT_MS)
 // Cloud agents are checked on their own, gently; finished ones only while someone's watching.
 cloud.start({ watched: () => clients.size > 0 || notify.active() })
 
