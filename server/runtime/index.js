@@ -14,6 +14,11 @@ import { stopHost } from './hostlink.js'
 let instead = null
 export const fellBack = () => instead
 
+// Done once the terminals from before are back as they were, or can't be: what picks up something it
+// had running in one waits for this (setup's installs and sign-ins).
+let bringingBack = Promise.resolve()
+export const terminalsBack = () => bringingBack
+
 export async function pickRuntime(cfg = {}) {
   const want = String(process.env.BRIDGE_RUNTIME || cfg.runtime || 'builtin').toLowerCase()
   // A herdr too old for what Bridge AI asks of it would half work (screens that read empty,
@@ -32,6 +37,7 @@ export async function pickRuntime(cfg = {}) {
   // your agents into it without asking. Bring your agents back, but don't hold the server for it:
   // if macOS is still asking about their folder (your Desktop, say), the server answers meanwhile
   // and they appear once you allow it.
-  await Promise.race([builtin.restore({ keep: cfg.keepAgents !== false }).catch(() => {}), new Promise((r) => setTimeout(r, 3000))])
+  bringingBack = builtin.restore({ keep: cfg.keepAgents !== false }).catch(() => {})
+  await Promise.race([bringingBack, new Promise((r) => setTimeout(r, 3000))])
   return builtin
 }

@@ -46,6 +46,7 @@ import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
 import { make as makeSignedOut } from './signins.js'
 import { make as makeAgentSetup } from './agentsetup.js'
+import * as setupTabs from './setuptabs.js'
 import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
@@ -84,7 +85,7 @@ import { promptSafe, draftIn, typeIn, onTyped, readsBox } from './promptsafe.js'
 import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
-import { pickRuntime, fellBack } from './runtime/index.js'
+import { pickRuntime, fellBack, terminalsBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
 import { AGENTS, atLeast, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
@@ -8263,16 +8264,19 @@ app.post('/api/tools/node', wrap(async () => {
 }))
 
 // Install an agent in a terminal tab you can watch (and answer, if it asks anything): its command,
-// then one that says it's over, for agentsetup.js to read.
-async function openInstall(kind, cmd) {
+// then one that says it's over, for agentsetup.js to read. opened(paneId): its tab is there, and
+// nothing has been typed in it yet.
+const followInstall = (kind, paneId) => closeWhenDone(paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === kind) })
+async function openInstall(kind, cmd, opened = () => {}) {
   const { label } = adapter(kind)
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Install ${label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
     .catch((e) => { throw failures.fail(Object.assign(new Error(`Couldn't open a terminal to install ${label}. Try again; if it keeps happening, quit Bridge AI and open it again.`), { detail: e.message }), 'fail.agent.install') })
+  opened(out.paneId)
   await typeLine(out.paneId, `${installLine(cmd)}; echo '${INSTALL_ENDED}'`)
   clearInstalledCache()
-  closeWhenDone(out.paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === kind) })
+  followInstall(kind, out.paneId)
   pushFleet()
   return { ...out, openId: await openIdOf(out.paneId), command: cmd }
 }
@@ -8286,6 +8290,7 @@ app.post('/api/setup/install/:kind', wrap(async (req) => {
 }))
 
 // ---------- One Set up button an agent (agentsetup.js, src/components/AgentSetup.jsx) ----------
+const pidOf = (paneId) => rt.pidOf?.(paneId) ?? null
 const closeTabOf = async (paneId) => { const t = await tabOfPane(paneId); if (t) { await rt.closeTab(t.tabId).catch(() => {}); pushFleet() } }
 const agentSetup = makeAgentSetup({
   installed: () => { clearInstalledCache(); return installed() },
@@ -8293,6 +8298,7 @@ const agentSetup = makeAgentSetup({
   label: (kind) => adapter(kind).label, login: (kind) => !!adapter(kind).login || accounts.supports(kind),
   node: { canInstall: nodejs.canInstall, have: async () => (await nodeStatus()).have, start: () => nodejs.install(() => { forgetLoginPath(); clearInstalledCache(); pushFleet() }), progress: nodejs.progress, cancel: nodejs.cancel },
   open: openInstall, read: (pane) => rt.read(pane, 200), isOpen: async (pane) => !!(await tabOfPane(pane)), close: closeTabOf,
+  pidOf, follow: followInstall, save: (list) => setupTabs.write('installs', list),
   signedIn: signedInNow,
   // (Its sign-in too: what was read before it was here says nothing now.)
   changed: (kind) => { clearInstalledCache(); accounts.signInOf(kind, { fresh: true }).catch(() => {}); subscriptions(installed, { fresh: true }).catch(() => {}); pushFleet() },
@@ -8506,13 +8512,21 @@ app.get('/api/accounts/:id/status', wrap(async (req) => {
 }))
 // Each sign-in tab, while it's there: whose sign-in it is, so what started it can follow it (GET
 // /api/signins/:pane) and offer the way through when the browser can't come back to the agent.
-// again: signing in an account that already counts as signed in (its sign-in ran out).
-// device: with a one-time code. openId, tabId: where its tab is, for a window opened since.
-const signIns = new Map() // paneId -> { kind, id, again, device, openId, tabId, at }
-const noteSignIn = (paneId, kind, { id = null, again = false, device = false } = {}) => {
-  for (const [k, v] of signIns) if (Date.now() - v.at > 6 * 60 * 60 * 1000) signIns.delete(k)
-  signIns.set(paneId, { kind, id, again, device, openId: null, tabId: null, at: Date.now() })
+// lapsed: signing in an account whose sign-in ran out, so it already counts as signed in; ended: one an
+// agent said has ended; again: either. device: with a one-time code. openId, tabId: where its tab is,
+// for a window opened since. pid: its shell's process; typed: its login was started there.
+// Kept through a restart (setuptabs.js): its login goes on in its tab meanwhile (pickUpSignIns).
+const signIns = new Map() // paneId -> { kind, id, lapsed, ended, again, device, openId, tabId, pid, typed, at }
+const keepSignIns = () => setupTabs.write('signIns', [...signIns].map(([paneId, s]) => ({ paneId, ...s })))
+const oldSignIn = (s) => !(Date.now() - s.at < 6 * 60 * 60 * 1000)
+const noteSignIn = (paneId, kind, { id = null, lapsed = false, ended = false, device = false } = {}) => {
+  for (const [k, v] of signIns) if (oldSignIn(v)) signIns.delete(k)
+  const s = { kind, id, lapsed, ended, again: lapsed || ended, device, openId: null, tabId: null, pid: pidOf(paneId), typed: false, at: Date.now() }
+  signIns.set(paneId, s)
+  keepSignIns()
+  return s
 }
+const forgetSignIn = (paneId) => { const had = signIns.delete(paneId); if (had) keepSignIns(); return had }
 // The agent's usual login, not an account added beside it.
 const ownLogin = (kind, id) => !id || id === `${kind}-default`
 // Its tab, noted and answered.
@@ -8520,7 +8534,7 @@ const signInTab = async (out) => {
   const openId = await openIdOf(out.paneId)
   const tabId = openId.startsWith('tab:') ? openId.slice(4) : null
   const s = signIns.get(out.paneId)
-  if (s) Object.assign(s, { openId, tabId })
+  if (s) { Object.assign(s, { openId, tabId, typed: true }); keepSignIns() }
   return { ...out, openId, tabId }
 }
 // An account being signed in to counts as in use until its tab closes.
@@ -8530,6 +8544,35 @@ function signingIn(paneId, id) {
   t.unref?.()
 }
 const tabOfPane = async (paneId) => ((await rt.fleet().catch(() => null))?.tabs || []).find((t) => (t.panes || []).some((p) => p.paneId === paneId)) || null
+// Its tab closes itself once it's signed in.
+function followSignIn(paneId, { kind, id, lapsed, ended }) {
+  if (!id) return closeWhenDone(paneId, async () => { if ((await signedInNow(kind)) !== true) return false; agentSetup.done(kind); return true }, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
+  // Signing in again: it already counts as signed in, so it's done once its usage reads again,
+  // which also puts the new reading in Usage.
+  closeWhenDone(paneId, async () => {
+    if ((await accounts.check(id)).signedIn !== true) return false
+    if (ended && !signInScreen(kind, await rt.read(paneId, 200).catch(() => '')).success) return false
+    if (lapsed && (await quota.account(id), accounts.lapsed(id))) return false
+    signedOut.back(id)
+    if (ownLogin(kind, id)) agentSetup.done(kind)
+    pushFleet()
+    return true
+  })
+}
+// Those under way when Bridge AI last stopped, once the terminals are back: followed again, so the
+// page that started one goes on with it and signing in again stops it first. One whose login isn't
+// running any more (its tab was brought back with a new shell, after the computer restarted say, or
+// nothing had been typed in it yet) is closed: nobody could finish it there.
+const signInsBefore = setupTabs.read('signIns').filter((s) => typeof s.paneId === 'string' && !oldSignIn(s)).map(({ paneId, ...s }) => [paneId, s])
+for (const [pane, s] of signInsBefore) signIns.set(pane, s)
+async function pickUpSignIns() {
+  for (const [pane, s] of signInsBefore) {
+    if (!(await tabOfPane(pane)) || signIns.get(pane) !== s) continue
+    if (!s.typed || (s.pid != null && pidOf(pane) !== s.pid)) { forgetSignIn(pane); await closeTabOf(pane); continue }
+    if (s.id) signingIn(pane, s.id)
+    followSignIn(pane, s)
+  }
+}
 // The line typed for a sign-in: the agent's login, then one that says it's over, however it ended
 // (signed in, or not: it gave up, a code didn't work, it was stopped), for the page to read.
 const signInLine = (command) => `${command}; echo '${SIGN_IN_ENDED}'`
@@ -8559,7 +8602,7 @@ async function openSignIns() {
 app.get('/api/signins', wrap(async () => ({ signins: await openSignIns() })))
 // Cancel: its login stopped, and its tab closed.
 app.post('/api/signins/:pane/stop', wrap(async (req) => {
-  if (!signIns.delete(req.params.pane)) return { ok: true }
+  if (!forgetSignIn(req.params.pane)) return { ok: true }
   await closeTabOf(req.params.pane)
   return { ok: true }
 }))
@@ -8576,36 +8619,27 @@ app.post('/api/accounts/:id/login', wrap(async (req) => {
   const { command } = accounts.loginCommand(req.params.id, { bin, device, console: req.body?.console === true })
   // Its sign-in ran out: renewed without a browser if it can be (accounts.renew), else its login.
   // (ended: an agent said so itself, whatever the saved sign-in still counts as.)
-  const id = req.params.id, ended = signedOut.ended(id), lapsed = !!cfg.quota?.read && accounts.lapsed(id), again = lapsed || ended
+  const id = req.params.id, ended = signedOut.ended(id), lapsed = !!cfg.quota?.read && accounts.lapsed(id)
   if (lapsed && !ended && await accounts.renew(id, { force: true })) {
     await quota.account(id)
     if (!accounts.lapsed(id)) return { renewed: true }
   }
+  await terminalsBack() // one from before a restart is seen then
   for (const [pane, s] of signIns) {
     if (s.id !== id) continue
     const t = await tabOfPane(pane)
     if (t) await rt.closeTab(t.tabId).catch(() => {})
-    signIns.delete(pane)
+    forgetSignIn(pane)
   }
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const label = accounts.nameOf(kind, req.params.id)
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${adapter(kind).label} (${label})`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-  noteSignIn(out.paneId, kind, { id, again, device })
+  const s = noteSignIn(out.paneId, kind, { id, lapsed, ended, device })
   // (No renewal of it meanwhile: accounts.js.)
   signingIn(out.paneId, id)
   await typeLine(out.paneId, signInLine(command))
-  // Signing in again: it already counts as signed in, so it's done once its usage reads again,
-  // which also puts the new reading in Usage.
-  closeWhenDone(out.paneId, async () => {
-    if ((await accounts.check(id)).signedIn !== true) return false
-    if (ended && !signInScreen(kind, await rt.read(out.paneId, 200).catch(() => '')).success) return false
-    if (lapsed && (await quota.account(id), accounts.lapsed(id))) return false
-    signedOut.back(id)
-    if (ownLogin(kind, id)) agentSetup.done(kind)
-    pushFleet()
-    return true
-  })
+  followSignIn(out.paneId, s)
   pushFleet()
   return signInTab(out)
 }))
@@ -8638,18 +8672,19 @@ app.post('/api/signin/:kind', wrap(async (req) => {
   const bin = (await installed()).find((k) => k.kind === kind)?.path
   if (!bin) throw notInstalled(kind)
   if (kind === 'gemini') preselectGoogleLogin()
-  // One of the same agent's still open is stopped first.
-  for (const [pane, x] of signIns) if (x.kind === kind && !x.id) { signIns.delete(pane); await closeTabOf(pane) }
+  // One of the same agent's still open is stopped first (one from before a restart, once the terminals are back).
+  await terminalsBack()
+  for (const [pane, x] of signIns) if (x.kind === kind && !x.id) { forgetSignIn(pane); await closeTabOf(pane) }
   // device: Copilot CLI with a one-time code instead of the browser (its --device-code).
   const device = kind === 'copilot' && req.body?.device === true
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-  noteSignIn(out.paneId, kind, { device })
+  const s = noteSignIn(out.paneId, kind, { device })
   // (Antigravity CLI's own login command, where it has one: 1.5.28.)
   const version = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
   await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : device ? [...a.login, '--device-code'] : a.login)))
-  closeWhenDone(out.paneId, async () => { if ((await signedInNow(kind)) !== true) return false; agentSetup.done(kind); return true }, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
+  followSignIn(out.paneId, s)
   pushFleet()
   return signInTab(out)
 }))
@@ -10602,6 +10637,9 @@ server.listen(cfg.port, cfg.host, () => {
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on
   nodejs.clearOld() // what a Node.js download cut off by a stop left behind
+  // The installs and sign-ins under way when Bridge AI last stopped: they went on in their tabs.
+  agentSetup.pickUp(setupTabs.read('installs').filter((j) => AGENTS.some((a) => a.kind === j.kind && !a.own)), terminalsBack())
+  terminalsBack().then(pickUpSignIns).catch((e) => console.log(`Couldn't pick up a sign-in: ${e.code || e.message}`))
   passit.start() // what waits for one of your devices is passed once it's back
   counts.start()
   crashes.started().catch(() => {})
