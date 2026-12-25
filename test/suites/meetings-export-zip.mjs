@@ -181,7 +181,7 @@ try {
     await api('/settings', { jobModels: { notes: ['openai:gpt-5'] } }, 'PATCH')
     await part('plan, with a model', async () => {
       const pl = await api('/meetings/export/plan', { ids: WS.map((w) => w.id) })
-      ok(pl.smart.missing === 3 && pl.smart.model?.id === 'openai:gpt-5' && pl.smart.model.name === 'gpt-5', 'with a model: the three missing, and the model that writes them, said before it starts', pl.smart)
+      ok(pl.smart.missing === 3 && pl.smart.model?.id === 'openai:gpt-5' && pl.smart.model.name === 'GPT-5', 'with a model: the three missing, and the model that writes them, said before it starts', pl.smart)
     })
 
     // ---------- The zip ----------

@@ -211,6 +211,7 @@ try {
     await p.locator(`textarea[data-composer="${pay.paneId}"]`).fill('Then the March taxes')
     await p.evaluate(() => { window.__stayed = true })
     // The sidebar's row ⋯ offers it; Chief of Staff's doesn't.
+    await p.locator('.tab-row', { hasText: 'Taxes' }).first().hover() // (its ⋯ shows then)
     await p.locator('.tab-row', { hasText: 'Taxes' }).first().locator('.tab-act').last().click()
     ok(await p.locator('.menu .menu-item', { hasText: 'Move to another folder…' }).count() === 1, 'computer: the sidebar\'s ⋯ for an agent offers Move to another folder…')
     await p.keyboard.press('Escape')

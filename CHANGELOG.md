@@ -58,6 +58,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Less to read again**: llama-server keeps what it read of other conversations in memory that's spare on this computer, up to 4 GB.
 - **Fixed**: a Qwen, DeepSeek or other model downloaded from Hugging Face was missing from the model lists while More Models was off.
 - **Fixed**: an OpenCode agent's first message, and one sent while it's still starting, could be lost on a busy computer.
+- **Fixed**: on a phone, Chief's page was spread over the whole screen while the Chief of Staff wasn't running.
 
 ## 3.30.0-beta.5
 
