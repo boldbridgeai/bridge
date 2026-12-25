@@ -57,7 +57,7 @@ try {
   // ---------- The Chief of Staff's "local" ----------
   let list = await kit.api('/consult')
   let local = list.find((c) => c.id === 'local')
-  ok(local?.available && /^phi4-reasoning:14b \(Ollama, on this computer\)$/.test(local.route) && local.model === 'ollama:phi4-reasoning:14b', 'nothing picked: "local" is the model already running, at the address set in Settings, and says which', local)
+  ok(local?.available && /^Phi 4 Reasoning 14B \(Ollama, on this computer\)$/.test(local.route) && local.model === 'ollama:phi4-reasoning:14b', 'nothing picked: "local" is the model already running, at the address set in Settings, and says which', local)
   let n = ollama.sent().length
   let r = await consult('What is two and two?')
   let s = since(ollama, n)
@@ -71,7 +71,7 @@ try {
   local = (await kit.api('/consult')).find((c) => c.id === 'local')
   n = lms.sent().length
   r = await consult('What is two and two?')
-  ok(/^google\/gemma-3-4b \(LM Studio, on this computer\)$/.test(local?.route) && r.text === 'local answer from google/gemma-3-4b' && since(lms, n).length === 1, 'a model picked in Settings › Model Providers is the one used, LM Studio\'s too', { route: local.route, r })
+  ok(/^Gemma 3 4B \(LM Studio, on this computer\)$/.test(local?.route) && r.text === 'local answer from google/gemma-3-4b' && since(lms, n).length === 1, 'a model picked in Settings › Model Providers is the one used, LM Studio\'s too', { route: local.route, r })
 
   await kit.api('/settings', { localModel: 'ollama:gone:1b' }, 'PATCH')
   r = await consult('What is two and two?')
@@ -117,7 +117,7 @@ try {
   const C = await meeting('Too small', [['you', 1, 'Line 1 of a short meeting.']])
   n = lms.sent().length
   g = await summary(C, 'lmstudio:ibm/granite-4-h-tiny')
-  ok(/granite-4-h-tiny takes 4096 tokens at a time, too few for meeting notes/.test(g?.summaryError || '') && /give it 8192 or more in LM Studio/.test(g.summaryError), 'a model LM Studio loaded with 4,096 tokens: notes aren\'t tried, and it says what to change in LM Studio', g?.summaryError)
+  ok(/Granite 4 H Tiny takes 4096 tokens at a time, too few for meeting notes/.test(g?.summaryError || '') && /give it 8192 or more in LM Studio/.test(g.summaryError), 'a model LM Studio loaded with 4,096 tokens: notes aren\'t tried, and it says what to change in LM Studio', g?.summaryError)
   ok(since(lms, n).length === 0, 'nothing was sent to it')
 } finally {
   kit.stop()
