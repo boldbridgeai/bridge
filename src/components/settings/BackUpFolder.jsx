@@ -130,7 +130,7 @@ export function FolderBackup() {
         <div className="bkf-places" role="group" aria-label={t('Places to back up to')}>
           {s.places.map((p) => (
             <button key={p.path} type="button" className={`bkf-place ${s.folder === p.path ? 'is-on' : ''}`} disabled={!!busy} onClick={() => pick(p.path)} title={p.path} aria-pressed={s.folder === p.path}>
-              <Icon name={p.kind === 'cloud' ? 'cloud' : 'drive'} size={12} /> {p.label}
+              <Icon name={p.kind === 'cloud' ? 'cloud' : 'drive'} size={12} /> <span>{p.label}</span>
             </button>
           ))}
         </div>
