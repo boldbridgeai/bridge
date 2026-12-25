@@ -387,7 +387,17 @@ async function wire(p, from) {
 
 // A terminal still running in the host (Bridge AI quit, restarted or updated meanwhile): picked
 // up as it is, the same program with its screen and scrollback. s: what's saved about it.
-const logged = (kind, sessionId, cwd) => { try { return !!(sessionId && locate(kind, sessionId, cwd)) } catch { return false } }
+// Whether its conversation has a message: it has worked. (Its file alone doesn't say so: it can be
+// there, empty, while the folder's trust is still asked about.) One that can't be read counts.
+function logged(kind, sessionId, cwd) {
+  let f = null
+  try { f = sessionId && locate(kind, sessionId, cwd) } catch { /* none */ }
+  if (!f) return false
+  try {
+    const fd = fs.openSync(f, 'r')
+    try { const b = Buffer.alloc(256 * 1024); return /"(?:type|role)":\s*"(?:user|assistant)"/.test(b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0))) } finally { fs.closeSync(fd) }
+  } catch { return true }
+}
 async function adopt(t, s) {
   const { term: proc, screen, cols, rows } = await link.attach(t.id)
   proc.pid = t.pid
@@ -695,8 +705,9 @@ function statusOf(p) {
   const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null
-  // (Started new, and with a conversation already: it has worked, though nobody looked while it did.)
-  if (setup && !p.pastSetup && !p.reopened && logged(p.kind, p.sessionId, p.cwd)) p.pastSetup = true
+  // (Started new, not from an earlier conversation, and with one already: it has worked, though nobody
+  // looked while it did.)
+  if (setup && !p.pastSetup && !p.reopened && !p.launchOpts?.resume && !p.launchOpts?.fork && logged(p.kind, p.sessionId, p.cwd)) p.pastSetup = true
   // (Signing in can come up again later, and is never answered by itself. The others can't.)
   if (setup && p.pastSetup && setup.step !== 'login' && setup.step !== 'browser') setup = null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
