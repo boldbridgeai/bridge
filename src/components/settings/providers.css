@@ -120,6 +120,11 @@
   .pv-acct-left { grid-column: 1 / -1; justify-self: start; }
 }
 .pv-acct.on { border-color: var(--line-2); }
+/* On a phone: each of an account's buttons big enough to tap. */
+.modal.settings.phone :is(.pv-acct-acts, .pv-acct-more, .pv-acct-title, .pv-acct-rename) :is(.btn, .ghost-btn) { height: 40px; min-width: 40px; justify-content: center; }
+.modal.settings.phone .pv-acct-title .pv-acct-edit { margin: -8px 0 -8px -8px; }
+.modal.settings.phone .pv-acct-auto-toggle { min-height: 40px; }
+.modal.settings.phone .pv-acct-rename input { height: 40px; font-size: 16px; }
 .pv-acct-rename { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .pv-acct-rename input { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: inherit; font-size: 12.5px; min-width: 0; width: 220px; max-width: 100%; }
 .pv-acct-autorow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 2px 2px 2px; font-size: 12.5px; }
