@@ -79,7 +79,7 @@ try {
     const withs = (await pickerRows(p)).map((x) => `${x.name}${x.sub ? ` (${x.sub})` : ''}`)
     await shot(p, `${tag}transcribe-with`)
     await p.keyboard.press('Escape')
-    ok(withs[0] === 'Parakeet (Downloads 670 MB first)' && withs.some((x) => /Whisper large turbo \(Downloads 1\.0 GB first\)/.test(x)) && withs.some((x) => /^OpenAI/.test(x)) && !withs.some((x) => /Mac's own/.test(x)), 'with the speech models this computer runs, each download said, and the service with a key', withs)
+    ok(withs[0] === 'Parakeet (Downloads 670 MB first · best here)' && withs.some((x) => /Whisper large turbo \(Downloads 1\.0 GB first\)/.test(x)) && withs.some((x) => /^OpenAI/.test(x)) && !withs.some((x) => /Mac's own/.test(x)), 'with the speech models this computer runs, each download said, and the service with a key', withs)
     const langs = await dlg.locator('select[aria-label="Language spoken"] option').allInnerTexts()
     ok(langs[0] === 'Detect it' && langs.length > 90 && langs.includes('Japanese') && langs.includes('Swahili'), 'every language Whisper hears, named by the browser', langs.length)
     ok(/Tell speakers apart/.test(await dlg.innerText()) && /voice model downloads once \(26 MB\)/.test(await dlg.innerText()), 'Tell speakers apart, its download said')

@@ -589,7 +589,7 @@ try {
     await d.p.locator('.perm-sheet button', { hasText: 'Not Now' }).click().catch(() => {})
     await openPicker(d.p, sel)
     const offered = await pickerRows(d.p)
-    ok(offered.find((x) => x.id === 'ollama:llama3')?.note === 'on this computer' && offered.find((x) => x.id === 'openai:gpt-5')?.note === 'text leaves this computer', 'each model says whether the text stays on this computer', offered)
+    ok(offered.find((x) => x.id === 'ollama:llama3')?.sub === 'on this computer' && offered.find((x) => x.id === 'openai:gpt-5')?.sub === 'text leaves this computer', 'each model says whether the text stays on this computer', offered)
     await pickModel(d.p, sel, 'openai:gpt-5')
     ok(!!(await until(async () => /What you select and what you say go to OpenAI/.test(await s.innerText()), 4000, 100)) && (await kit.api('/settings')).effective?.dictation?.editModel === 'openai:gpt-5', 'one that sends it out: said so, plainly', await s.innerText())
     await pickModel(d.p, sel, 'ollama:llama3')

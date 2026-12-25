@@ -265,7 +265,7 @@ try {
     ok((await sel.innerText()).trim() === 'Gemma 4 E2B' && /Tidied on this computer\. Nothing is sent anywhere/.test(await tidyBox(s).innerText()), 'the local model by default, on this computer', await tidyBox(s).innerText())
     await openPicker(p, sel)
     const offered = await pickerRows(p)
-    ok(offered[0]?.name === 'Gemma 4 E2B' && offered[0].sub === 'On this computer (the default)' && offered.find((x) => x.id === 'openai:gpt-5')?.note === 'text leaves this computer' && !offered.some((x) => /sign-in/.test(`${x.name} ${x.sub}`)), 'a provider offered, said to send the words out', offered)
+    ok(offered[0]?.name === 'Gemma 4 E2B' && offered[0].sub === 'On this computer (the default)' && offered.find((x) => x.id === 'openai:gpt-5')?.sub === 'text leaves this computer' && !offered.some((x) => /sign-in/.test(`${x.name} ${x.sub}`)), 'a provider offered, said to send the words out', offered)
     await p.keyboard.press('Escape')
     ok(await sel.evaluate((e) => e.classList.contains('st-input') && e.getBoundingClientRect().height >= 34), 'the model picked in a field like the rest of Settings\' (not a bare one)')
     await pickModel(p, sel, 'openai:gpt-5')
