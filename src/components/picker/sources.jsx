@@ -4,7 +4,7 @@ import { chatRows } from '../../models.js'
 import AgentSetup, { SignInSteps } from '../AgentSetup.jsx'
 import { openSettings } from '../SignIn.jsx'
 import { asList, level, nameOf, windowsOf, limitWords, statusText } from '../AccountMenu.jsx'
-import { addAccount } from '../AddAccount.jsx'
+import { addAccount } from '../../addaccount.js'
 import { openModels } from '../models/open.js'
 import { t, tx } from '../../i18n/index.js'
 

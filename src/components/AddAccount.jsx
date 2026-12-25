@@ -12,9 +12,7 @@ import './addAccount.css'
 // dialog: name it, then sign in, with the agent's own login followed step by step (AgentSetup.jsx
 // SignInSteps: its terminal shows only when you ask, or when it asks something only it can answer).
 // Also signs in an account you already have (Settings' Sign in): account { id, kind, label }.
-// Opened from anywhere with addAccount(); App shows it. picker: from the model picker's +, so what it
-// was opened over (Home, New Agent) starts on the account once it's signed in.
-export const addAccount = (kind, account, { picker = false } = {}) => window.dispatchEvent(new CustomEvent('bridge-add-account', { detail: { kind, account, picker } }))
+// Opened from anywhere with addAccount() (src/addaccount.js); App shows it.
 // What lists accounts (New agent, Settings, the top bar) looks again.
 const changed = (detail = {}) => { refetch('/quota'); window.dispatchEvent(new CustomEvent('bridge-accounts-changed', { detail })) }
 

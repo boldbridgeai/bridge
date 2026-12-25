@@ -6,7 +6,6 @@ import CrashReports from './CrashReports.jsx'
 import AiProviders from './AiProviders.jsx'
 import { api, usePoll, onThisComputer } from '../../api.js'
 import { useSettings } from './General.jsx'
-import { startTour } from '../Tour.jsx'
 import { withApp, installUpdate, channelTag } from '../UpdateChip.jsx'
 import { appVersion } from '../../permissions.js'
 import { t, tx, locale } from '../../i18n/index.js'
@@ -18,6 +17,8 @@ import ConfigFile from './ConfigFile.jsx'
 import Uses from './Uses.jsx'
 import { SETTINGS, placeOf } from './search.js'
 import ReportThis, { Failure } from '../ReportThis.jsx'
+
+const startTour = () => window.dispatchEvent(new CustomEvent('bridge-tour')) // App shows it (Tour.jsx)
 
 const REPO = 'https://github.com/boldbridgeai/bridge'
 

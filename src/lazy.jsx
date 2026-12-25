@@ -32,6 +32,10 @@ const LOADERS = {
   LaunchOpen: () => import('./components/picker/LaunchOpen.jsx'),
   ChatOpen: () => import('./components/picker/ChatOpen.jsx'),
   SelectOpen: () => import('./components/picker/SelectOpen.jsx'),
+  ShareMeeting: () => import('./components/meetings/share.jsx'),
+  Merge: () => import('./components/meetings/merge.jsx'),
+  AddAccount: () => import('./components/AddAccount.jsx'),
+  Tour: () => import('./components/Tour.jsx'),
 }
 
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
@@ -84,9 +88,13 @@ export const InsightsPage = wrap(LOADERS.Insights)
 export const OpenModels = wrap(LOADERS.OpenModels)
 export const History = wrap(LOADERS.History)
 export const FileMapPanel = wrap(LOADERS.FileMapPanel)
-// The meetings list in the sidebar opens these two, so they'd come with the first screen otherwise.
+export const AddAccount = wrap(LOADERS.AddAccount)
+export const Tour = wrap(LOADERS.Tour)
+// The meetings list in the sidebar opens these, so they'd come with the first screen otherwise.
 export const ExportDialog = wrap(LOADERS.ExportMeetings)
 export const SmartMany = wrap(LOADERS.Smart, 'SmartMany')
+export const ShareMeeting = wrap(LOADERS.ShareMeeting)
+export const MergePick = wrap(LOADERS.Merge, 'MergePick')
 
 // Whiteboards load only when one is opened, never ahead (Excalidraw is the biggest part of the app),
 // and aren't in the demo or the phone apps' Cloud agents.

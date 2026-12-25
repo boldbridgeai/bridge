@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import AccountMenu, { listed, setDefault, lapsed, asList, several, nameOf as accountName, AcctDot, limitsOf, limitWords, statusText, providerName, poolGroupsOf } from './AccountMenu.jsx'
-import { addAccount } from './AddAccount.jsx'
+import { addAccount } from '../addaccount.js'
 import { AgentIcon } from './settings/ProviderIcon.jsx'
 import UpdateChip from './UpdateChip.jsx'
 import RestartChip from './RestartChip.jsx'

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { locale, t } from './i18n/index.js'
 import { consentAsked, settleConsent } from './aiconsent.js'
 import { apply as applyList, applyObj } from '../shared/listdelta.js'
+import { watchPulse } from './pulse.js'
 import { askAgainNow } from './lazyRetry.js'
 import { plainError, isCause } from '../shared/failures.js'
 
@@ -190,16 +191,35 @@ const changedNow = (path, e) => {
   changed.set(path, Math.max(changed.get(path) || 0, eventNumbers.get(e)))
 }
 const lastData = new Map() // path -> { data, at, n }
-const inflight = new Map() // path -> { p, n }
+const inflight = new Map() // path -> { p, n, at, letGo }
+// A look that's had no answer in this long isn't joined by the next (it's asked again), and is given
+// up a while after: with neither, one answer lost on the way left every view of that path as it was
+// until a reload.
+const JOIN_MS = 20_000
+const GIVE_UP_MS = 120_000
+// A stream found quiet (pulse.js): the looks still waiting went the same way, and a browser has six
+// connections to a computer, so left waiting they'd keep the new streams from opening. They're let go,
+// and asked again.
+const linkGone = () => { for (const x of inflight.values()) if (Date.now() - x.at > 1000) x.letGo() }
+async function lookAt(path, x) {
+  for (let again = false; ; again = true) {
+    const c = new AbortController()
+    let gone = false
+    x.letGo = () => { gone = true; c.abort() }
+    const late = setTimeout(() => c.abort(new DOMException('No answer', 'TimeoutError')), GIVE_UP_MS)
+    try { return await api(path, { signal: c.signal }) } catch (e) { if (!gone || again) throw e } finally { clearTimeout(late) }
+  }
+}
 function sharedGet(path, force) {
   const since = changed.get(path) || 0
   const hit = lastData.get(path)
   if (!force && hit && Date.now() - hit.at < 1500 && hit.n > since) return Promise.resolve(hit.data)
   const going = inflight.get(path)
-  if (!force && going && going.n > since) return going.p
+  if (!force && going && going.n > since && Date.now() - going.at < JOIN_MS) return going.p
   const n = ++count
-  const p = api(path).then((data) => { if (!(lastData.get(path)?.n > n)) lastData.set(path, { data, at: Date.now(), n }); return data }).finally(() => { if (inflight.get(path)?.p === p) inflight.delete(path) })
-  inflight.set(path, { p, n })
+  const x = { n, at: Date.now(), letGo: () => {} }
+  const p = x.p = lookAt(path, x).then((data) => { if (!(lastData.get(path)?.n > n)) lastData.set(path, { data, at: Date.now(), n }); return data }).finally(() => { if (inflight.get(path)?.p === p) inflight.delete(path) })
+  inflight.set(path, x)
   return p
 }
 
@@ -259,7 +279,9 @@ export function usePoll(path, intervalMs, { enabled = true, quiet = 0 } = {}) {
     let was
     const look = async () => {
       at = Date.now()
-      const data = await load('', true)
+      let late
+      const data = await Promise.race([load('', true), new Promise((r) => { late = setTimeout(r, JOIN_MS) })])
+      clearTimeout(late)
       if (!quiet || dead) return
       const now = data === undefined ? was : JSON.stringify(data)
       wait = now === was ? Math.min(quiet, wait * 2) : intervalMs
@@ -368,12 +390,15 @@ export function useFleet() {
       es.addEventListener('calls', () => window.dispatchEvent(new Event('bridge-calls')))
       // Back after it dropped: a part of the app waiting for its code is asked for again now.
       es.onopen = () => { if (dropped) { askAgainNow(); window.dispatchEvent(new Event('bridge-calls')) } dropped = false }
-      es.onerror = () => { setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); dropped = true; timer = setTimeout(connect, 3000) }
+      const lost = (ms) => { unwatch(); setLive(false); es.close(); feedIs({ changed: [] }); loadingHeard([]); dropped = true; clearTimeout(timer); timer = setTimeout(connect, ms) }
+      es.onerror = () => lost(3000)
+      unwatch = watchPulse(es, () => { linkGone(); lost(0) })
     }
+    let unwatch = () => {}
     let dropped = false
     connect()
     api('/fleet').then((f) => { if (!last) setFleet(f) }).catch(() => {})
-    return () => { es?.close(); clearTimeout(timer); feedIs({ changed: [] }) }
+    return () => { unwatch(); es?.close(); clearTimeout(timer); feedIs({ changed: [] }) }
   }, [])
   return { fleet, live }
 }
@@ -426,6 +451,7 @@ export function useLive(path, fallbackMs = 2000, { tail = 0 } = {}) {
     // connection the window has to that computer (six), so all else it asked waited behind them,
     // stale until it was reloaded.
     let again = null
+    let unwatch = () => {}
     let wait = 3000
     const shown = () => { if (!document.hidden && again) { clearTimeout(again); again = null; wait = 3000; open() } }
     const open = () => {
@@ -438,15 +464,18 @@ export function useLive(path, fallbackMs = 2000, { tail = 0 } = {}) {
       s.addEventListener('problem', (e) => { try { if (!dead) setState((st) => ({ ...st, error: JSON.parse(e.data).error, loading: false })) } catch { /* ignore */ } })
       s.onerror = () => {
         if (s.readyState !== EventSource.CLOSED || dead) return // (otherwise it reconnects by itself)
+        unwatch()
         s.close()
         clearTimeout(again)
         again = setTimeout(open, wait)
         wait = Math.min(wait * 2, 15000)
       }
+      unwatch()
+      unwatch = watchPulse(s, () => { linkGone(); s.close(); if (!dead) open() })
     }
     if (typeof EventSource === 'undefined') startPoll()
     else { open(); document.addEventListener('visibilitychange', shown) }
-    return () => { dead = true; es?.close(); clearTimeout(poll); clearTimeout(again); document.removeEventListener('visibilitychange', shown) }
+    return () => { dead = true; unwatch(); es?.close(); clearTimeout(poll); clearTimeout(again); document.removeEventListener('visibilitychange', shown) }
   }, [path, fallbackMs, tail])
   return state
 }

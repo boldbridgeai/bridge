@@ -5,7 +5,7 @@ import { api, usePoll, fmtTime, settingsChanged, refetch, useFleet } from '../ap
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { Menu } from './Rail.jsx'
 import { AllowKeychain, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN, providerName, validReset, poolGroupsOf } from './AccountMenu.jsx'
-import { addAccount } from './AddAccount.jsx'
+import { addAccount } from '../addaccount.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
 const nice = (p) => providerName(p)

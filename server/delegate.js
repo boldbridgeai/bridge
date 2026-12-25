@@ -354,7 +354,9 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
         // can't get past (signing in) ends it, saying so, and a bot's left asking anything else ends
         // after ASK_MS, rather than waiting out its longest run.
         if (asking && (h.own || h.list)) {
-          const setup = a.setup ? { step: a.setup, keys: a.setupKeys } : await setupOf(a).catch(() => null)
+          // (Only before its first work: what it asks after that is about its work, never setup. A
+          // runtime that knows says so, null; one that doesn't leaves setup out.)
+          const setup = h.worked || h.again || a.setup === null ? null : a.setup ? { step: a.setup, keys: a.setupKeys } : await setupOf(a).catch(() => null)
           const keys = setup?.step === 'trust' ? setup.keys : HARMLESS[setup?.step]
           if (keys?.length && (h.setupTries || 0) < 6) {
             if (!h.setupAt || now - h.setupAt > 5000) { h.setupTries = (h.setupTries || 0) + 1; h.setupAt = now; dirty = true; await press(a.paneId, keys).catch(() => {}) }
