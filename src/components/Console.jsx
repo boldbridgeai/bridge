@@ -952,6 +952,9 @@ export const SWITCH_KEY = MAC ? '⌃`' : 'Ctrl+`'
 export const isSwitchKey = (e) => e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')
 
 function readViews() { try { return JSON.parse(localStorage.getItem('cc-agent-views') || '{}') } catch { return {} } }
+// The view an agent opens on: the one it was left on, else Chat, or Terminal where Bridge AI can't read
+// its conversation.
+const viewOf = (agent) => (agent && readViews()[agent.paneId]) || (agent?.caps?.chat ? 'chat' : 'terminal')
 // Show an agent's Chat, where its question card is (opening a "needs you" notification), or another
 // of its views (the chief of staff's Tasks, from the sidebar).
 export function showView(paneId, view) {
@@ -998,7 +1001,8 @@ export default function Console(props) {
 // only, where what you send is Step in ({ send(text), stop(), placeholder }): it goes through the
 // session, which tells it the owner stepped in, never typed straight in, and Stop stops its turn.
 function AgentConsole({ agent, variant = 'focus', simple = false, controls = {}, onBack, onOpenInHerdr, onPopOut, extraActions, queued = [], delivered = [], agents, onThread, steer = null }) {
-  const [view, setViewRaw] = useState('chat')
+  // (Drawn on its own view from the first: starting on Chat, one with none flashed it before its Terminal.)
+  const [view, setViewRaw] = useState(() => viewOf(agent))
   const [openPath, setOpenPath] = useState(null)
   const setView = (v) => {
     setViewRaw(v)
@@ -1068,8 +1072,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
 
   useEffect(() => {
     setFlash(null)
-    const saved = agent && readViews()[agent.paneId]
-    setViewRaw(saved || (agent?.caps?.chat ? 'chat' : 'terminal'))
+    setViewRaw(viewOf(agent))
   }, [agent?.paneId, agent?.kind])
   // ⌃`: Chat ⇄ Terminal (SWITCH_KEY), for the agent you're in: the one the key was pressed in, or with
   // nothing focused, the first one showing. Typing goes where it lands: the terminal, or the message box.
