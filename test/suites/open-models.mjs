@@ -72,6 +72,9 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   ok(!off.length, 'the memory each curated model\'s row says is the least one it\'s a good fit with, from its own numbers', off.map((m) => [m.id, m.memGB, fitting.memoryFor(m)]))
   const m4 = { gpu: 'Apple M4' }
   ok(level('gemma-4-26b-a4b', MAC(16), m4) === 'no' && level('gemma-4-26b-a4b', MAC(24), m4) === 'tight' && level('gemma-4-26b-a4b', MAC(32), m4) === 'good', 'a 14.6 GB model: too big with 16 GB, tight with 24, a good fit with 32')
+  // (What a real M4 with 24 GB says of its graphics' memory, macOS 27.)
+  const said = { gpu: 'Apple M4', gpuMB: 18186 }
+  ok(level('gemma-4-26b-a4b', MAC(24), said) === 'tight' && level('gpt-oss-20b', MAC(24), said) === 'good' && fitting.largestGB(MAC(24), said) === 14, 'the same, however much of the memory macOS says graphics may use', [level('gemma-4-26b-a4b', MAC(24), said), level('gpt-oss-20b', MAC(24), said), fitting.largestGB(MAC(24), said)])
   const card = { gpu: 'NVIDIA GeForce RTX 4070', gpuMB: 12282 }
   ok(level('gemma-4-e4b', PC(16), card) === 'good' && level('gemma-4-31b', PC(32), card) === 'good' && level('gpt-oss-120b', PC(64), { gpu: 'NVIDIA GeForce RTX 4060', gpuMB: 8188 }) === 'tight' && level('llama-3.3-70b', PC(32), card) === 'no' && !llm.fitNeeds(of('gemma-4-26b-a4b'), PC(32), { gpu: null }).ok, 'with a graphics card: what fits in its memory is a good fit, what spills out of it goes by how much of the computer\'s memory it takes, and what needs one is no fit without', [level('gemma-4-e4b', PC(16), card), level('gemma-4-31b', PC(32), card), level('llama-3.3-70b', PC(32), card)])
   // How fast it is isn't how it fits: one that fits and writes slower than people read is said to be slow.

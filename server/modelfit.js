@@ -63,7 +63,9 @@ export function roomFor(m, { gpu = null, gpuMB = null } = {}) {
   if (kind === 'apple') {
     const said = gpuMB ? (gpuMB * 1048576) / GB : 0
     const most = said && said < T * 0.95 ? said : appleMost(T)
-    return { good: Math.min(good, most * 0.9), tight: Math.min(tight, most), card: null }
+    // (A good fit leaves room for your other apps, however much of the memory macOS lets graphics have:
+    // on an M4 with 24 GB, macOS 27 says 18.2 GiB, which is most of it.)
+    return { good: Math.min(good, Math.min(most, appleMost(T)) * 0.9), tight: Math.min(tight, most), card: null }
   }
   return { good, tight, card: kind === 'card' && gpuMB ? ((gpuMB * 1048576) / GB) * 0.92 : null }
 }
