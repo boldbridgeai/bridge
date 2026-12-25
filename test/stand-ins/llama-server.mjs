@@ -53,7 +53,7 @@ log({ launch: true, args, host, port, ctx, model: file, hasKey: key.length >= 32
 if (!file || !fs.existsSync(file)) { console.error(`llama_model_load: error loading model: failed to open ${file}`); process.exit(1) }
 
 if (process.env.BRIDGE_LLAMA_FAIL === 'taken') {
-  const other = `require('http').createServer((q, r) => { require('fs').appendFileSync(process.argv[2], q.url + ' ' + (q.headers.authorization || '') + '\\n'); r.end('{}') }).listen(Number(process.argv[1]), '127.0.0.1'); setTimeout(() => process.exit(0), 8000)`
+  const other = `require('http').createServer((q, r) => { require('fs').appendFileSync(process.argv[2], q.url + ' ' + (q.headers.authorization || '') + '\\n'); r.end('{}') }).listen(Number(process.argv[1]), '127.0.0.1'); setTimeout(() => process.exit(0), 3000)`
   spawn(process.execPath, ['-e', other, String(port), process.env.BRIDGE_LLAMA_TAKEN], { detached: true, stdio: 'ignore' }).unref()
   await new Promise((r) => setTimeout(r, 30000))
   process.exit(1)
