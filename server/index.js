@@ -2732,6 +2732,7 @@ handoff.routes(app, wrap)
 localGate.configure({
   working: (pane) => lastFleet?.agents?.find((a) => a.paneId === pane)?.status === 'working',
   nameOf: (pane) => { const a = lastFleet?.agents?.find((x) => x.paneId === pane); return a ? (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || a.kindLabel : null },
+  open: async (pane) => { const f = await rt.fleet().catch(() => null); return !f?.panes || f.down || f.panes.some((p) => p.paneId === pane) },
 })
 localGate.onChange(() => pushFleet())
 app.get('/api/local-agents/check', wrap((req) => localAgents.check(String(req.query.kind || ''), String(req.query.model || ''), { runtime: rt.name })))
@@ -3075,7 +3076,8 @@ app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane
   if ((await rt.fleet()).panes?.some((p) => p.paneId === pane && p.cantReopen)) { try { await rt.reopen(pane) } finally { pushFleet() } return { ok: true, paneId: pane } }
   const a = await findAgent(pane)
   if (a.reopening) throw new Error('It\'s being reopened already')
-  if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
+  // (Or one whose way to the model on this computer is gone: localgate.js open.)
+  if (!(await rt.agentGone?.(a.paneId)) && localGate.stateOf(a.paneId)?.problem?.code !== 'moved') throw new Error(`${adapter(a.kind).label} is still running`)
   // (again: it isn't running, so it's a new start: on its space's account, as any other there.)
   const out = await restartAgent(a, { again: true, ...(a.sessionId && written(a) !== false ? {} : { fresh: true }) })
   pushFleet()
@@ -3545,7 +3547,7 @@ async function pollFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || screenUse.active() || cfg.handoffFlow?.enabled) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen

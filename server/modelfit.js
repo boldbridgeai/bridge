@@ -67,6 +67,14 @@ export function roomFor(m, { gpu = null, gpuMB = null } = {}) {
   }
   return { good, tight, card: kind === 'card' && gpuMB ? ((gpuMB * 1048576) / GB) * 0.92 : null }
 }
+// The memory it may use, in MB, to keep what it read of other conversations, so going back to one
+// doesn't mean reading it all again (llama-server's --cache-ram, which takes up to 8 GB unless it's
+// told): half of what this computer has to spare beside the model, and of what's free now, 4 GB at most.
+export function spareMB(m, need, free = null) {
+  const T = m.memGB || 0
+  const left = Math.min(T - itself(T) - need, free == null ? Infinity : free - roomToStart(need))
+  return Math.max(0, Math.min(4096, Math.floor((left / 2) * 4) * 256))
+}
 // How it is with ctx tokens at a time: 'good', 'tight' or 'no'.
 function levelAt(mod, ctx, m, o, room) {
   const need = needGB(mod, ctx)

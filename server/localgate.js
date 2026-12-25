@@ -9,7 +9,7 @@
 //     sending by a name that points here;
 //   · not from a web page at all (a browser says so: Origin, Sec-Fetch-Site), and with no CORS;
 //   · with a key it gave out: one for each agent, made as the agent starts, handed to that one process
-//     in its environment, and no good once its pane is closed or it's started again. Only the key's
+//     in its environment, and no good once its pane is closed (asked each time) or it's started again. Only the key's
 //     SHA-256 is kept (gate.json, readable by you), so an agent goes on after Bridge AI restarts;
 //   · and only for what that kind of agent asks a model (ROUTES): nothing else of llama-server's (its
 //     slots, its settings), and never the key llama-server itself has.
@@ -60,7 +60,7 @@ function load() {
     }
   } catch { /* none yet */ }
 }
-const fresh = (a) => ({ ...a, made: Date.now(), size: 0, active: 0, holds: false, lastEnd: 0, phase: null, since: 0, read: null, waits: null, problem: null, asked: 0 })
+const fresh = (a) => ({ ...a, seen: Date.now(), size: 0, active: 0, holds: false, lastEnd: 0, phase: null, since: 0, read: null, waits: null, problem: null, asked: 0 })
 function save() {
   ensureDir(DIR)
   try { fs.chmodSync(DIR, 0o700) } catch { /* Windows */ }
@@ -84,11 +84,16 @@ export function take(pane) {
   if (!agents.size) llm.idleAs()
   changed()
 }
-// Only these panes still have their agent running (told every time the agents are looked at). One
-// that's just starting may not be among them yet.
+// Only these panes still have their agent running (told every time the agents are looked at). Not seen
+// for a minute on end: one that's just starting, or that a look missed, isn't gone.
+let lookedAt = 0
 export function keep(panes) {
   load()
-  const gone = [...agents.values()].filter((a) => !panes.has(a.pane) && Date.now() - a.made > 60_000).map((a) => a.pane)
+  const now = Date.now()
+  const missed = now - lookedAt > 30_000 // (nobody was looking: what wasn't seen meanwhile says nothing)
+  lookedAt = now
+  for (const a of agents.values()) if (missed || panes.has(a.pane)) a.seen = now
+  const gone = [...agents.values()].filter((a) => now - a.seen > 60_000).map((a) => a.pane)
   if (!gone.length) return
   for (const p of gone) agents.delete(p)
   save()
@@ -121,10 +126,12 @@ export function stateOf(pane) {
   const a = agents.get(pane)
   return a ? { phase: a.phase, since: a.since, read: a.read, waits: a.waits, problem: a.problem, model: a.model, ctx: a.ctx, asked: a.asked, size: a.size } : null
 }
-// Told by index.js: which panes are in the middle of a turn (working(pane)), and what one is called.
+// Told by index.js: which panes are in the middle of a turn (working(pane)), what one is called, and
+// whether it's still open.
 let working = () => false
 let nameOf = () => null
-export const configure = (o) => { if (o.working) working = o.working; if (o.nameOf) nameOf = o.nameOf }
+let isOpen = async () => true
+export const configure = (o) => { if (o.working) working = o.working; if (o.nameOf) nameOf = o.nameOf; if (o.open) isOpen = o.open }
 
 // ---------- Whose turn it is with the model ----------
 const GRACE = Number(process.env.BRIDGE_LOCAL_GRACE_MS) || 5000 // between two requests of one turn
@@ -134,6 +141,9 @@ const inTurn = (a) => {
   const quiet = Date.now() - a.lastEnd
   return a.active > 0 || quiet < GRACE || (quiet < LONGEST && !!working(a.pane))
 }
+// Whether one is in its turn or waits for it: the agents are looked at meanwhile, window open or not,
+// so it's known when that turn ends (index.js pollFleet).
+export const busy = () => { load(); return line.length > 0 || [...agents.values()].some(inTurn) }
 // The model an agent's turn has now, for Bridge AI's own jobs to use rather than put another in its place.
 export const heldModel = () => { load(); for (const a of agents.values()) if (inTurn(a)) return a.model; return null }
 llm.heldBy(heldModel)
@@ -270,6 +280,10 @@ const BEGUN = /"type":\s*"(content_block_(start|delta)|response\.(output_item\.a
 
 // ---------- A request ----------
 async function pass(a, req, res, how, body, raw) {
+  // (How much Claude Code says to think, /effort, is in words of its maker's that llama-server b11960
+  // drops, tools/server/server-chat.cpp. GPT-OSS reads its own, and with none thinks for minutes.)
+  const effort = how === 'messages' && llm.thinksAs(a.model) && body.output_config?.effort
+  if (effort) raw = Buffer.from(JSON.stringify({ ...body, chat_template_kwargs: { ...body.chat_template_kwargs, reasoning_effort: ['low', 'medium'].includes(effort) ? effort : 'high' } }))
   let over = false
   const upstreams = new Set()
   res.on('close', () => { over = true; for (const u of upstreams) u.destroy() })
@@ -369,14 +383,20 @@ async function pass(a, req, res, how, body, raw) {
   }
 }
 
-function answer(req, res) {
+// (Asked twice: while Bridge AI opens its terminals again one can be missing for a moment.)
+const stillOpen = async (pane) => {
+  const look = () => isOpen(pane).catch(() => true)
+  return await look() || (await new Promise((r) => setTimeout(r, 1500)), look())
+}
+async function answer(req, res) {
   const from = req.socket.remoteAddress
   const no = (code, message) => { req.resume(); json(res, code, { type: 'error', error: { type: code === 401 ? 'authentication_error' : 'permission_error', message } }) }
   if (from !== HOST && from !== `::ffff:${HOST}`) return req.socket.destroy()
   if (req.headers.host !== `${HOST}:${port}`) return no(403, 'Not here')
   if (req.headers.origin || req.headers['sec-fetch-site'] || req.headers['sec-fetch-mode']) return no(403, 'Not for a web page')
   const a = whose(req)
-  if (!a) return no(401, 'This key isn\'t good any more. Restart the agent in Bridge AI.')
+  if (a && !(await stillOpen(a.pane))) take(a.pane)
+  if (!a || agents.get(a.pane) !== a) return no(401, 'This key isn\'t good any more. Restart the agent in Bridge AI.')
   // (Claude Code asks whether anyone is there as it starts.)
   if (req.method === 'HEAD') { req.resume(); res.writeHead(200); return res.end() }
   const how = ROUTES[a.kind][new URL(req.url, `http://${HOST}`).pathname]
@@ -406,7 +426,7 @@ export const trouble = () => failed
 // Its port, for whatever shows or shares ports of yours to leave out (index.js isDevPort, shares.js).
 export const ports = () => { load(); return port == null ? [] : [port] }
 const listen = (p) => new Promise((resolve, reject) => {
-  const s = http.createServer(answer)
+  const s = http.createServer((q, r) => answer(q, r).catch(() => r.destroy()))
   s.requestTimeout = 0
   s.headersTimeout = 60_000
   s.keepAliveTimeout = 65_000

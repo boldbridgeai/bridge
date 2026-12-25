@@ -192,13 +192,15 @@ function claudeStart({ url, key, model, ctx, dir }) {
       // Nothing is sent anywhere else: no usage, no error reports, no update checks.
       DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
       // No questions to the model but yours: a title, a suggestion and a recap would each put out
-      // what it has read. And a shorter prompt, the same every time.
-      CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false', CLAUDE_CODE_ENABLE_AWAY_SUMMARY: '0', CLAUDE_CODE_ATTRIBUTION_HEADER: '0', CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: '1', CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
+      // what it has read. And a shorter prompt, the same every time, without notes of its own to keep
+      // (a small model went through those instead of the task).
+      CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false', CLAUDE_CODE_ENABLE_AWAY_SUMMARY: '0', CLAUDE_CODE_ATTRIBUTION_HEADER: '0', CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: '1', CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
       // It may be a while before the first word: the model loads, and reads.
       API_TIMEOUT_MS: String(HOUR), CLAUDE_STREAM_IDLE_TIMEOUT_MS: String(HOUR), CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS: String(HOUR),
     },
     // (--strict-mcp-config last: --tools takes a list, and what's after it is read as one of it.)
-    args: ['--model', model, '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--strict-mcp-config'],
+    // --effort: to think a little, not a lot, which is minutes at a small model's speed (/effort changes it).
+    args: ['--model', model, '--effort', 'low', '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--strict-mcp-config'],
   }
 }
 // Codex's own extras that need its service, or that a small model reads for nothing.

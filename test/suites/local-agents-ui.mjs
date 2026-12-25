@@ -1,0 +1,166 @@
+// Agents on a model on this computer, as they look, in the browser named by BRIDGE_TEST_BROWSER, on
+// a computer and a phone, with the same stand-ins as local-agents.mjs. Nobody is signed in to
+// anything here.
+//   Open Models: a model that's good enough for an agent offers to start one, beside Chat; one that
+//     isn't doesn't; and New Agent opens with it picked.
+//   The picker: "On this computer" under each agent that can run on one, with no sign-in asked for.
+//   Once, in few words, before it starts: that it runs here, free, slower, and likelier to be wrong;
+//     and what it would wait for, or that memory's short.
+//   The running agent: what it runs on; loading, reading (how far, how long) and writing; what to do
+//     when the conversation is longer than the model reads.
+//   Hand Off to one, from its summary, with how much it reads; and the phone, for the same computer.
+import fs from 'node:fs'
+import path from 'node:path'
+import { checks, until, sleep, browser, page, shot, phoneFaults, spills, withoutCutOff } from '../lib/harness.mjs'
+import { openPicker, pickerRows, pickerSides, pickerSide } from '../lib/picker.mjs'
+import { localKit, E4B, OSS } from '../lib/localagents.mjs'
+
+const { ok, skip, done } = checks('local-agents-ui')
+if (process.platform === 'win32') { skip('agents on a model on this computer', 'their stand-ins are shell scripts'); done(); process.exit(0) }
+const LONG = 'reads and writes everything in this folder and says what it found, then does it again '.repeat(2).trim()
+const kit = await localKit('local-agents-ui', { marks: { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['claude', 'codex'], 'gemma-4-e2b': [] }, env: { BRIDGE_LLM_IDLE_MS: '20000', BRIDGE_LLAMA_LOAD_MS: '1500' } })
+const { b, which } = await browser()
+const openAgent = (p, id) => p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), id)
+const SAID = /free, slower, and more likely to get things wrong/
+try {
+  const shop = kit.project('shop')
+  fs.writeFileSync(path.join(kit.home, '.claude.json'), JSON.stringify({ projects: { [shop]: { hasTrustDialogAccepted: true } } }))
+  await kit.api('/projects', { path: shop }).catch(() => {})
+  const { p, ctx, errors } = await page(b, kit.url, {})
+
+  // ---------- Open Models ----------
+  await openAgent(p, 'view:models')
+  const row = (id) => p.locator('.om-row').filter({ hasText: id })
+  await row('Gemma 4 E4B').first().waitFor({ timeout: 20000 })
+  const starts = await p.locator('[data-om-agent]').evaluateAll((els) => els.map((e) => [e.closest('.om-row').innerText.split('\n')[0], e.innerText.trim()]))
+  ok(starts.length === 2 && starts.every(([, w]) => w === 'Start an Agent') && !starts.some(([n]) => /E2B/.test(n)), 'Open Models: a model good enough for an agent offers to start one; one that isn\'t doesn\'t', starts)
+  await shot(p, `${which}-localagents-models`)
+  await p.locator('[data-om-agent]').first().click()
+  const na = p.locator('.new-agent')
+  await na.waitFor({ timeout: 10000 })
+  const note = p.locator('.new-agent [data-local-note]')
+  await note.waitFor({ timeout: 10000 })
+  ok((await p.locator('[data-local-note]').count()) === 1 && SAID.test(await note.innerText()), 'New Agent opens with it picked, and says once what to expect', await note.innerText())
+
+  // ---------- The picker ----------
+  await openPicker(p, na.locator('.mpk-btn'))
+  await pickerSide(p, /Claude Code/)
+  const here = async () => (await pickerRows(p)).filter((r) => /^bridge:/.test(r.id))
+  const cl = await until(async () => { const r = await here(); return r.length ? r : null }, 8000)
+  ok(cl?.length === 2 && cl.every((r) => !r.off) && /On this computer/.test(await p.locator('.mpk-main').innerText()), 'Claude Code\'s list has the models on this computer, ready with nobody signed in', cl)
+  await pickerSide(p, /OpenCode/)
+  const oc = await until(async () => { const r = await here(); return r.length ? r : null }, 8000)
+  ok(oc?.length === 1 && oc[0].id === E4B, 'and each agent only the ones that are good enough for it', oc)
+  await shot(p, `${which}-localagents-picker`)
+  await pickerSide(p, /Codex/)
+  await p.locator(`.mpk-item[data-model="${OSS}"]`).first().click()
+  await until(async () => !(await p.locator('.mpk').count()), 4000, 50)
+  ok(/GPT-OSS 20B/.test(await na.locator('.mpk-btn').innerText()) && !/sign in/i.test(await na.innerText()), 'picked, there\'s nothing to sign in to', await na.innerText())
+  await openPicker(p, na.locator('.mpk-btn'))
+  await pickerSide(p, /Claude Code/)
+  await p.locator(`.mpk-item[data-model="${E4B}"]`).first().click()
+  await until(async () => !(await p.locator('.mpk').count()), 4000, 50)
+  await na.locator('textarea').first().fill('read for 6 s and then write for 4 s')
+  await na.locator('.na-dir input').fill(shop)
+  await na.locator('textarea').first().focus()
+  await sleep(500)
+  await shot(p, `${which}-localagents-new`)
+  await na.locator('button[type=submit]').click()
+
+  // ---------- The running agent ----------
+  const a = await until(async () => (await kit.api('/fleet')).agents[0], 20000)
+  await p.locator('.console').first().waitFor({ timeout: 15000 })
+  const doing = []
+  const live = p.locator('.live-text').first()
+  await until(async () => { const t = (await live.count()) ? (await live.innerText().catch(() => '')).trim() : ''; if (t && doing.at(-1) !== t) { doing.push(t); if (/reading, \d+%/.test(t) && doing.filter((d) => /reading/.test(d)).length === 1) await shot(p, `${which}-localagents-reading`) } return doing.some((d) => /reading, \d+%/.test(d)) && (await kit.agent(a.paneId))?.status !== 'working' }, 40000, 200)
+  ok(doing.some((d) => /Loading Gemma 4 E4B/.test(d)) && doing.some((d) => /^Gemma 4 E4B is reading, \d+%/.test(d)), 'the agent says it\'s loading the model, then reading and how far it is', doing)
+  const chip = p.locator('.model-chip').first()
+  ok(/Gemma 4 E4B/.test(await chip.innerText()) && /On this computer/.test(await chip.innerText()) && await chip.locator('.mc-here').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'its chip names the model and "On this computer", in full', await chip.innerText())
+  ok((await p.locator('.here-tag[aria-label="On this computer"]').count()) >= 1 && !(await p.locator('.acct-tag').count()), 'and in the sidebar it\'s marked so, with no account')
+  const all = await p.locator('body').innerText()
+  ok(!/\$0\.4|0\.43|bridge:gemma|claude-local/.test(all) && !SAID.test(await p.locator('.console').first().innerText()), 'no price, no id, and nothing said twice')
+  ok(await until(async () => /Done here/.test(await p.locator('.console').first().innerText()), 10000), 'and its answer is in the chat')
+  await kit.send(a.paneId, 'out of memory now')
+  ok(await until(async () => /ran out of memory\. Close apps you don't need and ask again, or choose a smaller model/.test(await p.locator('.console').first().innerText()), 10000), 'out of memory: said in the chat, with what to do')
+
+  // ---------- Hand Off ----------
+  await openPicker(p, chip)
+  await until(async () => (await pickerSides(p)).some((s) => /Hand off to Codex/.test(s.name)), 10000)
+  const sides = await pickerSides(p)
+  const first = await until(async () => { const r = await here(); return r.some((x) => x.id === OSS) ? r : null }, 8000)
+  ok(first && sides.some((s) => /Hand off to Codex/.test(s.name)), 'its picker: the other models on this computer, and Hand off to', sides.map((s) => s.name))
+  await pickerSide(p, /Hand off to Codex/)
+  await until(async () => (await here()).length, 8000)
+  await p.locator(`.mpk-item[data-model="${OSS}"]`).first().click()
+  const ho = p.locator('.ho-pop')
+  await ho.waitFor({ timeout: 10000 })
+  const words = await until(async () => { const t = await ho.innerText(); return /starts from the summary/.test(t) ? t : null }, 10000)
+  ok(/Codex on this computer/.test(words || '') && SAID.test(words) && /reads about \d+ pages at a time/.test(words) && !/ACCOUNT/i.test(words), 'handing off to one: it starts from the summary, how much it reads, and no account', words || await ho.innerText())
+  await shot(p, `${which}-localagents-handoff`)
+  await ho.locator('.ho-foot .primary').click()
+  const cx = await until(async () => (await kit.api('/fleet')).agents.find((x) => x.kind === 'codex' && x.accountId === 'codex-local'), 25000)
+  ok(cx?.model === OSS && await until(() => kit.asked().some((x) => x.agent === 'responses' && /handover|Handed|taking over/i.test(x.said)), 25000), 'and it goes on there', cx?.model)
+  await kit.rested(cx.paneId)
+
+  // ---------- More to read than it takes ----------
+  await openAgent(p, cx.paneId)
+  await kit.send(cx.paneId, `long ${'word '.repeat(56000)}`).catch(() => {})
+  const trouble = p.locator('[data-local-trouble="long"]')
+  ok(await until(async () => trouble.count(), 20000) && /longer than GPT-OSS 20B reads at a time, about \d+ pages\. Sum it up to go on, or hand it off/.test(await trouble.innerText()), 'a conversation longer than it reads: said, with a way on', await p.locator('.console').first().innerText().then((t) => t.slice(-400)))
+  await shot(p, `${which}-localagents-long`)
+  await trouble.locator('button').click().catch(() => {})
+  ok(await until(() => fs.existsSync(path.join(kit.home, 'codex-compacted')), 10000), 'Sum It Up does it')
+  ok(!errors.length, 'no page errors', errors)
+
+  // ---------- Another model, while one works ----------
+  await kit.api(`/agents/${encodeURIComponent(cx.paneId)}/prompt`, { text: 'write for 14 s' })
+  await until(async () => (await kit.agent(cx.paneId))?.local?.phase === 'writing', 15000, 100)
+  await openAgent(p, 'view:models')
+  await row('Gemma 4 E4B').first().locator('[data-om-agent]').click()
+  ok(await until(async () => /One model runs at a time, so this one starts when that turn ends/.test(await note.innerText()), 8000), 'another model while one works: said before it starts', await note.innerText().catch(() => null))
+  await shot(p, `${which}-localagents-waits`)
+  await p.keyboard.press('Escape')
+  await ctx.close()
+
+  // ---------- Dark, and the phone ----------
+  const { p: d, ctx: c2 } = await page(b, kit.url, { mode: 'dark' })
+  await openAgent(d, cx.paneId)
+  await d.locator('.model-chip').first().waitFor({ timeout: 15000 })
+  await shot(d, `${which}-localagents-dark`)
+  await c2.close()
+  await kit.rested(cx.paneId)
+  const { p: ph, ctx: c3, errors: e3 } = await page(b, kit.url, { phone: true, mode: 'dark' })
+  await openAgent(ph, 'view:models')
+  await ph.locator('[data-om-agent]').first().waitFor({ timeout: 20000 })
+  await sleep(600)
+  await shot(ph, `${which}-localagents-phone-models`)
+  const clean = async (scope) => { const f = [await phoneFaults(ph, scope), await spills(ph, scope)]; return { ok: !Object.keys(f[0]).length && !f[1].length, f } }
+  const om = await clean('.om')
+  ok(om.ok, 'the phone: Open Models, with nothing too small to tap or off the screen', om.f)
+  await ph.locator('[data-om-agent]').first().tap()
+  await ph.locator('.new-agent [data-local-note]').waitFor({ timeout: 10000 })
+  await ph.locator('.new-agent textarea').first().fill(`read for 5 s, ${LONG}`)
+  await ph.locator('.na-dir input').fill(shop).catch(() => {})
+  await sleep(700)
+  await shot(ph, `${which}-localagents-phone-new`)
+  const nw = await clean('.new-agent')
+  ok(SAID.test(await ph.locator('.new-agent [data-local-note]').innerText()) && nw.ok, 'New Agent there says the same', nw.f)
+  const n = kit.asked().length
+  await ph.locator('.new-agent button[type=submit]').tap()
+  ok(await until(() => kit.asked().length > n, 25000), 'and starts it on the computer')
+  ok(await until(async () => /is reading/.test(await ph.locator('body').innerText()), 15000, 150), 'where the phone shows what it\'s doing')
+  await shot(ph, `${which}-localagents-phone-reading`)
+  await until(async () => /Done here/.test(await ph.locator('body').innerText()), 20000)
+  const run = await clean('.console')
+  ok(run.ok, 'the agent there, after a long message: nothing cut off or too small to tap', run.f)
+  await shot(ph, `${which}-localagents-phone-agent`)
+  ok(!withoutCutOff(e3).length, 'no page errors on the phone', e3)
+  await c3.close()
+} catch (e) {
+  ok(false, 'the suite ran to its end', `${e.stack?.slice(0, 900)}\n${kit.log().slice(-1200)}`)
+} finally {
+  await b.close()
+  kit.stop()
+}
+const st = done()
+process.exit(st.fail ? 1 : 0)

@@ -42,7 +42,7 @@ import { placeEn } from '../shared/places.js'
 import * as letGo from './letgo.js'
 import * as hub from './hfhub.js'
 import { NOT_TALK, RUNS } from './gguf.js'
-import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, memoryFor, mostContext, pagesOf, roomToStart, speedRange, tokensPerSecond, wordsOf } from './modelfit.js'
+import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, memoryFor, mostContext, pagesOf, roomToStart, spareMB, speedRange, tokensPerSecond, wordsOf } from './modelfit.js'
 
 // Curated US open-source models, for computers with 8 GB of memory to 96 and more, smallest first. Each is pinned to a verified Hugging Face commit revision, exact byte
 // size, and LFS SHA-256 checksum, and runs on llama.cpp b11960+.
@@ -56,8 +56,9 @@ import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, m
 //   reasoning, coding, long (documents). Open Models words them.
 //   cache: what it keeps of what it reads (gguf.js cacheBytes), from the file's own first bytes.
 //   hosted: its name at Hugging Face's own service (Run on Hugging Face), where it's there.
-//   agents: the coding agents it's good enough for (['claude', 'codex', 'opencode']), once that's
-//   been tried. None has been yet, so none says so.
+//   agents: the coding agents it's good enough for (['claude', 'codex', 'opencode']), and only those
+//   it's been tried with, on small tasks with tests of their own it hadn't seen, on an M4 with 24 GB
+//   (24 December 2026): GPT-OSS 20B with Codex did all three, each in about 3 minutes.
 //   reasoningEffort: true for models (OpenAI GPT-OSS) whose Jinja template takes reasoning_effort.
 export const MODELS = [
   // ---------- 8 GB tier (runs on CPU or GPU) ----------
@@ -120,7 +121,7 @@ export const MODELS = [
     files: [{ name: 'phi-4-Q4_0.gguf', bytes: 8383418560, sha256: '367a3576b66530fac1cee6c3f47b52e7bbfb003de6cc18e2e2c9a2cc2ad89fe6' }],
   },
   {
-    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true,
+    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true, agents: ['codex'],
     good: ['reasoning', 'coding'], cache: { per: 24576, slide: 24576, window: 128 }, hosted: 'openai/gpt-oss-20b',
     repo: 'ggml-org/gpt-oss-20b-GGUF', rev: '41e8a94d15d62070b36cf4553a0250717ecf46b8',
     files: [{ name: 'gpt-oss-20b-MXFP4.gguf', bytes: 12109566624, sha256: '27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901' }],
@@ -205,6 +206,7 @@ const model = (id = DEFAULT) => allModels().find((m) => m.id === String(id || ''
 export const findModel = (id) => model(id)
 // Its name, for a model id ("bridge:gemma-4-e4b" -> "Gemma 4 E4B").
 export const labelOf = (id) => model(id)?.label || null
+export const thinksAs = (id) => !!model(id)?.reasoningEffort // it's told how much to think in its template's words
 
 // Your settings (index.js): the model you picked in Open Models (llmModel), if any.
 let conf = {}
@@ -791,7 +793,7 @@ async function start(m, o = {}) {
   const port = await freePort()
   const key = crypto.randomBytes(24).toString('hex')
   const ctx = here.ctx || contextFor(f.machine.memGB, m)
-  const args = ['-m', path.join(dirOf(m), filesOf(m)[0].name), '--host', '127.0.0.1', '--port', String(port), '-c', String(ctx), '-np', '1', '--alias', 'bridge', '--no-webui']
+  const args = ['-m', path.join(dirOf(m), filesOf(m)[0].name), '--host', '127.0.0.1', '--port', String(port), '-c', String(ctx), '-np', '1', '--alias', 'bridge', '--no-webui', '--cache-ram', String(spareMB(f.machine, here.need || 0, await freeMemory().catch(() => null)))]
   // Metal on an Intel Mac's GPU gives wrong answers (llama.cpp #30702): the processor there.
   if (f.machine.platform === 'darwin' && f.machine.arch === 'x64') args.push('-ngl', '0')
   const [cmd, argv, more] = command(f.bin, args)

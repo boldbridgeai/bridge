@@ -78,8 +78,9 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   ok(small.level === 'good' && small.ctx === 16384 && fitting.pagesOf(32768) === 40, 'less to read at a time where there\'s less memory; 32K of it is about 40 pages', small)
   const up = [8, 16, 24, 32, 64].map((g) => fitting.largestGB(MAC(g), m4))
   ok(up.every((n, i) => !i || n > up[i - 1]) && up[2] === 14, '"Runs models up to about": 14 GB with 24 GB of memory, more with more', up)
-  // Nothing marked as good enough for coding agents before it's been tried.
-  ok(llm.MODELS.every((m) => !m.agents), 'no model is said to be good for coding agents yet')
+  // Only what's been tried is marked as good enough for a coding agent.
+  const marked = llm.MODELS.filter((m) => m.agents).map((m) => [m.id, ...m.agents].join(' '))
+  ok(marked.join() === 'gpt-oss-20b codex', 'the models said to be good enough for a coding agent are the ones tried with it', marked)
   // The measured ones (1 November, an M4 with 24 GB): tokens a second.
   const M4 = [MAC(24), { gpu: 'Apple M4', gpuMB: 16384 }]
   const MEASURED = [['Gemma 4 E2B', of('gemma-4-e2b'), 48], ['Qwen3.5 4B', { bytes: 2.74e9 }, 27], ['Qwen3.5 2B', { bytes: 1.28e9 }, 54.5], ['GPT-OSS 20B', of('gpt-oss-20b'), 28]]

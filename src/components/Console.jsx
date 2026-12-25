@@ -33,7 +33,7 @@ import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
 import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
-import { localDoing } from './models/LocalAgent.jsx'
+import { LocalTrouble, localDoing } from './models/LocalAgent.jsx'
 import { pageFinder, openFind } from '../find.js'
 import { t, tx } from '../i18n/index.js'
 import { whiteboards, isMermaid, boardFromMermaid } from './whiteboard/links.js'
@@ -1424,6 +1424,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {flash && <span className="flash">{flash}</span>}
               </div>
             )}
+            {agent.local && view === 'chat' && <LocalTrouble agent={agent} send={send} note={setFlash} />}
             {!keysOpen && flash && <div className="comp-note">{flash}</div>}
             {undone && view === 'chat' && (
               <div className="edit-bar undone-bar" role="status">

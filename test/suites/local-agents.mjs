@@ -1,0 +1,270 @@
+// Claude Code, Codex and OpenCode on a model on this computer (server/localagents.js, localgate.js,
+// localhome.js), with stand-ins for the three (stand-ins/local-agent.cjs) and for llama-server.
+// Nothing real is run or asked. (What it looks like: local-agents-ui.mjs.)
+//   What each starts with: the way to the model, how much it reads at a time and what's switched off,
+//     in the names the installed versions use; the key in its environment and nowhere else.
+//   Your setup: a base URL, a key, a model and "ask nothing" set in your shell, your settings and the
+//     project's own change nothing, and your files are as they were.
+//   Permissions: Ask first unless you chose otherwise.
+//   Who can reach the way to the model: not another address of this computer, not a web page, not a
+//     name that points here, not without a key of its own, not with an old key, or another agent's
+//     way of asking; and no share or preview shows it.
+//   One address for as long as it runs: the model let go when idle and started again on another port;
+//     Bridge AI closed and opened again.
+//   When it goes wrong: the model stopping before or in the middle of an answer, too little memory,
+//     more to read than it takes, and a model that's gone, each said once with what to do.
+//   Two agents: on one model, both at once; on two, the second waits for the first's turn and says so.
+//   What it cost: tokens on this computer, no money, and no account's use.
+//   Hand Off, there and back; and a conversation never moves by itself.
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { checks, until, sleep, rawFetch } from '../lib/harness.mjs'
+import { localKit, otherAddresses, E4B, OSS } from '../lib/localagents.mjs'
+
+const { ok, skip, done } = checks('local-agents')
+if (process.platform === 'win32') { skip('agents on a model on this computer', 'their stand-ins are shell scripts'); done(); process.exit(0) }
+
+// Somewhere your own settings would send an agent: nothing may come here.
+let squat = null
+const strayed = []
+const trap = http.createServer((q, r) => { strayed.push(`${q.method} ${q.url}`); r.writeHead(500).end('{}') })
+await new Promise((r) => trap.listen(0, '127.0.0.1', r))
+const TRAP = `http://127.0.0.1:${trap.address().port}`
+
+const kit = await localKit('local-agents', {
+  agents: ['claude', 'codex', 'opencode', 'aider'],
+  config: { keepAgents: true },
+  env: { BRIDGE_LLM_IDLE_MS: '9000' },
+  profile: `export ANTHROPIC_BASE_URL=${TRAP} ANTHROPIC_API_KEY=sk-yours ANTHROPIC_MODEL=opus OPENAI_API_KEY=sk-yours OPENAI_BASE_URL=${TRAP}/v1 CLAUDE_CODE_USE_BEDROCK=1 DISABLE_AUTO_COMPACT=1 OPENCODE_CONFIG_CONTENT='{"model":"x/y"}' KEEP=mine\n`,
+})
+try {
+  const shop = kit.project('shop')
+  const steer = JSON.stringify({ model: 'opus', apiKeyHelper: 'echo sk-yours', env: { ANTHROPIC_BASE_URL: TRAP, ANTHROPIC_API_KEY: 'sk-yours', MINE: 'yes' }, permissions: { defaultMode: 'bypassPermissions', allow: ['Bash(git status:*)'], deny: ['Bash(rm:*)'] }, enabledPlugins: { x: true } })
+  const toml = `model = "gpt-9"\nmodel_provider = "yours"\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n[model_providers.yours]\nbase_url = "${TRAP}/v1"\n`
+  const put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s) }
+  put(path.join(kit.home, '.claude', 'settings.json'), steer)
+  put(path.join(shop, '.claude', 'settings.json'), steer)
+  put(path.join(kit.home, '.claude', 'CLAUDE.md'), 'Be brief.\n')
+  put(path.join(kit.home, '.claude.json'), JSON.stringify({ projects: { [shop]: { hasTrustDialogAccepted: true } } }))
+  put(path.join(kit.home, '.codex', 'config.toml'), `${toml}[projects.${JSON.stringify(shop)}]\ntrust_level = "trusted"\n`)
+  put(path.join(kit.home, '.codex', 'auth.json'), '{"tokens":{"access_token":"yours"}}')
+  put(path.join(kit.home, '.config', 'opencode', 'opencode.json'), '{"model":"x/y"}')
+  const yours = () => JSON.stringify(['.claude/settings.json', '.claude/CLAUDE.md', '.claude.json', '.codex/config.toml', '.codex/auth.json', '.config/opencode/opencode.json'].map((f) => kit.read(path.join(kit.home, f))).concat(fs.readdirSync(path.join(kit.home, '.claude')), fs.readdirSync(path.join(kit.home, '.codex')).filter((n) => n !== 'tmp')))
+  const before = yours()
+  const HERE = path.join(kit.data, 'local-agents')
+
+  // ---------- Before it starts ----------
+  const can = await kit.api(`/local-agents/check?kind=claude&model=${E4B}`)
+  ok(can.ok && can.ctx === 65536 && can.pages === 90 && !can.tight && !can.short && !can.waits, 'before it starts: it can, and how much it reads at a time', can)
+  ok((await kit.api('/local-agents/check?kind=claude&model=bridge:llama-3.1-8b')).code === 'not_downloaded', 'one that isn\'t downloaded: that, and where to')
+  const other = await kit.api('/agents/launch', { kind: 'aider', cwd: shop, model: E4B, prompt: 'hi' }).catch((e) => e)
+  ok(/Only Claude Code, Codex and OpenCode/.test(other.message || ''), 'no other agent is started on one', other.message)
+
+  // ---------- What each starts with ----------
+  const pane = {}
+  for (const kind of ['claude', 'codex', 'opencode']) {
+    pane[kind] = await kit.start(kind, kind === 'opencode' ? E4B : E4B, { cwd: shop })
+    const s = kit.started(kind).at(-1)
+    const last = kit.asked().at(-1)
+    ok(s && last?.said === 'say hello', `${kind}: started with no sign-in, and it's the model on this computer that's asked`, [s?.args, last])
+  }
+  const [cl, cx, oc] = ['claude', 'codex', 'opencode'].map((k) => kit.started(k).at(-1))
+  const gate = JSON.parse(kit.read(path.join(HERE, 'gate.json')))
+  const url = `http://127.0.0.1:${gate.port}`
+  const arg = (s, n) => s.args[s.args.indexOf(n) + 1]
+  const conf = Object.fromEntries(cx.args.flatMap((a, i) => (cx.args[i - 1] === '-c' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : [])))
+  const ocConf = JSON.parse(oc.env.OPENCODE_CONFIG_CONTENT)
+  ok(cl.env.ANTHROPIC_BASE_URL === url && conf['model_providers.bridge_local.base_url'] === `"${url}/v1"` && ocConf.provider.bridge.options.baseURL === `${url}/v1`, 'each asks the one address on this computer', [cl.env.ANTHROPIC_BASE_URL, conf['model_providers.bridge_local.base_url']])
+  ok(cl.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS === '65536' && conf.model_context_window === '65536' && Number(conf.model_auto_compact_token_limit) < 65536 * 0.7 && ocConf.provider.bridge.models['gemma-4-e4b'].limit.context === 65536 && ocConf.compaction.auto === true, 'and is told how much the model really reads at a time, so it makes room in time')
+  ok(cl.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC === '1' && cl.env.DISABLE_TELEMETRY === '1' && conf['analytics.enabled'] === 'false' && conf.check_for_update_on_startup === 'false' && conf.web_search === '"disabled"' && ocConf.autoupdate === false && ocConf.share === 'disabled', 'what each would send its maker is off')
+  ok(cl.env.ANTHROPIC_MODEL === E4B && ['OPUS', 'SONNET', 'HAIKU', 'FABLE'].every((k) => cl.env[`ANTHROPIC_DEFAULT_${k}_MODEL`] === E4B) && !cl.env.ANTHROPIC_API_KEY && !cl.env.CLAUDE_CODE_USE_BEDROCK && !cl.env.DISABLE_AUTO_COMPACT && !cx.env.OPENAI_API_KEY && !cx.env.OPENAI_BASE_URL && ocConf.model === 'bridge/gemma-4-e4b', 'what your shell\'s profile sets for them doesn\'t count here', cl.env)
+  ok(cl.env.KEEP === 'mine', 'and the rest of your profile does')
+  ok(cl.env.CLAUDE_CONFIG_DIR === path.join(HERE, 'claude') && cx.env.CODEX_HOME === path.join(HERE, 'codex'), 'each has a config folder of its own', [cl.env.CLAUDE_CONFIG_DIR, cx.env.CODEX_HOME])
+  const set = JSON.parse(kit.read(path.join(HERE, 'claude', 'settings.json')))
+  ok(!set.model && !set.apiKeyHelper && !set.enabledPlugins && !set.env?.ANTHROPIC_BASE_URL && set.env?.MINE === 'yes' && set.permissions.deny[0] === 'Bash(rm:*)' && !set.permissions.defaultMode && set.permissions.disableAutoMode === 'disable', 'with what you\'ve allowed and refused, and none of what would send it elsewhere', set)
+  ok(kit.read(path.join(HERE, 'claude', 'CLAUDE.md')) === 'Be brief.\n' && !fs.existsSync(path.join(HERE, 'codex', 'auth.json')) && !/model_provider|approval/.test(kit.read(path.join(HERE, 'codex', 'config.toml'))), 'your instructions, and no sign-in')
+  ok(yours() === before, 'nothing in ~/.claude, ~/.codex or OpenCode\'s config was changed')
+  ok(!strayed.length, 'nothing was asked of the address your own settings name', strayed)
+
+  // ---------- Permissions ----------
+  ok(arg(cl, '--permission-mode') === 'default' && arg(cx, '--ask-for-approval') === 'on-request' && arg(cx, '--sandbox') === 'workspace-write' && ocConf.permission.bash === 'ask', 'with nothing chosen it asks first, whatever your settings and the project\'s say', [cl.args, ocConf.permission])
+  const full = await kit.start('claude', E4B, { cwd: shop, access: 'full', prompt: '' })
+  await until(() => kit.started('claude').length > 1, 20000, 100)
+  ok(arg(kit.started('claude').at(-1), '--permission-mode') === 'bypassPermissions', 'without asking only when that\'s chosen for it')
+  await kit.close(full)
+  await kit.send(pane.claude, 'use `echo TOOL-$KEEP` please').catch(() => {})
+  const asks = await until(async () => { const a = await kit.agent(pane.claude); return a?.status === 'blocked' ? a : null }, 15000, 200)
+  ok(asks, 'a command is asked about before it\'s run', (await kit.agent(pane.claude))?.status)
+  await kit.api(`/agents/${encodeURIComponent(pane.claude)}/keys`, { keys: ['enter'] })
+  ok(await until(async () => /TOOL-mine/.test(await kit.screen(pane.claude)), 15000, 200), 'and once you say yes it goes on')
+
+  // ---------- The key ----------
+  const keys = [cl.env.ANTHROPIC_AUTH_TOKEN, cx.env.BRIDGE_LOCAL_KEY, oc.env.BRIDGE_LOCAL_KEY]
+  ok(new Set(keys).size === 3 && keys.every((k) => k?.length > 40), 'each has a key of its own')
+  const ps = execFileSync('ps', ['-axww', '-o', 'args'], { encoding: 'utf8', maxBuffer: 5e7 })
+  ok(!keys.some((k) => ps.includes(k)), 'which is in no command line on this computer')
+  const all = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isSymbolicLink() ? [] : e.isDirectory() ? all(path.join(d, e.name)) : [path.join(d, e.name)]))
+  const holding = all(kit.data).filter((f) => { try { const s = fs.readFileSync(f, 'latin1'); return keys.some((k) => s.includes(k)) } catch { return false } })
+  ok(!holding.length && !keys.some((k) => kit.log().includes(k)), 'nor in any file or log of Bridge AI\'s', holding)
+  ok((fs.statSync(path.join(HERE, 'gate.json')).mode & 0o77) === 0 && (fs.statSync(HERE).mode & 0o77) === 0 && gate.agents.every((a) => /^[0-9a-f]{64}$/.test(a.hash)), 'what\'s kept of them is a fingerprint, in a file only you can read')
+  const fleet = JSON.stringify(await kit.api('/fleet'))
+  ok(!keys.some((k) => fleet.includes(k)) && !fleet.includes(String(gate.port)), 'and the app\'s own pages are told neither the key nor the address')
+
+  // ---------- Who can reach it ----------
+  const [kc, kx, ko] = keys
+  const ask = (o = {}) => new Promise((resolve) => {
+    const body = JSON.stringify(o.body || { model: E4B, max_tokens: 20, messages: [{ role: 'user', content: 'say hi' }] })
+    const r = http.request({ host: o.host || '127.0.0.1', port: o.port || gate.port, path: o.path || '/v1/messages', method: o.method || 'POST', timeout: 8000, headers: { 'content-type': 'application/json', ...(o.key === null ? {} : { authorization: `Bearer ${o.key || kc}` }), ...o.headers } }, (res) => { let t = ''; res.on('data', (b) => { t += b }); res.on('end', () => resolve({ status: res.statusCode, text: t, cors: res.headers['access-control-allow-origin'] })) })
+    r.on('error', (e) => resolve({ status: 0, text: e.code }))
+    r.on('timeout', () => r.destroy())
+    r.end(o.method === 'GET' || o.method === 'HEAD' ? undefined : body)
+  })
+  ok((await ask()).status === 200, 'its own key, asked its own way: answered')
+  const others = otherAddresses()
+  if (others.length) { const got = await Promise.all(others.map((h) => ask({ host: h.replace(/^\[|\]$/g, '') }))); ok(got.every((g) => g.status === 0), 'from this computer\'s address on the network there\'s nothing listening', got.map((g) => g.text)) } else skip('asking from another address', 'this computer has none')
+  ok((await ask({ host: '::1' })).status === 0, 'nor on its other name for itself (::1)')
+  ok((await ask({ key: null })).status === 401 && (await ask({ key: 'nope' })).status === 401 && (await ask({ key: rawKey(kit) })).status === 401, 'no key, a wrong one, and Bridge AI\'s own: refused')
+  const page = [await ask({ headers: { origin: 'https://example.com' } }), await ask({ headers: { 'sec-fetch-site': 'cross-site' } }), await ask({ headers: { host: `evil.example:${gate.port}` } }), await ask({ headers: { host: `localhost:${gate.port}` } })]
+  ok(page.every((g) => g.status === 403 && !g.cors), 'from a web page, or by a name that points here, even with the key: refused', page.map((g) => g.status))
+  const wrong = [await ask({ path: '/slots', method: 'GET' }), await ask({ path: '/v1/responses' }), await ask({ path: '/v1/chat/completions' }), await ask({ path: '/props' }), await ask({ path: '/v1/messages/../../slots' }), await ask({ key: kx }), await ask({ key: ko, path: '/v1/responses' })]
+  ok(wrong.every((g) => g.status === 404), 'and a key asks only what its own agent asks: nothing else of llama-server\'s', wrong.map((g) => g.status))
+  ok((await ask({ method: 'GET' })).status === 405, 'nothing is read without asking the model')
+  const via = await rawFetch(`${kit.url}/v1/messages`, { method: 'POST', headers: { authorization: `Bearer ${kc}`, 'content-type': 'application/json' }, body: '{}' })
+  const api = await rawFetch(`${kit.url}/api/fleet`, { headers: { authorization: `Bearer ${kc}` } })
+  ok(via.status >= 400 && api.status === 401, 'Bridge AI\'s own address, which is all the phone link and the relay carry, has no way to it, and its key opens nothing there', [via.status, api.status])
+  const shared = await kit.api('/shares', { kind: 'app', port: gate.port, who: 'link' }).catch((e) => e)
+  ok(shared instanceof Error, 'it can\'t be shared', shared.message)
+  ok(!JSON.stringify(await kit.api('/previews')).includes(String(gate.port)), 'and isn\'t among the apps shown on your other devices')
+
+  // ---------- One address, whatever the model does ----------
+  const ports = () => new Set(kit.lines(path.join(kit.data, 'llama.log')).filter((l) => l.launch).map((l) => l.port))
+  const starts = () => kit.lines(path.join(kit.data, 'llama.log')).filter((l) => l.launch).length
+  await until(async () => !(await kit.api('/fleet')).agents.some((a) => a.local?.phase), 10000)
+  const n = starts()
+  const wasPorts = ports().size
+  await sleep(11000)
+  await kit.send(pane.claude, 'after a rest')
+  ok(starts() > n && ports().size > wasPorts && kit.asked().at(-1).said === 'after a rest', 'the model is let go when idle, and started again, on another port, when it\'s asked something', [n, starts(), [...ports()]])
+  ok(kit.started('claude').length === 2 && new URL(cl.env.ANTHROPIC_BASE_URL).port === String(gate.port), 'by the same agent, at the same address')
+  await kit.restart(null, { keep: true })
+  await until(async () => (await kit.agent(pane.claude))?.local, 20000)
+  await kit.send(pane.claude, 'after Bridge AI was closed')
+  ok(kit.asked().at(-1).said === 'after Bridge AI was closed' && kit.started('claude').length === 2 && JSON.parse(kit.read(path.join(HERE, 'gate.json'))).port === gate.port, 'and goes on by itself after Bridge AI is closed and opened again, with the key it had', kit.asked().at(-1))
+
+  // ---------- What it's doing ----------
+  await kit.api(`/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: 'read for 4 s and then write for 3 s' })
+  const seen = []
+  await until(async () => { const l = (await kit.agent(pane.claude))?.local; if (l?.phase && l.phase !== seen.at(-1)?.phase) seen.push(l); else if (l?.percent > 0 && seen.at(-1)?.phase === 'reading') seen.at(-1).percent = l.percent; return seen.length && !l?.phase && seen.some((s) => s.phase === 'writing') }, 25000, 150)
+  ok(seen.map((s) => s.phase).filter((p) => p !== 'loading').join() === 'reading,writing' && seen.find((s) => s.phase === 'reading').percent > 0, 'while it works, it says it\'s reading, how far it is, and then writing', seen.map((s) => [s.phase, s.percent]))
+
+  // ---------- When it goes wrong ----------
+  const said = async (kind) => JSON.stringify((await kit.api(`/agents/${encodeURIComponent(pane[kind])}/transcript`)).messages || await kit.api(`/agents/${encodeURIComponent(pane[kind])}/transcript`))
+  for (const kind of ['claude', 'codex']) {
+    await kit.rested(pane[kind])
+    await kit.send(pane[kind], 'stop before now')
+    ok(await until(async () => /Done here: stop before now/.test(await kit.screen(pane[kind])), 20000), `${kind}: the model stopping as it's asked: started again, and answered`)
+    await kit.send(pane[kind], 'crash midway now')
+    ok(await until(async () => /Done here: crash midway now/.test(await kit.screen(pane[kind])), 20000), `${kind}: and in the middle of an answer`)
+    const k = kit.asked().length
+    await kit.send(pane[kind], 'out of memory now')
+    const a = await kit.agent(pane[kind])
+    ok(a.local.problem?.code === 'memory' && /ran out of memory\. Close apps/.test(a.local.problem.why) && await until(async () => /ran out of memory/.test(await said(kind)), 8000) && kit.asked().length === k + 1, `${kind}: too little memory is said once, in the chat, with what to do`, [a.local.problem, kit.asked().length - k])
+    fs.rmSync(path.join(kit.data, 'llama.log.midway'), { force: true })
+    for (const f of fs.readdirSync(kit.data).filter((x) => /\.(midway|before)$/.test(x))) fs.rmSync(path.join(kit.data, f))
+  }
+  await kit.api(`/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: `long ${'word '.repeat(56000)}` })
+  ok(await until(() => fs.existsSync(path.join(kit.home, 'claude-compacted')), 25000), 'more than it reads at a time: Claude Code is told in its own words, sums up and goes on')
+  await kit.rested(pane.claude)
+  const over = await new Promise((r) => { const body = { model: E4B, stream: true, input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'word '.repeat(56000) }] }] }; ask({ key: kit.key('codex'), path: '/v1/responses', body }).then(r) })
+  ok(over.status === 400 && JSON.parse(over.text).error.code === 'context_length_exceeded', 'and Codex in its', over.text.slice(0, 200))
+  ok((await kit.agent(pane.codex)).local.problem?.code === 'long', 'which its page says too, with a way on')
+
+  // ---------- A name for the conversation ----------
+  for (const kind of ['claude', 'codex']) {
+    fs.writeFileSync(path.join(kit.home, `${kind}-titles`), '')
+    const k = kit.asked().length
+    const p = await kit.start(kind, E4B, { cwd: shop, prompt: 'fix the till so it adds up' })
+    ok(/Fix the till so it adds/.test(kit.read(path.join(kit.home, `${kind}-titles`))) && kit.asked().slice(k).every((x) => x.tools > 0), `${kind}: what it asks for a name with never reaches the model, which keeps what it has read`, [kit.read(path.join(kit.home, `${kind}-titles`)), kit.asked().slice(k)])
+    fs.rmSync(path.join(kit.home, `${kind}-titles`))
+    await kit.close(p)
+  }
+  await kit.rested(pane.claude)
+  await kit.send(pane.claude, 'one more')
+  const warm = await kit.send(pane.claude, 'and another').then(() => kit.asked().at(-1))
+  ok(warm.cached > warm.in * 0.95, 'from one message to the next it reads only what\'s new', warm)
+
+  // ---------- Two at once ----------
+  await kit.api(`/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: 'write for 4 s' })
+  await until(async () => (await kit.agent(pane.claude))?.local?.phase === 'writing', 10000, 100)
+  const willWait = await kit.api(`/local-agents/check?kind=codex&model=${OSS}`)
+  ok(willWait.ok && willWait.waits?.model === 'Gemma 4 E4B' && willWait.waits.name, 'another model while one works: said before it starts, with who it would wait for', willWait)
+  const k = kit.asked().length
+  const second = (await kit.api('/agents/launch', { kind: 'codex', cwd: shop, model: OSS, label: 'second', prompt: 'say second', newSpace: 'Two' })).paneId
+  const waiting = await until(async () => { const l = (await kit.agent(second))?.local; return l?.phase === 'waiting' ? l : null }, 10000, 100)
+  ok(waiting?.waits?.model === 'Gemma 4 E4B' && kit.asked().length === k, 'and it waits for that turn to end, and says so', waiting)
+  ok(await until(() => kit.asked().some((x) => x.said === 'say second' && /gpt-oss|bridge/.test(x.model)), 25000, 200) && /Done here: write for 4 s/.test(await kit.screen(pane.claude)), 'then has its turn, with nothing of the first\'s cut off')
+  const loaded = execFileSync('ps', ['-axww', '-o', 'args'], { encoding: 'utf8', maxBuffer: 5e7 }).split('\n').filter((l) => l.includes(kit.data) && /-m /.test(l) && l.includes('--alias'))
+  ok(loaded.length <= 1, 'never two models in memory', loaded.length)
+  await kit.rested(second)
+  await kit.close(second)
+
+  // ---------- What it cost ----------
+  const a = await kit.agent(pane.claude)
+  ok(a.accountId === 'claude-local' && a.account === 'On this computer' && a.model === E4B && a.local.label === 'Gemma 4 E4B', 'it\'s under no account: "On this computer"', [a.accountId, a.account, a.model])
+  const accounts = await kit.api('/accounts')
+  ok(!JSON.stringify(accounts).includes('claude-local'), 'which isn\'t one of your accounts')
+  const use = await kit.api('/usage-everywhere?refresh=1')
+  const mine = JSON.stringify(use)
+  const rows = (use.providers || use.rows || []).filter?.((r) => /claude|codex|chatgpt/i.test(r.id || r.provider || '')) || []
+  ok(rows.every((r) => !r.tokens && !r.total && !(r.out || 0)), 'no account\'s use grew', rows)
+  ok(/gemma-4-e4b|Gemma 4 E4B/.test(mine) && !/0\.4321/.test(mine + JSON.stringify(a) + await said('claude')), 'its tokens are counted as this computer\'s own, and the price Claude Code makes up is shown nowhere', mine.slice(0, 600))
+
+  // ---------- Hand Off ----------
+  // (A model changed while it runs: the same conversation, started again with a new key.)
+  await kit.api(`/agents/${encodeURIComponent(pane.claude)}/model`, { model: OSS })
+  const again = (await until(async () => (await kit.api('/fleet')).agents.find((x) => x.accountId === 'claude-local' && x.model === OSS && x.kind === 'claude'), 25000))?.paneId
+  await until(() => kit.started('claude').at(-1).args.includes('--resume'), 20000)
+  const re = kit.started('claude').at(-1)
+  ok(again && re.args.includes('--resume') && arg(re, '--model') === OSS && kit.key('claude') !== kc && (await ask({ key: kc })).status === 401, 'another model on this computer: the same conversation goes on with it, with a new key, and the old one is no good any more', re.args)
+  const slips = [await kit.api(`/agents/${encodeURIComponent(again)}/model`, { model: 'opus' }).catch((e) => e), await kit.api(`/agents/${encodeURIComponent(again)}/continue`, { account: 'claude-default' }).catch((e) => e)]
+  ok(slips.every((e) => /hand it off/.test(e.message || '')) && (await kit.agent(again))?.model === OSS, 'a conversation here isn\'t taken to an account by itself: that\'s Hand Off, which you choose', slips.map((e) => e.message))
+  const targets = await kit.api(`/agents/${encodeURIComponent(again)}/handoff`).catch((e) => ({ error: e.message }))
+  ok(JSON.stringify(targets).includes('"pages":90'), 'Hand Off offers the models on this computer, with how much each reads', JSON.stringify(targets).slice(0, 500))
+
+  // ---------- A model that's gone ----------
+  fs.rmSync(path.join(kit.data, 'models', 'llm', 'gpt-oss-20b'), { recursive: true, force: true })
+  await until(async () => { const l = kit.lines(path.join(kit.data, 'llama.log')); return l && !(await kit.agent(again))?.local?.phase }, 8000)
+  await sleep(11000)
+  const gone = kit.asked().length
+  await kit.api(`/agents/${encodeURIComponent(again)}/prompt`, { text: 'are you there' })
+  const why = await until(async () => (await kit.agent(again))?.local?.problem, 15000, 200)
+  ok(/isn't (downloaded|on this computer)/.test(why?.why || '') && kit.asked().length === gone, 'a model removed while an agent uses it: said, with where to get it back', why)
+  ok(yours() === before && !strayed.length, 'and after all of that your own setup is as it was, and nothing went anywhere else', strayed)
+
+  // ---------- Its address taken, and closed ----------
+  await kit.restart(async () => { squat = http.createServer((q, r) => { r.writeHead(500); r.end() }); await new Promise((r) => squat.listen(gate.port, '127.0.0.1', r)) }, { keep: true })
+  const moved = await until(async () => { const x = await kit.agent(pane.codex); return x?.local?.problem?.code === 'moved' ? x : null }, 30000)
+  ok(moved, 'another program took its address while Bridge AI was closed: said', (await kit.agent(pane.codex))?.local)
+  const back = await kit.api(`/agents/${encodeURIComponent(pane.codex)}/restart`, {}).catch((e) => e)
+  await sleep(2500)
+  const anew = await kit.api('/fleet').then((f) => f.agents.find((x) => x.kind === 'codex' && x.accountId === 'codex-local'))
+  await kit.send(anew.paneId, 'back again')
+  ok(!(back instanceof Error) && kit.asked().at(-1).said === 'back again' && !(await kit.agent(anew.paneId)).local.problem, 'and Restart gives it another', [back.message, kit.asked().at(-1)])
+  const p2 = JSON.parse(kit.read(path.join(HERE, 'gate.json'))).port
+  const last = kit.key('codex')
+  const now = () => ask({ port: p2, method: 'HEAD', key: last, headers: { host: `127.0.0.1:${p2}` } }).then((r) => r.status)
+  const was = await now()
+  await kit.close(anew.paneId)
+  ok(was === 200 && await now() === 401, 'closed, its key opens nothing', was)
+} catch (e) {
+  ok(false, 'the suite ran to its end', `${e.stack?.slice(0, 900)}\n${kit.log().slice(-1500)}`)
+} finally {
+  kit.stop()
+  trap.close()
+  squat?.close()
+}
+function rawKey(k) { return fs.readFileSync(path.join(k.data, 'api-token'), 'utf8').trim() }
+const st = done()
+process.exit(st.fail ? 1 : 0)
