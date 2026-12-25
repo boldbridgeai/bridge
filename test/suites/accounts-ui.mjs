@@ -197,6 +197,12 @@ try {
     const acts = await plan.locator('.acct-u.open .acct-acts').innerText().catch(() => '')
     ok(/Make default/.test(acts) && /Sign in again/.test(acts) && /Sign out/.test(acts) && /Remove/.test(acts), `${t}: and Make default, Sign in again, Sign out and Remove`, acts)
     await shot(p, `${tag}accounts-usage-${t}`)
+    // Sign in again: the same steps as everywhere, for that account by its name; closed, its login stops.
+    await uRow('Work Secondary').locator('.acct-u-signin button').click()
+    const sheet = p.locator('.modal.add-acct')
+    ok(!!(await until(async () => await sheet.locator('.as-signin').count() === 1 || /Signed in as Work Secondary/.test(await sheet.innerText()), 10000)) && /Sign in to Work Secondary/.test(await sheet.innerText()), `${t}: Sign in again opens the sign-in steps for Work Secondary`, await sheet.innerText().catch(() => ''))
+    await p.keyboard.press('Escape')
+    ok(!!(await until(async () => !(await sheet.count()), 5000)) && await plan.isVisible(), `${t}: Esc closes the sheet, not what's under it`)
     // The Usage tab (stats, patterns, history) has the same list now, first.
     await plan.locator('button', { hasText: 'Stats, patterns and history' }).click()
     const tab = p.locator('.us-plan')

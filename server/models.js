@@ -122,7 +122,7 @@ const newest = () => {
   return Object.fromEntries(Object.entries(out).map(([k, x]) => [k, x.id]))
 }
 const read = new Map() // settings file -> { at, model }
-function savedModel(kind) {
+export function savedModel(kind) {
   const file = kind === 'claude' ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json')
     : kind === 'codex' ? path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml') : null
   if (!file) return null

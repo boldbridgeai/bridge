@@ -247,6 +247,19 @@ try {
   ok(!!(await until(async () => await ph.p.locator('.signed-out-note').count() === 1, 15000)), 'and a phone\'s Agents says it once')
   await shot(ph.p, `${tag}sign-in-ended-phone-dark`)
   await ph.ctx.close()
+  // An agent in a window of its own: Sign In opens the same sheet there (it did nothing before).
+  {
+    const waits = path.join(kit.home, 'claude-login.json') // (its login waits for the browser)
+    fs.writeFileSync(waits, '{}')
+    const w = await page(b, `${kit.url}/?window=${enc(one.paneId)}`, { mode: 'light', theme: 'sky' })
+    await w.p.locator('.solo .chat-signin button', { hasText: 'Sign In' }).click({ timeout: 20000 })
+    ok(!!(await until(() => w.p.locator('.modal.add-acct .as-signin').count(), 10000)) && /Sign in to Work/.test(await w.p.locator('.modal.add-acct').innerText()), 'in a window of its own, Sign In opens the sign-in for Work too', await w.p.locator('.modal.add-acct').innerText().catch(() => ''))
+    await w.p.keyboard.press('Escape')
+    await until(async () => !(await w.p.locator('.modal.add-acct').count()), 5000)
+    ok(w.errors.length === 0, 'its window: no page errors', w.errors)
+    await w.ctx.close()
+    fs.rmSync(waits)
+  }
   // Sign In: the sign-in there is already, for that account; done, what waited goes in.
   await card.locator('button', { hasText: 'Sign In' }).click()
   const dlg = p.locator('.modal.add-acct')

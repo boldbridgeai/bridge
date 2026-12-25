@@ -1752,16 +1752,9 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .perm-row-more p.muted { color: var(--ink-3); font-size: 12px; }
 .signin { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .signin .error-text, .signin .inst-log { flex-basis: 100%; }
-/* A sign-in under way (SignIn.jsx, SignInWait): its own row, under what started it. */
+/* Node.js on its way (SignIn.jsx, InstallNode), and a chat's own first-run card (FirstRun.jsx). */
 .signin.waiting { display: flex; flex-basis: 100%; min-width: 0; }
-.signin-wait { display: grid; gap: 8px; justify-items: start; flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--needs) 35%, var(--line)); background: color-mix(in srgb, var(--needs) 5%, var(--pane)); }
-.signin-wait.bad { border-color: color-mix(in srgb, var(--critical) 40%, var(--line)); background: color-mix(in srgb, var(--critical) 5%, var(--pane)); }
-.signin-say { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink); }
-.signin-say > svg { flex: none; margin-top: 2px; color: var(--critical); }
-.signin-say .aa-spin { width: 13px; height: 13px; margin-top: 2px; }
 .signin-out { margin: 0; font-size: 12px; line-height: 1.5; }
-.signin-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.signin-ok { display: inline-flex; align-items: center; gap: 5px; margin: 0; font: 600 12px var(--font); color: var(--good); }
 .signin-code { display: grid; gap: 6px; justify-items: start; width: 100%; }
 .signin-code p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink); }
 .signin-code p.muted { color: var(--ink-3); font-size: 12px; }
@@ -3382,7 +3375,6 @@ select.st-input:hover { border-color: var(--ink-3); }
 .def-tag .icon, .acct-check.is-default .icon { fill: currentColor; }
 .acct-check.is-default { color: var(--warning); }
 .acct-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.acct-acts .signin { display: contents; }
 .acct-auto { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-2); cursor: pointer; }
 .acct-auto input { accent-color: var(--accent); margin: 0; }
 .acct-add { justify-self: start; }
